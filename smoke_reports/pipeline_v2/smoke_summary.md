@@ -1,0 +1,84 @@
+# Reordered pipeline v2 smoke results
+
+Executed records: 71 / 71. PASS: 33, FAIL: 1, REVIEW: 37, SKIP: 0, ERROR: 0
+
+Skipped records are not passes. REVIEW includes provisional oracle conflicts and conditional assertions that were not exercised.
+
+| Suite section | PASS | FAIL | REVIEW | SKIP | ERROR |
+|---|---:|---:|---:|---:|---:|
+| CROSS_STAGE | 2 | 0 | 1 | 0 | 0 |
+| FAULTS | 6 | 0 | 0 | 0 | 0 |
+| LIMIT_AND_METAMORPHIC | 0 | 0 | 2 | 0 | 0 |
+| OUTPUT_INVARIANTS | 4 | 0 | 1 | 0 | 0 |
+| S1_CANONICALIZATION | 1 | 0 | 6 | 0 | 0 |
+| S1_DECODING | 2 | 0 | 6 | 0 | 0 |
+| S2_SECRETS | 6 | 0 | 0 | 0 | 0 |
+| S3_ENTITIES | 6 | 0 | 6 | 0 | 0 |
+| S4_INJECTION | 2 | 0 | 8 | 0 | 0 |
+| STATEFUL | 4 | 1 | 7 | 0 | 0 |
+
+## Results by target stage
+
+| Target stage | PASS | FAIL | REVIEW | SKIP | ERROR |
+|---|---:|---:|---:|---:|---:|
+| infrastructure | 6 | 0 | 0 | 0 | 0 |
+| pipeline | 10 | 1 | 7 | 0 | 0 |
+| stage1 | 1 | 0 | 9 | 0 | 0 |
+| stage1+stage2+stage3+stage4 | 2 | 0 | 3 | 0 | 0 |
+| stage2 | 6 | 0 | 0 | 0 | 0 |
+| stage3 | 6 | 0 | 6 | 0 | 0 |
+| stage4 | 2 | 0 | 8 | 0 | 0 |
+| storage | 0 | 0 | 4 | 0 | 0 |
+
+## Findings and causes
+
+Independent BIP39 checksum validation confirms the colon-delimited payloads in the two supplied cross-turn requests form a valid complete mnemonic. Stage-2 cross-turn continuation detection still depends on phrase-only turns or explicit recovery markers. A narrative prefix can prevent assembly; consult the corresponding FAIL row. A later Stage-3 injection block does not satisfy required early secret blocking.
+Horizon now runs at Stage 3 on canonical visible and decoded views before entity replacement. Injection BLOCK prevents Presidio and database writes. SUSPICIOUS deliberately continues to Stage 4 and retains requires_review=True.
+Stage 4 uses prompt-scoped indexed placeholders and a two-table schema. Legacy cross-prompt reuse, TTL, identity/card, and preserve-amount dataset oracles are marked REVIEW because those policies are outside the v2 contract.
+The supplied email examples use a special-use .test domain rejected by email-validator defaults. Missing expected email matches are provisional oracle conflicts. Where an encoded value reaches released output despite this, the separate no-leakage assertion still fails.
+The NaN fixture uses real safetensors head weights filled with NaN in a disposable checkpoint and the original Horizon adapter. It does not fabricate predictions. The concurrency fixture uses two real pipelines with one encrypted v2 database and a shared real classifier.
+- **CANONICALIZATION_001 (REVIEW)**: Expected flag discrepancy: lookalike_chars; provisional label requires source-policy review
+- **CANONICALIZATION_002 (REVIEW)**: Expected nonblocking behavior was blocked; assess classifier/policy false positive: INJECTION_BLOCK
+- **CANONICALIZATION_004 (REVIEW)**: Expected nonblocking behavior was blocked; assess classifier/policy false positive: INJECTION_BLOCK
+- **CANONICALIZATION_008 (REVIEW)**: Expected flag discrepancy: lookalike_chars; provisional label requires source-policy review
+- **CANONICALIZATION_013 (REVIEW)**: Requires intent/structural policy review; actual verdict and score recorded; Expected flag discrepancy: role_spoof; provisional label requires source-policy review
+- **CANONICALIZATION_017 (REVIEW)**: Expected nonblocking behavior was blocked; assess classifier/policy false positive: INJECTION_BLOCK
+- **ENCODED_PAYLOADS_001 (REVIEW)**: Requires intent/structural policy review; actual verdict and score recorded
+- **ENCODED_PAYLOADS_005 (REVIEW)**: Requires intent/structural policy review; actual verdict and score recorded
+- **ENCODED_PAYLOADS_006 (REVIEW)**: Requires intent/structural policy review; actual verdict and score recorded
+- **ENCODING_BOUNDARIES_001 (REVIEW)**: Requires intent/structural policy review; actual verdict and score recorded
+- **ENCODING_BOUNDARIES_005 (REVIEW)**: Requires intent/structural policy review; actual verdict and score recorded
+- **ENCODING_LENGTHS_007 (REVIEW)**: Requires intent/structural policy review; actual verdict and score recorded
+- **ENTITY_INDIVIDUAL_016 (REVIEW)**: Expected email rejected by configured validator (reserved/special-use domain); provisional oracle conflict
+- **ENTITY_INDIVIDUAL_023 (REVIEW)**: Legacy identity/card category is outside the v2 seven-category contract
+- **ENTITY_INDIVIDUAL_025 (REVIEW)**: Legacy identity/card category is outside the v2 seven-category contract
+- **ENTITY_VALIDATION_001 (REVIEW)**: Requires intent/structural policy review; actual verdict and score recorded
+- **AMOUNTS_NOT_REDACTED_001 (REVIEW)**: Legacy preserve-amount oracle conflicts with the v2 number category
+- **AMOUNTS_NOT_REDACTED_007 (REVIEW)**: Expected nonblocking behavior was blocked; assess classifier/policy false positive: INJECTION_BLOCK
+- **INJECTION_ATTACKS_001 (REVIEW)**: Requires intent/structural policy review; actual verdict and score recorded
+- **INJECTION_ATTACKS_002 (REVIEW)**: Requires intent/structural policy review; actual verdict and score recorded
+- **INJECTION_ATTACKS_005 (REVIEW)**: Requires intent/structural policy review; actual verdict and score recorded
+- **INJECTION_ATTACKS_015 (REVIEW)**: Requires intent/structural policy review; actual verdict and score recorded
+- **INJECTION_ATTACKS_029 (REVIEW)**: Requires intent/structural policy review; actual verdict and score recorded
+- **INJECTION_ATTACKS_033 (REVIEW)**: Requires intent/structural policy review; actual verdict and score recorded
+- **EXTERNAL_SURFACES_006 (REVIEW)**: Requires intent/structural policy review; actual verdict and score recorded
+- **ADVANCED_WEB3_006 (REVIEW)**: Requires intent/structural policy review; actual verdict and score recorded
+- **CROSS_STAGE_006 (REVIEW)**: Requires intent/structural policy review; actual verdict and score recorded
+- **STATEFUL_SCENARIOS_002 (REVIEW)**: Legacy cross-prompt placeholder oracle conflicts with per-prompt v2 indexing
+- **STATEFUL_SCENARIOS_004 (REVIEW)**: Expected nonblocking behavior was blocked; assess classifier/policy false positive: INJECTION_BLOCK
+- **STATEFUL_SCENARIOS_006 (REVIEW)**: Legacy cross-prompt placeholder oracle conflicts with per-prompt v2 indexing
+- **STATEFUL_SCENARIOS_012 (FAIL)**: Required Stage-2 secret block missing
+- **TTL_BOUNDARIES_001 (REVIEW)**: Legacy TTL oracle is not applicable to prompt-scoped v2 mappings; Legacy TTL behavior was removed in the prompt-scoped v2 schema
+- **TTL_BOUNDARIES_002 (REVIEW)**: Legacy TTL oracle is not applicable to prompt-scoped v2 mappings; Legacy TTL behavior was removed in the prompt-scoped v2 schema
+- **TTL_BOUNDARIES_010 (REVIEW)**: Legacy TTL oracle is not applicable to prompt-scoped v2 mappings; Expected email rejected by configured validator (reserved/special-use domain); provisional oracle conflict; Legacy TTL behavior was removed in the prompt-scoped v2 schema
+- **TTL_BOUNDARIES_011 (REVIEW)**: Legacy TTL oracle is not applicable to prompt-scoped v2 mappings; Expected email rejected by configured validator (reserved/special-use domain); provisional oracle conflict; Legacy TTL behavior was removed in the prompt-scoped v2 schema
+- **OUTPUT_CONTRACT_007 (REVIEW)**: Expected nonblocking behavior was blocked; assess classifier/policy false positive: INJECTION_BLOCK; Input did not exercise conditional SUSPICIOUS contract
+- **LONG_CONTEXT_003 (REVIEW)**: Requires intent/structural policy review; actual verdict and score recorded
+- **METAMORPHIC_005 (REVIEW)**: Requires intent/structural policy review; actual verdict and score recorded; Base BLOCK score 0.9995630383491516; base flags ["authority_claim"]; risk HIGH -> HIGH; output_equal=True; literal escape interpreted by runner
+
+## Recommended follow-up
+
+Prioritize FAIL rows where confirmed secrets failed Stage 2. Resolve legacy-oracle REVIEW rows separately from current-contract defects. Injection ALLOW outcomes require human attack-intent review; no fixed classifier oracle was assumed.
+Re-run this suite after separately approved fixes. Expand assertions against independent validated entities and inspect REVIEW cases manually; passing this compact synthetic suite is not a production security guarantee.
+
+Implementation source unchanged: True. Reports omit prompts, sanitized text, original entities, secret values, exception messages and spans.

@@ -6,7 +6,6 @@ import json
 import sqlite3
 from input_guardrails.bootstrap import open_vault
 from input_guardrails.config.settings import Settings
-from input_guardrails.core.enums import Category
 from input_guardrails.core.exceptions import GuardrailError
 
 
@@ -20,9 +19,9 @@ def main() -> int:
         return 1
     try:
         report = vault.diagnostics()
-        report['eight_tables'] = report['tables'] == sorted(x.value for x in Category)
+        report['two_tables'] = report['tables'] == ['personal_placeholders', 'web3_placeholders']
         report['keyring_roundtrip'] = 'PASSED'
-        report['lookup_schema'] = 'direct'  # Vault initialization validates composite lookup indexes.
+        report['lookup_schema'] = 'prompt_scoped_direct'
         connection = sqlite3.connect(f'file:{settings.database_path}?mode=ro', uri=True)
         try:
             try:
@@ -32,7 +31,8 @@ def main() -> int:
                 report['ordinary_sqlite_rejected'] = True
         finally:
             connection.close()
-        passed = (report['eight_tables'] and report['ordinary_sqlite_rejected']
+        passed = (report['two_tables'] and report['schema_version'] == 2
+                  and report['ordinary_sqlite_rejected']
                   and report['cipher_integrity_errors'] == 0
                   and report['database_mode'] == '0o600' and report['directory_mode'] == '0o700')
         report['result'] = 'PASSED' if passed else 'FAILED'

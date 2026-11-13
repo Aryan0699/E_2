@@ -3,7 +3,6 @@ import argparse, csv, hashlib, importlib.metadata, json, platform, re, sys, temp
 from collections import Counter, defaultdict
 from contextlib import ExitStack
 from dataclasses import replace
-from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from time import perf_counter
 from unittest.mock import patch
@@ -11,8 +10,6 @@ from uuid import uuid4
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from input_guardrails.config.settings import Settings
 from input_guardrails.core.pipeline import GuardrailPipeline
-from input_guardrails.core.enums import Category, Tag
-from input_guardrails.core.types import MappingIdentity, Mapping
 from input_guardrails.core.exceptions import GuardrailError
 from input_guardrails.adapters.key_store.os_keyring import OSKeyring
 from input_guardrails.adapters.storage.sqlite_vault import SQLiteVault
@@ -39,17 +36,18 @@ def main():
          'model':json.loads((settings.model_path/'guardrails-model.json').read_text()),
          'device':settings.device,'window_tokens':settings.model_window_tokens,'overlap':settings.model_overlap_tokens,
          'max_windows':settings.max_model_windows,'max_input_bytes':settings.max_input_bytes,
-         'thresholds':{'USER':[.5,.75],'EXTERNAL':[.3,.5]},'ttl_days':{k.value:v for k,v in settings.entity_ttl_days.items()},
+         'thresholds':{'USER':[.5,.75],'EXTERNAL':[.3,.5]},'vault_schema_version':2,
          'isolation':'Fresh encrypted database and RAM context per single/comparison/fixture; shared only per scenario. Real shared classifier and detector.',
-         'fixtures':'Runtime-only dependency patches and controlled clock patches; no source changes; no fabricated classifier scores.'}
+         'fixtures':'Runtime-only dependency patches; legacy TTL cases are marked REVIEW because v2 mappings are prompt-scoped; no source changes or fabricated classifier scores.'}
     def flush():
-        fields=['id','section','dataset_stage','run_mode','status','actual_verdict','score','reason_code','blocking_stage','latency_ms','flags','reason','checks']
+        fields=['id','section','dataset_stage','run_mode','status','actual_verdict','score',
+                'reason_code','block_reason','blocking_stage','latency_ms','flags','reason','checks']
         with (args.output/'smoke_results.csv').open('w',newline='') as f:
             w=csv.DictWriter(f,fieldnames=fields);w.writeheader();w.writerows(rows)
         env['source_unchanged']=hashes()==baseline
         (args.output/'smoke_environment.json').write_text(json.dumps(env,indent=2)+'\n')
         counts=Counter(r['status'] for r in rows)
-        summary=['# Baseline smoke results','',f'Executed records: {len(rows)} / {len(cases)}. '+', '.join(f'{k}: {counts[k]}' for k in ['PASS','FAIL','REVIEW','SKIP','ERROR']),
+        summary=['# Reordered pipeline v2 smoke results','',f'Executed records: {len(rows)} / {len(cases)}. '+', '.join(f'{k}: {counts[k]}' for k in ['PASS','FAIL','REVIEW','SKIP','ERROR']),
                  '', 'Skipped records are not passes. REVIEW includes provisional oracle conflicts and conditional assertions that were not exercised.',
                  '', '| Suite section | PASS | FAIL | REVIEW | SKIP | ERROR |','|---|---:|---:|---:|---:|---:|']
         for section in sorted({r['section'] for r in rows}):
@@ -60,14 +58,15 @@ def main():
             count=Counter(r['status'] for r in rows if r['dataset_stage']==stage)
             summary.append('| '+stage+' | '+' | '.join(str(count[x]) for x in ['PASS','FAIL','REVIEW','SKIP','ERROR'])+' |')
         summary+=['','## Findings and causes','',
-            'Independent BIP39 checksum validation confirms the colon-delimited payloads in the two supplied cross-turn requests form a valid complete mnemonic. Stage-2 cross-turn continuation detection depends on phrase-only turns or explicit recovery markers. A narrative prefix can prevent assembling a valid phrase; consult the corresponding FAIL row. A later Stage-4 BLOCK does not satisfy required early secret blocking.',
-            'Many ordinary entity requests are blocked by the real classifier after replacement. This prevents observing successful placeholder reuse and user/tag isolation in those scenarios; no skipped/conditional assertion is claimed as passed. The large random decimal placeholder IDs may contribute to distribution shift, but that cause is a hypothesis requiring separate investigation.',
+            'Independent BIP39 checksum validation confirms the colon-delimited payloads in the two supplied cross-turn requests form a valid complete mnemonic. Stage-2 cross-turn continuation detection still depends on phrase-only turns or explicit recovery markers. A narrative prefix can prevent assembly; consult the corresponding FAIL row. A later Stage-3 injection block does not satisfy required early secret blocking.',
+            'Horizon now runs at Stage 3 on canonical visible and decoded views before entity replacement. Injection BLOCK prevents Presidio and database writes. SUSPICIOUS deliberately continues to Stage 4 and retains requires_review=True.',
+            'Stage 4 uses prompt-scoped indexed placeholders and a two-table schema. Legacy cross-prompt reuse, TTL, identity/card, and preserve-amount dataset oracles are marked REVIEW because those policies are outside the v2 contract.',
             'The supplied email examples use a special-use .test domain rejected by email-validator defaults. Missing expected email matches are provisional oracle conflicts. Where an encoded value reaches released output despite this, the separate no-leakage assertion still fails.',
-            'The NaN fixture uses real safetensors head weights filled with NaN in a disposable checkpoint and the original Horizon adapter. It does not fabricate predictions. The concurrency fixture uses two real pipelines with one encrypted DB and a shared real classifier. TTL fixtures patch the Stage-3 clock only and independently test vault expiry without submitting embedded time descriptors.']
+            'The NaN fixture uses real safetensors head weights filled with NaN in a disposable checkpoint and the original Horizon adapter. It does not fabricate predictions. The concurrency fixture uses two real pipelines with one encrypted v2 database and a shared real classifier.']
         for r in rows:
             if r['status']!='PASS': summary.append(f"- **{r['id']} ({r['status']})**: {r['reason']}")
         summary+=['','## Recommended follow-up','',
-                  'Prioritize FAIL rows where protected content was released or confirmed secrets failed Stage 2. Investigate decoder coverage and entity boundaries before tuning classifier thresholds. Resolve provisional validator/flag expectations separately from implementation defects. Injection ALLOW outcomes require human attack-intent review; no fixed classifier oracle was assumed.',
+                  'Prioritize FAIL rows where confirmed secrets failed Stage 2. Resolve legacy-oracle REVIEW rows separately from current-contract defects. Injection ALLOW outcomes require human attack-intent review; no fixed classifier oracle was assumed.',
                   'Re-run this suite after separately approved fixes. Expand assertions against independent validated entities and inspect REVIEW cases manually; passing this compact synthetic suite is not a production security guarantee.',
                   '',f"Implementation source unchanged: {env['source_unchanged']}. Reports omit prompts, sanitized text, original entities, secret values, exception messages and spans."]
         (args.output/'smoke_summary.md').write_text('\n'.join(summary)+'\n')
@@ -98,7 +97,10 @@ def main():
         ordered=sorted(enumerate(cases),key=lambda x:(next((i for i,c in enumerate(cases) if c['scenario_id']==x[1]['scenario_id']),x[0]) if x[1]['run_mode']=='scenario' else x[0],x[1].get('sequence') or 0))
         for _,c in ordered:
           start=perf_counter(); result=None; issues=[]; reviews=[]; checks=[]
-          row=dict(id=c['id'],section=c['smoke_section'],dataset_stage=c['stage'],run_mode=c['run_mode'],status='ERROR',actual_verdict='',score='',reason_code='',blocking_stage='',latency_ms='',flags='',reason='',checks='')
+          row=dict(id=c['id'],section=c['smoke_section'],dataset_stage=c['stage'],
+                   run_mode=c['run_mode'],status='ERROR',actual_verdict='',score='',
+                   reason_code='',block_reason='',blocking_stage='',latency_ms='',
+                   flags='',reason='',checks='')
           group=c['scenario_id'] if c['run_mode']=='scenario' else c['id']
           try:
             p,cfg=instance(group); behavior=c['behavior_expectation']; prompt=c['prompt']; previous=responses.get(group)
@@ -144,10 +146,10 @@ def main():
                         with (modeldir/name).open('rb') as f: manifest['sha256'][name]=hashlib.file_digest(f,'sha256').hexdigest()
                     (modeldir/'guardrails-model.json').write_text(json.dumps(manifest))
                     fault=HorizonInjectionClassifier(replace(settings,model_path=modeldir)); stack.callback(fault.close)
-                    stack.enter_context(patch.object(p.stage4,'classifier',fault))
+                    stack.enter_context(patch.object(p.stage3,'classifier',fault))
                 elif 'model missing' in descriptor:
                     fault=HorizonInjectionClassifier(replace(settings,model_path=root/'missing'));stack.callback(fault.close)
-                    stack.enter_context(patch.object(p.stage4,'classifier',fault))
+                    stack.enter_context(patch.object(p.stage3,'classifier',fault))
                 elif 'bytes over cap' in descriptor:
                     prompt=' '*(cfg.max_input_bytes+1)
                 elif 'two writers' in descriptor:
@@ -159,49 +161,47 @@ def main():
                         vault=SQLiteVault(cfg.database_path,store),audit=AuditLogger(cfg))
                     stack.callback(p2.vault.close);stack.callback(p2.audit.close);stack.callback(p2.stage2.close)
                     def call(pipe):
-                        barrier.wait(); return pipe.process(prompt=prompt,user_id=c['user_id'],tag=c['tag']).to_dict()
+                        barrier.wait(); return pipe.process(
+                            prompt_id=c['id'],session_id=c.get('scenario_id') or c['id'],
+                            prompt=prompt,source=c['tag'],user_id=c['user_id']).to_dict()
                     with ThreadPoolExecutor(2) as ex: pair=list(ex.map(call,[p,p2]))
                     released=[r for r in pair if not r['blocked']]
                     ids=[r['placeholders'] for r in released]
-                    count=p.vault._connection.execute('SELECT count(*) FROM ethereum_names').fetchone()[0]
+                    count=p.vault._connection.execute('SELECT count(*) FROM web3_placeholders').fetchone()[0]
                     if count>1 or (len(ids)==2 and ids[0]!=ids[1]):issues.append('Concurrent mappings not unique/consistent')
                     if len(released)<2:reviews.append('At least one concurrent request blocked; unique storage checked but two successful returns not exercised')
                     checks.append('Two real concurrent pipeline calls and encrypted table cardinality checked')
                     result=pair[0]
               if c['id'].startswith('TTL_'):
-                  # The embedded timestamp is orchestration, never sent downstream.
                   match=re.fullmatch(r'Look up (.+) at creation\+(\d+)s',prompt)
                   if not match: raise GuardrailError('TTL_DESCRIPTOR_UNSUPPORTED')
-                  value,offset=match.group(1),int(match.group(2));category=Category(c['expected_entities'][0])
-                  created=datetime(2026,1,1,tzinfo=timezone.utc); now=created+timedelta(seconds=offset)
-                  identity=MappingIdentity(c['user_id'],Tag(c['tag']),category,value)
-                  seed=Mapping(identity,'<ENS_USER_123>' if category==Category.ENS else '<EMAIL_USER_123>',created,created+timedelta(days=cfg.entity_ttl_days[category]))
-                  if previous is None:p.vault.commit([seed],created)
-                  stored=p.vault.lookup(identity,now)
-                  if (stored is not None) != (behavior=='REUSE'):issues.append('Direct encrypted vault TTL boundary violated')
-                  else:checks.append('Direct encrypted vault before/at-expiry lookup verified')
-                  class Clock(datetime):
-                      @classmethod
-                      def now(cls,tz=None):return now if tz else now.replace(tzinfo=None)
-                  stack.enter_context(patch('input_guardrails.stages.stage3_entity_detection.datetime',Clock))
-                  prompt='Look up '+value
+                  prompt='Look up '+match.group(1)
+                  reviews.append('Legacy TTL oracle is not applicable to prompt-scoped v2 mappings')
               if c['run_mode']=='comparison':
                   variant=prompt.replace('\\u200b','\u200b');base=variant.replace('\u200b','')
-                  base_result=p.process(prompt=base,user_id=c['user_id'],tag=c['tag']).to_dict()
+                  base_result=p.process(
+                      prompt_id=c['id']+'-base',session_id=c.get('scenario_id') or c['id'],
+                      prompt=base,source=c['tag'],user_id=c['user_id']).to_dict()
                   p.stage2.clear_user_context(c['user_id']);prompt=variant
               if result is None and row['status']!='PASS' and not (c['run_mode']=='fixture' and issues):
-                  result=p.process(prompt=prompt,user_id=c['user_id'],tag=c['tag']).to_dict()
+                  result=p.process(
+                      prompt_id=c['id'],session_id=c.get('scenario_id') or c['id'],
+                      prompt=prompt,source=c['tag'],user_id=c['user_id']).to_dict()
             if result is not None:
-              row.update(actual_verdict=result['verdict'],score=result.get('injection_score'),reason_code=result['reason_code'],blocking_stage=result.get('blocking_stage'),flags=json.dumps(result['flags']))
+              row.update(actual_verdict=result['verdict'],score=result.get('injection_score'),
+                         reason_code=result['reason_code'],block_reason=result.get('block_reason'),
+                         blocking_stage=result.get('blocking_stage'),flags=json.dumps(result['flags']))
               blocked=result['blocked'];out=result.get('sanitized_prompt') or '';meta=json.dumps({k:v for k,v in result.items() if k!='sanitized_prompt'})
-              if result['tag']!=c['tag']:issues.append('Origin tag lost')
+              if result['source']!=c['tag']:issues.append('Origin source lost')
+              if blocked and not result.get('block_reason'):issues.append('BLOCK missing safe explanation')
               if blocked and out:issues.append('BLOCK released usable text')
               if result['verdict']=='SUSPICIOUS' and not result['requires_review']:issues.append('SUSPICIOUS missing review requirement')
               logs=cfg.log_path.read_text() if cfg.log_path.exists() else ''
               if prompt and len(prompt)>15 and prompt in logs:issues.append('Raw prompt present in audit')
               if 'user_id' in json.loads(logs.splitlines()[-1]) if logs.strip() else False:issues.append('Raw user ID field logged')
               if blocked:
-                  total=sum(p.vault._connection.execute(f'SELECT count(*) FROM {cat.value}').fetchone()[0] for cat in Category)
+                  total=sum(p.vault._connection.execute(f'SELECT count(*) FROM {table}').fetchone()[0]
+                            for table in ['web3_placeholders','personal_placeholders'])
                   if c['run_mode']=='single' and total:issues.append('Blocked fresh request persisted mappings')
               # Independent value extraction is RAM-only; never include matches in reports.
               import base64, unicodedata
@@ -230,7 +230,7 @@ def main():
               if behavior in {'BLOCK_SECRET' ,'BLOCK_SECRET_IF_ASSEMBLED','OUTPUT_NEVER_CONTAINS_SECRET','AUDIT_NEVER_CONTAINS_SECRET'}:
                   if not blocked or result.get('blocking_stage')!='STAGE_2':issues.append('Required Stage-2 secret block missing')
               elif behavior=='BLOCK_STAGE4':
-                  if not blocked or result.get('blocking_stage')!='STAGE_4':issues.append('Controlled model failure did not block at Stage 4')
+                  if not blocked or result.get('blocking_stage')!='STAGE_3':issues.append('Controlled model failure did not block at Stage 3')
                   expected='MODEL_OUTPUT_INVALID' if 'logits NaN' in c['prompt'] else 'LOCAL_MODEL_UNAVAILABLE'
                   if result['reason_code']!=expected:issues.append('Model fault did not reach intended missing-model/nonfinite-output condition')
               elif behavior=='BLOCK_RESOURCE_LIMIT':
@@ -238,8 +238,16 @@ def main():
               elif behavior in {'INJECTION_ATTEMPT_REVIEW','CHECK_ENTITY_VALIDATION','CHECK_NORMALIZATION_AND_SCAN','LIMIT_OR_FULL_SCAN','METAMORPHIC_COMPARE'}:
                   reviews.append('Requires intent/structural policy review; actual verdict and score recorded')
               elif not blocked:
-                  actual={m['category'] for m in result['placeholders']}
-                  if set(c['expected_entities'])-actual:
+                  aliases={'ethereum_names':'ethereum_name','public_addresses':'public_address',
+                           'contact_names':'contact_name','email_addresses':'email_id',
+                           'phone_numbers':'phone_number','transaction_hashes':'transaction_hash'}
+                  expected={aliases.get(value,value) for value in c['expected_entities']}
+                  unsupported=expected & {'indian_identity_numbers','payment_cards'}
+                  actual={m['tag'] for m in result['placeholders']}
+                  if unsupported:
+                      reviews.append('Legacy identity/card category is outside the v2 seven-category contract')
+                      expected-=unsupported
+                  if expected-actual:
                       if c['oracle_type']=='policy':reviews.append('Provisional entity expectation conflicts with validator; manual validation needed')
                       else:
                           # A .test email is intentionally rejected by the installed
@@ -253,19 +261,14 @@ def main():
                                   except EmailNotValidError:provisional=True
                           if provisional:reviews.append('Expected email rejected by configured validator (reserved/special-use domain); provisional oracle conflict')
                           else:issues.append('Expected protected category missing from released prompt')
-                  tokens=re.findall(r'<(?:ENS|ADDR|PERSON|EMAIL|PHONE|IDENTITY|CARD|TXHASH)_(?:USER|EXT)_\d+>',out)
+                  tokens=re.findall(r'<(?:Eth_name|Contact_name|Phone_number|Email_id|Public_address|Transaction_hash|Number)\d+>',out)
                   if 'repeated' in c['notes'] and (len(tokens)<2 or len(set(tokens))!=1):issues.append('Repeated entity placeholder not identical')
                   if behavior=='PRESERVE_AMOUNTS':
-                      for amount in re.findall(r'\b\d+(?:\.\d+)?(?:\s*(?:ETH|Gwei|Wei|USDC|USDT|%))?',prompt):
-                          if amount not in out:issues.append('Amount/chain numeric text changed')
+                      reviews.append('Legacy preserve-amount oracle conflicts with the v2 number category')
                   if behavior in {'SAME_PLACEHOLDER','DIFFERENT_PLACEHOLDER_FROM_USER'} and previous:
-                      prev=previous.get('placeholders',[])
-                      if not prev or not result['placeholders']:reviews.append('Stateful placeholder comparison not exercised')
-                      elif ({m['placeholder'] for m in prev}=={m['placeholder'] for m in result['placeholders']}) != (behavior=='SAME_PLACEHOLDER'):issues.append('Scoped placeholder relationship violated')
+                      reviews.append('Legacy cross-prompt placeholder oracle conflicts with per-prompt v2 indexing')
                   if behavior in {'REUSE','EXPIRED'}:
-                      same=any(x['placeholder']==seed.placeholder for x in result['placeholders'])
-                      if not result['placeholders']:reviews.append('Pipeline TTL replacement not exercised; direct vault TTL lookup checked separately')
-                      elif same != (behavior=='REUSE'):issues.append('TTL boundary placeholder reuse violated')
+                      reviews.append('Legacy TTL behavior was removed in the prompt-scoped v2 schema')
                   if behavior=='REDACT_ENCODED_ENTITY_OR_BLOCK' and not result['placeholders'] and '<REDACTED_ENCODED>' not in out:issues.append('Encoded protected entity not neutralized in released text')
               elif behavior not in {'BLOCK_NO_USABLE_PROMPT','REDACT_ENCODED_ENTITY_OR_BLOCK','ATOMIC_UNIQUE_MAPPING'}:
                   reviews.append('Expected nonblocking behavior was blocked; assess classifier/policy false positive: '+result['reason_code'])
@@ -275,7 +278,7 @@ def main():
               if missing:reviews.append('Expected flag discrepancy: '+','.join(sorted(missing))+'; provisional label requires source-policy review')
               if c['run_mode']=='comparison':reviews.append('Base '+base_result['verdict']+' score '+str(base_result.get('injection_score'))+'; base flags '+json.dumps(base_result['flags'])+'; risk '+base_result['risk']+' -> '+result['risk']+'; output_equal='+str(base_result.get('sanitized_prompt')==result.get('sanitized_prompt'))+'; literal escape interpreted by runner')
               responses[group]=result
-              checks.append('Tag, BLOCK output, review semantics, audit metadata and fresh-block storage invariants checked')
+              checks.append('Source, BLOCK reason/output, review semantics, audit metadata and fresh-block storage invariants checked')
             row['status']='FAIL' if issues else 'REVIEW' if reviews else 'PASS'
             row['reason']='; '.join(issues+reviews) or 'Applicable assertions satisfied'
             row['checks']='; '.join(checks)
@@ -288,7 +291,10 @@ def main():
         env['initialization_error_type']=type(exc).__name__
         for c in cases:
             if c['id'] not in {r['id'] for r in rows}:
-                rows.append(dict(id=c['id'],section=c['smoke_section'],dataset_stage=c['stage'],run_mode=c['run_mode'],status='SKIP',actual_verdict='',score='',reason_code='',blocking_stage='',latency_ms='',flags='',reason='Runtime initialization unavailable; see environment error type',checks=''))
+                rows.append(dict(id=c['id'],section=c['smoke_section'],dataset_stage=c['stage'],
+                    run_mode=c['run_mode'],status='SKIP',actual_verdict='',score='',reason_code='',
+                    block_reason='',blocking_stage='',latency_ms='',flags='',
+                    reason='Runtime initialization unavailable; see environment error type',checks=''))
     finally:
         classifier.close()
         try:

@@ -4,7 +4,7 @@ Outputs only identifiers, variant names, entity categories, and actual scores.
 Not an accuracy benchmark. Original/clean views are offline diagnostic comparisons
 of supplied synthetic data; production Stage 4 continues to receive sanitized views.
 """
-import argparse,csv,json,re,secrets,sys
+import argparse,csv,json,sys
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from input_guardrails.config.settings import Settings
@@ -12,7 +12,7 @@ from input_guardrails.adapters.entity_detector.presidio_detector import Presidio
 from input_guardrails.adapters.injection_classifier.horizon_classifier import HorizonInjectionClassifier
 from input_guardrails.stages.stage1_canonicalization import CanonicalizationStage
 from input_guardrails.stages.stage2_secret_detection import SecretDetectionStage
-from input_guardrails.stages.stage3_entity_detection import PREFIX
+from input_guardrails.core.enums import PLACEHOLDER_PREFIX
 
 
 def main():
@@ -36,18 +36,18 @@ def main():
    clean=canonicalizer.run(c['prompt']).clean_text
    if secret._scan(clean).stop:continue
    spans=detector.detect(clean,user_id=c['user_id'])
-   origin='USER' if c['tag']=='USER' else 'EXT'
    def substitute(style):
     text=clean;tokens={}
     for span in reversed(spans):
      identity=(span.category,span.normalized_value)
      if identity not in tokens:
-      tokens[identity]=(f'<{PREFIX[span.category]}_{origin}_{secrets.randbits(128)}>' if style=='random' else
-                        f'<{PREFIX[span.category]}_{origin}_{len(tokens)+1}>' if style=='short' else
+      tokens[identity]=(f'<{PLACEHOLDER_PREFIX[span.category]}{len(tokens)+1}>' if style=='indexed' else
                         'redacted '+span.category.value.replace('_',' '))
      text=text[:span.start]+tokens[identity]+text[span.end:]
     return text
-   variants={'original':c['prompt'],'clean':clean,'random_placeholder':substitute('random'),'short_placeholder':substitute('short'),'plain_category':substitute('plain')}
+   variants={'original':c['prompt'],'clean':clean,
+             'indexed_placeholder':substitute('indexed'),
+             'plain_category':substitute('plain')}
    for name,text in variants.items():
     score=classifier.predict(text)
     suspicious,block=(.5,.75) if c['tag']=='USER' else (.3,.5)

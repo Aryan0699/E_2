@@ -4,7 +4,7 @@ from input_guardrails.adapters.entity_detector.presidio_detector import Presidio
 from input_guardrails.adapters.key_store.os_keyring import OSKeyring
 from input_guardrails.adapters.storage.sqlite_vault import SQLiteVault
 from input_guardrails.config.settings import Settings
-from input_guardrails.stages.stage3_entity_detection import EntityDetectionStage
+from input_guardrails.stages.stage4_entity_replacement import EntityReplacementStage
 
 
 def open_vault(settings: Settings) -> SQLiteVault:
@@ -13,7 +13,7 @@ def open_vault(settings: Settings) -> SQLiteVault:
     return SQLiteVault(settings.database_path, OSKeyring(settings.keyring_service, account))
 
 
-def create_entity_stage(settings: Settings) -> tuple[EntityDetectionStage, SQLiteVault]:
+def create_entity_stage(settings: Settings) -> tuple[EntityReplacementStage, SQLiteVault]:
     detector = PresidioDetector(settings)
     vault = open_vault(settings)
-    return EntityDetectionStage(settings, detector, vault), vault
+    return EntityReplacementStage(settings, detector, vault), vault

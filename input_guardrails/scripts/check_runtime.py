@@ -15,7 +15,7 @@ from input_guardrails.core.exceptions import GuardrailError
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--stdin', action='store_true', help='Process caller-supplied real text')
-    parser.add_argument('--tag', choices=['USER', 'EXTERNAL'], default='USER')
+    parser.add_argument('--source', choices=['USER', 'EXTERNAL'], default='USER')
     args = parser.parse_args()
     try:
         with create_guardrail() as guardrail:
@@ -30,9 +30,16 @@ def main() -> int:
                     raise GuardrailError('INPUT_BYTE_LIMIT')
                 user_id = uuid4().hex
                 try:
-                    response = guardrail.process(raw.decode('utf-8'), user_id, args.tag)
+                    response = guardrail.process(
+                        prompt_id=uuid4().hex,
+                        session_id=uuid4().hex,
+                        prompt=raw.decode('utf-8'),
+                        source=args.source,
+                        user_id=user_id,
+                    )
                     result['request'] = {k: v for k, v in response.to_dict().items()
-                                         if k not in {'user_id', 'sanitized_prompt', 'placeholders'}}
+                                         if k not in {'user_id', 'session_id', 'prompt_id',
+                                                      'sanitized_prompt', 'placeholders'}}
                     result['placeholder_count'] = len(response.placeholders)
                 finally:
                     guardrail.clear_user_context(user_id)

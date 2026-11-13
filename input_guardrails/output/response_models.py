@@ -3,8 +3,10 @@ from dataclasses import asdict, dataclass
 @dataclass(frozen=True, repr=False)
 class GuardrailResponse:
     trace_id: str
+    prompt_id: str
+    session_id: str
     user_id: str
-    tag: str
+    source: str
     status: str
     verdict: str
     blocked: bool
@@ -12,6 +14,7 @@ class GuardrailResponse:
     risk: str
     flags: tuple[str, ...]
     reason_code: str
+    block_reason: str | None = None
     injection_score: float | None = None
     blocking_stage: str | None = None
     sanitized_prompt: str | None = None

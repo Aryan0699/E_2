@@ -1,3 +1,3 @@
-from input_guardrails.core.enums import Tag
+from input_guardrails.core.enums import Source
 
-THRESHOLDS = {Tag.USER: (0.50, 0.75), Tag.EXTERNAL: (0.30, 0.50)}
+THRESHOLDS = {Source.USER: (0.50, 0.75), Source.EXTERNAL: (0.30, 0.50)}

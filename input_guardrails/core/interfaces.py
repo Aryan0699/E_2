@@ -1,4 +1,3 @@
-from datetime import datetime
 from typing import Protocol
 from input_guardrails.core.types import Mapping, MappingIdentity
 
@@ -12,11 +11,9 @@ class EntityDetector(Protocol):
     def detect(self, text: str, *, user_id: str) -> list["EntitySpan"]: ...
 
 class Vault(Protocol):
-    def lookup(self, identity: MappingIdentity, now: datetime) -> Mapping | None: ...
-    def commit(self, pending: list[Mapping], now: datetime) -> dict[MappingIdentity, Mapping]:
-        """Atomically return canonical unexpired mappings after race reconciliation."""
+    def resolve(self, identities: list[MappingIdentity]) -> dict[MappingIdentity, Mapping]:
+        """Atomically reuse or allocate prompt-scoped indexed placeholders."""
         ...
-    def cleanup(self, now: datetime) -> int: ...
     def close(self) -> None: ...
 
 class KeyStore(Protocol):

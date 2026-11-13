@@ -4,8 +4,9 @@ from input_guardrails.core.interfaces import EntitySpan
 
 # Specific validated identifiers take priority over PERSON NER and numeric matches.
 PRIORITY = {category: i for i, category in enumerate((
-    Category.ENS, Category.EMAIL, Category.ADDRESS, Category.TXHASH,
-    Category.IDENTITY, Category.CARD, Category.PHONE, Category.PERSON))}
+    Category.ETHEREUM_NAME, Category.EMAIL_ID, Category.PUBLIC_ADDRESS,
+    Category.TRANSACTION_HASH, Category.PHONE_NUMBER, Category.CONTACT_NAME,
+    Category.NUMBER))}
 
 def resolve_spans(spans: list[EntitySpan], text: str, limit: int) -> list[EntitySpan]:
     if len(spans) > limit:

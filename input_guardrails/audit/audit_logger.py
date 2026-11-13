@@ -42,7 +42,10 @@ class AuditLogger:
             try:
                 if self._handler is None:
                     return False
-                if not re.fullmatch(r'[0-9a-f]{32}', event.trace_id) or not re.fullmatch(r'[0-9a-f]{64}', event.user_ref):
+                if (not re.fullmatch(r'[0-9a-f]{32}', event.trace_id)
+                    or any(not re.fullmatch(r'[0-9a-f]{64}', value) for value in (
+                        event.user_ref, event.session_ref, event.prompt_ref
+                    ))):
                     return False
                 fcntl.flock(self._lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 # Reopen under the shared lock in case another process rotated the file.

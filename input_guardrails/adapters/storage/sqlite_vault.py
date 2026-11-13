@@ -1,21 +1,36 @@
-"""Encrypted eight-table vault with short, conflict-rejecting transactions."""
+"""Encrypted two-table vault with atomic prompt-scoped placeholder allocation."""
 import os
+import re
 import stat
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from threading import RLock
-from input_guardrails.adapters.storage.encryption import SQLCipherEncryption, Encryption
+
 from input_guardrails.adapters.key_store.base import KeyStore
-from input_guardrails.core.enums import Category
+from input_guardrails.adapters.storage.encryption import Encryption, SQLCipherEncryption
+from input_guardrails.core.enums import Category, PLACEHOLDER_PREFIX
 from input_guardrails.core.exceptions import GuardrailError
 from input_guardrails.core.types import Mapping, MappingIdentity
 
 
-def timestamp(now: datetime) -> float:
-    if now.tzinfo is None or now.utcoffset() is None:
-        raise GuardrailError('AWARE_TIMESTAMP_REQUIRED')
-    return now.astimezone(timezone.utc).timestamp()
+WEB3_CATEGORIES = {
+    Category.ETHEREUM_NAME,
+    Category.PUBLIC_ADDRESS,
+    Category.TRANSACTION_HASH,
+}
+PERSONAL_CATEGORIES = {
+    Category.NUMBER,
+    Category.PHONE_NUMBER,
+    Category.CONTACT_NAME,
+    Category.EMAIL_ID,
+}
+TABLES = ('web3_placeholders', 'personal_placeholders')
+
+
+def table_for(category: Category) -> str:
+    category = Category(category)
+    return 'web3_placeholders' if category in WEB3_CATEGORIES else 'personal_placeholders'
 
 
 class SQLiteVault:
@@ -30,7 +45,6 @@ class SQLiteVault:
             if self.path.resolve() != self.path:
                 raise GuardrailError('UNSAFE_VAULT_PATH')
             os.chmod(self.path.parent, 0o700)
-            # O_NOFOLLOW and private precreation prevent symlink/permission races.
             lock_path = self.path.with_suffix('.init.lock')
             lock_fd = os.open(lock_path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
             try:
@@ -48,8 +62,7 @@ class SQLiteVault:
                     os.close(fd)
                 self._connection = self._encryption.connect(str(self.path), self._key)
                 with self._transaction():
-                    for category in Category:
-                        self._initialize_table(category)
+                    self._initialize_schema()
             finally:
                 os.close(lock_fd)
         except GuardrailError:
@@ -59,48 +72,56 @@ class SQLiteVault:
             self.close()
             raise GuardrailError('VAULT_INIT_FAILED') from None
 
-    def _create_table(self, table: str) -> None:
-        # Table names are generated internally from the Category enum only.
+    @staticmethod
+    def _allowed(categories: set[Category]) -> str:
+        return ','.join("'" + category.value + "'" for category in sorted(categories, key=str))
+
+    def _create_table(self, table: str, categories: set[Category]) -> None:
         self._connection.execute(f'''CREATE TABLE {table} (
             id INTEGER PRIMARY KEY,
-            original_value TEXT NOT NULL COLLATE BINARY,
-            placeholder TEXT NOT NULL UNIQUE,
             user_id TEXT NOT NULL COLLATE BINARY,
-            tag TEXT NOT NULL CHECK(tag IN ('USER','EXTERNAL')),
+            session_id TEXT NOT NULL COLLATE BINARY,
+            prompt_id TEXT NOT NULL COLLATE BINARY,
+            source TEXT NOT NULL CHECK(source IN ('USER','EXTERNAL')),
+            placeholder_name TEXT NOT NULL COLLATE BINARY,
+            placeholder_value TEXT NOT NULL COLLATE BINARY,
+            tag TEXT NOT NULL CHECK(tag IN ({self._allowed(categories)})),
             created_at REAL NOT NULL,
-            expires_at REAL NOT NULL CHECK(expires_at > created_at),
-            UNIQUE(user_id, tag, original_value))''')
+            UNIQUE(user_id, session_id, prompt_id, source, tag, placeholder_name),
+            UNIQUE(user_id, session_id, prompt_id, source, tag, placeholder_value)
+        )''')
 
-    def _initialize_table(self, category: Category) -> None:
-        table = category.value
-        columns = {row[1] for row in self._connection.execute(f'PRAGMA table_info({table})')}
-        expected = {'id', 'original_value', 'placeholder', 'user_id', 'tag', 'created_at', 'expires_at'}
-        if not columns:
-            self._create_table(table)
-        elif columns == expected | {'lookup_hmac'}:
-            # Migrate legacy vaults without decrypting to a plaintext file. All eight
-            # tables migrate in the caller's one transaction; any conflict rolls back.
-            replacement = table + '_direct_migration'
-            self._create_table(replacement)
-            self._connection.execute(f'''INSERT INTO {replacement}
-                (id, original_value, placeholder, user_id, tag, created_at, expires_at)
-                SELECT id, original_value, placeholder, user_id, tag, created_at, expires_at
-                FROM {table}''')
-            self._connection.execute(f'DROP TABLE {table}')
-            self._connection.execute(f'ALTER TABLE {replacement} RENAME TO {table}')
-        elif columns != expected:
+    def _initialize_schema(self) -> None:
+        existing = {
+            row[0] for row in self._connection.execute(
+                "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
+            )
+        }
+        if existing and existing != set(TABLES):
             raise GuardrailError('VAULT_SCHEMA_UNSUPPORTED')
-        self._connection.execute(f'CREATE INDEX IF NOT EXISTS idx_{table}_expiry ON {table}(expires_at)')
-        # Verify actual indexes rather than relying only on CREATE IF NOT EXISTS.
-        indexes = []
-        for row in self._connection.execute(f'PRAGMA index_list({table})').fetchall():
-            name = row[1].replace('"', '""')
-            columns = tuple(x[2] for x in self._connection.execute(f'PRAGMA index_info("{name}")'))
-            indexes.append((bool(row[2]), columns, bool(row[4])))
-        if ((True, ('user_id', 'tag', 'original_value'), False) not in indexes
-            or (True, ('placeholder',), False) not in indexes
-            or not any(cols == ('expires_at',) and not partial for _, cols, partial in indexes)):
-            raise GuardrailError('VAULT_INDEX_INVALID')
+        if not existing:
+            self._create_table('web3_placeholders', WEB3_CATEGORIES)
+            self._create_table('personal_placeholders', PERSONAL_CATEGORIES)
+            self._connection.execute('PRAGMA user_version=2')
+        if self._connection.execute('PRAGMA user_version').fetchone()[0] != 2:
+            raise GuardrailError('VAULT_SCHEMA_UNSUPPORTED')
+        expected = {
+            'id', 'user_id', 'session_id', 'prompt_id', 'source', 'placeholder_name',
+            'placeholder_value', 'tag', 'created_at',
+        }
+        for table in TABLES:
+            columns = {row[1] for row in self._connection.execute(f'PRAGMA table_info({table})')}
+            if columns != expected:
+                raise GuardrailError('VAULT_SCHEMA_UNSUPPORTED')
+            indexes = []
+            for row in self._connection.execute(f'PRAGMA index_list({table})'):
+                name = row[1].replace('"', '""')
+                columns = tuple(x[2] for x in self._connection.execute(f'PRAGMA index_info("{name}")'))
+                indexes.append((bool(row[2]), columns))
+            prefix = ('user_id', 'session_id', 'prompt_id', 'source', 'tag')
+            if ((True, prefix + ('placeholder_name',)) not in indexes or
+                (True, prefix + ('placeholder_value',)) not in indexes):
+                raise GuardrailError('VAULT_INDEX_INVALID')
 
     @contextmanager
     def _transaction(self):
@@ -114,84 +135,106 @@ class SQLiteVault:
             self._connection.execute('ROLLBACK')
             raise
 
-    def _lookup(self, identity: MappingIdentity, now: datetime) -> Mapping | None:
-        row = self._connection.execute(
-            f'SELECT placeholder, created_at, expires_at FROM {Category(identity.category).value} '
-            'WHERE user_id=? AND tag=? AND original_value=? AND expires_at>?',
-            (identity.user_id, identity.tag.value, identity.normalized_value, timestamp(now))).fetchone()
-        if row is None:
-            return None
-        return Mapping(identity, row[0], datetime.fromtimestamp(row[1], timezone.utc),
-                       datetime.fromtimestamp(row[2], timezone.utc))
+    @staticmethod
+    def _scope(identity: MappingIdentity) -> tuple[str, str, str, str, str]:
+        return (
+            identity.user_id,
+            identity.session_id,
+            identity.prompt_id,
+            identity.source.value,
+            identity.category.value,
+        )
 
-    def lookup(self, identity: MappingIdentity, now: datetime) -> Mapping | None:
-        with self._lock:
-            try:
-                if self._connection is None:
-                    raise GuardrailError('VAULT_CLOSED')
-                return self._lookup(identity, now)
-            except GuardrailError:
-                raise
-            except Exception:
-                raise GuardrailError('VAULT_LOOKUP_FAILED') from None
-
-    def commit(self, pending: list[Mapping], now: datetime) -> dict[MappingIdentity, Mapping]:
-        """Reject conflicts atomically: caller must rescan a fresh Stage-3 request.
-
-        No identifier substitution occurs after classification and no mappings
-        survive a failed/conflicting commit. No lock is held during inference.
-        """
-        result = {}
+    def resolve(self, identities: list[MappingIdentity]) -> dict[MappingIdentity, Mapping]:
+        """Reuse or allocate all prompt placeholders inside one write transaction."""
+        if len(set(identities)) != len(identities):
+            raise GuardrailError('DUPLICATE_MAPPING_IDENTITY')
+        if not identities:
+            return {}
+        request_scope = {
+            (item.user_id, item.session_id, item.prompt_id, item.source) for item in identities
+        }
+        if len(request_scope) != 1:
+            raise GuardrailError('MAPPING_SCOPE_MISMATCH')
+        now = datetime.now(timezone.utc)
+        result: dict[MappingIdentity, Mapping] = {}
         with self._lock:
             try:
                 with self._transaction():
-                    for mapping in pending:
-                        identity = mapping.identity
-                        if not mapping.valid_at(now):
-                            raise GuardrailError('MAPPING_EXPIRED_RETRY')
-                        existing = self._lookup(identity, now)
-                        if existing:
-                            if existing.placeholder != mapping.placeholder:
-                                raise GuardrailError('MAPPING_CONFLICT_RETRY')
-                            result[identity] = existing
+                    next_index: dict[Category, int] = {}
+                    for identity in identities:
+                        table = table_for(identity.category)
+                        scope = self._scope(identity)
+                        row = self._connection.execute(
+                            f'''SELECT placeholder_name, placeholder_value, created_at
+                                FROM {table}
+                                WHERE user_id=? AND session_id=? AND prompt_id=?
+                                  AND source=? AND tag=? AND placeholder_value=?''',
+                            (*scope, identity.normalized_value),
+                        ).fetchone()
+                        if row is not None:
+                            result[identity] = Mapping(
+                                identity, row[0], row[1],
+                                datetime.fromtimestamp(row[2], timezone.utc),
+                            )
                             continue
-                        table = Category(identity.category).value
+                        if identity.category not in next_index:
+                            prefix = PLACEHOLDER_PREFIX[identity.category]
+                            rows = self._connection.execute(
+                                f'''SELECT placeholder_name FROM {table}
+                                    WHERE user_id=? AND session_id=? AND prompt_id=?
+                                      AND source=? AND tag=?''',
+                                scope,
+                            ).fetchall()
+                            highest = 0
+                            pattern = re.compile(r'^<' + re.escape(prefix) + r'(\d+)>$')
+                            for stored in rows:
+                                match = pattern.fullmatch(stored[0])
+                                if match is None:
+                                    raise GuardrailError('PLACEHOLDER_FORMAT_INVALID')
+                                highest = max(highest, int(match.group(1)))
+                            next_index[identity.category] = highest + 1
+                        placeholder = (
+                            f'<{PLACEHOLDER_PREFIX[identity.category]}'
+                            f'{next_index[identity.category]}>'
+                        )
+                        next_index[identity.category] += 1
                         self._connection.execute(
-                            f'DELETE FROM {table} WHERE user_id=? AND tag=? AND original_value=? AND expires_at<=?',
-                            (identity.user_id, identity.tag.value, identity.normalized_value, timestamp(now)))
-                        self._connection.execute(f'''INSERT INTO {table}
-                            (original_value, placeholder, user_id, tag, created_at, expires_at)
-                            VALUES (?,?,?,?,?,?)''',
-                            (identity.normalized_value, mapping.placeholder, identity.user_id,
-                             identity.tag.value, timestamp(mapping.created_at), timestamp(mapping.expires_at)))
-                        result[identity] = mapping
+                            f'''INSERT INTO {table}
+                                (user_id, session_id, prompt_id, source,
+                                 placeholder_name, placeholder_value, tag, created_at)
+                                VALUES (?,?,?,?,?,?,?,?)''',
+                            (
+                                identity.user_id, identity.session_id, identity.prompt_id,
+                                identity.source.value, placeholder, identity.normalized_value,
+                                identity.category.value, now.timestamp(),
+                            ),
+                        )
+                        result[identity] = Mapping(
+                            identity, placeholder, identity.normalized_value, now,
+                        )
                 return result
             except GuardrailError:
                 raise
             except Exception:
-                raise GuardrailError('VAULT_COMMIT_FAILED') from None
-
-    def cleanup(self, now: datetime) -> int:
-        with self._lock:
-            try:
-                count = 0
-                with self._transaction():
-                    for category in Category:
-                        count += self._connection.execute(f'DELETE FROM {category.value} WHERE expires_at<=?', (timestamp(now),)).rowcount
-                return count
-            except GuardrailError:
-                raise
-            except Exception:
-                raise GuardrailError('VAULT_CLEANUP_FAILED') from None
+                raise GuardrailError('PLACEHOLDER_STORAGE_FAILED') from None
 
     def diagnostics(self) -> dict:
-        """Schema/encryption metadata only, never entity rows or keys."""
+        """Schema/encryption metadata only; never return mapping rows or keys."""
         with self._lock:
             try:
                 return {
                     'cipher_version': self._connection.execute('PRAGMA cipher_version').fetchone()[0],
-                    'cipher_integrity_errors': len(self._connection.execute('PRAGMA cipher_integrity_check').fetchall()),
-                    'tables': sorted(row[0] for row in self._connection.execute("SELECT name FROM sqlite_master WHERE type='table'")),
+                    'cipher_integrity_errors': len(
+                        self._connection.execute('PRAGMA cipher_integrity_check').fetchall()
+                    ),
+                    'schema_version': self._connection.execute('PRAGMA user_version').fetchone()[0],
+                    'tables': sorted(
+                        row[0] for row in self._connection.execute(
+                            "SELECT name FROM sqlite_master "
+                            "WHERE type='table' AND name NOT LIKE 'sqlite_%'"
+                        )
+                    ),
                     'database_mode': oct(self.path.stat().st_mode & 0o777),
                     'directory_mode': oct(self.path.parent.stat().st_mode & 0o777),
                 }

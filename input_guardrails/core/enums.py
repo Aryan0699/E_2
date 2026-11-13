@@ -1,8 +1,12 @@
 from enum import StrEnum
 
-class Tag(StrEnum):
+class Source(StrEnum):
     USER = "USER"
     EXTERNAL = "EXTERNAL"
+
+# Backward-compatible import name for internal callers while the public API uses
+# "source" consistently.
+Tag = Source
 
 class Verdict(StrEnum):
     ALLOW = "ALLOW"
@@ -10,11 +14,20 @@ class Verdict(StrEnum):
     BLOCK = "BLOCK"
 
 class Category(StrEnum):
-    ENS = "ethereum_names"
-    ADDRESS = "public_addresses"
-    PERSON = "contact_names"
-    EMAIL = "email_addresses"
-    PHONE = "phone_numbers"
-    IDENTITY = "indian_identity_numbers"
-    CARD = "payment_cards"
-    TXHASH = "transaction_hashes"
+    ETHEREUM_NAME = "ethereum_name"
+    CONTACT_NAME = "contact_name"
+    PHONE_NUMBER = "phone_number"
+    EMAIL_ID = "email_id"
+    PUBLIC_ADDRESS = "public_address"
+    TRANSACTION_HASH = "transaction_hash"
+    NUMBER = "number"
+
+PLACEHOLDER_PREFIX = {
+    Category.ETHEREUM_NAME: "Eth_name",
+    Category.CONTACT_NAME: "Contact_name",
+    Category.PHONE_NUMBER: "Phone_number",
+    Category.EMAIL_ID: "Email_id",
+    Category.PUBLIC_ADDRESS: "Public_address",
+    Category.TRANSACTION_HASH: "Transaction_hash",
+    Category.NUMBER: "Number",
+}

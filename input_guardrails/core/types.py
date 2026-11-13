@@ -1,23 +1,28 @@
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime
-from input_guardrails.core.enums import Category, Tag
+from input_guardrails.core.enums import Category, Source
 from input_guardrails.core.exceptions import GuardrailError
 
 @dataclass(frozen=True, repr=False)
 class Request:
+    prompt_id: str
+    session_id: str
     prompt: str
+    source: Source
     user_id: str
-    tag: Tag
 
     @classmethod
-    def validate(cls, prompt, user_id, tag):
-        if not isinstance(prompt, str) or not isinstance(user_id, str) or not user_id.strip():
+    def validate(cls, prompt_id, session_id, prompt, source, user_id):
+        identifiers = (prompt_id, session_id, user_id)
+        if (not isinstance(prompt, str) or any(
+            not isinstance(value, str) or not value.strip() for value in identifiers
+        )):
             raise GuardrailError("INVALID_ARGUMENT")
         try:
-            origin = Tag(tag)
+            origin = Source(source)
         except (ValueError, TypeError):
-            raise GuardrailError("INVALID_TAG") from None
-        return cls(prompt, user_id, origin)
+            raise GuardrailError("INVALID_SOURCE") from None
+        return cls(prompt_id, session_id, prompt, origin, user_id)
 
 @dataclass(frozen=True, repr=False)
 class DecodedSegment:
@@ -45,42 +50,26 @@ class SecretResult:
 @dataclass(frozen=True, repr=False)
 class MappingIdentity:
     user_id: str
-    tag: Tag
+    session_id: str
+    prompt_id: str
+    source: Source
     category: Category
     normalized_value: str
 
 @dataclass(frozen=True, repr=False)
 class Mapping:
     identity: MappingIdentity
-    placeholder: str
+    placeholder_name: str
+    placeholder_value: str
     created_at: datetime
-    expires_at: datetime
-
-    def valid_at(self, now: datetime) -> bool:
-        if now.tzinfo is None or self.expires_at.tzinfo is None:
-            raise ValueError("UTC_TIMESTAMP_REQUIRED")
-        return now < self.expires_at
-
-@dataclass(repr=False)
-class PendingMappings:
-    """Per-request identity cache. Vault lookup must precede allocation.
-
-    Stage 3 must reuse these entries for every repeated occurrence. Later vault
-    commits reconcile conflicts before returning text; blocked requests discard it.
-    """
-    entries: dict[MappingIdentity, Mapping] = field(default_factory=dict)
-
-    def add(self, mapping: Mapping) -> Mapping:
-        return self.entries.setdefault(mapping.identity, mapping)
-
-    def clear(self) -> None:
-        self.entries.clear()
 
 @dataclass(frozen=True)
 class AuditEvent:
     trace_id: str
     user_ref: str
-    tag: str
+    session_ref: str
+    prompt_ref: str
+    source: str
     stage_reached: str
     verdict: str
     reason_code: str

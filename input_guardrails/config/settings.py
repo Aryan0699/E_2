@@ -2,13 +2,9 @@ from dataclasses import dataclass, field, fields
 from pathlib import Path
 import math
 import os
-from types import MappingProxyType
 from typing import Mapping
-from input_guardrails.core.enums import Category
 
 ROOT = Path(__file__).resolve().parents[1]
-TTL_DAYS = {category: (15 if category in {Category.ENS, Category.ADDRESS, Category.PERSON} else 1)
-            for category in Category}
 
 @dataclass(frozen=True)
 class Settings:
@@ -29,10 +25,8 @@ class Settings:
     ambiguous_person_threshold: float = 0.95
     ambiguous_names: tuple[str, ...] = ("mark", "grace", "will")
     ens_suffixes: tuple[str, ...] = ("eth",)
-    identity_formats: tuple[str, ...] = ("aadhaar", "pan")
-    entity_ttl_days: Mapping[Category, int] = field(default_factory=lambda: MappingProxyType(dict(TTL_DAYS)))
     contact_aliases: Mapping[str, Mapping[str, str]] = field(default_factory=dict, repr=False)
-    database_path: Path = ROOT / "data/vault.db"
+    database_path: Path = ROOT / "data/vault_v2.db"
     log_path: Path = ROOT / "logs/guardrails.jsonl"
     max_input_bytes: int = 65536
     max_decode_candidates: int = 64
@@ -47,6 +41,8 @@ class Settings:
     max_concurrent_inference: int = 1
     max_context_users: int = 1024
     max_user_id_bytes: int = 1024
+    max_session_id_bytes: int = 1024
+    max_prompt_id_bytes: int = 1024
     history_turns: int = 5
     history_bytes: int = 1048576
     mnemonic_context_tokens: int = 12
@@ -72,18 +68,12 @@ class Settings:
             raise ValueError("INVALID_WINDOW_OVERLAP")
         if self.decode_depth > 2 or self.decode_expansion > 4 or self.history_turns > 5:
             raise ValueError("UNSAFE_CONFIGURATION")
-        if set(self.entity_ttl_days) != set(Category) or any(
-            not isinstance(v, int) or isinstance(v, bool) or v <= 0 for v in self.entity_ttl_days.values()
-        ):
-            raise ValueError("INVALID_ENTITY_TTL")
-        object.__setattr__(self, "entity_ttl_days", MappingProxyType(dict(self.entity_ttl_days)))
+        from types import MappingProxyType
         object.__setattr__(self, "contact_aliases", MappingProxyType({
             user: MappingProxyType(dict(aliases)) for user, aliases in self.contact_aliases.items()
         }))
         if not 0 <= self.person_threshold <= self.ambiguous_person_threshold <= 1:
             raise ValueError("INVALID_PERSON_THRESHOLDS")
-        if not set(self.identity_formats) <= {"aadhaar", "pan"}:
-            raise ValueError("UNSUPPORTED_IDENTITY_FORMAT")
         if not self.ens_suffixes or any(not suffix or "." in suffix for suffix in self.ens_suffixes):
             raise ValueError("INVALID_ENS_SUFFIX")
         if not 0.9 <= self.printable_ratio <= 1:

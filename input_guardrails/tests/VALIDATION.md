@@ -1,3 +1,24 @@
+Reordered pipeline v2 checks actually executed (2026-11-14):
+
+- Public API changed to `prompt_id, session_id, prompt, source, user_id`.
+- Stage 3 runs verified local Horizon before entity replacement. BLOCK stops before
+  Presidio/storage; SUSPICIOUS continues to Stage 4 with `requires_review=True`.
+- Stage 4 recognizes seven categories including generic numbers and uses prompt-scoped
+  indexed placeholders such as `<Eth_name1>` and `<Number1>`.
+- SQLCipher schema v2 has exactly `web3_placeholders` and `personal_placeholders`,
+  scoped by user/session/prompt/source/tag. The default is `vault_v2.db`.
+- Unittest discovery executed 18 tests: all passed, including two end-to-end real
+  Horizon + Presidio + SQLCipher tests.
+- Real OS-keyring vault check passed: SQLCipher 4.20, zero integrity errors, schema 2,
+  two tables, private permissions, and ordinary-SQLite rejection.
+- Real runtime initialization passed at pinned revision
+  `fc071c5754f8cf2edce9dc1d7fd3513ef9287007` with Transformers 5.17.0.
+- The updated 71-case compatibility run executed every record: PASS 33, FAIL 1,
+  REVIEW 37, SKIP 0, ERROR 0. The FAIL is the known cross-turn BIP39 narrative gap;
+  legacy v1 policy conflicts are REVIEW. Reports are in `smoke_reports/pipeline_v2/`.
+
+Historical validation follows.
+
 Milestone-one checks actually executed:
 
 - Python compileall and AST parsing: passed.

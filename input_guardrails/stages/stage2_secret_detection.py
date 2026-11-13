@@ -4,7 +4,7 @@ import re
 from collections import deque
 from threading import RLock
 from input_guardrails.config.settings import Settings
-from input_guardrails.core.enums import Tag
+from input_guardrails.core.enums import Source
 from input_guardrails.core.exceptions import DependencyUnavailable, GuardrailError
 from input_guardrails.core.types import Canonicalized, Request, SecretResult
 from input_guardrails.security.secret_patterns import (
@@ -25,7 +25,7 @@ class SecretDetectionStage:
         except (ImportError, ValueError, OSError):
             raise DependencyUnavailable('BIP39_UNAVAILABLE') from None
         self._words = frozenset(self._mnemonic.wordlist)
-        self._history: dict[str, deque[str]] = {}
+        self._history: dict[tuple[str, str], deque[str]] = {}
         self._bytes = 0
         self._lock = RLock()
         self._closed = False
@@ -102,13 +102,14 @@ class SecretDetectionStage:
             result = self._scan(view)
             if result.stop:
                 return result
-        if request.tag == Tag.EXTERNAL:
+        if request.source == Source.EXTERNAL:
             return SecretResult()
         if len(request.user_id.encode('utf-8')) > self.settings.max_user_id_bytes:
             return blocked('USER_ID_BYTE_LIMIT')
-        if request.user_id not in self._history and len(self._history) >= self.settings.max_context_users:
+        history_key = (request.user_id, request.session_id)
+        if history_key not in self._history and len(self._history) >= self.settings.max_context_users:
             return blocked('USER_CONTEXT_COUNT_LIMIT')
-        history = self._history.get(request.user_id, deque(maxlen=self.settings.history_turns))
+        history = self._history.get(history_key, deque(maxlen=self.settings.history_turns))
         # Only plain phrase-like continuations are joined across turns. Encoded
         # representations are not mixed into unrelated turns.
         turns = [*history, normalized.scan_text]
@@ -134,14 +135,17 @@ class SecretDetectionStage:
         new_size = sum(len(x.encode('utf-8')) for x in updated)
         if self._bytes - old_size + new_size > self.settings.history_bytes:
             return blocked('USER_CONTEXT_BYTE_LIMIT')
-        self._history[request.user_id] = updated
+        self._history[history_key] = updated
         self._bytes += new_size - old_size
         return SecretResult()
 
-    def clear_user_context(self, user_id: str) -> None:
+    def clear_user_context(self, user_id: str, session_id: str | None = None) -> None:
         with self._lock:
-            removed = self._history.pop(user_id, ())
-            self._bytes -= sum(len(x.encode('utf-8')) for x in removed)
+            keys = [key for key in self._history
+                    if key[0] == user_id and (session_id is None or key[1] == session_id)]
+            for key in keys:
+                removed = self._history.pop(key, ())
+                self._bytes -= sum(len(x.encode('utf-8')) for x in removed)
 
     def close(self) -> None:
         with self._lock:
