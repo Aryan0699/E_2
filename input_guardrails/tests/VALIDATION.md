@@ -5,12 +5,14 @@ Reordered pipeline v2 checks actually executed (2026-11-14):
   Presidio/storage; SUSPICIOUS continues to Stage 4 with `requires_review=True`.
 - Stage 4 recognizes seven categories including generic numbers and uses prompt-scoped
   indexed placeholders such as `<Eth_name1>` and `<Number1>`.
-- SQLCipher schema v2 has exactly `web3_placeholders` and `personal_placeholders`,
+- SQLCipher schema v3 has `web3_placeholders`, `personal_placeholders`, and
+  `tool_resolutions`,
   scoped by user/session/prompt/source/tag. The default is `vault_v2.db`.
-- Unittest discovery executed 18 tests: all passed, including two end-to-end real
+- Unittest discovery executed 24 tests: all passed, including two end-to-end real
   Horizon + Presidio + SQLCipher tests.
-- Real OS-keyring vault check passed: SQLCipher 4.20, zero integrity errors, schema 2,
-  two tables, private permissions, and ordinary-SQLite rejection.
+- The earlier real OS-keyring vault check passed at schema 2 with its two mapping
+  tables. The schema-3 resolver change was validated with isolated real SQLCipher
+  databases; the user's runtime vault/keyring was deliberately not opened or migrated.
 - Real runtime initialization passed at pinned revision
   `fc071c5754f8cf2edce9dc1d7fd3513ef9287007` with Transformers 5.17.0.
 - The updated 71-case compatibility run executed every record: PASS 33, FAIL 1,

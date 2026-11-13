@@ -63,6 +63,23 @@ class Mapping:
     placeholder_value: str
     created_at: datetime
 
+@dataclass(frozen=True, repr=False)
+class ResolutionIdentity:
+    user_id: str
+    session_id: str
+    prompt_id: str
+    source: Source
+    source_placeholder: str
+    source_category: Category
+    resolved_value: str
+    resolver: str
+
+@dataclass(frozen=True, repr=False)
+class StoredResolution:
+    identity: ResolutionIdentity
+    resolved_placeholder: str
+    created_at: datetime
+
 @dataclass(frozen=True)
 class AuditEvent:
     trace_id: str

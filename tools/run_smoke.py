@@ -36,7 +36,7 @@ def main():
          'model':json.loads((settings.model_path/'guardrails-model.json').read_text()),
          'device':settings.device,'window_tokens':settings.model_window_tokens,'overlap':settings.model_overlap_tokens,
          'max_windows':settings.max_model_windows,'max_input_bytes':settings.max_input_bytes,
-         'thresholds':{'USER':[.5,.75],'EXTERNAL':[.3,.5]},'vault_schema_version':2,
+         'thresholds':{'USER':[.5,.75],'EXTERNAL':[.3,.5]},'vault_schema_version':3,
          'isolation':'Fresh encrypted database and RAM context per single/comparison/fixture; shared only per scenario. Real shared classifier and detector.',
          'fixtures':'Runtime-only dependency patches; legacy TTL cases are marked REVIEW because v2 mappings are prompt-scoped; no source changes or fabricated classifier scores.'}
     def flush():

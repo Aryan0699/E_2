@@ -11,7 +11,9 @@ from input_guardrails.adapters.key_store.base import KeyStore
 from input_guardrails.adapters.storage.encryption import Encryption, SQLCipherEncryption
 from input_guardrails.core.enums import Category, PLACEHOLDER_PREFIX
 from input_guardrails.core.exceptions import GuardrailError
-from input_guardrails.core.types import Mapping, MappingIdentity
+from input_guardrails.core.types import (
+    Mapping, MappingIdentity, ResolutionIdentity, StoredResolution,
+)
 
 
 WEB3_CATEGORIES = {
@@ -25,7 +27,9 @@ PERSONAL_CATEGORIES = {
     Category.CONTACT_NAME,
     Category.EMAIL_ID,
 }
-TABLES = ('web3_placeholders', 'personal_placeholders')
+MAPPING_TABLES = ('web3_placeholders', 'personal_placeholders')
+RESOLUTION_TABLE = 'tool_resolutions'
+TABLES = (*MAPPING_TABLES, RESOLUTION_TABLE)
 
 
 def table_for(category: Category) -> str:
@@ -91,25 +95,56 @@ class SQLiteVault:
             UNIQUE(user_id, session_id, prompt_id, source, tag, placeholder_value)
         )''')
 
+    def _create_resolution_table(self) -> None:
+        allowed = self._allowed(set(Category))
+        self._connection.execute(f'''CREATE TABLE tool_resolutions (
+            id INTEGER PRIMARY KEY,
+            user_id TEXT NOT NULL COLLATE BINARY,
+            session_id TEXT NOT NULL COLLATE BINARY,
+            prompt_id TEXT NOT NULL COLLATE BINARY,
+            source TEXT NOT NULL CHECK(source IN ('USER','EXTERNAL')),
+            source_placeholder TEXT NOT NULL COLLATE BINARY,
+            resolved_placeholder TEXT NOT NULL COLLATE BINARY,
+            resolved_value TEXT NOT NULL COLLATE BINARY,
+            tag TEXT NOT NULL CHECK(tag IN ({allowed})),
+            resolver TEXT NOT NULL COLLATE BINARY,
+            created_at REAL NOT NULL,
+            UNIQUE(user_id, session_id, prompt_id, source, source_placeholder),
+            UNIQUE(user_id, session_id, prompt_id, source, resolved_placeholder)
+        )''')
+
     def _initialize_schema(self) -> None:
         existing = {
             row[0] for row in self._connection.execute(
                 "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
             )
         }
-        if existing and existing != set(TABLES):
-            raise GuardrailError('VAULT_SCHEMA_UNSUPPORTED')
+        version = self._connection.execute('PRAGMA user_version').fetchone()[0]
         if not existing:
             self._create_table('web3_placeholders', WEB3_CATEGORIES)
             self._create_table('personal_placeholders', PERSONAL_CATEGORIES)
-            self._connection.execute('PRAGMA user_version=2')
-        if self._connection.execute('PRAGMA user_version').fetchone()[0] != 2:
+            self._create_resolution_table()
+            self._connection.execute('PRAGMA user_version=3')
+            existing = set(TABLES)
+            version = 3
+        elif existing == set(MAPPING_TABLES) and version == 2:
+            # The only supported migration is the additive v2 -> v3 resolver table.
+            self._validate_mapping_tables()
+            self._create_resolution_table()
+            self._connection.execute('PRAGMA user_version=3')
+            existing = set(TABLES)
+            version = 3
+        if existing != set(TABLES) or version != 3:
             raise GuardrailError('VAULT_SCHEMA_UNSUPPORTED')
+        self._validate_mapping_tables()
+        self._validate_resolution_table()
+
+    def _validate_mapping_tables(self) -> None:
         expected = {
             'id', 'user_id', 'session_id', 'prompt_id', 'source', 'placeholder_name',
             'placeholder_value', 'tag', 'created_at',
         }
-        for table in TABLES:
+        for table in MAPPING_TABLES:
             columns = {row[1] for row in self._connection.execute(f'PRAGMA table_info({table})')}
             if columns != expected:
                 raise GuardrailError('VAULT_SCHEMA_UNSUPPORTED')
@@ -122,6 +157,31 @@ class SQLiteVault:
             if ((True, prefix + ('placeholder_name',)) not in indexes or
                 (True, prefix + ('placeholder_value',)) not in indexes):
                 raise GuardrailError('VAULT_INDEX_INVALID')
+
+    def _validate_resolution_table(self) -> None:
+        expected = {
+            'id', 'user_id', 'session_id', 'prompt_id', 'source',
+            'source_placeholder', 'resolved_placeholder', 'resolved_value',
+            'tag', 'resolver', 'created_at',
+        }
+        columns = {
+            row[1] for row in self._connection.execute(
+                f'PRAGMA table_info({RESOLUTION_TABLE})'
+            )
+        }
+        if columns != expected:
+            raise GuardrailError('VAULT_SCHEMA_UNSUPPORTED')
+        indexes = []
+        for row in self._connection.execute(f'PRAGMA index_list({RESOLUTION_TABLE})'):
+            name = row[1].replace('"', '""')
+            columns = tuple(
+                item[2] for item in self._connection.execute(f'PRAGMA index_info("{name}")')
+            )
+            indexes.append((bool(row[2]), columns))
+        prefix = ('user_id', 'session_id', 'prompt_id', 'source')
+        if ((True, prefix + ('source_placeholder',)) not in indexes or
+            (True, prefix + ('resolved_placeholder',)) not in indexes):
+            raise GuardrailError('VAULT_INDEX_INVALID')
 
     @contextmanager
     def _transaction(self):
@@ -218,6 +278,170 @@ class SQLiteVault:
                 raise
             except Exception:
                 raise GuardrailError('PLACEHOLDER_STORAGE_FAILED') from None
+
+    @staticmethod
+    def _source_value(source) -> str:
+        value = getattr(source, 'value', source)
+        if value not in ('USER', 'EXTERNAL'):
+            raise GuardrailError('INVALID_SOURCE')
+        return value
+
+    def lookup_placeholders(self, *, user_id: str, session_id: str, prompt_id: str,
+                            source, placeholder_names: set[str]) -> dict[str, Mapping]:
+        """Direct scoped lookup for placeholders already created by Stage 4."""
+        if not placeholder_names:
+            return {}
+        if len(placeholder_names) > 512 or any(
+            not isinstance(name, str) or len(name) > 128 for name in placeholder_names
+        ):
+            raise GuardrailError('RESOLVE_PLACEHOLDER_LIMIT')
+        source_value = self._source_value(source)
+        marks = ','.join('?' for _ in placeholder_names)
+        values = tuple(sorted(placeholder_names))
+        found: dict[str, Mapping] = {}
+        with self._lock:
+            try:
+                for table in MAPPING_TABLES:
+                    rows = self._connection.execute(
+                        f'''SELECT placeholder_name, placeholder_value, tag, created_at
+                            FROM {table}
+                            WHERE user_id=? AND session_id=? AND prompt_id=? AND source=?
+                              AND placeholder_name IN ({marks})''',
+                        (user_id, session_id, prompt_id, source_value, *values),
+                    ).fetchall()
+                    for name, value, tag, created_at in rows:
+                        category = Category(tag)
+                        identity = MappingIdentity(
+                            user_id, session_id, prompt_id, source, category, value,
+                        )
+                        found[name] = Mapping(
+                            identity, name, value,
+                            datetime.fromtimestamp(created_at, timezone.utc),
+                        )
+                return found
+            except GuardrailError:
+                raise
+            except Exception:
+                raise GuardrailError('PLACEHOLDER_LOOKUP_FAILED') from None
+
+    def resolve_tool_values(self, identities: list[ResolutionIdentity]) -> dict[str, StoredResolution]:
+        """Idempotently allocate encrypted <ResolvedN> mappings in one transaction."""
+        if not identities:
+            return {}
+        if len(identities) > 512:
+            raise GuardrailError('RESOLVE_PLACEHOLDER_LIMIT')
+        scope = {
+            (item.user_id, item.session_id, item.prompt_id, self._source_value(item.source))
+            for item in identities
+        }
+        if len(scope) != 1 or len({item.source_placeholder for item in identities}) != len(identities):
+            raise GuardrailError('RESOLUTION_SCOPE_MISMATCH')
+        prefixes = '|'.join(re.escape(value) for value in PLACEHOLDER_PREFIX.values())
+        source_pattern = re.compile(r'^<(?:' + prefixes + r')[1-9]\d*>$')
+        if any(
+            source_pattern.fullmatch(item.source_placeholder) is None
+            or not item.resolved_value or len(item.resolved_value.encode('utf-8')) > 2048
+            or not re.fullmatch(r'[a-z0-9_.:-]{1,64}', item.resolver)
+            for item in identities
+        ):
+            raise GuardrailError('INVALID_RESOLUTION')
+        user_id, session_id, prompt_id, source_value = next(iter(scope))
+        now = datetime.now(timezone.utc)
+        output: dict[str, StoredResolution] = {}
+        with self._lock:
+            try:
+                with self._transaction():
+                    rows = self._connection.execute(
+                        f'''SELECT resolved_placeholder FROM {RESOLUTION_TABLE}
+                            WHERE user_id=? AND session_id=? AND prompt_id=? AND source=?''',
+                        (user_id, session_id, prompt_id, source_value),
+                    ).fetchall()
+                    highest = 0
+                    for row in rows:
+                        match = re.fullmatch(r'<Resolved(\d+)>', row[0])
+                        if match is None:
+                            raise GuardrailError('RESOLVED_PLACEHOLDER_FORMAT_INVALID')
+                        highest = max(highest, int(match.group(1)))
+                    next_index = highest + 1
+                    for identity in identities:
+                        row = self._connection.execute(
+                            f'''SELECT resolved_placeholder, resolved_value, tag, resolver, created_at
+                                FROM {RESOLUTION_TABLE}
+                                WHERE user_id=? AND session_id=? AND prompt_id=? AND source=?
+                                  AND source_placeholder=?''',
+                            (user_id, session_id, prompt_id, source_value,
+                             identity.source_placeholder),
+                        ).fetchone()
+                        if row is not None:
+                            stored_identity = ResolutionIdentity(
+                                user_id, session_id, prompt_id, identity.source,
+                                identity.source_placeholder, Category(row[2]), row[1], row[3],
+                            )
+                            output[identity.source_placeholder] = StoredResolution(
+                                stored_identity, row[0],
+                                datetime.fromtimestamp(row[4], timezone.utc),
+                            )
+                            continue
+                        resolved_name = f'<Resolved{next_index}>'
+                        next_index += 1
+                        self._connection.execute(
+                            f'''INSERT INTO {RESOLUTION_TABLE}
+                                (user_id, session_id, prompt_id, source, source_placeholder,
+                                 resolved_placeholder, resolved_value, tag, resolver, created_at)
+                                VALUES (?,?,?,?,?,?,?,?,?,?)''',
+                            (
+                                user_id, session_id, prompt_id, source_value,
+                                identity.source_placeholder, resolved_name,
+                                identity.resolved_value, identity.source_category.value,
+                                identity.resolver, now.timestamp(),
+                            ),
+                        )
+                        output[identity.source_placeholder] = StoredResolution(
+                            identity, resolved_name, now,
+                        )
+                return output
+            except GuardrailError:
+                raise
+            except Exception:
+                raise GuardrailError('RESOLUTION_STORAGE_FAILED') from None
+
+    def lookup_resolved(self, *, user_id: str, session_id: str, prompt_id: str,
+                        source, resolved_names: set[str]) -> dict[str, StoredResolution]:
+        """Trusted executor lookup; this method returns values and must not face the LLM."""
+        if not resolved_names:
+            return {}
+        if len(resolved_names) > 512 or any(
+            re.fullmatch(r'<Resolved[1-9]\d*>', name) is None for name in resolved_names
+        ):
+            raise GuardrailError('INVALID_RESOLVED_PLACEHOLDER')
+        source_value = self._source_value(source)
+        marks = ','.join('?' for _ in resolved_names)
+        values = tuple(sorted(resolved_names))
+        with self._lock:
+            try:
+                rows = self._connection.execute(
+                    f'''SELECT source_placeholder, resolved_placeholder, resolved_value,
+                               tag, resolver, created_at
+                        FROM {RESOLUTION_TABLE}
+                        WHERE user_id=? AND session_id=? AND prompt_id=? AND source=?
+                          AND resolved_placeholder IN ({marks})''',
+                    (user_id, session_id, prompt_id, source_value, *values),
+                ).fetchall()
+                output = {}
+                for source_name, resolved_name, value, tag, resolver, created_at in rows:
+                    identity = ResolutionIdentity(
+                        user_id, session_id, prompt_id, source, source_name,
+                        Category(tag), value, resolver,
+                    )
+                    output[resolved_name] = StoredResolution(
+                        identity, resolved_name,
+                        datetime.fromtimestamp(created_at, timezone.utc),
+                    )
+                return output
+            except GuardrailError:
+                raise
+            except Exception:
+                raise GuardrailError('RESOLUTION_LOOKUP_FAILED') from None
 
     def diagnostics(self) -> dict:
         """Schema/encryption metadata only; never return mapping rows or keys."""

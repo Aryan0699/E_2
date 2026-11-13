@@ -7,8 +7,9 @@ A local four-stage Python input-security pipeline:
 3. local Horizon prompt-injection classification;
 4. Presidio/entity detection, indexed replacement, and encrypted persistence.
 
-The component returns a structured decision and sanitized text. It does not call a
-main LLM, execute tools, authorize wallet operations, or sign transactions.
+The four-stage component returns a structured decision and sanitized text. It does
+not call a main LLM, authorize wallet operations, or sign transactions. The separate
+optional resolve tool rewrites stored placeholders but does not execute transactions.
 
 Documentation:
 
@@ -17,6 +18,8 @@ Documentation:
 - [`INPUT_PIPELINE_SPEC.md`](INPUT_PIPELINE_SPEC.md) — normative requirements;
 - [`ARCHITECTURE_TECH_STACK_AND_STORAGE.md`](ARCHITECTURE_TECH_STACK_AND_STORAGE.md) —
   short architecture, technology, and storage reference.
+- [`docs/tools/resolve/README.md`](docs/tools/resolve/README.md) — resolve-tool request,
+  response, provider, persistence, and log flow.
 
 ## Installation
 
@@ -119,14 +122,15 @@ Send <Number1> ETH to <Eth_name1> and <Number2> USDC to <Eth_name2>
 Another `prompt_id` starts each category at 1 again. Retrying the same scoped prompt
 reuses stored values and continues indexing for newly introduced values.
 
-## Encrypted vault v2
+## Encrypted vault v3
 
 Default database: `input_guardrails/data/vault_v2.db`.
 
-The SQLCipher database has exactly two mapping tables:
+The SQLCipher database has two Stage-4 mapping tables and one tool-resolution table:
 
 - `web3_placeholders`: `ethereum_name`, `public_address`, `transaction_hash`;
 - `personal_placeholders`: `number`, `phone_number`, `contact_name`, `email_id`.
+- `tool_resolutions`: encrypted source-placeholder to `<ResolvedN>` mappings.
 
 Each row stores `user_id`, `session_id`, `prompt_id`, `source`, `placeholder_name`,
 normalized `placeholder_value`, category `tag`, and creation time. Unique indexes
@@ -135,7 +139,8 @@ are atomic across concurrent connections.
 
 The previous eight-table TTL schema is intentionally incompatible and is not silently
 migrated because it lacks prompt/session scope and uses different placeholder
-semantics. The v2 default uses a new database path and OS-keyring credential.
+semantics. The current default path was introduced with v2; opening it now performs
+the validated additive v2-to-v3 migration that creates only `tool_resolutions`.
 
 ## Response behavior
 

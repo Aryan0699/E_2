@@ -1,4 +1,4 @@
-"""Real SQLCipher tests for prompt-scoped two-table placeholder storage."""
+"""Real SQLCipher tests for v3 prompt mappings and tool resolutions."""
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import sqlite3
@@ -8,10 +8,10 @@ import unittest
 
 from sqlcipher3 import dbapi2
 
-from input_guardrails.adapters.storage.sqlite_vault import SQLiteVault, TABLES
+from input_guardrails.adapters.storage.sqlite_vault import MAPPING_TABLES, SQLiteVault, TABLES
 from input_guardrails.core.enums import Category, Source
 from input_guardrails.core.exceptions import GuardrailError
-from input_guardrails.core.types import MappingIdentity
+from input_guardrails.core.types import MappingIdentity, ResolutionIdentity
 
 
 class StaticTestKeyStore:
@@ -39,11 +39,11 @@ class PromptScopedVaultTests(unittest.TestCase):
         self.addCleanup(vault.close)
         return vault
 
-    def test_encryption_two_tables_schema_indexes_and_permissions(self):
+    def test_encryption_three_tables_schema_indexes_and_permissions(self):
         vault = self.vault()
         diagnostic = vault.diagnostics()
         self.assertEqual(diagnostic['tables'], sorted(TABLES))
-        self.assertEqual(diagnostic['schema_version'], 2)
+        self.assertEqual(diagnostic['schema_version'], 3)
         self.assertTrue(diagnostic['cipher_version'])
         self.assertEqual(diagnostic['cipher_integrity_errors'], 0)
         self.assertEqual(diagnostic['database_mode'], '0o600')
@@ -52,7 +52,7 @@ class PromptScopedVaultTests(unittest.TestCase):
             'id', 'user_id', 'session_id', 'prompt_id', 'source', 'placeholder_name',
             'placeholder_value', 'tag', 'created_at',
         }
-        for table in TABLES:
+        for table in MAPPING_TABLES:
             columns = {row[1] for row in vault._connection.execute(f'PRAGMA table_info({table})')}
             self.assertEqual(columns, expected)
             plans = vault._connection.execute(
@@ -62,6 +62,14 @@ class PromptScopedVaultTests(unittest.TestCase):
                 ('u', 's', 'p', 'USER', 'number', '1'),
             ).fetchall()
             self.assertTrue(any('INDEX' in row[3] for row in plans))
+        resolution_columns = {
+            row[1] for row in vault._connection.execute('PRAGMA table_info(tool_resolutions)')
+        }
+        self.assertEqual(resolution_columns, {
+            'id', 'user_id', 'session_id', 'prompt_id', 'source',
+            'source_placeholder', 'resolved_placeholder', 'resolved_value',
+            'tag', 'resolver', 'created_at',
+        })
         ordinary = sqlite3.connect(f'file:{self.path}?mode=ro', uri=True)
         try:
             with self.assertRaises(sqlite3.DatabaseError):
@@ -138,6 +146,26 @@ class PromptScopedVaultTests(unittest.TestCase):
             'SELECT count(*) FROM web3_placeholders'
         ).fetchone()[0], 1)
 
+    def test_concurrent_connections_allocate_one_consistent_tool_resolution(self):
+        first, second = self.vault(), self.vault()
+        item = ResolutionIdentity(
+            'user-a', 'session-a', 'prompt-a', Source.USER,
+            '<Public_address1>', Category.PUBLIC_ADDRESS,
+            '0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'vault_direct',
+        )
+        barrier = Barrier(2)
+
+        def resolve(vault):
+            barrier.wait(timeout=10)
+            return vault.resolve_tool_values([item])['<Public_address1>'].resolved_placeholder
+
+        with ThreadPoolExecutor(2) as pool:
+            names = list(pool.map(resolve, (first, second)))
+        self.assertEqual(names, ['<Resolved1>', '<Resolved1>'])
+        self.assertEqual(first._connection.execute(
+            'SELECT count(*) FROM tool_resolutions'
+        ).fetchone()[0], 1)
+
     def test_version_one_schema_is_rejected_without_modification(self):
         self.path.parent.mkdir(mode=0o700, parents=True)
         connection = __import__(
@@ -148,6 +176,28 @@ class PromptScopedVaultTests(unittest.TestCase):
         with self.assertRaises(GuardrailError) as caught:
             SQLiteVault(self.path, self.store)
         self.assertEqual(caught.exception.code, 'VAULT_SCHEMA_UNSUPPORTED')
+
+    def test_version_two_mapping_tables_migrate_additively_to_version_three(self):
+        vault = self.vault()
+        item = identity(Category.NUMBER, '5')
+        vault.resolve([item])
+        vault._connection.execute('DROP TABLE tool_resolutions')
+        vault._connection.execute('PRAGMA user_version=2')
+        vault.close()
+
+        migrated = SQLiteVault(self.path, self.store)
+        self.addCleanup(migrated.close)
+        self.assertEqual(migrated.diagnostics()['schema_version'], 3)
+        self.assertEqual(
+            migrated.lookup_placeholders(
+                user_id='user-a', session_id='session-a', prompt_id='prompt-a',
+                source=Source.USER, placeholder_names={'<Number1>'},
+            )['<Number1>'].placeholder_value,
+            '5',
+        )
+        self.assertEqual(migrated._connection.execute(
+            'SELECT count(*) FROM tool_resolutions'
+        ).fetchone()[0], 0)
 
 
 if __name__ == '__main__':

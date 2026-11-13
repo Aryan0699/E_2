@@ -1,5 +1,11 @@
 # Input Guardrails: Architecture, Tech Stack, and Storage
 
+**Current implementation:** v0.3.0 / vault schema v3
+
+Injection classification happens before placeholder creation. Unsafe prompts are
+therefore blocked before entity detection or storage, while SUSPICIOUS prompts
+continue so downstream code can review sanitized content.
+
 ## Architecture
 
 ```text
@@ -27,6 +33,32 @@ Sanitized GuardrailResponse + metadata-only audit event
 SUSPICIOUS continues through Stage 4. BLOCK at Stage 2 or 3 prevents entity detection
 and database writes.
 
+The public call is:
+
+```python
+pipeline.process(prompt_id, session_id, prompt, source, user_id)
+```
+
+`source` must be `USER` or `EXTERNAL`. The caller owns authentication and ID
+generation. `prompt_id` defines the placeholder counter scope, `session_id` isolates
+conversation history, and `user_id` isolates users.
+
+### Component ownership
+
+| Component | Responsibility |
+|---|---|
+| `main.py` / `bootstrap.py` | Construct model, detector, vault, audit logger, and pipeline |
+| `core/pipeline.py` | Validate, enforce the one-instance gate, order stages, fail closed, build response/audit event |
+| Stages 1-2 | Build canonical request views and maintain bounded session secret history |
+| Horizon worker / Stage 3 | Own model lifecycle, token windows, score, and injection verdict |
+| Presidio detector / Stage 4 | Detect and normalize spans, resolve overlap, replace entities, request atomic mappings |
+| SQLCipher vault | Allocate prompt-scoped mappings and persist them encrypted |
+| Audit logger | Write metadata-only operational records |
+
+One pipeline instance accepts one active request. A concurrent request to the same
+object receives `PIPELINE_BUSY`; separate instances can process independently. When
+instances share a vault, `BEGIN IMMEDIATE` serializes placeholder allocation.
+
 ## Tech stack
 
 | Area | Technology |
@@ -50,7 +82,7 @@ and database writes.
 
 Only for the active request:
 
-- original prompt and five request fields;
+- all five request fields, including the original prompt;
 - canonical/scan text and decoded segments;
 - detected secret/entity spans and normalized values;
 - Horizon token windows, score, and verdict;
@@ -58,6 +90,14 @@ Only for the active request:
 
 Decoded text, spans, and entity originals are never written to audit logs or public
 response metadata. Python reference cleanup is not physical RAM zeroization.
+
+```text
+prompt -> clean_text/scan_text/decoded_segments -> Horizon views
+       -> entity spans -> normalized mapping identities -> sanitized_prompt
+
+prompt_id + session_id + source + user_id
+       -> history/vault isolation and response identifiers
+```
 
 ### Pipeline-process RAM
 
@@ -83,6 +123,37 @@ The OS credential service stores one random 32-byte SQLCipher key. The SHA-256 h
 of the absolute database path is only its account label, not the key. The key is not
 stored in source, `.env`, reports, logs, or the database.
 
+The account label is not an authorization mechanism and the key is not derived from
+the path. OS credential-store permissions decide whether the running account may
+retrieve it. Mapping rows use direct parameterized SQL lookups; schema v3 has no HMAC
+lookup column.
+
+### Encryption lifecycle
+
+```text
+First open
+  -> lock initialization
+  -> generate a random 32-byte key in the approved OS keyring
+  -> create/open the SQLCipher file with that key
+  -> create and validate schema v3
+
+Later open
+  -> retrieve the same key under OS keyring access controls
+  -> SQLCipher decrypts pages as the process reads them
+
+Write
+  -> BEGIN IMMEDIATE
+  -> direct scoped lookup and placeholder allocation
+  -> SQLCipher encrypts committed pages
+
+Close
+  -> close SQLCipher connection
+  -> clear the vault object's key-byte reference
+```
+
+An existing non-empty database without its matching keyring entry is rejected. The
+file path, path hash, or database file alone is insufficient to open the vault.
+
 ### SQLCipher vault
 
 Default path:
@@ -91,12 +162,13 @@ Default path:
 input_guardrails/data/vault_v2.db
 ```
 
-Two encrypted tables are used:
+Three encrypted tables are used:
 
-| Table | Allowed category tags |
+| Table | Purpose |
 |---|---|
 | `web3_placeholders` | `ethereum_name`, `public_address`, `transaction_hash` |
 | `personal_placeholders` | `number`, `phone_number`, `contact_name`, `email_id` |
+| `tool_resolutions` | successful `<ResolvedN>` mappings for trusted execution |
 
 Each row stores:
 
@@ -111,6 +183,9 @@ tag (entity category)
 created_at
 ```
 
+`tool_resolutions` stores the same user/session/prompt/source scope plus the source
+placeholder, `<ResolvedN>`, resolved value, source tag, resolver name, and timestamp.
+
 The complete isolation scope is:
 
 ```text
@@ -120,6 +195,21 @@ The complete isolation scope is:
 For each tag, values receive `<...1>`, `<...2>`, and so on. A new prompt ID restarts
 every category at 1. The vault does not store prompts, decoded segments, injection
 scores, Stage-2 history, or audit events.
+
+```text
+ethereum_name     <Eth_name1>
+contact_name      <Contact_name1>
+phone_number      <Phone_number1>
+email_id          <Email_id1>
+public_address    <Public_address1>
+transaction_hash  <Transaction_hash1>
+number            <Number1>
+```
+
+Repeated normalized values reuse a placeholder only inside
+`(user_id, session_id, prompt_id, source, tag)`. Different prompt IDs start new
+counters. Schema v3 has no TTL or cross-prompt reuse. Stage 4 writes immediately and
+atomically for both ALLOW and SUSPICIOUS outcomes.
 
 ### Audit files
 
@@ -139,6 +229,23 @@ secrets, keys, and exception tracebacks are excluded.
 `input_guardrails/data/models/horizon/` contains the downloaded tokenizer,
 configuration, safetensors weights, and SHA-256 manifest. These large reproducible
 artifacts are excluded from Git.
+
+## Storage matrix
+
+| Data | Request RAM | Process/worker RAM | SQLCipher | OS keyring | Audit JSONL | Response |
+|---|---:|---:|---:|---:|---:|---:|
+| Original prompt object | Yes | No long-term copy | No | No | No | No |
+| Sanitized canonical prompt | Yes | No long-term copy | No | No | No | Yes when not blocked |
+| Canonical/decoded views | Yes | Temporary inference copy | No | No | No | No |
+| Raw entity value | Yes | Temporary mapping object | Normalized value | No | No | No |
+| Placeholder and tag | Yes | Temporary mapping object | Yes | No | Count only | Yes when not blocked |
+| Injection score | Yes | Temporary worker result | No | No | Yes | Yes |
+| Stage-2 USER history | No after request | Up to five turns per user/session | No | No | No | No |
+| SQLCipher key | No | Yes while vault is open | No | Yes | No | No |
+| Raw IDs | Yes | Used for isolation | Yes | No | HMAC references only | Yes |
+
+Rows do not expire automatically. The application must define retention and deletion.
+Permanent vault removal also requires removal of its matching keyring credential.
 
 ## Output and persistence
 

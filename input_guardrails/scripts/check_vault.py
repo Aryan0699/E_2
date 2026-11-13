@@ -19,7 +19,9 @@ def main() -> int:
         return 1
     try:
         report = vault.diagnostics()
-        report['two_tables'] = report['tables'] == ['personal_placeholders', 'web3_placeholders']
+        report['expected_tables'] = report['tables'] == [
+            'personal_placeholders', 'tool_resolutions', 'web3_placeholders',
+        ]
         report['keyring_roundtrip'] = 'PASSED'
         report['lookup_schema'] = 'prompt_scoped_direct'
         connection = sqlite3.connect(f'file:{settings.database_path}?mode=ro', uri=True)
@@ -31,7 +33,7 @@ def main() -> int:
                 report['ordinary_sqlite_rejected'] = True
         finally:
             connection.close()
-        passed = (report['two_tables'] and report['schema_version'] == 2
+        passed = (report['expected_tables'] and report['schema_version'] == 3
                   and report['ordinary_sqlite_rejected']
                   and report['cipher_integrity_errors'] == 0
                   and report['database_mode'] == '0o600' and report['directory_mode'] == '0o700')

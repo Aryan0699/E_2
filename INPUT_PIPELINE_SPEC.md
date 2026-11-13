@@ -2,7 +2,7 @@
 
 **Specification version:** 2.0
 
-**Project version:** 0.2.0
+**Project version:** 0.3.0
 
 **Status:** Implemented with one documented Stage-2 deviation
 **Updated:** 14 November 2026
@@ -309,7 +309,7 @@ A conforming implementation MUST verify:
 - all seven entity categories and overlap precedence;
 - repeated-value reuse and independent per-category indexes;
 - new-prompt reset and user/session/source isolation;
-- exactly two SQLCipher tables, constraints, indexes, permissions, and ordinary-
+- three SQLCipher tables, constraints, indexes, permissions, and ordinary-
   SQLite rejection;
 - consistent concurrent allocation;
 - safe block reasons and BLOCK output omission;
