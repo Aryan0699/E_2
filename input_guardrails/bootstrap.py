@@ -1,0 +1,19 @@
+"""Composition helpers for implemented adapters, not a complete processing API."""
+import hashlib
+from input_guardrails.adapters.entity_detector.presidio_detector import PresidioDetector
+from input_guardrails.adapters.key_store.os_keyring import OSKeyring
+from input_guardrails.adapters.storage.sqlite_vault import SQLiteVault
+from input_guardrails.config.settings import Settings
+from input_guardrails.stages.stage3_entity_detection import EntityDetectionStage
+
+
+def open_vault(settings: Settings) -> SQLiteVault:
+    # Every physical vault has a separately scoped OS credential.
+    account = hashlib.sha256(str(settings.database_path.absolute()).encode()).hexdigest()
+    return SQLiteVault(settings.database_path, OSKeyring(settings.keyring_service, account))
+
+
+def create_entity_stage(settings: Settings) -> tuple[EntityDetectionStage, SQLiteVault]:
+    detector = PresidioDetector(settings)
+    vault = open_vault(settings)
+    return EntityDetectionStage(settings, detector, vault), vault

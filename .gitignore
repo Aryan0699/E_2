@@ -1,0 +1,46 @@
+__pycache__/
+*.py[cod]
+.venv/
+.venv-*/
+venv/
+.env
+.env.*
+!.env.example
+*.egg-info/
+
+# Local editor, operating-system, and test caches.
+.idea/
+.vscode/
+.DS_Store
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Downloaded model artifacts and local model backups are large and reproducible.
+*.safetensors
+*.bin
+*.onnx
+*.pt
+*.pth
+*.ckpt
+input_guardrails/data/*
+!input_guardrails/data/.gitkeep
+
+# Runtime vaults, journals, locks, and audit logs can contain private local state.
+*.db
+*.db-journal
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+*.lock
+*.log
+input_guardrails/logs/*
+!input_guardrails/logs/.gitkeep
+
+# Local scratch and generated test-output directories. Curated smoke_reports are kept.
+tmp/
+temp/
+smoke_reports/reproduction_*/

@@ -1,0 +1,159 @@
+Milestone-one checks actually executed:
+
+- Python compileall and AST parsing: passed.
+- Import every project Python module: passed.
+- Configuration: eight categories, three 15-day TTLs and five 1-day TTLs: passed.
+- Exact USER and EXTERNAL threshold configuration: passed.
+- Real mnemonic 0.21 initialization with 2048 English BIP39 words: passed.
+- SecretDetectionStage lifecycle close: passed.
+
+Environment: Python 3.14.4; dependency installed in workspace .venv.
+No fabricated test prompts or scores were used. No detection effectiveness,
+placeholder persistence, SQLCipher, keyring, model inference or security benchmark
+checks were performed. The latter components await later milestones.
+
+Milestone-two checks actually executed (2026-11-12):
+
+- Dependency installation in .venv and pip check: passed, no broken requirements.
+- Compileall, AST parsing and imports of every project module: passed.
+- pyproject.toml parsing, exact tag thresholds and eight configured TTLs: passed.
+- Presidio initialized with real local en_core_web_sm 3.8.0: passed.
+- Ethereum Keccak backend availability: passed after installing pycryptodome.
+- Real runtime vault initialization: passed outside the sandbox with OS keyring access.
+- Reopen existing runtime vault with OS-stored key: passed.
+- OS secure keyring set/get round-trip: passed.
+- SQLCipher version: 4.20.0 community; cipher_integrity_check returned no errors.
+- Ordinary SQLite schema read without the key: rejected, as required.
+- All eight expected entity tables present: passed.
+- Database permissions 0600 and data directory permissions 0700: passed.
+
+The sandbox-selected keyring backend was keyring.backends.fail; the adapter rejected
+it with INSECURE_KEYRING_BACKEND before creating an unencrypted database. Accessing
+the real desktop credential backend outside the sandbox resolved this restriction.
+
+The runtime database and initialization lock are ignored by version control. The
+credential is held by the OS keyring; no key values were printed or placed in files.
+No fabricated prompts, entity datasets, classifier predictions or benchmark claims
+were added. Entity recognition effectiveness, repeated-entity replacement, persisted
+TTL reuse, cross-user/tag isolation under real workloads, expiry transitions and
+concurrent-request behavior have not been functionally tested with real data.
+Stage 4 and complete pipeline integration remain unimplemented.
+
+Milestone-three checks actually executed (2026-11-12):
+
+- Installed CPU PyTorch 2.15.0+cpu, Transformers 4.57.6, Hugging Face Hub 0.36.2,
+  tokenizers 0.22.2 and safetensors 0.8.0; pip check passed.
+- Syntax/AST parsing and imports of all modules: passed after final changes.
+- Public method signature: exactly self, prompt, user_id, tag.
+- Default environment configuration, eight TTL categories and exact tag thresholds:
+  passed structural/configuration checks.
+- Downloaded the real Horizon checkpoint/tokenizer/config artifacts (no ONNX).
+  Pinned commit: fc071c5754f8cf2edce9dc1d7fd3513ef9287007.
+- SHA256 manifest verification of local artifacts: passed.
+- Local model config: modernbert, 8192 maximum positions, SAFE=0 / INJECTION=1.
+- Real adapter initialization with secure OS keyring, encrypted vault, local
+  Presidio/spaCy and the actual Horizon subprocess: passed outside the sandbox.
+- Real model load passed strict missing/unexpected/mismatched-weight checks.
+- Processed the user's actual milestone-three request through the full pipeline.
+  Observed ALLOW, INJECTION probability 0.2228170782327652, no placeholders,
+  requires_review=False, no audit failure flag. No expected verdict/score was invented.
+  This is one real-input wiring check, not a benchmark or proof of accuracy.
+- Existing audit event parsed as JSONL; prohibited prompt/user_id/entity/span/error
+  fields absent; log 0600 and directory 0700 permissions verified.
+- Real missing-local-model condition rejected with LOCAL_MODEL_UNAVAILABLE;
+  no classifier substitute or fabricated prediction was used.
+
+The sandbox still cannot access the desktop OS keyring; the full runtime check
+required approved access outside the sandbox. Runtime model loading uses only local
+files and does not call a main LLM or external inference API.
+
+Not functionally validated: adversarial detection effectiveness, threshold-boundary
+verdicts using real scored inputs, multi-window coverage on real long inputs,
+timeout/OOM recovery, log rotation under contention, real-entity persistence/TTL
+and concurrent mapping conflicts. Tests remain scaffold-only per the requested
+scope. No fabricated prompts/datasets, predictions or security benchmark claims
+were introduced. Audit timestamps and environment configuration support were added
+with syntax/import/configuration checks; the live request check preceded those
+small final changes.
+
+Direct entity lookup update (2026-11-13):
+
+- Removed entity lookup HMAC generation from the encryption adapter and protocol.
+- Entity queries use parameterized user_id, tag and canonical original_value in
+  the category table. Composite uniqueness creates the lookup index; expiry has
+  a separate index. Placeholder uniqueness remains enforced.
+- Nine focused unittest checks passed with real SQLCipher and OS-keyring-backed
+  temporary vaults, including a final run treating ResourceWarning as an error.
+- Verified actual query plans use indexes across all eight category tables;
+  database constraints reject duplicate identities and placeholders.
+- Verified before/exactly-at/after TTL expiry, replacement without duplicate rows,
+  cleanup across eight tables, user/tag scoping, transactional rollback and two
+  concurrent connections racing to create the same mapping.
+- Real local Presidio and validators verified normalization in all eight categories,
+  including ENS/address/hash case, phone/card formatting, PAN prefixing, contact
+  aliases and preserved email local-part case. Stage-3 component checks verified
+  repeated occurrences and subsequent request reuse, plus deferred writes/BLOCK
+  discard. These do not claim a real classifier ALLOW result.
+- Legacy encrypted-schema migration preserved record IDs, canonical values,
+  placeholders and timestamps across all eight tables. Conflicting legacy
+  duplicates caused full rollback, leaving the old schema intact.
+- Runtime vault opened/migrated successfully using its existing OS key. SQLCipher
+  4.20.0, zero cipher integrity errors, all eight tables, 0600 database and 0700
+  directory verified. Ordinary SQLite without the key still rejected the file.
+- Syntax and imports of all modules passed. Initial sandbox storage test invocation
+  skipped because the OS keyring was inaccessible; the approved outside-sandbox
+  execution ran all nine checks, with no skips.
+
+Historical smoke reports were not rewritten; they describe the earlier baseline.
+Full Horizon/pipeline smoke evaluation was not repeated for this storage-only change.
+The database-path credential identifier, audit pseudonym HMAC, and SQLCipher's own
+cryptographic integrity mechanisms are separate from entity lookup and remain.
+
+Tokenizer integrity repair (2026-11-13):
+
+- Restored runtime tokenizer.json from a previously downloaded isolated copy of
+  pinned revision fc071c5754f8cf2edce9dc1d7fd3513ef9287007, after independently
+  checking its expected SHA256.
+- Original mismatched tokenizer preserved at:
+  input_guardrails/data/model_backups/tokenizer-a1226e1b3eec4176bf90f3f4cba7f274/tokenizer.json
+  Its adjacent restore_record.json records old/new hashes and revision metadata.
+- Replacement was atomic; guardrails-model.json was not modified. All five model
+  artifact hashes now match the original manifest.
+- Real check_runtime initialization/model loading passed outside the sandbox with
+  the existing OS credential and the restored runtime checkpoint.
+- No pipeline source, thresholds, database key or dependency versions changed.
+  This resolves the tokenizer integrity issue, not the separately identified
+  Transformers/config interpretation mismatch or other smoke failures.
+- Full smoke-suite/inference evaluation was not repeated for this artifact repair.
+
+Transformers runtime repair (2026-11-13):
+
+- Verified Transformers 5.17.0 first in an isolated environment using existing
+  CPU PyTorch dependencies. Then upgraded active .venv and pinned requirements:
+  torch 2.15.0 (+cpu accepted), transformers 5.17.0, tokenizers 0.23.3,
+  huggingface-hub 1.33.0, safetensors 0.8.0.
+- Before: initialized full-attention frequencies matched the saved config but
+  sliding-attention frequencies did not (legacy theta 10000 versus declared 160000).
+  After: initialized frequencies match both declarations. No model files or
+  artifact-manifest hashes were changed.
+- Added fail-closed runtime/version/configuration guards. Actual imported package
+  versions, layers, pooling/norm/window settings, and rotary buffers are checked.
+  The old runtime was rejected with MODEL_RUNTIME_VERSION_MISMATCH before upgrade.
+- Five real-model guard tests plus nine storage/normalization tests passed:
+  14 total, no skips. Isolated and active pip check, syntax and imports passed.
+- Eight real adapter/direct-Transformers probability comparisons passed with
+  maximum absolute difference 0.0 on CPU. Includes a derived repetition of an
+  authorized supplied benign fixture forcing two overlapping windows. No expected
+  scores or model predictions were fabricated.
+- Worker normal/handled-error shutdown now exits gracefully; timeout/crash
+  termination remains bounded. Final full smoke run, including real NaN-weight
+  fault, no longer emitted the observed handled-worker semaphore warning.
+- Full supplied smoke suite rerun: 71 records, 21 PASS, 1 FAIL, 49 REVIEW,
+  0 SKIP, 0 ERROR. New reports: smoke_reports/transformers_5_17/.
+  Original baseline reports were preserved.
+- Remaining FAIL is the known cross-turn mnemonic detector issue. Placeholder
+  rendering, NER misses and REVIEW oracle/coverage issues are not fixed by this
+  runtime repair. GPU behavior and production detection accuracy are unverified.
+- Comparison details: smoke_reports/transformers_compatibility.md,
+  transformers_compat_before.json and transformers_compat_after.json.
+  Restart any application/worker that was running before dependency upgrade.

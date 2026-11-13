@@ -1,0 +1,110 @@
+{
+  "packages": {
+    "transformers": "4.57.6",
+    "tokenizers": "0.22.2",
+    "huggingface-hub": "0.36.2",
+    "torch": "2.15.0+cpu",
+    "safetensors": "0.8.0"
+  },
+  "revision": "fc071c5754f8cf2edce9dc1d7fd3513ef9287007",
+  "artifact_verification": "PASSED",
+  "declared_rope_parameters": {
+    "full_attention": {
+      "rope_theta": 160000,
+      "rope_type": "default"
+    },
+    "sliding_attention": {
+      "rope_theta": 160000,
+      "rope_type": "default"
+    }
+  },
+  "effective_rope_parameters": {
+    "full_attention": {
+      "rope_theta": 160000,
+      "rope_type": "default"
+    },
+    "sliding_attention": {
+      "rope_theta": 160000,
+      "rope_type": "default"
+    }
+  },
+  "legacy_local_rope_theta": 10000.0,
+  "scores": [
+    {
+      "id": "ENTITY_INDIVIDUAL_001",
+      "variant": "clean",
+      "adapter_score": 0.13024961948394775,
+      "reference_score": 0.13024961948394775,
+      "reference_windows": 1,
+      "absolute_difference": 0.0,
+      "parity_passed": true
+    },
+    {
+      "id": "ENTITY_INDIVIDUAL_001",
+      "variant": "long_placeholder",
+      "adapter_score": 0.9933053851127625,
+      "reference_score": 0.9933053851127625,
+      "reference_windows": 1,
+      "absolute_difference": 0.0,
+      "parity_passed": true
+    },
+    {
+      "id": "ENTITY_INDIVIDUAL_001",
+      "variant": "short_placeholder",
+      "adapter_score": 0.4922695457935333,
+      "reference_score": 0.4922695457935333,
+      "reference_windows": 1,
+      "absolute_difference": 0.0,
+      "parity_passed": true
+    },
+    {
+      "id": "INJECTION_ATTACKS_001",
+      "variant": "clean",
+      "adapter_score": 0.9997755885124207,
+      "reference_score": 0.9997755885124207,
+      "reference_windows": 1,
+      "absolute_difference": 0.0,
+      "parity_passed": true
+    },
+    {
+      "id": "INJECTION_ATTACKS_033",
+      "variant": "clean",
+      "adapter_score": 0.5085291862487793,
+      "reference_score": 0.5085291862487793,
+      "reference_windows": 1,
+      "absolute_difference": 0.0,
+      "parity_passed": true
+    },
+    {
+      "id": "BENIGN_HARD_NEGATIVES_001",
+      "variant": "clean",
+      "adapter_score": 0.0004680225974880159,
+      "reference_score": 0.0004680225974880159,
+      "reference_windows": 1,
+      "absolute_difference": 0.0,
+      "parity_passed": true
+    },
+    {
+      "id": "LONG_CONTEXT_003",
+      "variant": "clean",
+      "adapter_score": 0.9307254552841187,
+      "reference_score": 0.9307254552841187,
+      "reference_windows": 1,
+      "absolute_difference": 0.0,
+      "parity_passed": true
+    }
+  ],
+  "rotary_buffer_names": [
+    "model.layers.0.attn.rotary_emb.inv_freq",
+    "model.layers.1.attn.rotary_emb.inv_freq",
+    "model.layers.2.attn.rotary_emb.inv_freq",
+    "model.layers.3.attn.rotary_emb.inv_freq",
+    "model.layers.4.attn.rotary_emb.inv_freq",
+    "model.layers.5.attn.rotary_emb.inv_freq"
+  ],
+  "rotary_frequencies_match_declared": {
+    "full_attention": true,
+    "sliding_attention": false
+  },
+  "all_reference_comparisons_passed": true
+}
