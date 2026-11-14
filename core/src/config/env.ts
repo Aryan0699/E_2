@@ -1,0 +1,138 @@
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { z } from 'zod';
+
+/** core/ package root; identical depth from src/config and dist/config. */
+const CORE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+
+const absolutePath = z
+  .string()
+  .min(1)
+  .transform((value) => path.resolve(CORE_ROOT, value));
+
+const positiveInt = z.coerce.number().int().positive();
+
+const EnvSchema = z.object({
+  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  LOG_LEVEL: z.enum(['trace', 'debug', 'info', 'warn', 'error', 'fatal']).default('info'),
+  LOG_PRETTY: z.stringbool().default(false),
+
+  VAULT_DB_PATH: absolutePath,
+  VAULT_KEYRING_SERVICE: z.string().min(1).default('input-guardrails/vault/v1'),
+  VAULT_BUSY_TIMEOUT_MS: positiveInt.default(5_000),
+
+  FIREWALL_PROJECT_DIR: absolutePath,
+  FIREWALL_PYTHON_BIN: absolutePath,
+  FIREWALL_WORKER_MODULE: z
+    .string()
+    .regex(/^[A-Za-z_][\w.]*$/, 'must be a Python module path')
+    .default('input_guardrails.worker'),
+  FIREWALL_PRELOAD_MODEL: z.stringbool().default(true),
+  FIREWALL_STARTUP_TIMEOUT_MS: positiveInt.default(300_000),
+  FIREWALL_REQUEST_TIMEOUT_MS: positiveInt.default(150_000),
+  FIREWALL_SHUTDOWN_TIMEOUT_MS: positiveInt.default(10_000),
+  FIREWALL_VAULT_RPC_TIMEOUT_MS: positiveInt.default(10_000),
+  FIREWALL_MAX_MESSAGE_BYTES: positiveInt.default(4 * 1024 * 1024),
+
+  FIREWALL_AUTO_DOWNLOAD_MODEL: z.stringbool().default(true),
+  FIREWALL_MODEL_DOWNLOAD_MODULE: z
+    .string()
+    .regex(/^[A-Za-z_][\w.]*$/, 'must be a Python module path')
+    .default('input_guardrails.scripts.download_models'),
+  /** Immutable Hugging Face commit SHA; unset means "latest main" (not reproducible). */
+  FIREWALL_MODEL_REVISION: z
+    .string()
+    .regex(/^[0-9a-f]{40}$/, 'must be a 40-char commit SHA')
+    .optional(),
+  FIREWALL_MODEL_DOWNLOAD_TIMEOUT_MS: positiveInt.default(1_800_000),
+});
+
+export type LogLevel = z.infer<typeof EnvSchema>['LOG_LEVEL'];
+
+export interface AppConfig {
+  readonly nodeEnv: 'development' | 'test' | 'production';
+  readonly log: { readonly level: LogLevel; readonly pretty: boolean };
+  readonly vault: {
+    readonly dbPath: string;
+    readonly keyringService: string;
+    readonly busyTimeoutMs: number;
+  };
+  readonly firewall: {
+    readonly projectDir: string;
+    readonly pythonBin: string;
+    readonly workerModule: string;
+    readonly preloadModel: boolean;
+    readonly startupTimeoutMs: number;
+    readonly requestTimeoutMs: number;
+    readonly shutdownTimeoutMs: number;
+    readonly vaultRpcTimeoutMs: number;
+    readonly maxMessageBytes: number;
+    readonly model: {
+      readonly autoDownload: boolean;
+      readonly downloadModule: string;
+      readonly revision: string | undefined;
+      readonly downloadTimeoutMs: number;
+      /** Absolute model directory if INPUT_GUARDRAILS_MODEL_PATH is set; else Python's default applies. */
+      readonly path: string | undefined;
+    };
+    /** INPUT_GUARDRAILS_* variables forwarded verbatim to the Python worker. */
+    readonly passthroughEnv: Readonly<Record<string, string>>;
+  };
+}
+
+export class ConfigError extends Error {
+  constructor(readonly issues: string[]) {
+    super(`Invalid configuration:\n  - ${issues.join('\n  - ')}`);
+    this.name = 'ConfigError';
+  }
+}
+
+const PASSTHROUGH_PREFIX = 'INPUT_GUARDRAILS_';
+const MODEL_PATH_ENV = 'INPUT_GUARDRAILS_MODEL_PATH';
+
+export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
+  const parsed = EnvSchema.safeParse(env);
+  if (!parsed.success) {
+    throw new ConfigError(
+      parsed.error.issues.map((issue) => `${issue.path.join('.') || '(root)'}: ${issue.message}`),
+    );
+  }
+  const e = parsed.data;
+
+  const passthroughEnv: Record<string, string> = {};
+  for (const [key, value] of Object.entries(env)) {
+    if (key.startsWith(PASSTHROUGH_PREFIX) && value !== undefined) passthroughEnv[key] = value;
+  }
+
+  return Object.freeze({
+    nodeEnv: e.NODE_ENV,
+    log: { level: e.LOG_LEVEL, pretty: e.LOG_PRETTY },
+    vault: {
+      dbPath: e.VAULT_DB_PATH,
+      keyringService: e.VAULT_KEYRING_SERVICE,
+      busyTimeoutMs: e.VAULT_BUSY_TIMEOUT_MS,
+    },
+    firewall: {
+      projectDir: e.FIREWALL_PROJECT_DIR,
+      pythonBin: e.FIREWALL_PYTHON_BIN,
+      workerModule: e.FIREWALL_WORKER_MODULE,
+      preloadModel: e.FIREWALL_PRELOAD_MODEL,
+      startupTimeoutMs: e.FIREWALL_STARTUP_TIMEOUT_MS,
+      requestTimeoutMs: e.FIREWALL_REQUEST_TIMEOUT_MS,
+      shutdownTimeoutMs: e.FIREWALL_SHUTDOWN_TIMEOUT_MS,
+      vaultRpcTimeoutMs: e.FIREWALL_VAULT_RPC_TIMEOUT_MS,
+      maxMessageBytes: e.FIREWALL_MAX_MESSAGE_BYTES,
+      model: {
+        autoDownload: e.FIREWALL_AUTO_DOWNLOAD_MODEL,
+        downloadModule: e.FIREWALL_MODEL_DOWNLOAD_MODULE,
+        revision: e.FIREWALL_MODEL_REVISION,
+        downloadTimeoutMs: e.FIREWALL_MODEL_DOWNLOAD_TIMEOUT_MS,
+        // Python resolves relative paths against its cwd, which is the project dir.
+        path: passthroughEnv[MODEL_PATH_ENV]
+          ? path.resolve(e.FIREWALL_PROJECT_DIR, passthroughEnv[MODEL_PATH_ENV])
+          : undefined,
+      },
+      passthroughEnv: Object.freeze(passthroughEnv),
+    },
+  });
+}

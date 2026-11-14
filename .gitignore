@@ -16,3 +16,11 @@ __pycache__/
 .mypy_cache/
 *.sqlite*
 
+
+# Encrypted vaults and SQLite sidecars (never commit, even encrypted)
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.init.lock
+core/data/

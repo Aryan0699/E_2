@@ -1,0 +1,50 @@
+import { pino, type Logger } from 'pino';
+import type { AppConfig } from '../config/env.js';
+
+export type { Logger };
+
+/**
+ * Defense in depth: these paths must never reach logs even if a caller passes a
+ * whole object by mistake. Prompt text, sanitized text, entity originals and
+ * key material are all sensitive.
+ */
+const REDACT_PATHS = [
+  'prompt',
+  '*.prompt',
+  'sanitized_prompt',
+  '*.sanitized_prompt',
+  'sanitizedPrompt',
+  '*.sanitizedPrompt',
+  'placeholder_value',
+  '*.placeholder_value',
+  'normalized_value',
+  '*.normalized_value',
+  'key',
+  '*.key',
+];
+
+export interface LoggerOptions {
+  readonly service?: string;
+  /** File descriptor for log output: 1 (stdout, default) or 2 (stderr, for CLIs). */
+  readonly fd?: 1 | 2;
+}
+
+export function createLogger(config: AppConfig['log'], options: LoggerOptions = {}): Logger {
+  const { service = 'core', fd = 1 } = options;
+  const base = {
+    level: config.level,
+    base: { service },
+    timestamp: pino.stdTimeFunctions.isoTime,
+    redact: { paths: REDACT_PATHS, censor: '[REDACTED]' },
+  };
+  if (config.pretty) {
+    return pino({
+      ...base,
+      transport: {
+        target: 'pino-pretty',
+        options: { destination: fd, colorize: true, translateTime: 'SYS:HH:MM:ss.l', ignore: 'pid,hostname' },
+      },
+    });
+  }
+  return pino(base, pino.destination({ fd, sync: false }));
+}
