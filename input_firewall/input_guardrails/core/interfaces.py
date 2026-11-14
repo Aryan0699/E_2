@@ -1,7 +1,5 @@
 from typing import Protocol
-from input_guardrails.core.types import (
-    Mapping, MappingIdentity, ResolutionIdentity, StoredResolution,
-)
+from input_guardrails.core.types import Mapping, MappingIdentity
 
 class InjectionClassifier(Protocol):
     def load(self) -> None: ...
@@ -14,13 +12,8 @@ class EntityDetector(Protocol):
 
 class Vault(Protocol):
     def resolve(self, identities: list[MappingIdentity]) -> dict[MappingIdentity, Mapping]:
-        """Atomically reuse or allocate session-scoped indexed placeholders."""
+        """Atomically reuse within a prompt or allocate from session counters."""
         ...
-    def lookup_placeholders(self, *, user_id: str, session_id: str,
-                            source, placeholder_names: set[str]) -> dict[str, Mapping]: ...
-    def persist_resolutions(self, identities: list[ResolutionIdentity]) -> dict[str, StoredResolution]: ...
-    def lookup_resolved(self, *, user_id: str, session_id: str,
-                        source, resolved_names: set[str]) -> dict[str, StoredResolution]: ...
     def close(self) -> None: ...
 
 class KeyStore(Protocol):

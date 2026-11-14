@@ -91,16 +91,5 @@ class IpcVault:
         }})
         return result
 
-    # The resolver-store operations are not exposed over IPC yet. They are not used by
-    # the four-stage pipeline; expose them from the core when the resolve tool lands.
-    def lookup_placeholders(self, **_kwargs):
-        raise GuardrailError('VAULT_OPERATION_NOT_EXPOSED')
-
-    def persist_resolutions(self, _identities):
-        raise GuardrailError('VAULT_OPERATION_NOT_EXPOSED')
-
-    def lookup_resolved(self, **_kwargs):
-        raise GuardrailError('VAULT_OPERATION_NOT_EXPOSED')
-
     def close(self) -> None:
         self._closed = True

@@ -40,7 +40,7 @@ test('stage 4 placeholders are persisted by core and returned as a safe prompt',
   assert.deepEqual(first.placeholders.map((p) => p.placeholder).sort(), ['<Eth_name1>', '<Eth_name2>', '<Number1>', '<Number2>']);
 
   const second = await firewall.run({ userId: 'u1', sessionId: 's1', promptId: 'p2', prompt: 'Now send 5 more to alice.eth' });
-  assert.equal(second.sanitizedPrompt, 'Now send <Number1> more to <Eth_name1>');
+  assert.equal(second.sanitizedPrompt, 'Now send <Number3> more to <Eth_name3>');
 
   const rows = vault.listMappings({ userId: 'u1', sessionId: 's1', limit: 100 });
   assert.deepEqual(
@@ -48,8 +48,10 @@ test('stage 4 placeholders are persisted by core and returned as a safe prompt',
     [
       ['personal_placeholders', '<Number1>', '5', 'number', 'p1'],
       ['personal_placeholders', '<Number2>', '10', 'number', 'p1'],
+      ['personal_placeholders', '<Number3>', '5', 'number', 'p2'],
       ['web3_placeholders', '<Eth_name1>', 'alice.eth', 'ethereum_name', 'p1'],
       ['web3_placeholders', '<Eth_name2>', 'bob.eth', 'ethereum_name', 'p1'],
+      ['web3_placeholders', '<Eth_name3>', 'alice.eth', 'ethereum_name', 'p2'],
     ],
   );
 });

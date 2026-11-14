@@ -26,12 +26,12 @@ const id = (category: MappingIdentity['category'], normalizedValue: string, over
   ...over,
 });
 
-test('creates the v4 schema, encrypted, with restrictive permissions', (t) => {
+test('creates the v5 schema, encrypted, with restrictive permissions', (t) => {
   const { dbPath, container, keys } = setup(t);
   const diag = container.connector.diagnostics();
   assert.equal(diag.cipher, 'sqlcipher');
-  assert.equal(diag.schemaVersion, 4);
-  assert.deepEqual(diag.tables, ['personal_placeholders', 'tool_resolutions', 'web3_placeholders']);
+  assert.equal(diag.schemaVersion, 5);
+  assert.deepEqual(diag.tables, ['personal_placeholders', 'session_placeholder_counters', 'tool_resolutions', 'web3_placeholders']);
   assert.equal(diag.databaseMode, '0o600');
   assert.equal(diag.directoryMode, '0o700');
   assert.deepEqual(keys.calls, [{ allowCreate: true }]);
@@ -43,7 +43,7 @@ test('creates the v4 schema, encrypted, with restrictive permissions', (t) => {
   assert.notEqual(fs.readFileSync(dbPath).subarray(0, 15).toString(), 'SQLite format 3');
 });
 
-test('allocates per-category indexes and reuses values within a session', (t) => {
+test('allocates per-category indexes and isolates values across prompts', (t) => {
   const { vault } = setup(t);
   const first = vault.resolveMappings([
     id('number', '5'),
@@ -54,24 +54,60 @@ test('allocates per-category indexes and reuses values within a session', (t) =>
   assert.deepEqual(first.map((m) => m.placeholderName), ['<Number1>', '<Eth_name1>', '<Number2>', '<Eth_name2>']);
   assert.ok(first.every((m) => !m.reused));
 
-  // Next prompt in the same session: reuse alice.eth, continue the counter.
+  // Next prompt in the same session: does NOT reuse alice.eth; allocates new reference from counter.
   const second = vault.resolveMappings([
     id('ethereum_name', 'alice.eth', { promptId: 'prompt-b' }),
     id('ethereum_name', 'carol.eth', { promptId: 'prompt-b' }),
   ]);
-  assert.deepEqual(second.map((m) => [m.placeholderName, m.reused]), [['<Eth_name1>', true], ['<Eth_name3>', false]]);
+  assert.deepEqual(second.map((m) => [m.placeholderName, m.reused]), [['<Eth_name3>', false], ['<Eth_name4>', false]]);
 
   // New session starts at 1 again.
   const other = vault.resolveMappings([id('ethereum_name', 'carol.eth', { sessionId: 'session-b' })]);
   assert.equal(other[0]?.placeholderName, '<Eth_name1>');
 
   const rows = vault.listMappings({ sessionId: 'session-a', limit: 100 });
-  assert.equal(rows.length, 5);
+  assert.equal(rows.length, 6);
   assert.deepEqual(
     rows.filter((r) => r.table === 'web3_placeholders').map((r) => [r.placeholder_name, r.placeholder_value, r.prompt_id]),
-    [['<Eth_name1>', 'alice.eth', 'prompt-a'], ['<Eth_name2>', 'bob.eth', 'prompt-a'], ['<Eth_name3>', 'carol.eth', 'prompt-b']],
+    [
+      ['<Eth_name1>', 'alice.eth', 'prompt-a'],
+      ['<Eth_name2>', 'bob.eth', 'prompt-a'],
+      ['<Eth_name3>', 'alice.eth', 'prompt-b'],
+      ['<Eth_name4>', 'carol.eth', 'prompt-b'],
+    ],
   );
-  assert.deepEqual(vault.countRows(), { web3_placeholders: 4, personal_placeholders: 2, tool_resolutions: 0 });
+  assert.deepEqual(vault.countRows(), {
+    web3_placeholders: 5,
+    personal_placeholders: 2,
+    session_placeholder_counters: 3,
+    tool_resolutions: 0,
+  });
+
+  const counter = vault.queryReadOnly(
+    'SELECT next_index FROM session_placeholder_counters WHERE user_id=? AND session_id=? AND source=? AND tag=?',
+    ['user-a', 'session-a', 'USER', 'ethereum_name'],
+  );
+  assert.deepEqual(counter, [{ next_index: 5 }]);
+});
+
+test('same prompt retry reuses its mapping', (t) => {
+  const { vault } = setup(t);
+  const first = vault.resolveMappings([id('contact_name', 'Aryan', { promptId: 'p1' })]);
+  const retry = vault.resolveMappings([id('contact_name', 'Aryan', { promptId: 'p1' })]);
+  assert.equal(first[0]?.placeholderName, '<Contact_name1>');
+  assert.equal(first[0]?.reused, false);
+  assert.equal(retry[0]?.placeholderName, '<Contact_name1>');
+  assert.equal(retry[0]?.reused, true);
+});
+
+test('v4 schema is rejected instead of migrated', (t) => {
+  const { config, container } = setup(t);
+  container.connector.db.pragma('user_version=4');
+  container.close();
+  assert.throws(
+    () => createVaultContainer(config, testLogger(config), { keyProvider: new StaticKeyProvider() }),
+    (e: unknown) => e instanceof VaultError && e.code === 'VAULT_SCHEMA_UNSUPPORTED',
+  );
 });
 
 test('rejects duplicate identities and mixed scopes without writing', (t) => {

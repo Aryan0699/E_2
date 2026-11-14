@@ -2,6 +2,7 @@ import type { SqliteDatabase } from '../../connectors/sqlcipher/index.js';
 import type { Logger } from '../../logger/logger.js';
 import {
   CATEGORIES,
+  COUNTER_TABLE,
   MAPPING_TABLES,
   PERSONAL_CATEGORIES,
   PERSONAL_TABLE,
@@ -18,6 +19,7 @@ const MAPPING_COLUMNS = [
   'id', 'user_id', 'session_id', 'prompt_id', 'source',
   'placeholder_name', 'placeholder_value', 'tag', 'created_at',
 ];
+const COUNTER_COLUMNS = ['user_id', 'session_id', 'source', 'tag', 'next_index'];
 const RESOLUTION_COLUMNS = [
   'id', 'user_id', 'session_id', 'source', 'source_placeholder',
   'resolved_placeholder', 'resolved_value', 'tag', 'resolver', 'created_at',
@@ -40,7 +42,18 @@ function mappingTableDdl(table: string, categories: readonly Category[]): string
             tag TEXT NOT NULL CHECK(tag IN (${allowed(categories)})),
             created_at REAL NOT NULL,
             UNIQUE(user_id, session_id, source, tag, placeholder_name),
-            UNIQUE(user_id, session_id, source, tag, placeholder_value)
+            UNIQUE(user_id, session_id, prompt_id, source, tag, placeholder_value)
+        )`;
+}
+
+function counterTableDdl(): string {
+  return `CREATE TABLE ${COUNTER_TABLE} (
+            user_id TEXT NOT NULL COLLATE BINARY,
+            session_id TEXT NOT NULL COLLATE BINARY,
+            source TEXT NOT NULL CHECK(source IN ('USER','EXTERNAL')),
+            tag TEXT NOT NULL CHECK(tag IN (${allowed(CATEGORIES)})),
+            next_index INTEGER NOT NULL CHECK(next_index > 0),
+            PRIMARY KEY(user_id, session_id, source, tag)
         )`;
 }
 
@@ -97,10 +110,21 @@ function validate(db: SqliteDatabase): void {
     if (!sameSet(columns, MAPPING_COLUMNS)) throw new VaultError('VAULT_SCHEMA_UNSUPPORTED');
     const prefix = ['user_id', 'session_id', 'source', 'tag'];
     const indexes = uniqueIndexes(db, table);
-    if (!hasIndex(indexes, [...prefix, 'placeholder_name']) || !hasIndex(indexes, [...prefix, 'placeholder_value'])) {
+    if (
+      !hasIndex(indexes, [...prefix, 'placeholder_name']) ||
+      !hasIndex(indexes, ['user_id', 'session_id', 'prompt_id', 'source', 'tag', 'placeholder_value'])
+    ) {
       throw new VaultError('VAULT_INDEX_INVALID');
     }
   }
+
+  const counterColumns = (db.pragma(`table_info(${COUNTER_TABLE})`) as Array<{ name: string }>).map((c) => c.name);
+  if (!sameSet(counterColumns, COUNTER_COLUMNS)) throw new VaultError('VAULT_SCHEMA_UNSUPPORTED');
+  const counterIndexes = uniqueIndexes(db, COUNTER_TABLE);
+  if (!hasIndex(counterIndexes, ['user_id', 'session_id', 'source', 'tag'])) {
+    throw new VaultError('VAULT_INDEX_INVALID');
+  }
+
   const columns = (db.pragma(`table_info(${RESOLUTION_TABLE})`) as Array<{ name: string }>).map((c) => c.name);
   if (!sameSet(columns, RESOLUTION_COLUMNS)) throw new VaultError('VAULT_SCHEMA_UNSUPPORTED');
   const prefix = ['user_id', 'session_id', 'source'];
@@ -111,7 +135,7 @@ function validate(db: SqliteDatabase): void {
 }
 
 /**
- * Create the v4 schema on an empty database, then validate it. Mirrors
+ * Create the v5 schema on an empty database, then validate it. Mirrors
  * SQLiteVault._initialize_schema; never migrates or alters existing tables.
  */
 export function ensureVaultSchema(db: SqliteDatabase, logger: Logger, options: { readonly: boolean }): void {
@@ -122,6 +146,7 @@ export function ensureVaultSchema(db: SqliteDatabase, logger: Logger, options: {
     if (existing.size === 0 && !options.readonly) {
       db.exec(mappingTableDdl(WEB3_TABLE, WEB3_CATEGORIES));
       db.exec(mappingTableDdl(PERSONAL_TABLE, PERSONAL_CATEGORIES));
+      db.exec(counterTableDdl());
       db.exec(resolutionTableDdl());
       db.pragma(`user_version=${VAULT_SCHEMA_VERSION}`);
       version = VAULT_SCHEMA_VERSION;

@@ -2,6 +2,7 @@ import type { SqliteDatabase, SqliteStatement as Statement } from '../../connect
 import type { Logger } from '../../logger/logger.js';
 import {
   CATEGORIES,
+  COUNTER_TABLE,
   MAPPING_TABLES,
   PLACEHOLDER_PREFIX,
   RESOLUTION_TABLE,
@@ -24,7 +25,6 @@ import type {
 
 interface MappingStatements {
   findByValue: Statement;
-  namesInScope: Statement;
   insert: Statement;
 }
 
@@ -36,6 +36,9 @@ export class VaultRepository {
   readonly #db: SqliteDatabase;
   readonly #logger: Logger;
   readonly #statements = new Map<MappingTable, MappingStatements>();
+  readonly #getCounter?: Statement;
+  readonly #insertCounter?: Statement;
+  readonly #updateCounter?: Statement;
 
   constructor(db: SqliteDatabase, logger: Logger) {
     this.#db = db;
@@ -45,14 +48,8 @@ export class VaultRepository {
         this.#statements.set(table, {
           findByValue: db.prepare(
             `SELECT placeholder_name, placeholder_value, created_at FROM ${table}
-             WHERE user_id=? AND session_id=? AND source=? AND tag=? AND placeholder_value=?`,
+             WHERE user_id=? AND session_id=? AND prompt_id=? AND source=? AND tag=? AND placeholder_value=?`,
           ),
-          namesInScope: db
-            .prepare(
-              `SELECT placeholder_name FROM ${table}
-               WHERE user_id=? AND session_id=? AND source=? AND tag=?`,
-            )
-            .pluck(),
           insert: db.prepare(
             `INSERT INTO ${table}
              (user_id, session_id, prompt_id, source, placeholder_name, placeholder_value, tag, created_at)
@@ -60,14 +57,26 @@ export class VaultRepository {
           ),
         });
       }
+      this.#getCounter = db.prepare(
+        `SELECT next_index FROM ${COUNTER_TABLE}
+         WHERE user_id=? AND session_id=? AND source=? AND tag=?`,
+      );
+      this.#insertCounter = db.prepare(
+        `INSERT INTO ${COUNTER_TABLE} (user_id, session_id, source, tag, next_index)
+         VALUES (?,?,?,?,?)`,
+      );
+      this.#updateCounter = db.prepare(
+        `UPDATE ${COUNTER_TABLE} SET next_index=?
+         WHERE user_id=? AND session_id=? AND source=? AND tag=?`,
+      );
     }
   }
 
   /**
-   * Reuse or allocate session-scoped placeholders in one IMMEDIATE transaction.
+   * Reuse within one prompt or allocate from durable session counters in one IMMEDIATE transaction.
    * Same semantics as SQLiteVault.resolve: an existing normalized value in the
-   * (user, session, source, tag) scope keeps its placeholder; new values get the
-   * next index for their category. Results are returned in input order.
+   * (user, session, prompt, source, tag) scope keeps its placeholder; new values get the
+   * next index for their category from the durable session counter. Results are returned in input order.
    */
   resolveMappings(identities: readonly MappingIdentity[]): ResolvedMapping[] {
     if (identities.length === 0) return [];
@@ -79,8 +88,7 @@ export class VaultRepository {
     try {
       results = this.#db
         .transaction((items: readonly MappingIdentity[]) => {
-          const nextIndex = new Map<Category, number>();
-          return items.map((identity) => this.#resolveOne(identity, nextIndex, now));
+          return items.map((identity) => this.#resolveOne(identity, now));
         })
         .immediate(identities);
     } catch (error) {
@@ -108,14 +116,20 @@ export class VaultRepository {
     return results;
   }
 
-  #resolveOne(identity: MappingIdentity, nextIndex: Map<Category, number>, now: number): ResolvedMapping {
+  #resolveOne(identity: MappingIdentity, now: number): ResolvedMapping {
     const statements = this.#statements.get(tableFor(identity.category));
-    if (!statements) throw new VaultError('PLACEHOLDER_STORAGE_FAILED');
-    const scope = [identity.userId, identity.sessionId, identity.source, identity.category] as const;
+    if (!statements || !this.#getCounter || !this.#insertCounter || !this.#updateCounter) {
+      throw new VaultError('PLACEHOLDER_STORAGE_FAILED');
+    }
 
-    const existing = statements.findByValue.get(...scope, identity.normalizedValue) as
-      | { placeholder_name: string; placeholder_value: string; created_at: number }
-      | undefined;
+    const existing = statements.findByValue.get(
+      identity.userId,
+      identity.sessionId,
+      identity.promptId,
+      identity.source,
+      identity.category,
+      identity.normalizedValue,
+    ) as { placeholder_name: string; placeholder_value: string; created_at: number } | undefined;
     if (existing) {
       return {
         placeholderName: existing.placeholder_name,
@@ -125,20 +139,38 @@ export class VaultRepository {
       };
     }
 
-    const prefix = PLACEHOLDER_PREFIX[identity.category];
-    let index = nextIndex.get(identity.category);
-    if (index === undefined) {
-      const pattern = new RegExp(`^<${escapeRegExp(prefix)}(\\d+)>$`);
-      let highest = 0;
-      for (const name of statements.namesInScope.all(...scope) as string[]) {
-        const match = pattern.exec(name);
-        if (!match) throw new VaultError('PLACEHOLDER_FORMAT_INVALID');
-        highest = Math.max(highest, Number(match[1]));
-      }
-      index = highest + 1;
-    }
-    nextIndex.set(identity.category, index + 1);
+    const counterRow = this.#getCounter.get(
+      identity.userId,
+      identity.sessionId,
+      identity.source,
+      identity.category,
+    ) as { next_index: number } | undefined;
 
+    let index: number;
+    if (counterRow === undefined) {
+      index = 1;
+      this.#insertCounter.run(
+        identity.userId,
+        identity.sessionId,
+        identity.source,
+        identity.category,
+        2,
+      );
+    } else {
+      index = Number(counterRow.next_index);
+      if (index < 1) {
+        throw new VaultError('PLACEHOLDER_COUNTER_INVALID');
+      }
+      this.#updateCounter.run(
+        index + 1,
+        identity.userId,
+        identity.sessionId,
+        identity.source,
+        identity.category,
+      );
+    }
+
+    const prefix = PLACEHOLDER_PREFIX[identity.category];
     const placeholderName = `<${prefix}${index}>`;
     statements.insert.run(
       identity.userId,
@@ -246,8 +278,4 @@ function whereClause(filters: Record<string, string | undefined>): { clause: str
     params.push(value);
   }
   return { clause: parts.length ? `WHERE ${parts.join(' AND ')}` : '', params };
-}
-
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }

@@ -20,7 +20,8 @@ def main() -> int:
     try:
         report = vault.diagnostics()
         report['expected_tables'] = report['tables'] == [
-            'personal_placeholders', 'tool_resolutions', 'web3_placeholders',
+            'personal_placeholders', 'session_placeholder_counters',
+            'tool_resolutions', 'web3_placeholders',
         ]
         report['keyring_roundtrip'] = 'PASSED'
         report['lookup_schema'] = 'session_scoped_direct'
@@ -33,7 +34,7 @@ def main() -> int:
                 report['ordinary_sqlite_rejected'] = True
         finally:
             connection.close()
-        passed = (report['expected_tables'] and report['schema_version'] == 4
+        passed = (report['expected_tables'] and report['schema_version'] == 5
                   and report['ordinary_sqlite_rejected']
                   and report['cipher_integrity_errors'] == 0
                   and report['database_mode'] == '0o600' and report['directory_mode'] == '0o700')
