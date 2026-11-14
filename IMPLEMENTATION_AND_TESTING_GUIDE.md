@@ -75,7 +75,7 @@ random 32-byte key only through Linux Secret Service, macOS Keychain, or Windows
 Credential Vault. A missing key for an existing non-empty database is an error.
 
 On first creation, the keyring generates and stores the key, SQLCipher creates the
-database, and schema version 3 is initialized. On later starts, the key is read from
+database, and schema version 4 is initialized. On later starts, the key is read from
 the OS keyring and supplied to SQLCipher. SQLCipher encrypts pages when writing and
 decrypts them inside the running process when reading. Key bytes remain referenced by
 the vault object while its connection is open and are cleared by `close()`.
@@ -242,9 +242,9 @@ Send <Number1> ETH to <Eth_name1> and <Number2> USDC to <Eth_name2>
 ```
 
 Every category has an independent counter. Repeated normalized values share one
-placeholder within the complete request scope. A new prompt ID resets all counters to
-1 even when the user and session are unchanged. Version 2 intentionally has no
-cross-prompt placeholder reuse and no TTL-based reuse.
+placeholder within the complete session scope. A new prompt ID continues all counters
+when the user, session, and source are unchanged. Schema v4 intentionally provides
+cross-prompt placeholder reuse and has no TTL-based reuse.
 
 Persistence happens immediately inside Stage 4. There is no later wait for an ALLOW:
 Stage 3 has already returned ALLOW or SUSPICIOUS before Stage 4 begins.
@@ -254,7 +254,7 @@ does not return partially sanitized output.
 
 ## 7. Vault schema
 
-`SQLiteVault` uses schema version 3. The two Stage-4 mapping tables remain, and a
+`SQLiteVault` uses schema version 4. The two Stage-4 mapping tables remain, and a
 third encrypted table stores tool-resolution mappings.
 
 ```text
@@ -278,21 +278,21 @@ placeholder_name, placeholder_value, tag, created_at
 `tool_resolutions` columns are:
 
 ```text
-id, user_id, session_id, prompt_id, source, source_placeholder,
+id, user_id, session_id, source, source_placeholder,
 resolved_placeholder, resolved_value, tag, resolver, created_at
 ```
 
 Two unique composite indexes on each Stage-4 mapping table enforce one placeholder
-name and one normalized value inside `(user_id, session_id, prompt_id, source, tag)`.
+name and one normalized value inside `(user_id, session_id, source, tag)`.
 The resolution table similarly makes source and resolved placeholders unique inside
-`(user_id, session_id, prompt_id, source)`.
+`(user_id, session_id, source)`.
 
 The normalized value is queried directly with bound SQL parameters. Equal values in
 different scopes do not collide, and each table constrains tags to its allowed
-categories. Rows do not expire automatically in schema v3; retention and deletion
+categories. Rows do not expire automatically in schema v4; retention and deletion
 require an explicit application policy.
 
-`BEGIN IMMEDIATE` serializes prompt allocation across independent connections. The
+`BEGIN IMMEDIATE` serializes session allocation across independent connections. The
 transaction reads existing values, finds the maximum index for each category, inserts
 missing rows, and returns the canonical mappings. Concurrent retries therefore return
 the same stored name.
@@ -412,7 +412,7 @@ real local Horizon model.
 ```
 
 The completed vault check reported SQLCipher 4.20, zero integrity errors, schema
-version 3, three expected tables, `0600`/`0700` permissions, keyring round trip, and
+version 4, three expected tables, `0600`/`0700` permissions, keyring round trip, and
 ordinary-SQLite rejection. Runtime initialization passed at pinned revision
 `fc071c5754f8cf2edce9dc1d7fd3513ef9287007` with Transformers 5.17.0.
 

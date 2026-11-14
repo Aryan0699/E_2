@@ -3,11 +3,11 @@ Reordered pipeline v2 checks actually executed (2026-11-14):
 - Public API changed to `prompt_id, session_id, prompt, source, user_id`.
 - Stage 3 runs verified local Horizon before entity replacement. BLOCK stops before
   Presidio/storage; SUSPICIOUS continues to Stage 4 with `requires_review=True`.
-- Stage 4 recognizes seven categories including generic numbers and uses prompt-scoped
+- Stage 4 recognizes seven categories including generic numbers and uses session-scoped
   indexed placeholders such as `<Eth_name1>` and `<Number1>`.
-- SQLCipher schema v3 has `web3_placeholders`, `personal_placeholders`, and
+- SQLCipher schema v4 has `web3_placeholders`, `personal_placeholders`, and
   `tool_resolutions`,
-  scoped by user/session/prompt/source/tag. The default is `vault_v2.db`.
+  scoped by user/session/source/tag. The default is `vault_v2.db`.
 - Unittest discovery executed 24 tests: all passed, including two end-to-end real
   Horizon + Presidio + SQLCipher tests.
 - The earlier real OS-keyring vault check passed at schema 2 with its two mapping

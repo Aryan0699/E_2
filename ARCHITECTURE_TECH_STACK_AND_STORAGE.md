@@ -1,6 +1,6 @@
 # Input Guardrails: Architecture, Tech Stack, and Storage
 
-**Current implementation:** v0.3.0 / vault schema v3
+**Current implementation:** v0.4.0 / vault schema v4
 
 Injection classification happens before placeholder creation. Unsafe prompts are
 therefore blocked before entity detection or storage, while SUSPICIOUS prompts
@@ -25,7 +25,7 @@ Stage 3: local Horizon injection classification ----> BLOCK
   v
 Stage 4: Presidio/entity detection and replacement
   |
-  | atomically allocate and store prompt-scoped placeholders
+  | atomically allocate and store session-scoped placeholders
   v
 Sanitized GuardrailResponse + metadata-only audit event
 ```
@@ -40,8 +40,8 @@ pipeline.process(prompt_id, session_id, prompt, source, user_id)
 ```
 
 `source` must be `USER` or `EXTERNAL`. The caller owns authentication and ID
-generation. `prompt_id` defines the placeholder counter scope, `session_id` isolates
-conversation history, and `user_id` isolates users.
+generation. `prompt_id` remains request/audit metadata, `session_id` defines the
+placeholder counter and conversation-history scope, and `user_id` isolates users.
 
 ### Component ownership
 
@@ -52,7 +52,7 @@ conversation history, and `user_id` isolates users.
 | Stages 1-2 | Build canonical request views and maintain bounded session secret history |
 | Horizon worker / Stage 3 | Own model lifecycle, token windows, score, and injection verdict |
 | Presidio detector / Stage 4 | Detect and normalize spans, resolve overlap, replace entities, request atomic mappings |
-| SQLCipher vault | Allocate prompt-scoped mappings and persist them encrypted |
+| SQLCipher vault | Allocate session-scoped mappings and implement the standalone resolver store contract |
 | Audit logger | Write metadata-only operational records |
 
 One pipeline instance accepts one active request. A concurrent request to the same
@@ -125,7 +125,7 @@ stored in source, `.env`, reports, logs, or the database.
 
 The account label is not an authorization mechanism and the key is not derived from
 the path. OS credential-store permissions decide whether the running account may
-retrieve it. Mapping rows use direct parameterized SQL lookups; schema v3 has no HMAC
+retrieve it. Mapping rows use direct parameterized SQL lookups; schema v4 has no HMAC
 lookup column.
 
 ### Encryption lifecycle
@@ -135,7 +135,7 @@ First open
   -> lock initialization
   -> generate a random 32-byte key in the approved OS keyring
   -> create/open the SQLCipher file with that key
-  -> create and validate schema v3
+  -> create and validate schema v4
 
 Later open
   -> retrieve the same key under OS keyring access controls
@@ -183,17 +183,17 @@ tag (entity category)
 created_at
 ```
 
-`tool_resolutions` stores the same user/session/prompt/source scope plus the source
+`tool_resolutions` stores the same user/session/source scope plus the source
 placeholder, `<ResolvedN>`, resolved value, source tag, resolver name, and timestamp.
 
 The complete isolation scope is:
 
 ```text
-(user_id, session_id, prompt_id, source, tag)
+(user_id, session_id, source, tag)
 ```
 
-For each tag, values receive `<...1>`, `<...2>`, and so on. A new prompt ID restarts
-every category at 1. The vault does not store prompts, decoded segments, injection
+For each tag, values receive `<...1>`, `<...2>`, and so on. A new prompt ID continues
+the session counter. The vault does not store prompts, decoded segments, injection
 scores, Stage-2 history, or audit events.
 
 ```text
@@ -206,10 +206,14 @@ transaction_hash  <Transaction_hash1>
 number            <Number1>
 ```
 
-Repeated normalized values reuse a placeholder only inside
-`(user_id, session_id, prompt_id, source, tag)`. Different prompt IDs start new
-counters. Schema v3 has no TTL or cross-prompt reuse. Stage 4 writes immediately and
-atomically for both ALLOW and SUSPICIOUS outcomes.
+Repeated normalized values reuse a placeholder inside
+`(user_id, session_id, source, tag)`. Different prompt IDs in that session share the
+same counter. Schema v4 has no TTL. Stage 4 writes immediately and atomically for both
+ALLOW and SUSPICIOUS outcomes.
+
+The vault structurally implements the separately packaged resolver's `ResolveStore`
+interface. The application may pass `guardrail.vault` directly to `ResolveTool`; the
+guardrails package does not import or contain resolver code.
 
 ### Audit files
 

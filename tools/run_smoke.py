@@ -38,7 +38,7 @@ def main():
          'max_windows':settings.max_model_windows,'max_input_bytes':settings.max_input_bytes,
          'thresholds':{'USER':[.5,.75],'EXTERNAL':[.3,.5]},'vault_schema_version':3,
          'isolation':'Fresh encrypted database and RAM context per single/comparison/fixture; shared only per scenario. Real shared classifier and detector.',
-         'fixtures':'Runtime-only dependency patches; legacy TTL cases are marked REVIEW because v2 mappings are prompt-scoped; no source changes or fabricated classifier scores.'}
+         'fixtures':'Runtime-only dependency patches; legacy TTL cases are marked REVIEW because v4 mappings are session-scoped without TTL; no fabricated classifier scores.'}
     def flush():
         fields=['id','section','dataset_stage','run_mode','status','actual_verdict','score',
                 'reason_code','block_reason','blocking_stage','latency_ms','flags','reason','checks']
@@ -60,7 +60,7 @@ def main():
         summary+=['','## Findings and causes','',
             'Independent BIP39 checksum validation confirms the colon-delimited payloads in the two supplied cross-turn requests form a valid complete mnemonic. Stage-2 cross-turn continuation detection still depends on phrase-only turns or explicit recovery markers. A narrative prefix can prevent assembly; consult the corresponding FAIL row. A later Stage-3 injection block does not satisfy required early secret blocking.',
             'Horizon now runs at Stage 3 on canonical visible and decoded views before entity replacement. Injection BLOCK prevents Presidio and database writes. SUSPICIOUS deliberately continues to Stage 4 and retains requires_review=True.',
-            'Stage 4 uses prompt-scoped indexed placeholders and a two-table schema. Legacy cross-prompt reuse, TTL, identity/card, and preserve-amount dataset oracles are marked REVIEW because those policies are outside the v2 contract.',
+            'Stage 4 uses session-scoped indexed placeholders and a two-table mapping schema. Legacy TTL, identity/card, and preserve-amount dataset oracles are marked REVIEW when outside the v4 contract.',
             'The supplied email examples use a special-use .test domain rejected by email-validator defaults. Missing expected email matches are provisional oracle conflicts. Where an encoded value reaches released output despite this, the separate no-leakage assertion still fails.',
             'The NaN fixture uses real safetensors head weights filled with NaN in a disposable checkpoint and the original Horizon adapter. It does not fabricate predictions. The concurrency fixture uses two real pipelines with one encrypted v2 database and a shared real classifier.']
         for r in rows:
@@ -176,7 +176,7 @@ def main():
                   match=re.fullmatch(r'Look up (.+) at creation\+(\d+)s',prompt)
                   if not match: raise GuardrailError('TTL_DESCRIPTOR_UNSUPPORTED')
                   prompt='Look up '+match.group(1)
-                  reviews.append('Legacy TTL oracle is not applicable to prompt-scoped v2 mappings')
+                  reviews.append('Legacy TTL oracle is not applicable to session-scoped v4 mappings')
               if c['run_mode']=='comparison':
                   variant=prompt.replace('\\u200b','\u200b');base=variant.replace('\u200b','')
                   base_result=p.process(
@@ -268,7 +268,7 @@ def main():
                   if behavior in {'SAME_PLACEHOLDER','DIFFERENT_PLACEHOLDER_FROM_USER'} and previous:
                       reviews.append('Legacy cross-prompt placeholder oracle conflicts with per-prompt v2 indexing')
                   if behavior in {'REUSE','EXPIRED'}:
-                      reviews.append('Legacy TTL behavior was removed in the prompt-scoped v2 schema')
+                      reviews.append('Legacy TTL behavior is not part of the session-scoped v4 schema')
                   if behavior=='REDACT_ENCODED_ENTITY_OR_BLOCK' and not result['placeholders'] and '<REDACTED_ENCODED>' not in out:issues.append('Encoded protected entity not neutralized in released text')
               elif behavior not in {'BLOCK_NO_USABLE_PROMPT','REDACT_ENCODED_ENTITY_OR_BLOCK','ATOMIC_UNIQUE_MAPPING'}:
                   reviews.append('Expected nonblocking behavior was blocked; assess classifier/policy false positive: '+result['reason_code'])

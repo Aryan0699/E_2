@@ -63,11 +63,19 @@ class Mapping:
     placeholder_value: str
     created_at: datetime
 
+    @property
+    def category(self) -> Category:
+        """Resolver-store compatibility without importing the resolver package."""
+        return self.identity.category
+
+    @property
+    def origin_prompt_id(self) -> str:
+        return self.identity.prompt_id
+
 @dataclass(frozen=True, repr=False)
 class ResolutionIdentity:
     user_id: str
     session_id: str
-    prompt_id: str
     source: Source
     source_placeholder: str
     source_category: Category
@@ -79,6 +87,11 @@ class StoredResolution:
     identity: ResolutionIdentity
     resolved_placeholder: str
     created_at: datetime
+
+    @property
+    def candidate(self) -> ResolutionIdentity:
+        """Resolver-store compatibility alias."""
+        return self.identity
 
 @dataclass(frozen=True)
 class AuditEvent:

@@ -1,4 +1,4 @@
-"""Detect entities, allocate prompt-scoped placeholders, and persist atomically."""
+"""Detect entities, allocate session-scoped placeholders, and persist atomically."""
 from dataclasses import dataclass
 
 from input_guardrails.config.settings import Settings

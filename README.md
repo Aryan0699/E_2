@@ -8,8 +8,8 @@ A local four-stage Python input-security pipeline:
 4. Presidio/entity detection, indexed replacement, and encrypted persistence.
 
 The four-stage component returns a structured decision and sanitized text. It does
-not call a main LLM, authorize wallet operations, or sign transactions. The separate
-optional resolve tool rewrites stored placeholders but does not execute transactions.
+not call a main LLM, authorize wallet operations, or sign transactions. A separately
+installed resolve tool may consume the pipeline's vault through its store interface.
 
 Documentation:
 
@@ -18,8 +18,6 @@ Documentation:
 - [`INPUT_PIPELINE_SPEC.md`](INPUT_PIPELINE_SPEC.md) — normative requirements;
 - [`ARCHITECTURE_TECH_STACK_AND_STORAGE.md`](ARCHITECTURE_TECH_STACK_AND_STORAGE.md) —
   short architecture, technology, and storage reference.
-- [`docs/tools/resolve/README.md`](docs/tools/resolve/README.md) — resolve-tool request,
-  response, provider, persistence, and log flow.
 
 ## Installation
 
@@ -64,6 +62,28 @@ if __name__ == "__main__":
 
 `source` is exactly `USER` or `EXTERNAL` and must be assigned by the application.
 The prompt cannot change its own source.
+
+## Standalone resolver connection
+
+Install the standalone `session-resolve-tool` package beside Input Guardrails. The
+encrypted vault already implements its store interface, so the host can pass the same
+vault object directly without copying sensitive mappings into another database:
+
+```python
+from resolve_tool import ResolveContext, ResolveTool
+
+resolver = ResolveTool(guardrail.vault, providers=trusted_providers)
+resolved = resolver.call(
+    {
+        "prompt": "Send <Number1> ETH to <Contact_name1>",
+        "other_info": None,
+    },
+    context=ResolveContext.validate(user_id, session_id, "USER"),
+)
+```
+
+The resolver package owns resolution behavior. Input Guardrails only produces
+session-scoped mappings and provides encrypted store operations.
 
 ## Processing behavior
 
@@ -110,8 +130,8 @@ Recognizes seven categories:
 Specific entities take priority over generic numbers, so digits inside a phone,
 address, hash, email, ENS name, or contact span are not replaced twice.
 
-Each category starts at index 1 for each prompt scope. Repeated normalized values in
-the same prompt reuse their placeholder:
+Each category starts at index 1 for each session scope. Repeated normalized values in
+later prompts in the same session reuse their placeholder:
 
 ```text
 Send 5 ETH to alice.eth and 10 USDC to bob.eth
@@ -119,10 +139,10 @@ Send 5 ETH to alice.eth and 10 USDC to bob.eth
 Send <Number1> ETH to <Eth_name1> and <Number2> USDC to <Eth_name2>
 ```
 
-Another `prompt_id` starts each category at 1 again. Retrying the same scoped prompt
-reuses stored values and continues indexing for newly introduced values.
+Another `prompt_id` continues the session counter. A new `(user_id, session_id,
+source)` scope starts each category at 1.
 
-## Encrypted vault v3
+## Encrypted vault v4
 
 Default database: `input_guardrails/data/vault_v2.db`.
 
@@ -132,15 +152,16 @@ The SQLCipher database has two Stage-4 mapping tables and one tool-resolution ta
 - `personal_placeholders`: `number`, `phone_number`, `contact_name`, `email_id`.
 - `tool_resolutions`: encrypted source-placeholder to `<ResolvedN>` mappings.
 
-Each row stores `user_id`, `session_id`, `prompt_id`, `source`, `placeholder_name`,
+Each row stores `user_id`, `session_id`, origin `prompt_id`, `source`, `placeholder_name`,
 normalized `placeholder_value`, category `tag`, and creation time. Unique indexes
-enforce one name and one normalized value per complete scope. Allocation and insertion
-are atomic across concurrent connections.
+enforce one name and one normalized value per session scope. Allocation and insertion
+are atomic across concurrent connections. The vault implements the standalone
+resolver's store methods (`lookup_placeholders`, `persist_resolutions`, and
+`lookup_resolved`) without importing the resolver package.
 
-The previous eight-table TTL schema is intentionally incompatible and is not silently
-migrated because it lacks prompt/session scope and uses different placeholder
-semantics. The current default path was introduced with v2; opening it now performs
-the validated additive v2-to-v3 migration that creates only `tool_resolutions`.
+Prompt-scoped schemas are intentionally not migrated automatically because two
+different prompts may already assign the same placeholder name to different values.
+Start with a fresh v4 vault after preserving any required legacy data separately.
 
 ## Response behavior
 

@@ -157,23 +157,23 @@ ethereum_name -> email_id -> public_address -> transaction_hash
 
 Therefore digits inside a higher-priority span MUST NOT also become generic numbers.
 
-### 7.2 Prompt-scoped indexing
+### 7.2 Session-scoped indexing
 
 The mapping identity MUST be:
 
 ```text
-(user_id, session_id, prompt_id, source, category, normalized_value)
+(user_id, session_id, source, category, normalized_value)
 ```
 
 Requirements:
 
-- every category starts at index 1 for a new prompt scope;
+- every category starts at index 1 for a new session scope;
 - category counters are independent;
-- repeated normalized values in one prompt use one placeholder and one row;
-- retrying the same prompt scope reuses stored values;
-- a new prompt ID starts each category at 1;
-- different users, sessions, sources, prompts, and categories are isolated;
-- newly introduced values under an existing prompt continue from the stored maximum.
+- repeated normalized values across prompts in one session use one placeholder and one row;
+- retrying or continuing a session reuses stored values;
+- a new prompt ID continues each category counter;
+- different users, sessions, sources, and categories are isolated;
+- newly introduced values under an existing session continue from the stored maximum.
 
 Encoded segments containing protected entities MUST be sanitized and their visible
 source region replaced with `<REDACTED_ENCODED>`, or the request MUST block if the

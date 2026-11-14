@@ -7,6 +7,8 @@ venv/
 .env.*
 !.env.example
 *.egg-info/
+build/
+dist/
 
 # Local editor, operating-system, and test caches.
 .idea/

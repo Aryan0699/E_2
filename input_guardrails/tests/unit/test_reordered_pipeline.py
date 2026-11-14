@@ -68,7 +68,7 @@ class ReorderedPipelineTests(unittest.TestCase):
         self.addCleanup(self.directory.cleanup)
 
     def pipeline(self, score):
-        root = Path(self.directory.name)
+        root = Path(self.directory.name).resolve()
         settings = Settings(database_path=root / f'vault-{score}.db', log_path=root / 'audit.jsonl')
         classifier = RecordingClassifier(score)
         detector = RecordingDetector()
@@ -113,15 +113,17 @@ class ReorderedPipelineTests(unittest.TestCase):
             'SELECT count(*) FROM personal_placeholders'
         ).fetchone()[0], 1)
 
-    def test_allow_returns_identifiers_and_per_prompt_indexes_reset(self):
+    def test_allow_returns_identifiers_and_reuses_session_indexes(self):
         pipeline, _, _, _, _ = self.pipeline(.10)
         first = pipeline.process('p1', 's1', '5 and 10 to alice.eth', 'USER', 'u1').to_dict()
         second = pipeline.process('p2', 's1', '5 to alice.eth', 'USER', 'u1').to_dict()
+        third = pipeline.process('p3', 's1', '25 to alice.eth', 'USER', 'u1').to_dict()
         self.assertEqual(first['prompt_id'], 'p1')
         self.assertEqual(first['session_id'], 's1')
         self.assertEqual(first['source'], 'USER')
         self.assertEqual(first['sanitized_prompt'], '<Number1> and <Number2> to <Eth_name1>')
         self.assertEqual(second['sanitized_prompt'], '<Number1> to <Eth_name1>')
+        self.assertEqual(third['sanitized_prompt'], '<Number3> to <Eth_name1>')
 
 
 if __name__ == '__main__':

@@ -29,7 +29,7 @@ class Stage4EntityTests(unittest.TestCase):
     def setUp(self):
         self.directory = tempfile.TemporaryDirectory(prefix='guardrails-entities-')
         self.addCleanup(self.directory.cleanup)
-        path = Path(self.directory.name) / 'vault.db'
+        path = Path(self.directory.name).resolve() / 'vault.db'
         self.vault = SQLiteVault(path, StaticTestKeyStore())
         self.addCleanup(self.vault.close)
         self.stage = EntityReplacementStage(self.settings, self.detector, self.vault)
@@ -64,6 +64,21 @@ class Stage4EntityTests(unittest.TestCase):
         self.assertEqual(prepared.sanitized_text.count('<Eth_name1>'), 2)
         self.assertEqual(prepared.sanitized_text.count('<Number1>'), 2)
         self.assertEqual(len(prepared.placeholders), 2)
+
+    def test_sequential_placeholders_continue_across_prompts_in_session(self):
+        first_text = 'Send to alice.eth'
+        first = self.stage.run(
+            Request.validate('prompt-a', 'session-a', first_text, 'USER', 'user-a'),
+            self.canonicalizer.run(first_text),
+        )
+        second_text = 'Send to bob.eth with 5 ETH'
+        second = self.stage.run(
+            Request.validate('prompt-b', 'session-a', second_text, 'USER', 'user-a'),
+            self.canonicalizer.run(second_text),
+        )
+        self.assertIn('<Eth_name1>', first.sanitized_text)
+        self.assertIn('<Eth_name2>', second.sanitized_text)
+        self.assertIn('<Number1>', second.sanitized_text)
 
 
 if __name__ == '__main__':

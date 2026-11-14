@@ -1,4 +1,4 @@
-"""Encrypted two-table vault with atomic prompt-scoped placeholder allocation."""
+"""Encrypted vault with atomic session-scoped placeholder allocation."""
 import os
 import re
 import stat
@@ -91,8 +91,8 @@ class SQLiteVault:
             placeholder_value TEXT NOT NULL COLLATE BINARY,
             tag TEXT NOT NULL CHECK(tag IN ({self._allowed(categories)})),
             created_at REAL NOT NULL,
-            UNIQUE(user_id, session_id, prompt_id, source, tag, placeholder_name),
-            UNIQUE(user_id, session_id, prompt_id, source, tag, placeholder_value)
+            UNIQUE(user_id, session_id, source, tag, placeholder_name),
+            UNIQUE(user_id, session_id, source, tag, placeholder_value)
         )''')
 
     def _create_resolution_table(self) -> None:
@@ -101,7 +101,6 @@ class SQLiteVault:
             id INTEGER PRIMARY KEY,
             user_id TEXT NOT NULL COLLATE BINARY,
             session_id TEXT NOT NULL COLLATE BINARY,
-            prompt_id TEXT NOT NULL COLLATE BINARY,
             source TEXT NOT NULL CHECK(source IN ('USER','EXTERNAL')),
             source_placeholder TEXT NOT NULL COLLATE BINARY,
             resolved_placeholder TEXT NOT NULL COLLATE BINARY,
@@ -109,8 +108,8 @@ class SQLiteVault:
             tag TEXT NOT NULL CHECK(tag IN ({allowed})),
             resolver TEXT NOT NULL COLLATE BINARY,
             created_at REAL NOT NULL,
-            UNIQUE(user_id, session_id, prompt_id, source, source_placeholder),
-            UNIQUE(user_id, session_id, prompt_id, source, resolved_placeholder)
+            UNIQUE(user_id, session_id, source, source_placeholder),
+            UNIQUE(user_id, session_id, source, resolved_placeholder)
         )''')
 
     def _initialize_schema(self) -> None:
@@ -124,17 +123,10 @@ class SQLiteVault:
             self._create_table('web3_placeholders', WEB3_CATEGORIES)
             self._create_table('personal_placeholders', PERSONAL_CATEGORIES)
             self._create_resolution_table()
-            self._connection.execute('PRAGMA user_version=3')
+            self._connection.execute('PRAGMA user_version=4')
             existing = set(TABLES)
-            version = 3
-        elif existing == set(MAPPING_TABLES) and version == 2:
-            # The only supported migration is the additive v2 -> v3 resolver table.
-            self._validate_mapping_tables()
-            self._create_resolution_table()
-            self._connection.execute('PRAGMA user_version=3')
-            existing = set(TABLES)
-            version = 3
-        if existing != set(TABLES) or version != 3:
+            version = 4
+        if existing != set(TABLES) or version != 4:
             raise GuardrailError('VAULT_SCHEMA_UNSUPPORTED')
         self._validate_mapping_tables()
         self._validate_resolution_table()
@@ -153,14 +145,14 @@ class SQLiteVault:
                 name = row[1].replace('"', '""')
                 columns = tuple(x[2] for x in self._connection.execute(f'PRAGMA index_info("{name}")'))
                 indexes.append((bool(row[2]), columns))
-            prefix = ('user_id', 'session_id', 'prompt_id', 'source', 'tag')
+            prefix = ('user_id', 'session_id', 'source', 'tag')
             if ((True, prefix + ('placeholder_name',)) not in indexes or
                 (True, prefix + ('placeholder_value',)) not in indexes):
                 raise GuardrailError('VAULT_INDEX_INVALID')
 
     def _validate_resolution_table(self) -> None:
         expected = {
-            'id', 'user_id', 'session_id', 'prompt_id', 'source',
+            'id', 'user_id', 'session_id', 'source',
             'source_placeholder', 'resolved_placeholder', 'resolved_value',
             'tag', 'resolver', 'created_at',
         }
@@ -178,7 +170,7 @@ class SQLiteVault:
                 item[2] for item in self._connection.execute(f'PRAGMA index_info("{name}")')
             )
             indexes.append((bool(row[2]), columns))
-        prefix = ('user_id', 'session_id', 'prompt_id', 'source')
+        prefix = ('user_id', 'session_id', 'source')
         if ((True, prefix + ('source_placeholder',)) not in indexes or
             (True, prefix + ('resolved_placeholder',)) not in indexes):
             raise GuardrailError('VAULT_INDEX_INVALID')
@@ -196,17 +188,16 @@ class SQLiteVault:
             raise
 
     @staticmethod
-    def _scope(identity: MappingIdentity) -> tuple[str, str, str, str, str]:
+    def _scope(identity: MappingIdentity) -> tuple[str, str, str, str]:
         return (
             identity.user_id,
             identity.session_id,
-            identity.prompt_id,
             identity.source.value,
             identity.category.value,
         )
 
     def resolve(self, identities: list[MappingIdentity]) -> dict[MappingIdentity, Mapping]:
-        """Reuse or allocate all prompt placeholders inside one write transaction."""
+        """Reuse or allocate session placeholders inside one write transaction."""
         if len(set(identities)) != len(identities):
             raise GuardrailError('DUPLICATE_MAPPING_IDENTITY')
         if not identities:
@@ -228,7 +219,7 @@ class SQLiteVault:
                         row = self._connection.execute(
                             f'''SELECT placeholder_name, placeholder_value, created_at
                                 FROM {table}
-                                WHERE user_id=? AND session_id=? AND prompt_id=?
+                                WHERE user_id=? AND session_id=?
                                   AND source=? AND tag=? AND placeholder_value=?''',
                             (*scope, identity.normalized_value),
                         ).fetchone()
@@ -242,7 +233,7 @@ class SQLiteVault:
                             prefix = PLACEHOLDER_PREFIX[identity.category]
                             rows = self._connection.execute(
                                 f'''SELECT placeholder_name FROM {table}
-                                    WHERE user_id=? AND session_id=? AND prompt_id=?
+                                    WHERE user_id=? AND session_id=?
                                       AND source=? AND tag=?''',
                                 scope,
                             ).fetchall()
@@ -286,9 +277,9 @@ class SQLiteVault:
             raise GuardrailError('INVALID_SOURCE')
         return value
 
-    def lookup_placeholders(self, *, user_id: str, session_id: str, prompt_id: str,
+    def lookup_placeholders(self, *, user_id: str, session_id: str,
                             source, placeholder_names: set[str]) -> dict[str, Mapping]:
-        """Direct scoped lookup for placeholders already created by Stage 4."""
+        """Look up Stage-4 placeholders across prompts in one trusted session."""
         if not placeholder_names:
             return {}
         if len(placeholder_names) > 512 or any(
@@ -303,16 +294,16 @@ class SQLiteVault:
             try:
                 for table in MAPPING_TABLES:
                     rows = self._connection.execute(
-                        f'''SELECT placeholder_name, placeholder_value, tag, created_at
+                        f'''SELECT placeholder_name, placeholder_value, tag, prompt_id, created_at
                             FROM {table}
-                            WHERE user_id=? AND session_id=? AND prompt_id=? AND source=?
+                            WHERE user_id=? AND session_id=? AND source=?
                               AND placeholder_name IN ({marks})''',
-                        (user_id, session_id, prompt_id, source_value, *values),
+                        (user_id, session_id, source_value, *values),
                     ).fetchall()
-                    for name, value, tag, created_at in rows:
+                    for name, value, tag, origin_prompt_id, created_at in rows:
                         category = Category(tag)
                         identity = MappingIdentity(
-                            user_id, session_id, prompt_id, source, category, value,
+                            user_id, session_id, origin_prompt_id, source, category, value,
                         )
                         found[name] = Mapping(
                             identity, name, value,
@@ -324,14 +315,14 @@ class SQLiteVault:
             except Exception:
                 raise GuardrailError('PLACEHOLDER_LOOKUP_FAILED') from None
 
-    def resolve_tool_values(self, identities: list[ResolutionIdentity]) -> dict[str, StoredResolution]:
+    def persist_resolutions(self, identities: list[ResolutionIdentity]) -> dict[str, StoredResolution]:
         """Idempotently allocate encrypted <ResolvedN> mappings in one transaction."""
         if not identities:
             return {}
         if len(identities) > 512:
             raise GuardrailError('RESOLVE_PLACEHOLDER_LIMIT')
         scope = {
-            (item.user_id, item.session_id, item.prompt_id, self._source_value(item.source))
+            (item.user_id, item.session_id, self._source_value(item.source))
             for item in identities
         }
         if len(scope) != 1 or len({item.source_placeholder for item in identities}) != len(identities):
@@ -345,7 +336,7 @@ class SQLiteVault:
             for item in identities
         ):
             raise GuardrailError('INVALID_RESOLUTION')
-        user_id, session_id, prompt_id, source_value = next(iter(scope))
+        user_id, session_id, source_value = next(iter(scope))
         now = datetime.now(timezone.utc)
         output: dict[str, StoredResolution] = {}
         with self._lock:
@@ -353,8 +344,8 @@ class SQLiteVault:
                 with self._transaction():
                     rows = self._connection.execute(
                         f'''SELECT resolved_placeholder FROM {RESOLUTION_TABLE}
-                            WHERE user_id=? AND session_id=? AND prompt_id=? AND source=?''',
-                        (user_id, session_id, prompt_id, source_value),
+                            WHERE user_id=? AND session_id=? AND source=?''',
+                        (user_id, session_id, source_value),
                     ).fetchall()
                     highest = 0
                     for row in rows:
@@ -364,17 +355,29 @@ class SQLiteVault:
                         highest = max(highest, int(match.group(1)))
                     next_index = highest + 1
                     for identity in identities:
+                        category = Category(identity.source_category)
+                        source_row = self._connection.execute(
+                            f'''SELECT tag FROM {table_for(category)}
+                                WHERE user_id=? AND session_id=? AND source=?
+                                  AND placeholder_name=?''',
+                            (user_id, session_id, source_value,
+                             identity.source_placeholder),
+                        ).fetchone()
+                        if source_row is None:
+                            raise GuardrailError('PLACEHOLDER_NOT_FOUND')
+                        if Category(source_row[0]) != category:
+                            raise GuardrailError('PLACEHOLDER_CATEGORY_MISMATCH')
                         row = self._connection.execute(
                             f'''SELECT resolved_placeholder, resolved_value, tag, resolver, created_at
                                 FROM {RESOLUTION_TABLE}
-                                WHERE user_id=? AND session_id=? AND prompt_id=? AND source=?
+                                WHERE user_id=? AND session_id=? AND source=?
                                   AND source_placeholder=?''',
-                            (user_id, session_id, prompt_id, source_value,
+                            (user_id, session_id, source_value,
                              identity.source_placeholder),
                         ).fetchone()
                         if row is not None:
                             stored_identity = ResolutionIdentity(
-                                user_id, session_id, prompt_id, identity.source,
+                                user_id, session_id, identity.source,
                                 identity.source_placeholder, Category(row[2]), row[1], row[3],
                             )
                             output[identity.source_placeholder] = StoredResolution(
@@ -386,13 +389,13 @@ class SQLiteVault:
                         next_index += 1
                         self._connection.execute(
                             f'''INSERT INTO {RESOLUTION_TABLE}
-                                (user_id, session_id, prompt_id, source, source_placeholder,
+                                (user_id, session_id, source, source_placeholder,
                                  resolved_placeholder, resolved_value, tag, resolver, created_at)
-                                VALUES (?,?,?,?,?,?,?,?,?,?)''',
+                                VALUES (?,?,?,?,?,?,?,?,?)''',
                             (
-                                user_id, session_id, prompt_id, source_value,
+                                user_id, session_id, source_value,
                                 identity.source_placeholder, resolved_name,
-                                identity.resolved_value, identity.source_category.value,
+                                identity.resolved_value, category.value,
                                 identity.resolver, now.timestamp(),
                             ),
                         )
@@ -405,7 +408,11 @@ class SQLiteVault:
             except Exception:
                 raise GuardrailError('RESOLUTION_STORAGE_FAILED') from None
 
-    def lookup_resolved(self, *, user_id: str, session_id: str, prompt_id: str,
+    # Backward-compatible internal name while standalone resolver integrations use
+    # the ResolveStore protocol's persist_resolutions method.
+    resolve_tool_values = persist_resolutions
+
+    def lookup_resolved(self, *, user_id: str, session_id: str,
                         source, resolved_names: set[str]) -> dict[str, StoredResolution]:
         """Trusted executor lookup; this method returns values and must not face the LLM."""
         if not resolved_names:
@@ -423,14 +430,14 @@ class SQLiteVault:
                     f'''SELECT source_placeholder, resolved_placeholder, resolved_value,
                                tag, resolver, created_at
                         FROM {RESOLUTION_TABLE}
-                        WHERE user_id=? AND session_id=? AND prompt_id=? AND source=?
+                        WHERE user_id=? AND session_id=? AND source=?
                           AND resolved_placeholder IN ({marks})''',
-                    (user_id, session_id, prompt_id, source_value, *values),
+                    (user_id, session_id, source_value, *values),
                 ).fetchall()
                 output = {}
                 for source_name, resolved_name, value, tag, resolver, created_at in rows:
                     identity = ResolutionIdentity(
-                        user_id, session_id, prompt_id, source, source_name,
+                        user_id, session_id, source, source_name,
                         Category(tag), value, resolver,
                     )
                     output[resolved_name] = StoredResolution(
