@@ -1,0 +1,116 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "firewall-protocol.schema.json",
+  "title": "Input firewall worker protocol v1",
+  "description": "Newline-delimited JSON over stdio between core (TypeScript) and input_guardrails.worker (Python). One message per line; stdout carries only protocol messages, stderr carries JSON log lines. Implementations: core/src/firewall/protocol.ts, input_firewall/input_guardrails/ipc/channel.py.",
+  "oneOf": [
+    { "$ref": "#/$defs/request" },
+    { "$ref": "#/$defs/responseOk" },
+    { "$ref": "#/$defs/responseError" },
+    { "$ref": "#/$defs/event" }
+  ],
+  "$defs": {
+    "errorCode": { "type": "string", "pattern": "^[A-Z0-9_]{1,64}$" },
+    "source": { "enum": ["USER", "EXTERNAL"] },
+    "category": {
+      "enum": ["ethereum_name", "contact_name", "phone_number", "email_id", "public_address", "transaction_hash", "number"]
+    },
+    "request": {
+      "type": "object",
+      "required": ["kind", "id", "method", "params"],
+      "properties": {
+        "kind": { "const": "request" },
+        "id": { "type": "string", "description": "core-N for core->worker, py-N for worker->core" },
+        "method": {
+          "enum": ["firewall.process", "firewall.clear_context", "worker.health", "vault.resolve"]
+        },
+        "params": { "type": "object" }
+      }
+    },
+    "responseOk": {
+      "type": "object",
+      "required": ["kind", "id", "ok", "result"],
+      "properties": {
+        "kind": { "const": "response" },
+        "id": { "type": "string" },
+        "ok": { "const": true },
+        "result": {}
+      }
+    },
+    "responseError": {
+      "type": "object",
+      "required": ["kind", "id", "ok", "error"],
+      "properties": {
+        "kind": { "const": "response" },
+        "id": { "type": "string" },
+        "ok": { "const": false },
+        "error": {
+          "type": "object",
+          "required": ["code"],
+          "properties": { "code": { "$ref": "#/$defs/errorCode" } }
+        }
+      }
+    },
+    "event": {
+      "type": "object",
+      "required": ["kind", "event", "data"],
+      "properties": {
+        "kind": { "const": "event" },
+        "event": { "enum": ["ready", "fatal"] },
+        "data": { "type": "object" }
+      }
+    },
+    "firewall.process.params": {
+      "type": "object",
+      "required": ["prompt_id", "session_id", "prompt", "source", "user_id"],
+      "properties": {
+        "prompt_id": { "type": "string" },
+        "session_id": { "type": "string" },
+        "prompt": { "type": "string" },
+        "source": { "$ref": "#/$defs/source" },
+        "user_id": { "type": "string" }
+      }
+    },
+    "vault.resolve.params": {
+      "description": "Sent by the worker during Stage 4. Core reuses/allocates placeholders in one transaction, commits, then replies.",
+      "type": "object",
+      "required": ["identities"],
+      "properties": {
+        "identities": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["user_id", "session_id", "prompt_id", "source", "category", "normalized_value"],
+            "properties": {
+              "user_id": { "type": "string" },
+              "session_id": { "type": "string" },
+              "prompt_id": { "type": "string" },
+              "source": { "$ref": "#/$defs/source" },
+              "category": { "$ref": "#/$defs/category" },
+              "normalized_value": { "type": "string" }
+            }
+          }
+        }
+      }
+    },
+    "vault.resolve.result": {
+      "description": "Mappings in the same order as the request identities.",
+      "type": "object",
+      "required": ["mappings"],
+      "properties": {
+        "mappings": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["placeholder_name", "placeholder_value", "created_at"],
+            "properties": {
+              "placeholder_name": { "type": "string", "pattern": "^<[A-Za-z_]+[1-9][0-9]*>$" },
+              "placeholder_value": { "type": "string" },
+              "created_at": { "type": "number", "description": "Unix seconds" }
+            }
+          }
+        }
+      }
+    }
+  }
+}
