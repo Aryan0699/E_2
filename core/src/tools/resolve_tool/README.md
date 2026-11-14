@@ -65,6 +65,16 @@ arguments supplied by the model.
 `lookupForExecution()` is a trusted host API. Never register it as an LLM-callable
 tool.
 
+## Providers
+
+- **`PhonebookProvider`**: User-scoped contact address book mapping names (case-insensitive) to verified Ethereum addresses.
+- **`WalletNameProvider`**: Maps aliases to contacts or Ethereum names.
+- **`EnsProvider`**: Real on-chain ENS resolution powered by `viem`:
+  - Defaults to Ethereum mainnet via public RPC or `ETHEREUM_MAINNET_RPC_URL` / `MAINNET_RPC_URL` / `ETH_RPC_URL` environment variables.
+  - Normalizes names with ENSIP-15/UTS-46 standard via `viem/ens` (`normalize`).
+  - Accepts `EnsProviderOptions` (`rpcUrl`, `client`, `timeoutMs`, `retryCount`) or a custom `lookup` function for testing.
+  - Fails closed safely (returns `null`) on network timeouts, malformed labels, or unassigned ENS names.
+
 See [architecture](docs/architecture.md), [database contract](docs/database.md), and
 [testing](docs/testing.md).
 

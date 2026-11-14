@@ -19,6 +19,10 @@ Components:
 - `SQLiteResolveStore`: single-table Node SQLite reference implementation.
 - `PhonebookProvider`, `WalletNameProvider`, and `EnsProvider`: trusted resolution
   adapters. Providers may be asynchronous.
+  - `EnsProvider`: performs live on-chain ENS resolution using `viem` on Ethereum mainnet
+    (configured via `rpcUrl`, custom `PublicClient`, or environment variables). Names are
+    normalized using ENSIP-15 (`viem/ens`). Provider errors or non-existent names fail closed
+    and return `null`.
 
 Direct categories resolve from their stored values. Contact and Ethereum names require
 a trusted provider. Missing or ambiguous recipients remain unresolved so the trusted
