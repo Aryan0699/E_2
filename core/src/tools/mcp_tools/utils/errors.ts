@@ -1,0 +1,172 @@
+// utils/errors.ts
+//
+// One error format for every tool on this server.
+// Tools throw `ToolError`; `defineTool` turns it into an MCP result with
+// `isError: true` and this payload, so every failure looks the same :
+//
+//   {
+//     "error": {
+//       "code": "REFERENCE_NOT_FOUND",
+//       "message": "\"adobe\" is not a valid 0x address and is not registered as a recipient.",
+//       "category": "not_found",
+//       "retryable": false,
+//       "hint": "Ask the user to check the spelling or provide a full 0x address. ...",
+//       "details": [{ "field": "to", "issue": "not registered" }]
+//     }
+//   }
+
+import { ZodError } from "zod";
+
+// Broad groups of failures.
+export type ErrorCategory =
+  | "invalid_input"  // 400: the caller sent bad arguments
+  | "not_found"      // 404: the thing asked for does not exist
+  | "unauthorized"   // 401: missing or bad credentials
+  | "forbidden"      // 403: credentials are fine but not allowed to do this
+  | "conflict"       // 409: clashes with the current state
+  | "rate_limited"   // 429: too many requests, slow down
+  | "upstream_error" // 502: a database or external API we depend on failed
+  | "timeout"        // 504: a call we depend on took too long
+  | "internal";      // 500: a bug or bad data on our side
+
+export const ERROR_CATALOG = {
+  INVALID_INPUT: {
+    category: "invalid_input",
+    retryable: false,
+    hint: "Fix the arguments listed in details and call the tool again.",
+  },
+  INVALID_FUNCTION_SIGNATURE: {
+    category: "invalid_input",
+    retryable: false,
+    hint: "Check the function name and Solidity types against the contract ABI and call again.",
+  },
+  ENCODING_FAILED: {
+    category: "invalid_input",
+    retryable: false,
+    hint: "Check that each parameter value matches its Solidity type and call again.",
+  },
+  REFERENCE_NOT_FOUND: {
+    category: "not_found",
+    retryable: false,
+    hint:
+      "Tell the user this name is not registered and ask them to check the spelling " +
+      "or provide a full 0x address. Do not guess or supply an address yourself.",
+  },
+  REFERENCE_LOOKUP_FAILED: {
+    category: "upstream_error",
+    retryable: true,
+    hint:
+      "This is a system problem, not a problem with the name. You may retry once with the " +
+      "same name; if it fails again, tell the user the service is unavailable. " +
+      "Do not retry with a different name.",
+  },
+  REFERENCE_DATA_INVALID: {
+    category: "internal",
+    retryable: false,
+    hint: "Tell the user this name is misconfigured on our side. Do not retry.",
+  },
+  INTERNAL_ERROR: {
+    category: "internal",
+    retryable: false,
+    hint: "Tell the user something went wrong on our side. Do not retry.",
+  },
+} as const satisfies Record<
+  string,
+  { category: ErrorCategory; retryable: boolean; hint: string }
+>;
+
+export type ErrorCode = keyof typeof ERROR_CATALOG;
+
+// Payload: what the LLM receives
+
+// One specific problem, usually tied to one argument.
+export interface ErrorDetail {
+  // Which argument the problem is about, e.g. "to" or "parameters.1".
+  // Left out when the problem is not about a single argument.
+  field?: string;
+  // What is wrong with it, in a few words.
+  issue: string;
+}
+
+export interface ToolErrorPayload {
+  // code: stable, machine-readable identifier in UPPER_SNAKE_CASE.
+  // Clients and tests branch on this, never on the message text.
+  code: ErrorCode;
+
+  // message: short explanation of what went wrong, readable by a person or a model.
+  // Must never contain secrets, stack traces, SQL or internal hostnames.
+  message: string;
+
+  // category: the broad group this error belongs to (see ErrorCategory).
+  // Comes from the catalog, so a code always has the same category.
+  category: ErrorCategory;
+
+  // retryable: whether calling again with the SAME arguments might succeed.
+  // true for temporary failures (timeouts, upstream outages); false when the
+  // input itself is wrong. Stops agents from looping on hopeless retries.
+  retryable: boolean;
+
+  // hint: instruction for the model about what to do next
+  // (ask the user, fix an argument, give up). This is what lets an LLM
+  // recover sensibly instead of guessing.
+  hint: string;
+
+  // details: optional list of specific problems, usually one per bad argument.
+  details?: ErrorDetail[];
+}
+
+// The error class tools throw
+
+export interface ToolErrorOptions {
+  hint?: string;            // overrides the catalog's default hint
+  details?: ErrorDetail[];  // per-field problems
+  cause?: unknown;          // original error; logged on the server, never sent to the client
+}
+
+export class ToolError extends Error {
+  override readonly name = "ToolError";
+  readonly code: ErrorCode;
+  readonly hint?: string;
+  readonly details?: ErrorDetail[];
+
+  constructor(code: ErrorCode, message: string, options: ToolErrorOptions = {}) {
+    super(message, { cause: options.cause });
+    this.code = code;
+    this.hint = options.hint;
+    this.details = options.details;
+  }
+
+  // Builds the payload sent to the client, filling category, retryable and the
+  // default hint from the catalog.
+  toPayload(): ToolErrorPayload {
+    const entry = ERROR_CATALOG[this.code];
+    return {
+      code: this.code,
+      message: this.message,
+      category: entry.category,
+      retryable: entry.retryable,
+      hint: this.hint ?? entry.hint,
+      ...(this.details && this.details.length > 0 ? { details: this.details } : {}),
+    };
+  }
+}
+
+
+// Turns a zod validation failure into an INVALID_INPUT error with one detail per issue.
+export function invalidInput(error: ZodError, message = "Invalid arguments."): ToolError {
+  return new ToolError("INVALID_INPUT", message, {
+    details: error.issues.map((issue) => ({
+      ...(issue.path.length > 0 ? { field: issue.path.map(String).join(".") } : {}),
+      issue: issue.message,
+    })),
+    cause: error,
+  });
+}
+
+// Converts anything thrown into a ToolError. Unknown errors become INTERNAL_ERROR
+// with a generic message, so internals never reach the client.
+export function toToolError(e: unknown): ToolError {
+  if (e instanceof ToolError) return e;
+  if (e instanceof ZodError) return invalidInput(e);
+  return new ToolError("INTERNAL_ERROR", "Internal tool failure.", { cause: e });
+}
