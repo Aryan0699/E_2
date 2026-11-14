@@ -1,3 +1,6 @@
+import { createPublicClient, http, type PublicClient } from "viem";
+import { mainnet } from "viem/chains";
+import { normalize } from "viem/ens";
 import { Category, type ResolveContext } from "./types.js";
 
 export interface ResolutionValue {
@@ -70,11 +73,72 @@ export class WalletNameProvider implements ResolutionProvider {
   }
 }
 
+export interface EnsProviderOptions {
+  /** Optional custom address lookup function. If provided, overrides on-chain RPC lookup. */
+  readonly lookup?: AddressLookup;
+  /** Existing viem PublicClient (must be on Ethereum mainnet for ENS). */
+  readonly client?: PublicClient;
+  /** Custom RPC URL for Ethereum mainnet (falls back to env ETHEREUM_MAINNET_RPC_URL or viem's default public transport). */
+  readonly rpcUrl?: string;
+  /** Timeout in ms for network calls (default: 10_000). */
+  readonly timeoutMs?: number;
+  /** Retry count for network calls (default: 2). */
+  readonly retryCount?: number;
+}
+
+export function createEnsPublicClient(options: {
+  rpcUrl?: string;
+  timeoutMs?: number;
+  retryCount?: number;
+} = {}): PublicClient {
+  const rpcUrl =
+    options.rpcUrl
+    || (typeof process !== "undefined"
+      ? process.env?.ETHEREUM_MAINNET_RPC_URL
+        || process.env?.MAINNET_RPC_URL
+        || process.env?.ETH_RPC_URL
+      : undefined);
+
+  return createPublicClient({
+    chain: mainnet,
+    transport: http(rpcUrl, {
+      timeout: options.timeoutMs ?? 10_000,
+      retryCount: options.retryCount ?? 2,
+    }),
+  });
+}
+
 export class EnsProvider implements ResolutionProvider {
   readonly #lookup: AddressLookup;
+  readonly #client?: PublicClient;
 
-  constructor(lookup: AddressLookup) {
-    this.#lookup = lookup;
+  constructor(optionsOrLookup?: EnsProviderOptions | AddressLookup) {
+    if (typeof optionsOrLookup === "function") {
+      this.#lookup = optionsOrLookup;
+    } else if (optionsOrLookup?.lookup) {
+      this.#lookup = optionsOrLookup.lookup;
+      this.#client = optionsOrLookup.client;
+    } else {
+      const client = optionsOrLookup?.client ?? createEnsPublicClient({
+        rpcUrl: optionsOrLookup?.rpcUrl,
+        timeoutMs: optionsOrLookup?.timeoutMs,
+        retryCount: optionsOrLookup?.retryCount,
+      });
+      this.#client = client;
+      this.#lookup = async (name: string) => {
+        try {
+          const normalizedName = normalize(name.trim());
+          const address = await client.getEnsAddress({ name: normalizedName });
+          return address;
+        } catch {
+          return null;
+        }
+      };
+    }
+  }
+
+  get client(): PublicClient | undefined {
+    return this.#client;
   }
 
   async resolve(input: ProviderInput): Promise<ResolutionValue | null> {

@@ -143,6 +143,34 @@ test("ENS provider resolves only Ethereum names", async () => {
   }), null);
 });
 
+test("ENS provider with viem resolves real on-chain ENS name (vitalik.eth)", async () => {
+  const provider = new EnsProvider();
+  const result = await provider.resolve({
+    category: Category.ETHEREUM_NAME,
+    value: "vitalik.eth",
+    userId: "u",
+  });
+  assert.equal(result?.value, "0xd8da6bf26964af9d7eed9e03e53415d37aa96045");
+  assert.equal(result?.resolver, "ens");
+});
+
+test("ENS provider handles non-existent or unnormalized names safely", async () => {
+  const provider = new EnsProvider();
+  const nonexistent = await provider.resolve({
+    category: Category.ETHEREUM_NAME,
+    value: "this-name-definitely-does-not-exist-123456789.eth",
+    userId: "u",
+  });
+  assert.equal(nonexistent, null);
+
+  const invalid = await provider.resolve({
+    category: Category.ETHEREUM_NAME,
+    value: "invalid..name",
+    userId: "u",
+  });
+  assert.equal(invalid, null);
+});
+
 test("validates trusted context", () => {
   assert.deepEqual(validateResolveContext({ userId: "u", sessionId: "s", source: "USER" }), {
     userId: "u", sessionId: "s", source: Source.USER,

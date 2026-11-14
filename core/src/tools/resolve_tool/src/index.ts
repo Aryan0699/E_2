@@ -3,10 +3,12 @@ export {
   EnsProvider,
   PhonebookProvider,
   WalletNameProvider,
+  createEnsPublicClient,
   normalizeEthereumAddress,
 } from "./providers.js";
 export type {
   AddressLookup,
+  EnsProviderOptions,
   ProviderInput,
   ResolutionProvider,
   ResolutionValue,
