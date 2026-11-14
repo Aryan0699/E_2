@@ -47,14 +47,20 @@ const resolver = new ResolveTool(store, {
 });
 
 const response = await resolver.call({
-  prompt: "Send to <Contact_name1>",
-  otherInfo: null,
+  placeholder: "<Contact_name1>",
+  tag: Category.CONTACT_NAME,
 }, {
   userId: "u1",
   sessionId: "s1",
   source: Source.USER,
 });
+
+// response.resolvedPlaceholder === "<Resolved1>"
 ```
+
+The tool resolves exactly one placeholder per call. It never accepts or rewrites a
+prompt. `userId`, `sessionId`, and `source` are trusted host context, not tool
+arguments supplied by the model.
 
 `lookupForExecution()` is a trusted host API. Never register it as an LLM-callable
 tool.

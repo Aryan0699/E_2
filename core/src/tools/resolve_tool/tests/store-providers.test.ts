@@ -117,10 +117,10 @@ test("validates Ethereum address syntax", () => {
 test("phonebook is case-insensitive and user-scoped", () => {
   const provider = new PhonebookProvider({ u: { Aryan: ADDRESS_A } });
   assert.deepEqual(provider.resolve({
-    category: Category.CONTACT_NAME, value: "aryan", userId: "u", otherInfo: null,
+    category: Category.CONTACT_NAME, value: "aryan", userId: "u",
   }), { value: ADDRESS_A, resolver: "phonebook" });
   assert.equal(provider.resolve({
-    category: Category.CONTACT_NAME, value: "aryan", userId: "other", otherInfo: null,
+    category: Category.CONTACT_NAME, value: "aryan", userId: "other",
   }), null);
 });
 
@@ -128,7 +128,7 @@ test("wallet aliases support contact and Ethereum names", () => {
   const provider = new WalletNameProvider({ u: { main: ADDRESS_B } });
   for (const category of [Category.CONTACT_NAME, Category.ETHEREUM_NAME]) {
     assert.equal(provider.resolve({
-      category, value: "MAIN", userId: "u", otherInfo: null,
+      category, value: "MAIN", userId: "u",
     })?.value, ADDRESS_B);
   }
 });
@@ -136,10 +136,10 @@ test("wallet aliases support contact and Ethereum names", () => {
 test("ENS provider resolves only Ethereum names", async () => {
   const provider = new EnsProvider(async (name) => name === "aryan.eth" ? ADDRESS_A : null);
   assert.equal((await provider.resolve({
-    category: Category.ETHEREUM_NAME, value: "aryan.eth", userId: "u", otherInfo: null,
+    category: Category.ETHEREUM_NAME, value: "aryan.eth", userId: "u",
   }))?.value, ADDRESS_A);
   assert.equal(await provider.resolve({
-    category: Category.CONTACT_NAME, value: "aryan.eth", userId: "u", otherInfo: null,
+    category: Category.CONTACT_NAME, value: "aryan.eth", userId: "u",
   }), null);
 });
 

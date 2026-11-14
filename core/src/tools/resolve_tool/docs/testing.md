@@ -6,8 +6,8 @@ npm test
 npm run build
 ```
 
-The test suite covers session resolution, scope isolation, provider fallback and
-failure, direct categories, partial and unresolved results, spoof prevention,
-idempotent counters, atomic rollback, database constraints, and trusted execution
-lookup.
+The test suite covers single-placeholder session resolution, scope isolation,
+placeholder/tag validation, provider fallback and failure, direct categories,
+unresolved results, idempotent counters, atomic rollback, database constraints, and
+trusted execution lookup.
 

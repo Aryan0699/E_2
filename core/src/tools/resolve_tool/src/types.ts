@@ -34,8 +34,8 @@ export interface ResolveContext {
 }
 
 export interface ResolveArguments {
-  readonly prompt: string;
-  readonly otherInfo: Record<string, unknown> | null;
+  readonly placeholder: string;
+  readonly tag: Category;
 }
 
 export interface PlaceholderRecord {
@@ -67,30 +67,17 @@ export interface StoredResolution {
 
 export type ResolveStatus =
   | "SUCCESS"
-  | "PARTIAL"
   | "UNRESOLVED"
-  | "NO_MATCH"
   | "ERROR";
-
-export interface ResolutionMetadata {
-  readonly placeholder: string;
-  readonly resolvedPlaceholder: string;
-  readonly tag: Category;
-  readonly resolver: string;
-}
-
-export interface UnresolvedMetadata {
-  readonly placeholder: string;
-  readonly reason: string;
-  readonly tag?: Category;
-}
 
 export interface ResolveResponse {
   readonly requestId: string;
   readonly status: ResolveStatus;
-  readonly resolvedPrompt: string | null;
-  readonly resolutions: readonly ResolutionMetadata[];
-  readonly unresolved: readonly UnresolvedMetadata[];
+  readonly placeholder: string | null;
+  readonly tag: Category | null;
+  readonly resolvedPlaceholder: string | null;
+  readonly resolver: string | null;
+  readonly unresolvedReason: string | null;
   readonly warnings: readonly string[];
   readonly errorCode: string | null;
 }

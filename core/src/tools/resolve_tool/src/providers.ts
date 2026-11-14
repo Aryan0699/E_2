@@ -9,7 +9,6 @@ export interface ProviderInput {
   readonly category: Category;
   readonly value: string;
   readonly userId: string;
-  readonly otherInfo: Record<string, unknown> | null;
 }
 
 export interface ResolutionProvider {
@@ -89,7 +88,6 @@ export function providerInput(
   category: Category,
   value: string,
   context: ResolveContext,
-  otherInfo: Record<string, unknown> | null,
 ): ProviderInput {
-  return { category, value, userId: context.userId, otherInfo };
+  return { category, value, userId: context.userId };
 }

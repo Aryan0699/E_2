@@ -43,7 +43,7 @@ function fixture() {
   };
 }
 
-test("resolves placeholders created across prompts by session", async (t) => {
+test("resolves one placeholder per call across the same session", async (t) => {
   const f = fixture();
   t.after(() => f.close());
   f.seed("<Number1>", "5", Category.NUMBER);
@@ -51,12 +51,16 @@ test("resolves placeholders created across prompts by session", async (t) => {
   const tool = new ResolveTool(f.store, {
     providers: [new PhonebookProvider({ "user-1": { Aryan: ADDRESS_A } })],
   });
-  const result = await tool.call({
-    prompt: "Send <Number1> ETH to <Contact_name1>",
-    otherInfo: null,
+
+  const amount = await tool.call({ placeholder: "<Number1>", tag: Category.NUMBER }, f.context);
+  const recipient = await tool.call({
+    placeholder: "<Contact_name1>", tag: Category.CONTACT_NAME,
   }, f.context);
-  assert.equal(result.status, "SUCCESS");
-  assert.equal(result.resolvedPrompt, "Send <Resolved1> ETH to <Resolved2>");
+
+  assert.equal(amount.status, "SUCCESS");
+  assert.equal(amount.resolvedPlaceholder, "<Resolved1>");
+  assert.equal(recipient.status, "SUCCESS");
+  assert.equal(recipient.resolvedPlaceholder, "<Resolved2>");
 });
 
 test("resolves direct categories without a provider", async (t) => {
@@ -70,23 +74,24 @@ test("resolves direct categories without a provider", async (t) => {
     ["<Transaction_hash1>", `0x${"a".repeat(64)}`, Category.TRANSACTION_HASH],
   ];
   for (const entry of entries) f.seed(...entry);
-  const result = await new ResolveTool(f.store).call({
-    prompt: entries.map(([name]) => name).join(" "), otherInfo: null,
-  }, f.context);
-  assert.equal(result.status, "SUCCESS");
-  assert.equal(result.resolutions.length, 5);
-  assert.ok(result.resolutions.every((item) => item.resolver === "vault_direct"));
+  const tool = new ResolveTool(f.store);
+
+  for (const [placeholder, , tag] of entries) {
+    const result = await tool.call({ placeholder, tag }, f.context);
+    assert.equal(result.status, "SUCCESS");
+    assert.equal(result.resolver, "vault_direct");
+  }
 });
 
-test("returns unresolved when contact has no trusted provider", async (t) => {
+test("returns unresolved when a contact has no trusted provider", async (t) => {
   const f = fixture();
   t.after(() => f.close());
   f.seed("<Contact_name1>", "Aryan", Category.CONTACT_NAME);
   const result = await new ResolveTool(f.store).call({
-    prompt: "to <Contact_name1>", otherInfo: null,
+    placeholder: "<Contact_name1>", tag: Category.CONTACT_NAME,
   }, f.context);
   assert.equal(result.status, "UNRESOLVED");
-  assert.equal(result.unresolved[0]?.reason, "NO_TRUSTED_RESOLUTION");
+  assert.equal(result.unresolvedReason, "NO_TRUSTED_RESOLUTION");
 });
 
 test("contains provider failures and tries fallback providers", async (t) => {
@@ -97,8 +102,11 @@ test("contains provider failures and tries fallback providers", async (t) => {
   const tool = new ResolveTool(f.store, {
     providers: [broken, new PhonebookProvider({ "user-1": { Aryan: ADDRESS_A } })],
   });
-  const result = await tool.call({ prompt: "<Contact_name1>", otherInfo: null }, f.context);
+  const result = await tool.call({
+    placeholder: "<Contact_name1>", tag: Category.CONTACT_NAME,
+  }, f.context);
   assert.equal(result.status, "SUCCESS");
+  assert.equal(result.resolver, "phonebook");
 });
 
 test("reports provider error when every provider fails", async (t) => {
@@ -107,39 +115,20 @@ test("reports provider error when every provider fails", async (t) => {
   f.seed("<Contact_name1>", "Aryan", Category.CONTACT_NAME);
   const broken: ResolutionProvider = { resolve: () => { throw new Error("offline"); } };
   const result = await new ResolveTool(f.store, { providers: [broken] }).call(
-    { prompt: "<Contact_name1>", otherInfo: null }, f.context,
+    { placeholder: "<Contact_name1>", tag: Category.CONTACT_NAME }, f.context,
   );
-  assert.equal(result.unresolved[0]?.reason, "PROVIDER_ERROR");
+  assert.equal(result.status, "UNRESOLVED");
+  assert.equal(result.unresolvedReason, "PROVIDER_ERROR");
 });
 
-test("returns partial and leaves missing placeholders unchanged", async (t) => {
+test("returns unresolved when the placeholder is absent from the session", async (t) => {
   const f = fixture();
   t.after(() => f.close());
-  f.seed("<Number1>", "5", Category.NUMBER);
   const result = await new ResolveTool(f.store).call({
-    prompt: "<Number1> <Number2>", otherInfo: null,
+    placeholder: "<Number1>", tag: Category.NUMBER,
   }, f.context);
-  assert.equal(result.status, "PARTIAL");
-  assert.equal(result.resolvedPrompt, "<Resolved1> <Number2>");
-});
-
-test("returns no-match for prompts without placeholders", async (t) => {
-  const f = fixture();
-  t.after(() => f.close());
-  const result = await new ResolveTool(f.store).call({ prompt: "hello", otherInfo: null }, f.context);
-  assert.equal(result.status, "NO_MATCH");
-  assert.equal(result.resolvedPrompt, "hello");
-});
-
-test("reuses one resolution for a repeated token", async (t) => {
-  const f = fixture();
-  t.after(() => f.close());
-  f.seed("<Number1>", "5", Category.NUMBER);
-  const result = await new ResolveTool(f.store).call({
-    prompt: "<Number1> plus <Number1>", otherInfo: null,
-  }, f.context);
-  assert.equal(result.resolvedPrompt, "<Resolved1> plus <Resolved1>");
-  assert.equal(result.resolutions.length, 1);
+  assert.equal(result.status, "UNRESOLVED");
+  assert.equal(result.unresolvedReason, "PLACEHOLDER_NOT_FOUND");
 });
 
 test("is idempotent across calls", async (t) => {
@@ -147,9 +136,10 @@ test("is idempotent across calls", async (t) => {
   t.after(() => f.close());
   f.seed("<Number1>", "5", Category.NUMBER);
   const tool = new ResolveTool(f.store);
-  const first = await tool.call({ prompt: "<Number1>", otherInfo: null }, f.context);
-  const second = await tool.call({ prompt: "<Number1>", otherInfo: null }, f.context);
-  assert.equal(first.resolvedPrompt, second.resolvedPrompt);
+  const input = { placeholder: "<Number1>", tag: Category.NUMBER } as const;
+  const first = await tool.call(input, f.context);
+  const second = await tool.call(input, f.context);
+  assert.equal(first.resolvedPlaceholder, second.resolvedPlaceholder);
 });
 
 test("isolates users, sessions, and sources", async (t) => {
@@ -162,35 +152,30 @@ test("isolates users, sessions, and sources", async (t) => {
     { userId: "user-1", sessionId: "other", source: Source.USER },
     { userId: "user-1", sessionId: "session-1", source: Source.EXTERNAL },
   ] satisfies ResolveContext[]) {
-    const result = await tool.call({ prompt: "<Number1>", otherInfo: null }, context);
+    const result = await tool.call({ placeholder: "<Number1>", tag: Category.NUMBER }, context);
     assert.equal(result.status, "UNRESOLVED");
+    assert.equal(result.unresolvedReason, "PLACEHOLDER_NOT_FOUND");
   }
 });
 
-test("rejects spoofed resolved placeholders", async (t) => {
+test("rejects a tag that does not match the placeholder", async (t) => {
   const f = fixture();
   t.after(() => f.close());
   const result = await new ResolveTool(f.store).call({
-    prompt: "send <Resolved1>", otherInfo: null,
+    placeholder: "<Number1>", tag: Category.CONTACT_NAME,
   }, f.context);
-  assert.equal(result.errorCode, "RESOLVED_PLACEHOLDER_SPOOF");
-  assert.equal(result.resolvedPrompt, null);
+  assert.equal(result.status, "ERROR");
+  assert.equal(result.errorCode, "PLACEHOLDER_TAG_MISMATCH");
 });
 
-test("requires exact tool arguments", async (t) => {
+test("requires exactly placeholder and tag", async (t) => {
   const f = fixture();
   t.after(() => f.close());
-  const result = await new ResolveTool(f.store).call({ prompt: "hello" }, f.context);
+  const result = await new ResolveTool(f.store).call({
+    placeholder: "<Number1>", tag: Category.NUMBER, prompt: "unused",
+  }, f.context);
+  assert.equal(result.status, "ERROR");
   assert.equal(result.errorCode, "INVALID_RESOLVE_ARGUMENT");
-});
-
-test("marks otherInfo as untrusted hint data", async (t) => {
-  const f = fixture();
-  t.after(() => f.close());
-  const result = await new ResolveTool(f.store).call({
-    prompt: "hello", otherInfo: { asset: "ETH" },
-  }, f.context);
-  assert.deepEqual(result.warnings, ["OTHER_INFO_IS_UNTRUSTED_HINT_DATA"]);
 });
 
 test("trusted execution lookup returns values only in the same scope", async (t) => {
@@ -198,8 +183,8 @@ test("trusted execution lookup returns values only in the same scope", async (t)
   t.after(() => f.close());
   f.seed("<Number1>", "5", Category.NUMBER);
   const tool = new ResolveTool(f.store);
-  const result = await tool.call({ prompt: "<Number1>", otherInfo: null }, f.context);
-  const name = result.resolutions[0]!.resolvedPlaceholder;
+  const result = await tool.call({ placeholder: "<Number1>", tag: Category.NUMBER }, f.context);
+  const name = result.resolvedPlaceholder!;
   assert.deepEqual(Object.fromEntries(await tool.lookupForExecution(new Set([name]), f.context)), {
     [name]: "5",
   });

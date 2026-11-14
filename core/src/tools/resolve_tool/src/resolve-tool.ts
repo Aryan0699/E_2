@@ -1,5 +1,5 @@
-import { randomUUID } from "node:crypto";
 import { Buffer } from "node:buffer";
+import { randomUUID } from "node:crypto";
 
 import { ResolveError } from "./errors.js";
 import {
@@ -16,28 +16,24 @@ import {
   type ResolveContext,
   type ResolveResponse,
   type ResolutionCandidate,
-  type ResolutionMetadata,
-  type UnresolvedMetadata,
 } from "./types.js";
 
 export const RESOLVE_TOOL_SCHEMA = {
   type: "function",
   name: "resolve",
-  description: "Resolve placeholders using authenticated session context.",
+  description: "Resolve one typed placeholder using authenticated session context.",
   parameters: {
     type: "object",
     additionalProperties: false,
-    required: ["prompt", "otherInfo"],
+    required: ["placeholder", "tag"],
     properties: {
-      prompt: { type: "string" },
-      otherInfo: { type: ["object", "null"] },
+      placeholder: { type: "string", minLength: 1, maxLength: 128 },
+      tag: { type: "string", enum: Object.values(Category) },
     },
   },
 } as const;
 
-const prefixPattern = Object.values(PLACEHOLDER_PREFIX).join("|");
-const canonicalPattern = new RegExp(`<(${prefixPattern})([1-9]\\d*)>`, "g");
-const resolvedSpoofPattern = /<Resolved[1-9]\d*>/i;
+const categoryValues = new Set<string>(Object.values(Category));
 const resolverNamePattern = /^[a-z0-9_.:-]{1,64}$/;
 const directCategories = new Set<Category>([
   Category.NUMBER,
@@ -74,23 +70,38 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return prototype === Object.prototype || prototype === null;
 }
 
+function parseCategory(value: unknown): Category {
+  if (typeof value !== "string" || !categoryValues.has(value)) {
+    throw new ResolveError("INVALID_PLACEHOLDER_TAG");
+  }
+  return value as Category;
+}
+
 function validateArguments(
   value: unknown,
   context: ResolveContext,
-  maxPromptBytes: number,
+  maxPlaceholderBytes: number,
   maxIdentifierBytes: number,
 ): ResolveArguments {
   if (!isPlainObject(value)) throw new ResolveError("INVALID_RESOLVE_ARGUMENT");
   const keys = Object.keys(value).sort();
-  if (keys.length !== 2 || keys[0] !== "otherInfo" || keys[1] !== "prompt") {
+  if (
+    keys.length !== 2
+    || keys[0] !== "placeholder"
+    || keys[1] !== "tag"
+  ) {
     throw new ResolveError("INVALID_RESOLVE_ARGUMENT");
   }
-  if (typeof value.prompt !== "string") throw new ResolveError("INVALID_RESOLVE_ARGUMENT");
-  if (value.otherInfo !== null && !isPlainObject(value.otherInfo)) {
-    throw new ResolveError("INVALID_OTHER_INFO");
+  if (typeof value.placeholder !== "string") {
+    throw new ResolveError("INVALID_RESOLVE_ARGUMENT");
   }
-  if (Buffer.byteLength(value.prompt, "utf8") > maxPromptBytes) {
-    throw new ResolveError("RESOLVE_PROMPT_BYTE_LIMIT");
+  const tag = parseCategory(value.tag);
+  const prefix = PLACEHOLDER_PREFIX[tag];
+  if (!new RegExp(`^<${prefix}[1-9]\\d*>$`).test(value.placeholder)) {
+    throw new ResolveError("PLACEHOLDER_TAG_MISMATCH");
+  }
+  if (Buffer.byteLength(value.placeholder, "utf8") > maxPlaceholderBytes) {
+    throw new ResolveError("RESOLVE_PLACEHOLDER_BYTE_LIMIT");
   }
   if (
     Buffer.byteLength(context.userId, "utf8") > maxIdentifierBytes
@@ -98,30 +109,12 @@ function validateArguments(
   ) {
     throw new ResolveError("RESOLVE_IDENTIFIER_BYTE_LIMIT");
   }
-  if (
-    value.otherInfo !== null
-    && Buffer.byteLength(JSON.stringify(value.otherInfo), "utf8") > 16_384
-  ) {
-    throw new ResolveError("OTHER_INFO_BYTE_LIMIT");
-  }
-  return { prompt: value.prompt, otherInfo: value.otherInfo };
-}
-
-function extractTokens(prompt: string): string[] {
-  const tokens: string[] = [];
-  const seen = new Set<string>();
-  for (const match of prompt.matchAll(canonicalPattern)) {
-    if (!seen.has(match[0])) {
-      seen.add(match[0]);
-      tokens.push(match[0]);
-    }
-  }
-  return tokens;
+  return { placeholder: value.placeholder, tag };
 }
 
 export interface ResolveToolOptions {
   readonly providers?: readonly ResolutionProvider[];
-  readonly maxPromptBytes?: number;
+  readonly maxPlaceholderBytes?: number;
   readonly maxIdentifierBytes?: number;
   readonly ownsStore?: boolean;
 }
@@ -129,14 +122,14 @@ export interface ResolveToolOptions {
 export class ResolveTool {
   readonly #store: ResolveStore;
   readonly #providers: readonly ResolutionProvider[];
-  readonly #maxPromptBytes: number;
+  readonly #maxPlaceholderBytes: number;
   readonly #maxIdentifierBytes: number;
   readonly #ownsStore: boolean;
 
   constructor(store: ResolveStore, options: ResolveToolOptions = {}) {
     this.#store = store;
     this.#providers = options.providers ?? [];
-    this.#maxPromptBytes = options.maxPromptBytes ?? 65_536;
+    this.#maxPlaceholderBytes = options.maxPlaceholderBytes ?? 128;
     this.#maxIdentifierBytes = options.maxIdentifierBytes ?? 1_024;
     this.#ownsStore = options.ownsStore ?? false;
   }
@@ -145,12 +138,11 @@ export class ResolveTool {
     category: Category,
     value: string,
     context: ResolveContext,
-    otherInfo: Record<string, unknown> | null,
   ): Promise<{ value: ResolutionValue | null; failed: boolean }> {
     let failed = false;
     for (const provider of this.#providers) {
       try {
-        const result = await provider.resolve(providerInput(category, value, context, otherInfo));
+        const result = await provider.resolve(providerInput(category, value, context));
         if (result === null) continue;
         if (
           typeof result.value !== "string" || !result.value.trim()
@@ -170,9 +162,11 @@ export class ResolveTool {
 
   async call(argumentsValue: unknown, contextValue: unknown): Promise<ResolveResponse> {
     const requestId = randomUUID().replaceAll("-", "");
-    let prompt: string | null = null;
-    const resolutions: ResolutionMetadata[] = [];
-    const unresolved: UnresolvedMetadata[] = [];
+    let placeholder: string | null = null;
+    let tag: Category | null = null;
+    let resolvedPlaceholder: string | null = null;
+    let resolver: string | null = null;
+    let unresolvedReason: string | null = null;
     const warnings: string[] = [];
     let errorCode: string | null = null;
     let status: ResolveResponse["status"] = "ERROR";
@@ -182,28 +176,25 @@ export class ResolveTool {
       const args = validateArguments(
         argumentsValue,
         context,
-        this.#maxPromptBytes,
+        this.#maxPlaceholderBytes,
         this.#maxIdentifierBytes,
       );
-      prompt = args.prompt;
-      if (resolvedSpoofPattern.test(prompt)) {
-        throw new ResolveError("RESOLVED_PLACEHOLDER_SPOOF");
-      }
+      placeholder = args.placeholder;
+      tag = args.tag;
 
-      const tokens = extractTokens(prompt);
       const stored = await this.#store.lookupPlaceholders({
         userId: context.userId,
         sessionId: context.sessionId,
         source: context.source,
-        placeholderNames: new Set(tokens),
+        placeholderNames: new Set([placeholder]),
       });
-      const candidates: ResolutionCandidate[] = [];
-
-      for (const token of tokens) {
-        const mapping = stored.get(token);
-        if (!mapping) {
-          unresolved.push({ placeholder: token, reason: "PLACEHOLDER_NOT_FOUND" });
-          continue;
+      const mapping = stored.get(placeholder);
+      if (!mapping) {
+        status = "UNRESOLVED";
+        unresolvedReason = "PLACEHOLDER_NOT_FOUND";
+      } else {
+        if (mapping.category !== tag) {
+          throw new ResolveError("PLACEHOLDER_CATEGORY_MISMATCH");
         }
 
         let result: ResolutionValue | null;
@@ -215,54 +206,33 @@ export class ResolveTool {
             mapping.category,
             mapping.placeholderValue,
             context,
-            args.otherInfo,
           );
           result = providerResult.value;
           providerFailed = providerResult.failed;
         }
 
         if (!result) {
-          unresolved.push({
-            placeholder: token,
-            reason: providerFailed ? "PROVIDER_ERROR" : "NO_TRUSTED_RESOLUTION",
-            tag: mapping.category,
-          });
-          continue;
+          status = "UNRESOLVED";
+          unresolvedReason = providerFailed ? "PROVIDER_ERROR" : "NO_TRUSTED_RESOLUTION";
+        } else {
+          const candidate: ResolutionCandidate = {
+            userId: context.userId,
+            sessionId: context.sessionId,
+            source: context.source,
+            sourcePlaceholder: placeholder,
+            sourceCategory: mapping.category,
+            resolvedValue: result.value,
+            resolver: result.resolver,
+          };
+          const persisted = await this.#store.persistResolutions([candidate]);
+          const saved = persisted.get(placeholder);
+          if (!saved) throw new ResolveError("RESOLVE_STORE_CONTRACT_VIOLATION");
+          resolvedPlaceholder = saved.resolvedPlaceholder;
+          resolver = saved.candidate.resolver;
+          status = "SUCCESS";
         }
-        candidates.push({
-          userId: context.userId,
-          sessionId: context.sessionId,
-          source: context.source,
-          sourcePlaceholder: token,
-          sourceCategory: mapping.category,
-          resolvedValue: result.value,
-          resolver: result.resolver,
-        });
       }
 
-      const persisted = await this.#store.persistResolutions(candidates);
-      const replacements = new Map<string, string>();
-      for (const candidate of candidates) {
-        const saved = persisted.get(candidate.sourcePlaceholder);
-        if (!saved) throw new ResolveError("RESOLVE_STORE_CONTRACT_VIOLATION");
-        replacements.set(candidate.sourcePlaceholder, saved.resolvedPlaceholder);
-        resolutions.push({
-          placeholder: candidate.sourcePlaceholder,
-          resolvedPlaceholder: saved.resolvedPlaceholder,
-          tag: candidate.sourceCategory,
-          resolver: saved.candidate.resolver,
-        });
-      }
-
-      prompt = prompt.replace(canonicalPattern, (token) => replacements.get(token) ?? token);
-      status = tokens.length === 0
-        ? "NO_MATCH"
-        : resolutions.length > 0 && unresolved.length > 0
-          ? "PARTIAL"
-          : resolutions.length > 0
-            ? "SUCCESS"
-            : "UNRESOLVED";
-      if (args.otherInfo !== null) warnings.push("OTHER_INFO_IS_UNTRUSTED_HINT_DATA");
     } catch (error) {
       errorCode = error instanceof ResolveError ? error.code : "RESOLVE_TOOL_FAILED";
     }
@@ -270,9 +240,11 @@ export class ResolveTool {
     return {
       requestId,
       status,
-      resolvedPrompt: errorCode ? null : prompt,
-      resolutions,
-      unresolved,
+      placeholder,
+      tag,
+      resolvedPlaceholder,
+      resolver,
+      unresolvedReason,
       warnings: [...new Set(warnings)].sort(),
       errorCode,
     };

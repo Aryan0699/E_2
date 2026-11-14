@@ -32,11 +32,9 @@ export {
 export type {
   PlaceholderRecord,
   ResolutionCandidate,
-  ResolutionMetadata,
   ResolveArguments,
   ResolveContext,
   ResolveResponse,
   ResolveStatus,
   StoredResolution,
-  UnresolvedMetadata,
 } from "./types.js";
