@@ -1,0 +1,111 @@
+Testing Sepolia mapping reader...
+
+--- ADDRESS KEY ---
+{
+  "success": true,
+  "operation": "mapping_read",
+  "chain_id": 11155111,
+  "data": {
+    "contract_address": "0xfff9976782d46cc05630d1f6ebab18b2324d6b14",
+    "mapping_slot": "0x0000000000000000000000000000000000000000000000000000000000000000",
+    "key": "0x0000000000000000000000000000000000000000",
+    "key_type": "address",
+    "derived_storage_slot": "0xad3228b676f7d3cd4284a5443f17f1962b36e491b30a40b2405849e597ba5fb5",
+    "value_type": "uint256",
+    "raw_value": "0x0000000000000000000000000000000000000000000000000000000000000000",
+    "decoded_value": "0"
+  },
+  "provenance": {
+    "block_reference": "latest",
+    "block_number": "12132878",
+    "block_hash": "0x7c4cb919fc5fc98b0f8553aec8c81d7bd715f633b95061f2232cf6a767dbe3b2",
+    "consistency": "pinned_block",
+    "block_hash_verified_after_read": true
+  }
+}
+PASS: address key encoding and raw slot match.
+
+--- UINT256 KEY ---
+{
+  "success": true,
+  "operation": "mapping_read",
+  "chain_id": 11155111,
+  "data": {
+    "contract_address": "0xfff9976782d46cc05630d1f6ebab18b2324d6b14",
+    "mapping_slot": "0x0000000000000000000000000000000000000000000000000000000000000000",
+    "key": "123",
+    "key_type": "uint256",
+    "derived_storage_slot": "0xde31a920dbdd1f015b2a842f0275dc8dec6a82ff94d9b796a36f23c64a3c8332",
+    "value_type": "uint256",
+    "raw_value": "0x0000000000000000000000000000000000000000000000000000000000000000",
+    "decoded_value": "0"
+  },
+  "provenance": {
+    "block_reference": "latest",
+    "block_number": "12132878",
+    "block_hash": "0x7c4cb919fc5fc98b0f8553aec8c81d7bd715f633b95061f2232cf6a767dbe3b2",
+    "consistency": "pinned_block",
+    "block_hash_verified_after_read": true
+  }
+}
+PASS: uint256 key encoding and raw slot match.
+
+--- BYTES32 KEY ---
+{
+  "success": true,
+  "operation": "mapping_read",
+  "chain_id": 11155111,
+  "data": {
+    "contract_address": "0xfff9976782d46cc05630d1f6ebab18b2324d6b14",
+    "mapping_slot": "0x0000000000000000000000000000000000000000000000000000000000000000",
+    "key": "0x1111111111111111111111111111111111111111111111111111111111111111",
+    "key_type": "bytes32",
+    "derived_storage_slot": "0x5c75bb376affa44a4f06c8a768453c2f7945122a65eb322a0dd3cc2edcbd6f0a",
+    "value_type": "uint256",
+    "raw_value": "0x0000000000000000000000000000000000000000000000000000000000000000",
+    "decoded_value": "0"
+  },
+  "provenance": {
+    "block_reference": "latest",
+    "block_number": "12132878",
+    "block_hash": "0x7c4cb919fc5fc98b0f8553aec8c81d7bd715f633b95061f2232cf6a767dbe3b2",
+    "consistency": "pinned_block",
+    "block_hash_verified_after_read": true
+  }
+}
+PASS: bytes32 key encoding and raw slot match.
+
+--- BOOL KEY ---
+{
+  "success": true,
+  "operation": "mapping_read",
+  "chain_id": 11155111,
+  "data": {
+    "contract_address": "0xfff9976782d46cc05630d1f6ebab18b2324d6b14",
+    "mapping_slot": "0x0000000000000000000000000000000000000000000000000000000000000000",
+    "key": "true",
+    "key_type": "bool",
+    "derived_storage_slot": "0xada5013122d395ba3c54772283fb069b10426056ef8ca54750cb9bb552a59e7d",
+    "value_type": "uint256",
+    "raw_value": "0x0000000000000000000000000000000000000000000000000000000000000000",
+    "decoded_value": "0"
+  },
+  "provenance": {
+    "block_reference": "latest",
+    "block_number": "12132878",
+    "block_hash": "0x7c4cb919fc5fc98b0f8553aec8c81d7bd715f633b95061f2232cf6a767dbe3b2",
+    "consistency": "pinned_block",
+    "block_hash_verified_after_read": true
+  }
+}
+PASS: bool key encoding and raw slot match.
+
+PASS: Pending mapping read correctly identified.
+
+PASS: Invalid address key rejected.
+
+PASS: Invalid bool key rejected.
+
+====================================
+ALL MAPPING READ TESTS PASSED
+====================================

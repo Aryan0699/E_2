@@ -1,0 +1,187 @@
+Testing Sepolia contract-read reader...
+
+--- WETH NAME ---
+{
+  "success": true,
+  "operation": "contract_read",
+  "chain_id": 11155111,
+  "data": {
+    "contract_address": "0xfff9976782d46cc05630d1f6ebab18b2324d6b14",
+    "function_name": "name",
+    "state_mutability": "view",
+    "arguments": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "string"
+      }
+    ],
+    "result": "Wrapped Ether",
+    "raw_return_data": "0x0000000000000000000000000000000000000000000000000000000000000020000000000000000000000000000000000000000000000000000000000000000d5772617070656420457468657200000000000000000000000000000000000000"
+  },
+  "provenance": {
+    "block_reference": "latest",
+    "block_number": "12132797",
+    "block_hash": "0x7957a5dbb6c8e3d8b1f5e950f7a95dd3cc7cc9e6e4e3a5b25fa2dae15ab73057",
+    "consistency": "pinned_block",
+    "block_hash_verified_after_read": true
+  }
+}
+
+PASS: name() decoded successfully.
+
+--- WETH SYMBOL ---
+{
+  "success": true,
+  "operation": "contract_read",
+  "chain_id": 11155111,
+  "data": {
+    "contract_address": "0xfff9976782d46cc05630d1f6ebab18b2324d6b14",
+    "function_name": "symbol",
+    "state_mutability": "view",
+    "arguments": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "string"
+      }
+    ],
+    "result": "WETH",
+    "raw_return_data": "0x000000000000000000000000000000000000000000000000000000000000002000000000000000000000000000000000000000000000000000000000000000045745544800000000000000000000000000000000000000000000000000000000"
+  },
+  "provenance": {
+    "block_reference": "latest",
+    "block_number": "12132797",
+    "block_hash": "0x7957a5dbb6c8e3d8b1f5e950f7a95dd3cc7cc9e6e4e3a5b25fa2dae15ab73057",
+    "consistency": "pinned_block",
+    "block_hash_verified_after_read": true
+  }
+}
+
+PASS: symbol() decoded successfully.
+
+--- WETH DECIMALS ---
+{
+  "success": true,
+  "operation": "contract_read",
+  "chain_id": 11155111,
+  "data": {
+    "contract_address": "0xfff9976782d46cc05630d1f6ebab18b2324d6b14",
+    "function_name": "decimals",
+    "state_mutability": "view",
+    "arguments": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint8"
+      }
+    ],
+    "result": "18",
+    "raw_return_data": "0x0000000000000000000000000000000000000000000000000000000000000012"
+  },
+  "provenance": {
+    "block_reference": "latest",
+    "block_number": "12132798",
+    "block_hash": "0xf89884e473b98ee278014640f1627d42dafd7974dafbe837e44d5d6a18f42655",
+    "consistency": "pinned_block",
+    "block_hash_verified_after_read": true
+  }
+}
+
+PASS: decimals() decoded and serialized correctly.
+
+--- EXPLICIT BLOCK NUMBER ---
+{
+  "success": true,
+  "operation": "contract_read",
+  "chain_id": 11155111,
+  "data": {
+    "contract_address": "0xfff9976782d46cc05630d1f6ebab18b2324d6b14",
+    "function_name": "name",
+    "state_mutability": "view",
+    "arguments": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "string"
+      }
+    ],
+    "result": "Wrapped Ether",
+    "raw_return_data": "0x0000000000000000000000000000000000000000000000000000000000000020000000000000000000000000000000000000000000000000000000000000000d5772617070656420457468657200000000000000000000000000000000000000"
+  },
+  "provenance": {
+    "block_reference": 12132797,
+    "block_number": "12132797",
+    "block_hash": "0x7957a5dbb6c8e3d8b1f5e950f7a95dd3cc7cc9e6e4e3a5b25fa2dae15ab73057",
+    "consistency": "pinned_block",
+    "block_hash_verified_after_read": true
+  }
+}
+
+PASS: Explicit block read verified.
+
+--- PENDING STATE ---
+{
+  "success": true,
+  "operation": "contract_read",
+  "chain_id": 11155111,
+  "data": {
+    "contract_address": "0xfff9976782d46cc05630d1f6ebab18b2324d6b14",
+    "function_name": "name",
+    "state_mutability": "view",
+    "arguments": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "string"
+      }
+    ],
+    "result": "Wrapped Ether",
+    "raw_return_data": "0x0000000000000000000000000000000000000000000000000000000000000020000000000000000000000000000000000000000000000000000000000000000d5772617070656420457468657200000000000000000000000000000000000000"
+  },
+  "provenance": {
+    "block_reference": "pending",
+    "block_number": null,
+    "block_hash": null,
+    "consistency": "pending_state_not_pinned",
+    "block_hash_verified_after_read": false
+  }
+}
+
+PASS: Pending state correctly identified.
+
+--- MISSING FUNCTION ---
+{
+  expected_code: 'FUNCTION_NOT_FOUND',
+  actual_code: 'FUNCTION_NOT_FOUND',
+  message: "Function 'doesNotExist' was not found in the supplied ABI."
+}
+PASS: MISSING FUNCTION
+
+--- NON-VIEW FUNCTION ---
+{
+  expected_code: 'FUNCTION_NOT_READ_ONLY',
+  actual_code: 'FUNCTION_NOT_READ_ONLY',
+  message: "Function 'transfer' is not marked view or pure."
+}
+PASS: NON-VIEW FUNCTION
+
+--- INCORRECT ARGUMENT COUNT ---
+{
+  expected_code: 'ABI_ENCODING_FAILED',
+  actual_code: 'ABI_ENCODING_FAILED',
+  message: "Could not encode 'decimals' using the supplied arguments. Check the argument count and types."
+}
+PASS: INCORRECT ARGUMENT COUNT
+
+--- AMBIGUOUS OVERLOAD ---
+{
+  expected_code: 'AMBIGUOUS_FUNCTION',
+  actual_code: 'AMBIGUOUS_FUNCTION',
+  message: "Multiple overloads of 'example' match the supplied arguments. The function cannot be resolved safely."
+}
+PASS: AMBIGUOUS OVERLOAD
+
+====================================
+ALL CONTRACT READ TESTS PASSED
+====================================

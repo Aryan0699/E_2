@@ -1,0 +1,48 @@
+Testing Sepolia transaction readers...
+
+Discovered transaction: 0x496d6b8fac8c88f6e43dba170a5614577f7093fd25be288e4f9bd41926035913
+
+TRANSACTION DETAILS PASSED
+{
+  hash: '0x496d6b8fac8c88f6e43dba170a5614577f7093fd25be288e4f9bd41926035913',
+  block_number: '12133267',
+  from: '0xb8096f493ad7703ee19fa9e551a119fac64c5e7a',
+  to: '0x00a7ad9953b6aaf7348360457b625fa12572c1f3',
+  value: '0'
+}
+
+TRANSACTION RECEIPT PASSED
+{
+  block_number: '12133267',
+  status: 'success',
+  gas_used: '15000',
+  logs_count: 0
+}
+
+TRANSACTION STATUS PASSED
+{
+  transaction_hash: '0x496d6b8fac8c88f6e43dba170a5614577f7093fd25be288e4f9bd41926035913',
+  status: 'success',
+  receipt_status: 'success',
+  block_number: '12133267',
+  block_hash: '0x0b466d8e02b147a37a9c4fe783a60ecdfa44c4a240615aef4235853efbce3874',
+  gas_used: '15000'
+}
+
+TRANSACTION CONFIRMATIONS PASSED
+{
+  transaction_hash: '0x496d6b8fac8c88f6e43dba170a5614577f7093fd25be288e4f9bd41926035913',
+  status: 'mined',
+  transaction_block_number: '12133267',
+  transaction_block_hash: '0x0b466d8e02b147a37a9c4fe783a60ecdfa44c4a240615aef4235853efbce3874',
+  head_block_number: '12133267',
+  head_block_hash: '0x0b466d8e02b147a37a9c4fe783a60ecdfa44c4a240615aef4235853efbce3874',
+  confirmations: '1',
+  block_reference: 12133267
+}
+
+SCHEMA VALIDATION PASSED
+
+====================================
+ALL TRANSACTION READER TESTS PASSED
+====================================

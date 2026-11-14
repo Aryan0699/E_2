@@ -1,0 +1,79 @@
+Testing Sepolia nested mapping reader...
+
+--- TWO-LEVEL MAPPING ---
+{
+  "success": true,
+  "operation": "nested_mapping_read",
+  "chain_id": 11155111,
+  "data": {
+    "contract_address": "0xfff9976782d46cc05630d1f6ebab18b2324d6b14",
+    "mapping_slot": "0x0000000000000000000000000000000000000000000000000000000000000000",
+    "keys": [
+      {
+        "value": "0x0000000000000000000000000000000000000001",
+        "type": "address"
+      },
+      {
+        "value": "42",
+        "type": "uint256"
+      }
+    ],
+    "derived_storage_slot": "0xf2e947e66f040e30907452eb6b41398cc2da4d310c614271609b8ff91d573ae5",
+    "value_type": "uint256",
+    "raw_value": "0x0000000000000000000000000000000000000000000000000000000000000000",
+    "decoded_value": "0"
+  },
+  "provenance": {
+    "block_reference": "latest",
+    "block_number": "12132956",
+    "block_hash": "0x06d59d1f4dd01d6070b01c8e965adfd55eee5915e25510ddb233714039812065",
+    "consistency": "pinned_block",
+    "block_hash_verified_after_read": true
+  }
+}
+PASS: TWO-LEVEL MAPPING slot matches raw storage read.
+
+--- THREE-LEVEL MAPPING ---
+{
+  "success": true,
+  "operation": "nested_mapping_read",
+  "chain_id": 11155111,
+  "data": {
+    "contract_address": "0xfff9976782d46cc05630d1f6ebab18b2324d6b14",
+    "mapping_slot": "0x0000000000000000000000000000000000000000000000000000000000000000",
+    "keys": [
+      {
+        "value": "0x0000000000000000000000000000000000000001",
+        "type": "address"
+      },
+      {
+        "value": "0x2222222222222222222222222222222222222222222222222222222222222222",
+        "type": "bytes32"
+      },
+      {
+        "value": "true",
+        "type": "bool"
+      }
+    ],
+    "derived_storage_slot": "0x92ac60b4ea6dc5fb61042ebda09742c0628b4953139296cdee7417664e9bb0c4",
+    "value_type": "uint256",
+    "raw_value": "0x0000000000000000000000000000000000000000000000000000000000000000",
+    "decoded_value": "0"
+  },
+  "provenance": {
+    "block_reference": "latest",
+    "block_number": "12132957",
+    "block_hash": "0x54a7a1f8e3db29d706bc44a16deb2b03ed28a360cf3d848abf3fbc50db8b4fee",
+    "consistency": "pinned_block",
+    "block_hash_verified_after_read": true
+  }
+}
+PASS: THREE-LEVEL MAPPING slot matches raw storage read.
+
+PASS: Pending nested mapping read identified.
+
+PASS: Invalid nested mapping key rejected.
+
+====================================
+ALL NESTED MAPPING TESTS PASSED
+====================================

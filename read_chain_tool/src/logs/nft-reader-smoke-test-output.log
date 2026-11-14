@@ -1,0 +1,120 @@
+Running ERC-721 NFT reader smoke tests on Sepolia...
+
+--- nft_owner_of ---
+{
+  success: true,
+  operation: 'nft_owner_of',
+  chain_id: 11155111,
+  data: {
+    contract_address: '0xb2d753723161b9e521B1e55630E88B88F9122125',
+    token_id: '12',
+    owner: '0x325D4Ed4e62111751e72919278ad7AC518a313Fc',
+    provenance: {
+      block_number: '12133851',
+      block_hash: '0x654174d2149b41900f8c473aea1168e21356937d50e8a46892ecaa1d78721550',
+      pending_state_not_pinned: false
+    }
+  }
+}
+
+--- nft_balance (ERC-721) ---
+{
+  success: true,
+  operation: 'nft_balance',
+  chain_id: 11155111,
+  data: {
+    standard: 'erc721',
+    contract_address: '0xb2d753723161b9e521B1e55630E88B88F9122125',
+    wallet_address: '0x325D4Ed4e62111751e72919278ad7AC518a313Fc',
+    token_id: null,
+    balance: '2',
+    provenance: {
+      block_number: '12133851',
+      block_hash: '0x654174d2149b41900f8c473aea1168e21356937d50e8a46892ecaa1d78721550',
+      pending_state_not_pinned: false
+    }
+  }
+}
+
+--- nft_metadata_uri (ERC-721) ---
+{
+  success: true,
+  operation: 'nft_metadata_uri',
+  chain_id: 11155111,
+  data: {
+    standard: 'erc721',
+    contract_address: '0xb2d753723161b9e521B1e55630E88B88F9122125',
+    token_id: '12',
+    metadata_uri: 'ipfs://Qma4gpUr5ZasvnW12yJW8PdfYZ4EtF3VNPEgdFBWvBrF42/12',
+    provenance: {
+      block_number: '12133851',
+      block_hash: '0x654174d2149b41900f8c473aea1168e21356937d50e8a46892ecaa1d78721550',
+      pending_state_not_pinned: false
+    }
+  }
+}
+
+--- nft_transfer_history (ERC-721) ---
+{
+  success: true,
+  operation: 'nft_transfer_history',
+  chain_id: 11155111,
+  data: {
+    standard: 'erc721',
+    contract_address: '0xb2d753723161b9e521B1e55630E88B88F9122125',
+    token_id: '12',
+    from_block: '12133000',
+    to_block: '12133852',
+    wallet_filter: null,
+    history_complete: false,
+    completeness_note: "History is limited to the requested block range and provider log availability. It is not guaranteed to represent the token's entire lifetime.",
+    logs_count: 0,
+    history_entries_count: 0,
+    history: [],
+    provenance: {
+      ending_block_number: '12133852',
+      ending_block_hash: '0x9a4f046b9cd536ec2c6b7497b8db0f5f7bb128f899292ff0789509cb1a9bd38d',
+      canonical_hashes_verified: true
+    }
+  }
+}
+
+--- nft_approval ---
+{
+  success: true,
+  operation: 'nft_approval',
+  chain_id: 11155111,
+  data: {
+    contract_address: '0xb2d753723161b9e521B1e55630E88B88F9122125',
+    token_id: '12',
+    approved: '0x0000000000000000000000000000000000000000',
+    has_approval: false,
+    provenance: {
+      block_number: '12133852',
+      block_hash: '0x9a4f046b9cd536ec2c6b7497b8db0f5f7bb128f899292ff0789509cb1a9bd38d',
+      pending_state_not_pinned: false
+    }
+  }
+}
+
+--- nft_operator_approval (ERC-721) ---
+{
+  success: true,
+  operation: 'nft_operator_approval',
+  chain_id: 11155111,
+  data: {
+    standard: 'erc721',
+    contract_address: '0xb2d753723161b9e521B1e55630E88B88F9122125',
+    owner: '0x325D4Ed4e62111751e72919278ad7AC518a313Fc',
+    operator: '0x0000000000000000000000000000000000000001',
+    approved: false,
+    provenance: {
+      block_number: '12133852',
+      block_hash: '0x9a4f046b9cd536ec2c6b7497b8db0f5f7bb128f899292ff0789509cb1a9bd38d',
+      pending_state_not_pinned: false
+    }
+  }
+}
+
+NFT SCHEMA VALIDATION PASSED
+ALL ERC-721 NFT READER TESTS PASSED

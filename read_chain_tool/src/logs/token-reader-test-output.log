@@ -1,0 +1,161 @@
+Testing Sepolia token reader...
+
+--- TOKEN METADATA ---
+{
+  "success": true,
+  "operation": "token_metadata",
+  "chain_id": 11155111,
+  "data": {
+    "token_address": "0xfff9976782d46cc05630d1f6ebab18b2324d6b14",
+    "name": "Wrapped Ether",
+    "symbol": "WETH",
+    "decimals": 18
+  },
+  "provenance": {
+    "block_reference": "latest",
+    "block_number": "12133049",
+    "block_hash": "0xf1ac6b71b43b4fc8f651c8011d765dab3ffc920f3a691600851f03a2acdb5831",
+    "consistency": "pinned_block",
+    "block_hash_verified_after_read": true
+  }
+}
+PASS: TOKEN METADATA
+
+--- ERC20 TOKEN BALANCE ---
+{
+  "success": true,
+  "operation": "token_balance",
+  "chain_id": 11155111,
+  "data": {
+    "asset_type": "erc20",
+    "token_address": "0xfff9976782d46cc05630d1f6ebab18b2324d6b14",
+    "wallet_address": "0x0000000000000000000000000000000000000001",
+    "raw_balance": "4000110000000060",
+    "formatted_balance": "0.00400011000000006",
+    "decimals": 18
+  },
+  "provenance": {
+    "block_reference": "latest",
+    "block_number": "12133049",
+    "block_hash": "0xf1ac6b71b43b4fc8f651c8011d765dab3ffc920f3a691600851f03a2acdb5831",
+    "consistency": "pinned_block",
+    "block_hash_verified_after_read": true
+  }
+}
+PASS: ERC20 TOKEN BALANCE
+
+--- NATIVE ETH BALANCE ---
+{
+  "success": true,
+  "operation": "token_balance",
+  "chain_id": 11155111,
+  "data": {
+    "asset_type": "native",
+    "asset": "ETH",
+    "wallet_address": "0x0000000000000000000000000000000000000001",
+    "raw_balance": "4861535584378192307",
+    "formatted_balance": "4.861535584378192307",
+    "decimals": 18
+  },
+  "provenance": {
+    "block_reference": "latest",
+    "block_number": "12133049",
+    "block_hash": "0xf1ac6b71b43b4fc8f651c8011d765dab3ffc920f3a691600851f03a2acdb5831",
+    "consistency": "pinned_block",
+    "block_hash_verified_after_read": true
+  }
+}
+PASS: NATIVE ETH BALANCE
+
+--- TOKEN ALLOWANCE ---
+{
+  "success": true,
+  "operation": "token_allowance",
+  "chain_id": 11155111,
+  "data": {
+    "token_address": "0xfff9976782d46cc05630d1f6ebab18b2324d6b14",
+    "owner": "0x0000000000000000000000000000000000000001",
+    "spender": "0x0000000000000000000000000000000000000002",
+    "raw_allowance": "0",
+    "formatted_allowance": "0",
+    "decimals": 18
+  },
+  "provenance": {
+    "block_reference": "latest",
+    "block_number": "12133049",
+    "block_hash": "0xf1ac6b71b43b4fc8f651c8011d765dab3ffc920f3a691600851f03a2acdb5831",
+    "consistency": "pinned_block",
+    "block_hash_verified_after_read": true
+  }
+}
+PASS: TOKEN ALLOWANCE
+
+--- TOKEN TOTAL SUPPLY ---
+{
+  "success": true,
+  "operation": "token_total_supply",
+  "chain_id": 11155111,
+  "data": {
+    "token_address": "0xfff9976782d46cc05630d1f6ebab18b2324d6b14",
+    "raw_total_supply": "193781415613989968002091",
+    "formatted_total_supply": "193781.415613989968002091",
+    "decimals": 18
+  },
+  "provenance": {
+    "block_reference": "latest",
+    "block_number": "12133049",
+    "block_hash": "0xf1ac6b71b43b4fc8f651c8011d765dab3ffc920f3a691600851f03a2acdb5831",
+    "consistency": "pinned_block",
+    "block_hash_verified_after_read": true
+  }
+}
+PASS: TOKEN TOTAL SUPPLY
+
+--- EXPLICIT BLOCK METADATA ---
+{
+  "success": true,
+  "operation": "token_metadata",
+  "chain_id": 11155111,
+  "data": {
+    "token_address": "0xfff9976782d46cc05630d1f6ebab18b2324d6b14",
+    "name": "Wrapped Ether",
+    "symbol": "WETH",
+    "decimals": 18
+  },
+  "provenance": {
+    "block_reference": 12133049,
+    "block_number": "12133049",
+    "block_hash": "0xf1ac6b71b43b4fc8f651c8011d765dab3ffc920f3a691600851f03a2acdb5831",
+    "consistency": "pinned_block",
+    "block_hash_verified_after_read": true
+  }
+}
+PASS: EXPLICIT BLOCK READ
+
+--- PENDING TOKEN METADATA ---
+{
+  "success": true,
+  "operation": "token_metadata",
+  "chain_id": 11155111,
+  "data": {
+    "token_address": "0xfff9976782d46cc05630d1f6ebab18b2324d6b14",
+    "name": "Wrapped Ether",
+    "symbol": "WETH",
+    "decimals": 18
+  },
+  "provenance": {
+    "block_reference": "pending",
+    "block_number": null,
+    "block_hash": null,
+    "consistency": "pending_state_not_pinned",
+    "block_hash_verified_after_read": false
+  }
+}
+PASS: PENDING STATE IDENTIFIED
+PASS: Invalid token address (INVALID_ADDRESS)
+PASS: Invalid wallet address (INVALID_ADDRESS)
+PASS: Metadata read from address without ERC20 metadata (RPC_READ_FAILED)
+
+====================================
+ALL TOKEN READER TESTS PASSED
+====================================
