@@ -1,0 +1,322 @@
+"""Long-lived pipeline worker driven by the TypeScript core over stdio.
+
+Run with ``python -m input_guardrails.worker``. The core spawns this process, so
+stdout carries only protocol messages (see ``input_guardrails.ipc.channel``);
+everything else, including third-party library output, is redirected to stderr
+as structured JSON log lines.
+
+The worker never opens the SQLCipher vault. Stage 4 persists mappings through
+``IpcVault``, which calls back into the core.
+"""
+from dataclasses import dataclass
+import json
+import logging
+import os
+import queue
+import sys
+from time import monotonic, time
+
+from input_guardrails.adapters.storage.ipc_vault import IpcVault
+from input_guardrails.config.settings import Settings
+from input_guardrails.core.exceptions import GuardrailError
+from input_guardrails.ipc.channel import PROTOCOL_VERSION, ChannelClosed, StdioChannel
+
+logger = logging.getLogger('input_guardrails.worker')
+
+
+def _env_int(name: str, default: int) -> int:
+    raw = os.environ.get(name)
+    if raw is None:
+        return default
+    value = int(raw)
+    if value <= 0:
+        raise ValueError(name)
+    return value
+
+
+def _env_bool(name: str, default: bool) -> bool:
+    raw = os.environ.get(name)
+    if raw is None:
+        return default
+    if raw.lower() in {'1', 'true', 'yes'}:
+        return True
+    if raw.lower() in {'0', 'false', 'no'}:
+        return False
+    raise ValueError(name)
+
+
+@dataclass(frozen=True)
+class WorkerSettings:
+    """Worker transport settings, supplied by the core through the environment."""
+    vault_rpc_timeout_seconds: int
+    max_message_bytes: int
+    preload_model: bool
+    log_level: str
+
+    @classmethod
+    def from_env(cls) -> 'WorkerSettings':
+        prefix = 'INPUT_GUARDRAILS_WORKER_'
+        level = os.environ.get(prefix + 'LOG_LEVEL', 'info').upper()
+        if level not in {'DEBUG', 'INFO', 'WARNING', 'ERROR'}:
+            raise ValueError(prefix + 'LOG_LEVEL')
+        return cls(
+            vault_rpc_timeout_seconds=_env_int(prefix + 'VAULT_RPC_TIMEOUT_SECONDS', 10),
+            max_message_bytes=_env_int(prefix + 'MAX_MESSAGE_BYTES', 4 * 1024 * 1024),
+            preload_model=_env_bool(prefix + 'PRELOAD_MODEL', True),
+            log_level=level,
+        )
+
+
+class JsonLogFormatter(logging.Formatter):
+    """One JSON object per line on stderr; never includes prompt text or values."""
+
+    def format(self, record: logging.LogRecord) -> str:
+        entry = {
+            'time': int(record.created * 1000),
+            'level': record.levelname.lower(),
+            'logger': record.name,
+            'msg': record.getMessage(),
+        }
+        fields = getattr(record, 'fields', None)
+        if isinstance(fields, dict):
+            entry.update(fields)
+        return json.dumps(entry, default=str, separators=(',', ':'))
+
+
+def _configure_logging(level: str) -> None:
+    handler = logging.StreamHandler(sys.stderr)
+    handler.setFormatter(JsonLogFormatter())
+    root = logging.getLogger()
+    root.handlers[:] = [handler]
+    root.setLevel(logging.WARNING)
+    logging.getLogger('input_guardrails').setLevel(level)
+
+
+def _log(level: int, msg: str, **fields) -> None:
+    logger.log(level, msg, extra={'fields': fields})
+
+
+def _instrument_stages(pipeline) -> None:
+    """Wrap each stage's ``run`` with metadata-only timing and outcome logs."""
+    summaries = {
+        'stage1': ('STAGE_1_CANONICALIZATION', lambda r: {
+            'flags': sorted(r.flags), 'decoded_segments': len(r.decoded_segments)}),
+        'stage2': ('STAGE_2_SECRET_DETECTION', lambda r: {
+            'secret_detected': r.detected, 'stop': r.stop, 'reason_code': r.reason_code}),
+        'stage3': ('STAGE_3_INJECTION_DETECTION', lambda r: {
+            'verdict': r.verdict.value, 'injection_score': r.score}),
+        'stage4': ('STAGE_4_ENTITY_REPLACEMENT', lambda r: {
+            'placeholder_count': len(r.mappings), 'flags': sorted(r.flags)}),
+    }
+    for attr, (label, summarize) in summaries.items():
+        stage = getattr(pipeline, attr)
+        original = stage.run
+
+        def run(*args, _original=original, _label=label, _summarize=summarize, **kwargs):
+            started = monotonic()
+            _log(logging.DEBUG, 'stage started', stage=_label)
+            try:
+                result = _original(*args, **kwargs)
+            except GuardrailError as exc:
+                _log(logging.WARNING, 'stage failed', stage=_label, reason_code=exc.code,
+                     duration_ms=round((monotonic() - started) * 1000, 3))
+                raise
+            except Exception as exc:
+                _log(logging.ERROR, 'stage crashed', stage=_label,
+                     error_type=type(exc).__name__,
+                     duration_ms=round((monotonic() - started) * 1000, 3))
+                raise
+            _log(logging.INFO, 'stage completed', stage=_label,
+                 duration_ms=round((monotonic() - started) * 1000, 3), **_summarize(result))
+            return result
+
+        stage.run = run
+
+
+def _build_pipeline(settings: Settings, worker: WorkerSettings, channel: StdioChannel):
+    """Construct components one by one so a failure names the exact component."""
+    from input_guardrails.adapters.entity_detector.presidio_detector import PresidioDetector
+    from input_guardrails.adapters.injection_classifier.horizon_classifier import (
+        HorizonInjectionClassifier,
+    )
+    from input_guardrails.audit.audit_logger import AuditLogger
+    from input_guardrails.core.pipeline import GuardrailPipeline
+
+    components: dict[str, dict] = {}
+    built = []
+
+    def step(name: str, factory):
+        started = monotonic()
+        _log(logging.INFO, 'component initializing', component=name)
+        try:
+            value = factory()
+        except GuardrailError as exc:
+            _log(logging.ERROR, 'component failed', component=name, reason_code=exc.code)
+            raise _StartupFailure(name, exc.code) from None
+        except Exception as exc:
+            _log(logging.ERROR, 'component failed', component=name,
+                 error_type=type(exc).__name__)
+            raise _StartupFailure(name, 'COMPONENT_INIT_FAILED') from None
+        built.append(value)
+        components[name] = {'status': 'ready'}
+        _log(logging.INFO, 'component ready', component=name,
+             duration_ms=round((monotonic() - started) * 1000, 3))
+        return value
+
+    try:
+        classifier = step('injection_classifier', lambda: HorizonInjectionClassifier(settings))
+        detector = step('entity_detector', lambda: PresidioDetector(settings))
+        audit = step('audit_logger', lambda: AuditLogger(settings))
+        vault = step('vault', lambda: IpcVault(
+            channel, timeout_seconds=worker.vault_rpc_timeout_seconds))
+        pipeline = step('pipeline', lambda: GuardrailPipeline(
+            settings, classifier=classifier, entity_detector=detector, vault=vault, audit=audit))
+    except _StartupFailure:
+        for item in reversed(built):
+            close = getattr(item, 'close', None)
+            if close is not None:
+                try:
+                    close()
+                except Exception:
+                    pass
+        raise
+
+    if worker.preload_model:
+        started = monotonic()
+        _log(logging.INFO, 'injection model loading')
+        try:
+            classifier.load()
+            components['injection_classifier'] = {
+                'status': 'ready', 'model_version': classifier.version}
+            _log(logging.INFO, 'injection model loaded', model_version=classifier.version,
+                 duration_ms=round((monotonic() - started) * 1000, 3))
+        except GuardrailError as exc:
+            # Not fatal: Stage 3 fails closed (BLOCK) on every request until fixed.
+            components['injection_classifier'] = {
+                'status': 'unavailable', 'reason_code': exc.code}
+            _log(logging.ERROR, 'injection model unavailable; stage 3 will block every request',
+                 reason_code=exc.code)
+    else:
+        components['injection_classifier'] = {'status': 'lazy'}
+
+    _instrument_stages(pipeline)
+    return pipeline, components
+
+
+class _StartupFailure(Exception):
+    def __init__(self, component: str, reason_code: str):
+        super().__init__(reason_code)
+        self.component = component
+        self.reason_code = reason_code
+
+
+def _handle(pipeline, components: dict, message: dict) -> tuple[dict | None, str | None]:
+    method = message.get('method')
+    params = message.get('params')
+    if not isinstance(params, dict):
+        return None, 'INVALID_PARAMS'
+    if method == 'firewall.process':
+        started = monotonic()
+        _log(logging.INFO, 'process started', prompt_id=params.get('prompt_id'),
+             source=params.get('source'))
+        response = pipeline.process(
+            prompt_id=params.get('prompt_id'),
+            session_id=params.get('session_id'),
+            prompt=params.get('prompt'),
+            source=params.get('source'),
+            user_id=params.get('user_id'),
+        )
+        _log(logging.INFO, 'process finished', prompt_id=response.prompt_id,
+             trace_id=response.trace_id, verdict=response.verdict,
+             reason_code=response.reason_code, blocking_stage=response.blocking_stage,
+             placeholder_count=len(response.placeholders),
+             duration_ms=round((monotonic() - started) * 1000, 3))
+        return response.to_dict(), None
+    if method == 'firewall.clear_context':
+        pipeline.clear_user_context(params.get('user_id'), params.get('session_id'))
+        return {'cleared': True}, None
+    if method == 'worker.health':
+        return {'protocol_version': PROTOCOL_VERSION, 'components': components}, None
+    return None, 'METHOD_NOT_FOUND'
+
+
+def main() -> int:
+    try:
+        worker_settings = WorkerSettings.from_env()
+    except ValueError as exc:
+        sys.stderr.write(json.dumps({'level': 'error', 'msg': 'invalid worker settings',
+                                     'setting': str(exc)}) + '\n')
+        return 2
+    _configure_logging(worker_settings.log_level)
+
+    # Keep a private handle to the real stdout for protocol messages, then point
+    # fd 1 at stderr so nothing else (C extensions, child processes) can corrupt it.
+    protocol_out = os.fdopen(os.dup(1), 'wb')
+    os.dup2(2, 1)
+    sys.stdout = sys.stderr
+
+    requests: queue.Queue = queue.Queue()
+
+    def on_close(reason: str) -> None:
+        _log(logging.INFO, 'ipc channel closed', reason=reason)
+        requests.put(None)
+
+    channel = StdioChannel(sys.stdin.buffer, protocol_out,
+                           max_message_bytes=worker_settings.max_message_bytes,
+                           on_request=requests.put, on_close=on_close)
+    channel.start()
+    _log(logging.INFO, 'worker starting', pid=os.getpid(), protocol_version=PROTOCOL_VERSION)
+
+    try:
+        settings = Settings.from_env()
+    except ValueError as exc:
+        channel.emit('fatal', {'component': 'settings', 'reason_code': str(exc)})
+        return 2
+    try:
+        pipeline, components = _build_pipeline(settings, worker_settings, channel)
+    except _StartupFailure as exc:
+        channel.emit('fatal', {'component': exc.component, 'reason_code': exc.reason_code})
+        return 3
+
+    started_at = time()
+    channel.emit('ready', {
+        'protocol_version': PROTOCOL_VERSION,
+        'pid': os.getpid(),
+        'components': components,
+    })
+    _log(logging.INFO, 'worker ready', components=components)
+
+    try:
+        while True:
+            message = requests.get()
+            if message is None:
+                break
+            request_id = message.get('id')
+            if not isinstance(request_id, str):
+                continue
+            try:
+                result, error = _handle(pipeline, components, message)
+            except GuardrailError as exc:
+                result, error = None, exc.code
+            except Exception as exc:
+                _log(logging.ERROR, 'request crashed', method=message.get('method'),
+                     error_type=type(exc).__name__)
+                result, error = None, 'WORKER_REQUEST_FAILED'
+            try:
+                channel.respond(request_id, result=result, error_code=error)
+            except ChannelClosed:
+                break
+    finally:
+        _log(logging.INFO, 'worker shutting down', uptime_s=round(time() - started_at, 3))
+        pipeline.close()
+    return 0
+
+
+if __name__ == '__main__':
+    exit_code = main()
+    logging.shutdown()
+    sys.stderr.flush()
+    # The daemon stdin-reader thread may still be blocked in readline(); a normal
+    # interpreter shutdown would then abort on the stdin buffer lock (SIGABRT).
+    # main() has already closed the pipeline, so exit immediately.
+    os._exit(exit_code)

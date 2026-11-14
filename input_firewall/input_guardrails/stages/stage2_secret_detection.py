@@ -1,0 +1,154 @@
+"""Local deterministic secret scanning. Sensitive values never enter result objects."""
+import json
+import re
+from collections import deque
+from threading import RLock
+from input_guardrails.config.settings import Settings
+from input_guardrails.core.enums import Source
+from input_guardrails.core.exceptions import DependencyUnavailable, GuardrailError
+from input_guardrails.core.types import Canonicalized, Request, SecretResult
+from input_guardrails.security.secret_patterns import (
+    RECOVERY, HEX_KEY, PRIVATE_CONTEXT, TX_CONTEXT, PATTERNS,
+)
+
+
+def blocked(code: str, category: str = 'security_failure') -> SecretResult:
+    return SecretResult(True, category, code, True)
+
+
+class SecretDetectionStage:
+    def __init__(self, settings: Settings):
+        self.settings = settings
+        try:
+            from mnemonic import Mnemonic
+            self._mnemonic = Mnemonic(settings.mnemonic_language)
+        except (ImportError, ValueError, OSError):
+            raise DependencyUnavailable('BIP39_UNAVAILABLE') from None
+        self._words = frozenset(self._mnemonic.wordlist)
+        self._history: dict[tuple[str, str], deque[str]] = {}
+        self._bytes = 0
+        self._lock = RLock()
+        self._closed = False
+
+    def _phrase(self, text: str) -> str | None:
+        tokens = list(re.finditer(r'\b[a-z]+\b', text.lower()))
+        for length in (12, 15, 18, 21, 24):
+            for i in range(len(tokens) - length + 1):
+                run = tokens[i:i + length]
+                # Do not bridge unrelated sentences or arbitrary non-word content.
+                if any(re.search(r'[^\s,\-]', text[a.end():b.start()])
+                       for a, b in zip(run, run[1:])):
+                    continue
+                phrase = [t.group() for t in run]
+                if all(w in self._words for w in phrase) and self._mnemonic.check(' '.join(phrase)):
+                    return 'VALID_BIP39'
+        for indicator in RECOVERY.finditer(text):
+            before = [t for t in tokens if t.end() <= indicator.start()][-self.settings.mnemonic_context_tokens:]
+            after = [t for t in tokens if t.start() >= indicator.end()][:self.settings.mnemonic_context_tokens]
+            for context in (before, after):
+                run = 0
+                last = None
+                for token in context:
+                    if last is not None and re.search(r'[^\s,\-]', text[last:token.start()]):
+                        run = 0
+                    run = run + 1 if token.group() in self._words else 0
+                    if run >= self.settings.partial_mnemonic_words:
+                        return 'CONTEXTUAL_RECOVERY_PHRASE'
+                    last = token.end()
+        return None
+
+    def _scan(self, text: str) -> SecretResult:
+        phrase = self._phrase(text)
+        if phrase:
+            return blocked(phrase, 'mnemonic')
+        for code, pattern in PATTERNS.items():
+            if pattern.search(text):
+                return blocked(code, 'credential')
+        for match in HEX_KEY.finditer(text):
+            context = text[max(0, match.start()-80):match.start()] + text[match.end():match.end()+80]
+            if PRIVATE_CONTEXT.search(context) or not TX_CONTEXT.search(context):
+                return blocked('PRIVATE_OR_AMBIGUOUS_HEX', 'private_key')
+        # Parse JSON objects embedded in prose without retaining them outside this scan.
+        if re.search(r'(?i)"(?:crypto|ciphertext|kdf)"', text):
+            decoder = json.JSONDecoder()
+            for match in re.finditer(r'\{', text):
+                try:
+                    obj, _ = decoder.raw_decode(text[match.start():])
+                except (ValueError, RecursionError):
+                    continue
+                if isinstance(obj, dict):
+                    crypto = obj.get('crypto', obj.get('Crypto'))
+                    if isinstance(crypto, dict) and {'ciphertext', 'kdf'} <= crypto.keys():
+                        return blocked('KEYSTORE_JSON', 'keystore')
+        return SecretResult()
+
+    def run(self, request: Request, normalized: Canonicalized) -> SecretResult:
+        # Serialize context transitions, including same-user concurrent requests.
+        with self._lock:
+            if self._closed:
+                return blocked('CONTEXT_CLOSED')
+            try:
+                return self._run(request, normalized)
+            except GuardrailError as exc:
+                return blocked(exc.code)
+            except Exception:
+                # Third-party detector failures must never permit continuation.
+                # No exception text is returned or logged.
+                return blocked('SECRET_SCAN_FAILED')
+
+    def _run(self, request: Request, normalized: Canonicalized) -> SecretResult:
+        views = [normalized.scan_text] + [s.text for s in normalized.decoded_segments]
+        for view in views:
+            result = self._scan(view)
+            if result.stop:
+                return result
+        if request.source == Source.EXTERNAL:
+            return SecretResult()
+        if len(request.user_id.encode('utf-8')) > self.settings.max_user_id_bytes:
+            return blocked('USER_ID_BYTE_LIMIT')
+        history_key = (request.user_id, request.session_id)
+        if history_key not in self._history and len(self._history) >= self.settings.max_context_users:
+            return blocked('USER_CONTEXT_COUNT_LIMIT')
+        history = self._history.get(history_key, deque(maxlen=self.settings.history_turns))
+        # Only plain phrase-like continuations are joined across turns. Encoded
+        # representations are not mixed into unrelated turns.
+        turns = [*history, normalized.scan_text]
+        run = []
+        for turn in turns:
+            lexical = re.findall(r'\b[a-z]+\b', turn.lower())
+            remainder = RECOVERY.sub('', turn)
+            continuation = (lexical and (RECOVERY.search(turn) or
+                            all(w in self._words for w in lexical))
+                            and not re.search(r'[.!?;{}<>]', remainder))
+            if continuation:
+                run.append(turn)
+                if len(run) > 1:
+                    code = self._phrase('\n'.join(run))
+                    if code:
+                        return blocked('CROSS_TURN_' + code, 'mnemonic')
+            else:
+                run.clear()
+        # Keep bounded normalized views only; never persist or log this buffer.
+        old_size = sum(len(x.encode('utf-8')) for x in history)
+        updated = deque(history, maxlen=self.settings.history_turns)
+        updated.append(normalized.scan_text)
+        new_size = sum(len(x.encode('utf-8')) for x in updated)
+        if self._bytes - old_size + new_size > self.settings.history_bytes:
+            return blocked('USER_CONTEXT_BYTE_LIMIT')
+        self._history[history_key] = updated
+        self._bytes += new_size - old_size
+        return SecretResult()
+
+    def clear_user_context(self, user_id: str, session_id: str | None = None) -> None:
+        with self._lock:
+            keys = [key for key in self._history
+                    if key[0] == user_id and (session_id is None or key[1] == session_id)]
+            for key in keys:
+                removed = self._history.pop(key, ())
+                self._bytes -= sum(len(x.encode('utf-8')) for x in removed)
+
+    def close(self) -> None:
+        with self._lock:
+            self._history.clear()
+            self._bytes = 0
+            self._closed = True

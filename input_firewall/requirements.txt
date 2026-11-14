@@ -1,0 +1,25 @@
+# Secret and entity detection
+mnemonic>=0.21,<1
+ens-normalize>=3,<4
+eth-utils>=5,<6
+eth-hash[pycryptodome]>=0.8,<1
+phonenumbers>=9,<10
+email-validator>=2,<3
+presidio-analyzer>=2.2,<3
+# en_core_web_sm 3.8.0 requires spaCy 3.8.x; keep these two in lockstep.
+spacy>=3.8.0,<3.9.0
+# spaCy NER model used by Presidio for contact names. Installed as a wheel so
+# `pip install -e .` provides it; no separate `spacy download` step is needed.
+en_core_web_sm @ https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl
+
+# Encrypted local vault. keyring installs its platform backend dependencies;
+# the OS credential service itself is a host/container responsibility.
+sqlcipher3>=0.6.2,<0.7
+keyring>=25,<26
+
+# Horizon runtime: exact versions are verified before model use.
+torch==2.15.0
+transformers==5.17.0
+huggingface-hub==1.33.0
+safetensors==0.8.0
+tokenizers==0.23.3
