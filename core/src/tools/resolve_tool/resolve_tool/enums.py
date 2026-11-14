@@ -1,0 +1,28 @@
+from enum import StrEnum
+
+
+class Source(StrEnum):
+    USER = "USER"
+    EXTERNAL = "EXTERNAL"
+
+
+class Category(StrEnum):
+    ETHEREUM_NAME = "ethereum_name"
+    CONTACT_NAME = "contact_name"
+    PHONE_NUMBER = "phone_number"
+    EMAIL_ID = "email_id"
+    PUBLIC_ADDRESS = "public_address"
+    TRANSACTION_HASH = "transaction_hash"
+    NUMBER = "number"
+
+
+PLACEHOLDER_PREFIX = {
+    Category.ETHEREUM_NAME: "Eth_name",
+    Category.CONTACT_NAME: "Contact_name",
+    Category.PHONE_NUMBER: "Phone_number",
+    Category.EMAIL_ID: "Email_id",
+    Category.PUBLIC_ADDRESS: "Public_address",
+    Category.TRANSACTION_HASH: "Transaction_hash",
+    Category.NUMBER: "Number",
+}
+
