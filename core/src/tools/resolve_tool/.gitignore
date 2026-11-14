@@ -1,13 +1,10 @@
-__pycache__/
-*.py[cod]
-.pytest_cache/
-.coverage
-htmlcov/
+node_modules/
 dist/
-build/
-*.egg-info/
+coverage/
 *.db
 *.db-*
-*.jsonl
-.venv/
+*.sqlite*
+__pycache__/
+*.py[cod]
+*.egg-info/
 

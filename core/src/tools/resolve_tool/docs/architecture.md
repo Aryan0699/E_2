@@ -1,36 +1,25 @@
 # Architecture
 
-## Trust boundary
+The LLM-visible arguments are only `prompt` and optional `otherInfo`. The host injects
+the authenticated `userId`, `sessionId`, and `source` separately. These context fields
+must never be copied from model output.
 
-The LLM supplies only `prompt` and optional `other_info`. The host
-application supplies `ResolveContext` from authenticated device/session state.
-`user_id`, `session_id`, and `source` must never be copied from model output.
-
-The resolver generates a request ID for call correlation. Prompt IDs are not part of
-the resolver API or database lookup.
-
-## Components
-
-- `ResolveTool`: validates arguments, identifies canonical placeholders, invokes
-  providers, rewrites the prompt, and returns metadata-only results.
-- `ResolveStore`: protocol separating the resolver from database ownership and input
-  guardrail implementation.
-- `SQLiteResolveStore`: single-table reference adapter with atomic, session-scoped
-  `<ResolvedN>` allocation.
-- Providers: trusted adapters for contact names, wallet aliases, and ENS names.
-
-Numbers, phone numbers, emails, public addresses, and transaction hashes resolve
-directly from the stored mapping. Contact and Ethereum names require a trusted
-provider.
-
-## Scope
-
-Both source-placeholder lookup and resolved-placeholder lookup use:
+Both source and resolved placeholder lookups use:
 
 ```text
-user_id + session_id + source
+userId + sessionId + source
 ```
 
-The same placeholder text in another scope is unrelated. Resolved numbering starts
-at one for each scope and remains stable across calls.
+Components:
+
+- `ResolveTool`: validates requests, finds canonical tokens, calls providers, persists
+  resolutions, and returns an opaque rewritten prompt.
+- `ResolveStore`: asynchronous persistence boundary for an application-owned vault.
+- `SQLiteResolveStore`: single-table Node SQLite reference implementation.
+- `PhonebookProvider`, `WalletNameProvider`, and `EnsProvider`: trusted resolution
+  adapters. Providers may be asynchronous.
+
+Direct categories resolve from their stored values. Contact and Ethereum names require
+a trusted provider. Missing or ambiguous recipients remain unresolved so the trusted
+client can request an exact ENS name, address, or contact selection.
 

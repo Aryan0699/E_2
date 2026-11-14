@@ -1,27 +1,23 @@
 # Database contract
 
-The included SQLite adapter uses one table: `resolve_entries`.
+The included SQLite adapter uses one `resolve_entries` table. An upstream producer
+inserts source fields; the resolver fills the nullable resolution fields.
 
-An upstream component inserts the source mapping fields:
+Source fields:
 
-- `user_id`, `session_id`, and `source`;
-- `placeholder_name`, `placeholder_value`, and `tag`;
-- `created_at`.
+```text
+user_id, session_id, source, placeholder_name,
+placeholder_value, tag, created_at
+```
 
-The resolver fills the nullable resolution fields:
+Resolution fields:
 
-- `resolved_placeholder` and `resolved_index`;
-- `resolved_value`, `resolver`, and `resolved_at`.
+```text
+resolved_placeholder, resolved_index,
+resolved_value, resolver, resolved_at
+```
 
-Input placeholder creation and its sequential category counters are owned by the
-upstream producer. The resolver only requires placeholder names to be unique inside
-`(user_id, session_id, source)`.
-
-Resolution allocation uses `BEGIN IMMEDIATE` and an indexed
-`MAX(resolved_index) + 1` query. It is idempotent: resolving the same source
-placeholder again returns its existing `<ResolvedN>` value.
-
-The supplied adapter uses standard SQLite for portability. Applications requiring
-at-rest encryption should provide an encrypted SQLite connection/store implementation
-without changing `ResolveTool`.
+`BEGIN IMMEDIATE` makes `<ResolvedN>` allocation atomic and idempotent. The reference
+database is not encrypted. Production applications should implement `ResolveStore`
+over their encrypted vault instead of copying sensitive mappings into plaintext.
 
