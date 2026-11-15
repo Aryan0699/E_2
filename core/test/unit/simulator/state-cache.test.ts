@@ -111,6 +111,7 @@ test('reads all account, token and code facts at one pinned block', async () => 
     token: token.toLowerCase(),
     balance: 500n,
     symbol: 'USDC',
+    symbolHidden: false,
     decimals: 6,
   }]);
   assert.deepEqual(state.code.map((entry) => entry.kind), [
@@ -146,6 +147,7 @@ test('treats unreadable token values and untrusted metadata as null facts', asyn
     token: token.toLowerCase(),
     balance: null,
     symbol: null,
+    symbolHidden: true,
     decimals: null,
   }]);
 });

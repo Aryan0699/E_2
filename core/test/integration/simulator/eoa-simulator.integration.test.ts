@@ -1,10 +1,6 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
-import { once } from 'node:events';
-import { createServer } from 'node:net';
 import { test } from 'node:test';
 import {
-  createPublicClient,
   createTestClient,
   http,
   type Address,
@@ -13,31 +9,21 @@ import {
 import { ExecutionIntentSchema } from '../../../src/domain/execution-intent.js';
 import { createSimulatorContainer } from '../../../src/simulator/simulator.service.js';
 import { testConfig, testLogger } from '../../helpers.js';
-
-const RUN_E2E = process.env['RUN_SIMULATOR_E2E'] === '1';
+import { ANVIL_BIN, RUN_SIMULATOR_E2E, freePort, startSourceChain } from './anvil.helpers.js';
 
 test('simulates and restores a real transaction on a managed Anvil fork', {
-  skip: !RUN_E2E,
+  skip: !RUN_SIMULATOR_E2E,
   timeout: 30_000,
 }, async () => {
-  const sourcePort = await freePort();
+  const source = await startSourceChain();
   const forkPort = await freePort();
-  const anvilBin = process.env['SIMULATOR_ANVIL_BIN'] ?? 'anvil';
-  const source = spawn(anvilBin, [
-    '--host', '127.0.0.1',
-    '--port', String(sourcePort),
-    '--chain-id', '31337',
-    '--silent',
-  ], { stdio: 'ignore' });
 
   let container: Awaited<ReturnType<typeof createSimulatorContainer>> | undefined;
   try {
-    const sourceRpcUrl = `http://127.0.0.1:${sourcePort}`;
-    await waitForRpc(sourceRpcUrl);
     const config = testConfig({
       SIMULATOR_ENABLED: 'true',
-      SIMULATOR_ANVIL_BIN: anvilBin,
-      SIMULATOR_FORK_URL: sourceRpcUrl,
+      SIMULATOR_ANVIL_BIN: ANVIL_BIN,
+      SIMULATOR_FORK_URL: source.rpcUrl,
       SIMULATOR_CHAIN_ID: '31337',
       SIMULATOR_PORT: String(forkPort),
       SIMULATOR_STARTUP_TIMEOUT_MS: '10000',
@@ -74,39 +60,6 @@ test('simulates and restores a real transaction on a managed Anvil fork', {
     assert.equal(report.accountState.native.before, (10n ** 18n).toString());
   } finally {
     await container?.close();
-    source.kill('SIGTERM');
-    if (source.exitCode === null && source.signalCode === null) {
-      await Promise.race([
-        once(source, 'exit'),
-        new Promise((resolve) => setTimeout(resolve, 2_000)),
-      ]);
-    }
-    if (source.exitCode === null && source.signalCode === null) source.kill('SIGKILL');
+    await source.stop();
   }
 });
-
-async function freePort(): Promise<number> {
-  const server = createServer();
-  await new Promise<void>((resolve, reject) => {
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', resolve);
-  });
-  const address = server.address();
-  if (!address || typeof address === 'string') throw new Error('Could not allocate a test port.');
-  await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
-  return address.port;
-}
-
-async function waitForRpc(rpcUrl: string): Promise<void> {
-  const client = createPublicClient({ transport: http(rpcUrl, { retryCount: 0, timeout: 250 }) });
-  const deadline = Date.now() + 5_000;
-  while (Date.now() < deadline) {
-    try {
-      if (await client.getChainId() === 31337) return;
-    } catch {
-      // Anvil is still starting.
-    }
-    await new Promise((resolve) => setTimeout(resolve, 25));
-  }
-  throw new Error('Source Anvil did not become ready.');
-}

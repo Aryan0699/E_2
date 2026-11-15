@@ -234,3 +234,49 @@ test('compares restored state independently of address and array ordering', () =
   assert.equal(sameObservedState(before, reordered), true);
   assert.equal(sameObservedState(before, { ...reordered, nonce: 8 }), false);
 });
+
+test('reads tokens found in Transfer events at the pinned block, after, and on restore', async () => {
+  const gift = '0xcf7ed3acca5a467e9e704c703e8d87f634fb0fc9' as Address;
+  const giftState = (balance: bigint) => ({
+    token: gift, balance, symbol: 'GIFT', symbolHidden: false, decimals: 6,
+  });
+  const reads: StateReadOptions[] = [];
+  const stateReader: EoaSimulationStateReader = {
+    async read(_intent, options = {}) {
+      reads.push(options);
+      if (options.extraTokens === undefined) return before;
+      if (options.stage === 'after_state' && options.blockNumber === undefined) {
+        return { ...after, tokens: [giftState(1n)] };
+      }
+      return { ...before, tokens: [giftState(0n)] };
+    },
+  };
+  const executor: EoaSimulationExecutor = {
+    async execute() {
+      return {
+        steps: [{
+          ...execution.steps[0]!,
+          transfers: [{ token: gift, from: recipient.toLowerCase() as Address, to: sender.toLowerCase() as Address, value: 1n }],
+        }],
+      };
+    },
+  };
+  const simulator = new EoaSimulator({
+    isolation: new AnvilSnapshotIsolation(new FakeSnapshotClient()),
+    stateReader,
+    executor,
+    chainClient: new FakeChainClient(),
+  });
+
+  const report = await simulator.simulate(intent);
+
+  assert.deepEqual(reads.map((options) => [options.stage, options.blockNumber, options.extraTokens]), [
+    ['before_state', undefined, undefined],
+    ['before_state', 100n, [gift]],
+    ['after_state', undefined, [gift]],
+    ['after_state', 100n, [gift]],
+  ]);
+  assert.equal(report.accountState.tokens[0]?.change, '1');
+  assert.ok(report.notices.includes('unexpected_token'));
+  assert.equal(report.checks.stateRestored, true);
+});

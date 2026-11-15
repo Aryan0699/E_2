@@ -54,6 +54,12 @@ const successfulExecution: EoaExecutionResult = {
       gasLimit: 60_000n,
       maxFeePerGas: 3n,
       maxPriorityFeePerGas: 1n,
+      transfers: [{
+        token: token.toLowerCase() as `0x${string}`,
+        from: sender.toLowerCase() as `0x${string}`,
+        to: tokenRecipient.toLowerCase() as `0x${string}`,
+        value: 100n,
+      }],
       durationMs: 1,
     },
   ],
@@ -76,6 +82,7 @@ function observed(
     tokens: [{
       token: token.toLowerCase() as `0x${string}`,
       balance: tokenBalance,
+      symbolHidden: false,
       ...metadata,
     }],
     code: [],
@@ -185,7 +192,12 @@ test('flags unexpected balance changes for post-simulation policy', () => {
   });
 
   assert.equal(report.checks.balanceChangesExplained, false);
-  assert.deepEqual(report.notices, ['balance_changes_unexplained']);
+  assert.deepEqual(report.notices, [
+    'balance_changes_unexplained',
+    'eth_change_unexplained',
+    'unexpected_token_change',
+    'events_disagree_with_balance',
+  ]);
 });
 
 test('drops token metadata that changes during simulation', () => {

@@ -15,6 +15,28 @@ import {
   type ObservedTokenState,
 } from './state-cache.js';
 
+/**
+ * Notice codes: facts worth showing, never a verdict. Consumers should not depend on the exact list; it may grow.
+ */
+export const SIMULATION_NOTICES = [
+  'state_not_restored', // the fork could not be verified as restored
+  'token_balance_unavailable', // a token balance could not be read before or after
+  'balance_changes_unexplained', // the account's ETH or token balances moved differently from what the steps say
+  'eth_change_unexplained', // ETH changed by more or less than the ETH sent plus gas
+  'token_not_contract', // a step's token address has no code: the transfer "succeeds" but nothing moves
+  'unexpected_token', // a token no step names changed the account's balance (found through Transfer events)
+  'unexpected_token_change', // a named token's balance changed differently from what the steps send
+  'events_disagree_with_balance', // Transfer events claim a different change than the real balance
+  'recipient_receives_less', // events show the recipient got less than sent (e.g. fee-on-transfer); events only
+  'recipient_is_self', // a step sends to the account itself: costs gas, balance of that asset unchanged
+  'recipient_is_contract', // the recipient has code that runs when it receives
+  'recipient_is_delegated', // the recipient is an EIP-7702 delegated wallet: code runs when it receives
+  'duplicate_symbol', // different token contracts in this plan report the same symbol (a fake can copy a name)
+  'symbol_hidden', // a token's symbol was not a plain short name (e.g. instruction text) and was dropped
+] as const;
+
+export type SimulationNotice = (typeof SIMULATION_NOTICES)[number];
+
 export interface EoaSimulationReportInput {
   readonly simulationId: string;
   readonly intent: ExecutionIntent;
@@ -41,17 +63,23 @@ export function buildEoaSimulationReport(input: EoaSimulationReportInput): Simul
 
     const tokenResult = buildTokenBalances(input.before.tokens, input.after.tokens);
     const nativeChange = input.after.nativeBalance - input.before.nativeBalance;
+    const nativeExplained = nativeChange === expectedNativeChange(input);
+    const factNotices = buildFactNotices(input, tokenResult.balances, nativeExplained);
     const balancesExplained = tokenResult.complete
-      && nativeChange === expectedNativeChange(input)
-      && tokenChangesExplained(input, tokenResult.balances);
+      && nativeExplained
+      && !factNotices.has('unexpected_token')
+      && !factNotices.has('unexpected_token_change');
     const failedStep = input.execution.steps.find(
       (step) => step.status === 'reverted' || step.status === 'rejected',
     );
 
-    const notices: string[] = [];
+    const notices: SimulationNotice[] = [];
+    if (!input.stateRestored) notices.push('state_not_restored');
     if (!tokenResult.complete) notices.push('token_balance_unavailable');
     if (!balancesExplained) notices.push('balance_changes_unexplained');
-    if (!input.stateRestored) notices.push('state_not_restored');
+    for (const notice of SIMULATION_NOTICES) {
+      if (factNotices.has(notice) && !notices.includes(notice)) notices.push(notice);
+    }
 
     return parseSimulationReport({
       version: '1',
@@ -171,27 +199,91 @@ function expectedNativeChange(input: EoaSimulationReportInput): bigint {
   return expected;
 }
 
-function tokenChangesExplained(
+/**
+ * Compares what the steps say, what the balances say, and what the Transfer events say. Balances are the truth;
+ * events can lie and are only used to find tokens and to show recipient-side effects.
+ */
+function buildFactNotices(
   input: EoaSimulationReportInput,
   balances: readonly TokenBalance[],
-): boolean {
+  nativeExplained: boolean,
+): Set<SimulationNotice> {
+  const notices = new Set<SimulationNotice>();
   const account = normalizeAddress(input.intent.account.address);
-  const expected = new Map<string, bigint>();
-  for (const [offset, result] of input.execution.steps.entries()) {
-    const step = input.intent.steps[offset];
-    if (result.status !== 'success' || step?.kind !== 'erc20_transfer') continue;
-    const token = normalizeAddress(step.to);
-    const transfer = decodeErc20TransferData(step.data);
-    if (normalizeAddress(transfer.recipient) === account) continue;
-    expected.set(token, (expected.get(token) ?? 0n) - transfer.amount);
+  const codeKinds = new Map(
+    input.before.code.map((entry) => [normalizeAddress(entry.address), entry.kind]),
+  );
+  const steps = input.intent.steps.map((step, offset) => ({
+    step,
+    result: input.execution.steps[offset],
+    recipient: normalizeAddress(
+      step.kind === 'native_transfer' ? step.to : decodeErc20TransferData(step.data).recipient,
+    ),
+  }));
+  const succeeded = steps.filter(({ result }) => result?.status === 'success');
+
+  for (const { recipient } of steps) {
+    if (recipient === account) notices.add('recipient_is_self');
+    else if (codeKinds.get(recipient) === 'delegated') notices.add('recipient_is_delegated');
+    else if (codeKinds.get(recipient) === 'contract') notices.add('recipient_is_contract');
   }
 
-  for (const tokenBalance of balances) {
-    const token = normalizeAddress(tokenBalance.token);
-    if (BigInt(tokenBalance.change) !== (expected.get(token) ?? 0n)) return false;
-    expected.delete(token);
+  const tokensBySymbol = new Map<string, Set<string>>();
+  for (const balance of balances) {
+    if (balance.symbol === null) continue;
+    const tokens = tokensBySymbol.get(balance.symbol) ?? new Set<string>();
+    tokens.add(normalizeAddress(balance.token));
+    tokensBySymbol.set(balance.symbol, tokens);
   }
-  return [...expected.values()].every((change) => change === 0n);
+  if ([...tokensBySymbol.values()].some((tokens) => tokens.size > 1)) notices.add('duplicate_symbol');
+  if ([...input.before.tokens, ...input.after.tokens].some((token) => token.symbolHidden)) {
+    notices.add('symbol_hidden');
+  }
+
+  const namedTokens = new Set(
+    steps.filter(({ step }) => step.kind === 'erc20_transfer').map(({ step }) => normalizeAddress(step.to)),
+  );
+  for (const token of namedTokens) {
+    if (codeKinds.get(token) === 'none') notices.add('token_not_contract');
+  }
+
+  const events = succeeded.flatMap(({ result }) => result?.transfers ?? []);
+  for (const balance of balances) {
+    const token = normalizeAddress(balance.token);
+    const change = BigInt(balance.change);
+    if (!namedTokens.has(token)) {
+      notices.add('unexpected_token');
+    } else {
+      let expected = 0n;
+      for (const { step, recipient } of succeeded) {
+        if (step.kind !== 'erc20_transfer' || normalizeAddress(step.to) !== token || recipient === account) continue;
+        expected -= decodeErc20TransferData(step.data).amount;
+      }
+      if (change !== expected) notices.add('unexpected_token_change');
+    }
+
+    let eventsNet = 0n;
+    for (const event of events) {
+      if (normalizeAddress(event.token) !== token) continue;
+      if (normalizeAddress(event.to) === account) eventsNet += event.value;
+      if (normalizeAddress(event.from) === account) eventsNet -= event.value;
+    }
+    if (eventsNet !== change) notices.add('events_disagree_with_balance');
+  }
+
+  for (const { step, result, recipient } of succeeded) {
+    if (step.kind !== 'erc20_transfer') continue;
+    const token = normalizeAddress(step.to);
+    const stepEvents = (result?.transfers ?? []).filter((event) => normalizeAddress(event.token) === token);
+    if (stepEvents.length === 0) continue;
+    const received = stepEvents
+      .filter((event) => normalizeAddress(event.to) === recipient)
+      .reduce((total, event) => total + event.value, 0n);
+    if (received < decodeErc20TransferData(step.data).amount) notices.add('recipient_receives_less');
+  }
+
+  if (!nativeExplained) notices.add('eth_change_unexplained');
+  return notices;
 }
 
 function buildTokenBalances(

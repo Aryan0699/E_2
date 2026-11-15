@@ -86,8 +86,8 @@ export {
 } from './request-adapter.js';
 export type { Erc20TransferData, StateReadPlan } from './request-adapter.js';
 
-export { buildEoaSimulationReport } from './report-adapter.js';
-export type { EoaSimulationReportInput } from './report-adapter.js';
+export { SIMULATION_NOTICES, buildEoaSimulationReport } from './report-adapter.js';
+export type { EoaSimulationReportInput, SimulationNotice } from './report-adapter.js';
 
 // Chain fork: RPC client, snapshot isolation, managed Anvil.
 export {
@@ -135,23 +135,26 @@ export {
 } from './eoa/failure-reasons.js';
 export type { FailureReason } from './eoa/failure-reasons.js';
 
-export { EoaExecutor, eoaExecutionClientFromViem } from './eoa/eoa-executor.js';
+export { EoaExecutor, decodeTransferLogs, eoaExecutionClientFromViem } from './eoa/eoa-executor.js';
 export type {
   EoaExecutionClient,
   EoaExecutionResult,
   EoaExecutorOptions,
+  EoaLog,
   EoaReceipt,
   EoaStepExecution,
   EoaStepReasonCode,
   EoaStepStatus,
   EoaTransactionDetails,
   EoaTransactionRequest,
+  TokenTransfer,
   ViemEoaClients,
 } from './eoa/eoa-executor.js';
 
 export {
   EoaSimulator,
   createEoaSimulatorFromViem,
+  discoverUnnamedTokens,
   sameObservedState,
 } from './eoa/eoa-simulator.js';
 export type {

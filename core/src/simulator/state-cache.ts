@@ -20,6 +20,8 @@ export interface ObservedTokenState {
   readonly balance: bigint | null;
   /** Untrusted or unsupported metadata is returned as null. */
   readonly symbol: string | null;
+  /** True when the token returned a symbol that was not a plain short name (e.g. instruction text). */
+  readonly symbolHidden: boolean;
   readonly decimals: number | null;
 }
 
@@ -40,6 +42,8 @@ export interface ObservedAccountState {
 export interface StateReadOptions {
   readonly blockNumber?: bigint;
   readonly stage?: 'before_state' | 'after_state';
+  /** Tokens to read in addition to the ones the intent names (e.g. discovered from Transfer events). */
+  readonly extraTokens?: readonly Address[];
 }
 
 export interface StateReadClient {
@@ -93,6 +97,11 @@ export class SimulatorStateReader {
     options: StateReadOptions = {},
   ): Promise<ObservedAccountState> {
     const plan = buildStateReadPlan(intent);
+    const tokensToRead: Address[] = [...plan.tokens];
+    for (const token of options.extraTokens ?? []) {
+      const normalized = token.toLowerCase() as Address;
+      if (!tokensToRead.includes(normalized)) tokensToRead.push(normalized);
+    }
     const stage = options.stage ?? 'before_state';
     let pinnedBlock: bigint;
     try {
@@ -106,7 +115,7 @@ export class SimulatorStateReader {
       const [nativeBalance, nonce, tokens, code] = await Promise.all([
         this.#client.getBalance({ address: plan.account, blockNumber: pinnedBlock }),
         this.#client.getTransactionCount({ address: plan.account, blockNumber: pinnedBlock }),
-        Promise.all(plan.tokens.map((token) => this.#readToken(token, plan.account, pinnedBlock))),
+        Promise.all(tokensToRead.map((token) => this.#readToken(token, plan.account, pinnedBlock))),
         Promise.all(plan.codeAddresses.map(async (address) => ({
           address,
           kind: classifyCode(
@@ -153,6 +162,9 @@ export class SimulatorStateReader {
       symbol: symbolResult.status === 'fulfilled'
         ? sanitizeTokenSymbol(symbolResult.value)
         : null,
+      symbolHidden: symbolResult.status === 'fulfilled'
+        && typeof symbolResult.value === 'string'
+        && sanitizeTokenSymbol(symbolResult.value) === null,
       decimals: decimalsResult.status === 'fulfilled'
         ? sanitizeTokenDecimals(decimalsResult.value)
         : null,

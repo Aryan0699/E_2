@@ -1,5 +1,7 @@
 import {
   TransactionReceiptNotFoundError,
+  erc20Abi,
+  parseEventLogs,
   type Address,
   type Hash,
   type Hex,
@@ -19,6 +21,21 @@ export type EoaStepStatus = 'success' | 'reverted' | 'rejected' | 'not_run';
 
 export type EoaStepReasonCode = FailureReason;
 
+/** A raw receipt log, as returned by the node. */
+export interface EoaLog {
+  readonly address: Address;
+  readonly topics: readonly Hex[];
+  readonly data: Hex;
+}
+
+/** A decoded ERC-20 Transfer event, as emitted. Events can lie: balances are the source of truth. */
+export interface TokenTransfer {
+  readonly token: Address;
+  readonly from: Address;
+  readonly to: Address;
+  readonly value: bigint;
+}
+
 export interface EoaStepExecution {
   readonly index: number;
   readonly kind: ExecutionStep['kind'];
@@ -30,6 +47,8 @@ export interface EoaStepExecution {
   readonly gasLimit?: bigint;
   readonly maxFeePerGas?: bigint;
   readonly maxPriorityFeePerGas?: bigint;
+  /** ERC-20 Transfer events emitted by a successful step (empty otherwise). */
+  readonly transfers?: readonly TokenTransfer[];
   readonly durationMs: number;
 }
 
@@ -53,6 +72,7 @@ export interface EoaReceipt {
   readonly blockNumber: bigint;
   readonly gasUsed: bigint;
   readonly effectiveGasPrice: bigint;
+  readonly logs: readonly EoaLog[];
 }
 
 export interface EoaTransactionDetails {
@@ -113,6 +133,11 @@ export function eoaExecutionClientFromViem(clients: ViemEoaClients): EoaExecutio
           blockNumber: receipt.blockNumber,
           gasUsed: receipt.gasUsed,
           effectiveGasPrice: receipt.effectiveGasPrice,
+          logs: receipt.logs.map((log) => ({
+            address: log.address,
+            topics: log.topics,
+            data: log.data,
+          })),
         };
       } catch (error) {
         if (error instanceof TransactionReceiptNotFoundError) return null;
@@ -291,6 +316,7 @@ export class EoaExecutor {
       gasLimit: transaction.gas,
       ...(maxFeePerGas === undefined ? {} : { maxFeePerGas }),
       ...(maxPriorityFeePerGas === undefined ? {} : { maxPriorityFeePerGas }),
+      transfers: receipt.status === 'success' ? decodeTransferLogs(receipt.logs) : [],
     };
   }
 
@@ -321,6 +347,35 @@ export class EoaExecutor {
       await delay(Math.min(this.#receiptPollIntervalMs, Math.max(0, deadline - Date.now())));
     }
   }
+}
+
+/**
+ * Decodes ERC-20 Transfer events. Strict: logs that only look like Transfer (wrong number of indexed
+ * arguments, malformed data) are skipped, not guessed.
+ */
+export function decodeTransferLogs(logs: readonly EoaLog[]): TokenTransfer[] {
+  const decoded = parseEventLogs({
+    abi: erc20Abi,
+    eventName: 'Transfer',
+    strict: true,
+    logs: logs.map((log) => ({
+      address: log.address,
+      topics: [...log.topics] as [Hex, ...Hex[]],
+      data: log.data,
+      blockHash: null,
+      blockNumber: null,
+      logIndex: null,
+      transactionHash: null,
+      transactionIndex: null,
+      removed: false,
+    })),
+  });
+  return decoded.map((log) => ({
+    token: log.address.toLowerCase() as Address,
+    from: log.args.from.toLowerCase() as Address,
+    to: log.args.to.toLowerCase() as Address,
+    value: log.args.value,
+  }));
 }
 
 function buildTransactionRequest(

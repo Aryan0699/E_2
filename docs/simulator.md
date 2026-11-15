@@ -107,13 +107,36 @@ only to pick a category and are then discarded: a token controls its own revert 
 injection. A token can also fake a familiar message, so treat the category as a hint. Consumers should decide on
 `status`, not on specific codes; the list may grow.
 
+`notices` are facts worth showing, never a verdict (`SIMULATION_NOTICES` in `report-adapter.ts`). For every token the
+report compares what the steps say, what the balance says, and what the `Transfer` events say. **Balances are the
+truth**; events can lie and are only used to find tokens and recipient-side effects.
+
+| Notice | Meaning | Example token in the e2e test |
+|---|---|---|
+| `balance_changes_unexplained` | the account's ETH or tokens moved differently from the steps | EvilToken, LiarToken, SpamToken |
+| `eth_change_unexplained` | ETH changed by more or less than sent + gas | |
+| `unexpected_token_change` | a named token moved by a different amount than sent | EvilToken (−20.000001), LiarToken (0) |
+| `unexpected_token` | a token no step names changed the balance (found via events) | SpamToken's gift |
+| `events_disagree_with_balance` | events claim a different change than the balance | LiarToken |
+| `recipient_receives_less` | events show the recipient got less (events only) | FeeToken |
+| `token_not_contract` | the step's token address has no code; nothing moves | |
+| `token_balance_unavailable` | a token balance could not be read | |
+| `symbol_hidden` | the symbol was not a plain short name and was dropped | BadSymbolToken |
+| `duplicate_symbol` | different token contracts report the same symbol | |
+| `recipient_is_contract` / `recipient_is_delegated` / `recipient_is_self` | code runs on receipt / EIP-7702 wallet / sends to itself | |
+| `state_not_restored` | the fork could not be verified as restored | |
+
+`checks.balanceChangesExplained` is true only when every balance is readable, ETH equals sent + gas, and every
+token moved exactly as the steps say.
+
 ## How it works
 
 1. Validate the intent and check the fork's chain ID matches `intent.chainId`.
 2. Take an Anvil snapshot (simulations are queued; one at a time per fork).
 3. Read balances, nonce, token balances and code at a pinned block.
-4. Impersonate the EOA and send each step; stop at the first failure.
-5. Read the state again, build the report, and check balance changes equal transfers + gas.
+4. Impersonate the EOA and send each step; stop at the first failure. Decode each receipt's `Transfer` events.
+5. Add tokens the events show moving the account's balance, read before (at the pinned block) and after, and build
+   the report.
 6. Revert the snapshot and verify the state is back to the starting state. If restoration fails, the fork is marked
    unusable and every later call fails closed with `RESTORE_FAILED`.
 
@@ -127,13 +150,16 @@ The simulator is off unless `SIMULATOR_ENABLED=true`; then `SIMULATOR_FORK_URL` 
 ## Status
 
 Done: contracts and `intentHash`, managed Anvil fork, snapshot isolation, state reads, EOA execution, nonce and
-receipt handling, gas accounting, report generation, runtime config, real native-transfer Anvil test, fixed failure
-reasons (mined reverts are replayed read-only on the previous block to find the category).
+receipt handling, gas accounting, report generation, runtime config, fixed failure reasons (mined reverts are
+replayed read-only on the previous block to find the category), ERC-20 effects from `Transfer` events, and real Anvil
+tests for native transfers and ERC-20 tokens including six hostile tokens.
+
+The hostile tokens are in [`core/test/fixtures/simulator/contracts/`](../core/test/fixtures/simulator/contracts/);
+their bytecode is committed in `tokens.json` so tests need no compiler. To regenerate after editing a contract:
+`forge build --contracts core/test/fixtures/simulator/contracts --use 0.8.28`, then copy each artifact's
+`bytecode.object` into `tokens.json`.
 
 Not done yet (in order):
 
-1. **ERC-20 effects from logs.** Decode `Transfer` events, find tokens no step named, and catch fee-on-transfer,
-   lying and spam tokens. Port from `sim-daemon/src/simulate.ts` and `contracts/BadTokens.sol`.
-2. **ERC-20 integration test** against real token contracts.
-3. **Overall timeout and fork restart** after a crash or a failed restore.
-4. Later phases: SimpleAccount (ERC-4337), then Kernel session keys. Today any non-`eoa` account returns `INVALID_INTENT`.
+1. **Overall timeout and fork restart** after a crash or a failed restore.
+2. Later phases: SimpleAccount (ERC-4337), then Kernel session keys. Today any non-`eoa` account returns `INVALID_INTENT`.

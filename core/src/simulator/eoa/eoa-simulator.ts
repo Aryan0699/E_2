@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
+import type { Address } from 'viem';
+
 import type { ExecutionIntent } from '../../domain/execution-intent.js';
 import type { SimulationReport } from '../../domain/simulation-report.js';
 import {
@@ -95,17 +97,31 @@ export class EoaSimulator implements Simulator {
     await validateRpcChain(this.#dependencies.chainClient, intent.chainId);
     const started = this.#now();
     let beforeForRestore: ObservedAccountState | undefined;
+    let extraTokens: readonly Address[] = [];
 
     const facts = await this.#dependencies.isolation.run(
       async (): Promise<EoaSimulationFacts> => {
-        const before = await this.#dependencies.stateReader.read(intent, {
+        const initial = await this.#dependencies.stateReader.read(intent, {
           stage: 'before_state',
         });
-        beforeForRestore = before;
-        const baseFeePerGas = await this.#readBaseFee(before.blockNumber);
+        beforeForRestore = initial;
+        const baseFeePerGas = await this.#readBaseFee(initial.blockNumber);
         const execution = await this.#dependencies.executor.execute(intent);
+
+        // Tokens that moved this account's balance without being named in a step. Their starting balance is
+        // read at the pinned block, so they get a correct before/after too.
+        extraTokens = discoverUnnamedTokens(intent, execution);
+        const before = extraTokens.length === 0
+          ? initial
+          : await this.#dependencies.stateReader.read(intent, {
+            blockNumber: initial.blockNumber,
+            stage: 'before_state',
+            extraTokens,
+          });
+        beforeForRestore = before;
         const after = await this.#dependencies.stateReader.read(intent, {
           stage: 'after_state',
+          ...(extraTokens.length === 0 ? {} : { extraTokens }),
         });
         return { before, after, execution, baseFeePerGas };
       },
@@ -115,6 +131,7 @@ export class EoaSimulator implements Simulator {
         const restored = await this.#dependencies.stateReader.read(intent, {
           blockNumber: beforeForRestore.blockNumber,
           stage: 'after_state',
+          ...(extraTokens.length === 0 ? {} : { extraTokens }),
         });
         return sameObservedState(beforeForRestore, restored);
       },
@@ -182,6 +199,28 @@ export function createEoaSimulatorFromViem(
       ...(options.now === undefined ? {} : { now: options.now }),
     },
   );
+}
+
+/** Tokens in Transfer events that involve the account but that no ERC-20 step names. */
+export function discoverUnnamedTokens(
+  intent: ExecutionIntent,
+  execution: EoaExecutionResult,
+): Address[] {
+  const account = intent.account.address.toLowerCase();
+  const named = new Set(
+    intent.steps
+      .filter((step) => step.kind === 'erc20_transfer')
+      .map((step) => step.to.toLowerCase()),
+  );
+  const found: Address[] = [];
+  for (const step of execution.steps) {
+    for (const transfer of step.transfers ?? []) {
+      const token = transfer.token.toLowerCase() as Address;
+      const involvesAccount = transfer.from.toLowerCase() === account || transfer.to.toLowerCase() === account;
+      if (involvesAccount && !named.has(token) && !found.includes(token)) found.push(token);
+    }
+  }
+  return found;
 }
 
 export function sameObservedState(
