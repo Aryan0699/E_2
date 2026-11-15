@@ -16,7 +16,6 @@ __pycache__/
 .mypy_cache/
 *.sqlite*
 
-
 # Encrypted vaults and SQLite sidecars (never commit, even encrypted)
 *.db
 *.db-journal
@@ -27,3 +26,7 @@ core/data/
 
 # SQLite in-memory path accidentally created as a file
 :memory:
+
+# Local policy settings may contain contacts and user-specific limits.
+core/config/user-configurables.json
+core/config/phone-book.json
