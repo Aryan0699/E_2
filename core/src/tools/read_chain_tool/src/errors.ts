@@ -1,7 +1,7 @@
 // errors.ts
 //
 // read_chain errors, mapped onto the shared MCP error schema
-// (../../mcp_tools/utils/errors.ts). That catalog is the single source of truth:
+// (core/src/mcp/utils/errors.ts). That catalog is the single source of truth:
 // code, category and retryable always come from it, so every tool on the server
 // reports failures the same way.
 //
@@ -22,6 +22,7 @@ import {
   ContractFunctionRevertedError,
   ContractFunctionZeroDataError,
   HttpRequestError,
+  LimitExceededRpcError,
   RpcError,
   RpcRequestError,
   TimeoutError,
@@ -29,9 +30,9 @@ import {
   TransactionReceiptNotFoundError,
   WebSocketRequestError,
 } from "viem";
-import { ToolError, type ErrorCode, type ErrorDetail } from "../../mcp_tools/utils/errors.js";
+import { ToolError, type ErrorCode, type ErrorDetail } from "../../../mcp/utils/errors.js";
 
-export type { ErrorDetail, ToolErrorPayload } from "../../mcp_tools/utils/errors.js";
+export type { ErrorDetail, ToolErrorPayload } from "../../../mcp/utils/errors.js";
 
 // reason -> shared MCP code, plus our safe message and (where the shared default
 // hint does not fit a chain read) a hint override.
@@ -75,19 +76,22 @@ export const READ_ERRORS = {
     message: "The requested block does not exist on this chain.",
     hint: "The block number may be in the future. Use a lower number or \"latest\".",
   },
+  // RPC failures use the shared generic codes and their default hints.
   RPC_UNAVAILABLE: {
-    code: "REFERENCE_LOOKUP_FAILED",
+    code: "UPSTREAM_ERROR",
     message: "The chain RPC provider is unavailable or rejected the request.",
-    hint:
-      "This is a provider problem, not a problem with the arguments. You may retry once " +
-      "with the same arguments; if it fails again, tell the user chain data is unavailable.",
+  },
+  RPC_RATE_LIMITED: {
+    code: "RATE_LIMITED",
+    message: "The chain RPC provider is rate limiting requests.",
   },
   RPC_TIMEOUT: {
-    code: "REFERENCE_LOOKUP_FAILED",
+    code: "TIMEOUT",
     message: "The chain RPC provider did not respond in time.",
+    // Shared TIMEOUT hint plus the one chain-specific tip.
     hint:
-      "You may retry once with the same arguments (for event_logs, a smaller block range " +
-      "is more likely to succeed); if it fails again, tell the user chain data is unavailable.",
+      "An external service took too long. You may retry once (for event_logs, use a smaller " +
+      "block range); if it fails again, tell the user the service is unavailable.",
   },
   INTERNAL_ERROR: {
     code: "INTERNAL_ERROR",
@@ -173,6 +177,12 @@ export function classifyError(error: unknown): ReadChainError {
       return new ReadChainError("TX_NOT_FOUND", { cause: error });
     if (has((e) => e instanceof TimeoutError))
       return new ReadChainError("RPC_TIMEOUT", { cause: error });
+
+    // HTTP 429, or JSON-RPC -32005 "limit exceeded".
+    if (has((e) =>
+      ((e instanceof HttpRequestError || e instanceof RpcRequestError) && e.status === 429) ||
+      e instanceof LimitExceededRpcError))
+      return new ReadChainError("RPC_RATE_LIMITED", { cause: error });
 
     if (has(isRpcLayerError)) {
       const text = `${error.message} ${error.details ?? ""}`;

@@ -1,6 +1,8 @@
 import { z } from "zod";
+import { TransactionNotFoundError, TransactionReceiptNotFoundError } from "viem";
+import { ReadChainError } from "../errors.js";
 import { getPublicClient } from "../clients/viem-client.js";
-import { HashSchema, safeRead, success } from "./common.js";
+import { HashSchema, safeRead, success, failure, rawChainId } from "./common.js";
 
 export const TransactionReadSchema = z.object({
   chain_id: z.number().int().positive(),
@@ -12,7 +14,7 @@ export type TransactionReadInput = z.input<typeof TransactionReadSchema>;
 
 export async function transactionRead(raw: TransactionReadInput) {
   const parsed = TransactionReadSchema.safeParse(raw);
-  if (!parsed.success) return { success: false, operation: "transaction_read", chain_id: raw.chain_id, data: null, error: { code: "INVALID_INPUT", message: parsed.error.message } };
+  if (!parsed.success) return failure("transaction_read", rawChainId(raw), parsed.error);
   const input = parsed.data;
   return safeRead("transaction_read", input.chain_id, async () => {
     const client = getPublicClient(input.chain_id);
@@ -22,7 +24,15 @@ export async function transactionRead(raw: TransactionReadInput) {
     ]);
     const tx = txResult.status === "fulfilled" ? txResult.value : null;
     const receipt = receiptResult.status === "fulfilled" ? receiptResult.value : null;
-    if (!tx && !receipt) throw new Error("Transaction not found by the configured RPC provider");
+    // allSettled swallows errors: re-throw anything that is not a plain "not found",
+    // so a timeout / outage is not misreported as TX_NOT_FOUND.
+    for (const r of [txResult, receiptResult]) {
+      if (r.status === "rejected" &&
+          !(r.reason instanceof TransactionNotFoundError || r.reason instanceof TransactionReceiptNotFoundError)) {
+        throw r.reason;
+      }
+    }
+    if (!tx && !receipt) throw new ReadChainError("TX_NOT_FOUND");
     const data: Record<string, unknown> = {};
     if (input.include.includes("transaction")) data.transaction = tx;
     if (input.include.includes("receipt")) data.receipt = receipt;

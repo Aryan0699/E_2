@@ -15,7 +15,7 @@ const serverLog: string[] = [];
 const origError = console.error;
 console.error = (...a: unknown[]) => { serverLog.push(a.map(String).join(" ")); };
 
-// Register exactly the way mcp_tools/server.ts does.
+// Register exactly the way core/src/mcp/server.ts does.
 const server = new McpServer({ name: "test", version: "1.0.0" });
 server.registerTool(
   readChainTool.name,
@@ -89,9 +89,9 @@ await test("unsupported chain -> INVALID_INPUT, hint lists supported chains", as
   assert.match(e.hint, /11155111/);
 });
 
-await test("RPC unreachable -> REFERENCE_LOOKUP_FAILED, retryable, no URL leak", async () => {
+await test("RPC unreachable -> UPSTREAM_ERROR, retryable, no URL leak", async () => {
   const e = await callError({ operation: "block_read", chain_id: 1, block_identifier: "latest" });
-  assert.equal(e.code, "REFERENCE_LOOKUP_FAILED");
+  assert.equal(e.code, "UPSTREAM_ERROR");
   assert.equal(e.retryable, true);
   assert.equal(e.message, "The chain RPC provider is unavailable or rejected the request.");
   assert.ok(serverLog.some((l) => l.includes("127.0.0.1")), "raw cause should be in the server log");

@@ -10,4 +10,8 @@ const result = await contractRead({
   args: [],
 });
 console.log(JSON.stringify(result, null, 2));
-if (!result.success) throw new Error("contract_read smoke test failed");
+if (!result.success) {
+  // Private diagnostics (may contain the RPC URL): developer console only, never sent to a client.
+  console.error("cause:", "cause" in result ? result.cause : undefined);
+  throw new Error("contract_read smoke test failed");
+}

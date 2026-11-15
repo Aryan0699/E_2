@@ -1,7 +1,7 @@
 // read-chain-tool.ts
 //
 // One MCP tool, `read_chain`, in front of the six read-only EVM readers.
-// Built with the shared defineTool / ToolError (../../mcp_tools), so success and
+// Built with the shared defineTool / ToolError (core/src/mcp), so success and
 // error results look the same as every other tool on the server.
 //
 // Flow:
@@ -15,8 +15,8 @@
 // applies its own defaults and enforces its own cross-field rules.
 
 import { z } from "zod";
-import { defineTool, type ToolDef } from "../../../mcp_tools/define_tool.js";
-import { ToolError } from "../../../mcp_tools/utils/errors.js";
+import { defineTool, type ToolDef } from "../../../../mcp/define_tool.js";
+import { ToolError } from "../../../../mcp/utils/errors.js";
 import { ReadChainError } from "../errors.js";
 import type { ReadFailure } from "../readers/common.js";
 import { AddressSchema, BlockRefSchema, HashSchema } from "../readers/common.js";
@@ -107,7 +107,11 @@ export const ReadChainInputShape = {
     "each { key, key_type: \"address\" | \"uint256\" | \"bytes32\" | \"bool\" }."),
 };
 
-const DESCRIPTION =
+// Same shape as the other MCP adapters (e.g. ResolveMcpSchema): registry.ts uses ReadChainSchema.shape.
+export const ReadChainSchema = z.object(ReadChainInputShape);
+export type ReadChainInput = z.infer<typeof ReadChainSchema>;
+
+export const READ_CHAIN_DESCRIPTION =
   "Reads data from an EVM blockchain. Read-only: never signs or sends transactions. " +
   "Set 'operation' and only the fields that operation uses (other fields are rejected):\n" +
   "- contract_read: call a view/pure function (contract_address, action=\"read_function\", abi, " +
@@ -129,8 +133,10 @@ function toToolError(failure: ReadFailure): ToolError {
   return new ToolError(code, message, { hint, details, cause: failure.cause });
 }
 
-async function handle(args: Record<string, unknown>) {
-  const { operation, ...rest } = args;
+// The MCP handler (registry.ts: `handler: readChain`). Returns the result object;
+// on failure throws the shared ToolError, which defineTool turns into isError.
+export async function readChain(args: ReadChainInput) {
+  const { operation, ...rest } = args as Record<string, unknown>;
   const op = OPERATIONS[operation as Operation];
   if (!op) {
     // MCP validates the enum before calling us; this guards direct calls.
@@ -160,9 +166,10 @@ async function handle(args: Record<string, unknown>) {
   };
 }
 
+// Ready-made ToolDef, identical to the registry.ts entry. Used by this package's tests.
 export const readChainTool: ToolDef = defineTool({
   name: "read_chain",
-  description: DESCRIPTION,
-  inputSchema: ReadChainInputShape,
-  handler: handle,
+  description: READ_CHAIN_DESCRIPTION,
+  inputSchema: ReadChainSchema.shape,
+  handler: readChain,
 });

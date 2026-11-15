@@ -2,14 +2,14 @@
 // Run: npx tsx src/tests/errors.test.ts
 import assert from "node:assert/strict";
 import {
-  BlockNotFoundError, ContractFunctionZeroDataError, HttpRequestError, InvalidParamsRpcError,
+  BlockNotFoundError, ContractFunctionZeroDataError, HttpRequestError, InvalidParamsRpcError, LimitExceededRpcError,
   RpcRequestError, TimeoutError, TransactionNotFoundError,
 } from "viem";
 import { failure } from "../readers/common.js";
 import { accountRead } from "../readers/account-read.js";
 import { eventLogs } from "../readers/event-logs.js";
 import { READ_ERRORS, ReadChainError, type ReadErrorReason } from "../errors.js";
-import { ERROR_CATALOG } from "../../../mcp_tools/utils/errors.js";
+import { ERROR_CATALOG } from "../../../../mcp/utils/errors.js";
 
 const SECRET_URL = "https://rpc.example.com/v2/SECRET_KEY_123";
 const body = { method: "eth_getStorageAt", params: [] };
@@ -48,7 +48,10 @@ check("missing trie node",
   })), "HISTORICAL_STATE_UNAVAILABLE");
 check("timeout", failure("block_read", 1, new TimeoutError({ body, url: SECRET_URL })), "RPC_TIMEOUT");
 check("HTTP 503", failure("block_read", 1, new HttpRequestError({ url: SECRET_URL, status: 503 })), "RPC_UNAVAILABLE");
-check("HTTP 429 rate limit", failure("block_read", 1, new HttpRequestError({ url: SECRET_URL, status: 429 })), "RPC_UNAVAILABLE");
+check("HTTP 429 rate limit", failure("block_read", 1, new HttpRequestError({ url: SECRET_URL, status: 429 })), "RPC_RATE_LIMITED");
+check("JSON-RPC -32005 limit exceeded", failure("block_read", 1, new LimitExceededRpcError(new RpcRequestError({
+  body, url: SECRET_URL, error: { code: -32005, message: "limit exceeded" },
+}))), "RPC_RATE_LIMITED");
 check("block in the future", failure("block_read", 1, new BlockNotFoundError({ blockNumber: 99999999999n })), "BLOCK_NOT_FOUND");
 check("tx not found", failure("transaction_read", 1, new TransactionNotFoundError({ hash: `0x${"a".repeat(64)}` })), "TX_NOT_FOUND");
 check("contract returned no data", failure("contract_read", 1, new ContractFunctionZeroDataError({ functionName: "symbol" })), "CONTRACT_CALL_FAILED");

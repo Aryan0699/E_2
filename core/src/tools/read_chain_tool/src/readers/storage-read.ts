@@ -1,7 +1,8 @@
 import { z } from "zod";
 import { encodeAbiParameters, keccak256 } from "viem";
+import { ReadChainError } from "../errors.js";
 import { getPublicClient } from "../clients/viem-client.js";
-import { AddressSchema, BlockRefSchema, safeRead, success } from "./common.js";
+import { AddressSchema, BlockRefSchema, resolveBlock, safeRead, success, failure, rawChainId } from "./common.js";
 
 const KeySchema = z.object({
   key: z.string().min(1),
@@ -33,21 +34,26 @@ function toWord(key: { key: string; key_type: string }): `0x${string}` {
 
 export async function storageRead(raw: StorageReadInput) {
   const parsed = StorageReadSchema.safeParse(raw);
-  if (!parsed.success) return { success: false, operation: "storage_read", chain_id: raw.chain_id, data: null, error: { code: "INVALID_INPUT", message: parsed.error.message } };
+  if (!parsed.success) return failure("storage_read", rawChainId(raw), parsed.error);
   const input = parsed.data;
   return safeRead("storage_read", input.chain_id, async () => {
     const client = getPublicClient(input.chain_id);
+    // Pin every read to the requested block (default: latest), like account_read.
+    const ctx = await resolveBlock(client, input.block_reference);
+    const blockArgs = ctx.blockTag === "pending" ? { blockTag: "pending" as const } :
+      ctx.blockNumber !== null ? { blockNumber: ctx.blockNumber } : {};
+    const provenance = { block_number: ctx.blockNumber, block_hash: ctx.blockHash, state_pinned: ctx.blockNumber !== null };
     if (input.action === "account_proof") {
       const proof = await client.request({
         method: "eth_getProof",
-        params: [input.contract_address, [], "latest"],
+        params: [input.contract_address, [], ctx.blockNumber !== null ? `0x${ctx.blockNumber.toString(16)}` : "pending"],
       } as any);
-      return success("storage_read", input.chain_id, { address: input.contract_address, proof });
+      return success("storage_read", input.chain_id, { address: input.contract_address, proof }, provenance);
     }
     let slot: `0x${string}`;
     if (input.action === "raw_slot") {
       const n = BigInt(input.slot!);
-      if (n < 0n || n >= 1n << 256n) throw new Error("slot must fit uint256");
+      if (n < 0n || n >= 1n << 256n) throw new ReadChainError("INVALID_INPUT", { details: [{ field: "slot", issue: "must fit in uint256" }] });
       slot = `0x${n.toString(16).padStart(64, "0")}`;
     } else {
       let current = BigInt(input.mapping_base_slot!);
@@ -62,10 +68,10 @@ export async function storageRead(raw: StorageReadInput) {
       }
       slot = `0x${current.toString(16).padStart(64, "0")}`;
     }
-    const value = await client.getStorageAt({ address: input.contract_address as `0x${string}`, slot });
+    const value = await client.getStorageAt({ address: input.contract_address as `0x${string}`, slot, ...blockArgs });
     return success("storage_read", input.chain_id, {
       contract_address: input.contract_address, action: input.action,
       slot, raw_value: value ?? `0x${"0".repeat(64)}`,
-    });
+    }, provenance);
   });
 }

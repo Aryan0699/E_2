@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { getPublicClient } from "../clients/viem-client.js";
-import { AddressSchema, BlockRefSchema, resolveBlock, safeRead, success } from "./common.js";
+import { AddressSchema, BlockRefSchema, resolveBlock, safeRead, success, failure, rawChainId } from "./common.js";
 
 export const AccountReadSchema = z.object({
   chain_id: z.number().int().positive(),
@@ -13,7 +13,7 @@ export type AccountReadInput = z.input<typeof AccountReadSchema>;
 
 export async function accountRead(raw: AccountReadInput) {
   const parsed = AccountReadSchema.safeParse(raw);
-  if (!parsed.success) return { success: false, operation: "account_read", chain_id: raw.chain_id, data: null, error: { code: "INVALID_INPUT", message: parsed.error.message } };
+  if (!parsed.success) return failure("account_read", rawChainId(raw), parsed.error);
   const input = parsed.data;
   return safeRead("account_read", input.chain_id, async () => {
     const client = getPublicClient(input.chain_id);

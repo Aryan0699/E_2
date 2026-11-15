@@ -1,6 +1,7 @@
 import { z } from "zod";
+import { ReadChainError } from "../errors.js";
 import { getPublicClient } from "../clients/viem-client.js";
-import { AddressSchema, safeRead, success } from "./common.js";
+import { AddressSchema, safeRead, success, failure, rawChainId } from "./common.js";
 
 export const EventLogsSchema = z.object({
   chain_id: z.number().int().positive(),
@@ -14,10 +15,12 @@ export type EventLogsInput = z.input<typeof EventLogsSchema>;
 
 export async function eventLogs(raw: EventLogsInput) {
   const parsed = EventLogsSchema.safeParse(raw);
-  if (!parsed.success) return { success: false, operation: "event_logs", chain_id: raw.chain_id, data: null, error: { code: "INVALID_INPUT", message: parsed.error.message } };
+  if (!parsed.success) return failure("event_logs", rawChainId(raw), parsed.error);
   const input = parsed.data;
   if (typeof input.to_block === "number" && input.to_block < input.from_block) {
-    return { success: false, operation: "event_logs", chain_id: input.chain_id, data: null, error: { code: "INVALID_BLOCK_RANGE", message: "to_block must be >= from_block" } };
+    return failure("event_logs", input.chain_id, new ReadChainError("INVALID_BLOCK_RANGE", {
+      details: [{ field: "to_block", issue: "must be >= from_block" }],
+    }));
   }
   return safeRead("event_logs", input.chain_id, async () => {
     const client = getPublicClient(input.chain_id);
