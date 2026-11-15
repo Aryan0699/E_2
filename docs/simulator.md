@@ -1,0 +1,115 @@
+# Transaction Simulator
+
+Runs an `ExecutionIntent` on a local Anvil fork, reverts the fork, and returns a factual `SimulationReport`.
+It reports what *would* happen. It never decides allow/deny, never signs, and never broadcasts.
+
+```
+Builder → Resolver → Access + Pre-policy → Simulator → Post-policy → Approval → Wallet
+                                           ^^^^^^^^^
+```
+
+Code: [`core/src/simulator/`](../core/src/simulator/) · Tests: [`core/test/simulator/`](../core/test/simulator/)
+
+## Reproduce in 3 minutes
+
+Needs Node ≥ 22.9 and Foundry (`anvil`). Tested on macOS, Node 24, Anvil 1.9.
+
+```bash
+cd core && npm install
+
+# Terminal 1: a source chain to fork (Anvil's default accounts have 10000 ETH)
+anvil --port 8545 --chain-id 31337
+
+# Terminal 2: the simulator forks it on port 8546
+export SIMULATOR_ENABLED=true SIMULATOR_FORK_URL=http://127.0.0.1:8545 SIMULATOR_CHAIN_ID=31337 SIMULATOR_PORT=8546
+npm run sim -- examples/simulator/native-transfer.json     # exit 0, all steps succeed
+npm run sim -- examples/simulator/second-step-fails.json   # exit 0, step 2 rejected, step 3 not_run
+```
+
+Expected (trimmed) for `native-transfer.json`:
+
+```json
+{
+  "requestId": "example-native-transfer",
+  "intentHash": "0xb375940b225919bd55c819ea31ba1c96a3abc4432ed561b3ae75cd114282c563",
+  "outcome": { "allSucceeded": true, "failedStep": null },
+  "steps": [{ "index": 1, "status": "success", "gasUsed": "21000", "estimatedGasCost": "39375000000000" }],
+  "accountState": { "native": { "before": "10000000000000000000000", "change": "-1000039375000000000" }, "tokens": [] },
+  "checks": { "stateRestored": true, "balanceChangesExplained": true }
+}
+```
+
+`intentHash` is deterministic: the same intent gives the same hash on every machine. Run either example twice and
+`accountState.native.before` stays the same, because the fork is reverted after every simulation.
+
+To fork a real network instead, set `SIMULATOR_FORK_URL` to your RPC and `SIMULATOR_CHAIN_ID` to its chain ID
+(Sepolia: `11155111`). The fork URL may contain an API key; it is never logged or returned.
+
+## Tests
+
+```bash
+cd core
+npm run typecheck
+node --env-file-if-exists=.env --import tsx --test test/*.test.ts test/**/*.test.ts   # all unit tests, no Anvil
+npm run test:sim-e2e                                                                  # real Anvil fork (needs anvil on PATH)
+```
+
+`npm test` alone skips the top-level `test/*.test.ts` files (shell glob), so use the full command above.
+
+## Contract
+
+| Item | Where | Notes |
+|---|---|---|
+| `ExecutionIntent` | [`contracts/execution-intent.schema.json`](../contracts/execution-intent.schema.json), `execution-intent.ts` | 1–10 steps; only `native_transfer` and exact ERC-20 `transfer(address,uint256)`. Amounts are base-unit decimal strings. |
+| `SimulationReport` | [`contracts/simulation-report.schema.json`](../contracts/simulation-report.schema.json), `simulation-report.ts` | Per-step status, gas, account balances before/after, `notices`, `checks`. |
+| `hashExecutionIntent(intent)` | `intent-hash.ts` | Keccak-256 over a canonical, domain-separated JSON. `report.intentHash` must equal it. |
+| `Simulator.simulate(intent)` | `simulator.types.ts` | The only interface other components should depend on. |
+| `SimulatorError` | `simulator.errors.ts` | Stable `code` + `stage`; `toPayload()` never contains the raw cause. |
+
+```ts
+import { createSimulatorContainer, hashExecutionIntent } from './src/simulator/index.js';
+
+const { simulator, close } = await createSimulatorContainer(config, logger);
+const report = await simulator.simulate(intent);
+if (report.intentHash !== hashExecutionIntent(intent)) throw new Error('integrity failure');
+await close();
+```
+
+Step status meanings: `success` mined and succeeded · `reverted` mined and failed (gas is paid) · `rejected` refused
+before mining (no gas) · `not_run` skipped because an earlier step failed. Steps run in order on the same fork, so
+step 2 sees step 1's balance and nonce changes.
+
+## How it works
+
+1. Validate the intent and check the fork's chain ID matches `intent.chainId`.
+2. Take an Anvil snapshot (simulations are queued; one at a time per fork).
+3. Read balances, nonce, token balances and code at a pinned block.
+4. Impersonate the EOA and send each step; stop at the first failure.
+5. Read the state again, build the report, and check balance changes equal transfers + gas.
+6. Revert the snapshot and verify the state is back to the starting state. If restoration fails, the fork is marked
+   unusable and every later call fails closed with `RESTORE_FAILED`.
+
+Impersonation is only used inside the local fork. No private key is used or needed.
+
+## Configuration
+
+All `SIMULATOR_*` variables are listed with defaults in [`core/.env.example`](../core/.env.example).
+The simulator is off unless `SIMULATOR_ENABLED=true`; then `SIMULATOR_FORK_URL` and `SIMULATOR_CHAIN_ID` are required.
+
+## Status
+
+Done: contracts and `intentHash`, managed Anvil fork, snapshot isolation, state reads, EOA execution, nonce and
+receipt handling, gas accounting, report generation, runtime config, real native-transfer Anvil test.
+
+Not done yet (in order):
+
+1. **Failure reasons.** Every send-time refusal is `transaction_rejected` and every revert is
+   `execution_reverted`; e.g. step 2 above is really "not enough ETH". Port the fixed vocabulary from
+   `sim-daemon/src/reasons.ts`. Raw revert text must never reach the report: a token controls its own messages.
+2. **ERC-20 effects from logs.** Decode `Transfer` events, find tokens no step named, and catch fee-on-transfer,
+   lying and spam tokens. Port from `sim-daemon/src/simulate.ts` and `contracts/BadTokens.sol`.
+3. **Base fee.** `chain.baseFeePerGas` shows the starting block's fee (1 gwei above) while gas is charged at the
+   mined block's fee (1.875 gwei). `sim-daemon` pins the next-block base fee; port that.
+4. **ERC-20 integration test** against real token contracts.
+5. **Overall timeout and fork restart** after a crash or a failed restore.
+6. Later phases: SimpleAccount (ERC-4337), then Kernel session keys. Today any non-`eoa` account returns `INVALID_INTENT`.
