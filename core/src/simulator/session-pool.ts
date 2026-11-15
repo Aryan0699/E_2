@@ -14,12 +14,14 @@ export interface ForkSession {
 /** One freshly started fork that serves exactly one session and is then destroyed. */
 export interface SessionForkRuntime {
   readonly pid: number | undefined;
+  /** Local loopback port of this fork (never the upstream URL). */
+  readonly port: number;
   openSession(intent: ExecutionIntent): Promise<ForkSession>;
   close(): Promise<void>;
 }
 
 export type SessionPoolEvent =
-  | { readonly type: 'session_opened'; readonly pid: number | undefined }
+  | { readonly type: 'session_opened'; readonly pid: number | undefined; readonly port: number }
   | { readonly type: 'session_closed'; readonly reason: 'closed' | 'step_timeout' | 'session_timeout' | 'shutdown' }
   | { readonly type: 'start_failed'; readonly code: string }
   | { readonly type: 'start_failures_limit_reached' }
@@ -168,7 +170,7 @@ export class ForkSessionPool implements SessionSimulator {
         },
       });
       this.#active.add(session);
-      this.#options.onEvent?.({ type: 'session_opened', pid: runtime.pid });
+      this.#options.onEvent?.({ type: 'session_opened', pid: runtime.pid, port: runtime.port });
       return session;
     } catch (error) {
       await destroyRuntime();

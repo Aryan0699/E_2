@@ -356,14 +356,16 @@ export async function startSessionRuntime(
   simulatorConfig: SimulatorConfig & { readonly forkUrl: string; readonly chainId: number },
 ): Promise<SessionForkRuntime> {
   let fork: AnvilForkProcess | undefined;
+  let port = 0;
   let info: Awaited<ReturnType<AnvilForkProcess['start']>> | undefined;
   for (let attempt = 1; info === undefined; attempt += 1) {
+    port = await findFreeLocalPort(simulatorConfig.host);
     fork = new AnvilForkProcess({
       anvilBin: simulatorConfig.anvilBin,
       forkUrl: simulatorConfig.forkUrl,
       chainId: simulatorConfig.chainId,
       host: simulatorConfig.host,
-      port: await findFreeLocalPort(simulatorConfig.host),
+      port,
       ...(simulatorConfig.forkBlockNumber === undefined
         ? {}
         : { forkBlockNumber: simulatorConfig.forkBlockNumber }),
@@ -399,6 +401,7 @@ export async function startSessionRuntime(
     };
     return {
       pid: info.pid,
+      port,
       openSession: (intent) => EoaSimulationSession.open(intent, dependencies),
       close: () => started.stop(),
     };
@@ -451,7 +454,7 @@ export async function createSimulatorContainer(
       // Codes and local pids only, never URLs, intents or chain data.
       onEvent: (event) => {
         if (event.type === 'session_opened' || event.type === 'session_closed') {
-          log.debug({ event: event.type, ...('pid' in event ? { pid: event.pid } : {}), ...('reason' in event ? { reason: event.reason } : {}) }, 'simulation session event');
+          log.debug({ event: event.type, ...('pid' in event ? { pid: event.pid, port: event.port } : {}), ...('reason' in event ? { reason: event.reason } : {}) }, 'simulation session event');
         } else {
           log.warn({ event: event.type, ...('code' in event ? { code: event.code } : {}) }, 'simulation session event');
         }

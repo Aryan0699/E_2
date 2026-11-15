@@ -33,7 +33,11 @@ class FakeRuntime implements SessionForkRuntime {
   markedClosed = false;
   readonly steps: number[] = [];
 
-  constructor(readonly pid: number) {}
+  readonly port: number;
+
+  constructor(readonly pid: number) {
+    this.port = 40_000 + pid;
+  }
 
   async openSession(): Promise<ForkSession> {
     if (this.hangOpen) return new Promise<ForkSession>(() => undefined);
@@ -95,13 +99,17 @@ function isCode(code: string) {
 }
 
 test('every session gets its own fork, destroyed on close', async () => {
-  const { pool, runtimes } = setup();
+  const { pool, runtimes, events } = setup();
   const first = await pool.openSession(intent());
   const second = await pool.openSession(intent());
 
   assert.equal(runtimes.length, 2);
   assert.notEqual(runtimes[0]?.pid, runtimes[1]?.pid);
   assert.deepEqual(pool.pids().sort(), [100, 101]);
+  assert.deepEqual(
+    events.filter((event) => event.type === 'session_opened'),
+    [{ type: 'session_opened', pid: 100, port: 40_100 }, { type: 'session_opened', pid: 101, port: 40_101 }],
+  );
 
   const report = await first.runStep(1);
   assert.equal(report.simulationId, 'sim-100-1');

@@ -50,7 +50,16 @@ anvil --port 8545 --chain-id 31337
 export SIMULATOR_ENABLED=true SIMULATOR_FORK_URL=http://127.0.0.1:8545 SIMULATOR_CHAIN_ID=31337 SIMULATOR_PORT=8546
 npm run sim -- test/fixtures/simulator/native-transfer.json     # exit 0, all steps succeed
 npm run sim -- test/fixtures/simulator/second-step-fails.json   # exit 0, step 2 rejected (not_enough_eth), step 3 not_run
+
+# Step by step on a private fork (own port; SIMULATOR_PORT is not used)
+npm run sim -- --steps test/fixtures/simulator/second-step-fails.json
 ```
+
+`--steps` prints `{ fork: { port, pid }, steps: [{ step, report }], stoppedAtStep }`. `steps[N-1].report` covers
+steps 1..N; the run stops after the first failed step, like the orchestrator. For `second-step-fails.json` that is
+two reports: step 1 succeeds, then step 2 is `rejected` with `not_enough_eth`, and step 3 is never run. The fork is
+killed before the command exits. On a simulator error the output also has `error` (code, stage, retryable) and
+the exit code is 1.
 
 Expected (trimmed) for `native-transfer.json`:
 
@@ -208,6 +217,7 @@ Rules:
 - `checks.stateRestored` is `true` in session reports: the fork is never shared, so no other simulation can see
   its state, and it is destroyed on close.
 - Always call `close()` in `finally`. It is idempotent.
+- Try it from the command line: `npm run sim -- --steps <intent.json>` (see [Reproduce](#reproduce-in-3-minutes)).
 
 | Situation | Caller gets | Fork |
 |---|---|---|
