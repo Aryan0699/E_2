@@ -1,7 +1,12 @@
 // config.ts
 // The only reader of process.env. Everything else receives a typed AppConfig.
 
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { z } from "zod";
+
+// agents/openai-sdk/ — relative paths in config resolve against this, not the shell cwd.
+const PACKAGE_ROOT = fileURLToPath(new URL("..", import.meta.url));
 
 const csv = z
   .string()
@@ -31,9 +36,9 @@ const EnvSchema = z.object({
   OPENAI_API: z.enum(["responses", "chat_completions"]).optional(),
 
   MCP_COMMAND: z.string().min(1).default("node"),
-  MCP_ARGS: jsonStringArray.default(["--import", "tsx", "src/fake/fake-mcp-server.ts"]),
-  MCP_CWD: z.string().default("."),
-  MCP_ALLOWED_TOOLS: csv.default(["get_balance"]),
+  MCP_ARGS: jsonStringArray.default(["--env-file-if-exists=.env", "--import", "tsx", "src/mcp/server.ts"]),
+  MCP_CWD: z.string().default("../../core"),
+  MCP_ALLOWED_TOOLS: csv.default(["read_chain", "get_abi", "get_sol_code", "fiat_fetch"]),
 
   STORE: z.enum(["memory", "sqlite", "core-db"]).default("sqlite"),
   SQLITE_PATH: z.string().min(1).default("./data/agent.db"),
@@ -66,8 +71,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       baseURL: e.OPENAI_BASE_URL ?? null,
       api: e.OPENAI_API ?? (e.OPENAI_BASE_URL ? "chat_completions" : "responses"),
     },
-    mcp: { command: e.MCP_COMMAND, args: e.MCP_ARGS, cwd: e.MCP_CWD, allowedTools: e.MCP_ALLOWED_TOOLS },
-    store: { kind: e.STORE, sqlitePath: e.SQLITE_PATH, historyLimit: e.HISTORY_LIMIT },
+    mcp: { command: e.MCP_COMMAND, args: e.MCP_ARGS, cwd: path.resolve(PACKAGE_ROOT, e.MCP_CWD), allowedTools: e.MCP_ALLOWED_TOOLS },
+    store: { kind: e.STORE, sqlitePath: path.resolve(PACKAGE_ROOT, e.SQLITE_PATH), historyLimit: e.HISTORY_LIMIT },
     executor: { maxTurns: e.EXECUTOR_MAX_TURNS },
     planner: { maxSteps: e.PLANNER_MAX_STEPS },
   };

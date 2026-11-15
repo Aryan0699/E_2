@@ -1,4 +1,4 @@
-// Step 2 test: the Executor alone calls get_balance and returns the result.
+// Step 2 test: the Executor alone reads a balance with the real MCP tools.
 import { loadConfig } from "../src/config.js";
 import { configureModelProvider } from "../src/adapters/model-provider.js";
 import { StdioToolProvider } from "../src/adapters/stdio-tool-provider.js";

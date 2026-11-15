@@ -4,22 +4,30 @@ import { getAllMcpTools, Agent, RunContext } from "@openai/agents";
 import { loadConfig } from "../src/config.js";
 import { StdioToolProvider } from "../src/adapters/stdio-tool-provider.js";
 
-const config = loadConfig({ ...process.env, MCP_ALLOWED_TOOLS: "get_balance" });
+const config = loadConfig();
+const ALLOWED = [...config.mcp.allowedTools].sort();
+// Tools the real server offers that must never reach the model.
+const FORBIDDEN = ["build_txn", "build_smart_txn", "resolve", "reference_calculator", "extract"];
+assert.ok(FORBIDDEN.every((t) => !ALLOWED.includes(t)), "a write tool is on the allowlist");
 const provider = new StdioToolProvider(config.mcp);
 await provider.connect();
 try {
   // 1. Discovery only shows allowlisted tools.
   const listed = (await provider.listTools()).map((t) => t.name);
-  assert.deepEqual(listed, ["get_balance"]);
+  assert.deepEqual([...listed].sort(), ALLOWED);
 
   // 2. What the SDK actually hands the model (toolFilter applied) excludes 'transfer'.
   const agent = new Agent({ name: "probe", mcpServers: provider.servers() });
   const sdkTools = await getAllMcpTools({ mcpServers: provider.servers(), runContext: new RunContext({}), agent });
-  assert.deepEqual(sdkTools.map((t) => t.name), ["get_balance"]);
+  assert.deepEqual(sdkTools.map((t) => t.name).sort(), ALLOWED);
+  const everything = (await provider.servers()[0]!.listTools()).map((t) => t.name);
+  assert.ok(FORBIDDEN.every((t) => everything.includes(t)), "server should still offer the write tools (filter test)");
 
-  // 3. The tool itself works over stdio.
-  const raw = await provider.servers()[0]!.callTool("get_balance", { address: "0x123", chain_id: 1 });
-  console.error("[offline] get_balance ->", JSON.stringify(raw));
+  // 3. A real read over stdio (public RPC from core/.env): balance of a well-known public address.
+  const raw = await provider.servers()[0]!.callTool("read_chain", {
+    operation: "account_read", chain_id: 1, address: "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045",
+  });
+  console.error("[offline] read_chain ->", JSON.stringify(raw).slice(0, 300));
   console.error("[offline] step2 MCP + allowlist OK");
 } finally {
   await provider.close();

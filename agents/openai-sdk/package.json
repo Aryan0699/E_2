@@ -9,7 +9,6 @@
   "scripts": {
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "start": "node --env-file-if-exists=.env --import tsx src/index.ts",
-    "fake-mcp": "node --import tsx src/fake/fake-mcp-server.ts",
     "test:step1": "node --env-file-if-exists=.env --import tsx scripts/step1-hello.ts",
     "test:step2": "node --env-file-if-exists=.env --import tsx scripts/step2-executor.ts",
     "test:step3": "node --env-file-if-exists=.env --import tsx scripts/step3-planner.ts",
