@@ -79,7 +79,20 @@ const EnvSchema = z.object({
   SIMULATOR_MAX_RESTARTS: z.coerce.number().int().nonnegative().default(3),
   SIMULATOR_RESTART_WINDOW_MS: positiveInt.default(300_000),
   SIMULATOR_RESTART_BACKOFF_MS: z.coerce.number().int().nonnegative().default(500),
+  SIMULATOR_MAX_SESSIONS: positiveInt.default(4),
+  SIMULATOR_SESSION_WAIT_MS: positiveInt.default(10_000),
+  SIMULATOR_SESSION_TIMEOUT_MS: positiveInt.default(120_000),
+
+  /** Also log each run's host-only record (real addresses, amounts, reports). Development only. */
+  ORCHESTRATOR_LOG_RAW: z.stringbool().default(false),
 }).superRefine((env, ctx) => {
+  if (env.ORCHESTRATOR_LOG_RAW && env.NODE_ENV === 'production') {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['ORCHESTRATOR_LOG_RAW'],
+      message: 'must not be enabled in production: it writes private values to logs',
+    });
+  }
   if (!env.SIMULATOR_ENABLED) return;
   if (env.SIMULATOR_FORK_URL === undefined) {
     ctx.addIssue({
@@ -134,6 +147,10 @@ export interface AppConfig {
     /** INPUT_GUARDRAILS_* variables forwarded verbatim to the Python worker. */
     readonly passthroughEnv: Readonly<Record<string, string>>;
   };
+  readonly orchestrator: {
+    /** Log each run's host-only record. Never true in production. */
+    readonly logRaw: boolean;
+  };
   readonly simulator: {
     readonly enabled: boolean;
     readonly anvilBin: string;
@@ -156,6 +173,12 @@ export interface AppConfig {
     readonly restartWindowMs: number;
     /** First restart delay; doubles with each restart in the window. */
     readonly restartBackoffMs: number;
+    /** Most per-request session forks alive at once. */
+    readonly maxSessions: number;
+    /** How long openSession waits for a free fork slot. */
+    readonly sessionWaitMs: number;
+    /** Total lifetime of one session fork. */
+    readonly sessionTimeoutMs: number;
   };
 }
 
@@ -185,6 +208,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
 
   return Object.freeze({
     nodeEnv: e.NODE_ENV,
+    orchestrator: { logRaw: e.ORCHESTRATOR_LOG_RAW },
     log: { level: e.LOG_LEVEL, pretty: e.LOG_PRETTY, fd: e.LOG_DESTINATION === 'stdout' ? (1 as const) : (2 as const) },
     appDb: {
       path: e.APP_DB_PATH,
@@ -240,6 +264,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       maxRestarts: e.SIMULATOR_MAX_RESTARTS,
       restartWindowMs: e.SIMULATOR_RESTART_WINDOW_MS,
       restartBackoffMs: e.SIMULATOR_RESTART_BACKOFF_MS,
+      maxSessions: e.SIMULATOR_MAX_SESSIONS,
+      sessionWaitMs: e.SIMULATOR_SESSION_WAIT_MS,
+      sessionTimeoutMs: e.SIMULATOR_SESSION_TIMEOUT_MS,
     },
   });
 }

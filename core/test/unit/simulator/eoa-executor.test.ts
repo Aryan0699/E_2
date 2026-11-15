@@ -306,3 +306,34 @@ test('rejects non-EOA accounts and invalid executor configuration', async () => 
 function hashFor(value: number): Hash {
   return `0x${value.toString(16).padStart(64, '0')}`;
 }
+
+test('executeStep runs only the requested step, with the next pending nonce', async () => {
+  const client = new FakeEoaClient();
+  client.pendingNonce = 8;
+  const executor = new EoaExecutor(client);
+
+  const result = await executor.executeStep(executionIntent(), 2);
+
+  assert.equal(result.index, 2);
+  assert.equal(result.kind, 'erc20_transfer');
+  assert.equal(result.status, 'success');
+  assert.equal(client.requests.length, 1);
+  assert.equal(client.requests[0]?.nonce, 8);
+  assert.equal(client.requests[0]?.to, token.toLowerCase());
+  assert.equal(client.impersonated, true);
+  assert.equal(client.stopped, true);
+});
+
+test('executeStep rejects a step index outside the intent without touching the fork', async () => {
+  const client = new FakeEoaClient();
+  const executor = new EoaExecutor(client);
+
+  for (const index of [0, 3, 1.5]) {
+    await assert.rejects(
+      executor.executeStep(executionIntent(), index),
+      (error: unknown) => error instanceof SimulatorError && error.code === 'INVALID_INTENT',
+    );
+  }
+  assert.equal(client.impersonated, false);
+  assert.equal(client.requests.length, 0);
+});
