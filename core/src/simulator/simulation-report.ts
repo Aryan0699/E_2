@@ -1,0 +1,208 @@
+import { z } from 'zod';
+
+import { AddressSchema, UintStringSchema } from './execution-intent.js';
+import { IntentHashSchema } from './intent-hash.js';
+
+const SIGNED_INT_PATTERN = /^(0|[1-9][0-9]*|-[1-9][0-9]*)$/;
+const REASON_CODE_PATTERN = /^[a-z][a-z0-9_]{0,63}$/;
+const SAFE_SYMBOL_PATTERN = /^[A-Za-z0-9.$_+\-]{1,11}$/;
+
+export const SignedIntStringSchema = z
+  .string()
+  .regex(SIGNED_INT_PATTERN, 'Expected a normalized signed decimal string');
+
+export const SimulationReasonCodeSchema = z
+  .string()
+  .regex(REASON_CODE_PATTERN, 'Expected a stable lower_snake_case reason code');
+
+export const SimulatedChainSchema = z.object({
+  chainId: z.number().int().positive().safe(),
+  blockNumber: UintStringSchema,
+  baseFeePerGas: UintStringSchema,
+}).strict();
+
+export const SimulatedAccountSchema = z.object({
+  type: z.enum(['eoa', 'simple', 'kernel']),
+  address: AddressSchema,
+}).strict();
+
+export const SimulationOutcomeSchema = z.object({
+  allSucceeded: z.boolean(),
+  failedStep: z.number().int().min(1).max(10).nullable(),
+}).strict();
+
+export const SimulatedStepSchema = z.object({
+  index: z.number().int().min(1).max(10),
+  kind: z.enum(['native_transfer', 'erc20_transfer']),
+  status: z.enum(['success', 'reverted', 'rejected', 'not_run']),
+  reasonCode: SimulationReasonCodeSchema.nullable(),
+  gasUsed: UintStringSchema,
+  estimatedGasCost: UintStringSchema,
+  maxGasCost: UintStringSchema,
+}).strict().superRefine((step, ctx) => {
+  if (step.status === 'success' && step.reasonCode !== null) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['reasonCode'],
+      message: 'a successful step must not have a reasonCode',
+    });
+  }
+  if (step.status !== 'success' && step.status !== 'not_run' && step.reasonCode === null) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['reasonCode'],
+      message: 'a failed step must have a reasonCode',
+    });
+  }
+  if (step.status === 'not_run' && (
+    step.gasUsed !== '0'
+    || step.estimatedGasCost !== '0'
+    || step.maxGasCost !== '0'
+  )) {
+    ctx.addIssue({
+      code: 'custom',
+      message: 'a not_run step cannot consume gas',
+    });
+  }
+});
+
+export const GasSummarySchema = z.object({
+  estimated: UintStringSchema,
+  maximum: UintStringSchema,
+}).strict().superRefine((gas, ctx) => {
+  if (BigInt(gas.maximum) < BigInt(gas.estimated)) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['maximum'],
+      message: 'maximum gas cost must not be lower than estimated gas cost',
+    });
+  }
+});
+
+export const BalanceSchema = z.object({
+  before: UintStringSchema,
+  after: UintStringSchema,
+  change: SignedIntStringSchema,
+}).strict().superRefine((balance, ctx) => {
+  if (BigInt(balance.after) - BigInt(balance.before) !== BigInt(balance.change)) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['change'],
+      message: 'change must equal after minus before',
+    });
+  }
+});
+
+export const TokenBalanceSchema = z.object({
+  token: AddressSchema,
+  symbol: z.string().regex(SAFE_SYMBOL_PATTERN).nullable(),
+  decimals: z.number().int().min(0).max(255).nullable(),
+  before: UintStringSchema,
+  after: UintStringSchema,
+  change: SignedIntStringSchema,
+}).strict().superRefine((balance, ctx) => {
+  if (BigInt(balance.after) - BigInt(balance.before) !== BigInt(balance.change)) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['change'],
+      message: 'change must equal after minus before',
+    });
+  }
+});
+
+export const AccountStateSchema = z.object({
+  native: BalanceSchema,
+  entryPointDeposit: BalanceSchema.nullable().optional(),
+  tokens: z.array(TokenBalanceSchema),
+}).strict();
+
+export const SimulationChecksSchema = z.object({
+  stateRestored: z.boolean(),
+  balanceChangesExplained: z.boolean(),
+}).strict();
+
+export const SimulationReportSchema = z.object({
+  version: z.literal('1'),
+  simulationId: z.string().min(1).max(128),
+  requestId: z.string().min(1).max(100),
+  intentHash: IntentHashSchema,
+  chain: SimulatedChainSchema,
+  account: SimulatedAccountSchema,
+  outcome: SimulationOutcomeSchema,
+  steps: z.array(SimulatedStepSchema).min(1).max(10),
+  gas: GasSummarySchema,
+  accountState: AccountStateSchema,
+  notices: z.array(SimulationReasonCodeSchema).refine(
+    (notices) => new Set(notices).size === notices.length,
+    'notice codes must be unique',
+  ),
+  checks: SimulationChecksSchema,
+  durationMs: z.number().int().nonnegative(),
+}).strict().superRefine((report, ctx) => {
+  report.steps.forEach((step, index) => {
+    if (step.index !== index + 1) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['steps', index, 'index'],
+        message: 'step indexes must be consecutive and one-based',
+      });
+    }
+  });
+
+  const failed = report.steps.find(
+    (step) => step.status === 'reverted' || step.status === 'rejected',
+  );
+  if (report.outcome.allSucceeded) {
+    if (report.outcome.failedStep !== null || report.steps.some((step) => step.status !== 'success')) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['outcome'],
+        message: 'a successful outcome requires every step to succeed and failedStep to be null',
+      });
+    }
+  } else if (!failed || report.outcome.failedStep !== failed.index) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['outcome', 'failedStep'],
+      message: 'failedStep must identify the first reverted or rejected step',
+    });
+  }
+
+  const estimated = report.steps.reduce(
+    (total, step) => total + BigInt(step.estimatedGasCost),
+    0n,
+  );
+  const maximum = report.steps.reduce(
+    (total, step) => total + BigInt(step.maxGasCost),
+    0n,
+  );
+  if (estimated !== BigInt(report.gas.estimated)) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['gas', 'estimated'],
+      message: 'estimated gas total must equal the sum of step estimates',
+    });
+  }
+  if (maximum !== BigInt(report.gas.maximum)) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['gas', 'maximum'],
+      message: 'maximum gas total must equal the sum of step maximums',
+    });
+  }
+});
+
+export type SimulatedChain = z.infer<typeof SimulatedChainSchema>;
+export type SimulatedAccount = z.infer<typeof SimulatedAccountSchema>;
+export type SimulationOutcome = z.infer<typeof SimulationOutcomeSchema>;
+export type SimulatedStep = z.infer<typeof SimulatedStepSchema>;
+export type GasSummary = z.infer<typeof GasSummarySchema>;
+export type Balance = z.infer<typeof BalanceSchema>;
+export type TokenBalance = z.infer<typeof TokenBalanceSchema>;
+export type AccountState = z.infer<typeof AccountStateSchema>;
+export type SimulationChecks = z.infer<typeof SimulationChecksSchema>;
+export type SimulationReport = z.infer<typeof SimulationReportSchema>;
+
+export function parseSimulationReport(value: unknown): SimulationReport {
+  return SimulationReportSchema.parse(value);
+}

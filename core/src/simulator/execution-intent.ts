@@ -1,0 +1,103 @@
+import { z } from 'zod';
+
+const ADDRESS_PATTERN = /^0x[0-9a-fA-F]{40}$/;
+const UINT_PATTERN = /^(0|[1-9][0-9]*)$/;
+const POSITIVE_UINT_PATTERN = /^[1-9][0-9]*$/;
+const ERC20_TRANSFER_DATA_PATTERN = /^0xa9059cbb[0-9a-fA-F]{128}$/;
+
+export const AddressSchema = z.string().regex(ADDRESS_PATTERN, 'Invalid EVM address');
+export const UintStringSchema = z.string().regex(UINT_PATTERN, 'Expected a normalized unsigned decimal string');
+export const PositiveUintStringSchema = z
+  .string()
+  .regex(POSITIVE_UINT_PATTERN, 'Expected a normalized positive decimal string');
+
+export const ExecutionAccountSchema = z.object({
+  type: z.enum(['eoa', 'simple', 'kernel']),
+  address: AddressSchema,
+}).strict();
+
+export const ExecutionFeesSchema = z.object({
+  maxFeePerGas: UintStringSchema,
+  maxPriorityFeePerGas: UintStringSchema,
+}).strict().superRefine((fees, ctx) => {
+  if (BigInt(fees.maxPriorityFeePerGas) > BigInt(fees.maxFeePerGas)) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['maxPriorityFeePerGas'],
+      message: 'maxPriorityFeePerGas must not exceed maxFeePerGas',
+    });
+  }
+});
+
+const OptionalTransactionFields = {
+  gas: PositiveUintStringSchema.optional(),
+  fees: ExecutionFeesSchema.optional(),
+  nonce: UintStringSchema.optional(),
+};
+
+export const NativeTransferStepSchema = z.object({
+  kind: z.literal('native_transfer'),
+  to: AddressSchema,
+  value: PositiveUintStringSchema,
+  data: z.literal('0x'),
+  ...OptionalTransactionFields,
+}).strict();
+
+export const Erc20TransferStepSchema = z.object({
+  kind: z.literal('erc20_transfer'),
+  /** The ERC-20 token contract address. */
+  to: AddressSchema,
+  value: z.literal('0'),
+  data: z.string().regex(
+    ERC20_TRANSFER_DATA_PATTERN,
+    'Expected exact ERC-20 transfer(address,uint256) calldata',
+  ),
+  ...OptionalTransactionFields,
+}).strict();
+
+export const ExecutionStepSchema = z.discriminatedUnion('kind', [
+  NativeTransferStepSchema,
+  Erc20TransferStepSchema,
+]);
+
+export const ExecutionIntentSchema = z.object({
+  version: z.literal('1'),
+  requestId: z.string().min(1).max(100),
+  chainId: z.number().int().positive().safe(),
+  account: ExecutionAccountSchema,
+  steps: z.array(ExecutionStepSchema).min(1).max(10),
+}).strict().superRefine((intent, ctx) => {
+  const stepsWithNonce = intent.steps.filter((step) => step.nonce !== undefined);
+  if (stepsWithNonce.length !== 0 && stepsWithNonce.length !== intent.steps.length) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['steps'],
+      message: 'nonce must be provided on every step or on no steps',
+    });
+    return;
+  }
+
+  for (let index = 1; index < intent.steps.length; index += 1) {
+    const previous = intent.steps[index - 1];
+    const current = intent.steps[index];
+    if (previous?.nonce === undefined || current?.nonce === undefined) continue;
+    if (BigInt(current.nonce) !== BigInt(previous.nonce) + 1n) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['steps', index, 'nonce'],
+        message: 'step nonces must be consecutive',
+      });
+    }
+  }
+});
+
+export type ExecutionAccount = z.infer<typeof ExecutionAccountSchema>;
+export type ExecutionFees = z.infer<typeof ExecutionFeesSchema>;
+export type NativeTransferStep = z.infer<typeof NativeTransferStepSchema>;
+export type Erc20TransferStep = z.infer<typeof Erc20TransferStepSchema>;
+export type ExecutionStep = z.infer<typeof ExecutionStepSchema>;
+export type ExecutionIntent = z.infer<typeof ExecutionIntentSchema>;
+
+export function parseExecutionIntent(value: unknown): ExecutionIntent {
+  return ExecutionIntentSchema.parse(value);
+}

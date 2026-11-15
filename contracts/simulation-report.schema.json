@@ -1,0 +1,198 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "simulation-report.schema.json",
+  "title": "Simulation Report v1",
+  "description": "Factual result of simulating one Execution Intent. The report contains no policy or approval decision and never carries raw revert text.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "simulationId",
+    "requestId",
+    "intentHash",
+    "chain",
+    "account",
+    "outcome",
+    "steps",
+    "gas",
+    "accountState",
+    "notices",
+    "checks",
+    "durationMs"
+  ],
+  "properties": {
+    "version": { "const": "1" },
+    "simulationId": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "requestId": { "type": "string", "minLength": 1, "maxLength": 100 },
+    "intentHash": { "$ref": "#/$defs/intentHash" },
+    "chain": { "$ref": "#/$defs/chain" },
+    "account": { "$ref": "#/$defs/account" },
+    "outcome": { "$ref": "#/$defs/outcome" },
+    "steps": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 10,
+      "items": { "$ref": "#/$defs/step" }
+    },
+    "gas": { "$ref": "#/$defs/gasSummary" },
+    "accountState": { "$ref": "#/$defs/accountState" },
+    "notices": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "$ref": "#/$defs/reasonCode" }
+    },
+    "checks": { "$ref": "#/$defs/checks" },
+    "durationMs": { "type": "integer", "minimum": 0 }
+  },
+  "$defs": {
+    "address": {
+      "type": "string",
+      "pattern": "^0x[0-9a-fA-F]{40}$"
+    },
+    "intentHash": {
+      "type": "string",
+      "pattern": "^0x[0-9a-f]{64}$"
+    },
+    "uint": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)$"
+    },
+    "signedInt": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*|-[1-9][0-9]*)$"
+    },
+    "reasonCode": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{0,63}$"
+    },
+    "chain": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["chainId", "blockNumber", "baseFeePerGas"],
+      "properties": {
+        "chainId": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+        "blockNumber": { "$ref": "#/$defs/uint" },
+        "baseFeePerGas": { "$ref": "#/$defs/uint" }
+      }
+    },
+    "account": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "address"],
+      "properties": {
+        "type": { "enum": ["eoa", "simple", "kernel"] },
+        "address": { "$ref": "#/$defs/address" }
+      }
+    },
+    "outcome": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["allSucceeded", "failedStep"],
+      "properties": {
+        "allSucceeded": { "type": "boolean" },
+        "failedStep": {
+          "oneOf": [
+            { "type": "integer", "minimum": 1, "maximum": 10 },
+            { "type": "null" }
+          ]
+        }
+      }
+    },
+    "step": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "index",
+        "kind",
+        "status",
+        "reasonCode",
+        "gasUsed",
+        "estimatedGasCost",
+        "maxGasCost"
+      ],
+      "properties": {
+        "index": { "type": "integer", "minimum": 1, "maximum": 10 },
+        "kind": { "enum": ["native_transfer", "erc20_transfer"] },
+        "status": { "enum": ["success", "reverted", "rejected", "not_run"] },
+        "reasonCode": {
+          "oneOf": [
+            { "$ref": "#/$defs/reasonCode" },
+            { "type": "null" }
+          ]
+        },
+        "gasUsed": { "$ref": "#/$defs/uint" },
+        "estimatedGasCost": { "$ref": "#/$defs/uint" },
+        "maxGasCost": { "$ref": "#/$defs/uint" }
+      }
+    },
+    "gasSummary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["estimated", "maximum"],
+      "properties": {
+        "estimated": { "$ref": "#/$defs/uint" },
+        "maximum": { "$ref": "#/$defs/uint" }
+      }
+    },
+    "balance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["before", "after", "change"],
+      "properties": {
+        "before": { "$ref": "#/$defs/uint" },
+        "after": { "$ref": "#/$defs/uint" },
+        "change": { "$ref": "#/$defs/signedInt" }
+      }
+    },
+    "tokenBalance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["token", "symbol", "decimals", "before", "after", "change"],
+      "properties": {
+        "token": { "$ref": "#/$defs/address" },
+        "symbol": {
+          "oneOf": [
+            { "type": "string", "pattern": "^[A-Za-z0-9.$_+\\-]{1,11}$" },
+            { "type": "null" }
+          ]
+        },
+        "decimals": {
+          "oneOf": [
+            { "type": "integer", "minimum": 0, "maximum": 255 },
+            { "type": "null" }
+          ]
+        },
+        "before": { "$ref": "#/$defs/uint" },
+        "after": { "$ref": "#/$defs/uint" },
+        "change": { "$ref": "#/$defs/signedInt" }
+      }
+    },
+    "accountState": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["native", "tokens"],
+      "properties": {
+        "native": { "$ref": "#/$defs/balance" },
+        "entryPointDeposit": {
+          "oneOf": [
+            { "$ref": "#/$defs/balance" },
+            { "type": "null" }
+          ]
+        },
+        "tokens": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/tokenBalance" }
+        }
+      }
+    },
+    "checks": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["stateRestored", "balanceChangesExplained"],
+      "properties": {
+        "stateRestored": { "type": "boolean" },
+        "balanceChangesExplained": { "type": "boolean" }
+      }
+    }
+  }
+}
