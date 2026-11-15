@@ -1,0 +1,11 @@
+{
+  "version": "1",
+  "requestId": "example-second-step-fails",
+  "chainId": 31337,
+  "account": { "type": "eoa", "address": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266" },
+  "steps": [
+    { "kind": "native_transfer", "to": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8", "value": "1000000000000000000", "data": "0x" },
+    { "kind": "native_transfer", "to": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC", "value": "1000000000000000000000000", "data": "0x" },
+    { "kind": "native_transfer", "to": "0x90F79bf6EB2c4f870365E785982E1f101E93b906", "value": "1", "data": "0x" }
+  ]
+}

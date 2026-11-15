@@ -24,3 +24,6 @@ __pycache__/
 *.db-shm
 *.init.lock
 core/data/
+
+# SQLite in-memory path accidentally created as a file
+:memory:
