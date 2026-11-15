@@ -13,7 +13,7 @@ import {
   SimulationReasonCodeSchema,
   classifyRejection,
   classifyRevert,
-} from '../../src/simulator/index.js';
+} from '../../../src/simulator/index.js';
 
 test('every failure reason is a valid report reason code', () => {
   for (const reason of FAILURE_REASONS) SimulationReasonCodeSchema.parse(reason);

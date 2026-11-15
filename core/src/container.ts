@@ -9,8 +9,8 @@ import { InputFirewall } from './firewall/index.js';
 import type { Logger } from './logger/logger.js';
 import { ensureVaultSchema, VaultRepository } from './repositories/vault/index.js';
 
-export { createSimulatorContainer } from './simulator/runtime.js';
-export type { SimulatorContainer } from './simulator/runtime.js';
+export { createSimulatorContainer } from './simulator/simulator.service.js';
+export type { SimulatorContainer } from './simulator/simulator.service.js';
 
 export interface VaultContainer {
   readonly connector: SqlCipherConnector;

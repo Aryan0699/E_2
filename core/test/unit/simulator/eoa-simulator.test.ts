@@ -16,7 +16,7 @@ import {
   type EoaSimulationStateReader,
   type ObservedAccountState,
   type StateReadOptions,
-} from '../../src/simulator/index.js';
+} from '../../../src/simulator/index.js';
 
 const sender = '0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266';
 const recipient = '0x70997970C51812dc3A010C7d01b50e0d17dc79C8';

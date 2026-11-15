@@ -1,5 +1,5 @@
-import type { ExecutionIntent } from './execution-intent.js';
-import type { SimulationReport } from './simulation-report.js';
+import type { ExecutionIntent } from '../domain/execution-intent.js';
+import type { SimulationReport } from '../domain/simulation-report.js';
 
 /**
  * Factual simulation boundary used by the orchestrator.

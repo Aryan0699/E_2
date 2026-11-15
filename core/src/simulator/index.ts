@@ -1,3 +1,4 @@
+// Shared domain contracts (re-exported so consumers can import everything simulator-related from here).
 export {
   AddressSchema,
   Erc20TransferStepSchema,
@@ -5,26 +6,23 @@ export {
   ExecutionFeesSchema,
   ExecutionIntentSchema,
   ExecutionStepSchema,
+  IntentHashSchema,
   NativeTransferStepSchema,
   PositiveUintStringSchema,
   UintStringSchema,
+  canonicalizeExecutionIntent,
+  hashExecutionIntent,
   parseExecutionIntent,
-} from './execution-intent.js';
+} from '../domain/execution-intent.js';
 export type {
   Erc20TransferStep,
   ExecutionAccount,
   ExecutionFees,
   ExecutionIntent,
   ExecutionStep,
+  IntentHash,
   NativeTransferStep,
-} from './execution-intent.js';
-
-export {
-  IntentHashSchema,
-  canonicalizeExecutionIntent,
-  hashExecutionIntent,
-} from './intent-hash.js';
-export type { IntentHash } from './intent-hash.js';
+} from '../domain/execution-intent.js';
 
 export {
   AccountStateSchema,
@@ -40,7 +38,7 @@ export {
   SignedIntStringSchema,
   TokenBalanceSchema,
   parseSimulationReport,
-} from './simulation-report.js';
+} from '../domain/simulation-report.js';
 export type {
   AccountState,
   Balance,
@@ -52,8 +50,10 @@ export type {
   SimulationOutcome,
   SimulationReport,
   TokenBalance,
-} from './simulation-report.js';
+} from '../domain/simulation-report.js';
 
+// Simulator boundary.
+export type { Simulator } from './simulator.types.js';
 export {
   SIMULATION_STAGES,
   SIMULATOR_ERROR_CODES,
@@ -66,61 +66,76 @@ export type {
   SimulatorErrorOptions,
   SimulatorErrorPayload,
 } from './simulator.errors.js';
-export type { Simulator } from './simulator.types.js';
 
 export {
-  createSimulatorRpcClient,
-  validateRpcChain,
-} from './rpc-client.js';
+  SimulatorService,
+  createSimulatorContainer,
+  createSimulatorViemClients,
+} from './simulator.service.js';
 export type {
-  ChainIdClient,
-  SimulatorRpcClientOptions,
-} from './rpc-client.js';
+  AccountSimulators,
+  SimulatorContainer,
+  SimulatorRuntimeClientOptions,
+} from './simulator.service.js';
 
-export { AnvilForkProcess } from './anvil-fork.js';
+// Request and report adapters.
+export {
+  buildStateReadPlan,
+  decodeErc20TransferData,
+  parseIntentForSimulation,
+} from './request-adapter.js';
+export type { Erc20TransferData, StateReadPlan } from './request-adapter.js';
+
+export { buildEoaSimulationReport } from './report-adapter.js';
+export type { EoaSimulationReportInput } from './report-adapter.js';
+
+// Chain fork: RPC client, snapshot isolation, managed Anvil.
+export {
+  AnvilForkProcess,
+  AnvilSnapshotIsolation,
+  createSimulatorRpcClient,
+  parseSnapshotId,
+  validateRpcChain,
+} from './chain-fork.js';
 export type {
   AnvilForkDependencies,
   AnvilForkInfo,
   AnvilForkOptions,
   AnvilForkState,
   AnvilProbe,
-  AnvilSpawn,
-} from './anvil-fork.js';
-
-export { AnvilSnapshotIsolation, parseSnapshotId } from './snapshot-isolation.js';
-export type {
   AnvilSnapshotClient,
   AnvilSnapshotId,
-} from './snapshot-isolation.js';
+  AnvilSpawn,
+  ChainIdClient,
+  SimulatorRpcClientOptions,
+} from './chain-fork.js';
 
+// Fork state reads.
 export {
   SimulatorStateReader,
-  buildStateReadPlan,
   classifyCode,
-  decodeErc20TransferData,
   sanitizeTokenDecimals,
   sanitizeTokenSymbol,
   stateReadClientFromPublicClient,
-} from './state-reader.js';
+} from './state-cache.js';
 export type {
   CodeKind,
-  Erc20TransferData,
   ObservedAccountState,
   ObservedCode,
   ObservedTokenState,
   StateReadClient,
   StateReadOptions,
-  StateReadPlan,
-} from './state-reader.js';
+} from './state-cache.js';
 
+// EOA simulation.
 export {
   FAILURE_REASONS,
   classifyRejection,
   classifyRevert,
-} from './failure-reasons.js';
-export type { FailureReason } from './failure-reasons.js';
+} from './eoa/failure-reasons.js';
+export type { FailureReason } from './eoa/failure-reasons.js';
 
-export { EoaExecutor, eoaExecutionClientFromViem } from './eoa-executor.js';
+export { EoaExecutor, eoaExecutionClientFromViem } from './eoa/eoa-executor.js';
 export type {
   EoaExecutionClient,
   EoaExecutionResult,
@@ -132,25 +147,13 @@ export type {
   EoaTransactionDetails,
   EoaTransactionRequest,
   ViemEoaClients,
-} from './eoa-executor.js';
-
-export { buildEoaSimulationReport } from './report-builder.js';
-export type { EoaSimulationReportInput } from './report-builder.js';
+} from './eoa/eoa-executor.js';
 
 export {
   EoaSimulator,
   createEoaSimulatorFromViem,
   sameObservedState,
-} from './eoa-simulator.js';
-
-export {
-  createSimulatorContainer,
-  createSimulatorViemClients,
-} from './runtime.js';
-export type {
-  SimulatorContainer,
-  SimulatorRuntimeClientOptions,
-} from './runtime.js';
+} from './eoa/eoa-simulator.js';
 export type {
   EoaSimulationChainClient,
   EoaSimulationExecutor,
@@ -158,4 +161,4 @@ export type {
   EoaSimulationStateReader,
   EoaSimulatorDependencies,
   EoaSimulatorOptions,
-} from './eoa-simulator.js';
+} from './eoa/eoa-simulator.js';

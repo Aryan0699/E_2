@@ -1,7 +1,7 @@
 /**
  * Simulate one ExecutionIntent on the managed Anvil fork and print the SimulationReport.
  *
- *   npm run sim -- examples/simulator/native-transfer.json
+ *   npm run sim -- test/fixtures/simulator/native-transfer.json
  *
  * Requires SIMULATOR_ENABLED=true, SIMULATOR_FORK_URL and SIMULATOR_CHAIN_ID (see docs/simulator.md).
  * stdout: SimulationReport JSON, or { error } with a safe SimulatorError payload. Logs go to stderr.
@@ -11,7 +11,7 @@ import { parseArgs } from 'node:util';
 
 import { loadConfig } from '../src/config/env.js';
 import { createLogger } from '../src/logger/logger.js';
-import { createSimulatorContainer } from '../src/simulator/runtime.js';
+import { createSimulatorContainer } from '../src/simulator/simulator.service.js';
 import { SimulatorError } from '../src/simulator/simulator.errors.js';
 
 const { positionals } = parseArgs({ allowPositionals: true, strict: true });

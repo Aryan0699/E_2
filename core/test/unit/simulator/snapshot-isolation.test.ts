@@ -6,7 +6,7 @@ import {
   SimulatorError,
   parseSnapshotId,
   type AnvilSnapshotClient,
-} from '../../src/simulator/index.js';
+} from '../../../src/simulator/index.js';
 
 class FakeSnapshotClient implements AnvilSnapshotClient {
   blockNumber = 100n;

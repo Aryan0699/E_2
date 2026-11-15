@@ -8,9 +8,9 @@ import {
   type WalletClient,
 } from 'viem';
 
-import type { ExecutionIntent, ExecutionStep } from './execution-intent.js';
+import type { ExecutionIntent, ExecutionStep } from '../../domain/execution-intent.js';
 import { classifyRejection, classifyRevert, type FailureReason } from './failure-reasons.js';
-import { SimulatorError } from './simulator.errors.js';
+import { SimulatorError } from '../simulator.errors.js';
 
 const DEFAULT_RECEIPT_TIMEOUT_MS = 60_000;
 const DEFAULT_RECEIPT_POLL_INTERVAL_MS = 50;

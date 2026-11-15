@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { ConfigError } from '../../src/config/env.js';
+import { ConfigError } from '../../../src/config/env.js';
 import {
   SimulatorError,
   createSimulatorContainer,
   createSimulatorViemClients,
-} from '../../src/simulator/index.js';
-import { testConfig, testLogger } from '../helpers.js';
+} from '../../../src/simulator/index.js';
+import { testConfig, testLogger } from '../../helpers.js';
 
 test('keeps the simulator disabled by default', async () => {
   const config = testConfig({});

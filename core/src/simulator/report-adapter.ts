@@ -1,19 +1,19 @@
 import type { Address } from 'viem';
 
-import type { EoaExecutionResult, EoaStepExecution } from './eoa-executor.js';
-import type { ExecutionIntent } from './execution-intent.js';
-import { hashExecutionIntent } from './intent-hash.js';
+import type { EoaExecutionResult, EoaStepExecution } from './eoa/eoa-executor.js';
+import type { ExecutionIntent } from '../domain/execution-intent.js';
+import { hashExecutionIntent } from '../domain/execution-intent.js';
 import {
   parseSimulationReport,
   type SimulationReport,
   type TokenBalance,
-} from './simulation-report.js';
+} from '../domain/simulation-report.js';
 import { SimulatorError } from './simulator.errors.js';
+import { decodeErc20TransferData } from './request-adapter.js';
 import {
-  decodeErc20TransferData,
   type ObservedAccountState,
   type ObservedTokenState,
-} from './state-reader.js';
+} from './state-cache.js';
 
 export interface EoaSimulationReportInput {
   readonly simulationId: string;

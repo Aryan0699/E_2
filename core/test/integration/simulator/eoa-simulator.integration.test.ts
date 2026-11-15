@@ -10,9 +10,9 @@ import {
   type Address,
 } from 'viem';
 
-import { ExecutionIntentSchema } from '../../src/simulator/execution-intent.js';
-import { createSimulatorContainer } from '../../src/simulator/runtime.js';
-import { testConfig, testLogger } from '../helpers.js';
+import { ExecutionIntentSchema } from '../../../src/domain/execution-intent.js';
+import { createSimulatorContainer } from '../../../src/simulator/simulator.service.js';
+import { testConfig, testLogger } from '../../helpers.js';
 
 const RUN_E2E = process.env['RUN_SIMULATOR_E2E'] === '1';
 

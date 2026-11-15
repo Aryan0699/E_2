@@ -5,15 +5,42 @@ import {
 } from 'viem';
 
 import type { AppConfig } from '../config/env.js';
+import type { ExecutionIntent } from '../domain/execution-intent.js';
+import type { SimulationReport } from '../domain/simulation-report.js';
 import type { Logger } from '../logger/logger.js';
-import { AnvilForkProcess } from './anvil-fork.js';
-import {
-  createEoaSimulatorFromViem,
-  type EoaSimulator,
-} from './eoa-simulator.js';
-import type { ViemEoaClients } from './eoa-executor.js';
-import { createSimulatorRpcClient } from './rpc-client.js';
+import { AnvilForkProcess, createSimulatorRpcClient } from './chain-fork.js';
+import type { ViemEoaClients } from './eoa/eoa-executor.js';
+import { createEoaSimulatorFromViem } from './eoa/eoa-simulator.js';
+import { parseIntentForSimulation } from './request-adapter.js';
 import { SimulatorError } from './simulator.errors.js';
+import type { Simulator } from './simulator.types.js';
+
+/** Per-account-type simulators. Smart-account simulators are added in later phases. */
+export interface AccountSimulators {
+  readonly eoa: Simulator;
+}
+
+/**
+ * The simulator entry point: validates the intent once and dispatches on the account type.
+ * Callers depend only on the Simulator interface.
+ */
+export class SimulatorService implements Simulator {
+  readonly #simulators: AccountSimulators;
+
+  constructor(simulators: AccountSimulators) {
+    this.#simulators = simulators;
+  }
+
+  async simulate(value: ExecutionIntent): Promise<SimulationReport> {
+    const intent = parseIntentForSimulation(value);
+    if (intent.account.type === 'eoa') return this.#simulators.eoa.simulate(intent);
+    throw new SimulatorError(
+      'INVALID_INTENT',
+      'validation',
+      'Smart-account simulation is not available yet.',
+    );
+  }
+}
 
 export interface SimulatorRuntimeClientOptions {
   readonly rpcUrl: string;
@@ -22,7 +49,7 @@ export interface SimulatorRuntimeClientOptions {
 }
 
 export interface SimulatorContainer {
-  readonly simulator: EoaSimulator;
+  readonly simulator: Simulator;
   /** Local loopback URL only; the upstream fork URL is never exposed. */
   readonly rpcUrl: string;
   close(): Promise<void>;
@@ -89,12 +116,13 @@ export async function createSimulatorContainer(
       timeoutMs: simulatorConfig.rpcTimeoutMs,
       retryCount: simulatorConfig.rpcRetryCount,
     });
-    const simulator = createEoaSimulatorFromViem(clients, {
+    const eoa = createEoaSimulatorFromViem(clients, {
       executor: {
         receiptTimeoutMs: simulatorConfig.receiptTimeoutMs,
         receiptPollIntervalMs: simulatorConfig.receiptPollIntervalMs,
       },
     });
+    const simulator = new SimulatorService({ eoa });
     log.info(
       { pid: info.pid, chainId: info.chainId, rpcUrl: info.rpcUrl },
       'transaction simulator ready',

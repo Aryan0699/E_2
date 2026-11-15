@@ -1,7 +1,6 @@
 import { z } from 'zod';
 
-import { AddressSchema, UintStringSchema } from './execution-intent.js';
-import { IntentHashSchema } from './intent-hash.js';
+import { AddressSchema, IntentHashSchema, UintStringSchema } from './execution-intent.js';
 
 const SIGNED_INT_PATTERN = /^(0|[1-9][0-9]*|-[1-9][0-9]*)$/;
 const REASON_CODE_PATTERN = /^[a-z][a-z0-9_]{0,63}$/;

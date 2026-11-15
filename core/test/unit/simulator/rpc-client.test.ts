@@ -5,7 +5,7 @@ import {
   SimulatorError,
   createSimulatorRpcClient,
   validateRpcChain,
-} from '../../src/simulator/index.js';
+} from '../../../src/simulator/index.js';
 
 test('creates an HTTP RPC client without making a network request', () => {
   assert.doesNotThrow(() => createSimulatorRpcClient({

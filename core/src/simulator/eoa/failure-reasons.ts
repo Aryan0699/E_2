@@ -7,7 +7,7 @@ import {
   NonceTooLowError,
 } from 'viem';
 
-import type { ExecutionStep } from './execution-intent.js';
+import type { ExecutionStep } from '../../domain/execution-intent.js';
 
 /**
  * Fixed failure vocabulary for simulated steps.

@@ -8,7 +8,25 @@ Builder → Resolver → Access + Pre-policy → Simulator → Post-policy → A
                                            ^^^^^^^^^
 ```
 
-Code: [`core/src/simulator/`](../core/src/simulator/) · Tests: [`core/test/simulator/`](../core/test/simulator/)
+Code: [`core/src/simulator/`](../core/src/simulator/), shared contracts in [`core/src/domain/`](../core/src/domain/) ·
+Tests: [`core/test/unit/simulator/`](../core/test/unit/simulator/), [`core/test/integration/simulator/`](../core/test/integration/simulator/)
+
+```
+core/src/domain/
+  execution-intent.ts     ExecutionIntent schema + canonical hashExecutionIntent
+  simulation-report.ts    SimulationReport schema
+core/src/simulator/
+  simulator.service.ts    SimulatorService (dispatch by account type) + createSimulatorContainer
+  simulator.types.ts      Simulator interface
+  simulator.errors.ts     SimulatorError, stable codes and stages
+  request-adapter.ts      intent validation, ERC-20 calldata decoding, state-read plan
+  report-adapter.ts       facts -> SimulationReport
+  chain-fork.ts           RPC client + chain-ID check, snapshot isolation, managed Anvil process
+  state-cache.ts          balance, nonce, token and code reads at a pinned block
+  eoa/                    EOA executor, EOA simulator, failure reasons
+  smart-account/          (later phases)
+  index.ts                public API
+```
 
 ## Reproduce in 3 minutes
 
@@ -22,8 +40,8 @@ anvil --port 8545 --chain-id 31337
 
 # Terminal 2: the simulator forks it on port 8546
 export SIMULATOR_ENABLED=true SIMULATOR_FORK_URL=http://127.0.0.1:8545 SIMULATOR_CHAIN_ID=31337 SIMULATOR_PORT=8546
-npm run sim -- examples/simulator/native-transfer.json     # exit 0, all steps succeed
-npm run sim -- examples/simulator/second-step-fails.json   # exit 0, step 2 rejected (not_enough_eth), step 3 not_run
+npm run sim -- test/fixtures/simulator/native-transfer.json     # exit 0, all steps succeed
+npm run sim -- test/fixtures/simulator/second-step-fails.json   # exit 0, step 2 rejected (not_enough_eth), step 3 not_run
 ```
 
 Expected (trimmed) for `native-transfer.json`:
@@ -55,19 +73,17 @@ To fork a real network instead, set `SIMULATOR_FORK_URL` to your RPC and `SIMULA
 ```bash
 cd core
 npm run typecheck
-node --env-file-if-exists=.env --import tsx --test test/*.test.ts test/**/*.test.ts   # all unit tests, no Anvil
-npm run test:sim-e2e                                                                  # real Anvil fork (needs anvil on PATH)
+npm test                 # all unit tests, no Anvil (integration tests skip themselves)
+npm run test:sim-e2e     # real Anvil fork (needs anvil on PATH)
 ```
-
-`npm test` alone skips the top-level `test/*.test.ts` files (shell glob), so use the full command above.
 
 ## Contract
 
 | Item | Where | Notes |
 |---|---|---|
-| `ExecutionIntent` | [`contracts/execution-intent.schema.json`](../contracts/execution-intent.schema.json), `execution-intent.ts` | 1–10 steps; only `native_transfer` and exact ERC-20 `transfer(address,uint256)`. Amounts are base-unit decimal strings. |
-| `SimulationReport` | [`contracts/simulation-report.schema.json`](../contracts/simulation-report.schema.json), `simulation-report.ts` | Per-step status, gas, account balances before/after, `notices`, `checks`. |
-| `hashExecutionIntent(intent)` | `intent-hash.ts` | Keccak-256 over a canonical, domain-separated JSON. `report.intentHash` must equal it. |
+| `ExecutionIntent` | [`contracts/execution-intent.schema.json`](../contracts/execution-intent.schema.json), `domain/execution-intent.ts` | 1–10 steps; only `native_transfer` and exact ERC-20 `transfer(address,uint256)`. Amounts are base-unit decimal strings. |
+| `SimulationReport` | [`contracts/simulation-report.schema.json`](../contracts/simulation-report.schema.json), `domain/simulation-report.ts` | Per-step status, gas, account balances before/after, `notices`, `checks`. |
+| `hashExecutionIntent(intent)` | `domain/execution-intent.ts` | Keccak-256 over a canonical, domain-separated JSON. `report.intentHash` must equal it. |
 | `Simulator.simulate(intent)` | `simulator.types.ts` | The only interface other components should depend on. |
 | `SimulatorError` | `simulator.errors.ts` | Stable `code` + `stage`; `toPayload()` never contains the raw cause. |
 
@@ -84,7 +100,7 @@ Step status meanings: `success` mined and succeeded · `reverted` mined and fail
 before mining (no gas) · `not_run` skipped because an earlier step failed. Steps run in order on the same fork, so
 step 2 sees step 1's balance and nonce changes.
 
-A failed step's `reasonCode` is one of a fixed list (`failure-reasons.ts`): `not_enough_eth`, `not_enough_tokens`,
+A failed step's `reasonCode` is one of a fixed list (`eoa/failure-reasons.ts`): `not_enough_eth`, `not_enough_tokens`,
 `nonce_mismatch`, `nonce_out_of_range`, `fee_too_low`, `gas_too_low`, `transfer_to_zero_address`, `token_refused`,
 `recipient_refused`, `node_refused`, `receipt_timeout`, `out_of_gas_or_unknown`. Node and contract messages are read
 only to pick a category and are then discarded: a token controls its own revert text, which can contain prompt

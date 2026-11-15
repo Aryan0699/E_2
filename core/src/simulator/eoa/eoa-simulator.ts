@@ -1,19 +1,30 @@
 import { randomUUID } from 'node:crypto';
 
-import { EoaExecutor, eoaExecutionClientFromViem, type EoaExecutionResult, type EoaExecutorOptions, type ViemEoaClients } from './eoa-executor.js';
-import { parseExecutionIntent, type ExecutionIntent } from './execution-intent.js';
-import { buildEoaSimulationReport } from './report-builder.js';
-import { validateRpcChain, type ChainIdClient } from './rpc-client.js';
-import type { SimulationReport } from './simulation-report.js';
-import { SimulatorError } from './simulator.errors.js';
-import type { Simulator } from './simulator.types.js';
-import { AnvilSnapshotIsolation, type AnvilSnapshotClient } from './snapshot-isolation.js';
+import type { ExecutionIntent } from '../../domain/execution-intent.js';
+import type { SimulationReport } from '../../domain/simulation-report.js';
+import {
+  AnvilSnapshotIsolation,
+  validateRpcChain,
+  type AnvilSnapshotClient,
+  type ChainIdClient,
+} from '../chain-fork.js';
+import { buildEoaSimulationReport } from '../report-adapter.js';
+import { parseIntentForSimulation } from '../request-adapter.js';
+import { SimulatorError } from '../simulator.errors.js';
+import type { Simulator } from '../simulator.types.js';
 import {
   SimulatorStateReader,
   stateReadClientFromPublicClient,
   type ObservedAccountState,
   type StateReadOptions,
-} from './state-reader.js';
+} from '../state-cache.js';
+import {
+  EoaExecutor,
+  eoaExecutionClientFromViem,
+  type EoaExecutionResult,
+  type EoaExecutorOptions,
+  type ViemEoaClients,
+} from './eoa-executor.js';
 
 export interface EoaSimulationIsolation {
   run<T>(
@@ -72,7 +83,7 @@ export class EoaSimulator implements Simulator {
   }
 
   async simulate(value: ExecutionIntent): Promise<SimulationReport> {
-    const intent = parseIntent(value);
+    const intent = parseIntentForSimulation(value);
     if (intent.account.type !== 'eoa') {
       throw new SimulatorError(
         'INVALID_INTENT',
@@ -206,17 +217,4 @@ export function sameObservedState(
     if (!actualCode.has(address) || actualCode.get(address) !== kind) return false;
   }
   return true;
-}
-
-function parseIntent(value: unknown): ExecutionIntent {
-  try {
-    return parseExecutionIntent(value);
-  } catch (cause) {
-    throw new SimulatorError(
-      'INVALID_INTENT',
-      'validation',
-      'The simulator received an invalid execution intent.',
-      { cause },
-    );
-  }
 }

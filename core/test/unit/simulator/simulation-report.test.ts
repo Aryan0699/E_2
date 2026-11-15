@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { SimulationReportSchema } from '../../src/simulator/simulation-report.js';
+import { SimulationReportSchema } from '../../../src/domain/simulation-report.js';
 
 const account = '0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266';
 const intentHash = `0x${'0'.repeat(64)}`;

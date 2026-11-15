@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { ExecutionIntentSchema } from '../../src/simulator/execution-intent.js';
+import { ExecutionIntentSchema } from '../../../src/domain/execution-intent.js';
 
 const sender = '0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266';
 const recipient = '0x70997970C51812dc3A010C7d01b50e0d17dc79C8';

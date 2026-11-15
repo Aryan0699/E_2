@@ -8,7 +8,7 @@ import {
   type ExecutionIntent,
   type SimulationReport,
   type Simulator,
-} from '../../src/simulator/index.js';
+} from '../../../src/simulator/index.js';
 
 test('Simulator interface accepts an ExecutionIntent and returns a SimulationReport', async () => {
   const intent = {

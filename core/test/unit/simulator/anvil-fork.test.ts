@@ -7,7 +7,7 @@ import {
   AnvilForkProcess,
   SimulatorError,
   type AnvilSpawn,
-} from '../../src/simulator/index.js';
+} from '../../../src/simulator/index.js';
 
 class FakeChild extends EventEmitter {
   readonly pid = 4242;

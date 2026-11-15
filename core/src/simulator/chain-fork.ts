@@ -1,7 +1,232 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 
-import { createSimulatorRpcClient, validateRpcChain } from './rpc-client.js';
+import { createPublicClient, http, type PublicClient } from 'viem';
+
 import { SimulatorError } from './simulator.errors.js';
+
+/*
+ * Chain fork: RPC client and chain-ID validation, snapshot/revert isolation, and the managed Anvil process.
+ */
+
+// --- RPC client and chain validation ----------------------------------------
+
+const DEFAULT_TIMEOUT_MS = 10_000;
+const DEFAULT_RETRY_COUNT = 2;
+
+export interface SimulatorRpcClientOptions {
+  readonly rpcUrl: string;
+  readonly timeoutMs?: number;
+  readonly retryCount?: number;
+}
+
+/** Minimal dependency used by chain validation and easy to replace in tests. */
+export interface ChainIdClient {
+  getChainId(): Promise<number>;
+}
+
+function validateRpcUrl(value: string): string {
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch (cause) {
+    throw new SimulatorError(
+      'RPC_CONFIGURATION_INVALID',
+      'rpc',
+      'The simulator RPC URL is invalid.',
+      { cause },
+    );
+  }
+
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+    throw new SimulatorError(
+      'RPC_CONFIGURATION_INVALID',
+      'rpc',
+      'The simulator RPC URL must use HTTP or HTTPS.',
+    );
+  }
+  return url.toString();
+}
+
+export function createSimulatorRpcClient(
+  options: SimulatorRpcClientOptions,
+): PublicClient {
+  const rpcUrl = validateRpcUrl(options.rpcUrl);
+  const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const retryCount = options.retryCount ?? DEFAULT_RETRY_COUNT;
+
+  if (!Number.isSafeInteger(timeoutMs) || timeoutMs <= 0) {
+    throw new SimulatorError(
+      'RPC_CONFIGURATION_INVALID',
+      'rpc',
+      'The simulator RPC timeout must be a positive integer.',
+    );
+  }
+  if (!Number.isSafeInteger(retryCount) || retryCount < 0) {
+    throw new SimulatorError(
+      'RPC_CONFIGURATION_INVALID',
+      'rpc',
+      'The simulator RPC retry count must be a non-negative integer.',
+    );
+  }
+
+  return createPublicClient({
+    // Snapshot/revert moves the chain backwards; cached block data is unsafe.
+    cacheTime: 0,
+    transport: http(rpcUrl, { timeout: timeoutMs, retryCount }),
+  });
+}
+
+export async function validateRpcChain(
+  client: ChainIdClient,
+  expectedChainId: number,
+): Promise<number> {
+  if (!Number.isSafeInteger(expectedChainId) || expectedChainId <= 0) {
+    throw new SimulatorError(
+      'INVALID_INTENT',
+      'validation',
+      'The execution intent has an invalid chain ID.',
+    );
+  }
+
+  let actualChainId: number;
+  try {
+    actualChainId = await client.getChainId();
+  } catch (cause) {
+    throw new SimulatorError(
+      'RPC_UNAVAILABLE',
+      'rpc',
+      'The simulator could not reach the configured chain RPC.',
+      { cause },
+    );
+  }
+
+  if (actualChainId !== expectedChainId) {
+    throw new SimulatorError(
+      'CHAIN_MISMATCH',
+      'rpc',
+      `The RPC is connected to chain ${actualChainId}, but the execution intent requires chain ${expectedChainId}.`,
+    );
+  }
+  return actualChainId;
+}
+
+// --- Snapshot isolation -----------------------------------------------------
+
+export type AnvilSnapshotId = `0x${string}`;
+
+export interface AnvilSnapshotClient {
+  snapshot(): Promise<unknown>;
+  revert(args: { readonly id: AnvilSnapshotId }): Promise<boolean | void>;
+  getBlockNumber(): Promise<bigint>;
+}
+
+/**
+ * Serializes work on one Anvil instance and guarantees that each operation is
+ * reverted to its starting block before the next operation can begin.
+ */
+export class AnvilSnapshotIsolation {
+  readonly #client: AnvilSnapshotClient;
+  #queue: Promise<void> = Promise.resolve();
+  #usable = true;
+
+  constructor(client: AnvilSnapshotClient) {
+    this.#client = client;
+  }
+
+  get usable(): boolean {
+    return this.#usable;
+  }
+
+  run<T>(
+    operation: () => Promise<T>,
+    verifyRestored?: () => Promise<boolean>,
+  ): Promise<T> {
+    const run = this.#queue.then(() => this.#runNow(operation, verifyRestored));
+    this.#queue = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
+  }
+
+  async #runNow<T>(
+    operation: () => Promise<T>,
+    verifyRestored?: () => Promise<boolean>,
+  ): Promise<T> {
+    if (!this.#usable) {
+      throw new SimulatorError(
+        'RESTORE_FAILED',
+        'restore',
+        'The Anvil fork is unusable because a previous restoration failed.',
+      );
+    }
+
+    let startingBlock: bigint;
+    let snapshotId: AnvilSnapshotId;
+    try {
+      startingBlock = await this.#client.getBlockNumber();
+      snapshotId = parseSnapshotId(await this.#client.snapshot());
+    } catch (cause) {
+      if (cause instanceof SimulatorError && cause.code === 'SNAPSHOT_FAILED') throw cause;
+      throw new SimulatorError(
+        'SNAPSHOT_FAILED',
+        'snapshot',
+        'The simulator could not create an Anvil state snapshot.',
+        { cause },
+      );
+    }
+
+    let result: T | undefined;
+    let operationFailed = false;
+    let operationError: unknown;
+    try {
+      result = await operation();
+    } catch (error) {
+      operationFailed = true;
+      operationError = error;
+    }
+
+    try {
+      const reverted = await this.#client.revert({ id: snapshotId });
+      if (reverted === false) throw new Error('Anvil rejected the snapshot ID.');
+      const restoredBlock = await this.#client.getBlockNumber();
+      if (restoredBlock !== startingBlock) {
+        throw new Error('Anvil returned a different block after restoration.');
+      }
+      if (verifyRestored && !(await verifyRestored())) {
+        throw new Error('The restored chain state does not match the pre-simulation state.');
+      }
+    } catch (restoreError) {
+      this.#usable = false;
+      throw new SimulatorError(
+        'RESTORE_FAILED',
+        'restore',
+        'The simulator could not restore the Anvil fork state.',
+        {
+          cause: operationFailed
+            ? new AggregateError([operationError, restoreError], 'Operation and restoration both failed.')
+            : restoreError,
+        },
+      );
+    }
+
+    if (operationFailed) throw operationError;
+    return result as T;
+  }
+}
+
+export function parseSnapshotId(value: unknown): AnvilSnapshotId {
+  if (typeof value !== 'string' || !/^0x(?:0|[1-9a-fA-F][0-9a-fA-F]*)$/.test(value)) {
+    throw new SimulatorError(
+      'SNAPSHOT_FAILED',
+      'snapshot',
+      'Anvil returned an invalid snapshot identifier.',
+    );
+  }
+  return value as AnvilSnapshotId;
+}
+
+// --- Managed Anvil fork process ---------------------------------------------
 
 const DEFAULT_HOST = '127.0.0.1';
 const DEFAULT_PORT = 8545;
