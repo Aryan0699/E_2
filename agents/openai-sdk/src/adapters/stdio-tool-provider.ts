@@ -1,0 +1,60 @@
+// stdio-tool-provider.ts
+// ToolProvider over an MCP server spawned as a child process (stdio transport).
+// The allowlist is enforced here with the SDK's static tool filter, so the model
+// never sees a tool outside it — not just "told not to use" it.
+
+import path from "node:path";
+import { MCPServerStdio, createMCPToolStaticFilter, type MCPServer } from "@openai/agents";
+import type { ToolInfo, ToolProvider } from "../ports/tool-provider.js";
+
+export interface StdioToolProviderOptions {
+  command: string;
+  args: string[];
+  cwd: string;
+  allowedTools: string[];
+  name?: string;
+}
+
+export class StdioToolProvider implements ToolProvider {
+  private readonly server: MCPServerStdio;
+  private readonly allowed: Set<string>;
+
+  constructor(opts: StdioToolProviderOptions) {
+    if (opts.allowedTools.length === 0) throw new Error("StdioToolProvider needs a non-empty allowlist");
+    this.allowed = new Set(opts.allowedTools);
+    const toolFilter = createMCPToolStaticFilter({ allowed: opts.allowedTools });
+    this.server = new MCPServerStdio({
+      name: opts.name ?? "wallet-tools",
+      command: opts.command,
+      args: opts.args,
+      cwd: path.resolve(opts.cwd),
+      cacheToolsList: true,
+      ...(toolFilter ? { toolFilter } : {}),
+    });
+  }
+
+  async connect(): Promise<void> {
+    await this.server.connect();
+    const tools = await this.listTools();
+    const missing = [...this.allowed].filter((n) => !tools.some((t) => t.name === n));
+    if (missing.length) console.error(`[tools] warning: allowlisted but not offered by server: ${missing.join(", ")}`);
+    console.error(`[tools] connected; allowed: ${tools.map((t) => t.name).join(", ") || "(none)"}`);
+  }
+
+  // MCPServer.listTools() returns everything; the SDK applies toolFilter only when it
+  // builds an agent's tool list. Apply the same allowlist here for discovery.
+  async listTools(): Promise<ToolInfo[]> {
+    const all = await this.server.listTools();
+    return all
+      .filter((t) => this.allowed.has(t.name))
+      .map((t) => ({ name: t.name, description: t.description ?? "" }));
+  }
+
+  servers(): MCPServer[] {
+    return [this.server];
+  }
+
+  async close(): Promise<void> {
+    await this.server.close();
+  }
+}
