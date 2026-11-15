@@ -3,7 +3,7 @@
  *
  *   resolve → per step [access ∥ pre-policy] → simulate on a private fork → post-policy → approval → wallet
  *
- *   npm run orchestrate -- [--yes] [--policy <file>] [--phone-book <file>] <intent.json>
+ *   npm run orchestrate -- [--yes] [--trace] [--host-record <file>] [--policy <file>] [--phone-book <file>] <intent.json>
  *
  * Real parts: the orchestrator, the policy engine (with your config files) and the simulator's session forks.
  * Development stand-ins (replace with the real components when they exist):
@@ -15,9 +15,13 @@
  * Needs the simulator settings (SIMULATOR_ENABLED, SIMULATOR_FORK_URL, SIMULATOR_CHAIN_ID) and, to execute,
  * DEV_WALLET_PRIVATE_KEY. The wallet sends to DEV_WALLET_RPC_URL (default: SIMULATOR_FORK_URL).
  *
- * stdout: the LLM-facing result only. stderr: logs, the approval screen and host-only policy messages.
+ * stdout: the LLM-facing result only.
+ * stderr: logs from the shared logger (core/src/logger; --trace = every stage, pretty), the approval screen, and
+ *         host-only policy messages. The policy messages are printed for the developer but never logged: they can
+ *         contain private notes.
+ * --host-record <file>: writes the host-only record (resolved intent, decisions, reports; private) to a file.
  */
-import { readFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { createInterface } from 'node:readline/promises';
 import { parseArgs } from 'node:util';
 
@@ -26,7 +30,7 @@ import { privateKeyToAccount } from 'viem/accounts';
 import { foundry } from 'viem/chains';
 
 import { loadConfig } from '../src/config/env.js';
-import { createLogger } from '../src/logger/logger.js';
+import { createLogger, setLogger, type Logger } from '../src/logger/logger.js';
 import { createPolicyEngineAdapter } from '../src/orchestrator/adapters/policy-engine.adapter.js';
 import {
   createOrchestrator,
@@ -50,6 +54,8 @@ const { values, positionals } = parseArgs({
   strict: true,
   options: {
     yes: { type: 'boolean', default: false },
+    trace: { type: 'boolean', default: false },
+    'host-record': { type: 'string' },
     policy: { type: 'string', default: 'config/user-configurables.json' },
     'phone-book': { type: 'string', default: 'config/phone-book.json' },
   },
@@ -92,7 +98,8 @@ async function askApproval(request: ApprovalRequest): Promise<Approval> {
 }
 
 /** Signs and sends each step in order on a local chain, waiting for each receipt. */
-function createLocalWallet(rpcUrl: string | undefined) {
+function createLocalWallet(rpcUrl: string | undefined, logger: Logger) {
+  const log = logger.child({ module: 'dev.wallet' });
   return {
     async execute(intent: ExecutionIntent): Promise<WalletResult> {
       const key = process.env['DEV_WALLET_PRIVATE_KEY'];
@@ -125,11 +132,17 @@ function createLocalWallet(rpcUrl: string | undefined) {
             }),
           });
           const receipt = await reader.waitForTransactionReceipt({ hash });
-          err(`wallet    step ${offset + 1} mined in block ${receipt.blockNumber}: ${receipt.status} (${hash})`);
+          log.info({
+            stepIndex: offset + 1,
+            status: receipt.status,
+            txHash: hash,
+            blockNumber: receipt.blockNumber.toString(),
+          }, 'transaction mined');
           if (receipt.status !== 'success') {
             return { ok: false, failedStep: offset + 1, executedSteps: offset, reasonCode: 'step_reverted' };
           }
         } catch {
+          log.warn({ stepIndex: offset + 1, reasonCode: 'send_failed' }, 'transaction not sent');
           return { ok: false, failedStep: offset + 1, executedSteps: offset, reasonCode: 'send_failed' };
         }
       }
@@ -139,11 +152,16 @@ function createLocalWallet(rpcUrl: string | undefined) {
 }
 
 async function main(): Promise<number> {
-  const config = loadConfig();
+  const loaded = loadConfig();
+  // --trace: every stage start/finish, readable. Otherwise LOG_LEVEL / LOG_PRETTY apply as usual.
+  const config = values.trace
+    ? { ...loaded, log: { ...loaded.log, level: 'debug' as const, pretty: true } }
+    : loaded;
   const logger = createLogger(config.log, { service: 'orchestrate-cli', fd: 2 });
+  setLogger(logger);
   const intentPath = positionals[0];
   if (!intentPath) {
-    err('usage: npm run orchestrate -- [--yes] [--policy <file>] [--phone-book <file>] <intent.json>');
+    err('usage: npm run orchestrate -- [--yes] [--trace] [--host-record <file>] [--policy <file>] [--phone-book <file>] <intent.json>');
     return 2;
   }
 
@@ -162,6 +180,7 @@ async function main(): Promise<number> {
     return 2;
   }
 
+  const sessionLog = logger.child({ module: 'simulator.sessions' });
   const sessions = new ForkSessionPool(
     () => startSessionRuntime({ ...config.simulator, forkUrl, chainId }),
     {
@@ -171,6 +190,11 @@ async function main(): Promise<number> {
       sessionTimeoutMs: config.simulator.sessionTimeoutMs,
       maxStartFailures: Math.max(1, config.simulator.maxRestarts),
       startFailureWindowMs: config.simulator.restartWindowMs,
+      // Codes and local pid/port only.
+      onEvent: (event) => {
+        const { type, ...fields } = event;
+        sessionLog.debug({ event: type, ...fields }, 'simulation session pool event');
+      },
     },
   );
 
@@ -185,7 +209,7 @@ async function main(): Promise<number> {
     }),
     simulator: sessions,
     approvalManager: { requestApproval: askApproval },
-    walletExecutionAdapter: createLocalWallet(process.env['DEV_WALLET_RPC_URL'] ?? forkUrl),
+    walletExecutionAdapter: createLocalWallet(process.env['DEV_WALLET_RPC_URL'] ?? forkUrl, logger),
     logger,
   });
 
@@ -197,6 +221,16 @@ async function main(): Promise<number> {
       source: 'USER',
     });
     if (hostOnly.error instanceof SimulatorError) err(`HOST ONLY simulator: ${hostOnly.error.code} ${hostOnly.error.message}`);
+    if (values['host-record']) {
+      const { error, ...record } = hostOnly;
+      const errorSummary = error === undefined
+        ? undefined
+        : error instanceof SimulatorError
+          ? { name: error.name, code: error.code, stage: error.stage }
+          : { name: error instanceof Error ? error.name : typeof error };
+      await writeFile(values['host-record'], `${JSON.stringify({ ...record, error: errorSummary }, null, 2)}\n`, { mode: 0o600 });
+      err(`host-only record written to ${values['host-record']} (private: contains real addresses and amounts)`);
+    }
     process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
     return result.status === 'execution_succeeded' ? 0 : 1;
   } finally {

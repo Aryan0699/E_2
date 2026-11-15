@@ -1,4 +1,6 @@
-import type { Logger } from '../logger/logger.js';
+import { randomUUID } from 'node:crypto';
+
+import { getLogger, type Logger } from '../logger/logger.js';
 import {
   SIMULATOR_ERROR_CODES,
   SimulatorError,
@@ -19,6 +21,7 @@ import {
   type OrchestratorRun,
   type OrchestratorStage,
 } from './orchestrator.result.js';
+import { RunTracer, type StageSpan } from './orchestrator.trace.js';
 import type {
   GrantedApproval,
   HostContext,
@@ -29,14 +32,6 @@ import type {
 
 const MAX_STEPS = 10;
 
-type LogFields = {
-  readonly stepIndex?: number | null;
-  readonly stage: OrchestratorStage;
-  readonly decision: 'allow' | 'deny' | 'error';
-  readonly reasonCode?: string;
-  readonly errorCode?: string;
-  readonly durationMs?: number;
-};
 
 /**
  * Runs one request through the access layer:
@@ -51,32 +46,38 @@ export class Orchestrator {
   readonly #deps: OrchestratorDependencies;
   readonly #log: Logger | undefined;
   readonly #now: () => number;
+  readonly #newRunId: () => string;
 
   constructor(dependencies: OrchestratorDependencies) {
     this.#deps = dependencies;
-    this.#log = dependencies.logger?.child({ module: 'orchestrator' });
+    // The shared logger (core/src/logger) unless the host injects one; set `logger: null` to disable logging.
+    const logger = dependencies.logger === undefined ? getLogger() : dependencies.logger;
+    this.#log = logger?.child({ module: 'orchestrator' });
     this.#now = dependencies.now ?? (() => performance.now());
+    this.#newRunId = dependencies.newRunId ?? (() => randomUUID());
   }
 
   async run(intent: UnresolvedExecutionIntent, context: HostContext): Promise<OrchestratorRun> {
     const requestId = safeRequestId(intent?.requestId);
-    const hostOnly: HostOnlyRecord = { requestId, steps: [] };
+    const runId = this.#newRunId();
+    const hostOnly: HostOnlyRecord = { runId, requestId, steps: [] };
+    const trace = new RunTracer(this.#log, this.#now, runId, requestId);
     const started = this.#now();
+    trace.runStarted();
     let result: OrchestratorResult;
     try {
-      result = await this.#run(intent, context, requestId, hostOnly);
+      result = await this.#run(intent, context, requestId, hostOnly, trace);
     } catch (error) {
       // Defensive: every stage handles its own errors, so this is a bug in the orchestrator itself.
       hostOnly.error = error;
       result = { status: 'internal_error', requestId, stage: 'resolve', stepIndex: null };
     }
-    this.#log?.info({
-      requestId,
+    trace.runFinished({
       status: result.status,
       stage: result.stage,
-      ...('stepIndex' in result && result.stepIndex !== null ? { stepIndex: result.stepIndex } : {}),
-      durationMs: this.#elapsed(started),
-    }, 'orchestrator run finished');
+      stepIndex: 'stepIndex' in result ? result.stepIndex : null,
+      durationMs: Math.max(0, Math.round(this.#now() - started)),
+    });
     return { result, hostOnly };
   }
 
@@ -85,37 +86,52 @@ export class Orchestrator {
     context: HostContext,
     requestId: string,
     hostOnly: HostOnlyRecord,
+    trace: RunTracer,
   ): Promise<OrchestratorResult> {
-    const log = (fields: LogFields) => this.#log?.info({ requestId, ...fields }, 'orchestrator stage');
-    const internal = (stage: OrchestratorStage, stepIndex: number | null, error: unknown): OrchestratorResult => {
+    const internal = (span: StageSpan, stage: OrchestratorStage, stepIndex: number | null, error: unknown): OrchestratorResult => {
       hostOnly.error = error;
-      log({ stage, stepIndex, decision: 'error' });
+      span.finish({ decision: 'error' });
       return { status: 'internal_error', requestId, stage, stepIndex };
     };
     const integrity = (
+      span: StageSpan,
       stage: OrchestratorStage,
       stepIndex: number | null,
       check: IntegrityCheck,
     ): OrchestratorResult => {
-      log({ stage, stepIndex, decision: 'deny', reasonCode: `integrity_${check}` });
+      span.finish({ decision: 'deny', reasonCode: `integrity_${check}` });
       return { status: 'integrity_failed', requestId, stage, stepIndex, check };
+    };
+    const deny = (span: StageSpan, value: unknown): string => {
+      const reasonCode = safeReasonCode((value as { reasonCode?: unknown } | undefined)?.reasonCode);
+      span.finish({ decision: 'deny', reasonCode });
+      return reasonCode;
+    };
+    /** Runs one dependency call in its own span; a throw finishes the span as an error and rethrows. */
+    const traced = async <T>(span: StageSpan, call: () => Promise<T>): Promise<T> => {
+      try {
+        return await attempt(call);
+      } catch (error) {
+        span.finish({ decision: 'error' });
+        throw error;
+      }
     };
 
     // 1. Resolve references once. Everything after this works on the resolved, validated, frozen intent.
+    const resolveSpan = trace.stage('resolve');
     let resolved: ExecutionIntent;
-    const resolveStarted = this.#now();
     try {
       const value = await attempt(() => this.#deps.resolver.materializeExecutionIntent(intent, context));
       resolved = deepFreeze(parseExecutionIntent(value));
     } catch (error) {
-      return internal('resolve', null, error);
+      return internal(resolveSpan, 'resolve', null, error);
     }
     hostOnly.resolvedIntent = resolved;
-    if (resolved.requestId !== intent.requestId) return integrity('resolve', null, 'request_id');
+    if (resolved.requestId !== intent.requestId) return integrity(resolveSpan, 'resolve', null, 'request_id');
     if (typeof intent.chainId === 'number' && resolved.chainId !== intent.chainId) {
-      return integrity('resolve', null, 'chain_id');
+      return integrity(resolveSpan, 'resolve', null, 'chain_id');
     }
-    log({ stage: 'resolve', decision: 'allow', durationMs: this.#elapsed(resolveStarted) });
+    resolveSpan.finish({ decision: 'allow' });
 
     // 2. Steps, strictly one after another.
     const reports: SimulationReport[] = [];
@@ -128,22 +144,31 @@ export class Orchestrator {
         const input = { stepIndex, resolvedIntent: resolved };
 
         // a. Access and pre-policy for this step, concurrently. Both must finish; either deny or throw stops.
+        const accessSpan = trace.stage('access', stepIndex);
+        const preSpan = trace.stage('pre_policy', stepIndex);
         const [access, prePolicy] = await Promise.allSettled([
-          attempt(() => this.#deps.accessLayer.checkStep(input, context)),
-          attempt(() => this.#deps.policyEngine.evaluatePreSimulation(input, context)),
+          traced(accessSpan, () => this.#deps.accessLayer.checkStep(input, context)),
+          traced(preSpan, () => this.#deps.policyEngine.evaluatePreSimulation(input, context)),
         ]);
-        if (access.status === 'rejected') return internal('access', stepIndex, access.reason);
-        if (prePolicy.status === 'rejected') return internal('pre_policy', stepIndex, prePolicy.reason);
+        if (access.status === 'rejected') {
+          if (prePolicy.status === 'fulfilled') preSpan.finish({ decision: prePolicy.value?.allowed === true ? 'allow' : 'deny' });
+          return internal(accessSpan, 'access', stepIndex, access.reason);
+        }
+        if (prePolicy.status === 'rejected') {
+          accessSpan.finish({ decision: access.value?.allowed === true ? 'allow' : 'deny' });
+          return internal(preSpan, 'pre_policy', stepIndex, prePolicy.reason);
+        }
         step.access = access.value;
         step.prePolicy = prePolicy.value;
         if (access.value?.allowed !== true) {
-          const reasonCode = safeReasonCode((access.value as { reasonCode?: unknown } | undefined)?.reasonCode);
-          log({ stage: 'access', stepIndex, decision: 'deny', reasonCode });
+          if (prePolicy.value?.allowed === true) preSpan.finish({ decision: 'allow' });
+          else deny(preSpan, prePolicy.value);
+          const reasonCode = deny(accessSpan, access.value);
           return { status: 'access_denied', requestId, stage: 'access', stepIndex, reasonCode };
         }
+        accessSpan.finish({ decision: 'allow' });
         if (prePolicy.value?.allowed !== true) {
-          const reasonCode = safeReasonCode((prePolicy.value as { reasonCode?: unknown } | undefined)?.reasonCode);
-          log({ stage: 'pre_policy', stepIndex, decision: 'deny', reasonCode });
+          const reasonCode = deny(preSpan, prePolicy.value);
           return { status: 'pre_policy_denied', requestId, stage: 'pre_policy', stepIndex, reasonCode };
         }
 
@@ -153,24 +178,33 @@ export class Orchestrator {
         step.cumulativeIntentHash = cumulativeHash;
         // Checked before simulating: a pre-policy decision about another intent is worthless.
         if (prePolicy.value.intentHash !== undefined && prePolicy.value.intentHash !== cumulativeHash) {
-          return integrity('pre_policy', stepIndex, 'pre_policy_hash');
+          return integrity(preSpan, 'pre_policy', stepIndex, 'pre_policy_hash');
         }
+        preSpan.finish({ decision: 'allow' });
 
         // c. Simulate step N on this request's private fork (opened on first use).
+        const simulateSpan = trace.stage('simulate', stepIndex);
         let report: SimulationReport;
         try {
           if (!session) {
+            const openStarted = this.#now();
             session = await this.#deps.simulator.openSession(resolved);
+            trace.sessionOpened({
+              stepIndex,
+              ...(session.fork?.pid === undefined ? {} : { forkPid: session.fork.pid }),
+              ...(session.fork?.port === undefined ? {} : { forkPort: session.fork.port }),
+              durationMs: Math.max(0, Math.round(this.#now() - openStarted)),
+            });
             if (session.stepCount !== resolved.steps.length) {
-              return internal('simulate', stepIndex, new Error('session step count mismatch'));
+              return internal(simulateSpan, 'simulate', stepIndex, new Error('session step count mismatch'));
             }
           }
           report = deepFreeze(await session.runStep(stepIndex));
         } catch (error) {
-          if (!(error instanceof SimulatorError)) return internal('simulate', stepIndex, error);
+          if (!(error instanceof SimulatorError)) return internal(simulateSpan, 'simulate', stepIndex, error);
           hostOnly.error = error;
           const errorCode = SIMULATOR_ERROR_CODES.includes(error.code) ? error.code : 'INTERNAL_ERROR';
-          log({ stage: 'simulate', stepIndex, decision: 'error', errorCode });
+          simulateSpan.finish({ decision: 'error', errorCode });
           return {
             status: 'simulation_failed',
             requestId,
@@ -185,12 +219,12 @@ export class Orchestrator {
         reports.push(report);
 
         // d. The report must be about exactly the intent we asked about.
-        if (report?.intentHash !== cumulativeHash) return integrity('simulate', stepIndex, 'report_hash');
+        if (report?.intentHash !== cumulativeHash) return integrity(simulateSpan, 'simulate', stepIndex, 'report_hash');
 
         // e. Decide on the outcome only; reason codes and notices go to post-policy untouched.
         if (report.outcome?.allSucceeded !== true) {
           const failedStep = safeCount(report.outcome?.failedStep, MAX_STEPS);
-          log({ stage: 'simulate', stepIndex, decision: 'deny', reasonCode: 'step_failed' });
+          simulateSpan.finish({ decision: 'deny', reasonCode: 'step_failed' });
           return {
             status: 'simulation_failed',
             requestId,
@@ -201,9 +235,10 @@ export class Orchestrator {
             retryable: false,
           };
         }
-        log({ stage: 'simulate', stepIndex, decision: 'allow' });
+        simulateSpan.finish({ decision: 'allow' });
 
         // f. Post-policy on the facts.
+        const postSpan = trace.stage('post_policy', stepIndex);
         let postPolicy;
         try {
           postPolicy = await attempt(() => this.#deps.policyEngine.evaluatePostSimulation(
@@ -211,22 +246,27 @@ export class Orchestrator {
             context,
           ));
         } catch (error) {
-          return internal('post_policy', stepIndex, error);
+          return internal(postSpan, 'post_policy', stepIndex, error);
         }
         step.postPolicy = postPolicy;
         if (postPolicy?.allowed !== true) {
-          const reasonCode = safeReasonCode((postPolicy as { reasonCode?: unknown } | undefined)?.reasonCode);
-          log({ stage: 'post_policy', stepIndex, decision: 'deny', reasonCode });
+          const reasonCode = deny(postSpan, postPolicy);
           return { status: 'post_policy_denied', requestId, stage: 'post_policy', stepIndex, reasonCode };
         }
-        step.durationMs = this.#elapsed(stepStarted);
-        log({ stage: 'post_policy', stepIndex, decision: 'allow', durationMs: step.durationMs });
+        postSpan.finish({ decision: 'allow' });
+        step.durationMs = Math.max(0, Math.round(this.#now() - stepStarted));
       }
     } finally {
       // The fork is destroyed before approval: the user may take minutes, and the wallet never uses the fork.
       if (session) {
+        const closeStarted = this.#now();
+        let closed = true;
         await session.close().catch(() => {
-          this.#log?.warn({ requestId, stage: 'simulate', decision: 'error' }, 'simulation session close failed');
+          closed = false;
+        });
+        trace.sessionClosed({
+          decision: closed ? 'allow' : 'error',
+          durationMs: Math.max(0, Math.round(this.#now() - closeStarted)),
         });
       }
     }
@@ -234,28 +274,27 @@ export class Orchestrator {
     // 3. Approval is bound to the full intent, never to a per-step hash.
     const fullIntentHash: IntentHash = hashExecutionIntent(resolved);
     hostOnly.fullIntentHash = fullIntentHash;
+    const approvalSpan = trace.stage('approval');
     let approval;
-    const approvalStarted = this.#now();
     try {
       approval = await attempt(() => this.#deps.approvalManager.requestApproval(
         { resolvedIntent: resolved, intentHash: fullIntentHash, reports: Object.freeze([...reports]) },
         context,
       ));
     } catch (error) {
-      return internal('approval', null, error);
+      return internal(approvalSpan, 'approval', null, error);
     }
     hostOnly.approval = approval;
     if (approval?.approved !== true) {
-      const reasonCode = safeReasonCode((approval as { reasonCode?: unknown } | undefined)?.reasonCode);
-      log({ stage: 'approval', decision: 'deny', reasonCode, durationMs: this.#elapsed(approvalStarted) });
+      const reasonCode = deny(approvalSpan, approval);
       return { status: 'approval_rejected', requestId, stage: 'approval', reasonCode };
     }
-    if (approval.intentHash !== fullIntentHash) return integrity('approval', null, 'approval_hash');
-    log({ stage: 'approval', decision: 'allow', durationMs: this.#elapsed(approvalStarted) });
+    if (approval.intentHash !== fullIntentHash) return integrity(approvalSpan, 'approval', null, 'approval_hash');
+    approvalSpan.finish({ decision: 'allow' });
 
     // 4. Only now may the user's wallet sign and send.
     const stepCount = resolved.steps.length;
-    const executeStarted = this.#now();
+    const executeSpan = trace.stage('execute');
     let wallet;
     try {
       wallet = await attempt(() => this.#deps.walletExecutionAdapter.execute(
@@ -266,7 +305,7 @@ export class Orchestrator {
     } catch (error) {
       // Some steps may already be on chain; the host record and wallet logs hold the details.
       hostOnly.error = error;
-      log({ stage: 'execute', decision: 'error' });
+      executeSpan.finish({ decision: 'error', reasonCode: 'wallet_error' });
       return {
         status: 'execution_failed',
         requestId,
@@ -279,12 +318,12 @@ export class Orchestrator {
     hostOnly.wallet = wallet;
     const executedSteps = safeCount(wallet?.executedSteps, stepCount);
     if (wallet?.ok === true && executedSteps === stepCount) {
-      log({ stage: 'execute', decision: 'allow', durationMs: this.#elapsed(executeStarted) });
+      executeSpan.finish({ decision: 'allow' });
       return { status: 'execution_succeeded', requestId, stage: 'execute', executedSteps };
     }
     const failedStep = wallet?.ok === false ? safeCount(wallet.failedStep, stepCount) : null;
     const reasonCode = wallet?.ok === false ? safeReasonCode(wallet.reasonCode) : 'incomplete_execution';
-    log({ stage: 'execute', decision: 'deny', reasonCode, durationMs: this.#elapsed(executeStarted) });
+    executeSpan.finish({ decision: 'deny', reasonCode });
     return {
       status: 'execution_failed',
       requestId,
@@ -293,10 +332,6 @@ export class Orchestrator {
       executedSteps,
       reasonCode,
     };
-  }
-
-  #elapsed(started: number): number {
-    return Math.max(0, Math.round(this.#now() - started));
   }
 }
 

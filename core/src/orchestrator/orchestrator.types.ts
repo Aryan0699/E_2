@@ -61,6 +61,8 @@ export interface PolicyEngine {
 /** One request's private simulation fork (the simulator's SimulationSession fits this shape). */
 export interface SimulationSessionPort {
   readonly stepCount: number;
+  /** Local fork facts for tracing only (the simulator's sessions provide them). */
+  readonly fork?: { readonly pid: number | undefined; readonly port: number };
   /** Report for steps 1..stepIndex; steps are run once each, in order. */
   runStep(stepIndex: number): Promise<SimulationReport>;
   /** Destroys the fork. Idempotent. */
@@ -116,8 +118,13 @@ export interface OrchestratorDependencies {
   readonly simulator: SessionSimulatorPort;
   readonly approvalManager: ApprovalManager;
   readonly walletExecutionAdapter: WalletExecutionAdapter;
-  /** Receives only request ids, step indexes, stages, decisions, reason codes and durations. */
-  readonly logger?: Logger;
+  /**
+   * Trace output. Defaults to the shared logger (core/src/logger, `getLogger()`); `null` disables logging. Receives
+   * only ids, step indexes, stages, decisions, codes, durations and the local fork's pid/port.
+   */
+  readonly logger?: Logger | null;
   /** Milliseconds; used for durations only. */
   readonly now?: () => number;
+  /** Id of one run (defaults to a random UUID); separates retries of the same requestId in the trace. */
+  readonly newRunId?: () => string;
 }

@@ -475,9 +475,91 @@ test('log lines carry only the allowed fields', async () => {
   await run(harness);
   const allowed = new Set([
     'level', 'time', 'pid', 'hostname', 'module', 'msg',
-    'requestId', 'stepIndex', 'stage', 'decision', 'reasonCode', 'errorCode', 'durationMs', 'status',
+    'runId', 'requestId', 'stepIndex', 'stage', 'decision', 'reasonCode', 'errorCode', 'durationMs', 'status',
+    'forkPid', 'forkPort',
   ]);
   for (const line of harness.logLines) {
     for (const key of Object.keys(JSON.parse(line) as object)) assert.ok(allowed.has(key), `unexpected log field ${key}`);
   }
+});
+
+// --- Trace ------------------------------------------------------------------------------------------------------
+
+function timeline(harness: Harness): string[] {
+  return harness.logs().map((line) => [
+    line['msg'],
+    line['stage'],
+    line['stepIndex'],
+    line['decision'],
+    line['reasonCode'],
+  ].filter((part) => part !== undefined).join(' '));
+}
+
+test('the trace follows one run from start to finish, every line tagged with runId', async () => {
+  const harness = new Harness();
+  const { hostOnly } = await run(harness);
+
+  assert.equal(hostOnly.runId, 'run-1');
+  for (const line of harness.logs()) {
+    assert.equal(line['runId'], 'run-1');
+    assert.equal(line['requestId'], 'req-1');
+  }
+  const step = (n: number) => [
+    `stage started access ${n}`, `stage started pre_policy ${n}`,
+    `stage finished access ${n} allow`, `stage finished pre_policy ${n} allow`,
+    ...(n === 1 ? ['stage started simulate 1', 'simulation session opened simulate 1'] : [`stage started simulate ${n}`]),
+    `stage finished simulate ${n} allow`,
+    `stage started post_policy ${n}`, `stage finished post_policy ${n} allow`,
+  ];
+  assert.deepEqual(timeline(harness), [
+    'run started',
+    'stage started resolve', 'stage finished resolve allow',
+    ...step(1), ...step(2), ...step(3),
+    'simulation session closed simulate allow',
+    'stage started approval', 'stage finished approval allow',
+    'stage started execute', 'stage finished execute allow',
+    'run finished execute',
+  ]);
+  const opened = harness.logs().find((line) => line['msg'] === 'simulation session opened');
+  assert.equal(opened?.['forkPid'], 4242);
+  assert.equal(opened?.['forkPort'], 45555);
+  assert.equal(harness.logs().at(-1)?.['status'], 'execution_succeeded');
+});
+
+test('every started stage is finished on deny and error paths', async () => {
+  const setups: Array<(h: Harness) => void> = [
+    (h) => { h.access = (i) => (i.stepIndex === 2 ? { allowed: false, reasonCode: 'blocked' } : { allowed: true }); },
+    (h) => { h.pre = () => { throw new Error(SECRET_ERROR); }; },
+    (h) => { h.access = () => { throw new Error(SECRET_ERROR); }; },
+    (h) => { h.pre = () => ({ allowed: true, intentHash: WRONG_HASH }); },
+    (h) => { h.runStep = () => { throw new SimulatorError('RPC_UNAVAILABLE', 'rpc', SECRET_ERROR); }; },
+    (h) => { h.post = () => ({ allowed: false, reasonCode: 'limit' }); },
+    (h) => { h.approve = () => ({ approved: false, reasonCode: 'user_rejected' }); },
+    (h) => { h.execute = () => { throw new Error(SECRET_ERROR); }; },
+  ];
+  for (const [index, setup] of setups.entries()) {
+    const harness = new Harness();
+    setup(harness);
+    await run(harness);
+    const key = (line: Record<string, unknown>) => `${line['stage']}:${line['stepIndex'] ?? ''}`;
+    const started = harness.logs().filter((line) => line['msg'] === 'stage started').map(key).sort();
+    const finished = harness.logs().filter((line) => line['msg'] === 'stage finished').map(key).sort();
+    assert.deepEqual(finished, started, `scenario ${index}`);
+    assert.equal(harness.logs().at(-1)?.['msg'], 'run finished', `scenario ${index}`);
+  }
+});
+
+test('a deny is visible in the trace with its stage, step and code', async () => {
+  const harness = new Harness();
+  harness.post = (input) => (input.stepIndex === 2 ? { allowed: false, reasonCode: 'gas_limit_exceeded' } : { allowed: true });
+  await run(harness);
+  assert.ok(timeline(harness).includes('stage finished post_policy 2 deny gas_limit_exceeded'));
+  assert.ok(timeline(harness).includes('simulation session closed simulate allow'));
+});
+
+test('logging can be turned off with logger: null', async () => {
+  const harness = new Harness();
+  const { result } = await createOrchestrator({ ...harness.dependencies(), logger: null }).run(UNRESOLVED, CONTEXT);
+  assert.equal(result.status, 'execution_succeeded');
+  assert.equal(harness.logLines.length, 0);
 });

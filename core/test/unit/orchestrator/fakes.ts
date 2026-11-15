@@ -134,6 +134,11 @@ export class Harness {
 
   readonly logger: Logger = pino({ level: 'trace' }, { write: (line: string) => void this.logLines.push(line) });
 
+  /** Parsed log lines. */
+  logs(): Array<Record<string, unknown>> {
+    return this.logLines.map((line) => JSON.parse(line) as Record<string, unknown>);
+  }
+
   count(prefix: string): number {
     return this.calls.filter((call) => call === prefix || call.startsWith(`${prefix}:`)).length;
   }
@@ -177,6 +182,7 @@ export class Harness {
           await this.openSession(intent);
           const session: SimulationSessionPort = {
             stepCount: this.sessionStepCount ?? intent.steps.length,
+            fork: { pid: 4242, port: 45555 },
             runStep: async (stepIndex) => {
               this.calls.push(`sim:${stepIndex}`);
               return this.runStep(stepIndex);
@@ -203,6 +209,7 @@ export class Harness {
         },
       },
       logger: this.logger,
+      newRunId: () => 'run-1',
     };
   }
 }

@@ -11,6 +11,7 @@ orchestrator.types.ts    HostContext, Decision, and the dependency interfaces (r
                          simulator session, approval manager, wallet adapter)
 orchestrator.result.ts   LLM-facing OrchestratorResult, host-only record, reason-code sanitizers
 orchestrator.ts          Orchestrator.run(intent, context)
+orchestrator.trace.ts    RunTracer: structured trace lines through the shared logger
 adapters/
   policy-engine.adapter.ts  fits the policy engine (core/src/policy) to the PolicyEngine interface
 index.ts                 public API
@@ -87,8 +88,38 @@ Never addresses, amounts, calldata, resolved references, error messages or simul
 `hostOnly` is the trusted record (resolved intent, decisions, reports, approval, wallet result, raw error). Keep it
 out of model-visible output and logs.
 
-Logs (optional injected pino logger) carry only `requestId`, `stepIndex`, `stage`, `decision`, `reasonCode`,
-`errorCode`, `status` and `durationMs`.
+## Tracing
+
+The orchestrator logs through the shared logger in [`core/src/logger`](../core/src/logger/logger.ts)
+(`getLogger().child({ module: 'orchestrator' })`), unless the host injects its own (`logger`) or turns logging off
+(`logger: null`). Every line carries a `runId` (new per `run()` call, also in `hostOnly.runId`) and the `requestId`,
+so one run can be followed end to end, even when the same request is retried:
+
+```
+run started
+stage started resolve                     (debug)
+stage finished resolve allow 1ms
+stage started access 1 / pre_policy 1     (debug, concurrent)
+stage finished access 1 allow 0ms
+stage finished pre_policy 1 allow 0ms
+stage started simulate 1                  (debug)
+simulation session opened forkPid forkPort 135ms
+stage finished simulate 1 allow 197ms
+stage started post_policy 1 → stage finished post_policy 1 allow
+… steps 2..N …
+simulation session closed 3ms
+stage started approval → stage finished approval allow
+stage started execute → stage finished execute allow
+run finished status=execution_succeeded
+```
+
+Every started stage is finished, including on deny and error paths (`decision: deny` with `reasonCode`, or
+`decision: error` with `errorCode` for simulator failures). Allowed fields: `runId`, `requestId`, `stepIndex`,
+`stage`, `decision`, `reasonCode`, `errorCode`, `status`, `durationMs`, and the local fork's `forkPid`/`forkPort`.
+Never addresses, amounts, calldata, reference values, report contents or error messages; the tests check this.
+
+Levels: `info` shows outcomes (finished stages, session open/close, run start/finish); `debug` adds every stage start.
+Set `LOG_LEVEL=debug LOG_PRETTY=true`, or use `npm run orchestrate -- --trace`.
 
 ## Dependencies
 
@@ -140,9 +171,12 @@ npm run orchestrate -- test/fixtures/orchestrator/over-limit.json          # pre
 
 The local policy config allows chain 31337 with a 2 ETH per-transaction limit and blocks one address; the
 `config/*.json` copies are gitignored. `--policy <file>` and `--phone-book <file>` point elsewhere. `--yes` approves
-without asking. Without a terminal and without `--yes`, approval is rejected
+without asking. `--trace` prints the full trace (debug, pretty) to stderr. `--host-record <file>` writes the
+host-only record (resolved intent, decisions, reports, approval, wallet result) to a file readable only by you; it
+contains real addresses and amounts. Without a terminal and without `--yes`, approval is rejected
 (`no_interactive_approver`). stdout carries only the LLM-facing result; stderr shows the approval screen, the
-wallet's transaction hashes and, marked `HOST ONLY`, the policy engine's full messages.
+logs (including the wallet's mined transactions) and, marked `HOST ONLY`, the policy engine's full messages. Those
+messages are printed for the developer but never logged, because they can contain private notes.
 
 ## Tests
 
@@ -151,7 +185,8 @@ cd core
 node --import tsx --test test/unit/orchestrator/*.test.ts
 ```
 
-42 deterministic tests with fakes (33 orchestrator, 9 policy adapter): call order, concurrent pre-checks, no overlap between steps, every deny and throw
+46 deterministic tests with fakes (37 orchestrator, 9 policy adapter): call order, concurrent pre-checks, no overlap between steps, every deny and throw
 path, integrity checks, partial wallet execution, frozen data, and a leakage test that seeds private values into
 every dependency and checks none reach the result or the logs. The adapter tests run the real policy engine,
-including a blocked recipient whose private note must not reach the result.
+including a blocked recipient whose private note must not reach the result. Trace tests check the full line order of
+a run, that every started stage is finished on every deny and error path, and that every line has the runId.

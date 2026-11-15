@@ -107,6 +107,8 @@ export interface HostStepRecord {
  * Never pass any of it to the model, its tools' output, or logs.
  */
 export interface HostOnlyRecord {
+  /** Same runId as in the trace logs. */
+  readonly runId: string;
   readonly requestId: string;
   resolvedIntent?: ExecutionIntent;
   fullIntentHash?: IntentHash;
