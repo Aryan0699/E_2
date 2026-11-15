@@ -13,7 +13,9 @@
     "firewall:run": "node --env-file-if-exists=.env --import tsx scripts/run-firewall.ts",
     "db:query": "node --env-file-if-exists=.env --import tsx scripts/query-vault.ts",
     "sim": "node --env-file-if-exists=.env --import tsx scripts/simulate.ts",
-    "test:sim-e2e": "RUN_SIMULATOR_E2E=1 node --env-file-if-exists=.env --import tsx --test \"test/integration/simulator/*.test.ts\""
+    "test:sim-e2e": "RUN_SIMULATOR_E2E=1 node --env-file-if-exists=.env --import tsx --test \"test/integration/simulator/*.test.ts\"",
+    "db:seed": "node --env-file-if-exists=.env --import tsx scripts/seed-dev-data.ts",
+    "mcp:check": "node --env-file-if-exists=.env --import tsx scripts/check-mcp.ts"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.2",

@@ -9,7 +9,9 @@ from input_guardrails.stages.stage4_entity_replacement import EntityReplacementS
 
 def open_vault(settings: Settings) -> SQLiteVault:
     # Every physical vault has a separately scoped OS credential.
-    account = hashlib.sha256(str(settings.database_path.absolute()).encode()).hexdigest()
+    # Lowercased so `c:` and `C:` spellings share one key; must match
+    # keyringAccountForPath in core/src/connectors/sqlcipher/keyProvider.ts.
+    account = hashlib.sha256(str(settings.database_path.absolute()).lower().encode()).hexdigest()
     return SQLiteVault(settings.database_path, OSKeyring(settings.keyring_service, account))
 
 

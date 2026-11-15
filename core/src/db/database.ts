@@ -15,6 +15,7 @@ import {
   OsKeyringKeyProvider,
   SqlCipherConnector,
   keyringAccountForPath,
+  legacyKeyringAccountForPath,
   type KeyProvider,
   type SqliteDatabase,
   type SqliteStatement,
@@ -64,7 +65,9 @@ export function initDatabase(options: InitDatabaseOptions = {}): SqliteDatabase 
   const readonly = options.readonly ?? false;
   const keyProvider =
     options.keyProvider ??
-    new OsKeyringKeyProvider(config.appDb.keyringService, keyringAccountForPath(config.appDb.path));
+    new OsKeyringKeyProvider(config.appDb.keyringService, keyringAccountForPath(config.appDb.path), [
+      legacyKeyringAccountForPath(config.appDb.path),
+    ]);
 
   const connector = new SqlCipherConnector(
     { path: config.appDb.path, keyProvider, busyTimeoutMs: config.appDb.busyTimeoutMs, name: 'app', readonly },

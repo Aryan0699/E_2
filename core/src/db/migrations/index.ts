@@ -26,4 +26,27 @@ import type { Migration } from '../migrations.js';
  *     `),
  *   },
  */
-export const APP_MIGRATIONS: readonly Migration[] = [];
+export const APP_MIGRATIONS: readonly Migration[] = [
+  {
+    version: 1,
+    name: 'create_contract_references',
+    up: (db) => db.exec(`
+      CREATE TABLE contract_references (
+        name       TEXT    PRIMARY KEY,
+        address    TEXT    NOT NULL,
+        created_at INTEGER NOT NULL
+      );
+    `),
+  },
+  {
+    version: 2,
+    name: 'create_calculator_references',
+    up: (db) => db.exec(`
+      CREATE TABLE calculator_references (
+        name       TEXT    PRIMARY KEY,
+        value      REAL    NOT NULL,
+        created_at INTEGER NOT NULL
+      );
+    `),
+  },
+];

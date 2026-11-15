@@ -1,6 +1,7 @@
 // mcp_tools/build_txn.ts
 import { z } from "zod";
 import { ToolError, invalidInput } from "../utils/errors.js";
+import { getContractAddress } from "../../tools/contract_reference.js";
 
 const WEI_PER_ETH = 10n ** 18n;
 const ADDRESS_REGEX = /^0x[a-fA-F0-9]{40}$/;
@@ -31,16 +32,8 @@ function ethToWei(eth: string): bigint {
 }
 
 // Returns the address, or null if the reference is not mapped. Throws if the DB fails.
-// Replace the body with your real query.
 async function resolveReference(reference: string): Promise<string | null> {
-  const key = reference.trim().toLowerCase();
-  // const { rows } = await pool.query(
-  //   "SELECT address FROM contract_references WHERE name = $1 LIMIT 1",
-  //   [key]
-  // );
-  // return rows[0]?.address ?? null;
-  void key;
-  return null;
+  return getContractAddress(reference);
 }
 
 export async function buildTxn(input: BuildTxnInput): Promise<TxnObject> {
