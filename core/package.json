@@ -14,9 +14,12 @@
     "db:query": "node --env-file-if-exists=.env --import tsx scripts/query-vault.ts"
   },
   "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2",
     "@napi-rs/keyring": "^2.1.2",
     "better-sqlite3-multiple-ciphers": "^13.1.1",
+    "crawlee": "3.18.2",
     "pino": "^10.4.0",
+    "viem": "2.57.19",
     "zod": "^4.6.7"
   },
   "devDependencies": {

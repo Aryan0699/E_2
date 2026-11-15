@@ -28,7 +28,7 @@ export class BuildTxnError extends Error {}
 // Converts an ETH decimal string into wei without floating-point arithmetic.
 function ethToWei(eth: string): bigint {
   const [whole, frac = ""] = eth.split(".");
-  return BigInt(whole) * WEI_PER_ETH + BigInt(frac.padEnd(18, "0"));
+  return BigInt(whole ?? "0") * WEI_PER_ETH + BigInt(frac.padEnd(18, "0"));
 }
 
 // Returns the address, or null if the reference is not mapped. Throws if the DB fails.

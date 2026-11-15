@@ -35,7 +35,7 @@ export class BuildSmartTxnError extends Error {}
 // Converts an ETH decimal string into wei without floating-point arithmetic.
 function ethToWei(eth: string): bigint {
   const [whole, frac = ""] = eth.split(".");
-  return BigInt(whole) * WEI_PER_ETH + BigInt(frac.padEnd(18, "0"));
+  return BigInt(whole ?? "0") * WEI_PER_ETH + BigInt(frac.padEnd(18, "0"));
 }
 
 // Returns the address, or null if the reference is not mapped. Throws if the DB fails.
@@ -134,7 +134,7 @@ export async function buildSmartTxn(input: BuildSmartTxnInput): Promise<string> 
   // 4. Convert string arguments to real types, then encode with viem
   let data: `0x${string}`;
   try {
-    const args = input_types.map((type, i) => coerce(type, parameters[i]));
+    const args = input_types.map((type, i) => coerce(type, parameters[i]!));
     data = encodeFunctionData({
       abi,
       functionName: function_name,

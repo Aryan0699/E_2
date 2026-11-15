@@ -21,7 +21,7 @@ export function tokenizeExpression(expr: string, refValues: Map<string, number>)
     const n = expr.length;
 
     while (i < n) {
-        const ch = expr[i];
+        const ch = expr[i]!;
 
         if (/\s/.test(ch)) {
             i++;
@@ -62,7 +62,7 @@ export function tokenizeExpression(expr: string, refValues: Map<string, number>)
         // Numbers, including scientific notation: 1e-5, 2.5e+3, 10, 3.14
         const numMatch = expr.slice(i).match(/^[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?/);
         if (numMatch) {
-            const raw = numMatch[0];
+            const raw = numMatch[0]!;
             const num = Number(raw);
             if (!Number.isFinite(num)) {
                 throw new Error(`Invalid numeric literal: ${raw}`);
@@ -75,7 +75,7 @@ export function tokenizeExpression(expr: string, refValues: Map<string, number>)
         // Identifier / reference name: [a-zA-Z_][a-zA-Z0-9_]*
         const idMatch = expr.slice(i).match(/^[a-zA-Z_][a-zA-Z0-9_]*/);
         if (idMatch) {
-            const refName = idMatch[0];
+            const refName = idMatch[0]!;
             if (!refValues.has(refName)) {
                 throw new Error(`Reference "${refName}" could not be resolved.`);
             }
@@ -98,7 +98,9 @@ export function evaluateTokens(tokens: Token[]): number {
     }
 
     function consume(): Token {
-        return tokens[cursor++];
+        const token = tokens[cursor++];
+        if (!token) throw new Error("Unexpected end of expression");
+        return token;
     }
 
     // Expr -> Relational
@@ -229,6 +231,7 @@ export function evaluateTokens(tokens: Token[]): number {
     const result = parseExpression();
     if (cursor < tokens.length) {
         const remaining = tokens[cursor];
+        if (!remaining) throw new Error("Unexpected end of expression");
         throw new Error(`Unexpected token at position ${cursor}: '${remaining.type === "OP" || remaining.type === "REL" ? remaining.value : remaining.type}'`);
     }
 

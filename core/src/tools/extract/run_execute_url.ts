@@ -1,4 +1,4 @@
-import { extractContent } from './extract.ts';
+import { extractContent } from './extract.js';
 
 async function main() {
     const testUrls = [

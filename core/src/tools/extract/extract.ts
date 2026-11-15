@@ -1,5 +1,5 @@
 import { Dataset, PlaywrightCrawler } from 'crawlee';
-import { router } from './routes.ts';
+import { router } from './routes.js';
 
 export interface ExtractOptions {
     maxPages?: number;

@@ -159,8 +159,8 @@ export interface ToolErrorOptions {
 export class ToolError extends Error {
   override readonly name = "ToolError";
   readonly code: ErrorCode;
-  readonly hint?: string;
-  readonly details?: ErrorDetail[];
+  readonly hint: string | undefined;
+  readonly details: ErrorDetail[] | undefined;
 
   constructor(code: ErrorCode, message: string, options: ToolErrorOptions = {}) {
     super(message, { cause: options.cause });
