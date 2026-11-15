@@ -1,29 +1,125 @@
-import { Dataset, PlaywrightCrawler } from 'crawlee';
-import { router } from './routes.js';
+import { Configuration, PlaywrightCrawler, log, LogLevel } from "crawlee";
+import { ToolError } from "../../mcp/utils/errors.js";
+import { createRouter, type ExtractedPage } from "./routes.js";
+
+export type { ExtractedPage };
 
 export interface ExtractOptions {
     maxPages?: number;
-    exportFormat?: 'json' | 'csv' | 'both';
 }
 
-export async function extractContent(startUrls: string[], options: ExtractOptions = {}) {
-    const { maxPages = 1000, exportFormat = 'json' } = options;
+// ─── Limits (change here) ────────────────────────────────────────────────────
+export const DEFAULT_MAX_PAGES = 3;
+export const MAX_PAGES_CAP = 10;
+export const MAX_START_URLS = 5;
+export const MAX_CHARS_PER_PAGE = 10_000;
+const NAVIGATION_TIMEOUT_SECS = 20;
+const REQUEST_TIMEOUT_SECS = 30;
+const TOTAL_TIMEOUT_MS = 60_000;
 
-    const crawler = new PlaywrightCrawler({
-        requestHandler: router,
-        maxRequestsPerCrawl: maxPages,
-    });
-
-    await crawler.run(startUrls);
-
-    // Export merged output into storage/key_value_stores/default/OUTPUT.{json,csv}
-    if (exportFormat === 'json' || exportFormat === 'both') {
-        await Dataset.exportToJSON('OUTPUT');
+/**
+ * PLACEHOLDER URL firewall. Swap this body for the real checks later
+ * (private/loopback IPs, metadata addresses, DNS resolution). It currently
+ * only allows http/https. Throw ToolError("INVALID_INPUT", ...) to block a URL.
+ */
+export async function assertUrlAllowed(url: URL, field: string): Promise<void> {
+    if (url.protocol !== "http:" && url.protocol !== "https:") {
+        throw new ToolError("INVALID_INPUT", `URL must start with http:// or https://.`, {
+            details: [{ field, issue: "only http and https URLs are allowed" }],
+        });
     }
-    if (exportFormat === 'csv' || exportFormat === 'both') {
-        await Dataset.exportToCSV('OUTPUT');
+}
+
+/** Crawls the given URLs (same-host links only) and returns the extracted text. */
+export async function extractContent(
+    startUrls: string[],
+    options: ExtractOptions = {}
+): Promise<ExtractedPage[]> {
+    // ── Validate input before launching a browser ──
+    if (!Array.isArray(startUrls) || startUrls.length === 0) {
+        throw new ToolError("INVALID_INPUT", "'urls' must contain at least one URL.", {
+            details: [{ field: "urls", issue: "must be a non-empty array" }],
+        });
+    }
+    if (startUrls.length > MAX_START_URLS) {
+        throw new ToolError("INVALID_INPUT", `'urls' can contain at most ${MAX_START_URLS} URLs.`, {
+            details: [{ field: "urls", issue: `at most ${MAX_START_URLS} URLs` }],
+        });
     }
 
-    const { items } = await crawler.getData();
-    return items;
+    const maxPages = options.maxPages ?? DEFAULT_MAX_PAGES;
+    if (!Number.isInteger(maxPages) || maxPages < 1 || maxPages > MAX_PAGES_CAP) {
+        throw new ToolError("INVALID_INPUT", `'max_pages' must be an integer from 1 to ${MAX_PAGES_CAP}.`, {
+            details: [{ field: "max_pages", issue: `must be 1 to ${MAX_PAGES_CAP}` }],
+        });
+    }
+
+    const urls: string[] = [];
+    for (let i = 0; i < startUrls.length; i++) {
+        const field = `urls.${i}`;
+        let parsed: URL;
+        try {
+            parsed = new URL(String(startUrls[i]).trim());
+        } catch {
+            throw new ToolError("INVALID_INPUT", `'${startUrls[i]}' is not a valid URL.`, {
+                details: [{ field, issue: "not a valid URL" }],
+            });
+        }
+        await assertUrlAllowed(parsed, field);
+        urls.push(parsed.href);
+    }
+
+    // ── Crawl ──
+    log.setLevel(LogLevel.OFF); // crawlee logs to stdout, which carries the MCP protocol
+
+    const pages: ExtractedPage[] = [];
+    const failures: { field?: string; issue: string }[] = [];
+    const failureReasons: string[] = [];
+
+    const crawler = new PlaywrightCrawler(
+        {
+            requestHandler: createRouter(pages, MAX_CHARS_PER_PAGE),
+            failedRequestHandler: async ({ request }, error) => {
+                failures.push({ field: "urls", issue: `${request.url} could not be loaded` });
+                failureReasons.push(`${request.url}: ${error instanceof Error ? error.message : String(error)}`);
+            },
+            maxRequestsPerCrawl: maxPages,
+            maxRequestRetries: 1,
+            navigationTimeoutSecs: NAVIGATION_TIMEOUT_SECS,
+            requestHandlerTimeoutSecs: REQUEST_TIMEOUT_SECS,
+            headless: true,
+        },
+        // In-memory storage, new per call: nothing written to disk, no data shared between calls
+        new Configuration({ persistStorage: false })
+    );
+
+    let timedOut = false;
+    const timer = setTimeout(() => {
+        timedOut = true;
+        void crawler.teardown();
+    }, TOTAL_TIMEOUT_MS);
+
+    try {
+        await crawler.run(urls);
+    } catch (e) {
+        const msg = e instanceof Error ? e.message : String(e);
+        if (/executable doesn't exist|playwright install/i.test(msg)) {
+            throw new ToolError("INTERNAL_ERROR", "Web extraction is not configured on the server.", { cause: e });
+        }
+        throw new ToolError("UPSTREAM_ERROR", "The page crawler failed.", { cause: e });
+    } finally {
+        clearTimeout(timer);
+    }
+
+    if (pages.length === 0) {
+        if (timedOut) {
+            throw new ToolError("TIMEOUT", `Extraction did not finish within ${TOTAL_TIMEOUT_MS / 1000}s.`);
+        }
+        throw new ToolError("UPSTREAM_ERROR", "Could not load any of the given URLs.", {
+            details: failures,
+            cause: new Error(failureReasons.join("; ") || "no pages extracted"),
+        });
+    }
+
+    return pages.slice(0, maxPages);
 }

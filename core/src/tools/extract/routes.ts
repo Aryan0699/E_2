@@ -1,38 +1,54 @@
-import { createPlaywrightRouter } from 'crawlee';
+import { createPlaywrightRouter } from "crawlee";
 
-export const router = createPlaywrightRouter();
+export interface ExtractedPage {
+    url: string;
+    sourceType: "web2_api" | "webpage";
+    title: string;
+    content: string;
+    truncated: boolean;
+}
 
-router.addDefaultHandler(async ({ request, page, response, enqueueLinks, pushData, log }) => {
-    const url = request.loadedUrl ?? request.url;
-    const contentType = response?.headers()['content-type'] ?? '';
+function toPage(
+    url: string,
+    sourceType: ExtractedPage["sourceType"],
+    title: string,
+    text: string,
+    maxChars: number
+): ExtractedPage {
+    const truncated = text.length > maxChars;
+    return { url, sourceType, title, content: truncated ? text.slice(0, maxChars) : text, truncated };
+}
 
-    // 1. If the link is a Web2 JSON API, capture the JSON payload directly
-    if (contentType.includes('application/json')) {
-        const jsonData = await response!.json();
-        log.info(`[API] Extracted JSON from: ${url}`);
-        await pushData({
-            url,
-            sourceType: 'web2_api',
-            title: url,
-            content: JSON.stringify(jsonData, null, 2),
+/** Builds a router that collects pages into `pages` (a fresh array per call, so runs never mix). */
+export function createRouter(pages: ExtractedPage[], maxChars: number) {
+    const router = createPlaywrightRouter();
+
+    router.addDefaultHandler(async ({ request, page, response, enqueueLinks }) => {
+        const url = request.loadedUrl ?? request.url;
+        const contentType = response?.headers()["content-type"] ?? "";
+
+        // 1. Web2 JSON API: capture the payload directly
+        if (response && contentType.includes("application/json")) {
+            let text: string;
+            try {
+                text = JSON.stringify(await response.json(), null, 2);
+            } catch {
+                text = await response.text();
+            }
+            pages.push(toPage(url, "web2_api", url, text, maxChars));
+            return;
+        }
+
+        // 2. Rendered webpage: extract text and follow same-host links
+        const title = await page.title();
+        const content = await page.locator("body").innerText();
+        pages.push(toPage(url, "webpage", title, content, maxChars));
+
+        await enqueueLinks({
+            strategy: "same-hostname",
+            exclude: ["**/*.pdf"],
         });
-        return;
-    }
-
-    // 2. Otherwise, extract rendered webpage text and crawl internal links
-    const title = await page.title();
-    const content = await page.locator('body').innerText();
-    log.info(`[WEB] Extracted page: "${title}" (${url})`);
-
-    await pushData({
-        url,
-        sourceType: 'webpage',
-        title,
-        content,
     });
 
-    await enqueueLinks({
-        strategy: 'same-hostname',
-        exclude: ['**/*.pdf'],
-    });
-});
+    return router;
+}

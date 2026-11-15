@@ -1,5 +1,6 @@
 import "dotenv/config";
 import { createPublicClient, http, type Chain, type PublicClient } from "viem";
+import { ReadChainError } from "../errors.js";
 import { sepolia, mainnet, polygon, optimism, arbitrum, base } from "viem/chains";
 
 const chains = new Map<number, Chain>([
@@ -14,7 +15,10 @@ export function getPublicClient(chainId: number): PublicClient {
   if (cached) return cached;
 
   const chain = chains.get(chainId);
-  if (!chain) throw new Error(`Unsupported chain_id: ${chainId}`);
+  if (!chain) throw new ReadChainError("UNSUPPORTED_CHAIN", {
+    hint: `Use one of the supported chain_id values: ${[...chains.keys()].join(", ")}.`,
+    details: [{ field: "chain_id", issue: `${chainId} is not supported` }],
+  });
 
   const envName = `RPC_URL_${chainId}`;
   const url = process.env[envName] ??

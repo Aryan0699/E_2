@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { PublicClient } from "viem";
+import { classifyError, type ReadErrorReason, type ToolErrorPayload } from "../errors.js";
 
 export const AddressSchema = z.string().regex(/^0x[a-fA-F0-9]{40}$/);
 export const HashSchema = z.string().regex(/^0x[a-fA-F0-9]{64}$/);
@@ -31,14 +32,36 @@ export function success<T>(operation: string, chain_id: number, data: T, provena
   return { success: true as const, operation, chain_id, data: jsonSafe(data), ...(provenance ? { provenance: jsonSafe(provenance) } : {}) };
 }
 
-export function failure(operation: string, chain_id: number, error: unknown) {
-  return {
-    success: false as const, operation, chain_id, data: null,
-    error: { code: "RPC_READ_FAILED", message: error instanceof Error ? error.message : String(error) },
-  };
+export interface ReadFailure {
+  success: false;
+  operation: string;
+  chain_id: number | null;
+  data: null;
+  /** Precise internal cause (e.g. RPC_TIMEOUT). Safe, but for logs/tests: the MCP client only gets `error`. */
+  reason: ReadErrorReason;
+  /** Exactly the shared MCP error payload (core/src/mcp/utils/errors.ts). */
+  error: ToolErrorPayload;
+  /** Original error, for server-side logs only. Non-enumerable: JSON.stringify never includes it. */
+  readonly cause?: unknown;
 }
 
-export async function safeRead<T>(operation: string, chainId: number, fn: () => Promise<T>) {
+export function failure(operation: string, chain_id: number | null, error: unknown): ReadFailure {
+  const err = classifyError(error);
+  const toolError = err.toToolError();
+  const result: ReadFailure = {
+    success: false, operation, chain_id, data: null, reason: err.reason, error: toolError.toPayload(),
+  };
+  Object.defineProperty(result, "cause", { value: toolError.cause, enumerable: false });
+  return result;
+}
+
+/** chain_id from unvalidated input, without throwing on null / non-object input. */
+export function rawChainId(raw: unknown): number | null {
+  const id = (raw as { chain_id?: unknown } | null | undefined)?.chain_id;
+  return typeof id === "number" ? id : null;
+}
+
+export async function safeRead<T>(operation: string, chainId: number, fn: () => Promise<T>): Promise<T | ReadFailure> {
   try { return await fn(); }
   catch (error) { return failure(operation, chainId, error); }
 }

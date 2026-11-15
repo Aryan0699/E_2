@@ -30,6 +30,32 @@ export type ErrorCategory =
   | "internal";      // 500: a bug or bad data on our side
 
 export const ERROR_CATALOG = {
+    RESULT_SAVE_FAILED: {
+    category: "upstream_error",
+    retryable: true,
+    hint: "This is a system problem. You may retry once with the same expression; if it fails again, tell the user the service is unavailable.",
+  },
+  ASSET_NOT_FOUND: {
+    category: "not_found",
+    retryable: false,
+    hint: "Tell the user this asset symbol is not recognized and ask them to check the spelling. Do not guess a different symbol.",
+  },
+  RATE_UNAVAILABLE: {
+    category: "not_found",
+    retryable: false,
+    hint: "Tell the user no rate is available for this pair right now. Do not invent a rate.",
+  },
+  EXCHANGE_RATE_UPSTREAM_FAILED: {
+    category: "upstream_error",
+    retryable: true,
+    hint: "This is a system problem, not a problem with the assets. You may retry once with the same arguments; if it fails again, tell the user the service is unavailable.",
+  },
+  UPSTREAM_RATE_LIMITED: {
+    category: "rate_limited",
+    retryable: true,
+    hint: "The exchange-rate service is busy. Wait a moment before retrying once; if it fails again, tell the user to try later.",
+  },
+
   INVALID_INPUT: {
     category: "invalid_input",
     retryable: false,

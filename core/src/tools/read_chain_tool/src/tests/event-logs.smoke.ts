@@ -8,4 +8,8 @@ const result = await eventLogs({
   max_logs: 100,
 });
 console.log(JSON.stringify(result, null, 2));
-if (!result.success) throw new Error("event_logs smoke test failed");
+if (!result.success) {
+  // Private diagnostics (may contain the RPC URL): developer console only, never sent to a client.
+  console.error("cause:", "cause" in result ? result.cause : undefined);
+  throw new Error("event_logs smoke test failed");
+}

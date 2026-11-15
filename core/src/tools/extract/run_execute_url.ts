@@ -7,8 +7,7 @@ async function main() {
     ];
 
     const results = await extractContent(testUrls, {
-        maxPages: 1000,
-        exportFormat: 'json',
+        maxPages: 10,
     });
 
     console.log(`\nDone! Extracted ${results.length} item(s).`);

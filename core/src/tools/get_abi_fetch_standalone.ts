@@ -1,3 +1,5 @@
+import { ToolError } from "../mcp/utils/errors.js";
+
 // ─── Types ───────────────────────────────────────────────────────────────────
 export interface FunctionParam {
     name: string;
@@ -29,6 +31,8 @@ export interface ExtractAbiOptions {
 const ETHERSCAN_URL = "https://api.etherscan.io/v2/api";
 const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
 const EIP_1967_SLOT = "0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc";
+const ADDRESS_REGEX = /^0x[0-9a-fA-F]{40}$/;
+const TIMEOUT_MS = 10_000;
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -70,15 +74,22 @@ export function generateFunctionDescription(
     return `State-changing (${mutability === "payable" ? "payable " : ""}write) transaction that invokes '${sig}'.`;
 }
 
-/** Converts tag 1 → "read", tag 0 → "write". Throws on anything else. */
+/** Converts tag 1 → "read", tag 0 → "write". Throws INVALID_INPUT on anything else. */
 export function resolveTag(tag: unknown): AccessType {
     const v = typeof tag === "string" ? tag.trim() : tag;
     if (v === 1 || v === "1") return "read";
     if (v === 0 || v === "0") return "write";
-    throw new Error(`Invalid tag: ${JSON.stringify(tag)}. Use 1 for read-only or 0 for write-only.`);
+    throw new ToolError(
+        "INVALID_INPUT",
+        "Invalid tag. Use 1 for read-only functions or 0 for write-only functions.",
+        { details: [{ field: "tag", issue: "must be 1 (read) or 0 (write)" }] }
+    );
 }
 
-/** Returns the implementation address if `address` is an EIP-1967 proxy, else `address`. */
+/**
+ * Returns the implementation address if `address` is an EIP-1967 proxy, else `address`.
+ * Best effort: any failure falls back to the original address, so it never throws.
+ */
 export async function resolveProxy(address: string, apiKey: string, chainId = 1): Promise<string> {
     const params = new URLSearchParams({
         chainid: String(chainId),
@@ -90,7 +101,7 @@ export async function resolveProxy(address: string, apiKey: string, chainId = 1)
         apikey: apiKey,
     });
     try {
-        const res = await fetch(`${ETHERSCAN_URL}?${params}`);
+        const res = await fetch(`${ETHERSCAN_URL}?${params}`, { signal: AbortSignal.timeout(TIMEOUT_MS) });
         if (res.ok) {
             const raw = (await res.json())?.result;
             if (typeof raw === "string" && raw.length >= 42) {
@@ -99,7 +110,7 @@ export async function resolveProxy(address: string, apiKey: string, chainId = 1)
             }
         }
     } catch {
-        // fall back to original address
+        // Intentional: fall back to the original address
     }
     return address;
 }
@@ -108,7 +119,11 @@ export async function resolveProxy(address: string, apiKey: string, chainId = 1)
 
 /** Keeps only functions matching the tag (1 = read, 0 = write). */
 export function parseAndFilterAbi(rawAbi: any[], tag: Tag | string): ParsedFunction[] {
-    if (!Array.isArray(rawAbi)) throw new Error("rawAbi must be an array.");
+    if (!Array.isArray(rawAbi)) {
+        throw new ToolError("INTERNAL_ERROR", "ABI data is not an array.", {
+            cause: new Error(`parseAndFilterAbi received ${typeof rawAbi}`),
+        });
+    }
     const wanted = resolveTag(tag);
     const out: ParsedFunction[] = [];
 
@@ -144,25 +159,43 @@ export async function extractContractAbi(
     tag: Tag | string,
     options: ExtractAbiOptions = {}
 ): Promise<ParsedFunction[]> {
-    const apiKey = options.apiKey || process.env.ABI_FETCH || process.env.ETHERSCAN_API_KEY || "";
-    if (!apiKey) throw new Error("Missing Etherscan API key. Set 'ABI_FETCH' in your environment.");
-
-    resolveTag(tag); // validate before any network call
+    // ── Validate input before any network call ──
+    resolveTag(tag);
 
     if (typeof contract_address !== "string") {
-        throw new Error(`Invalid input: 'contract_address' must be a string, got ${typeof contract_address}.`);
+        throw new ToolError("INVALID_INPUT", "'contract_address' must be a string.", {
+            details: [{ field: "contract_address", issue: `expected string, got ${typeof contract_address}` }],
+        });
     }
     let address = contract_address.trim();
-    if (!/^0x[0-9a-fA-F]{40}$/.test(address)) {
-        throw new Error(`Invalid contract address: '${contract_address}'. Must be a 42-character hex address starting with 0x.`);
+    if (!ADDRESS_REGEX.test(address)) {
+        throw new ToolError(
+            "INVALID_INPUT",
+            `Invalid contract address '${contract_address}'. Must be a 42-character hex address starting with 0x.`,
+            { details: [{ field: "contract_address", issue: "not a valid 0x address" }] }
+        );
     }
 
     const chainId = options.chainId ?? 1;
+    if (!Number.isInteger(chainId) || chainId <= 0) {
+        throw new ToolError("INVALID_INPUT", "'chain_id' must be a positive integer.", {
+            details: [{ field: "chain_id", issue: "must be a positive integer" }],
+        });
+    }
+
+    // ── Server configuration ──
+    const apiKey = options.apiKey || process.env.ABI_FETCH || "";
+    if (!apiKey) {
+        throw new ToolError("INTERNAL_ERROR", "ABI lookup is not configured on the server.", {
+            cause: new Error("Missing Etherscan API key: set ABI_FETCH or ETHERSCAN_API_KEY"),
+        });
+    }
 
     if (options.resolveProxy !== false) {
         address = await resolveProxy(address, apiKey, chainId);
     }
 
+    // ── Fetch ──
     const params = new URLSearchParams({
         chainid: String(chainId),
         module: "contract",
@@ -173,24 +206,57 @@ export async function extractContractAbi(
 
     let res: Response;
     try {
-        res = await fetch(`${ETHERSCAN_URL}?${params}`);
+        res = await fetch(`${ETHERSCAN_URL}?${params}`, { signal: AbortSignal.timeout(TIMEOUT_MS) });
     } catch (e: any) {
-        throw new Error(`Network error while reaching Etherscan API: ${e.message}`);
+        if (e?.name === "TimeoutError") {
+            throw new ToolError("TIMEOUT", `Etherscan did not respond within ${TIMEOUT_MS / 1000}s.`, { cause: e });
+        }
+        throw new ToolError("UPSTREAM_ERROR", "Could not reach Etherscan.", { cause: e });
     }
-    if (!res.ok) throw new Error(`Etherscan API HTTP error: ${res.status} ${res.statusText}`);
+    if (res.status === 429) {
+        throw new ToolError("RATE_LIMITED", "Etherscan rate limit reached.");
+    }
+    if (!res.ok) {
+        throw new ToolError("UPSTREAM_ERROR", `Etherscan request failed with HTTP ${res.status}.`);
+    }
 
-    const data = await res.json();
-    if (String(data.status) !== "1") {
-        throw new Error(`Etherscan API rejected request for ${address}: ${data.result || data.message || "Unknown error"}`);
+    let data: any;
+    try {
+        data = await res.json();
+    } catch (e) {
+        throw new ToolError("UPSTREAM_ERROR", "Etherscan returned a response that is not JSON.", { cause: e });
+    }
+
+    if (String(data?.status) !== "1") {
+        const reason = String(data?.result ?? data?.message ?? "unknown error");
+        if (/not verified/i.test(reason)) {
+            throw new ToolError(
+                "CONTRACT_NOT_VERIFIED",
+                `Contract ${address} on chain ${chainId} is not verified on Etherscan (no ABI available).`,
+                { details: [{ field: "contract_address", issue: "not verified" }] }
+            );
+        }
+        if (/rate limit/i.test(reason)) {
+            throw new ToolError("RATE_LIMITED", "Etherscan rate limit reached.");
+        }
+        if (/api key/i.test(reason)) {
+            // Server misconfiguration: the real reason goes to the log only
+            throw new ToolError("INTERNAL_ERROR", "ABI lookup is not configured on the server.", {
+                cause: new Error(`Etherscan rejected the API key: ${reason}`),
+            });
+        }
+        throw new ToolError("UPSTREAM_ERROR", `Etherscan returned an error: ${reason}`);
     }
 
     let abi: any;
     try {
         abi = typeof data.result === "string" ? JSON.parse(data.result) : data.result;
-    } catch (e: any) {
-        throw new Error(`Failed to parse ABI JSON from Etherscan: ${e.message}`);
+    } catch (e) {
+        throw new ToolError("UPSTREAM_ERROR", "Could not parse the ABI returned by Etherscan.", { cause: e });
     }
-    if (!Array.isArray(abi)) throw new Error("Contract ABI response is not a valid JSON array.");
+    if (!Array.isArray(abi)) {
+        throw new ToolError("UPSTREAM_ERROR", "Etherscan returned an ABI that is not a JSON array.");
+    }
 
     return parseAndFilterAbi(abi, tag);
 }
