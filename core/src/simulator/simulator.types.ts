@@ -19,10 +19,18 @@ export interface Simulator {
 export interface SimulationSession {
   /** Number of steps in the intent the session was opened with. */
   readonly stepCount: number;
+  /** Local process facts about this session's fork, for tracing. Never the upstream URL. */
+  readonly fork?: SimulationForkInfo;
   /** Must be called with 1, 2, 3, ... in order. Fails with SESSION_INVALID after a failed step or out of order. */
   runStep(stepIndex: number): Promise<SimulationReport>;
   /** Destroys the fork. Idempotent; always call it (in `finally`). */
   close(): Promise<void>;
+}
+
+export interface SimulationForkInfo {
+  readonly pid: number | undefined;
+  /** Loopback port of the fork. */
+  readonly port: number;
 }
 
 export interface SessionSimulator {

@@ -217,6 +217,7 @@ Rules:
 - `checks.stateRestored` is `true` in session reports: the fork is never shared, so no other simulation can see
   its state, and it is destroyed on close.
 - Always call `close()` in `finally`. It is idempotent.
+- `session.fork` is `{ pid, port }` of the session's local fork, for tracing (never the upstream URL).
 - Try it from the command line: `npm run sim -- --steps <intent.json>` (see [Reproduce](#reproduce-in-3-minutes)).
 
 | Situation | Caller gets | Fork |

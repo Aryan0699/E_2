@@ -53,7 +53,12 @@ export type {
 } from '../domain/simulation-report.js';
 
 // Simulator boundary.
-export type { SessionSimulator, SimulationSession, Simulator } from './simulator.types.js';
+export type {
+  SessionSimulator,
+  SimulationForkInfo,
+  SimulationSession,
+  Simulator,
+} from './simulator.types.js';
 export {
   SIMULATION_STAGES,
   SIMULATOR_ERROR_CODES,

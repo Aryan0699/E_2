@@ -2,7 +2,7 @@ import type { ExecutionIntent } from '../domain/execution-intent.js';
 import type { SimulationReport } from '../domain/simulation-report.js';
 import { parseIntentForSimulation } from './request-adapter.js';
 import { SimulatorError } from './simulator.errors.js';
-import type { SessionSimulator, SimulationSession } from './simulator.types.js';
+import type { SessionSimulator, SimulationForkInfo, SimulationSession } from './simulator.types.js';
 
 /** A session running on one private fork (implemented by EoaSimulationSession). */
 export interface ForkSession {
@@ -160,6 +160,7 @@ export class ForkSessionPool implements SessionSimulator {
       );
       this.#assertOpen();
       const session = new PooledSession(inner, {
+        fork: Object.freeze({ pid: runtime.pid, port: runtime.port }),
         stepTimeoutMs: this.#options.stepTimeoutMs,
         sessionTimeoutMs: this.#options.sessionTimeoutMs,
         destroy: async (pooled, reason) => {
@@ -236,6 +237,7 @@ export class ForkSessionPool implements SessionSimulator {
 }
 
 interface PooledSessionOptions {
+  readonly fork: SimulationForkInfo;
   readonly stepTimeoutMs: number;
   readonly sessionTimeoutMs: number;
   readonly destroy: (session: PooledSession, reason: CloseReason) => Promise<void>;
@@ -265,6 +267,10 @@ class PooledSession implements SimulationSession {
 
   get stepCount(): number {
     return this.#inner.stepCount;
+  }
+
+  get fork(): SimulationForkInfo {
+    return this.#options.fork;
   }
 
   async runStep(stepIndex: number): Promise<SimulationReport> {

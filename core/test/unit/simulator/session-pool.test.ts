@@ -111,6 +111,9 @@ test('every session gets its own fork, destroyed on close', async () => {
     [{ type: 'session_opened', pid: 100, port: 40_100 }, { type: 'session_opened', pid: 101, port: 40_101 }],
   );
 
+  assert.deepEqual(first.fork, { pid: 100, port: 40_100 });
+  assert.deepEqual(second.fork, { pid: 101, port: 40_101 });
+
   const report = await first.runStep(1);
   assert.equal(report.simulationId, 'sim-100-1');
   assert.deepEqual(runtimes[1]?.steps, [], 'sessions never share a fork');
