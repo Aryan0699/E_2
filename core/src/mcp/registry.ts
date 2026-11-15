@@ -9,6 +9,7 @@ import { resolveMcp, ResolveMcpSchema } from "./mcp_tools/resolve.js";
 import { fiatFetch, FiatFetchSchema } from "./mcp_tools/fiat_fetch.js";
 import { referenceCalculator, ReferenceCalculatorSchema } from "./mcp_tools/reference_calculator.js";
 import { getAbi, GetAbiSchema } from "./mcp_tools/get_abi.js";
+import { readChain, ReadChainSchema, READ_CHAIN_DESCRIPTION } from "./mcp_tools/read_chain.js";
 import { extract, ExtractSchema } from "./mcp_tools/extract.js";
 
 export const tools: ToolDef[] = [
@@ -84,7 +85,15 @@ export const tools: ToolDef[] = [
     inputSchema: GetAbiSchema.shape,
     handler: getAbi,
   }),
-    defineTool({
+  defineTool({
+    name: "read_chain",
+    // Long per-operation description; kept next to the schema in the adapter.
+    description: READ_CHAIN_DESCRIPTION,
+    inputSchema: ReadChainSchema.shape,
+    handler: readChain,
+  }),
+
+      defineTool({
     name: "extract",
     description:
       "Reads the text of web pages or JSON APIs at the given URLs using a headless browser, " +
@@ -95,5 +104,4 @@ export const tools: ToolDef[] = [
     inputSchema: ExtractSchema.shape,
     handler: extract,
   }),
-
 ];
