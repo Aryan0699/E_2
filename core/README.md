@@ -1,0 +1,79 @@
+# core
+
+TypeScript backend daemon. Currently contains the input-firewall integration and
+the encrypted placeholder vault.
+
+## Layout
+
+```
+src/
+  config/env.ts            Validated configuration (zod); the only reader of process.env
+  logger/logger.ts         pino logger with redaction of prompt/value/key fields
+  connectors/sqlcipher/    The only place a database connection is opened
+  repositories/vault/      Vault schema (v4) and data access
+  firewall/                Python worker supervisor, wire protocol, vault bridge, service
+  container.ts             Composition root (wires connector -> repository -> firewall)
+scripts/                   CLI entry points (run firewall, query vault)
+test/                      node:test suites + Python stub worker fixture
+```
+
+## Flow
+
+```
+InputFirewall.run(input)
+  -> PythonWorker (stdio NDJSON) -> input_guardrails.worker
+       Stage 1 canonicalize -> Stage 2 secrets -> Stage 3 injection -> Stage 4 entities
+                                                                         |
+       vault.resolve  <---------------------------------------------------+
+  <- VaultRepository.resolveMappings (one IMMEDIATE transaction, committed)
+       -> placeholders returned to Stage 4 -> sanitized prompt built
+  <- FirewallResult { verdict, sanitizedPrompt, placeholders, ... }
+```
+
+Python never opens the database. The mapping transaction commits before Stage 4
+builds `sanitized_prompt`, preserving the original atomicity guarantee.
+Protocol: [`contracts/firewall-protocol.schema.json`](../contracts/firewall-protocol.schema.json).
+
+## Setup
+
+```bash
+cp .env.example .env          # adjust paths if needed
+npm install
+# Python side (from input_firewall/, see its README): venv, deps, spaCy model, Horizon model
+```
+
+The vault key is created on first use in the OS keyring (Secret Service / Keychain /
+Credential Manager) under `VAULT_KEYRING_SERVICE`, account = SHA-256 of the absolute
+DB path. There is no plaintext fallback.
+
+## Usage
+
+```ts
+import { loadConfig } from './src/config/env.js';
+import { createLogger } from './src/logger/logger.js';
+import { createFirewallContainer } from './src/container.js';
+
+const config = loadConfig();
+const { firewall, vault, close } = createFirewallContainer(config, createLogger(config.log));
+const result = await firewall.run({ userId: 'u1', sessionId: 's1', prompt: 'Send 5 ETH to alice.eth' });
+// result.sanitizedPrompt -> "Send <Number1> ETH to <Eth_name1>"
+await close();
+```
+
+CLI:
+
+```bash
+npm run firewall:run -- --user u1 --session s1 --prompt "Send 5 ETH to alice.eth"
+npm run db:query                                   # counts + all mappings
+npm run db:query -- --user u1 --session s1
+npm run db:query -- --sql "SELECT tag, count(*) n FROM web3_placeholders GROUP BY tag"
+```
+
+`firewall:run` exits 0 on ALLOW/SUSPICIOUS, 1 on BLOCK, 3 on infrastructure failure.
+
+## Checks
+
+```bash
+npm run typecheck
+npm test
+```
