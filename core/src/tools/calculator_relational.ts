@@ -1,31 +1,3 @@
-// Optional dynamic imports for OpenAI Agents SDK and Zod
-let tool: any;
-let z: any;
-
-try {
-    const agents = await import("@openai/agents");
-    tool = agents.tool;
-} catch {
-    // Fallback stub when @openai/agents is not installed
-    tool = (def: any) => def;
-}
-
-try {
-    const zod = await import("zod");
-    z = zod.z;
-} catch {
-    // Fallback stub when zod is not installed
-    z = {
-        object: (shape: any) => ({
-            describe: () => shape,
-            shape
-        }),
-        string: () => ({
-            describe: (d: string) => ({ type: "string", description: d })
-        })
-    };
-}
-
 export interface DatabaseClient {
     fetch(ref: string): Promise<number>;
     save(value: number): Promise<string>;
@@ -36,7 +8,6 @@ export interface CalculationResult {
     expression: string;
 }
 
-
 type Token =
     | { type: "NUMBER"; value: number }
     | { type: "OP"; value: "+" | "-" | "*" | "/" | "^" }
@@ -44,7 +15,7 @@ type Token =
     | { type: "LPAREN" }
     | { type: "RPAREN" };
 
-function tokenizeExpression(expr: string, refValues: Map<string, number>): Token[] {
+export function tokenizeExpression(expr: string, refValues: Map<string, number>): Token[] {
     const tokens: Token[] = [];
     let i = 0;
     const n = expr.length;
@@ -88,7 +59,7 @@ function tokenizeExpression(expr: string, refValues: Map<string, number>): Token
             continue;
         }
 
-        // Match scientific notation numbers: e.g., 1e-5, 2.5e+3, 10, 3.14
+        // Numbers, including scientific notation: 1e-5, 2.5e+3, 10, 3.14
         const numMatch = expr.slice(i).match(/^[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?/);
         if (numMatch) {
             const raw = numMatch[0];
@@ -101,7 +72,7 @@ function tokenizeExpression(expr: string, refValues: Map<string, number>): Token
             continue;
         }
 
-        // Match identifier / reference name: [a-zA-Z_][a-zA-Z0-9_]*
+        // Identifier / reference name: [a-zA-Z_][a-zA-Z0-9_]*
         const idMatch = expr.slice(i).match(/^[a-zA-Z_][a-zA-Z0-9_]*/);
         if (idMatch) {
             const refName = idMatch[0];
@@ -119,7 +90,7 @@ function tokenizeExpression(expr: string, refValues: Map<string, number>): Token
     return tokens;
 }
 
-function evaluateTokens(tokens: Token[]): number {
+export function evaluateTokens(tokens: Token[]): number {
     let cursor = 0;
 
     function peek(): Token | undefined {
@@ -198,13 +169,13 @@ function evaluateTokens(tokens: Token[]): number {
         return left;
     }
 
-    // Exponentiation -> Unary ('^' Exponentiation)? [Right-associative: 2^3^2 = 2^(3^2) = 512]
-    // Handles unary minus precedence: -2^2 = -(2^2) = -4, whereas (-2)^2 = 4
+    // Exponentiation -> Unary ('^' Exponentiation)?
+    // Right-associative: 2^3^2 = 2^(3^2) = 512
+    // Unary minus binds looser than ^: -2^2 = -(2^2) = -4, while (-2)^2 = 4
     function parseExponentiation(): number {
         const next = peek();
         if (next && next.type === "OP" && (next.value === "+" || next.value === "-")) {
             consume();
-            // Unary operator binds looser than exponentiation: -(Base^Exp)
             const operand = parsePowerBase();
             return next.value === "-" ? -operand : operand;
         }
@@ -268,29 +239,25 @@ export async function processReferenceExpression(
     expression: string,
     db: DatabaseClient
 ): Promise<CalculationResult> {
-    // 9. Input validation: Reject empty or whitespace-only expressions
+    // Reject empty or whitespace-only expressions
     if (!expression || !expression.trim()) {
         throw new Error("Expression cannot be empty.");
     }
 
-    // 6. Scientific notation & reference token extraction
-    // Match tokens: standalone scientific/regular numbers or reference names
-    // A reference name starts with [a-zA-Z_] and contains [a-zA-Z0-9_]* (e.g. ref1, a, item_2)
-    // A number literal is digits, optional decimal, optional scientific exponent [eE][+-]?[0-9]+
+    // Extract unique reference names (numbers, incl. scientific notation, are skipped)
     const tokensPattern = /[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?|[a-zA-Z_][a-zA-Z0-9_]*/g;
     const matches = expression.match(tokensPattern) || [];
     const uniqueRefs: string[] = [];
     const seen = new Set<string>();
 
     for (const m of matches) {
-        // If it starts with a letter or underscore, it is an identifier/reference
         if (/^[a-zA-Z_]/.test(m) && !seen.has(m)) {
             seen.add(m);
             uniqueRefs.push(m);
         }
     }
 
-    // 5. Database validation: parallel fetching and explicit validation of each response
+    // Fetch all references in parallel and validate each value
     const refEntries = await Promise.all(
         uniqueRefs.map(async (ref) => {
             let val: number;
@@ -315,18 +282,16 @@ export async function processReferenceExpression(
     );
     const refMap = new Map(refEntries);
 
-    // 8. Safe parsing without new Function()
-    // 1, 2, 3, 6, 7. Tokenize and evaluate with full operator precedence, right-associative powers, and division-by-zero check
-    // Relational operators (>, >=, <, <=, ==, !=) evaluate to 1 (true) or 0 (false)
+    // Safe parsing (no eval / new Function). Relational operators evaluate to 1 or 0.
     const tokens = tokenizeExpression(expression, refMap);
     const finalResult = evaluateTokens(tokens);
 
-    // 4. Validate calculation results before saving
+    // Validate result before saving
     if (!Number.isFinite(finalResult)) {
         throw new Error(`Calculation resulted in an invalid non-finite value: ${finalResult}`);
     }
 
-    // 10. Saving results: only called after successful validation and evaluation
+    // Save only after successful validation and evaluation
     const resultReference: string = await db.save(finalResult);
 
     return {
@@ -334,16 +299,3 @@ export async function processReferenceExpression(
         expression,
     };
 }
-
-export const createCalculatorTool = (db: DatabaseClient) => {
-    return tool({
-        name: "reference_calculator",
-        description: "Calculates mathematical expressions using database references. Input must be a string of references, basic operators (+, -, *, /), powers (^), comparisons (>, >=, <, <=, ==, !=) and parentheses (()). Comparisons return 1 for true and 0 for false. Returns the result reference ID along with the original expression for logging.",
-        parameters: z.object({
-            expression: z.string().describe("The string expression of references, e.g., '(ref1+ref2)*ref3' or 'ref1 >= ref2'")
-        }),
-        async execute({ expression }) {
-            return await processReferenceExpression(expression, db);
-        },
-    });
-};
