@@ -13,6 +13,8 @@ export const SIMULATOR_ERROR_CODES = [
   'REPORT_INVALID',
   'SIMULATION_TIMEOUT',
   'SIMULATION_ABORTED',
+  'SIMULATOR_BUSY',
+  'SESSION_INVALID',
   'INTERNAL_ERROR',
 ] as const;
 
@@ -36,6 +38,7 @@ const RETRYABLE_CODES: ReadonlySet<SimulatorErrorCode> = new Set([
   'RPC_UNAVAILABLE',
   'FORK_START_FAILED',
   'SIMULATION_TIMEOUT',
+  'SIMULATOR_BUSY',
 ]);
 
 export interface SimulatorErrorPayload {

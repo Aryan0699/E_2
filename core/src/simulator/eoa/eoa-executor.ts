@@ -187,6 +187,35 @@ export class EoaExecutor {
   }
 
   async execute(intent: ExecutionIntent): Promise<EoaExecutionResult> {
+    return this.#impersonating(intent, async (account, automine) => ({
+      steps: await this.#executeSteps(account, intent.steps, automine),
+    }));
+  }
+
+  /**
+   * Runs only step `stepIndex` (1-based) on top of whatever the fork already holds. Used by simulation sessions,
+   * where steps 1..N-1 already ran on the same private fork. The caller guarantees the order.
+   */
+  async executeStep(intent: ExecutionIntent, stepIndex: number): Promise<EoaStepExecution> {
+    const step = intent.steps[stepIndex - 1];
+    if (!Number.isSafeInteger(stepIndex) || step === undefined) {
+      throw new SimulatorError(
+        'INVALID_INTENT',
+        'validation',
+        'The requested step does not exist in the execution intent.',
+      );
+    }
+    return this.#impersonating(intent, async (account, automine) => {
+      const started = performance.now();
+      const result = await this.#executeStep(account, step, stepIndex, automine);
+      return { ...result, durationMs: Math.round(performance.now() - started) };
+    });
+  }
+
+  async #impersonating<T>(
+    intent: ExecutionIntent,
+    operation: (account: Address, automine: boolean) => Promise<T>,
+  ): Promise<T> {
     if (intent.account.type !== 'eoa') {
       throw new SimulatorError(
         'INVALID_INTENT',
@@ -199,13 +228,13 @@ export class EoaExecutor {
     let impersonating = false;
     let executionFailed = false;
     let executionError: unknown;
-    let result: EoaExecutionResult | undefined;
+    let result: T | undefined;
 
     try {
       const automine = await this.#client.getAutomine();
       await this.#client.impersonateAccount(account);
       impersonating = true;
-      result = { steps: await this.#executeSteps(account, intent.steps, automine) };
+      result = await operation(account, automine);
     } catch (error) {
       executionFailed = true;
       executionError = error;
@@ -237,7 +266,7 @@ export class EoaExecutor {
         { cause: executionError },
       );
     }
-    return result!;
+    return result as T;
   }
 
   async #executeSteps(
