@@ -1,7 +1,13 @@
 # Transaction Simulator
 
-Runs an `ExecutionIntent` on a local Anvil fork, reverts the fork, and returns a factual `SimulationReport`.
+Runs an `ExecutionIntent` on a local Anvil fork and returns a factual `SimulationReport`.
 It reports what *would* happen. It never decides allow/deny, never signs, and never broadcasts.
+
+Two ways to call it:
+
+- **`simulator.simulate(intent)`**: one-shot, on a shared fork that is snapshotted and reverted around every run.
+- **`sessions.openSession(intent)`**: step by step, on a fork that belongs to that one request (own process, own
+  port, forked at the newest block). The orchestrator uses this; see [Sessions](#sessions-one-fork-per-request).
 
 ```
 Builder → Resolver → Access + Pre-policy → Simulator → Post-policy → Approval → Wallet
@@ -17,14 +23,15 @@ core/src/domain/
   simulation-report.ts    SimulationReport schema
 core/src/simulator/
   simulator.service.ts    SimulatorService (dispatch by account type), SupervisedSimulator (timeout + fork
-                          restart), createSimulatorContainer
-  simulator.types.ts      Simulator interface
+                          restart), startSessionRuntime, createSimulatorContainer
+  simulator.types.ts      Simulator, SessionSimulator, SimulationSession interfaces
+  session-pool.ts         ForkSessionPool: one fork per session, slot cap, timeouts, PID tracking
   simulator.errors.ts     SimulatorError, stable codes and stages
   request-adapter.ts      intent validation, ERC-20 calldata decoding, state-read plan
   report-adapter.ts       facts -> SimulationReport
   chain-fork.ts           RPC client + chain-ID check, snapshot isolation, managed Anvil process
   state-cache.ts          balance, nonce, token and code reads at a pinned block
-  eoa/                    EOA executor, EOA simulator, failure reasons
+  eoa/                    EOA executor, EOA simulator, EOA session, failure reasons
   smart-account/          (later phases)
   index.ts                public API
 ```
@@ -85,15 +92,29 @@ npm run test:sim-e2e     # real Anvil fork (needs anvil on PATH)
 | `ExecutionIntent` | [`contracts/execution-intent.schema.json`](../contracts/execution-intent.schema.json), `domain/execution-intent.ts` | 1–10 steps; only `native_transfer` and exact ERC-20 `transfer(address,uint256)`. Amounts are base-unit decimal strings. |
 | `SimulationReport` | [`contracts/simulation-report.schema.json`](../contracts/simulation-report.schema.json), `domain/simulation-report.ts` | Per-step status, gas, account balances before/after, `notices`, `checks`. |
 | `hashExecutionIntent(intent)` | `domain/execution-intent.ts` | Keccak-256 over a canonical, domain-separated JSON. `report.intentHash` must equal it. |
-| `Simulator.simulate(intent)` | `simulator.types.ts` | The only interface other components should depend on. |
+| `Simulator.simulate(intent)` | `simulator.types.ts` | One-shot simulation. |
+| `SessionSimulator.openSession(intent)` | `simulator.types.ts` | Step-by-step simulation on a private fork; `runStep(N)` returns the report for steps 1..N. |
 | `SimulatorError` | `simulator.errors.ts` | Stable `code` + `stage`; `toPayload()` never contains the raw cause. |
 
 ```ts
 import { createSimulatorContainer, hashExecutionIntent } from './src/simulator/index.js';
 
-const { simulator, close } = await createSimulatorContainer(config, logger);
+const { simulator, sessions, close } = await createSimulatorContainer(config, logger);
+
+// One-shot
 const report = await simulator.simulate(intent);
 if (report.intentHash !== hashExecutionIntent(intent)) throw new Error('integrity failure');
+
+// Step by step (one private fork for this request)
+const session = await sessions.openSession(intent);
+try {
+  for (let n = 1; n <= session.stepCount; n += 1) {
+    const stepReport = await session.runStep(n); // covers steps 1..n
+    if (!stepReport.outcome.allSucceeded) break;
+  }
+} finally {
+  await session.close(); // kills the fork
+}
 await close();
 ```
 
@@ -160,18 +181,70 @@ returns `{ state, recentRestarts, pid }` for health checks. Fork events are logg
 intent data. Try it: `SIMULATOR_TIMEOUT_MS=1 npm run sim -- test/fixtures/simulator/native-transfer.json` prints
 `SIMULATION_TIMEOUT` and exits 1.
 
+## Sessions: one fork per request
+
+`createSimulatorContainer(...).sessions` is a `ForkSessionPool`. Each `openSession(intent)` starts a new Anvil fork
+on a port the OS picks, forked at `SIMULATOR_FORK_BLOCK` (default `latest`, so every request sees the newest
+chain state). Nothing else ever runs on that fork, and `close()` kills it.
+
+```
+openSession(intent) ── spawn anvil --fork-url … --port <free>  ── validate chain, pin start block
+  runStep(1)  ── send s1                    ── report for [s1]          (intentHash = hash of steps[0..1])
+  runStep(2)  ── send s2 on top of s1       ── report for [s1, s2]      (no replay of s1)
+  runStep(3)  ── send s3 on top of s1, s2   ── report for [s1, s2, s3]  (intentHash = hash of the full intent)
+close()       ── kill the process, free the port
+```
+
+**`runStep(N)` returns exactly what `simulate()` returns for the intent cut to its first N steps** (same
+`intentHash`, steps, balances from before step 1 to after step N, gas and notices; only `simulationId` and
+`durationMs` differ). The real-Anvil test `session.integration.test.ts` checks this for every step. So a caller can
+check each step's report against `hashExecutionIntent(cutIntent(intent, N))`, and the last step's hash equals
+`hashExecutionIntent(intent)`.
+
+Rules:
+
+- Steps run once each, in order: 1, 2, 3, … Out of order, repeated, after a failed step, or after an execution
+  error → `SESSION_INVALID`.
+- `checks.stateRestored` is `true` in session reports: the fork is never shared, so no other simulation can see
+  its state, and it is destroyed on close.
+- Always call `close()` in `finally`. It is idempotent.
+
+| Situation | Caller gets | Fork |
+|---|---|---|
+| `SIMULATOR_MAX_SESSIONS` forks alive | waits up to `SIMULATOR_SESSION_WAIT_MS`, then `SIMULATOR_BUSY` (retryable) | none started; no fallback to the shared fork |
+| Opening or one step exceeds `SIMULATOR_TIMEOUT_MS` | `SIMULATION_TIMEOUT` (retryable) | killed; later calls get `SESSION_INVALID` |
+| Session alive longer than `SIMULATOR_SESSION_TIMEOUT_MS` | `SIMULATION_TIMEOUT` on the next call | killed even if never closed |
+| Fork fails to start | `FORK_START_FAILED` (retryable) | one retry on a new port first |
+| `SIMULATOR_MAX_RESTARTS` start failures within `SIMULATOR_RESTART_WINDOW_MS` | `FORK_START_FAILED` immediately | none started |
+| Container closed | `SIMULATION_ABORTED` | all killed |
+| Invalid or non-EOA intent | `INVALID_INTENT` | none started |
+
+The pool tracks every live fork's PID (`pids()`), and the container kills them on process exit. A host killed with
+`SIGKILL` cannot run that hook, so its forks must be cleaned up by the OS or the next deployment.
+`container.sessionStatus()` returns `{ activeSessions, waiting, recentStartFailures, closed }`.
+
+Cost: each session pays one Anvil start (under a second against a local chain in the tests; more against a remote RPC, which also
+serves each fork's first reads). Keep `SIMULATOR_MAX_SESSIONS` within the RPC provider's rate limits.
+
 ## Configuration
 
 All `SIMULATOR_*` variables are listed with defaults in [`core/.env.example`](../core/.env.example).
 The simulator is off unless `SIMULATOR_ENABLED=true`; then `SIMULATOR_FORK_URL` and `SIMULATOR_CHAIN_ID` are required.
+`SIMULATOR_PORT` is the shared fork's port only; session forks always use OS-picked ports.
+
+| Variable | Default | Used by |
+|---|---|---|
+| `SIMULATOR_MAX_SESSIONS` | 4 | most session forks alive at once |
+| `SIMULATOR_SESSION_WAIT_MS` | 10000 | how long `openSession` waits for a free slot |
+| `SIMULATOR_SESSION_TIMEOUT_MS` | 120000 | total lifetime of one session fork |
 
 ## Status
 
 Done (EOA is complete): contracts and `intentHash`, managed Anvil fork, snapshot isolation, state reads, EOA
 execution, nonce and receipt handling, gas accounting, report generation, runtime config, fixed failure reasons
 (mined reverts are replayed read-only on the previous block to find the category), ERC-20 effects from `Transfer`
-events, overall timeout and fork restart, and real Anvil tests for native transfers, ERC-20 tokens including six
-hostile tokens, and recovery from a killed fork.
+events, overall timeout and fork restart, per-request session forks with step-by-step runs, and real Anvil tests for native transfers, ERC-20 tokens including six
+hostile tokens, recovery from a killed fork, and session reports matching one-shot reports step by step.
 
 The hostile tokens are in [`core/test/fixtures/simulator/contracts/`](../core/test/fixtures/simulator/contracts/);
 their bytecode is committed in `tokens.json` so tests need no compiler. To regenerate after editing a contract:

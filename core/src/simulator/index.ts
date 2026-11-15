@@ -53,7 +53,7 @@ export type {
 } from '../domain/simulation-report.js';
 
 // Simulator boundary.
-export type { Simulator } from './simulator.types.js';
+export type { SessionSimulator, SimulationSession, Simulator } from './simulator.types.js';
 export {
   SIMULATION_STAGES,
   SIMULATOR_ERROR_CODES,
@@ -72,6 +72,7 @@ export {
   SupervisedSimulator,
   createSimulatorContainer,
   createSimulatorViemClients,
+  startSessionRuntime,
   startSimulatorRuntime,
 } from './simulator.service.js';
 export type {
@@ -100,6 +101,7 @@ export {
   AnvilForkProcess,
   AnvilSnapshotIsolation,
   createSimulatorRpcClient,
+  findFreeLocalPort,
   parseSnapshotId,
   validateRpcChain,
 } from './chain-fork.js';
@@ -161,6 +163,7 @@ export {
   EoaSimulator,
   createEoaSimulatorFromViem,
   discoverUnnamedTokens,
+  readBaseFee,
   sameObservedState,
 } from './eoa/eoa-simulator.js';
 export type {
@@ -171,3 +174,19 @@ export type {
   EoaSimulatorDependencies,
   EoaSimulatorOptions,
 } from './eoa/eoa-simulator.js';
+
+// Per-request sessions: one private fork per session, steps run one at a time.
+export { EoaSimulationSession, cutIntent } from './eoa/eoa-session.js';
+export type {
+  EoaSessionDependencies,
+  EoaSessionOptions,
+  EoaSessionStepExecutor,
+} from './eoa/eoa-session.js';
+export { ForkSessionPool } from './session-pool.js';
+export type {
+  ForkSession,
+  SessionForkRuntime,
+  SessionPoolEvent,
+  SessionPoolOptions,
+  SessionPoolStatus,
+} from './session-pool.js';

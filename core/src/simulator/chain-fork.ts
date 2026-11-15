@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process';
+import { createServer } from 'node:net';
 
 import { createPublicClient, http, type PublicClient } from 'viem';
 
@@ -376,6 +377,26 @@ async function defaultProbe(rpcUrl: string, expectedChainId: number): Promise<vo
 
 function delay(milliseconds: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, milliseconds));
+}
+
+/**
+ * Asks the OS for a free loopback port. Another process could take it before Anvil binds it; Anvil then exits
+ * during startup and the caller retries with a new port.
+ */
+export function findFreeLocalPort(host: '127.0.0.1' | 'localhost' = DEFAULT_HOST): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const server = createServer();
+    server.unref();
+    server.once('error', reject);
+    server.listen(0, host, () => {
+      const address = server.address();
+      const port = typeof address === 'object' && address !== null ? address.port : undefined;
+      server.close(() => {
+        if (port === undefined) reject(new Error('no port assigned'));
+        else resolve(port);
+      });
+    });
+  });
 }
 
 /** Owns one local Anvil fork from startup through guaranteed process cleanup. */

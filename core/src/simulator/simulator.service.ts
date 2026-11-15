@@ -8,12 +8,23 @@ import type { AppConfig } from '../config/env.js';
 import type { ExecutionIntent } from '../domain/execution-intent.js';
 import type { SimulationReport } from '../domain/simulation-report.js';
 import type { Logger } from '../logger/logger.js';
-import { AnvilForkProcess, createSimulatorRpcClient } from './chain-fork.js';
-import type { ViemEoaClients } from './eoa/eoa-executor.js';
+import { AnvilForkProcess, createSimulatorRpcClient, findFreeLocalPort } from './chain-fork.js';
+import {
+  EoaExecutor,
+  eoaExecutionClientFromViem,
+  type ViemEoaClients,
+} from './eoa/eoa-executor.js';
+import { EoaSimulationSession } from './eoa/eoa-session.js';
 import { createEoaSimulatorFromViem } from './eoa/eoa-simulator.js';
 import { parseIntentForSimulation } from './request-adapter.js';
+import {
+  ForkSessionPool,
+  type SessionForkRuntime,
+  type SessionPoolStatus,
+} from './session-pool.js';
 import { SimulatorError } from './simulator.errors.js';
-import type { Simulator } from './simulator.types.js';
+import type { SessionSimulator, Simulator } from './simulator.types.js';
+import { SimulatorStateReader, stateReadClientFromPublicClient } from './state-cache.js';
 
 /** Per-account-type simulators. Smart-account simulators are added in later phases. */
 export interface AccountSimulators {
@@ -57,10 +68,14 @@ export interface SimulatorStatus {
 }
 
 export interface SimulatorContainer {
+  /** One-shot simulation on the shared, supervised fork. */
   readonly simulator: Simulator;
-  /** Local loopback URL only; the upstream fork URL is never exposed. */
+  /** Step-by-step simulation; every session gets its own fork on its own port. */
+  readonly sessions: SessionSimulator;
+  /** Local loopback URL of the shared fork only; the upstream fork URL is never exposed. */
   readonly rpcUrl: string;
   status(): SimulatorStatus;
+  sessionStatus(): SessionPoolStatus;
   close(): Promise<void>;
 }
 
@@ -331,6 +346,68 @@ export async function startSimulatorRuntime(
   }
 }
 
+const SESSION_FORK_START_ATTEMPTS = 2;
+
+/**
+ * Starts one private fork for one session, on a port the OS picks. The fork follows SIMULATOR_FORK_BLOCK, so with
+ * the default `latest` every session starts from the newest block.
+ */
+export async function startSessionRuntime(
+  simulatorConfig: SimulatorConfig & { readonly forkUrl: string; readonly chainId: number },
+): Promise<SessionForkRuntime> {
+  let fork: AnvilForkProcess | undefined;
+  let info: Awaited<ReturnType<AnvilForkProcess['start']>> | undefined;
+  for (let attempt = 1; info === undefined; attempt += 1) {
+    fork = new AnvilForkProcess({
+      anvilBin: simulatorConfig.anvilBin,
+      forkUrl: simulatorConfig.forkUrl,
+      chainId: simulatorConfig.chainId,
+      host: simulatorConfig.host,
+      port: await findFreeLocalPort(simulatorConfig.host),
+      ...(simulatorConfig.forkBlockNumber === undefined
+        ? {}
+        : { forkBlockNumber: simulatorConfig.forkBlockNumber }),
+      startupTimeoutMs: simulatorConfig.startupTimeoutMs,
+      shutdownTimeoutMs: simulatorConfig.shutdownTimeoutMs,
+      pollIntervalMs: simulatorConfig.pollIntervalMs,
+    });
+    try {
+      info = await fork.start();
+    } catch (error) {
+      // The OS-picked port may have been taken before Anvil bound it; try once more on a new port.
+      if (attempt >= SESSION_FORK_START_ATTEMPTS) throw error;
+    }
+  }
+  const started = fork!;
+
+  try {
+    const clients = createSimulatorViemClients({
+      rpcUrl: info.rpcUrl,
+      timeoutMs: simulatorConfig.rpcTimeoutMs,
+      retryCount: simulatorConfig.rpcRetryCount,
+    });
+    const dependencies = {
+      stateReader: new SimulatorStateReader(stateReadClientFromPublicClient(clients.publicClient)),
+      executor: new EoaExecutor(eoaExecutionClientFromViem(clients), {
+        receiptTimeoutMs: simulatorConfig.receiptTimeoutMs,
+        receiptPollIntervalMs: simulatorConfig.receiptPollIntervalMs,
+      }),
+      chainClient: {
+        getChainId: () => clients.publicClient.getChainId(),
+        getBlock: (args: { readonly blockNumber: bigint }) => clients.publicClient.getBlock(args),
+      },
+    };
+    return {
+      pid: info.pid,
+      openSession: (intent) => EoaSimulationSession.open(intent, dependencies),
+      close: () => started.stop(),
+    };
+  } catch (error) {
+    await started.stop();
+    throw error;
+  }
+}
+
 /** Starts the supervised fork and returns the production simulator. */
 export async function createSimulatorContainer(
   config: AppConfig,
@@ -362,13 +439,55 @@ export async function createSimulatorContainer(
     },
   );
 
-  const first = await supervisor.start();
+  const sessions = new ForkSessionPool(
+    () => startSessionRuntime({ ...simulatorConfig, forkUrl, chainId }),
+    {
+      maxSessions: simulatorConfig.maxSessions,
+      acquireTimeoutMs: simulatorConfig.sessionWaitMs,
+      stepTimeoutMs: simulatorConfig.timeoutMs,
+      sessionTimeoutMs: simulatorConfig.sessionTimeoutMs,
+      maxStartFailures: Math.max(1, simulatorConfig.maxRestarts),
+      startFailureWindowMs: simulatorConfig.restartWindowMs,
+      // Codes and local pids only, never URLs, intents or chain data.
+      onEvent: (event) => {
+        if (event.type === 'session_opened' || event.type === 'session_closed') {
+          log.debug({ event: event.type, ...('pid' in event ? { pid: event.pid } : {}), ...('reason' in event ? { reason: event.reason } : {}) }, 'simulation session event');
+        } else {
+          log.warn({ event: event.type, ...('code' in event ? { code: event.code } : {}) }, 'simulation session event');
+        }
+      },
+    },
+  );
+
+  // Session forks are child processes; kill them if the host exits without closing the container.
+  const killSessionForks = () => {
+    for (const pid of sessions.pids()) {
+      try {
+        process.kill(pid, 'SIGKILL');
+      } catch {
+        // Already gone.
+      }
+    }
+  };
+  process.once('exit', killSessionForks);
+
+  let first: SimulatorRuntime;
+  try {
+    first = await supervisor.start();
+  } catch (error) {
+    process.removeListener('exit', killSessionForks);
+    await sessions.close();
+    throw error;
+  }
   return {
     simulator: supervisor,
+    sessions,
     rpcUrl: first.rpcUrl,
     status: () => supervisor.status(),
+    sessionStatus: () => sessions.status(),
     async close() {
-      await supervisor.close();
+      await Promise.all([supervisor.close(), sessions.close()]);
+      process.removeListener('exit', killSessionForks);
       log.info('transaction simulator stopped');
     },
   };
