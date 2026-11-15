@@ -16,7 +16,8 @@ core/src/domain/
   execution-intent.ts     ExecutionIntent schema + canonical hashExecutionIntent
   simulation-report.ts    SimulationReport schema
 core/src/simulator/
-  simulator.service.ts    SimulatorService (dispatch by account type) + createSimulatorContainer
+  simulator.service.ts    SimulatorService (dispatch by account type), SupervisedSimulator (timeout + fork
+                          restart), createSimulatorContainer
   simulator.types.ts      Simulator interface
   simulator.errors.ts     SimulatorError, stable codes and stages
   request-adapter.ts      intent validation, ERC-20 calldata decoding, state-read plan
@@ -142,6 +143,23 @@ token moved exactly as the steps say.
 
 Impersonation is only used inside the local fork. No private key is used or needed.
 
+### Timeout and fork recovery
+
+`createSimulatorContainer` returns a `SupervisedSimulator` that owns the Anvil process:
+
+| Situation | What the caller gets | What happens to the fork |
+|---|---|---|
+| Simulation exceeds `SIMULATOR_TIMEOUT_MS` (queue wait + run) | `SIMULATION_TIMEOUT`, retryable | Discarded and restarted on the next call. Killing it guarantees the abandoned run cannot keep changing state; other simulations queued on it fail and can be retried. |
+| Snapshot restore failed | `RESTORE_FAILED` | Discarded and restarted on the next call |
+| Anvil process died | the next call simply works | Restarted before that call |
+| More than `SIMULATOR_MAX_RESTARTS` restarts within `SIMULATOR_RESTART_WINDOW_MS` | `FORK_START_FAILED`, retryable, immediately | No restart until the window passes |
+| Invalid intent | `INVALID_INTENT` | Untouched |
+
+Restarts wait `SIMULATOR_RESTART_BACKOFF_MS`, doubling per restart in the window (max 30 s). `container.status()`
+returns `{ state, recentRestarts, pid }` for health checks. Fork events are logged with codes only, never URLs or
+intent data. Try it: `SIMULATOR_TIMEOUT_MS=1 npm run sim -- test/fixtures/simulator/native-transfer.json` prints
+`SIMULATION_TIMEOUT` and exits 1.
+
 ## Configuration
 
 All `SIMULATOR_*` variables are listed with defaults in [`core/.env.example`](../core/.env.example).
@@ -149,17 +167,16 @@ The simulator is off unless `SIMULATOR_ENABLED=true`; then `SIMULATOR_FORK_URL` 
 
 ## Status
 
-Done: contracts and `intentHash`, managed Anvil fork, snapshot isolation, state reads, EOA execution, nonce and
-receipt handling, gas accounting, report generation, runtime config, fixed failure reasons (mined reverts are
-replayed read-only on the previous block to find the category), ERC-20 effects from `Transfer` events, and real Anvil
-tests for native transfers and ERC-20 tokens including six hostile tokens.
+Done (EOA is complete): contracts and `intentHash`, managed Anvil fork, snapshot isolation, state reads, EOA
+execution, nonce and receipt handling, gas accounting, report generation, runtime config, fixed failure reasons
+(mined reverts are replayed read-only on the previous block to find the category), ERC-20 effects from `Transfer`
+events, overall timeout and fork restart, and real Anvil tests for native transfers, ERC-20 tokens including six
+hostile tokens, and recovery from a killed fork.
 
 The hostile tokens are in [`core/test/fixtures/simulator/contracts/`](../core/test/fixtures/simulator/contracts/);
 their bytecode is committed in `tokens.json` so tests need no compiler. To regenerate after editing a contract:
 `forge build --contracts core/test/fixtures/simulator/contracts --use 0.8.28`, then copy each artifact's
 `bytecode.object` into `tokens.json`.
 
-Not done yet (in order):
-
-1. **Overall timeout and fork restart** after a crash or a failed restore.
-2. Later phases: SimpleAccount (ERC-4337), then Kernel session keys. Today any non-`eoa` account returns `INVALID_INTENT`.
+Next phases: SimpleAccount (ERC-4337), then Kernel session keys (`simulator/smart-account/`). Today any non-`eoa`
+account returns `INVALID_INTENT`.

@@ -56,6 +56,10 @@ test('parses a pinned simulator configuration', () => {
     rpcRetryCount: 2,
     receiptTimeoutMs: 60_000,
     receiptPollIntervalMs: 50,
+    timeoutMs: 30_000,
+    maxRestarts: 3,
+    restartWindowMs: 300_000,
+    restartBackoffMs: 500,
   });
 });
 

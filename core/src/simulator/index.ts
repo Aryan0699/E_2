@@ -69,13 +69,19 @@ export type {
 
 export {
   SimulatorService,
+  SupervisedSimulator,
   createSimulatorContainer,
   createSimulatorViemClients,
+  startSimulatorRuntime,
 } from './simulator.service.js';
 export type {
   AccountSimulators,
   SimulatorContainer,
+  SimulatorRuntime,
   SimulatorRuntimeClientOptions,
+  SimulatorStatus,
+  SimulatorSupervisorEvent,
+  SupervisedSimulatorOptions,
 } from './simulator.service.js';
 
 // Request and report adapters.

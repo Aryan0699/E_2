@@ -75,6 +75,10 @@ const EnvSchema = z.object({
   SIMULATOR_RPC_RETRY_COUNT: z.coerce.number().int().nonnegative().default(0),
   SIMULATOR_RECEIPT_TIMEOUT_MS: positiveInt.default(60_000),
   SIMULATOR_RECEIPT_POLL_INTERVAL_MS: positiveInt.default(50),
+  SIMULATOR_TIMEOUT_MS: positiveInt.default(30_000),
+  SIMULATOR_MAX_RESTARTS: z.coerce.number().int().nonnegative().default(3),
+  SIMULATOR_RESTART_WINDOW_MS: positiveInt.default(300_000),
+  SIMULATOR_RESTART_BACKOFF_MS: z.coerce.number().int().nonnegative().default(500),
 }).superRefine((env, ctx) => {
   if (!env.SIMULATOR_ENABLED) return;
   if (env.SIMULATOR_FORK_URL === undefined) {
@@ -145,6 +149,13 @@ export interface AppConfig {
     readonly rpcRetryCount: number;
     readonly receiptTimeoutMs: number;
     readonly receiptPollIntervalMs: number;
+    /** Overall limit for one simulation, including queue wait. On timeout the fork is discarded and restarted. */
+    readonly timeoutMs: number;
+    /** Fork restarts allowed within restartWindowMs before the simulator fails fast. */
+    readonly maxRestarts: number;
+    readonly restartWindowMs: number;
+    /** First restart delay; doubles with each restart in the window. */
+    readonly restartBackoffMs: number;
   };
 }
 
@@ -225,6 +236,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       rpcRetryCount: e.SIMULATOR_RPC_RETRY_COUNT,
       receiptTimeoutMs: e.SIMULATOR_RECEIPT_TIMEOUT_MS,
       receiptPollIntervalMs: e.SIMULATOR_RECEIPT_POLL_INTERVAL_MS,
+      timeoutMs: e.SIMULATOR_TIMEOUT_MS,
+      maxRestarts: e.SIMULATOR_MAX_RESTARTS,
+      restartWindowMs: e.SIMULATOR_RESTART_WINDOW_MS,
+      restartBackoffMs: e.SIMULATOR_RESTART_BACKOFF_MS,
     },
   });
 }
