@@ -1,5 +1,5 @@
 import { pino, type Logger } from 'pino';
-import type { AppConfig } from '../config/env.js';
+import { getConfig, type AppConfig } from '../config/env.js';
 
 export type { Logger };
 
@@ -30,7 +30,7 @@ export interface LoggerOptions {
 }
 
 export function createLogger(config: AppConfig['log'], options: LoggerOptions = {}): Logger {
-  const { service = 'core', fd = 1 } = options;
+  const { service = 'core', fd = config.fd } = options;
   const base = {
     level: config.level,
     base: { service },
@@ -47,4 +47,17 @@ export function createLogger(config: AppConfig['log'], options: LoggerOptions = 
     });
   }
   return pino(base, pino.destination({ fd, sync: false }));
+}
+
+let root: Logger | null = null;
+
+/** Process-wide root logger, built from getConfig() on first use. Use `.child({ module })`. */
+export function getLogger(): Logger {
+  root ??= createLogger(getConfig().log);
+  return root;
+}
+
+/** Replace the process-wide logger (e.g. a CLI that logs to stderr, or tests). */
+export function setLogger(logger: Logger | null): void {
+  root = logger;
 }

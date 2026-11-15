@@ -1,0 +1,433 @@
+import {
+  TransactionReceiptNotFoundError,
+  erc20Abi,
+  parseEventLogs,
+  type Address,
+  type Hash,
+  type Hex,
+  type PublicClient,
+  type TestClient,
+  type WalletClient,
+} from 'viem';
+
+import type { ExecutionIntent, ExecutionStep } from '../../domain/execution-intent.js';
+import { classifyRejection, classifyRevert, type FailureReason } from './failure-reasons.js';
+import { SimulatorError } from '../simulator.errors.js';
+
+const DEFAULT_RECEIPT_TIMEOUT_MS = 60_000;
+const DEFAULT_RECEIPT_POLL_INTERVAL_MS = 50;
+
+export type EoaStepStatus = 'success' | 'reverted' | 'rejected' | 'not_run';
+
+export type EoaStepReasonCode = FailureReason;
+
+/** A raw receipt log, as returned by the node. */
+export interface EoaLog {
+  readonly address: Address;
+  readonly topics: readonly Hex[];
+  readonly data: Hex;
+}
+
+/** A decoded ERC-20 Transfer event, as emitted. Events can lie: balances are the source of truth. */
+export interface TokenTransfer {
+  readonly token: Address;
+  readonly from: Address;
+  readonly to: Address;
+  readonly value: bigint;
+}
+
+export interface EoaStepExecution {
+  readonly index: number;
+  readonly kind: ExecutionStep['kind'];
+  readonly status: EoaStepStatus;
+  readonly reasonCode: EoaStepReasonCode | null;
+  readonly txHash?: Hash;
+  readonly gasUsed?: bigint;
+  readonly effectiveGasPrice?: bigint;
+  readonly gasLimit?: bigint;
+  readonly maxFeePerGas?: bigint;
+  readonly maxPriorityFeePerGas?: bigint;
+  /** ERC-20 Transfer events emitted by a successful step (empty otherwise). */
+  readonly transfers?: readonly TokenTransfer[];
+  readonly durationMs: number;
+}
+
+export interface EoaExecutionResult {
+  readonly steps: readonly EoaStepExecution[];
+}
+
+export interface EoaTransactionRequest {
+  readonly account: Address;
+  readonly to: Address;
+  readonly value: bigint;
+  readonly data?: Hex;
+  readonly gas?: bigint;
+  readonly maxFeePerGas?: bigint;
+  readonly maxPriorityFeePerGas?: bigint;
+  readonly nonce: number;
+}
+
+export interface EoaReceipt {
+  readonly status: 'success' | 'reverted';
+  readonly blockNumber: bigint;
+  readonly gasUsed: bigint;
+  readonly effectiveGasPrice: bigint;
+  readonly logs: readonly EoaLog[];
+}
+
+export interface EoaTransactionDetails {
+  readonly gas: bigint;
+  readonly maxFeePerGas: bigint | null;
+  readonly maxPriorityFeePerGas: bigint | null;
+  readonly gasPrice: bigint | null;
+}
+
+export interface EoaExecutionClient {
+  impersonateAccount(address: Address): Promise<void>;
+  stopImpersonatingAccount(address: Address): Promise<void>;
+  getAutomine(): Promise<boolean>;
+  getPendingNonce(address: Address): Promise<number>;
+  sendTransaction(request: EoaTransactionRequest): Promise<Hash>;
+  mineBlock(): Promise<void>;
+  getTransactionReceipt(hash: Hash): Promise<EoaReceipt | null>;
+  getTransaction(hash: Hash): Promise<EoaTransactionDetails>;
+  dropTransaction(hash: Hash): Promise<void>;
+  /** Read-only re-run of a request at a block; rejects with the node's error when the call reverts. */
+  replayCall(request: EoaTransactionRequest, blockNumber: bigint): Promise<void>;
+}
+
+export interface EoaExecutorOptions {
+  readonly receiptTimeoutMs?: number;
+  readonly receiptPollIntervalMs?: number;
+}
+
+export interface ViemEoaClients {
+  readonly publicClient: PublicClient;
+  readonly testClient: TestClient<'anvil'>;
+  readonly walletClient: WalletClient;
+}
+
+/** Adapts viem clients to the narrow EOA executor boundary. */
+export function eoaExecutionClientFromViem(clients: ViemEoaClients): EoaExecutionClient {
+  const { publicClient, testClient, walletClient } = clients;
+  return {
+    impersonateAccount: (address) => testClient.impersonateAccount({ address }),
+    stopImpersonatingAccount: (address) => testClient.stopImpersonatingAccount({ address }),
+    getAutomine: () => testClient.getAutomine(),
+    getPendingNonce: (address) => publicClient.getTransactionCount({
+      address,
+      blockTag: 'pending',
+    }),
+    sendTransaction: (request) => walletClient.sendTransaction({
+      ...request,
+      chain: null,
+    }),
+    mineBlock: async () => {
+      await testClient.mine({ blocks: 1 });
+    },
+    getTransactionReceipt: async (hash) => {
+      try {
+        const receipt = await publicClient.getTransactionReceipt({ hash });
+        return {
+          status: receipt.status,
+          blockNumber: receipt.blockNumber,
+          gasUsed: receipt.gasUsed,
+          effectiveGasPrice: receipt.effectiveGasPrice,
+          logs: receipt.logs.map((log) => ({
+            address: log.address,
+            topics: log.topics,
+            data: log.data,
+          })),
+        };
+      } catch (error) {
+        if (error instanceof TransactionReceiptNotFoundError) return null;
+        throw error;
+      }
+    },
+    getTransaction: async (hash) => {
+      const transaction = await publicClient.getTransaction({ hash });
+      return {
+        gas: transaction.gas,
+        maxFeePerGas: transaction.maxFeePerGas ?? null,
+        maxPriorityFeePerGas: transaction.maxPriorityFeePerGas ?? null,
+        gasPrice: transaction.gasPrice ?? null,
+      };
+    },
+    dropTransaction: async (hash) => {
+      await testClient.dropTransaction({ hash });
+    },
+    replayCall: async (request, blockNumber) => {
+      await publicClient.call({
+        account: request.account,
+        to: request.to,
+        value: request.value,
+        ...(request.data === undefined ? {} : { data: request.data }),
+        ...(request.gas === undefined ? {} : { gas: request.gas }),
+        blockNumber,
+      });
+    },
+  };
+}
+
+export class EoaExecutor {
+  readonly #client: EoaExecutionClient;
+  readonly #receiptTimeoutMs: number;
+  readonly #receiptPollIntervalMs: number;
+
+  constructor(client: EoaExecutionClient, options: EoaExecutorOptions = {}) {
+    this.#client = client;
+    this.#receiptTimeoutMs = positiveInteger(
+      options.receiptTimeoutMs ?? DEFAULT_RECEIPT_TIMEOUT_MS,
+      'The receipt timeout',
+    );
+    this.#receiptPollIntervalMs = positiveInteger(
+      options.receiptPollIntervalMs ?? DEFAULT_RECEIPT_POLL_INTERVAL_MS,
+      'The receipt poll interval',
+    );
+  }
+
+  async execute(intent: ExecutionIntent): Promise<EoaExecutionResult> {
+    if (intent.account.type !== 'eoa') {
+      throw new SimulatorError(
+        'INVALID_INTENT',
+        'validation',
+        'The EOA executor requires an EOA execution account.',
+      );
+    }
+
+    const account = intent.account.address.toLowerCase() as Address;
+    let impersonating = false;
+    let executionFailed = false;
+    let executionError: unknown;
+    let result: EoaExecutionResult | undefined;
+
+    try {
+      const automine = await this.#client.getAutomine();
+      await this.#client.impersonateAccount(account);
+      impersonating = true;
+      result = { steps: await this.#executeSteps(account, intent.steps, automine) };
+    } catch (error) {
+      executionFailed = true;
+      executionError = error;
+    }
+
+    if (impersonating) {
+      try {
+        await this.#client.stopImpersonatingAccount(account);
+      } catch (cleanupError) {
+        throw new SimulatorError(
+          'EXECUTION_FAILED',
+          'execution',
+          'The simulator could not clean up EOA impersonation.',
+          {
+            cause: executionFailed
+              ? new AggregateError([executionError, cleanupError], 'Execution and cleanup both failed.')
+              : cleanupError,
+          },
+        );
+      }
+    }
+
+    if (executionFailed) {
+      if (executionError instanceof SimulatorError) throw executionError;
+      throw new SimulatorError(
+        'EXECUTION_FAILED',
+        'execution',
+        'The simulator could not execute the EOA transaction plan.',
+        { cause: executionError },
+      );
+    }
+    return result!;
+  }
+
+  async #executeSteps(
+    account: Address,
+    steps: readonly ExecutionStep[],
+    automine: boolean,
+  ): Promise<EoaStepExecution[]> {
+    const results: EoaStepExecution[] = [];
+    let stopped = false;
+
+    for (const [offset, step] of steps.entries()) {
+      const index = offset + 1;
+      if (stopped) {
+        results.push(notRunStep(index, step.kind));
+        continue;
+      }
+
+      const started = performance.now();
+      const result = await this.#executeStep(account, step, index, automine);
+      results.push({ ...result, durationMs: Math.round(performance.now() - started) });
+      if (result.status !== 'success') stopped = true;
+    }
+    return results;
+  }
+
+  async #executeStep(
+    account: Address,
+    step: ExecutionStep,
+    index: number,
+    automine: boolean,
+  ): Promise<Omit<EoaStepExecution, 'durationMs'>> {
+    const expectedNonce = await this.#client.getPendingNonce(account);
+    const requestedNonce = parseRequestedNonce(step.nonce);
+    if (requestedNonce === 'out_of_range') {
+      return failedStep(index, step.kind, 'nonce_out_of_range');
+    }
+    if (requestedNonce !== undefined && requestedNonce !== expectedNonce) {
+      return failedStep(index, step.kind, 'nonce_mismatch');
+    }
+
+    const request = buildTransactionRequest(account, step, requestedNonce ?? expectedNonce);
+    let hash: Hash;
+    try {
+      hash = await this.#client.sendTransaction(request);
+    } catch (error) {
+      // The error text is used only to pick a fixed category; it is discarded here.
+      return failedStep(index, step.kind, classifyRejection(error, step.kind));
+    }
+
+    if (!automine) await this.#client.mineBlock();
+    const receipt = await this.#waitForReceipt(hash);
+    if (!receipt) {
+      await this.#client.dropTransaction(hash).catch(() => undefined);
+      return {
+        ...failedStep(index, step.kind, 'receipt_timeout'),
+        txHash: hash,
+      };
+    }
+
+    const transaction = await this.#client.getTransaction(hash);
+    const maxFeePerGas = transaction.maxFeePerGas ?? transaction.gasPrice ?? undefined;
+    const maxPriorityFeePerGas = transaction.maxPriorityFeePerGas
+      ?? transaction.gasPrice
+      ?? undefined;
+    const reasonCode = receipt.status === 'reverted'
+      ? await this.#revertReason(request, step.kind, receipt.blockNumber)
+      : null;
+    return {
+      index,
+      kind: step.kind,
+      status: receipt.status,
+      reasonCode,
+      txHash: hash,
+      gasUsed: receipt.gasUsed,
+      effectiveGasPrice: receipt.effectiveGasPrice,
+      gasLimit: transaction.gas,
+      ...(maxFeePerGas === undefined ? {} : { maxFeePerGas }),
+      ...(maxPriorityFeePerGas === undefined ? {} : { maxPriorityFeePerGas }),
+      transfers: receipt.status === 'success' ? decodeTransferLogs(receipt.logs) : [],
+    };
+  }
+
+  /**
+   * A receipt carries no revert reason. Re-run the call read-only on the state just before the step's block
+   * (earlier steps included) to choose a category.
+   */
+  async #revertReason(
+    request: EoaTransactionRequest,
+    kind: ExecutionStep['kind'],
+    blockNumber: bigint,
+  ): Promise<FailureReason> {
+    if (blockNumber === 0n) return 'out_of_gas_or_unknown';
+    try {
+      await this.#client.replayCall(request, blockNumber - 1n);
+      return classifyRevert(undefined, kind);
+    } catch (replayError) {
+      return classifyRevert(replayError, kind);
+    }
+  }
+
+  async #waitForReceipt(hash: Hash): Promise<EoaReceipt | null> {
+    const deadline = Date.now() + this.#receiptTimeoutMs;
+    for (;;) {
+      const receipt = await this.#client.getTransactionReceipt(hash);
+      if (receipt) return receipt;
+      if (Date.now() >= deadline) return null;
+      await delay(Math.min(this.#receiptPollIntervalMs, Math.max(0, deadline - Date.now())));
+    }
+  }
+}
+
+/**
+ * Decodes ERC-20 Transfer events. Strict: logs that only look like Transfer (wrong number of indexed
+ * arguments, malformed data) are skipped, not guessed.
+ */
+export function decodeTransferLogs(logs: readonly EoaLog[]): TokenTransfer[] {
+  const decoded = parseEventLogs({
+    abi: erc20Abi,
+    eventName: 'Transfer',
+    strict: true,
+    logs: logs.map((log) => ({
+      address: log.address,
+      topics: [...log.topics] as [Hex, ...Hex[]],
+      data: log.data,
+      blockHash: null,
+      blockNumber: null,
+      logIndex: null,
+      transactionHash: null,
+      transactionIndex: null,
+      removed: false,
+    })),
+  });
+  return decoded.map((log) => ({
+    token: log.address.toLowerCase() as Address,
+    from: log.args.from.toLowerCase() as Address,
+    to: log.args.to.toLowerCase() as Address,
+    value: log.args.value,
+  }));
+}
+
+function buildTransactionRequest(
+  account: Address,
+  step: ExecutionStep,
+  nonce: number,
+): EoaTransactionRequest {
+  const common = {
+    account,
+    to: step.to.toLowerCase() as Address,
+    value: BigInt(step.value),
+    nonce,
+    ...(step.gas === undefined ? {} : { gas: BigInt(step.gas) }),
+    ...(step.fees === undefined ? {} : {
+      maxFeePerGas: BigInt(step.fees.maxFeePerGas),
+      maxPriorityFeePerGas: BigInt(step.fees.maxPriorityFeePerGas),
+    }),
+  };
+  return step.kind === 'native_transfer'
+    ? common
+    : { ...common, data: step.data as Hex };
+}
+
+function parseRequestedNonce(value: string | undefined): number | undefined | 'out_of_range' {
+  if (value === undefined) return undefined;
+  const nonce = BigInt(value);
+  return nonce > BigInt(Number.MAX_SAFE_INTEGER) ? 'out_of_range' : Number(nonce);
+}
+
+function failedStep(
+  index: number,
+  kind: ExecutionStep['kind'],
+  reasonCode: EoaStepReasonCode,
+): Omit<EoaStepExecution, 'durationMs'> {
+  return { index, kind, status: 'rejected', reasonCode };
+}
+
+function notRunStep(index: number, kind: ExecutionStep['kind']): EoaStepExecution {
+  return { index, kind, status: 'not_run', reasonCode: null, durationMs: 0 };
+}
+
+function positiveInteger(value: number, name: string): number {
+  if (!Number.isSafeInteger(value) || value <= 0) {
+    throw new SimulatorError(
+      'EXECUTION_CONFIGURATION_INVALID',
+      'execution',
+      `${name} must be a positive integer.`,
+    );
+  }
+  return value;
+}
+
+function delay(milliseconds: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, milliseconds));
+}

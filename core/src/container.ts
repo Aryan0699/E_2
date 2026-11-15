@@ -2,12 +2,16 @@ import type { AppConfig } from './config/env.js';
 import {
   OsKeyringKeyProvider,
   SqlCipherConnector,
-  vaultKeyringAccount,
+  keyringAccountForPath,
+  legacyKeyringAccountForPath,
   type KeyProvider,
 } from './connectors/sqlcipher/index.js';
 import { InputFirewall } from './firewall/index.js';
 import type { Logger } from './logger/logger.js';
 import { ensureVaultSchema, VaultRepository } from './repositories/vault/index.js';
+
+export { createSimulatorContainer } from './simulator/simulator.service.js';
+export type { SimulatorContainer } from './simulator/simulator.service.js';
 
 export interface VaultContainer {
   readonly connector: SqlCipherConnector;
@@ -31,9 +35,11 @@ export function createVaultContainer(config: AppConfig, logger: Logger, options:
   const readonly = options.readonly ?? false;
   const keyProvider =
     options.keyProvider ??
-    new OsKeyringKeyProvider(config.vault.keyringService, vaultKeyringAccount(config.vault.dbPath));
+    new OsKeyringKeyProvider(config.vault.keyringService, keyringAccountForPath(config.vault.dbPath), [
+      legacyKeyringAccountForPath(config.vault.dbPath),
+    ]);
   const connector = new SqlCipherConnector(
-    { path: config.vault.dbPath, keyProvider, busyTimeoutMs: config.vault.busyTimeoutMs, readonly },
+    { path: config.vault.dbPath, keyProvider, busyTimeoutMs: config.vault.busyTimeoutMs, name: 'vault', readonly },
     logger,
   );
   const db = connector.open();

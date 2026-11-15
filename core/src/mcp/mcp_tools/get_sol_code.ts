@@ -1,6 +1,7 @@
 // mcp_tools/get_sol_code.ts
 import { z } from "zod";
 import { ToolError, invalidInput } from "../utils/errors.js";
+import { getContractAddress } from "../../tools/contract_reference.js";
 
 const ETHERSCAN_URL = "https://api.etherscan.io/v2/api";
 const TIMEOUT_MS = 10_000;
@@ -32,16 +33,8 @@ export const GetSolCodeSchema = z.object({
 export type GetSolCodeInput = z.infer<typeof GetSolCodeSchema>;
 
 // Returns the address, or null if the reference is not mapped. Throws if the DB fails.
-// Replace the body with your real query.
 async function resolveReference(reference: string): Promise<string | null> {
-  const key = reference.trim().toLowerCase();
-  // const { rows } = await pool.query(
-  //   "SELECT address FROM contract_references WHERE name = $1 LIMIT 1",
-  //   [key]
-  // );
-  // return rows[0]?.address ?? null;
-  void key;
-  return null;
+  return getContractAddress(reference);
 }
 
 interface ContractSource {

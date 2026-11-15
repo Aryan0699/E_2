@@ -1,0 +1,94 @@
+import fs from 'node:fs';
+import { z } from 'zod';
+import { ACCOUNT_TYPES, OPERATION_KINDS, type PhoneBook, type UserConfigurables } from './policy.types.js';
+
+const Address = z.string().regex(/^0x[0-9a-fA-F]{40}$/);
+const Uint = z.string().regex(/^(0|[1-9][0-9]*)$/);
+const ChainId = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
+
+const AssetLimitSchema = z
+  .object({
+    chainId: ChainId,
+    asset: z.union([z.literal('native'), Address]),
+    amount: Uint,
+  })
+  .strict();
+
+const UserConfigurablesSchema = z
+  .object({
+    version: z.literal('1'),
+    supportedOperations: z.array(z.enum(OPERATION_KINDS)).min(1),
+    allowedChains: z.array(ChainId).min(1),
+    maximumTransactionAmounts: z.array(AssetLimitSchema),
+    maximumGasCosts: z.array(z.object({ chainId: ChainId, amount: Uint }).strict()),
+    dailySpendingLimits: z.array(AssetLimitSchema),
+    autopay: z.object({ enabled: z.boolean(), maximumTransactionAmount: Uint }).strict(),
+  })
+  .strict();
+
+const PhoneBookSchema = z
+  .object({
+    version: z.literal('1'),
+    blocked: z.array(z.object({ address: Address, reason: z.string().trim().min(1).max(300) }).strict()),
+  })
+  .strict();
+
+export class PolicyConfigError extends Error {
+  constructor(readonly file: string, readonly issues: readonly string[], options?: ErrorOptions) {
+    super(`Invalid policy configuration in ${file}:\n  - ${issues.join('\n  - ')}`, options);
+    this.name = 'PolicyConfigError';
+  }
+}
+
+function readJson(file: string): unknown {
+  try {
+    return JSON.parse(fs.readFileSync(file, 'utf8')) as unknown;
+  } catch (cause) {
+    throw new PolicyConfigError(file, ['file must exist and contain valid JSON'], { cause });
+  }
+}
+
+function issues(error: z.ZodError): string[] {
+  return error.issues.map((issue) => `${issue.path.join('.') || '(root)'}: ${issue.message}`);
+}
+
+function ensureUnique(file: string, values: readonly string[], label: string): void {
+  const seen = new Set<string>();
+  for (const value of values) {
+    const key = value.toLowerCase();
+    if (seen.has(key)) throw new PolicyConfigError(file, [`duplicate ${label}: ${value}`]);
+    seen.add(key);
+  }
+}
+
+export function parseUserConfigurables(value: unknown, file = '<memory>'): UserConfigurables {
+  const parsed = UserConfigurablesSchema.safeParse(value);
+  if (!parsed.success) throw new PolicyConfigError(file, issues(parsed.error));
+  ensureUnique(file, parsed.data.allowedChains.map(String), 'allowed chain');
+  ensureUnique(
+    file,
+    parsed.data.maximumTransactionAmounts.map((limit) => `${limit.chainId}:${limit.asset}`),
+    'transaction limit',
+  );
+  ensureUnique(file, parsed.data.maximumGasCosts.map((limit) => String(limit.chainId)), 'gas limit');
+  return parsed.data;
+}
+
+export function parsePhoneBook(value: unknown, file = '<memory>'): PhoneBook {
+  const parsed = PhoneBookSchema.safeParse(value);
+  if (!parsed.success) throw new PolicyConfigError(file, issues(parsed.error));
+  ensureUnique(file, parsed.data.blocked.map((entry) => entry.address), 'blocked address');
+  return parsed.data;
+}
+
+export function loadPolicyConfiguration(paths: {
+  readonly userConfigurables: string;
+  readonly phoneBook: string;
+}): { readonly user: UserConfigurables; readonly phoneBook: PhoneBook } {
+  return {
+    user: parseUserConfigurables(readJson(paths.userConfigurables), paths.userConfigurables),
+    phoneBook: parsePhoneBook(readJson(paths.phoneBook), paths.phoneBook),
+  };
+}
+
+export { ACCOUNT_TYPES };

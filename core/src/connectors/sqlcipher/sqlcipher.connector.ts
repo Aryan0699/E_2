@@ -13,6 +13,8 @@ export interface SqlCipherConnectorOptions {
   readonly path: string;
   readonly keyProvider: KeyProvider;
   readonly busyTimeoutMs: number;
+  /** Short name used in logs, e.g. 'vault' or 'app'. */
+  readonly name?: string;
   /** Open read-only (e.g. for ad-hoc queries). Never creates the file or key. */
   readonly readonly?: boolean;
 }
@@ -29,7 +31,8 @@ const DIR_MODE = 0o700;
 const FILE_MODE = 0o600;
 
 /**
- * Owns the single SQLCipher connection to the vault. Settings mirror the Python
+ * Owns one SQLCipher connection to one database file (vault, app DB, ...).
+ * Settings mirror the Python
  * `SQLCipherEncryption` (SQLCipher 4 format, raw 32-byte key, rollback journal,
  * full sync, in-memory temp store) so the file stays interoperable with
  * `input_guardrails.scripts.check_vault`.
@@ -42,7 +45,7 @@ export class SqlCipherConnector {
   constructor(options: SqlCipherConnectorOptions, logger: Logger) {
     if (!path.isAbsolute(options.path)) throw new SqlCipherConnectorError('UNSAFE_VAULT_PATH');
     this.#options = options;
-    this.#logger = logger.child({ module: 'connector.sqlcipher' });
+    this.#logger = logger.child({ module: 'connector.sqlcipher', db: options.name ?? path.basename(options.path) });
   }
 
   get isOpen(): boolean {
@@ -59,11 +62,11 @@ export class SqlCipherConnector {
     if (this.#db) return this.#db;
     const { path: dbPath, readonly = false } = this.#options;
     const started = performance.now();
-    this.#logger.info({ dbPath, readonly }, 'opening encrypted vault');
+    this.#logger.info({ dbPath, readonly }, 'opening encrypted database');
 
     const existing = this.#prepareFilesystem(dbPath, readonly);
     const key = this.#options.keyProvider.getOrCreateKey({ allowCreate: !existing && !readonly });
-    this.#logger.debug({ createdKey: !existing && !readonly }, 'vault key obtained from OS keyring');
+    this.#logger.debug({ createdKey: !existing && !readonly }, 'database key obtained from OS keyring');
 
     let db: SqliteDatabase | null = null;
     try {
@@ -98,7 +101,7 @@ export class SqlCipherConnector {
     this.#db = db;
     this.#logger.info(
       { dbPath, readonly, created: !existing, durationMs: +(performance.now() - started).toFixed(2) },
-      'encrypted vault opened',
+      'encrypted database opened',
     );
     return db;
   }
@@ -126,7 +129,7 @@ export class SqlCipherConnector {
     if (!this.#db) return;
     this.#db.close();
     this.#db = null;
-    this.#logger.info('encrypted vault closed');
+    this.#logger.info('encrypted database closed');
   }
 
   /** Returns whether a non-empty database already exists. */

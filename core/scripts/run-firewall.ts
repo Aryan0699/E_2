@@ -46,7 +46,14 @@ async function main(): Promise<number> {
     return 2;
   }
 
-  const container = createFirewallContainer(config, logger);
+  let container: ReturnType<typeof createFirewallContainer>;
+  try {
+    container = createFirewallContainer(config, logger);
+  } catch (error) {
+    logger.error({ err: error }, 'could not open the vault');
+    logger.flush();
+    return 3;
+  }
   try {
     const health = await container.firewall.start();
     logger.info({ health }, 'firewall started');

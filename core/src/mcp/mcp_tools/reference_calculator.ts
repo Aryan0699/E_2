@@ -1,8 +1,10 @@
 import { z } from "zod";
+import { randomBytes } from "node:crypto";
 import {
   processReferenceExpression,
   type DatabaseClient,
 } from "../../tools/calculator_relational.js";
+import { execute, queryOne } from "../../db/index.js";
 import { ToolError } from "../utils/errors.js";
 
 export const ReferenceCalculatorSchema = z.object({
@@ -11,13 +13,29 @@ export const ReferenceCalculatorSchema = z.object({
     .describe("Expression over reference names, e.g. (a+b)*c or a >= b"),
 });
 
-// Placeholder until a real database exists. Swap this object later.
+// Backed by the calculator_references table in core/data/app.db.
+// Names are matched exactly (case-sensitive), as the calculator parses them.
 const db: DatabaseClient = {
-  fetch: async () => {
-    throw new ToolError("INTERNAL_ERROR", "Reference database not connected yet");
+  fetch: async (ref) => {
+    const row = queryOne<{ value: number }>(
+      "SELECT value FROM calculator_references WHERE name = ?",
+      [ref]
+    );
+    if (!row) {
+      throw new ToolError("REFERENCE_NOT_FOUND", `Reference "${ref}" is not registered.`, {
+        details: [{ field: "expression", issue: `unknown reference "${ref}"` }],
+      });
+    }
+    return Number(row.value);
   },
-  save: async () => {
-    throw new ToolError("INTERNAL_ERROR", "Reference database not connected yet");
+  save: async (value) => {
+    // Letters, digits and underscores only, so the calculator can parse it back.
+    const name = "calc_" + randomBytes(8).toString("hex");
+    execute(
+      "INSERT INTO calculator_references (name, value, created_at) VALUES (?, ?, ?)",
+      [name, value, Date.now()]
+    );
+    return name;
   },
 };
 

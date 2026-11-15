@@ -5,24 +5,39 @@ import { z } from 'zod';
 /** core/ package root; identical depth from src/config and dist/config. */
 const CORE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
-const absolutePath = z
-  .string()
-  .min(1)
-  .transform((value) => path.resolve(CORE_ROOT, value));
+/** Path relative to core/ (or absolute), resolved to an absolute path. */
+const absolutePath = (fallback: string) =>
+  z
+    .string()
+    .min(1)
+    .transform((value) => path.resolve(CORE_ROOT, value))
+    .prefault(fallback);
 
 const positiveInt = z.coerce.number().int().positive();
+const port = positiveInt.max(65_535);
+const httpUrl = z.string().url().refine(
+  (value) => value.startsWith('http://') || value.startsWith('https://'),
+  'must use HTTP or HTTPS',
+);
 
 const EnvSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   LOG_LEVEL: z.enum(['trace', 'debug', 'info', 'warn', 'error', 'fatal']).default('info'),
   LOG_PRETTY: z.stringbool().default(false),
+  /** stderr by default: stdio MCP servers reserve stdout for protocol messages. */
+  LOG_DESTINATION: z.enum(['stdout', 'stderr']).default('stderr'),
 
-  VAULT_DB_PATH: absolutePath,
+  APP_DB_PATH: absolutePath('./data/app.db'),
+  APP_DB_KEYRING_SERVICE: z.string().min(1).default('wallet-agent/app-db/v1'),
+  APP_DB_BUSY_TIMEOUT_MS: positiveInt.default(5_000),
+  APP_DB_STATEMENT_CACHE_SIZE: positiveInt.default(256),
+
+  VAULT_DB_PATH: absolutePath('./data/firewall_vault.db'),
   VAULT_KEYRING_SERVICE: z.string().min(1).default('input-guardrails/vault/v1'),
   VAULT_BUSY_TIMEOUT_MS: positiveInt.default(5_000),
 
-  FIREWALL_PROJECT_DIR: absolutePath,
-  FIREWALL_PYTHON_BIN: absolutePath,
+  FIREWALL_PROJECT_DIR: absolutePath('../input_firewall'),
+  FIREWALL_PYTHON_BIN: absolutePath('../input_firewall/.venv/bin/python'),
   FIREWALL_WORKER_MODULE: z
     .string()
     .regex(/^[A-Za-z_][\w.]*$/, 'must be a Python module path')
@@ -45,13 +60,54 @@ const EnvSchema = z.object({
     .regex(/^[0-9a-f]{40}$/, 'must be a 40-char commit SHA')
     .optional(),
   FIREWALL_MODEL_DOWNLOAD_TIMEOUT_MS: positiveInt.default(1_800_000),
+
+  SIMULATOR_ENABLED: z.stringbool().default(false),
+  SIMULATOR_ANVIL_BIN: z.string().min(1).default('anvil'),
+  SIMULATOR_FORK_URL: httpUrl.optional(),
+  SIMULATOR_CHAIN_ID: positiveInt.optional(),
+  SIMULATOR_FORK_BLOCK: z.string().regex(/^(latest|0|[1-9][0-9]*)$/).default('latest'),
+  SIMULATOR_HOST: z.enum(['127.0.0.1', 'localhost']).default('127.0.0.1'),
+  SIMULATOR_PORT: port.default(8_545),
+  SIMULATOR_STARTUP_TIMEOUT_MS: positiveInt.default(30_000),
+  SIMULATOR_SHUTDOWN_TIMEOUT_MS: positiveInt.default(5_000),
+  SIMULATOR_POLL_INTERVAL_MS: positiveInt.default(100),
+  SIMULATOR_RPC_TIMEOUT_MS: positiveInt.default(10_000),
+  SIMULATOR_RPC_RETRY_COUNT: z.coerce.number().int().nonnegative().default(0),
+  SIMULATOR_RECEIPT_TIMEOUT_MS: positiveInt.default(60_000),
+  SIMULATOR_RECEIPT_POLL_INTERVAL_MS: positiveInt.default(50),
+  SIMULATOR_TIMEOUT_MS: positiveInt.default(30_000),
+  SIMULATOR_MAX_RESTARTS: z.coerce.number().int().nonnegative().default(3),
+  SIMULATOR_RESTART_WINDOW_MS: positiveInt.default(300_000),
+  SIMULATOR_RESTART_BACKOFF_MS: z.coerce.number().int().nonnegative().default(500),
+}).superRefine((env, ctx) => {
+  if (!env.SIMULATOR_ENABLED) return;
+  if (env.SIMULATOR_FORK_URL === undefined) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['SIMULATOR_FORK_URL'],
+      message: 'is required when SIMULATOR_ENABLED=true',
+    });
+  }
+  if (env.SIMULATOR_CHAIN_ID === undefined) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['SIMULATOR_CHAIN_ID'],
+      message: 'is required when SIMULATOR_ENABLED=true',
+    });
+  }
 });
 
 export type LogLevel = z.infer<typeof EnvSchema>['LOG_LEVEL'];
 
 export interface AppConfig {
   readonly nodeEnv: 'development' | 'test' | 'production';
-  readonly log: { readonly level: LogLevel; readonly pretty: boolean };
+  readonly log: { readonly level: LogLevel; readonly pretty: boolean; readonly fd: 1 | 2 };
+  readonly appDb: {
+    readonly path: string;
+    readonly keyringService: string;
+    readonly busyTimeoutMs: number;
+    readonly statementCacheSize: number;
+  };
   readonly vault: {
     readonly dbPath: string;
     readonly keyringService: string;
@@ -77,6 +133,29 @@ export interface AppConfig {
     };
     /** INPUT_GUARDRAILS_* variables forwarded verbatim to the Python worker. */
     readonly passthroughEnv: Readonly<Record<string, string>>;
+  };
+  readonly simulator: {
+    readonly enabled: boolean;
+    readonly anvilBin: string;
+    readonly forkUrl: string | undefined;
+    readonly chainId: number | undefined;
+    readonly forkBlockNumber: bigint | undefined;
+    readonly host: '127.0.0.1' | 'localhost';
+    readonly port: number;
+    readonly startupTimeoutMs: number;
+    readonly shutdownTimeoutMs: number;
+    readonly pollIntervalMs: number;
+    readonly rpcTimeoutMs: number;
+    readonly rpcRetryCount: number;
+    readonly receiptTimeoutMs: number;
+    readonly receiptPollIntervalMs: number;
+    /** Overall limit for one simulation, including queue wait. On timeout the fork is discarded and restarted. */
+    readonly timeoutMs: number;
+    /** Fork restarts allowed within restartWindowMs before the simulator fails fast. */
+    readonly maxRestarts: number;
+    readonly restartWindowMs: number;
+    /** First restart delay; doubles with each restart in the window. */
+    readonly restartBackoffMs: number;
   };
 }
 
@@ -106,7 +185,13 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
 
   return Object.freeze({
     nodeEnv: e.NODE_ENV,
-    log: { level: e.LOG_LEVEL, pretty: e.LOG_PRETTY },
+    log: { level: e.LOG_LEVEL, pretty: e.LOG_PRETTY, fd: e.LOG_DESTINATION === 'stdout' ? (1 as const) : (2 as const) },
+    appDb: {
+      path: e.APP_DB_PATH,
+      keyringService: e.APP_DB_KEYRING_SERVICE,
+      busyTimeoutMs: e.APP_DB_BUSY_TIMEOUT_MS,
+      statementCacheSize: e.APP_DB_STATEMENT_CACHE_SIZE,
+    },
     vault: {
       dbPath: e.VAULT_DB_PATH,
       keyringService: e.VAULT_KEYRING_SERVICE,
@@ -134,5 +219,40 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       },
       passthroughEnv: Object.freeze(passthroughEnv),
     },
+    simulator: {
+      enabled: e.SIMULATOR_ENABLED,
+      anvilBin: e.SIMULATOR_ANVIL_BIN,
+      forkUrl: e.SIMULATOR_FORK_URL,
+      chainId: e.SIMULATOR_CHAIN_ID,
+      forkBlockNumber: e.SIMULATOR_FORK_BLOCK === 'latest'
+        ? undefined
+        : BigInt(e.SIMULATOR_FORK_BLOCK),
+      host: e.SIMULATOR_HOST,
+      port: e.SIMULATOR_PORT,
+      startupTimeoutMs: e.SIMULATOR_STARTUP_TIMEOUT_MS,
+      shutdownTimeoutMs: e.SIMULATOR_SHUTDOWN_TIMEOUT_MS,
+      pollIntervalMs: e.SIMULATOR_POLL_INTERVAL_MS,
+      rpcTimeoutMs: e.SIMULATOR_RPC_TIMEOUT_MS,
+      rpcRetryCount: e.SIMULATOR_RPC_RETRY_COUNT,
+      receiptTimeoutMs: e.SIMULATOR_RECEIPT_TIMEOUT_MS,
+      receiptPollIntervalMs: e.SIMULATOR_RECEIPT_POLL_INTERVAL_MS,
+      timeoutMs: e.SIMULATOR_TIMEOUT_MS,
+      maxRestarts: e.SIMULATOR_MAX_RESTARTS,
+      restartWindowMs: e.SIMULATOR_RESTART_WINDOW_MS,
+      restartBackoffMs: e.SIMULATOR_RESTART_BACKOFF_MS,
+    },
   });
+}
+
+let cached: AppConfig | null = null;
+
+/** Process-wide config, parsed once from process.env on first use. */
+export function getConfig(): AppConfig {
+  cached ??= loadConfig();
+  return cached;
+}
+
+/** Replace the process-wide config (tests, or entry points that build config themselves). */
+export function setConfig(config: AppConfig | null): void {
+  cached = config;
 }

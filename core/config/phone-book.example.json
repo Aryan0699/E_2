@@ -1,0 +1,9 @@
+{
+  "version": "1",
+  "blocked": [
+    {
+      "address": "0x3333333333333333333333333333333333333333",
+      "reason": "Example blocked recipient"
+    }
+  ]
+}
