@@ -4,18 +4,37 @@ Runs one request through the access layer. The model only proposes; the access l
 the user's wallet signs. Anything signed must match exactly what was checked and approved, and nothing the model can
 see may contain private values.
 
-Code: [`core/src/orchestrator/`](../core/src/orchestrator/) · Tests: [`core/test/unit/orchestrator/`](../core/test/unit/orchestrator/)
+Code: [`core/src/orchestrator/`](../core/src/orchestrator/), storage in
+[`core/src/repositories/orchestrator-runs/`](../core/src/repositories/orchestrator-runs/) ·
+Tests: [`core/test/unit/orchestrator/`](../core/test/unit/orchestrator/),
+[`core/test/unit/repositories/`](../core/test/unit/repositories/)
 
 ```
-orchestrator.types.ts    HostContext, Decision, and the dependency interfaces (resolver, access layer, policy engine,
-                         simulator session, approval manager, wallet adapter)
-orchestrator.result.ts   LLM-facing OrchestratorResult, host-only record, reason-code sanitizers
-orchestrator.ts          Orchestrator.run(intent, context)
-orchestrator.trace.ts    RunTracer: structured trace lines through the shared logger
-adapters/
-  policy-engine.adapter.ts  fits the policy engine (core/src/policy) to the PolicyEngine interface
-index.ts                 public API
+core/src/orchestrator/
+  orchestrator.types.ts      HostContext, Decision, and the dependency interfaces (resolver, access layer, policy
+                             engine, simulator session, approval manager, wallet adapter)
+  orchestrator.result.ts     LLM-facing OrchestratorResult, host-only record, reason-code sanitizers
+  orchestrator.ts            Orchestrator.run(intent, context)
+  orchestrator.trace.ts      RunTracer: structured trace lines through the shared logger
+  simulation-summary.ts      per-step view of the simulation (what each step did on its own, plus totals)
+  adapters/
+    policy-engine.adapter.ts fits the policy engine (core/src/policy) to the PolicyEngine interface
+  index.ts                   public API
+core/src/repositories/orchestrator-runs/
+  orchestrator-runs.repository.ts   save / get / list runs in the orchestrator_runs table
+  run-json.ts                       toJsonString / fromJsonString for the JSON columns
+core/scripts/orchestrate.ts         npm run orchestrate: end-to-end development run
 ```
+
+## Status
+
+| Part | State |
+|---|---|
+| Orchestrator, tracing, run storage | Done |
+| Simulator (per-request session forks) | Done, real ([simulator.md](simulator.md)) |
+| Policy engine | Real (`core/src/policy`), through the adapter below |
+| Resolver, access layer, approval manager, wallet adapter | Not built yet. Interfaces are fixed in `orchestrator.types.ts`; `npm run orchestrate` uses development stand-ins |
+| Intent builder (LLM tool call → `ExecutionIntent`) | Not built yet: the orchestrator expects a ready `ExecutionIntent` |
 
 ## Flow
 
@@ -88,6 +107,16 @@ Never addresses, amounts, calldata, resolved references, error messages or simul
 `hostOnly` is the trusted record (resolved intent, decisions, reports, approval, wallet result, raw error). Keep it
 out of model-visible output and logs.
 
+## Where the data goes
+
+| Output | Audience | Holds | Private values? |
+|---|---|---|---|
+| `result` (returned by `run()`) | the model | status, stage, step index, counts, stable codes | never |
+| logs (shared logger) | operators | ids, stages, decisions, codes, durations, fork pid/port, the `result` | never (unless `ORCHESTRATOR_LOG_RAW`, development only) |
+| `hostOnly` (returned by `run()`) | the host | resolved intent, decisions, reports, per-step summary, approval, wallet result, error | yes |
+| `orchestrator_runs` table (encrypted) | the host, and the user it belongs to | request as received, resolved request, final report, `hostOnly`, `result` | yes |
+| approval screen | the user | what they are about to sign, from the resolved intent and reports | yes, by design |
+
 ## Tracing
 
 The orchestrator logs through the shared logger in [`core/src/logger`](../core/src/logger/logger.ts)
@@ -111,12 +140,21 @@ simulation session closed 3ms
 stage started approval → stage finished approval allow
 stage started execute → stage finished execute allow
 run finished status=execution_succeeded
+run output (llm)                          result = the exact LLM-facing result
+run output (raw, private)                 (warn; only with ORCHESTRATOR_LOG_RAW=true) raw = the host-only record
 ```
 
 Every started stage is finished, including on deny and error paths (`decision: deny` with `reasonCode`, or
 `decision: error` with `errorCode` for simulator failures). Allowed fields: `runId`, `requestId`, `stepIndex`,
-`stage`, `decision`, `reasonCode`, `errorCode`, `status`, `durationMs`, and the local fork's `forkPid`/`forkPort`.
-Never addresses, amounts, calldata, reference values, report contents or error messages; the tests check this.
+`stage`, `decision`, `reasonCode`, `errorCode`, `status`, `durationMs`, the local fork's `forkPid`/`forkPort`, and
+`result` (the LLM-facing result, which holds only statuses, codes and step indexes). By default, never addresses,
+amounts, calldata, reference values, report contents or error messages; the tests check this.
+
+**Raw output.** `ORCHESTRATOR_LOG_RAW=true` (or `logRawOutput: true`) adds one `run output (raw, private)` line
+with the host-only record: resolved intent with real addresses and amounts, every decision, simulation reports,
+approval and wallet result. It is serialized like the `orchestrator_runs` table (bigints as strings, errors reduced
+to name/code/stage, so error messages still never appear). It is off by default and **refused when
+`NODE_ENV=production`**: the logs are plain text, while `orchestrator_runs` keeps the same record encrypted.
 
 Levels: `info` shows outcomes (finished stages, session open/close, run start/finish); `debug` adds every stage start.
 Set `LOG_LEVEL=debug LOG_PRETTY=true`, or use `npm run orchestrate -- --trace`.
@@ -150,7 +188,7 @@ shape. `simulator` is the simulator container's `sessions` (`SessionSimulator`, 
 
 After `run()` returns, the host stores the run with `saveOrchestratorRun({ run, raw, context })` from
 [`core/src/repositories/orchestrator-runs`](../core/src/repositories/orchestrator-runs/). The orchestrator itself has
-no database code. One table in the encrypted app database (`core/data/app.db`, migration 1):
+no database code. One table in the encrypted app database (`core/data/app.db`, migrations 1 and 2):
 
 | Column | Holds |
 |---|---|
@@ -161,7 +199,14 @@ no database code. One table in the encrypted app database (`core/data/app.db`, m
 | `raw_json` | the intent exactly as received (may still hold references) |
 | `final_json` | the host-only record: resolved intent, every decision, every step report, approval, wallet result |
 | `result_json` | the LLM-facing result |
+| `intent_json` | the resolved request, in `ExecutionIntent` format (migration 2); null if resolution failed |
+| `report_json` | the final simulation report, in `SimulationReport` format (migration 2): the last simulated step's report, covering steps 1..N (the whole intent when every step passed); null if nothing was simulated |
 | `created_at` | unix milliseconds |
+
+`final_json.simulation` adds a per-step summary built by the orchestrator (`buildSimulationSummary`): the simulator
+runs each step once on one fork and its report for step N covers steps 1..N, so the summary splits that into each
+step's own effect (status, gas, ETH and token change; step N's change = balance after N − balance after N−1) plus
+the totals.
 
 The JSON columns are checked with `json_valid` by the database. `toJsonString` / `fromJsonString` do the
 conversion: bigints become decimal strings, `undefined` is dropped, and errors are reduced to `{ name, code, stage }`
@@ -196,8 +241,8 @@ npm run orchestrate -- test/fixtures/orchestrator/over-limit.json          # pre
 The local policy config allows chain 31337 with a 2 ETH per-transaction limit and blocks one address; the
 `config/*.json` copies are gitignored. `--policy <file>` and `--phone-book <file>` point elsewhere. `--yes` approves
 without asking. `--save` stores the run in `orchestrator_runs` and prints its id (the database key is kept in the
-OS keyring; set `APP_DB_PATH` to use another file). `--trace` prints the full trace (debug, pretty) to stderr. `--host-record <file>` writes the
-host-only record (resolved intent, decisions, reports, approval, wallet result) to a file readable only by you; it
+OS keyring; set `APP_DB_PATH` to use another file). `--trace` prints the full trace (debug, pretty) to stderr.
+`--host-record <file>` writes the host-only record (resolved intent, decisions, reports, approval, wallet result) to a file readable only by you; it
 contains real addresses and amounts. Without a terminal and without `--yes`, approval is rejected
 (`no_interactive_approver`). stdout carries only the LLM-facing result; stderr shows the approval screen, the
 logs (including the wallet's mined transactions) and, marked `HOST ONLY`, the policy engine's full messages. Those
@@ -207,11 +252,19 @@ messages are printed for the developer but never logged, because they can contai
 
 ```bash
 cd core
-node --import tsx --test test/unit/orchestrator/*.test.ts
+node --import tsx --test test/unit/orchestrator/*.test.ts test/unit/repositories/*.test.ts
+npm test        # everything
 ```
 
-46 deterministic tests with fakes (37 orchestrator, 9 policy adapter): call order, concurrent pre-checks, no overlap between steps, every deny and throw
-path, integrity checks, partial wallet execution, frozen data, and a leakage test that seeds private values into
-every dependency and checks none reach the result or the logs. The adapter tests run the real policy engine,
-including a blocked recipient whose private note must not reach the result. Trace tests check the full line order of
-a run, that every started stage is finished on every deny and error path, and that every line has the runId.
+68 deterministic tests, no chain needed:
+
+- **Orchestrator (43):** call order, concurrent pre-checks, no overlap between steps, every deny and throw path,
+  integrity checks, partial wallet execution, frozen data, the per-step summary, and a leakage test that seeds
+  private values into every dependency and checks none reach the result or the logs. Trace tests check the full line
+  order of a run, that every started stage is finished on every deny and error path, that every line has the runId,
+  and the raw-output switch.
+- **Policy adapter (9):** runs the real policy engine, including a blocked recipient whose private note must not
+  reach the result.
+- **Simulation summary (4):** per-step ETH and token changes add up to the totals.
+- **Run storage (12):** a real encrypted database file: JSON round-trips, all columns for successful, partial and
+  failed runs, write-once, per-user listing, and the database's own JSON checks.

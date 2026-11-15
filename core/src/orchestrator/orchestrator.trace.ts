@@ -1,5 +1,6 @@
 import type { Logger } from '../logger/logger.js';
-import type { OrchestratorStage } from './orchestrator.result.js';
+import { toJsonString } from '../repositories/orchestrator-runs/run-json.js';
+import type { HostOnlyRecord, OrchestratorResult, OrchestratorStage } from './orchestrator.result.js';
 
 export type TraceDecision = 'allow' | 'deny' | 'error';
 
@@ -46,6 +47,24 @@ export class RunTracer {
   }): void {
     const { stepIndex, ...rest } = fields;
     this.#log?.info({ ...this.#ids, ...rest, ...(stepIndex === null ? {} : { stepIndex }) }, 'run finished');
+  }
+
+  /** The exact result returned to the LLM. Safe by construction: statuses, codes, step indexes and counts only. */
+  runOutput(result: OrchestratorResult): void {
+    this.#log?.info({ ...this.#ids, result }, 'run output (llm)');
+  }
+
+  /**
+   * The host-only record: real addresses, amounts, reports, decisions. Only when explicitly enabled (development).
+   * Serialized like the orchestrator_runs table: bigints as strings, errors reduced to name/code/stage.
+   */
+  runRawOutput(hostOnly: HostOnlyRecord): void {
+    if (!this.#log) return;
+    try {
+      this.#log.warn({ ...this.#ids, raw: JSON.parse(toJsonString(hostOnly)) as unknown }, 'run output (raw, private)');
+    } catch {
+      this.#log.warn({ ...this.#ids, errorCode: 'raw_output_unserializable' }, 'run output (raw, private)');
+    }
   }
 
   stage(stage: OrchestratorStage, stepIndex: number | null = null): StageSpan {

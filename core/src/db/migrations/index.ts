@@ -49,4 +49,17 @@ export const APP_MIGRATIONS: readonly Migration[] = [
       CREATE INDEX orchestrator_runs_request ON orchestrator_runs(request_id);
     `),
   },
+  {
+    version: 2,
+    name: 'add_orchestrator_runs_intent_and_report',
+    // intent_json: the resolved request, in ExecutionIntent format (null if resolution failed).
+    // report_json: the final simulation report, in SimulationReport format: the report of the last simulated step,
+    //              covering steps 1..N (the whole intent when every step passed); null if nothing was simulated.
+    up: (db) => db.exec(`
+      ALTER TABLE orchestrator_runs
+        ADD COLUMN intent_json TEXT CHECK (intent_json IS NULL OR json_valid(intent_json));
+      ALTER TABLE orchestrator_runs
+        ADD COLUMN report_json TEXT CHECK (report_json IS NULL OR json_valid(report_json));
+    `),
+  },
 ];

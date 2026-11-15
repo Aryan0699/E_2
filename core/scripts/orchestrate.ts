@@ -247,8 +247,10 @@ async function main(): Promise<number> {
 
 main().then(
   (code) => process.exit(code),
-  () => {
-    err('orchestrate CLI failed');
+  (error: unknown) => {
+    // Name and code only: messages can hold private values or RPC URLs.
+    const code = (error as { code?: unknown } | null)?.code;
+    err(`orchestrate CLI failed: ${error instanceof Error ? error.name : typeof error}${typeof code === 'string' ? ` (${code})` : ''}`);
     process.exit(1);
   },
 );

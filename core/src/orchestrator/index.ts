@@ -29,3 +29,5 @@ export type {
   WalletExecutionAdapter,
   WalletResult,
 } from './orchestrator.types.js';
+export { buildSimulationSummary } from './simulation-summary.js';
+export type { SimulationStepSummary, SimulationSummary, TokenChange } from './simulation-summary.js';

@@ -123,6 +123,11 @@ export interface OrchestratorDependencies {
    * only ids, step indexes, stages, decisions, codes, durations and the local fork's pid/port.
    */
   readonly logger?: Logger | null;
+  /**
+   * Also log each run's host-only record (resolved addresses, amounts, reports, decisions) as one `run output (raw)`
+   * line. Defaults to ORCHESTRATOR_LOG_RAW (false; refused in production). The LLM-facing result is always logged.
+   */
+  readonly logRawOutput?: boolean;
   /** Milliseconds; used for durations only. */
   readonly now?: () => number;
   /** Id of one run (defaults to a random UUID); separates retries of the same requestId in the trace. */

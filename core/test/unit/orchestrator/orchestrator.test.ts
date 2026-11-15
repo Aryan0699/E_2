@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
+import { ConfigError } from '../../../src/config/env.js';
 import { createOrchestrator, type OrchestratorRun } from '../../../src/orchestrator/index.js';
 import {
   SimulatorError,
@@ -20,6 +21,7 @@ import {
   cut,
   reportFor,
 } from './fakes.js';
+import { testConfig } from '../../helpers.js';
 
 function run(harness: Harness, intent = UNRESOLVED): Promise<OrchestratorRun> {
   return createOrchestrator(harness.dependencies()).run(intent, CONTEXT);
@@ -476,7 +478,7 @@ test('log lines carry only the allowed fields', async () => {
   const allowed = new Set([
     'level', 'time', 'pid', 'hostname', 'module', 'msg',
     'runId', 'requestId', 'stepIndex', 'stage', 'decision', 'reasonCode', 'errorCode', 'durationMs', 'status',
-    'forkPid', 'forkPort',
+    'forkPid', 'forkPort', 'result',
   ]);
   for (const line of harness.logLines) {
     for (const key of Object.keys(JSON.parse(line) as object)) assert.ok(allowed.has(key), `unexpected log field ${key}`);
@@ -519,11 +521,12 @@ test('the trace follows one run from start to finish, every line tagged with run
     'stage started approval', 'stage finished approval allow',
     'stage started execute', 'stage finished execute allow',
     'run finished execute',
+    'run output (llm)',
   ]);
   const opened = harness.logs().find((line) => line['msg'] === 'simulation session opened');
   assert.equal(opened?.['forkPid'], 4242);
   assert.equal(opened?.['forkPort'], 45555);
-  assert.equal(harness.logs().at(-1)?.['status'], 'execution_succeeded');
+  assert.equal(harness.logs().at(-2)?.['status'], 'execution_succeeded');
 });
 
 test('every started stage is finished on deny and error paths', async () => {
@@ -545,7 +548,8 @@ test('every started stage is finished on deny and error paths', async () => {
     const started = harness.logs().filter((line) => line['msg'] === 'stage started').map(key).sort();
     const finished = harness.logs().filter((line) => line['msg'] === 'stage finished').map(key).sort();
     assert.deepEqual(finished, started, `scenario ${index}`);
-    assert.equal(harness.logs().at(-1)?.['msg'], 'run finished', `scenario ${index}`);
+    assert.equal(harness.logs().at(-2)?.['msg'], 'run finished', `scenario ${index}`);
+    assert.equal(harness.logs().at(-1)?.['msg'], 'run output (llm)', `scenario ${index}`);
   }
 });
 
@@ -562,4 +566,65 @@ test('logging can be turned off with logger: null', async () => {
   const { result } = await createOrchestrator({ ...harness.dependencies(), logger: null }).run(UNRESOLVED, CONTEXT);
   assert.equal(result.status, 'execution_succeeded');
   assert.equal(harness.logLines.length, 0);
+});
+
+// --- Final output logging ---------------------------------------------------------------------------------------
+
+test('the exact LLM-facing result is logged once at the end of every run', async () => {
+  const harness = new Harness();
+  harness.post = (input) => (input.stepIndex === 2 ? { allowed: false, reasonCode: 'limit' } : { allowed: true });
+  const { result } = await run(harness);
+  const lines = harness.logs().filter((line) => line['msg'] === 'run output (llm)');
+  assert.equal(lines.length, 1);
+  assert.deepEqual(lines[0]?.['result'], JSON.parse(JSON.stringify(result)));
+  assert.equal(lines[0]?.['runId'], 'run-1');
+});
+
+test('the raw host-only record is not logged unless enabled', async () => {
+  const harness = new Harness();
+  await run(harness);
+  assert.equal(harness.logs().some((line) => String(line['msg']).startsWith('run output (raw')), false);
+});
+
+test('when enabled, the raw record is logged with real values, bigints as strings and errors reduced', async () => {
+  const harness = new Harness();
+  harness.execute = () => { throw new Error(SECRET_ERROR); };
+  const { hostOnly } = await createOrchestrator({ ...harness.dependencies(), logRawOutput: true }).run(UNRESOLVED, CONTEXT);
+
+  const raw = harness.logs().find((line) => line['msg'] === 'run output (raw, private)');
+  assert.ok(raw, 'raw line logged');
+  assert.equal(raw['level'], 40, 'logged at warn so it stands out');
+  assert.equal(raw['runId'], hostOnly.runId);
+  const text = JSON.stringify(raw['raw']);
+  assert.ok(text.toLowerCase().includes(RESOLVED.account.address.toLowerCase()), 'contains the resolved account');
+  assert.ok(!text.includes('SECRET-ERROR-TEXT'), 'error messages are never logged, even in raw mode');
+  assert.deepEqual(raw['raw'], JSON.parse(JSON.stringify(hostOnly, (_k, v: unknown) => (
+    typeof v === 'bigint' ? v.toString() : v instanceof Error ? { name: v.name } : v
+  ))));
+});
+
+test('raw orchestrator output logging is off by default and refused in production', () => {
+  assert.equal(testConfig({}).orchestrator.logRaw, false);
+  assert.equal(testConfig({ ORCHESTRATOR_LOG_RAW: 'true' }).orchestrator.logRaw, true);
+  assert.throws(
+    () => testConfig({ ORCHESTRATOR_LOG_RAW: 'true', NODE_ENV: 'production' }),
+    (error: unknown) => error instanceof ConfigError
+      && error.issues.some((issue) => issue.startsWith('ORCHESTRATOR_LOG_RAW:')),
+  );
+});
+
+test('the run record carries the per-step simulation summary', async () => {
+  const harness = new Harness();
+  const { hostOnly, result } = await run(harness);
+  assert.equal(hostOnly.simulation?.simulation.steps, 3);
+  assert.equal(hostOnly.simulation?.simulation.forkPid, 4242);
+  assert.deepEqual(hostOnly.simulation?.steps.map((step) => step.step), [1, 2, 3]);
+  assert.ok(!JSON.stringify(result).includes('nativeChange'), 'the summary never reaches the LLM result');
+});
+
+test('a run denied before any simulation has no summary', async () => {
+  const harness = new Harness();
+  harness.access = () => ({ allowed: false, reasonCode: 'blocked' });
+  const { hostOnly } = await run(harness);
+  assert.equal(hostOnly.simulation, undefined);
 });

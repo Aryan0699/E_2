@@ -14,7 +14,12 @@ import {
   saveOrchestratorRun,
   toJsonString,
 } from '../../../src/repositories/orchestrator-runs/index.js';
-import { SimulatorError, hashExecutionIntent } from '../../../src/simulator/index.js';
+import {
+  SimulatorError,
+  hashExecutionIntent,
+  parseExecutionIntent,
+  parseSimulationReport,
+} from '../../../src/simulator/index.js';
 import { StaticKeyProvider, testConfig, testLogger } from '../../helpers.js';
 import { CONTEXT, Harness, RESOLVED, SECRET_ERROR, UNRESOLVED } from '../orchestrator/fakes.js';
 
@@ -93,6 +98,13 @@ test('a successful run is stored with its raw, final and LLM-facing JSON', async
   assert.equal(stored.final.steps[2]?.report?.intentHash, hashExecutionIntent(RESOLVED));
   assert.equal(stored.final.approval?.approved, true);
   assert.deepEqual(stored.final.wallet, { ok: true, executedSteps: 3 });
+  assert.deepEqual(stored.intent, RESOLVED, 'intent_json is the resolved request in ExecutionIntent format');
+  assert.doesNotThrow(() => parseExecutionIntent(stored.intent));
+  assert.deepEqual(stored.report, run.hostOnly.steps[2]?.report, 'report_json is the final simulation report');
+  assert.doesNotThrow(() => parseSimulationReport(stored.report));
+  assert.equal(stored.report?.intentHash, hashExecutionIntent(RESOLVED), 'the final report covers the whole intent');
+  assert.equal(stored.report?.steps.length, 3);
+  assert.equal(stored.final.simulation?.steps.length, 3, 'the per-step summary stays in final_json');
 });
 
 test('a denied run is stored without an intent hash, and its error without a message', async () => {
@@ -106,6 +118,8 @@ test('a denied run is stored without an intent hash, and its error without a mes
   const stored = getOrchestratorRun(id);
   assert.equal(stored?.status, 'simulation_failed');
   assert.equal(stored?.intentHash, null);
+  assert.equal(stored?.report, null, 'nothing simulated, no report');
+  assert.deepEqual(stored?.intent, RESOLVED, 'the resolved request is still stored');
   assert.deepEqual(stored?.final.error, { name: 'SimulatorError', code: 'SIMULATION_TIMEOUT', stage: 'execution' });
   const row = queryOne<{ final_json: string }>('SELECT final_json FROM orchestrator_runs WHERE id = ?', [id]);
   assert.ok(!row?.final_json.includes('SECRET'));
@@ -115,6 +129,27 @@ test('a run is written once; the same id cannot be saved twice', async () => {
   const run = await runOnce();
   saveOrchestratorRun({ run, raw: UNRESOLVED, context: CONTEXT });
   assert.throws(() => saveOrchestratorRun({ run, raw: UNRESOLVED, context: CONTEXT }));
+});
+
+test('a run stopped at step 2 stores the report for steps 1..2 as its final report', async () => {
+  const run = await runOnce((h) => {
+    h.post = (input) => (input.stepIndex === 2 ? { allowed: false, reasonCode: 'limit' } : { allowed: true });
+  });
+  const stored = getOrchestratorRun(saveOrchestratorRun({ run, raw: UNRESOLVED, context: CONTEXT }));
+  assert.equal(stored?.status, 'post_policy_denied');
+  assert.equal(stored?.report?.steps.length, 2);
+});
+
+test('a run whose resolver failed stores neither intent nor report', async () => {
+  const run = await runOnce((h) => {
+    h.resolve = () => {
+      throw new Error('resolver down');
+    };
+  });
+  const stored = getOrchestratorRun(saveOrchestratorRun({ run, raw: UNRESOLVED, context: CONTEXT }));
+  assert.equal(stored?.intent, null);
+  assert.equal(stored?.report, null);
+  assert.deepEqual(stored?.raw, UNRESOLVED, 'the request as received is always stored');
 });
 
 test('runs are listed per user, newest first', async () => {

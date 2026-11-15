@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
+import { getConfig } from '../config/env.js';
 import { getLogger, type Logger } from '../logger/logger.js';
 import {
   SIMULATOR_ERROR_CODES,
@@ -22,6 +23,7 @@ import {
   type OrchestratorStage,
 } from './orchestrator.result.js';
 import { RunTracer, type StageSpan } from './orchestrator.trace.js';
+import { buildSimulationSummary } from './simulation-summary.js';
 import type {
   GrantedApproval,
   HostContext,
@@ -45,6 +47,7 @@ const MAX_STEPS = 10;
 export class Orchestrator {
   readonly #deps: OrchestratorDependencies;
   readonly #log: Logger | undefined;
+  readonly #logRaw: boolean;
   readonly #now: () => number;
   readonly #newRunId: () => string;
 
@@ -53,6 +56,7 @@ export class Orchestrator {
     // The shared logger (core/src/logger) unless the host injects one; set `logger: null` to disable logging.
     const logger = dependencies.logger === undefined ? getLogger() : dependencies.logger;
     this.#log = logger?.child({ module: 'orchestrator' });
+    this.#logRaw = dependencies.logRawOutput ?? getConfig().orchestrator.logRaw;
     this.#now = dependencies.now ?? (() => performance.now());
     this.#newRunId = dependencies.newRunId ?? (() => randomUUID());
   }
@@ -78,6 +82,8 @@ export class Orchestrator {
       stepIndex: 'stepIndex' in result ? result.stepIndex : null,
       durationMs: Math.max(0, Math.round(this.#now() - started)),
     });
+    trace.runOutput(result);
+    if (this.#logRaw) trace.runRawOutput(hostOnly);
     return { result, hostOnly };
   }
 
@@ -257,6 +263,13 @@ export class Orchestrator {
         step.durationMs = Math.max(0, Math.round(this.#now() - stepStarted));
       }
     } finally {
+      // Per-step view of the simulation, for the run's record (host only). Built on every path that simulated.
+      try {
+        const summary = buildSimulationSummary(reports, session?.fork);
+        if (summary) hostOnly.simulation = summary;
+      } catch {
+        // Reports failed the integrity checks above; the record keeps the raw reports only.
+      }
       // The fork is destroyed before approval: the user may take minutes, and the wallet never uses the fork.
       if (session) {
         const closeStarted = this.#now();

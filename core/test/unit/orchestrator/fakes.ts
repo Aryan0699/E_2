@@ -75,7 +75,7 @@ export function reportFor(stepIndex: number, overrides: Partial<SimulationReport
       estimatedGasCost: '21000',
       maxGasCost: '21000',
     })),
-    gas: { estimated: '21000', maximum: '21000' },
+    gas: { estimated: String(21_000 * stepIndex), maximum: String(21_000 * stepIndex) },
     accountState: {
       native: { before: SECRET_AMOUNT, after: '0', change: `-${SECRET_AMOUNT}` },
       tokens: [],
@@ -209,6 +209,7 @@ export class Harness {
         },
       },
       logger: this.logger,
+      logRawOutput: false,
       newRunId: () => 'run-1',
     };
   }

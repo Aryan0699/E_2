@@ -1,5 +1,6 @@
 import type { ExecutionIntent, IntentHash, SimulationReport, SimulatorErrorCode } from '../simulator/index.js';
 import type { Approval, Decision, PrePolicyDecision, WalletResult } from './orchestrator.types.js';
+import type { SimulationSummary } from './simulation-summary.js';
 
 export type OrchestratorStage =
   | 'resolve'
@@ -113,6 +114,8 @@ export interface HostOnlyRecord {
   resolvedIntent?: ExecutionIntent;
   fullIntentHash?: IntentHash;
   readonly steps: HostStepRecord[];
+  /** What each simulated step did on its own, plus totals. Absent when nothing was simulated. */
+  simulation?: SimulationSummary;
   approval?: Approval;
   wallet?: WalletResult;
   /** The unexpected error behind an internal_error or simulation_failed result. */

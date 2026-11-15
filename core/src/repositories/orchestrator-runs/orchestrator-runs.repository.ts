@@ -5,6 +5,7 @@ import type {
   OrchestratorResult,
   OrchestratorRun,
 } from '../../orchestrator/index.js';
+import type { ExecutionIntent, SimulationReport } from '../../simulator/index.js';
 import { fromJsonString, toJsonString } from './run-json.js';
 
 /** One stored run, with its JSON columns parsed. */
@@ -21,6 +22,13 @@ export interface OrchestratorRunRecord {
   readonly final: StoredHostRecord;
   /** The LLM-facing result. */
   readonly result: OrchestratorResult;
+  /** The resolved request (ExecutionIntent format); null if resolution failed. Private. */
+  readonly intent: ExecutionIntent | null;
+  /**
+   * The final simulation report (SimulationReport format): the last simulated step's report, covering steps 1..N.
+   * Null if nothing was simulated. Private.
+   */
+  readonly report: SimulationReport | null;
   /** Unix milliseconds. */
   readonly createdAt: number;
 }
@@ -39,10 +47,13 @@ interface Row {
   raw_json: string;
   final_json: string;
   result_json: string;
+  intent_json: string | null;
+  report_json: string | null;
   created_at: number;
 }
 
-const COLUMNS = 'id, user_id, session_id, request_id, status, intent_hash, raw_json, final_json, result_json, created_at';
+const COLUMNS =
+  'id, user_id, session_id, request_id, status, intent_hash, raw_json, final_json, result_json, intent_json, report_json, created_at';
 
 export interface SaveOrchestratorRunInput {
   /** What Orchestrator.run() returned. */
@@ -63,7 +74,7 @@ export function saveOrchestratorRun(input: SaveOrchestratorRunInput): string {
   const id = run.hostOnly.runId;
   execute(
     `INSERT INTO orchestrator_runs (${COLUMNS})
-     VALUES (@id, @userId, @sessionId, @requestId, @status, @intentHash, @raw, @final, @result, @createdAt)`,
+     VALUES (@id, @userId, @sessionId, @requestId, @status, @intentHash, @raw, @final, @result, @intent, @report, @createdAt)`,
     {
       id,
       userId: context.userId,
@@ -74,6 +85,8 @@ export function saveOrchestratorRun(input: SaveOrchestratorRunInput): string {
       raw: toJsonString(raw),
       final: toJsonString(run.hostOnly),
       result: toJsonString(run.result),
+      intent: run.hostOnly.resolvedIntent === undefined ? null : toJsonString(run.hostOnly.resolvedIntent),
+      report: finalReport(run) === undefined ? null : toJsonString(finalReport(run)),
       createdAt: input.now ?? Date.now(),
     },
   );
@@ -94,6 +107,11 @@ export function listOrchestratorRunsForUser(userId: string, limit = 50): Orchest
   ).map(toRecord);
 }
 
+/** The last report the simulator returned in this run (covers steps 1..N). */
+function finalReport(run: OrchestratorRun): SimulationReport | undefined {
+  return run.hostOnly.steps.findLast((step) => step.report !== undefined)?.report;
+}
+
 function toRecord(row: Row): OrchestratorRunRecord {
   return {
     id: row.id,
@@ -105,6 +123,8 @@ function toRecord(row: Row): OrchestratorRunRecord {
     raw: fromJsonString(row.raw_json),
     final: fromJsonString<StoredHostRecord>(row.final_json),
     result: fromJsonString<OrchestratorResult>(row.result_json),
+    intent: row.intent_json === null ? null : fromJsonString<ExecutionIntent>(row.intent_json),
+    report: row.report_json === null ? null : fromJsonString<SimulationReport>(row.report_json),
     createdAt: row.created_at,
   };
 }
