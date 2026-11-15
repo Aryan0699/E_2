@@ -1,0 +1,142 @@
+import type { ExecutionIntent, IntentHash, SimulationReport, SimulatorErrorCode } from '../simulator/index.js';
+import type { Approval, Decision, PrePolicyDecision, WalletResult } from './orchestrator.types.js';
+
+export type OrchestratorStage =
+  | 'resolve'
+  | 'access'
+  | 'pre_policy'
+  | 'simulate'
+  | 'post_policy'
+  | 'approval'
+  | 'execute';
+
+export type IntegrityCheck =
+  | 'request_id' // the resolver changed the request id
+  | 'chain_id' // the resolver changed the chain
+  | 'pre_policy_hash' // pre-policy checked a different intent than the one about to be simulated
+  | 'report_hash' // the simulator reported on a different intent
+  | 'approval_hash'; // the approval is bound to a different intent
+
+/**
+ * The LLM-facing result. It holds only statuses, stable codes, step indexes and counts: never addresses, amounts,
+ * calldata, resolved reference values, error messages or simulator internals. Safe to serialize to the model.
+ */
+export type OrchestratorResult =
+  | {
+    readonly status: 'access_denied';
+    readonly requestId: string;
+    readonly stage: 'access';
+    readonly stepIndex: number;
+    readonly reasonCode: string;
+  }
+  | {
+    readonly status: 'pre_policy_denied';
+    readonly requestId: string;
+    readonly stage: 'pre_policy';
+    readonly stepIndex: number;
+    readonly reasonCode: string;
+  }
+  | {
+    readonly status: 'simulation_failed';
+    readonly requestId: string;
+    readonly stage: 'simulate';
+    readonly stepIndex: number;
+    /** Set when the simulation ran and a step failed. */
+    readonly failedStep: number | null;
+    /** Set when the simulator itself failed. */
+    readonly errorCode: SimulatorErrorCode | null;
+    readonly retryable: boolean;
+  }
+  | {
+    readonly status: 'integrity_failed';
+    readonly requestId: string;
+    readonly stage: OrchestratorStage;
+    readonly stepIndex: number | null;
+    readonly check: IntegrityCheck;
+  }
+  | {
+    readonly status: 'post_policy_denied';
+    readonly requestId: string;
+    readonly stage: 'post_policy';
+    readonly stepIndex: number;
+    readonly reasonCode: string;
+  }
+  | {
+    readonly status: 'approval_rejected';
+    readonly requestId: string;
+    readonly stage: 'approval';
+    readonly reasonCode: string;
+  }
+  | {
+    readonly status: 'execution_succeeded';
+    readonly requestId: string;
+    readonly stage: 'execute';
+    readonly executedSteps: number;
+  }
+  | {
+    readonly status: 'execution_failed';
+    readonly requestId: string;
+    readonly stage: 'execute';
+    /** Failed step, or null when the wallet could not say. */
+    readonly stepIndex: number | null;
+    /** Steps confirmed on chain before the failure, or null when unknown. Mined steps cannot be undone. */
+    readonly executedSteps: number | null;
+    readonly reasonCode: string;
+  }
+  | {
+    readonly status: 'internal_error';
+    readonly requestId: string;
+    readonly stage: OrchestratorStage;
+    readonly stepIndex: number | null;
+  };
+
+export type OrchestratorStatus = OrchestratorResult['status'];
+
+export interface HostStepRecord {
+  readonly stepIndex: number;
+  access?: Decision;
+  prePolicy?: PrePolicyDecision;
+  cumulativeIntentHash?: IntentHash;
+  report?: SimulationReport;
+  postPolicy?: Decision;
+  durationMs?: number;
+}
+
+/**
+ * HOST ONLY. The trusted, detailed record of a run: resolved values, reports, decisions and the raw error.
+ * Never pass any of it to the model, its tools' output, or logs.
+ */
+export interface HostOnlyRecord {
+  readonly requestId: string;
+  resolvedIntent?: ExecutionIntent;
+  fullIntentHash?: IntentHash;
+  readonly steps: HostStepRecord[];
+  approval?: Approval;
+  wallet?: WalletResult;
+  /** The unexpected error behind an internal_error or simulation_failed result. */
+  error?: unknown;
+}
+
+export interface OrchestratorRun {
+  /** Safe to return to the LLM. */
+  readonly result: OrchestratorResult;
+  /** HOST ONLY: keep out of model-visible output and logs. */
+  readonly hostOnly: HostOnlyRecord;
+}
+
+const REASON_CODE_PATTERN = /^[a-z][a-z0-9_]{0,63}$/;
+const REQUEST_ID_PATTERN = /^[A-Za-z0-9._:-]{1,100}$/;
+
+/** Dependencies must return stable codes; anything else (free text, values) is replaced, never forwarded. */
+export function safeReasonCode(value: unknown): string {
+  return typeof value === 'string' && REASON_CODE_PATTERN.test(value) ? value : 'invalid_reason_code';
+}
+
+export function safeRequestId(value: unknown): string {
+  return typeof value === 'string' && REQUEST_ID_PATTERN.test(value) ? value : 'invalid_request_id';
+}
+
+/** A step index or count from a dependency, accepted only if it is a small non-negative integer. */
+export function safeCount(value: unknown, max: number): number | null {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 && value <= max ? value : null;
+}
