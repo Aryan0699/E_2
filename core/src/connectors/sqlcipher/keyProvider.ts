@@ -13,12 +13,16 @@ export interface KeyProvider {
 }
 
 /**
- * Keyring account for a vault file: SHA-256 of its absolute path. Matches the
- * Python `bootstrap.open_vault` derivation so both sides address the same entry.
+ * Keyring account for a database file: SHA-256 of its absolute path, so every
+ * file gets its own key. Matches the Python `bootstrap.open_vault` derivation so
+ * both sides address the same entry for the vault.
  */
-export function vaultKeyringAccount(absoluteDbPath: string): string {
+export function keyringAccountForPath(absoluteDbPath: string): string {
   return createHash('sha256').update(absoluteDbPath, 'utf8').digest('hex');
 }
+
+/** @deprecated Use keyringAccountForPath. */
+export const vaultKeyringAccount = keyringAccountForPath;
 
 /**
  * OS credential store (Linux Secret Service, macOS Keychain, Windows Credential

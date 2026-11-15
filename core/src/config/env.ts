@@ -5,10 +5,13 @@ import { z } from 'zod';
 /** core/ package root; identical depth from src/config and dist/config. */
 const CORE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
-const absolutePath = z
-  .string()
-  .min(1)
-  .transform((value) => path.resolve(CORE_ROOT, value));
+/** Path relative to core/ (or absolute), resolved to an absolute path. */
+const absolutePath = (fallback: string) =>
+  z
+    .string()
+    .min(1)
+    .transform((value) => path.resolve(CORE_ROOT, value))
+    .prefault(fallback);
 
 const positiveInt = z.coerce.number().int().positive();
 
@@ -16,13 +19,20 @@ const EnvSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   LOG_LEVEL: z.enum(['trace', 'debug', 'info', 'warn', 'error', 'fatal']).default('info'),
   LOG_PRETTY: z.stringbool().default(false),
+  /** stderr by default: stdio MCP servers reserve stdout for protocol messages. */
+  LOG_DESTINATION: z.enum(['stdout', 'stderr']).default('stderr'),
 
-  VAULT_DB_PATH: absolutePath,
+  APP_DB_PATH: absolutePath('./data/app.db'),
+  APP_DB_KEYRING_SERVICE: z.string().min(1).default('wallet-agent/app-db/v1'),
+  APP_DB_BUSY_TIMEOUT_MS: positiveInt.default(5_000),
+  APP_DB_STATEMENT_CACHE_SIZE: positiveInt.default(256),
+
+  VAULT_DB_PATH: absolutePath('./data/firewall_vault.db'),
   VAULT_KEYRING_SERVICE: z.string().min(1).default('input-guardrails/vault/v1'),
   VAULT_BUSY_TIMEOUT_MS: positiveInt.default(5_000),
 
-  FIREWALL_PROJECT_DIR: absolutePath,
-  FIREWALL_PYTHON_BIN: absolutePath,
+  FIREWALL_PROJECT_DIR: absolutePath('../input_firewall'),
+  FIREWALL_PYTHON_BIN: absolutePath('../input_firewall/.venv/bin/python'),
   FIREWALL_WORKER_MODULE: z
     .string()
     .regex(/^[A-Za-z_][\w.]*$/, 'must be a Python module path')
@@ -51,7 +61,13 @@ export type LogLevel = z.infer<typeof EnvSchema>['LOG_LEVEL'];
 
 export interface AppConfig {
   readonly nodeEnv: 'development' | 'test' | 'production';
-  readonly log: { readonly level: LogLevel; readonly pretty: boolean };
+  readonly log: { readonly level: LogLevel; readonly pretty: boolean; readonly fd: 1 | 2 };
+  readonly appDb: {
+    readonly path: string;
+    readonly keyringService: string;
+    readonly busyTimeoutMs: number;
+    readonly statementCacheSize: number;
+  };
   readonly vault: {
     readonly dbPath: string;
     readonly keyringService: string;
@@ -106,7 +122,13 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
 
   return Object.freeze({
     nodeEnv: e.NODE_ENV,
-    log: { level: e.LOG_LEVEL, pretty: e.LOG_PRETTY },
+    log: { level: e.LOG_LEVEL, pretty: e.LOG_PRETTY, fd: e.LOG_DESTINATION === 'stdout' ? (1 as const) : (2 as const) },
+    appDb: {
+      path: e.APP_DB_PATH,
+      keyringService: e.APP_DB_KEYRING_SERVICE,
+      busyTimeoutMs: e.APP_DB_BUSY_TIMEOUT_MS,
+      statementCacheSize: e.APP_DB_STATEMENT_CACHE_SIZE,
+    },
     vault: {
       dbPath: e.VAULT_DB_PATH,
       keyringService: e.VAULT_KEYRING_SERVICE,
@@ -135,4 +157,17 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       passthroughEnv: Object.freeze(passthroughEnv),
     },
   });
+}
+
+let cached: AppConfig | null = null;
+
+/** Process-wide config, parsed once from process.env on first use. */
+export function getConfig(): AppConfig {
+  cached ??= loadConfig();
+  return cached;
+}
+
+/** Replace the process-wide config (tests, or entry points that build config themselves). */
+export function setConfig(config: AppConfig | null): void {
+  cached = config;
 }

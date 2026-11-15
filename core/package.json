@@ -9,7 +9,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "node --env-file-if-exists=.env --import tsx --test test/**/*.test.ts",
+    "test": "node --env-file-if-exists=.env --import tsx --test 'test/**/*.test.ts'",
     "firewall:run": "node --env-file-if-exists=.env --import tsx scripts/run-firewall.ts",
     "db:query": "node --env-file-if-exists=.env --import tsx scripts/query-vault.ts"
   },
