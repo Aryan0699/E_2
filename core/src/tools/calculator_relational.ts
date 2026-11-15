@@ -1,4 +1,8 @@
+import { ToolError } from "../mcp/utils/errors.js";
+
 export interface DatabaseClient {
+    // Implementations may throw ToolError themselves (e.g. REFERENCE_NOT_FOUND
+    // when a name is not registered); those are passed through unchanged.
     fetch(ref: string): Promise<number>;
     save(value: number): Promise<string>;
 }
@@ -14,6 +18,15 @@ type Token =
     | { type: "REL"; value: ">" | ">=" | "<" | "<=" | "==" | "!=" }
     | { type: "LPAREN" }
     | { type: "RPAREN" };
+
+// Every problem with the expression text itself is an INVALID_INPUT error
+// pointing at the "expression" argument.
+function badExpression(issue: string, hint?: string): ToolError {
+    return new ToolError("INVALID_INPUT", `Invalid expression: ${issue}.`, {
+        details: [{ field: "expression", issue }],
+        ...(hint ? { hint } : {}),
+    });
+}
 
 export function tokenizeExpression(expr: string, refValues: Map<string, number>): Token[] {
     const tokens: Token[] = [];
@@ -65,7 +78,7 @@ export function tokenizeExpression(expr: string, refValues: Map<string, number>)
             const raw = numMatch[0];
             const num = Number(raw);
             if (!Number.isFinite(num)) {
-                throw new Error(`Invalid numeric literal: ${raw}`);
+                throw badExpression(`invalid numeric literal "${raw}"`);
             }
             tokens.push({ type: "NUMBER", value: num });
             i += raw.length;
@@ -77,14 +90,16 @@ export function tokenizeExpression(expr: string, refValues: Map<string, number>)
         if (idMatch) {
             const refName = idMatch[0];
             if (!refValues.has(refName)) {
-                throw new Error(`Reference "${refName}" could not be resolved.`);
+                throw new ToolError("REFERENCE_NOT_FOUND", `Reference "${refName}" could not be resolved.`, {
+                    details: [{ field: "expression", issue: `unresolved reference "${refName}"` }],
+                });
             }
             tokens.push({ type: "NUMBER", value: refValues.get(refName)! });
             i += refName.length;
             continue;
         }
 
-        throw new Error(`Unsupported character in expression: '${ch}'`);
+        throw badExpression(`unsupported character '${ch}'`);
     }
 
     return tokens;
@@ -116,7 +131,7 @@ export function evaluateTokens(tokens: Token[]): number {
             const right = parseAdditive();
             const after = peek();
             if (after && after.type === "REL") {
-                throw new Error("Chained comparisons are not supported; use parentheses, e.g. (a < b) == (b < c)");
+                throw badExpression("chained comparisons are not supported; use parentheses, e.g. (a < b) == (b < c)");
             }
             switch (next.value) {
                 case ">": return left > right ? 1 : 0;
@@ -156,7 +171,10 @@ export function evaluateTokens(tokens: Token[]): number {
                 const right = parseExponentiation();
                 if (next.value === "/") {
                     if (right === 0) {
-                        throw new Error("Division by zero");
+                        throw badExpression(
+                            "division by zero",
+                            "Change the expression so the divisor is not zero, then call the tool again."
+                        );
                     }
                     left = left / right;
                 } else {
@@ -197,7 +215,7 @@ export function evaluateTokens(tokens: Token[]): number {
     function parsePrimary(): number {
         const t = peek();
         if (!t) {
-            throw new Error("Unexpected end of expression: missing operand");
+            throw badExpression("unexpected end of expression: missing operand");
         }
 
         if (t.type === "NUMBER") {
@@ -208,28 +226,30 @@ export function evaluateTokens(tokens: Token[]): number {
         if (t.type === "LPAREN") {
             consume();
             if (peek()?.type === "RPAREN") {
-                throw new Error("Empty parentheses '()' are not allowed");
+                throw badExpression("empty parentheses '()' are not allowed");
             }
             const val = parseExpression();
             const close = peek();
             if (!close || close.type !== "RPAREN") {
-                throw new Error("Mismatched parentheses: missing closing ')'");
+                throw badExpression("mismatched parentheses: missing closing ')'");
             }
             consume();
             return val;
         }
 
-        throw new Error(`Unexpected token: '${t.type === "OP" || t.type === "REL" ? t.value : t.type}'`);
+        throw badExpression(`unexpected token '${t.type === "OP" || t.type === "REL" ? t.value : t.type}'`);
     }
 
     if (tokens.length === 0) {
-        throw new Error("Expression cannot be empty");
+        throw badExpression("expression cannot be empty");
     }
 
     const result = parseExpression();
     if (cursor < tokens.length) {
         const remaining = tokens[cursor];
-        throw new Error(`Unexpected token at position ${cursor}: '${remaining.type === "OP" || remaining.type === "REL" ? remaining.value : remaining.type}'`);
+        throw badExpression(
+            `unexpected token at position ${cursor}: '${remaining.type === "OP" || remaining.type === "REL" ? remaining.value : remaining.type}'`
+        );
     }
 
     return result;
@@ -241,7 +261,7 @@ export async function processReferenceExpression(
 ): Promise<CalculationResult> {
     // Reject empty or whitespace-only expressions
     if (!expression || !expression.trim()) {
-        throw new Error("Expression cannot be empty.");
+        throw badExpression("expression cannot be empty");
     }
 
     // Extract unique reference names (numbers, incl. scientific notation, are skipped)
@@ -264,17 +284,27 @@ export async function processReferenceExpression(
             try {
                 val = await db.fetch(ref);
             } catch (err: any) {
-                throw new Error(`Database fetch failed for reference "${ref}": ${err?.message || err}`);
+                // Let the database layer raise its own ToolError (e.g. REFERENCE_NOT_FOUND)
+                if (err instanceof ToolError) throw err;
+                // Original error stays server-side in `cause`, never sent to the client
+                throw new ToolError("REFERENCE_LOOKUP_FAILED", `Could not look up reference "${ref}".`, {
+                    details: [{ field: "expression", issue: `lookup failed for "${ref}"` }],
+                    cause: err,
+                });
             }
 
             if (typeof val !== "number") {
-                throw new Error(`Invalid value for reference "${ref}": expected a number, got ${typeof val}.`);
+                throw new ToolError(
+                    "REFERENCE_DATA_INVALID",
+                    `Reference "${ref}" does not hold a numeric value.`,
+                    { cause: new Error(`expected number, got ${typeof val}`) }
+                );
             }
             if (Number.isNaN(val)) {
-                throw new Error(`Database returned NaN for reference "${ref}".`);
+                throw new ToolError("REFERENCE_DATA_INVALID", `Reference "${ref}" holds an invalid value (NaN).`);
             }
             if (!Number.isFinite(val)) {
-                throw new Error(`Database returned non-finite value (Infinity) for reference "${ref}".`);
+                throw new ToolError("REFERENCE_DATA_INVALID", `Reference "${ref}" holds a non-finite value.`);
             }
 
             return [ref, val] as const;
@@ -288,11 +318,20 @@ export async function processReferenceExpression(
 
     // Validate result before saving
     if (!Number.isFinite(finalResult)) {
-        throw new Error(`Calculation resulted in an invalid non-finite value: ${finalResult}`);
+        throw new ToolError("INVALID_INPUT", "Calculation result is not a finite number (overflow).", {
+            details: [{ field: "expression", issue: "result overflows" }],
+            hint: "Use smaller values or simplify the expression, then call the tool again.",
+        });
     }
 
     // Save only after successful validation and evaluation
-    const resultReference: string = await db.save(finalResult);
+    let resultReference: string;
+    try {
+        resultReference = await db.save(finalResult);
+    } catch (err: any) {
+        if (err instanceof ToolError) throw err;
+        throw new ToolError("RESULT_SAVE_FAILED", "Could not save the calculation result.", { cause: err });
+    }
 
     return {
         reference: resultReference,

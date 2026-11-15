@@ -6,6 +6,10 @@ import { buildTxn, BuildTxnSchema } from "./mcp_tools/build_txn.js";
 import { buildSmartTxn, BuildSmartTxnSchema } from "./mcp_tools/build_smart_txn.js";
 import { getSolCode, GetSolCodeSchema } from "./mcp_tools/get_sol_code.js";
 import { resolveMcp, ResolveMcpSchema } from "./mcp_tools/resolve.js";
+import { fiatFetch, FiatFetchSchema } from "./mcp_tools/fiat_fetch.js";
+import { referenceCalculator, ReferenceCalculatorSchema } from "./mcp_tools/reference_calculator.js";
+import { getAbi, GetAbiSchema } from "./mcp_tools/get_abi.js";
+
 
 export const tools: ToolDef[] = [
   defineTool({
@@ -49,4 +53,36 @@ export const tools: ToolDef[] = [
     inputSchema: ResolveMcpSchema.shape,
     handler: resolveMcp,
   }),
+  defineTool({
+    name: "fiat_fetch",
+    description:
+      "Gets the current exchange rate between two assets (fiat or crypto), " +
+      "e.g. ETH to USD or USD to EUR. Read-only.",
+    inputSchema: FiatFetchSchema.shape,
+    handler: fiatFetch,
+  }),
+  defineTool({
+    name: "reference_calculator",
+    description:
+      "Evaluates an arithmetic or comparison expression over stored reference names, " +
+      "e.g. (a+b)*c or a >= b. Supports + - * / ^ and > >= < <= == !=. " +
+      "The result is saved, not returned as a number: returns JSON with 'reference' " +
+      "(a new reference name for the result) and 'expression' (the expression that was evaluated). " +
+      "Use the returned reference in later tools. Read-only.",
+    inputSchema: ReferenceCalculatorSchema.shape,
+    handler: referenceCalculator,
+  }),
+    defineTool({
+    name: "get_abi",
+    description:
+      "Fetches the verified ABI of a contract from Etherscan and returns its functions " +
+      "with their exact names and Solidity input/output types. " +
+      "Set tag to 1 for read-only functions or 0 for write functions. " +
+      "contract_address must be a 0x address. chain_id defaults to 1 (Ethereum). " +
+      "If the contract is an EIP-1967 proxy, the implementation's ABI is returned. " +
+      "Call this before build_smart_txn to get the function name and types. Read-only.",
+    inputSchema: GetAbiSchema.shape,
+    handler: getAbi,
+  }),
+
 ];
