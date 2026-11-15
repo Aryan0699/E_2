@@ -39,6 +39,11 @@ Expected (trimmed) for `native-transfer.json`:
 }
 ```
 
+`chain.baseFeePerGas` is the fee of the snapshot block (`chain.blockNumber`). Steps run in the next blocks, so the
+charged price is that block's base fee plus the tip: here 0.875 gwei (block 0 used no gas, so the fee fell by 1/8)
++ 1 gwei = 1.875 gwei, i.e. 21000 × 1.875 gwei = `39375000000000` wei. Repeated simulations on one fork give
+identical numbers (checked on Anvil 1.9).
+
 `intentHash` is deterministic: the same intent gives the same hash on every machine. Run either example twice and
 `accountState.native.before` stays the same, because the fork is reverted after every simulation.
 
@@ -113,8 +118,6 @@ Not done yet (in order):
 
 1. **ERC-20 effects from logs.** Decode `Transfer` events, find tokens no step named, and catch fee-on-transfer,
    lying and spam tokens. Port from `sim-daemon/src/simulate.ts` and `contracts/BadTokens.sol`.
-2. **Base fee.** `chain.baseFeePerGas` shows the starting block's fee (1 gwei above) while gas is charged at the
-   mined block's fee (1.875 gwei). `sim-daemon` pins the next-block base fee; port that.
-3. **ERC-20 integration test** against real token contracts.
-4. **Overall timeout and fork restart** after a crash or a failed restore.
-5. Later phases: SimpleAccount (ERC-4337), then Kernel session keys. Today any non-`eoa` account returns `INVALID_INTENT`.
+2. **ERC-20 integration test** against real token contracts.
+3. **Overall timeout and fork restart** after a crash or a failed restore.
+4. Later phases: SimpleAccount (ERC-4337), then Kernel session keys. Today any non-`eoa` account returns `INVALID_INTENT`.
