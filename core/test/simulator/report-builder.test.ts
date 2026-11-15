@@ -123,7 +123,7 @@ test('reports a mined revert, its gas cost, and later not-run steps', () => {
       {
         ...successfulExecution.steps[0]!,
         status: 'reverted',
-        reasonCode: 'execution_reverted',
+        reasonCode: 'token_refused',
       },
       {
         index: 2,

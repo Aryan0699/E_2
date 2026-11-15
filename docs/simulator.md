@@ -23,7 +23,7 @@ anvil --port 8545 --chain-id 31337
 # Terminal 2: the simulator forks it on port 8546
 export SIMULATOR_ENABLED=true SIMULATOR_FORK_URL=http://127.0.0.1:8545 SIMULATOR_CHAIN_ID=31337 SIMULATOR_PORT=8546
 npm run sim -- examples/simulator/native-transfer.json     # exit 0, all steps succeed
-npm run sim -- examples/simulator/second-step-fails.json   # exit 0, step 2 rejected, step 3 not_run
+npm run sim -- examples/simulator/second-step-fails.json   # exit 0, step 2 rejected (not_enough_eth), step 3 not_run
 ```
 
 Expected (trimmed) for `native-transfer.json`:
@@ -79,6 +79,13 @@ Step status meanings: `success` mined and succeeded · `reverted` mined and fail
 before mining (no gas) · `not_run` skipped because an earlier step failed. Steps run in order on the same fork, so
 step 2 sees step 1's balance and nonce changes.
 
+A failed step's `reasonCode` is one of a fixed list (`failure-reasons.ts`): `not_enough_eth`, `not_enough_tokens`,
+`nonce_mismatch`, `nonce_out_of_range`, `fee_too_low`, `gas_too_low`, `transfer_to_zero_address`, `token_refused`,
+`recipient_refused`, `node_refused`, `receipt_timeout`, `out_of_gas_or_unknown`. Node and contract messages are read
+only to pick a category and are then discarded: a token controls its own revert text, which can contain prompt
+injection. A token can also fake a familiar message, so treat the category as a hint. Consumers should decide on
+`status`, not on specific codes; the list may grow.
+
 ## How it works
 
 1. Validate the intent and check the fork's chain ID matches `intent.chainId`.
@@ -99,17 +106,15 @@ The simulator is off unless `SIMULATOR_ENABLED=true`; then `SIMULATOR_FORK_URL` 
 ## Status
 
 Done: contracts and `intentHash`, managed Anvil fork, snapshot isolation, state reads, EOA execution, nonce and
-receipt handling, gas accounting, report generation, runtime config, real native-transfer Anvil test.
+receipt handling, gas accounting, report generation, runtime config, real native-transfer Anvil test, fixed failure
+reasons (mined reverts are replayed read-only on the previous block to find the category).
 
 Not done yet (in order):
 
-1. **Failure reasons.** Every send-time refusal is `transaction_rejected` and every revert is
-   `execution_reverted`; e.g. step 2 above is really "not enough ETH". Port the fixed vocabulary from
-   `sim-daemon/src/reasons.ts`. Raw revert text must never reach the report: a token controls its own messages.
-2. **ERC-20 effects from logs.** Decode `Transfer` events, find tokens no step named, and catch fee-on-transfer,
+1. **ERC-20 effects from logs.** Decode `Transfer` events, find tokens no step named, and catch fee-on-transfer,
    lying and spam tokens. Port from `sim-daemon/src/simulate.ts` and `contracts/BadTokens.sol`.
-3. **Base fee.** `chain.baseFeePerGas` shows the starting block's fee (1 gwei above) while gas is charged at the
+2. **Base fee.** `chain.baseFeePerGas` shows the starting block's fee (1 gwei above) while gas is charged at the
    mined block's fee (1.875 gwei). `sim-daemon` pins the next-block base fee; port that.
-4. **ERC-20 integration test** against real token contracts.
-5. **Overall timeout and fork restart** after a crash or a failed restore.
-6. Later phases: SimpleAccount (ERC-4337), then Kernel session keys. Today any non-`eoa` account returns `INVALID_INTENT`.
+3. **ERC-20 integration test** against real token contracts.
+4. **Overall timeout and fork restart** after a crash or a failed restore.
+5. Later phases: SimpleAccount (ERC-4337), then Kernel session keys. Today any non-`eoa` account returns `INVALID_INTENT`.

@@ -9,6 +9,7 @@ import {
 } from 'viem';
 
 import type { ExecutionIntent, ExecutionStep } from './execution-intent.js';
+import { classifyRejection, classifyRevert, type FailureReason } from './failure-reasons.js';
 import { SimulatorError } from './simulator.errors.js';
 
 const DEFAULT_RECEIPT_TIMEOUT_MS = 60_000;
@@ -16,12 +17,7 @@ const DEFAULT_RECEIPT_POLL_INTERVAL_MS = 50;
 
 export type EoaStepStatus = 'success' | 'reverted' | 'rejected' | 'not_run';
 
-export type EoaStepReasonCode =
-  | 'nonce_mismatch'
-  | 'nonce_out_of_range'
-  | 'transaction_rejected'
-  | 'receipt_timeout'
-  | 'execution_reverted';
+export type EoaStepReasonCode = FailureReason;
 
 export interface EoaStepExecution {
   readonly index: number;
@@ -54,6 +50,7 @@ export interface EoaTransactionRequest {
 
 export interface EoaReceipt {
   readonly status: 'success' | 'reverted';
+  readonly blockNumber: bigint;
   readonly gasUsed: bigint;
   readonly effectiveGasPrice: bigint;
 }
@@ -75,6 +72,8 @@ export interface EoaExecutionClient {
   getTransactionReceipt(hash: Hash): Promise<EoaReceipt | null>;
   getTransaction(hash: Hash): Promise<EoaTransactionDetails>;
   dropTransaction(hash: Hash): Promise<void>;
+  /** Read-only re-run of a request at a block; rejects with the node's error when the call reverts. */
+  replayCall(request: EoaTransactionRequest, blockNumber: bigint): Promise<void>;
 }
 
 export interface EoaExecutorOptions {
@@ -111,6 +110,7 @@ export function eoaExecutionClientFromViem(clients: ViemEoaClients): EoaExecutio
         const receipt = await publicClient.getTransactionReceipt({ hash });
         return {
           status: receipt.status,
+          blockNumber: receipt.blockNumber,
           gasUsed: receipt.gasUsed,
           effectiveGasPrice: receipt.effectiveGasPrice,
         };
@@ -130,6 +130,16 @@ export function eoaExecutionClientFromViem(clients: ViemEoaClients): EoaExecutio
     },
     dropTransaction: async (hash) => {
       await testClient.dropTransaction({ hash });
+    },
+    replayCall: async (request, blockNumber) => {
+      await publicClient.call({
+        account: request.account,
+        to: request.to,
+        value: request.value,
+        ...(request.data === undefined ? {} : { data: request.data }),
+        ...(request.gas === undefined ? {} : { gas: request.gas }),
+        blockNumber,
+      });
     },
   };
 }
@@ -243,13 +253,13 @@ export class EoaExecutor {
       return failedStep(index, step.kind, 'nonce_mismatch');
     }
 
+    const request = buildTransactionRequest(account, step, requestedNonce ?? expectedNonce);
     let hash: Hash;
     try {
-      hash = await this.#client.sendTransaction(
-        buildTransactionRequest(account, step, requestedNonce ?? expectedNonce),
-      );
-    } catch {
-      return failedStep(index, step.kind, 'transaction_rejected');
+      hash = await this.#client.sendTransaction(request);
+    } catch (error) {
+      // The error text is used only to pick a fixed category; it is discarded here.
+      return failedStep(index, step.kind, classifyRejection(error, step.kind));
     }
 
     if (!automine) await this.#client.mineBlock();
@@ -267,11 +277,14 @@ export class EoaExecutor {
     const maxPriorityFeePerGas = transaction.maxPriorityFeePerGas
       ?? transaction.gasPrice
       ?? undefined;
+    const reasonCode = receipt.status === 'reverted'
+      ? await this.#revertReason(request, step.kind, receipt.blockNumber)
+      : null;
     return {
       index,
       kind: step.kind,
       status: receipt.status,
-      reasonCode: receipt.status === 'reverted' ? 'execution_reverted' : null,
+      reasonCode,
       txHash: hash,
       gasUsed: receipt.gasUsed,
       effectiveGasPrice: receipt.effectiveGasPrice,
@@ -279,6 +292,24 @@ export class EoaExecutor {
       ...(maxFeePerGas === undefined ? {} : { maxFeePerGas }),
       ...(maxPriorityFeePerGas === undefined ? {} : { maxPriorityFeePerGas }),
     };
+  }
+
+  /**
+   * A receipt carries no revert reason. Re-run the call read-only on the state just before the step's block
+   * (earlier steps included) to choose a category.
+   */
+  async #revertReason(
+    request: EoaTransactionRequest,
+    kind: ExecutionStep['kind'],
+    blockNumber: bigint,
+  ): Promise<FailureReason> {
+    if (blockNumber === 0n) return 'out_of_gas_or_unknown';
+    try {
+      await this.#client.replayCall(request, blockNumber - 1n);
+      return classifyRevert(undefined, kind);
+    } catch (replayError) {
+      return classifyRevert(replayError, kind);
+    }
   }
 
   async #waitForReceipt(hash: Hash): Promise<EoaReceipt | null> {

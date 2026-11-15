@@ -113,6 +113,13 @@ export type {
   StateReadPlan,
 } from './state-reader.js';
 
+export {
+  FAILURE_REASONS,
+  classifyRejection,
+  classifyRevert,
+} from './failure-reasons.js';
+export type { FailureReason } from './failure-reasons.js';
+
 export { EoaExecutor, eoaExecutionClientFromViem } from './eoa-executor.js';
 export type {
   EoaExecutionClient,
