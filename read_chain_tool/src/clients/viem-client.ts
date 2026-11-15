@@ -1,70 +1,29 @@
-
 import "dotenv/config";
+import { createPublicClient, http, type Chain, type PublicClient } from "viem";
+import { sepolia, mainnet, polygon, optimism, arbitrum, base } from "viem/chains";
 
-import {
-  createPublicClient,
-  http,
-  type Chain,
-  type PublicClient
-} from "viem";
+const chains = new Map<number, Chain>([
+  [1, mainnet], [11155111, sepolia], [137, polygon],
+  [10, optimism], [42161, arbitrum], [8453, base],
+]);
 
-import { SUPPORTED_CHAINS } from "../config/chains.js";
-
-type ChainConfig = {
-  chain: Chain;
-  rpc_env: string;
-};
-
-const clientCache = new Map<number, PublicClient>();
+const clients = new Map<number, PublicClient>();
 
 export function getPublicClient(chainId: number): PublicClient {
-  const config = SUPPORTED_CHAINS[
-    chainId as keyof typeof SUPPORTED_CHAINS
-  ] as ChainConfig | undefined;
+  const cached = clients.get(chainId);
+  if (cached) return cached;
 
-  if (!config) {
-    throw new Error(`Unsupported chain ID: ${chainId}`);
-  }
+  const chain = chains.get(chainId);
+  if (!chain) throw new Error(`Unsupported chain_id: ${chainId}`);
 
-  // Reuse an existing client for this chain.
-  const cachedClient = clientCache.get(chainId);
+  const envName = `RPC_URL_${chainId}`;
+  const url = process.env[envName] ??
+    (chainId === 11155111 ? process.env.SEPOLIA_RPC_URL : undefined) ??
+    (chainId === 1 ? process.env.MAINNET_RPC_URL : undefined);
 
-  if (cachedClient) {
-    return cachedClient;
-  }
+  if (!url) throw new Error(`Missing RPC URL. Set ${envName} in .env`);
 
-  const rpcUrl = process.env[config.rpc_env];
-
-  if (!rpcUrl) {
-    throw new Error(
-      `Missing RPC configuration: ${config.rpc_env}`
-    );
-  }
-
-  let parsedUrl: URL;
-
-  try {
-    parsedUrl = new URL(rpcUrl);
-  } catch {
-    throw new Error(`Invalid RPC URL in ${config.rpc_env}`);
-  }
-
-  if (
-    parsedUrl.protocol !== "https:" &&
-    parsedUrl.protocol !== "http:"
-  ) {
-    throw new Error("RPC URL must use HTTP or HTTPS");
-  }
-
-  const client = createPublicClient({
-    chain: config.chain,
-    transport: http(rpcUrl, {
-      timeout: 10_000,
-      retryCount: 2
-    })
-  });
-
-  clientCache.set(chainId, client);
-
+  const client = createPublicClient({ chain, transport: http(url, { timeout: 15_000, retryCount: 2 }) }) as PublicClient;
+  clients.set(chainId, client);
   return client;
 }
