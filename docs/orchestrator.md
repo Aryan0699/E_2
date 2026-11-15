@@ -11,6 +11,8 @@ orchestrator.types.ts    HostContext, Decision, and the dependency interfaces (r
                          simulator session, approval manager, wallet adapter)
 orchestrator.result.ts   LLM-facing OrchestratorResult, host-only record, reason-code sanitizers
 orchestrator.ts          Orchestrator.run(intent, context)
+adapters/
+  policy-engine.adapter.ts  fits the policy engine (core/src/policy) to the PolicyEngine interface
 index.ts                 public API
 ```
 
@@ -94,6 +96,54 @@ Narrow interfaces in `orchestrator.types.ts`; owners replace the test fakes with
 shape. `simulator` is the simulator container's `sessions` (`SessionSimulator`, see
 [simulator.md](simulator.md#sessions-one-fork-per-request)).
 
+## Policy engine
+
+`createPolicyEngineAdapter({ user, phoneBook, onDecision })` plugs in the policy engine from `core/src/policy`
+(config: `config/user-configurables.json`, `config/phone-book.json`).
+
+- **Pre-policy, step N:** step N is checked as a one-task batch (recipient blocked list, per-transaction limit,
+  chain, operation, account type, autopay). Every one of those rules is per task.
+- **Post-policy, step N:** the report for steps 1..N is checked (maximum gas cost), so the last step checks the
+  whole batch.
+- **Steps become tasks:** `taskId` = `step-N`; for ERC-20 the recipient and amount are decoded from the calldata
+  and the token is `step.to`.
+- **Codes only:** the engine returns `"CODE: message"`. The orchestrator gets only the lowercased code (e.g.
+  `recipient_blocked`); the message can contain private notes (e.g. why an address is blocked), so it goes only to
+  the host-only `onDecision` callback.
+- **Every failure is a deny for now.** The engine marks some findings as needing user approval rather than a deny
+  (`TRANSACTION_LIMIT_EXCEEDED`, `AUTOPAY_LIMIT_EXCEEDED`, `GAS_LIMIT_EXCEEDED`), but its result carries no
+  severity yet, so the orchestrator fails closed. Once the engine exposes severity, these can continue to approval
+  with a warning instead.
+
+## Try it end-to-end
+
+`npm run orchestrate` runs the real orchestrator, policy engine and session forks for one intent. The parts that
+do not exist yet are development stand-ins: the resolver passes the intent through, access allows every step,
+approval is a y/n prompt on the terminal, and the wallet signs with `DEV_WALLET_PRIVATE_KEY` on a **local chain
+only** (loopback RPC, chain 31337).
+
+```bash
+# Terminal 1: the chain (Anvil's default accounts have 10000 ETH)
+anvil --port 8545 --chain-id 31337
+
+# Terminal 2
+cd core
+export SIMULATOR_ENABLED=true SIMULATOR_FORK_URL=http://127.0.0.1:8545 SIMULATOR_CHAIN_ID=31337
+export DEV_WALLET_PRIVATE_KEY=0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80  # Anvil test key #0, public
+cp test/fixtures/orchestrator/user-configurables.local.json config/user-configurables.json
+cp test/fixtures/orchestrator/phone-book.local.json config/phone-book.json
+
+npm run orchestrate -- test/fixtures/orchestrator/two-transfers.json       # asks y/n, then 2 txs → execution_succeeded
+npm run orchestrate -- test/fixtures/orchestrator/blocked-recipient.json   # pre_policy_denied at step 2, recipient_blocked
+npm run orchestrate -- test/fixtures/orchestrator/over-limit.json          # pre_policy_denied, transaction_limit_exceeded
+```
+
+The local policy config allows chain 31337 with a 2 ETH per-transaction limit and blocks one address; the
+`config/*.json` copies are gitignored. `--policy <file>` and `--phone-book <file>` point elsewhere. `--yes` approves
+without asking. Without a terminal and without `--yes`, approval is rejected
+(`no_interactive_approver`). stdout carries only the LLM-facing result; stderr shows the approval screen, the
+wallet's transaction hashes and, marked `HOST ONLY`, the policy engine's full messages.
+
 ## Tests
 
 ```bash
@@ -101,6 +151,7 @@ cd core
 node --import tsx --test test/unit/orchestrator/*.test.ts
 ```
 
-33 deterministic tests with fakes: call order, concurrent pre-checks, no overlap between steps, every deny and throw
+42 deterministic tests with fakes (33 orchestrator, 9 policy adapter): call order, concurrent pre-checks, no overlap between steps, every deny and throw
 path, integrity checks, partial wallet execution, frozen data, and a leakage test that seeds private values into
-every dependency and checks none reach the result or the logs.
+every dependency and checks none reach the result or the logs. The adapter tests run the real policy engine,
+including a blocked recipient whose private note must not reach the result.
