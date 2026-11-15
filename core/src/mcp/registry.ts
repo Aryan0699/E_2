@@ -5,6 +5,7 @@ import { defineTool, type ToolDef } from "./define_tool.js";
 import { buildTxn, BuildTxnSchema } from "./mcp_tools/build_txn.js";
 import { buildSmartTxn, BuildSmartTxnSchema } from "./mcp_tools/build_smart_txn.js";
 import { getSolCode, GetSolCodeSchema } from "./mcp_tools/get_sol_code.js";
+import { resolveMcp, ResolveMcpSchema } from "./mcp_tools/resolve.js";
 
 export const tools: ToolDef[] = [
   defineTool({
@@ -38,5 +39,14 @@ export const tools: ToolDef[] = [
       "source is fetched too and shown first. Read-only.",
     inputSchema: GetSolCodeSchema.shape,
     handler: getSolCode,
+  }),
+  defineTool({
+    name: "resolve",
+    description:
+      "Resolves one typed, session-scoped placeholder into an opaque <ResolvedN> placeholder. " +
+      "The authenticated user, session, and source are supplied by the trusted host. " +
+      "Raw resolved values are never returned to the model.",
+    inputSchema: ResolveMcpSchema.shape,
+    handler: resolveMcp,
   }),
 ];
