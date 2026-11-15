@@ -14,6 +14,11 @@ const absolutePath = (fallback: string) =>
     .prefault(fallback);
 
 const positiveInt = z.coerce.number().int().positive();
+const port = positiveInt.max(65_535);
+const httpUrl = z.string().url().refine(
+  (value) => value.startsWith('http://') || value.startsWith('https://'),
+  'must use HTTP or HTTPS',
+);
 
 const EnvSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
@@ -55,6 +60,37 @@ const EnvSchema = z.object({
     .regex(/^[0-9a-f]{40}$/, 'must be a 40-char commit SHA')
     .optional(),
   FIREWALL_MODEL_DOWNLOAD_TIMEOUT_MS: positiveInt.default(1_800_000),
+
+  SIMULATOR_ENABLED: z.stringbool().default(false),
+  SIMULATOR_ANVIL_BIN: z.string().min(1).default('anvil'),
+  SIMULATOR_FORK_URL: httpUrl.optional(),
+  SIMULATOR_CHAIN_ID: positiveInt.optional(),
+  SIMULATOR_FORK_BLOCK: z.string().regex(/^(latest|0|[1-9][0-9]*)$/).default('latest'),
+  SIMULATOR_HOST: z.enum(['127.0.0.1', 'localhost']).default('127.0.0.1'),
+  SIMULATOR_PORT: port.default(8_545),
+  SIMULATOR_STARTUP_TIMEOUT_MS: positiveInt.default(30_000),
+  SIMULATOR_SHUTDOWN_TIMEOUT_MS: positiveInt.default(5_000),
+  SIMULATOR_POLL_INTERVAL_MS: positiveInt.default(100),
+  SIMULATOR_RPC_TIMEOUT_MS: positiveInt.default(10_000),
+  SIMULATOR_RPC_RETRY_COUNT: z.coerce.number().int().nonnegative().default(0),
+  SIMULATOR_RECEIPT_TIMEOUT_MS: positiveInt.default(60_000),
+  SIMULATOR_RECEIPT_POLL_INTERVAL_MS: positiveInt.default(50),
+}).superRefine((env, ctx) => {
+  if (!env.SIMULATOR_ENABLED) return;
+  if (env.SIMULATOR_FORK_URL === undefined) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['SIMULATOR_FORK_URL'],
+      message: 'is required when SIMULATOR_ENABLED=true',
+    });
+  }
+  if (env.SIMULATOR_CHAIN_ID === undefined) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['SIMULATOR_CHAIN_ID'],
+      message: 'is required when SIMULATOR_ENABLED=true',
+    });
+  }
 });
 
 export type LogLevel = z.infer<typeof EnvSchema>['LOG_LEVEL'];
@@ -93,6 +129,22 @@ export interface AppConfig {
     };
     /** INPUT_GUARDRAILS_* variables forwarded verbatim to the Python worker. */
     readonly passthroughEnv: Readonly<Record<string, string>>;
+  };
+  readonly simulator: {
+    readonly enabled: boolean;
+    readonly anvilBin: string;
+    readonly forkUrl: string | undefined;
+    readonly chainId: number | undefined;
+    readonly forkBlockNumber: bigint | undefined;
+    readonly host: '127.0.0.1' | 'localhost';
+    readonly port: number;
+    readonly startupTimeoutMs: number;
+    readonly shutdownTimeoutMs: number;
+    readonly pollIntervalMs: number;
+    readonly rpcTimeoutMs: number;
+    readonly rpcRetryCount: number;
+    readonly receiptTimeoutMs: number;
+    readonly receiptPollIntervalMs: number;
   };
 }
 
@@ -155,6 +207,24 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
           : undefined,
       },
       passthroughEnv: Object.freeze(passthroughEnv),
+    },
+    simulator: {
+      enabled: e.SIMULATOR_ENABLED,
+      anvilBin: e.SIMULATOR_ANVIL_BIN,
+      forkUrl: e.SIMULATOR_FORK_URL,
+      chainId: e.SIMULATOR_CHAIN_ID,
+      forkBlockNumber: e.SIMULATOR_FORK_BLOCK === 'latest'
+        ? undefined
+        : BigInt(e.SIMULATOR_FORK_BLOCK),
+      host: e.SIMULATOR_HOST,
+      port: e.SIMULATOR_PORT,
+      startupTimeoutMs: e.SIMULATOR_STARTUP_TIMEOUT_MS,
+      shutdownTimeoutMs: e.SIMULATOR_SHUTDOWN_TIMEOUT_MS,
+      pollIntervalMs: e.SIMULATOR_POLL_INTERVAL_MS,
+      rpcTimeoutMs: e.SIMULATOR_RPC_TIMEOUT_MS,
+      rpcRetryCount: e.SIMULATOR_RPC_RETRY_COUNT,
+      receiptTimeoutMs: e.SIMULATOR_RECEIPT_TIMEOUT_MS,
+      receiptPollIntervalMs: e.SIMULATOR_RECEIPT_POLL_INTERVAL_MS,
     },
   });
 }
