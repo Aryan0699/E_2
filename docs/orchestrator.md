@@ -146,6 +146,30 @@ shape. `simulator` is the simulator container's `sessions` (`SessionSimulator`, 
   severity yet, so the orchestrator fails closed. Once the engine exposes severity, these can continue to approval
   with a warning instead.
 
+## Storing runs
+
+After `run()` returns, the host stores the run with `saveOrchestratorRun({ run, raw, context })` from
+[`core/src/repositories/orchestrator-runs`](../core/src/repositories/orchestrator-runs/). The orchestrator itself has
+no database code. One table in the encrypted app database (`core/data/app.db`, migration 1):
+
+| Column | Holds |
+|---|---|
+| `id` | the run's `runId` (same as in the trace logs); primary key, written once |
+| `user_id`, `session_id` | from the trusted host context |
+| `request_id`, `status` | from the result, for lookups |
+| `intent_hash` | the full intent hash the approval was bound to; null if the run stopped before approval |
+| `raw_json` | the intent exactly as received (may still hold references) |
+| `final_json` | the host-only record: resolved intent, every decision, every step report, approval, wallet result |
+| `result_json` | the LLM-facing result |
+| `created_at` | unix milliseconds |
+
+The JSON columns are checked with `json_valid` by the database. `toJsonString` / `fromJsonString` do the
+conversion: bigints become decimal strings, `undefined` is dropped, and errors are reduced to `{ name, code, stage }`
+(messages and causes are never stored, since they can hold RPC URLs or token-chosen text). Reading:
+`getOrchestratorRun(id)` and `listOrchestratorRunsForUser(userId, limit)` (newest first) return the row with its
+JSON parsed. `final_json` and `raw_json` hold the user's real addresses and amounts: show them to that user, never
+to the model.
+
 ## Try it end-to-end
 
 `npm run orchestrate` runs the real orchestrator, policy engine and session forks for one intent. The parts that
@@ -171,7 +195,8 @@ npm run orchestrate -- test/fixtures/orchestrator/over-limit.json          # pre
 
 The local policy config allows chain 31337 with a 2 ETH per-transaction limit and blocks one address; the
 `config/*.json` copies are gitignored. `--policy <file>` and `--phone-book <file>` point elsewhere. `--yes` approves
-without asking. `--trace` prints the full trace (debug, pretty) to stderr. `--host-record <file>` writes the
+without asking. `--save` stores the run in `orchestrator_runs` and prints its id (the database key is kept in the
+OS keyring; set `APP_DB_PATH` to use another file). `--trace` prints the full trace (debug, pretty) to stderr. `--host-record <file>` writes the
 host-only record (resolved intent, decisions, reports, approval, wallet result) to a file readable only by you; it
 contains real addresses and amounts. Without a terminal and without `--yes`, approval is rejected
 (`no_interactive_approver`). stdout carries only the LLM-facing result; stderr shows the approval screen, the

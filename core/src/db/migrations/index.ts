@@ -26,4 +26,27 @@ import type { Migration } from '../migrations.js';
  *     `),
  *   },
  */
-export const APP_MIGRATIONS: readonly Migration[] = [];
+export const APP_MIGRATIONS: readonly Migration[] = [
+  {
+    version: 1,
+    name: 'create_orchestrator_runs',
+    // One row per orchestrator run, written once when the run ends. The database is encrypted (SQLCipher), so the
+    // JSON columns may hold the user's real addresses and amounts; they are never shown to the model.
+    up: (db) => db.exec(`
+      CREATE TABLE orchestrator_runs (
+        id          TEXT    PRIMARY KEY,                -- the run's runId (also in its trace logs)
+        user_id     TEXT    NOT NULL,
+        session_id  TEXT    NOT NULL,
+        request_id  TEXT    NOT NULL,
+        status      TEXT    NOT NULL,                   -- result status, e.g. execution_succeeded
+        intent_hash TEXT,                               -- full intent hash bound to approval; null if not reached
+        raw_json    TEXT    NOT NULL CHECK (json_valid(raw_json)),     -- the intent as received (may hold references)
+        final_json  TEXT    NOT NULL CHECK (json_valid(final_json)),   -- resolved intent, decisions, reports, approval, wallet
+        result_json TEXT    NOT NULL CHECK (json_valid(result_json)),  -- the LLM-facing result
+        created_at  INTEGER NOT NULL                    -- unix milliseconds
+      );
+      CREATE INDEX orchestrator_runs_user ON orchestrator_runs(user_id, created_at DESC);
+      CREATE INDEX orchestrator_runs_request ON orchestrator_runs(request_id);
+    `),
+  },
+];

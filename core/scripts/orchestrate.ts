@@ -3,7 +3,7 @@
  *
  *   resolve → per step [access ∥ pre-policy] → simulate on a private fork → post-policy → approval → wallet
  *
- *   npm run orchestrate -- [--yes] [--trace] [--host-record <file>] [--policy <file>] [--phone-book <file>] <intent.json>
+ *   npm run orchestrate -- [--yes] [--trace] [--save] [--host-record <file>] [--policy <file>] [--phone-book <file>] <intent.json>
  *
  * Real parts: the orchestrator, the policy engine (with your config files) and the simulator's session forks.
  * Development stand-ins (replace with the real components when they exist):
@@ -19,6 +19,7 @@
  * stderr: logs from the shared logger (core/src/logger; --trace = every stage, pretty), the approval screen, and
  *         host-only policy messages. The policy messages are printed for the developer but never logged: they can
  *         contain private notes.
+ * --save: stores the run in the app database (orchestrator_runs; encrypted, key in the OS keyring) and prints its id.
  * --host-record <file>: writes the host-only record (resolved intent, decisions, reports; private) to a file.
  */
 import { readFile, writeFile } from 'node:fs/promises';
@@ -39,7 +40,9 @@ import {
   type UnresolvedExecutionIntent,
   type WalletResult,
 } from '../src/orchestrator/index.js';
+import { closeDatabase } from '../src/db/index.js';
 import { loadPolicyConfiguration } from '../src/policy/index.js';
+import { saveOrchestratorRun } from '../src/repositories/orchestrator-runs/index.js';
 import {
   ForkSessionPool,
   SimulatorError,
@@ -55,6 +58,7 @@ const { values, positionals } = parseArgs({
   options: {
     yes: { type: 'boolean', default: false },
     trace: { type: 'boolean', default: false },
+    save: { type: 'boolean', default: false },
     'host-record': { type: 'string' },
     policy: { type: 'string', default: 'config/user-configurables.json' },
     'phone-book': { type: 'string', default: 'config/phone-book.json' },
@@ -161,7 +165,7 @@ async function main(): Promise<number> {
   setLogger(logger);
   const intentPath = positionals[0];
   if (!intentPath) {
-    err('usage: npm run orchestrate -- [--yes] [--trace] [--host-record <file>] [--policy <file>] [--phone-book <file>] <intent.json>');
+    err('usage: npm run orchestrate -- [--yes] [--trace] [--save] [--host-record <file>] [--policy <file>] [--phone-book <file>] <intent.json>');
     return 2;
   }
 
@@ -215,11 +219,14 @@ async function main(): Promise<number> {
 
   const intent = JSON.parse(await readFile(intentPath, 'utf8')) as UnresolvedExecutionIntent;
   try {
-    const { result, hostOnly } = await orchestrator.run(intent, {
-      userId: 'dev-user',
-      sessionId: `dev-${process.pid}`,
-      source: 'USER',
-    });
+    const context = { userId: 'dev-user', sessionId: `dev-${process.pid}`, source: 'USER' };
+    const run = await orchestrator.run(intent, context);
+    const { result, hostOnly } = run;
+    if (values.save) {
+      const id = saveOrchestratorRun({ run, raw: intent, context });
+      closeDatabase();
+      err(`run stored in orchestrator_runs with id ${id}`);
+    }
     if (hostOnly.error instanceof SimulatorError) err(`HOST ONLY simulator: ${hostOnly.error.code} ${hostOnly.error.message}`);
     if (values['host-record']) {
       const { error, ...record } = hostOnly;
