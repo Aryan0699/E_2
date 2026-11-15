@@ -1,0 +1,12 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "policy-decision.schema.json",
+  "title": "Policy Check Result v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["success", "reason"],
+  "properties": {
+    "success": { "type": "boolean" },
+    "reason": { "type": "string", "minLength": 1, "maxLength": 4000 }
+  }
+}
