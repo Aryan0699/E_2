@@ -2,8 +2,9 @@
 // Every tool the server exposes. To add a tool, add one defineTool(...) entry.
 
 import { defineTool, type ToolDef } from "./define_tool.js";
-import { buildTxn, BuildTxnSchema } from "./tools/build_txn.js";
-import { buildSmartTxn, BuildSmartTxnSchema } from "./tools/build_smart_txn.js";
+import { buildTxn, BuildTxnSchema } from "./mcp_tools/build_txn.js";
+import { buildSmartTxn, BuildSmartTxnSchema } from "./mcp_tools/build_smart_txn.js";
+import { getSolCode, GetSolCodeSchema } from "./mcp_tools/get_sol_code.js";
 
 export const tools: ToolDef[] = [
   defineTool({
@@ -26,5 +27,16 @@ export const tools: ToolDef[] = [
       "Does not sign or broadcast.",
     inputSchema: BuildSmartTxnSchema.shape,
     handler: buildSmartTxn,
+  }),
+  defineTool({
+    name: "get_sol_code",
+    description:
+      "Fetches the verified Solidity source code of a contract from Etherscan. " +
+      "contract_address is a 0x address or a registered reference name. " +
+      "Pass function_name to get just that function (all overloads); omit it for the full source. " +
+      "chain_id defaults to 1 (Ethereum). If the contract is a proxy, the implementation's " +
+      "source is fetched too and shown first. Read-only.",
+    inputSchema: GetSolCodeSchema.shape,
+    handler: getSolCode,
   }),
 ];

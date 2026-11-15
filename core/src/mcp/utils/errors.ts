@@ -65,6 +65,39 @@ export const ERROR_CATALOG = {
     retryable: false,
     hint: "Tell the user this name is misconfigured on our side. Do not retry.",
   },
+  CONTRACT_NOT_VERIFIED: {
+    category: "not_found",
+    retryable: false,
+    hint:
+      "Tell the user this contract's source code is not verified on Etherscan, " +
+      "so it cannot be read. Do not guess what the code does.",
+  },
+  FUNCTION_NOT_FOUND: {
+    category: "not_found",
+    retryable: false,
+    hint:
+      "Check the function name's spelling, or call again without function_name " +
+      "to get the full source and find the right name.",
+  },
+  UPSTREAM_ERROR: {
+    category: "upstream_error",
+    retryable: true,
+    hint:
+      "An external service failed. You may retry once; if it fails again, " +
+      "tell the user the service is unavailable.",
+  },
+  RATE_LIMITED: {
+    category: "rate_limited",
+    retryable: true,
+    hint: "Too many requests. Wait a few seconds before retrying.",
+  },
+  TIMEOUT: {
+    category: "timeout",
+    retryable: true,
+    hint:
+      "An external service took too long. You may retry once; if it fails again, " +
+      "tell the user the service is unavailable.",
+  },
   INTERNAL_ERROR: {
     category: "internal",
     retryable: false,
