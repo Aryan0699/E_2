@@ -49,7 +49,7 @@ export const APP_MIGRATIONS: readonly Migration[] = [
       );
     `),
   },
-  {
+{
     version: 3,
     name: 'create_orchestrator_runs',
     // One row per orchestrator run, written once when the run ends. The database is encrypted (SQLCipher), so the
@@ -82,6 +82,59 @@ export const APP_MIGRATIONS: readonly Migration[] = [
         ADD COLUMN intent_json TEXT CHECK (intent_json IS NULL OR json_valid(intent_json));
       ALTER TABLE orchestrator_runs
         ADD COLUMN report_json TEXT CHECK (report_json IS NULL OR json_valid(report_json));
+    `),
+  },
+
+  {
+    // Owned by agents/openai-sdk (CoreDbStateStore). Conversation memory and run state
+    // for the planner-executor loop. Only user prompts and final answers go into
+    // agent_messages; tool outputs stay in agent_steps.
+    version: 5,
+    name: 'create_agent_tables',
+    up: (db) => db.exec(`
+      CREATE TABLE agent_sessions (
+        id         TEXT    PRIMARY KEY,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+
+      CREATE TABLE agent_runs (
+        id           TEXT    PRIMARY KEY,
+        session_id   TEXT    NOT NULL REFERENCES agent_sessions(id),
+        user_message TEXT    NOT NULL,
+        status       TEXT    NOT NULL CHECK (status IN ('running', 'completed', 'failed')),
+        plan_json    TEXT,
+        final_answer TEXT,
+        error        TEXT,
+        started_at   INTEGER NOT NULL,
+        finished_at  INTEGER
+      );
+      CREATE INDEX agent_runs_session ON agent_runs(session_id, started_at);
+
+      CREATE TABLE agent_messages (
+        id         INTEGER PRIMARY KEY AUTOINCREMENT,
+        session_id TEXT    NOT NULL REFERENCES agent_sessions(id),
+        run_id     TEXT    REFERENCES agent_runs(id),
+        role       TEXT    NOT NULL CHECK (role IN ('user', 'assistant')),
+        content    TEXT    NOT NULL,
+        created_at INTEGER NOT NULL
+      );
+      CREATE INDEX agent_messages_session ON agent_messages(session_id, id);
+
+      CREATE TABLE agent_steps (
+        run_id          TEXT    NOT NULL REFERENCES agent_runs(id),
+        step_id         TEXT    NOT NULL,
+        position        INTEGER NOT NULL,
+        task            TEXT    NOT NULL,
+        depends_on_json TEXT    NOT NULL,
+        expected_output TEXT    NOT NULL,
+        status          TEXT    NOT NULL CHECK (status IN ('pending', 'success', 'failed', 'skipped')),
+        output          TEXT,
+        error           TEXT,
+        started_at      INTEGER,
+        finished_at     INTEGER,
+        PRIMARY KEY (run_id, step_id)
+      );
     `),
   },
 ];
