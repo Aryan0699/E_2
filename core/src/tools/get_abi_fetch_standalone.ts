@@ -1,4 +1,5 @@
-import { ToolError } from "../mcp/utils/errors.js";
+import { getConfig } from "../config/env.js";
+import { ToolError, cancelled, throwIfAborted, withTimeout } from "../mcp/utils/errors.js";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 export interface FunctionParam {
@@ -26,13 +27,16 @@ export interface ExtractAbiOptions {
     apiKey?: string;
     chainId?: number;
     resolveProxy?: boolean;
+    /** Aborts the Etherscan requests when the caller cancels. */
+    signal?: AbortSignal;
 }
 
 const ETHERSCAN_URL = "https://api.etherscan.io/v2/api";
 const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
 const EIP_1967_SLOT = "0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc";
 const ADDRESS_REGEX = /^0x[0-9a-fA-F]{40}$/;
-const TIMEOUT_MS = 10_000;
+// From HTTP_TIMEOUT_MS (config/env.ts); read per call so tests can override it.
+const timeoutMs = () => getConfig().tools.httpTimeoutMs;
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -90,7 +94,12 @@ export function resolveTag(tag: unknown): AccessType {
  * Returns the implementation address if `address` is an EIP-1967 proxy, else `address`.
  * Best effort: any failure falls back to the original address, so it never throws.
  */
-export async function resolveProxy(address: string, apiKey: string, chainId = 1): Promise<string> {
+export async function resolveProxy(
+    address: string,
+    apiKey: string,
+    chainId = 1,
+    signal?: AbortSignal
+): Promise<string> {
     const params = new URLSearchParams({
         chainid: String(chainId),
         module: "proxy",
@@ -101,7 +110,7 @@ export async function resolveProxy(address: string, apiKey: string, chainId = 1)
         apikey: apiKey,
     });
     try {
-        const res = await fetch(`${ETHERSCAN_URL}?${params}`, { signal: AbortSignal.timeout(TIMEOUT_MS) });
+        const res = await fetch(`${ETHERSCAN_URL}?${params}`, { signal: withTimeout(signal, timeoutMs()) });
         if (res.ok) {
             const raw = (await res.json())?.result;
             if (typeof raw === "string" && raw.length >= 42) {
@@ -110,7 +119,8 @@ export async function resolveProxy(address: string, apiKey: string, chainId = 1)
             }
         }
     } catch {
-        // Intentional: fall back to the original address
+        // Intentional: fall back to the original address (but never swallow a cancel)
+        throwIfAborted(signal);
     }
     return address;
 }
@@ -192,7 +202,7 @@ export async function extractContractAbi(
     }
 
     if (options.resolveProxy !== false) {
-        address = await resolveProxy(address, apiKey, chainId);
+        address = await resolveProxy(address, apiKey, chainId, options.signal);
     }
 
     // ── Fetch ──
@@ -206,10 +216,11 @@ export async function extractContractAbi(
 
     let res: Response;
     try {
-        res = await fetch(`${ETHERSCAN_URL}?${params}`, { signal: AbortSignal.timeout(TIMEOUT_MS) });
+        res = await fetch(`${ETHERSCAN_URL}?${params}`, { signal: withTimeout(options.signal, timeoutMs()) });
     } catch (e: any) {
+        if (options.signal?.aborted) throw cancelled(e);
         if (e?.name === "TimeoutError") {
-            throw new ToolError("TIMEOUT", `Etherscan did not respond within ${TIMEOUT_MS / 1000}s.`, { cause: e });
+            throw new ToolError("TIMEOUT", `Etherscan did not respond within ${timeoutMs() / 1000}s.`, { cause: e });
         }
         throw new ToolError("UPSTREAM_ERROR", "Could not reach Etherscan.", { cause: e });
     }
@@ -224,6 +235,7 @@ export async function extractContractAbi(
     try {
         data = await res.json();
     } catch (e) {
+        if (options.signal?.aborted) throw cancelled(e);
         throw new ToolError("UPSTREAM_ERROR", "Etherscan returned a response that is not JSON.", { cause: e });
     }
 

@@ -1,4 +1,8 @@
-import { ToolError } from "../mcp/utils/errors.js";
+import { getConfig } from "../config/env.js";
+import { ToolError, cancelled, withTimeout } from "../mcp/utils/errors.js";
+
+// From HTTP_TIMEOUT_MS (config/env.ts); read per call so tests can override it.
+const timeoutMs = () => getConfig().tools.httpTimeoutMs;
 
 // ─── CoinGecko symbol → ID map ────────────────────────────────────────────────
 export const COINGECKO_MAP: Record<string, string> = {
@@ -21,11 +25,15 @@ export const FIAT_CURRENCIES = new Set([
 // Wraps fetch + status check + JSON parsing, and maps every failure to a ToolError.
 // Messages never include URLs (they can contain the API key); the original
 // error goes into `cause`, which stays server-side.
-async function getJson(url: string, headers: Record<string, string>): Promise<any> {
+async function getJson(url: string, headers: Record<string, string>, signal?: AbortSignal): Promise<any> {
     let res: Response;
     try {
-        res = await fetch(url, { headers });
+        res = await fetch(url, { headers, signal: withTimeout(signal, timeoutMs()) });
     } catch (e: any) {
+        if (signal?.aborted) throw cancelled(e);
+        if (e?.name === "TimeoutError") {
+            throw new ToolError("TIMEOUT", `The exchange-rate service did not respond within ${timeoutMs() / 1000}s.`, { cause: e });
+        }
         throw new ToolError("EXCHANGE_RATE_UPSTREAM_FAILED", "Could not reach the exchange-rate service.", { cause: e });
     }
 
@@ -48,17 +56,18 @@ async function getJson(url: string, headers: Record<string, string>): Promise<an
     try {
         return await res.json();
     } catch (e: any) {
+        if (signal?.aborted) throw cancelled(e);
         throw new ToolError("EXCHANGE_RATE_UPSTREAM_FAILED", "Exchange-rate service returned an unreadable response.", { cause: e });
     }
 }
 
 // Returns null only when the search worked but found no match.
 // Network / HTTP failures throw an upstream ToolError instead of looking like "unknown token".
-export async function resolveCoinId(symbol: string, apiKey: string): Promise<string | null> {
+export async function resolveCoinId(symbol: string, apiKey: string, signal?: AbortSignal): Promise<string | null> {
     if (COINGECKO_MAP[symbol]) return COINGECKO_MAP[symbol];
 
     const url = `https://api.coingecko.com/api/v3/search?query=${encodeURIComponent(symbol)}`;
-    const data = await getJson(url, { "x-cg-demo-api-key": apiKey, Accept: "application/json" });
+    const data = await getJson(url, { "x-cg-demo-api-key": apiKey, Accept: "application/json" }, signal);
     const coins: any[] = data.coins ?? [];
     const exact = coins.find((c: any) => c.symbol?.toUpperCase() === symbol);
     return exact?.id ?? coins[0]?.id ?? null;
@@ -92,7 +101,8 @@ function rateUnavailable(message: string): ToolError {
 export async function fetchExchangeRate(
     baseAsset: string,
     targetAsset: string,
-    apiKeyOverride?: string
+    apiKeyOverride?: string,
+    signal?: AbortSignal
 ): Promise<string> {
     // Input validation
     const inputProblems: { field: string; issue: string }[] = [];
@@ -129,7 +139,7 @@ export async function fetchExchangeRate(
     // ── 1. FIAT → FIAT ──────────────────────────────────────────────────
     if (bFiat && tFiat) {
         const url = `https://api.coingecko.com/api/v3/exchange_rates${isDemo ? `?x_cg_demo_api_key=${apiKey}` : ""}`;
-        const data = await getJson(url, headers);
+        const data = await getJson(url, headers, signal);
         const rates = data.rates ?? {};
         const bVal  = parseFloat(rates[base.toLowerCase()]?.value);
         const tVal  = parseFloat(rates[target.toLowerCase()]?.value);
@@ -140,11 +150,11 @@ export async function fetchExchangeRate(
 
     // ── 2. FIAT → TOKEN (invert) ────────────────────────────────────────
     if (bFiat && !tFiat) {
-        const id = await resolveCoinId(target, apiKey);
+        const id = await resolveCoinId(target, apiKey, signal);
         if (!id) throw unknownAsset(target, "targetAsset");
         const params = new URLSearchParams({ ids: id, vs_currencies: base.toLowerCase(), precision: "full" });
         if (isDemo) params.set("x_cg_demo_api_key", apiKey);
-        const data = await getJson(`${priceUrl}?${params}`, headers);
+        const data = await getJson(`${priceUrl}?${params}`, headers, signal);
         const tokenPriceInFiat = parseFloat(data[id]?.[base.toLowerCase()]);
         if (!tokenPriceInFiat) throw rateUnavailable(`No price available for ${target} in ${base}.`);
         const rate = 1 / tokenPriceInFiat;
@@ -153,24 +163,24 @@ export async function fetchExchangeRate(
 
     // ── 3. TOKEN → FIAT ─────────────────────────────────────────────────
     if (!bFiat && tFiat) {
-        const id = await resolveCoinId(base, apiKey);
+        const id = await resolveCoinId(base, apiKey, signal);
         if (!id) throw unknownAsset(base, "baseAsset");
         const params = new URLSearchParams({ ids: id, vs_currencies: target.toLowerCase(), precision: "full" });
         if (isDemo) params.set("x_cg_demo_api_key", apiKey);
-        const data = await getJson(`${priceUrl}?${params}`, headers);
+        const data = await getJson(`${priceUrl}?${params}`, headers, signal);
         const rate = parseFloat(data[id]?.[target.toLowerCase()]);
         if (!rate) throw rateUnavailable(`No price available for ${base} in ${target}.`);
         return fmt("TOKEN TO FIAT", base, target, rate);
     }
 
     // ── 4. TOKEN → TOKEN (Crypto↔Crypto / Token↔Token / mixed) ─────────
-    const baseId   = await resolveCoinId(base, apiKey);
-    const targetId = await resolveCoinId(target, apiKey);
+    const baseId   = await resolveCoinId(base, apiKey, signal);
+    const targetId = await resolveCoinId(target, apiKey, signal);
     if (!baseId)   throw unknownAsset(base, "baseAsset");
     if (!targetId) throw unknownAsset(target, "targetAsset");
     const params = new URLSearchParams({ ids: `${baseId},${targetId}`, vs_currencies: "usd", precision: "full" });
     if (isDemo) params.set("x_cg_demo_api_key", apiKey);
-    const data = await getJson(`${priceUrl}?${params}`, headers);
+    const data = await getJson(`${priceUrl}?${params}`, headers, signal);
     const baseUsd   = parseFloat(data[baseId]?.usd);
     const targetUsd = parseFloat(data[targetId]?.usd);
     if (!baseUsd || !targetUsd) {
