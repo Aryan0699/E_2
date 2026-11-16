@@ -7,12 +7,13 @@ import type { TransactionRequest } from './transaction-request.js';
  *
  *   awaiting_approval ──approve──► approved ──first tx submitted──► executing ──all confirmed──► succeeded
  *          │                          │                                 │
- *          ├──reject──► rejected ◄────┤◄──────────wallet reject─────────┤
- *          │                          │                                 └──mismatch / revert──► failed
- *          └──────past expiresAt──────┴──► expired
+ *          ├──reject──► rejected ◄────┴──────────wallet reject──────────┤
+ *          │                                                            └──mismatch / revert──► failed
+ *          └──past expiresAt──► expired
  *
- * A ticket expires only before anything is sent: once a transaction may be on chain the ticket stays open until
- * verification settles it, because mined steps cannot be undone.
+ * A ticket expires only while it waits for approval: the user must not approve a stale simulation. Once approved,
+ * the wallet may already be sending, so the ticket stays open until verification settles it: a transaction that
+ * landed must always be tracked, because mined steps cannot be undone (and re-proposing could pay twice).
  */
 export const EXECUTION_TICKET_STATUSES = [
   'awaiting_approval',
@@ -28,7 +29,7 @@ export type ExecutionTicketStatus = (typeof EXECUTION_TICKET_STATUSES)[number];
 
 const TRANSITIONS: Readonly<Record<ExecutionTicketStatus, readonly ExecutionTicketStatus[]>> = {
   awaiting_approval: ['approved', 'rejected', 'expired'],
-  approved: ['executing', 'rejected', 'expired'],
+  approved: ['executing', 'rejected'],
   executing: ['executing', 'succeeded', 'failed', 'rejected'],
   succeeded: [],
   failed: [],
@@ -36,8 +37,8 @@ const TRANSITIONS: Readonly<Record<ExecutionTicketStatus, readonly ExecutionTick
   expired: [],
 };
 
-/** Statuses in which nothing has been sent yet, so the ticket can still expire. */
-const EXPIRABLE: ReadonlySet<ExecutionTicketStatus> = new Set(['awaiting_approval', 'approved']);
+/** Only a ticket still waiting for approval can expire (see above). */
+const EXPIRABLE: ReadonlySet<ExecutionTicketStatus> = new Set(['awaiting_approval']);
 
 export function canTransition(from: ExecutionTicketStatus, to: ExecutionTicketStatus): boolean {
   return TRANSITIONS[from].includes(to);
@@ -68,6 +69,11 @@ export interface ExecutionTicket {
   readonly intentHash: IntentHash;
   readonly chainId: number;
   readonly account: { readonly type: string; readonly address: string };
+  /**
+   * The block the simulation forked from. A transaction mined at or before it cannot be one the user sent for this
+   * ticket. Null only for tickets stored before this was recorded; those cannot be executed.
+   */
+  readonly simulatedBlock: string | null;
   readonly transactionRequests: readonly TransactionRequest[];
   readonly stepCount: number;
   /** Steps confirmed on chain so far. */
@@ -78,4 +84,21 @@ export interface ExecutionTicket {
   readonly createdAt: number;
   readonly updatedAt: number;
   readonly expiresAt: number;
+}
+
+export type ExecutionStepStatus = 'submitted' | 'confirmed' | 'reverted' | 'mismatch';
+
+/** HOST ONLY. The transaction the user's wallet sent for one step, and what the chain says about it. */
+export interface ExecutionStepRecord {
+  readonly ticketId: string;
+  readonly stepIndex: number;
+  /** Lowercase. The replacement's hash when the wallet replaced (e.g. sped up) the transaction. */
+  readonly txHash: string;
+  /** submitted = waiting for the chain; mismatch = the account sent something other than the request. */
+  readonly status: ExecutionStepStatus;
+  readonly blockNumber: string | null;
+  readonly nonce: number | null;
+  readonly reasonCode: string | null;
+  readonly createdAt: number;
+  readonly updatedAt: number;
 }

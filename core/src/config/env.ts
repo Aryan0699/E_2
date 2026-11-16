@@ -91,6 +91,11 @@ const EnvSchema = z.object({
    * simulation is considered stale and the request must be proposed again. No effect once a transaction is sent.
    */
   EXECUTION_TICKET_TTL_MS: positiveInt.default(900_000),
+  /** Blocks on top of a transaction before its step counts as confirmed. */
+  EXECUTION_CONFIRMATIONS: positiveInt.default(1),
+  /** How long one verification waits for a receipt before answering "pending" (the client asks again). */
+  EXECUTION_RECEIPT_TIMEOUT_MS: positiveInt.default(60_000),
+  EXECUTION_RPC_TIMEOUT_MS: positiveInt.default(10_000),
 }).superRefine((env, ctx) => {
   if (env.ORCHESTRATOR_LOG_RAW && env.NODE_ENV === 'production') {
     ctx.addIssue({
@@ -158,8 +163,16 @@ export interface AppConfig {
     readonly logRaw: boolean;
   };
   readonly execution: {
-    /** Milliseconds a ticket may wait for approval and the first transaction before it expires. */
+    /** Milliseconds a ticket may wait for approval before it expires. */
     readonly ticketTtlMs: number;
+    readonly confirmations: number;
+    readonly receiptTimeoutMs: number;
+    readonly rpcTimeoutMs: number;
+    /**
+     * RPC endpoint per chain id, from RPC_URL_<chainId> variables (the same names the read-chain tool uses). The
+     * verifier reads the chain a ticket is on through this; a chain without an entry cannot be verified.
+     */
+    readonly rpcUrls: Readonly<Record<number, string>>;
   };
   readonly simulator: {
     readonly enabled: boolean;
@@ -200,6 +213,16 @@ export class ConfigError extends Error {
 }
 
 const PASSTHROUGH_PREFIX = 'INPUT_GUARDRAILS_';
+const RPC_URL_ENV = /^RPC_URL_([1-9][0-9]*)$/;
+
+function isHttpUrl(value: string): boolean {
+  try {
+    const { protocol } = new URL(value);
+    return protocol === 'http:' || protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
 const MODEL_PATH_ENV = 'INPUT_GUARDRAILS_MODEL_PATH';
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
@@ -211,6 +234,20 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   }
   const e = parsed.data;
 
+  const rpcUrls: Record<number, string> = {};
+  const rpcIssues: string[] = [];
+  for (const [key, value] of Object.entries(env)) {
+    const match = RPC_URL_ENV.exec(key);
+    if (!match?.[1] || value === undefined || value === '') continue;
+    const chainId = Number(match[1]);
+    if (!Number.isSafeInteger(chainId) || chainId <= 0 || !isHttpUrl(value)) {
+      rpcIssues.push(`${key}: expected an http(s) URL for a positive chain id`);
+      continue;
+    }
+    rpcUrls[chainId] = value;
+  }
+  if (rpcIssues.length > 0) throw new ConfigError(rpcIssues);
+
   const passthroughEnv: Record<string, string> = {};
   for (const [key, value] of Object.entries(env)) {
     if (key.startsWith(PASSTHROUGH_PREFIX) && value !== undefined) passthroughEnv[key] = value;
@@ -219,7 +256,13 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   return Object.freeze({
     nodeEnv: e.NODE_ENV,
     orchestrator: { logRaw: e.ORCHESTRATOR_LOG_RAW },
-    execution: { ticketTtlMs: e.EXECUTION_TICKET_TTL_MS },
+    execution: {
+      ticketTtlMs: e.EXECUTION_TICKET_TTL_MS,
+      confirmations: e.EXECUTION_CONFIRMATIONS,
+      receiptTimeoutMs: e.EXECUTION_RECEIPT_TIMEOUT_MS,
+      rpcTimeoutMs: e.EXECUTION_RPC_TIMEOUT_MS,
+      rpcUrls: Object.freeze(rpcUrls),
+    },
     log: { level: e.LOG_LEVEL, pretty: e.LOG_PRETTY, fd: e.LOG_DESTINATION === 'stdout' ? (1 as const) : (2 as const) },
     appDb: {
       path: e.APP_DB_PATH,

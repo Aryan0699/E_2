@@ -113,4 +113,28 @@ export const APP_MIGRATIONS: readonly Migration[] = [
       CREATE INDEX execution_tickets_user ON execution_tickets(user_id, created_at DESC);
     `),
   },
+  {
+    version: 6,
+    name: 'add_execution_ticket_steps',
+    // simulated_block: the block the simulation forked from; a transaction mined at or before it is not one the user
+    //                  sent for the ticket. Null for tickets stored before it was recorded (those cannot execute).
+    // execution_ticket_steps: the transaction the user's wallet sent for each step and what the chain says about it.
+    //                  A hash is used once across all tickets, so an old or someone else's transaction cannot be
+    //                  presented as proof twice.
+    up: (db) => db.exec(`
+      ALTER TABLE execution_tickets ADD COLUMN simulated_block TEXT;
+      CREATE TABLE execution_ticket_steps (
+        ticket_id    TEXT    NOT NULL REFERENCES execution_tickets(id),
+        step_index   INTEGER NOT NULL CHECK (step_index BETWEEN 1 AND 10),
+        tx_hash      TEXT    NOT NULL UNIQUE,                -- lowercase; the replacement's hash if it was replaced
+        status       TEXT    NOT NULL CHECK (status IN ('submitted', 'confirmed', 'reverted', 'mismatch')),
+        block_number TEXT,
+        nonce        INTEGER,
+        reason_code  TEXT,
+        created_at   INTEGER NOT NULL,
+        updated_at   INTEGER NOT NULL,
+        PRIMARY KEY (ticket_id, step_index)
+      );
+    `),
+  },
 ];

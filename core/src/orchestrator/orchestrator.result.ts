@@ -152,6 +152,8 @@ export interface ExecutionHandoff {
   /** Hash of the full resolved intent; the approval must name exactly this hash. */
   readonly intentHash: IntentHash;
   readonly chainId: number;
+  /** The block the simulation forked from: what was checked describes the chain as of this block. */
+  readonly simulatedBlock: string;
   /** The account that must sign every request; its type decides how execution is verified. */
   readonly account: ExecutionIntent['account'];
   /** One per step, in order: step N may be sent only after step N-1 is confirmed. */

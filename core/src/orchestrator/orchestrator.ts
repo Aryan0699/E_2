@@ -318,9 +318,14 @@ export class Orchestrator {
     try {
       const intentHash = hashExecutionIntent(resolved);
       hostOnly.fullIntentHash = intentHash;
+      const simulatedBlock = reports[0]?.chain?.blockNumber;
+      if (typeof simulatedBlock !== 'string' || !/^(0|[1-9][0-9]*)$/.test(simulatedBlock)) {
+        return internal(span, 'handoff', null, new Error('simulation report has no fork block'));
+      }
       const handoff = deepFreeze({
         intentHash,
         chainId: resolved.chainId,
+        simulatedBlock,
         account: resolved.account,
         transactionRequests: intentToTransactionRequests(resolved),
       });

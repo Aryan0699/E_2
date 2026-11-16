@@ -134,11 +134,12 @@ test('a ticket that has not started sending expires on read; it cannot then be a
   assert.equal(expired?.reasonCode, 'ticket_expired');
 });
 
-test('an approved ticket cannot start sending after expiry', async () => {
+test('an approved ticket does not expire: the wallet may already be sending', async () => {
   const { id } = await newTicket();
   transitionExecutionTicket(id, { from: 'awaiting_approval', to: 'approved', now: T0 });
-  assert.throws(() => transitionExecutionTicket(id, { from: 'approved', to: 'executing', now: T0 + TTL }));
-  assert.equal(getExecutionTicket(id, T0 + TTL)?.status, 'expired');
+  assert.equal(getExecutionTicket(id, T0 + TTL * 10)?.status, 'approved');
+  const started = transitionExecutionTicket(id, { from: 'approved', to: 'executing', now: T0 + TTL * 10 });
+  assert.equal(started?.status, 'executing');
 });
 
 test('a ticket that is executing never expires: sent transactions must still be verified', async () => {
