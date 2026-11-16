@@ -25,6 +25,8 @@ export interface ExecutionTicketStore {
     readonly now?: number;
   }): ExecutionTicket | undefined;
   listSteps(ticketId: string): ExecutionStepRecord[];
+  /** Every step still waiting for the chain, across all tickets (to resume watching after a restart). */
+  listPendingSteps(): ExecutionStepRecord[];
   claimStep(input: {
     readonly ticketId: string;
     readonly stepIndex: number;

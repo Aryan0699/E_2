@@ -20,10 +20,10 @@ Tests: [`core/test/unit/execution/`](../core/test/unit/execution/),
 | `Orchestrator.prepare()`: checks, then handoff ([orchestrator.md](orchestrator.md)) | Done |
 | Execution tickets: storage, state machine, expiry | Done |
 | Execution service: approve, submit step, reject | Done |
-| On-chain verification of each sent transaction (EOA) | Done (viem, read-only) |
+| On-chain verification of each sent transaction (EOA) | Done (viem, read-only), in the background (StepWatcher) |
 | Smart-account (`simple`, `kernel`) verification | Not built yet: needs its own verifier |
 | MCP tools for the agent: `propose_transaction`, `execution_status` | Done (registered; the host must configure them, see below) |
-| HTTP for the client (review, approve, submit, reject) | Not built yet |
+| HTTP + Server-Sent Events for the client | Done (`node:http`, no framework); the host plugs in its own session check |
 | Client (wallet connection, review screen, sending) | Not built yet |
 
 ## Flow
@@ -37,11 +37,12 @@ Tests: [`core/test/unit/execution/`](../core/test/unit/execution/),
                user approves exactly intentHash ──► approved
 
  3. SEND       for each step, in order: wallet signs and sends transactionRequests[N] unchanged
-               client reports the transaction hash ──► executing
+               client POSTs the transaction hash ──► 202 at once, ticket executing
 
- 4. VERIFY     backend reads the chain: the mined transaction must match request N
-               all steps confirmed ──► succeeded
+ 4. VERIFY     in the background (StepWatcher): the mined transaction must match request N
+               confirmed ──► next step · all confirmed ──► succeeded
                mismatch / revert ──► failed (executedSteps kept: mined steps cannot be undone)
+               every change is pushed to the client over SSE
 ```
 
 The orchestrator's part ends at step 1. Steps 2–4 are started by the user, never by the model: the model has no
@@ -140,45 +141,52 @@ configureExecutionStatusRuntime({ service: executionService, getContext: () => h
 ## Execution service
 
 [`ExecutionService`](../core/src/execution/execution.service.ts) moves a ticket forward on behalf of its owner. It
-never signs or sends. Every call takes the trusted `HostContext`; another user's ticket answers `ticket_not_found`.
+never signs or sends, and no user call waits for the chain. Every user call takes the trusted `HostContext`; another
+user's ticket answers `ticket_not_found`.
 
 | Call | From | Does |
 |---|---|---|
 | `getTicket(ticketId)` | client (review screen) | the owner's full view: real requests, status, steps. Never give it to the model |
 | `approve(ticketId, {intentHash})` | client, user clicks Approve | `awaiting_approval → approved` if the hash is exactly the ticket's |
-| `submitStep(ticketId, {stepIndex, txHash})` | client, after the wallet sent step N | records the hash, waits for the chain, checks it, moves the ticket |
+| `submitStep(ticketId, {stepIndex, txHash})` | client, after the wallet sent step N | records the hash, `→ executing`, returns at once; the watcher checks the chain |
 | `reject(ticketId, {reasonCode?})` | client, user declined on the screen or in the wallet | `→ rejected`; refused while a sent transaction is still pending |
+| `verifyStep({ticketId, stepIndex})` | the StepWatcher only (no user context) | checks one submitted step on chain and records the outcome |
 | `toExecutionStatus(ticket)` | agent / MCP tool | `{ticketId, status, stepCount, executedSteps, reasonCode}`: safe for the model |
 
-Outcomes are returned, never thrown: `{ ok: true, ticket, steps }` or `{ ok: false, code, retryable, ticket? }`.
+User calls return `{ ok: true, ticket, steps }` or `{ ok: false, code, retryable, ticket? }`, never throw.
 
-| `code` | Meaning | Retry? |
+| `code` | HTTP | Meaning |
 |---|---|---|
-| `ticket_not_found` | no such ticket for this user | no |
-| `ticket_expired` | not approved in time; propose again | no |
-| `invalid_state` | not allowed in the ticket's state (e.g. sending after it ended) | no |
-| `intent_hash_mismatch` | the approval names a different intent | no |
-| `step_out_of_order` | only step `executedSteps + 1` can be submitted | no |
-| `step_already_submitted` | the step already has another hash | no |
-| `step_pending` | a sent transaction is still waiting; cannot reject under it | no |
-| `tx_hash_reused` | the hash was already used for another step or ticket | no |
-| `tx_not_for_ticket` | another sender, mined before the simulation, or older than the previous step; nothing changed, send the right hash | no |
-| `tx_pending` | not mined yet: submit the same hash again | yes |
-| `verifier_unavailable` | the chain could not be asked | yes |
-| `conflict` | someone moved the ticket at the same time: read it again | yes |
-| `invalid_input` | malformed hash or step | no |
+| `ticket_not_found` | 404 | no such ticket for this user |
+| `ticket_expired` | 410 | not approved in time; propose again |
+| `invalid_input` | 400 | malformed hash, step or body |
+| `invalid_state` | 409 | not allowed in the ticket's state (e.g. sending after it ended) |
+| `intent_hash_mismatch` | 409 | the approval names a different intent |
+| `step_out_of_order` | 409 | only step `executedSteps + 1` can be submitted |
+| `step_already_submitted` | 409 | the step already has another hash |
+| `step_pending` | 409 | a sent transaction is still waiting; cannot reject under it |
+| `tx_hash_reused` | 409 | the hash was already used for another step or ticket |
+| `conflict` | 409 | someone moved the ticket at the same time: read it again (retryable) |
 
-A step's outcome on chain is in the ticket, not in `code`: a confirmed last step makes it `succeeded`; a reverted
-step or a mismatch makes it `failed` with `tx_reverted` or `tx_mismatch_<field>` (`chain_id`, `to`, `value`, `data`,
-`nonce`, `gas`, `max_fee_per_gas`, `max_priority_fee_per_gas`), keeping `executedSteps` (mined steps cannot be
-undone).
+What the chain says about a step arrives as a ticket update, not as a `code`: a confirmed last step makes the ticket
+`succeeded`; a reverted step or a mismatch makes it `failed` with `tx_reverted` or `tx_mismatch_<field>`
+(`chain_id`, `to`, `value`, `data`, `nonce`, `gas`, `max_fee_per_gas`, `max_priority_fee_per_gas`), keeping
+`executedSteps`; a transaction that is not for the ticket frees the step and comes with
+`notice: {stepIndex, code: "tx_not_for_ticket"}`.
 
-### Verifying a step
+### Verifying a step in the background
+
+[`StepWatcher`](../core/src/execution/step-watcher.ts) runs one loop per submitted step (never two for the same
+step): it calls `verifyStep`, and while the transaction is not mined or the chain cannot be asked it pauses (1s
+doubling to 30s) and checks again. On `start()` it resumes every step still `submitted` in the database, so a restart
+loses nothing; `stop()` ends the loops and leaves those steps for the next start. The viem verifier's receipt waits
+share one block poller per chain client, so many waiting steps on a chain cost one block subscription plus one
+receipt lookup per step per block.
 
 [`createViemExecutionVerifier`](../core/src/execution/viem-verifier.ts) reads the chain the ticket is on:
 
 ```
-wait for the receipt (EXECUTION_RECEIPT_TIMEOUT_MS; follows a replacement such as "speed up")
+wait for the receipt (EXECUTION_RECEIPT_TIMEOUT_MS per check; follows a replacement such as "speed up")
   → sent from the ticket's account?                                  no → tx_not_for_ticket
   → mined after the block the simulation forked from?                 no → tx_not_for_ticket
   → chainId, to, value, data equal; nonce/gas/fees equal when the request fixes them?   no → failed, tx_mismatch_<field>
@@ -188,10 +196,87 @@ wait for the receipt (EXECUTION_RECEIPT_TIMEOUT_MS; follows a replacement such a
 
 The "after the simulated block" check and the one-use hash stop an old transaction, or someone else's, being
 presented as proof of a step. Each hash is recorded in `execution_ticket_steps`; a replaced transaction is recorded
-under the hash that was mined.
+under the hash that was mined. The verifier is a port (`ExecutionVerifier`); this one is for EOAs, and a smart
+account (`simple`, `kernel`) needs its own, chosen by `ticket.account.type`, without changing the service.
 
-The verifier is a port (`ExecutionVerifier`). This one is for EOAs; a smart account (`simple`, `kernel`) needs its
-own, chosen by `ticket.account.type`, without changing the service.
+## HTTP and Server-Sent Events
+
+[`createExecutionRequestHandler`](../core/src/execution/http/execution-http.ts) is a plain `(req, res)` handler on
+`node:http` (no framework): run it with `createExecutionHttpServer`, or mount it in Express/Fastify later.
+
+| Route | Body | Answer |
+|---|---|---|
+| `GET {base}/tickets/:id` | | 200 `{ok, ticket, steps}` |
+| `POST {base}/tickets/:id/approve` | `{"intentHash": "0x…"}` | 200 |
+| `POST {base}/tickets/:id/steps/:n` | `{"txHash": "0x…"}` | **202** at once (the chain is checked in the background) |
+| `POST {base}/tickets/:id/reject` | `{"reasonCode"?: "…"}` | 200 |
+| `GET {base}/tickets/:id/events` | | SSE stream of `ticket` events |
+
+**Server-Sent Events, not WebSocket**: updates only go server → browser; everything the user does is a POST that
+is checked and safe to repeat on its own. SSE reconnects by itself (`retry: 3000`), passes through proxies as plain
+HTTP, and needs no library.
+
+- Each `ticket` event carries the **whole current state** (`{ticket, steps, notice?}`), not a diff. The first event
+  is the state on connect, read in the same tick as the subscription, so nothing is missed between them, and a
+  reconnect needs no event log: the database is the source of truth.
+- The stream ends after a final state (`succeeded`, `failed`, `rejected`, `expired`).
+- `: ping` comments every `EXECUTION_SSE_HEARTBEAT_MS` keep proxies from closing an idle stream.
+- At most `EXECUTION_SSE_MAX_STREAMS_PER_USER` open streams per user (429 beyond).
+- Updates fan out through `ExecutionEvents`. In-process is enough while the app database is one SQLite file (one
+  instance); several instances would plug in a shared bus (Redis pub/sub, Postgres LISTEN/NOTIFY) behind the same
+  interface.
+
+**Who is calling** is decided only by the host's `authenticate(request)` (cookie session, bearer token…); anything
+it does not accept gets 401. POST bodies must be `application/json` (≤ 16 KiB), which a plain HTML form cannot send
+cross-site. Cross-origin browsers are allowed only from `EXECUTION_ALLOWED_ORIGINS` (with credentials). Note that a
+browser `EventSource` cannot set an `Authorization` header: use a cookie session, or read the stream with `fetch`.
+
+### Client flow (Wagmi)
+
+```ts
+const events = new EventSource(`${api}/tickets/${ticketId}/events`, { withCredentials: true });
+events.addEventListener('ticket', (e) => render(JSON.parse(e.data)));   // review screen + live progress
+
+await post(`/tickets/${ticketId}/approve`, { intentHash: ticket.intentHash });   // user clicked Approve
+for (const request of ticket.transactionRequests) {
+  await switchChainAsync({ chainId: request.chainId });
+  const txHash = await sendTransactionAsync({                     // MetaMask pop-up; send the request unchanged
+    to: request.to, value: BigInt(request.value), data: request.data,
+    ...(request.gas && { gas: BigInt(request.gas) }), ...(request.nonce && { nonce: Number(request.nonce) }),
+    ...(request.maxFeePerGas && { maxFeePerGas: BigInt(request.maxFeePerGas),
+                                  maxPriorityFeePerGas: BigInt(request.maxPriorityFeePerGas!) }),
+  });
+  await post(`/tickets/${ticketId}/steps/${request.stepIndex}`, { txHash });     // 202
+  await nextTicketEvent((t) => t.ticket.executedSteps === request.stepIndex      // confirmed, pushed over SSE
+                            || t.ticket.status === 'failed');
+}
+// The user rejects in MetaMask (UserRejectedRequestError) → post(`/tickets/${ticketId}/reject`, { reasonCode: 'wallet_rejected' })
+```
+
+### Wiring it in a host
+
+```ts
+import {
+  createConfiguredExecutionVerifier, createExecutionHttpServer, createExecutionRuntime,
+} from './execution/index.js';
+import { executionTicketStore } from './repositories/execution-tickets/index.js';
+
+const runtime = createExecutionRuntime({
+  store: executionTicketStore,
+  verifier: createConfiguredExecutionVerifier(config.execution),
+});
+runtime.watcher.start();                              // after the database is open; resumes pending steps
+const http = createExecutionHttpServer({
+  service: runtime.service,
+  events: runtime.events,
+  authenticate: (request) => sessionOf(request),      // the host's real session check
+  ...config.execution.http,
+});
+http.server.listen(config.execution.http.port, config.execution.http.host);
+// shutdown: await http.close(); await runtime.watcher.stop();
+```
+
+The same `runtime.service` serves the `execution_status` MCP tool.
 
 ### Configuration
 
@@ -199,31 +284,33 @@ own, chosen by `ticket.account.type`, without changing the service.
 |---|---|---|
 | `EXECUTION_TICKET_TTL_MS` | 900000 | how long a ticket waits for approval |
 | `EXECUTION_CONFIRMATIONS` | 1 | blocks on top of a transaction before its step counts |
-| `EXECUTION_RECEIPT_TIMEOUT_MS` | 60000 | one `submitStep` waits this long, then answers `tx_pending` |
+| `EXECUTION_RECEIPT_TIMEOUT_MS` | 60000 | one background check waits this long for the receipt before pausing |
 | `EXECUTION_RPC_TIMEOUT_MS` | 10000 | per RPC request |
-| `RPC_URL_<chainId>` | none | the RPC for each chain (the same names the read-chain tool uses). A chain without one answers `verifier_unavailable` |
-
-```ts
-import { createConfiguredExecutionVerifier, createExecutionService } from './execution/index.js';
-import { executionTicketStore } from './repositories/execution-tickets/index.js';
-
-const service = createExecutionService({
-  store: executionTicketStore,
-  verifier: createConfiguredExecutionVerifier(config.execution),
-});
-```
+| `RPC_URL_<chainId>` | none | the RPC for each chain (the same names the read-chain tool uses); without one, steps on that chain keep waiting |
+| `EXECUTION_HTTP_HOST`, `EXECUTION_HTTP_PORT` | 127.0.0.1, 8788 | where the HTTP/SSE endpoint listens |
+| `EXECUTION_HTTP_BASE_PATH` | (none) | path prefix, e.g. `/api/execution` |
+| `EXECUTION_ALLOWED_ORIGINS` | (none) | comma-separated browser origins allowed cross-origin |
+| `EXECUTION_SSE_HEARTBEAT_MS` | 15000 | keep-alive comment interval |
+| `EXECUTION_SSE_MAX_STREAMS_PER_USER` | 10 | open streams per user |
 
 ## Try it
 
 ```bash
 npm run orchestrate -- --prepare --save test/fixtures/orchestrator/two-transfers.json
 # → awaiting_signature; the run and its ticket are stored, and the ticket id is printed
+npm run execution:serve
+# HTTP + SSE on 127.0.0.1:8788 over the same database, watcher running. DEVELOPMENT authentication: the caller is
+# the user named by the x-dev-user header ("dev-user" for tickets from the command above). Refuses production and
+# listens on loopback only.
+curl -H 'x-dev-user: dev-user' http://127.0.0.1:8788/tickets/<ticketId>
+curl -N -H 'x-dev-user: dev-user' http://127.0.0.1:8788/tickets/<ticketId>/events
 ```
 
-See [orchestrator.md](orchestrator.md#try-it-end-to-end) for the chain and policy setup.
+See [orchestrator.md](orchestrator.md#try-it-end-to-end) for the chain and policy setup; set
+`RPC_URL_31337=http://127.0.0.1:8545` for the local chain.
 
 ```bash
 npm run test:execution-e2e
-# starts a throwaway Anvil; prepare → ticket → approve → the wallet sends each step → verified → succeeded,
-# plus a tampered transaction (failed, tx_mismatch_value) and a replayed old one (tx_not_for_ticket)
+# a throwaway Anvil: approve → the wallet sends each step → POST (202) → verified in the background → pushed over
+# SSE → succeeded; plus a tampered transaction (failed, tx_mismatch_value) and a replayed old one (notice)
 ```

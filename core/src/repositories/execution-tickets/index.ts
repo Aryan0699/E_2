@@ -4,6 +4,7 @@ export {
   createExecutionTicket,
   executionTicketStore,
   getExecutionTicket,
+  listPendingTicketSteps,
   listTicketSteps,
   releaseTicketStep,
   settleTicketStep,
