@@ -31,6 +31,7 @@ test('prepare runs every check, closes the fork, and stops before approval and w
     status: 'awaiting_signature',
     requestId: 'req-1',
     stage: 'handoff',
+    ticketId: 'run-1',
     stepCount: 3,
     simulation: {
       allSucceeded: true,
@@ -65,6 +66,7 @@ test('the host-only handoff holds the full intent hash and one unsigned request 
   assert.equal(handoff.intentHash, hashExecutionIntent(RESOLVED));
   assert.equal(hostOnly.fullIntentHash, handoff.intentHash);
   assert.equal(handoff.chainId, RESOLVED.chainId);
+  assert.deepEqual(handoff.account, RESOLVED.account);
   assert.deepEqual(handoff.transactionRequests, [1, 2, 3].map((stepIndex) => ({
     stepIndex,
     chainId: 31337,

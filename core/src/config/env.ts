@@ -85,6 +85,12 @@ const EnvSchema = z.object({
 
   /** Also log each run's host-only record (real addresses, amounts, reports). Development only. */
   ORCHESTRATOR_LOG_RAW: z.stringbool().default(false),
+
+  /**
+   * How long a checked request waits for the user to approve and start sending, in milliseconds. After that the
+   * simulation is considered stale and the request must be proposed again. No effect once a transaction is sent.
+   */
+  EXECUTION_TICKET_TTL_MS: positiveInt.default(900_000),
 }).superRefine((env, ctx) => {
   if (env.ORCHESTRATOR_LOG_RAW && env.NODE_ENV === 'production') {
     ctx.addIssue({
@@ -151,6 +157,10 @@ export interface AppConfig {
     /** Log each run's host-only record. Never true in production. */
     readonly logRaw: boolean;
   };
+  readonly execution: {
+    /** Milliseconds a ticket may wait for approval and the first transaction before it expires. */
+    readonly ticketTtlMs: number;
+  };
   readonly simulator: {
     readonly enabled: boolean;
     readonly anvilBin: string;
@@ -209,6 +219,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   return Object.freeze({
     nodeEnv: e.NODE_ENV,
     orchestrator: { logRaw: e.ORCHESTRATOR_LOG_RAW },
+    execution: { ticketTtlMs: e.EXECUTION_TICKET_TTL_MS },
     log: { level: e.LOG_LEVEL, pretty: e.LOG_PRETTY, fd: e.LOG_DESTINATION === 'stdout' ? (1 as const) : (2 as const) },
     appDb: {
       path: e.APP_DB_PATH,

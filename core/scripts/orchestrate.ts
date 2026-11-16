@@ -24,6 +24,7 @@
  *         host-only policy messages. The policy messages are printed for the developer but never logged: they can
  *         contain private notes.
  * --save: stores the run in the app database (orchestrator_runs; encrypted, key in the OS keyring) and prints its id.
+ *         With --prepare, also stores the handoff as an execution ticket (execution_tickets) waiting for approval.
  * --host-record <file>: writes the host-only record (resolved intent, decisions, reports; private) to a file.
  */
 import { readFile, writeFile } from 'node:fs/promises';
@@ -46,6 +47,7 @@ import {
 } from '../src/orchestrator/index.js';
 import { closeDatabase } from '../src/db/index.js';
 import { loadPolicyConfiguration } from '../src/policy/index.js';
+import { createExecutionTicket } from '../src/repositories/execution-tickets/index.js';
 import { saveOrchestratorRun } from '../src/repositories/orchestrator-runs/index.js';
 import {
   ForkSessionPool,
@@ -237,8 +239,12 @@ async function main(): Promise<number> {
     }
     if (values.save) {
       const id = saveOrchestratorRun({ run, raw: intent, context });
-      closeDatabase();
       err(`run stored in orchestrator_runs with id ${id}`);
+      if (result.status === 'awaiting_signature') {
+        const ticket = createExecutionTicket({ run, context, ttlMs: config.execution.ticketTtlMs });
+        err(`ticket stored in execution_tickets with id ${ticket.id} (${ticket.status}, expires ${new Date(ticket.expiresAt).toISOString()})`);
+      }
+      closeDatabase();
     }
     if (hostOnly.error instanceof SimulatorError) err(`HOST ONLY simulator: ${hostOnly.error.code} ${hostOnly.error.message}`);
     if (values['host-record']) {
