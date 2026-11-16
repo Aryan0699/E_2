@@ -17,7 +17,8 @@ Terminal → Orchestrator
 src/
   ports/        state-store.ts, tool-provider.ts       interfaces only
   adapters/     stdio-tool-provider.ts                 MCPServerStdio + static allowlist filter
-                in-memory-store.ts, local-sqlite-store.ts
+                core-db-store.ts                       encrypted core/data/app.db (default)
+                in-memory-store.ts, local-sqlite-store.ts   tests / local fallback
   agent/        planner.ts, executor.ts, answerer.ts
   orchestrator.ts                                      only imports ports + agents
   config.ts                                            the only reader of process.env
@@ -66,3 +67,21 @@ inherit this app's environment, so the LLM key never reaches the MCP server.
 Allowlisted (read-only): `read_chain`, `get_abi`, `get_sol_code`, `fiat_fetch`.
 Deliberately excluded: `build_txn`, `build_smart_txn` (build transactions), `resolve`,
 `reference_calculator` (write to the DB), `extract` (untrusted web text into the model).
+
+## Storage (`STORE`)
+
+- `core-db` (default): core's encrypted `core/data/app.db` via the `core/src/db` helpers
+  (`query`/`queryOne`/`execute`/`transaction`, never `getDb()`). Tables `agent_sessions`,
+  `agent_messages`, `agent_runs`, `agent_steps` come from core migration 3
+  (`create_agent_tables`). Key from the OS keyring; DB path/keyring read from `core/.env`,
+  so it is the same DB the MCP server uses.
+- `sqlite`: plain local file `data/agent.db` (unencrypted; for quick tests only).
+- `memory`: lost on exit.
+
+Inspect what's stored (from `core/`):
+
+```bash
+node --env-file=.env --import tsx -e "
+import('./src/db/index.ts').then(({ query }) =>
+  console.table(query('SELECT role, content FROM agent_messages ORDER BY id DESC LIMIT 10')))"
+```

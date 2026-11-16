@@ -124,7 +124,10 @@ test('a policy deny is never worked around by dropping the step', async () => {
   const { harness, prepare } = setup([]);
   harness.post = (input) => (input.stepIndex === 2 ? { allowed: false, reasonCode: 'limit' } : { allowed: true });
   const { result } = await prepare();
-  assert.deepEqual(result, { status: 'post_policy_denied', requestId: 'req-1', stage: 'post_policy', stepIndex: 2, reasonCode: 'limit' });
+  assert.deepEqual(result, {
+    status: 'post_policy_denied', requestId: 'req-1', stage: 'post_policy', stepIndex: 2, reasonCode: 'limit',
+    failures: [{ stepIndex: 2, reasonCode: 'limit' }],
+  });
   assert.equal(harness.openedWith.length, 1);
 });
 
@@ -136,6 +139,11 @@ test('a deny on the second pass names the original step', async () => {
   const { result } = await prepare();
   assert.equal(result.status, 'post_policy_denied');
   assert.equal('stepIndex' in result && result.stepIndex, 3, 'reduced step 2 is original step 3');
+  assert.deepEqual(
+    result.status === 'post_policy_denied' && result.failures,
+    [{ stepIndex: 3, reasonCode: 'limit' }],
+    'the collected failures use the original numbers too',
+  );
 });
 
 test('a simulator error is not a step failure: nothing is dropped', async () => {

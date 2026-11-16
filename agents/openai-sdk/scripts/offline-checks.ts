@@ -127,3 +127,34 @@ assert.throws(() => validatePlan({ goal: "", direct_answer: null, steps: [] }, 5
   fs.rmSync(dir, { recursive: true });
   console.error("[offline] step5 sqlite persistence + restart OK");
 }
+
+// ---- core-db store (encrypted app.db helpers) on a temp file with a throwaway key ----
+import crypto from "node:crypto";
+import { CoreDbStateStore } from "../src/adapters/core-db-store.js";
+{
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-coredb-"));
+  const dbPath = path.join(dir, "app.db");
+  const key = crypto.randomBytes(32);
+  const testOverrides = { dbPath, keyProvider: { getOrCreateKey: () => Buffer.from(key) } }; // core wipes the buffer after use
+  const coreRoot = config.store.coreRoot;
+
+  let store = new CoreDbStateStore({ coreRoot, testOverrides });
+  await makeOrchestrator(store).handle("cx", "two");
+  await makeOrchestrator(store).handle("cx", "fail");
+  store.close();
+
+  // Encrypted on disk: no plain SQLite header, and the chat text is not readable.
+  const bytes = fs.readFileSync(dbPath);
+  assert.notEqual(bytes.subarray(0, 15).toString("latin1"), "SQLite format 3");
+  assert.equal(bytes.includes(Buffer.from("balance A")), false);
+
+  store = new CoreDbStateStore({ coreRoot, testOverrides }); // restart
+  assert.deepEqual(store.loadRecentMessages("cx", 10).map((m) => m.role), ["user", "assistant", "user", "assistant"]);
+  const { query } = await import("../../../core/src/db/index.js");
+  assert.deepEqual(query<{ status: string }>("SELECT status FROM agent_steps ORDER BY rowid").map((r) => r.status),
+    ["success", "success", "failed", "skipped"]);
+  assert.deepEqual(query<{ version: number }>("SELECT version FROM schema_migrations ORDER BY version").map((r) => r.version), [1, 2, 3]);
+  store.close();
+  fs.rmSync(dir, { recursive: true });
+  console.error("[offline] core-db store (encrypted) persistence + restart OK");
+}

@@ -104,6 +104,8 @@ const EnvSchema = z.object({
   EXECUTION_ALLOWED_ORIGINS: z.string().default(''),
   EXECUTION_SSE_HEARTBEAT_MS: positiveInt.default(15_000),
   EXECUTION_SSE_MAX_STREAMS_PER_USER: positiveInt.default(10),
+  /** Per-request limit for the MCP tools' external HTTP calls (Etherscan, CoinGecko). */
+  HTTP_TIMEOUT_MS: positiveInt.default(10_000),
 }).superRefine((env, ctx) => {
   if (env.ORCHESTRATOR_LOG_RAW && env.NODE_ENV === 'production') {
     ctx.addIssue({
@@ -189,6 +191,10 @@ export interface AppConfig {
       readonly heartbeatMs: number;
       readonly maxStreamsPerUser: number;
     };
+  };
+  readonly tools: {
+    /** Per-request limit for the MCP tools' external HTTP calls. */
+    readonly httpTimeoutMs: number;
   };
   readonly simulator: {
     readonly enabled: boolean;
@@ -289,6 +295,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
         maxStreamsPerUser: e.EXECUTION_SSE_MAX_STREAMS_PER_USER,
       },
     },
+    tools: { httpTimeoutMs: e.HTTP_TIMEOUT_MS },
     log: { level: e.LOG_LEVEL, pretty: e.LOG_PRETTY, fd: e.LOG_DESTINATION === 'stdout' ? (1 as const) : (2 as const) },
     appDb: {
       path: e.APP_DB_PATH,

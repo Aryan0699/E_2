@@ -49,7 +49,7 @@ export const APP_MIGRATIONS: readonly Migration[] = [
       );
     `),
   },
-  {
+{
     version: 3,
     name: 'create_orchestrator_runs',
     // One row per orchestrator run, written once when the run ends. The database is encrypted (SQLCipher), so the
@@ -85,7 +85,89 @@ export const APP_MIGRATIONS: readonly Migration[] = [
     `),
   },
   {
+    // Owned by agents/openai-sdk (CoreDbStateStore). Conversation memory and run state
+    // for the planner-executor loop. Only user prompts and final answers go into
+    // agent_messages; tool outputs stay in agent_steps.
     version: 5,
+    name: 'create_agent_tables',
+    up: (db) => db.exec(`
+      CREATE TABLE agent_sessions (
+        id         TEXT    PRIMARY KEY,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+
+      CREATE TABLE agent_runs (
+        id           TEXT    PRIMARY KEY,
+        session_id   TEXT    NOT NULL REFERENCES agent_sessions(id),
+        user_message TEXT    NOT NULL,
+        status       TEXT    NOT NULL CHECK (status IN ('running', 'completed', 'failed')),
+        plan_json    TEXT,
+        final_answer TEXT,
+        error        TEXT,
+        started_at   INTEGER NOT NULL,
+        finished_at  INTEGER
+      );
+      CREATE INDEX agent_runs_session ON agent_runs(session_id, started_at);
+
+      CREATE TABLE agent_messages (
+        id         INTEGER PRIMARY KEY AUTOINCREMENT,
+        session_id TEXT    NOT NULL REFERENCES agent_sessions(id),
+        run_id     TEXT    REFERENCES agent_runs(id),
+        role       TEXT    NOT NULL CHECK (role IN ('user', 'assistant')),
+        content    TEXT    NOT NULL,
+        created_at INTEGER NOT NULL
+      );
+      CREATE INDEX agent_messages_session ON agent_messages(session_id, id);
+
+      CREATE TABLE agent_steps (
+        run_id          TEXT    NOT NULL REFERENCES agent_runs(id),
+        step_id         TEXT    NOT NULL,
+        position        INTEGER NOT NULL,
+        task            TEXT    NOT NULL,
+        depends_on_json TEXT    NOT NULL,
+        expected_output TEXT    NOT NULL,
+        status          TEXT    NOT NULL CHECK (status IN ('pending', 'success', 'failed', 'skipped')),
+        output          TEXT,
+        error           TEXT,
+        started_at      INTEGER,
+        finished_at     INTEGER,
+        PRIMARY KEY (run_id, step_id)
+      );
+    `),
+  },
+  {
+    // From the tools branch, where it was v5; renumbered after agentic_loop's v5 when merged.
+    version: 6,
+    name: 'keep_only_raw_and_final_run_json',
+    up: (db) => db.exec(`
+      UPDATE orchestrator_runs
+      SET final_json = json_insert(final_json, '$.result', json(result_json));
+      ALTER TABLE orchestrator_runs DROP COLUMN result_json;
+      ALTER TABLE orchestrator_runs DROP COLUMN intent_json;
+      ALTER TABLE orchestrator_runs DROP COLUMN report_json;
+    `),
+  },
+  {
+    version: 7,
+    name: 'create_tool_aborts',
+    // One row per MCP tool call that ended because the client cancelled it (or the connection closed). Written
+    // once, never updated. Tool arguments are deliberately not stored: they can hold addresses and amounts.
+    up: (db) => db.exec(`
+      CREATE TABLE tool_aborts (
+        id          INTEGER PRIMARY KEY,
+        tool        TEXT    NOT NULL,                   -- registered tool name, e.g. reference_calculator
+        request_id  TEXT,                               -- the MCP JSON-RPC request id, if known
+        reason      TEXT    CHECK (reason IS NULL OR length(reason) <= 200),  -- client-sent cancel reason, truncated
+        duration_ms INTEGER NOT NULL CHECK (duration_ms >= 0),               -- how long the call ran before the abort
+        aborted_at  INTEGER NOT NULL                    -- unix milliseconds
+      );
+      CREATE INDEX tool_aborts_tool ON tool_aborts(tool, aborted_at DESC);
+      CREATE INDEX tool_aborts_aborted_at ON tool_aborts(aborted_at DESC);
+    `),
+  },
+  {
+    version: 8,
     name: 'create_execution_tickets',
     // One row per checked request handed to the user's wallet (prepare() → awaiting_signature). The id is the run's
     // runId, so it joins orchestrator_runs.id. Moved forward only by the user and by on-chain verification; the
@@ -114,7 +196,7 @@ export const APP_MIGRATIONS: readonly Migration[] = [
     `),
   },
   {
-    version: 6,
+    version: 9,
     name: 'add_execution_ticket_steps',
     // simulated_block: the block the simulation forked from; a transaction mined at or before it is not one the user
     //                  sent for the ticket. Null for tickets stored before it was recorded (those cannot execute).
@@ -138,7 +220,7 @@ export const APP_MIGRATIONS: readonly Migration[] = [
     `),
   },
   {
-    version: 7,
+    version: 10,
     name: 'add_execution_ticket_simulation',
     // simulation_json: the per-step simulation summary the user reviews before approving (balance changes per step
     // and in total, gas, notices). Real amounts and token addresses: shown to the ticket's owner, never the model.
@@ -148,7 +230,7 @@ export const APP_MIGRATIONS: readonly Migration[] = [
     `),
   },
   {
-    version: 8,
+    version: 11,
     name: 'add_execution_ticket_plan',
     // plan_json: how the ticket's steps relate to the proposal: originalStepCount, keptSteps (the proposal's number
     // of each ticket step) and droppedSteps (steps removed because they failed in simulation, with the reason).

@@ -37,7 +37,8 @@ export type OrchestratorResult =
     readonly status: 'pre_policy_denied';
     readonly requestId: string;
     readonly stage: 'pre_policy';
-    readonly stepIndex: number;
+    /** Null when the complete prompt fails before the step loop. */
+    readonly stepIndex: number | null;
     readonly reasonCode: string;
   }
   | {
@@ -64,6 +65,8 @@ export type OrchestratorResult =
     readonly stage: 'post_policy';
     readonly stepIndex: number;
     readonly reasonCode: string;
+    /** All post-policy denials; later steps are still simulated. */
+    readonly failures: readonly { readonly stepIndex: number; readonly reasonCode: string }[];
   }
   | {
     /**
@@ -138,6 +141,7 @@ export interface HostOnlyRecord {
   readonly runId: string;
   readonly requestId: string;
   resolvedIntent?: ExecutionIntent;
+  preBatchPolicy?: Decision;
   fullIntentHash?: IntentHash;
   readonly steps: HostStepRecord[];
   /** What each simulated step did on its own, plus totals. Absent when nothing was simulated. */
