@@ -2,6 +2,7 @@ import { isTerminal, type ExecutionStepRecord, type ExecutionTicket } from '../d
 import { getLogger, type Logger } from '../logger/logger.js';
 import { safeReasonCode } from '../orchestrator/orchestrator.result.js';
 import type { HostContext } from '../orchestrator/orchestrator.types.js';
+import type { ExecutionEvents, TicketUpdate } from './execution-events.js';
 import type { ExecutionTicketStore, ExecutionVerifier, Verification } from './execution.types.js';
 
 const TX_HASH = /^0x[0-9a-fA-F]{64}$/;
@@ -26,14 +27,16 @@ export type ExecutionErrorCode =
   | 'tx_hash_reused'
   /** The chain says this transaction is not one sent for this step (other sender, or older than the simulation). */
   | 'tx_not_for_ticket'
-  /** Not mined (or not seen) yet: report the same hash again later. */
-  | 'tx_pending'
-  /** The chain could not be asked. */
-  | 'verifier_unavailable'
   /** Someone else moved the ticket at the same time: read it again. */
   | 'conflict';
 
-const RETRYABLE: ReadonlySet<ExecutionErrorCode> = new Set(['tx_pending', 'verifier_unavailable', 'conflict']);
+const RETRYABLE: ReadonlySet<ExecutionErrorCode> = new Set(['conflict']);
+
+export type VerifyStepResult =
+  | { readonly outcome: 'settled'; readonly ticket: ExecutionTicket }
+  | { readonly outcome: 'released'; readonly code: 'tx_not_for_ticket'; readonly ticket: ExecutionTicket }
+  | { readonly outcome: 'waiting'; readonly code: 'tx_pending' | 'verifier_unavailable' }
+  | { readonly outcome: 'skipped' };
 
 export type ExecutionResponse =
   | { readonly ok: true; readonly ticket: ExecutionTicket; readonly steps: readonly ExecutionStepRecord[] }
@@ -75,13 +78,18 @@ export interface ExecutionServiceDependencies {
   readonly now?: () => number;
   /** Defaults to the shared logger; `null` disables logging. Logs ids, steps, actions and codes only. */
   readonly logger?: Logger | null;
+  /** Every ticket change is published here (e.g. to SSE streams). */
+  readonly events?: ExecutionEvents;
+  /** Called after a step is recorded, so the chain can be checked in the background (StepWatcher.track). */
+  readonly onStepSubmitted?: (ref: { readonly ticketId: string; readonly stepIndex: number }) => void;
 }
 
 /**
  * Moves an execution ticket forward on behalf of its owner, after prepare() handed it off:
  *
  *   approve(intentHash)            awaiting_approval → approved           the user accepts exactly what was checked
- *   submitStep(stepIndex, txHash)  approved/executing → executing → …    the wallet sent step N; the chain decides
+ *   submitStep(stepIndex, txHash)  approved/executing → executing          the wallet sent step N; returns at once
+ *   verifyStep(stepIndex)          executing → executing/succeeded/failed  background: the chain decides
  *   reject(reasonCode)             → rejected                             the user declined (review screen or wallet)
  *
  * It never signs or sends: the user's wallet does. Every call is checked against the trusted host context (the
@@ -93,8 +101,12 @@ export class ExecutionService {
   readonly #verifier: ExecutionVerifier;
   readonly #now: () => number;
   readonly #log: Logger | undefined;
+  readonly #events: ExecutionEvents | undefined;
+  readonly #onStepSubmitted: ExecutionServiceDependencies['onStepSubmitted'];
 
   constructor(dependencies: ExecutionServiceDependencies) {
+    this.#events = dependencies.events;
+    this.#onStepSubmitted = dependencies.onStepSubmitted;
     this.#store = dependencies.store;
     this.#verifier = dependencies.verifier;
     this.#now = dependencies.now ?? (() => Date.now());
@@ -140,14 +152,15 @@ export class ExecutionService {
   }
 
   /**
-   * The user's wallet sent step `stepIndex` as `txHash`. Waits for the chain (up to the configured timeout) and
-   * records what it says. Call again with the same hash after `tx_pending`.
+   * The user's wallet sent step `stepIndex` as `txHash`. Records it and returns at once: the chain is checked in the
+   * background (`verifyStep`, driven by the StepWatcher) and the outcome is published as a ticket update. Reporting
+   * the same hash again is harmless.
    */
-  async submitStep(
+  submitStep(
     ticketId: string,
     input: { readonly stepIndex: number; readonly txHash: string },
     context: HostContext,
-  ): Promise<ExecutionResponse> {
+  ): ExecutionResponse {
     let ticket = this.#owned(ticketId, context);
     if (!ticket) return this.#fail('submit', ticketId, 'ticket_not_found');
     const { stepIndex } = input ?? {};
@@ -178,51 +191,80 @@ export class ExecutionService {
       if (ticket?.status !== 'executing') return this.#fail('submit', ticketId, 'conflict', ticket, stepIndex);
     }
 
+    this.#log?.info({ ticketId: ticket.id, action: 'submit', stepIndex, status: ticket.status }, 'execution step submitted');
+    const response = this.#ok(ticket);
+    this.#publish(response);
+    this.#onStepSubmitted?.({ ticketId: ticket.id, stepIndex });
+    return response;
+  }
+
+  /**
+   * Checks one submitted step on chain and records the outcome. Called by the StepWatcher, never by the user: it
+   * takes no host context and only acts on a step that is still waiting.
+   *
+   * - `settled`: confirmed, reverted or mismatch recorded; the ticket moved (succeeded / executing / failed).
+   * - `released`: the transaction is not for this ticket; the step is free again, the ticket unchanged.
+   * - `waiting`: not mined yet, or the chain could not be asked; check again later.
+   * - `skipped`: nothing to do (the step is no longer waiting, or the ticket is not executing).
+   */
+  async verifyStep(ref: { readonly ticketId: string; readonly stepIndex: number }): Promise<VerifyStepResult> {
+    const { ticketId, stepIndex } = ref;
+    const ticket = this.#store.get(ticketId, this.#now());
+    const step = ticket ? this.#store.listSteps(ticketId).find((record) => record.stepIndex === stepIndex) : undefined;
+    const request = ticket?.transactionRequests[stepIndex - 1];
+    if (
+      !ticket || ticket.status !== 'executing' || step?.status !== 'submitted' || !request
+      || ticket.simulatedBlock === null
+    ) {
+      return { outcome: 'skipped' };
+    }
+
     let verification: Verification;
     try {
-      verification = await this.#verifier.verify({ request, txHash, afterBlock: BigInt(ticket.simulatedBlock!) });
+      verification = await this.#verifier.verify({
+        request,
+        txHash: step.txHash as `0x${string}`,
+        afterBlock: BigInt(ticket.simulatedBlock),
+      });
     } catch {
       verification = { kind: 'unavailable', reason: 'rpc_error' };
     }
 
-    const current = ticket;
-    switch (verification.kind) {
-      case 'pending':
-        return this.#fail('submit', ticketId, 'tx_pending', current, stepIndex);
-      case 'unavailable':
-        return this.#fail('submit', ticketId, 'verifier_unavailable', current, stepIndex);
-      case 'not_for_ticket':
-        this.#store.releaseStep(current.id, stepIndex);
-        return this.#fail('submit', ticketId, 'tx_not_for_ticket', current, stepIndex);
-      default:
-        break;
-    }
+    if (verification.kind === 'pending') return { outcome: 'waiting', code: 'tx_pending' };
+    if (verification.kind === 'unavailable') return { outcome: 'waiting', code: 'verifier_unavailable' };
 
     // Steps of one account are mined in nonce order: step N must come after step N-1.
-    const previous = this.#store.listSteps(current.id).find((step) => step.stepIndex === stepIndex - 1);
-    if (previous?.nonce !== null && previous?.nonce !== undefined && verification.nonce <= previous.nonce) {
-      this.#store.releaseStep(current.id, stepIndex);
-      return this.#fail('submit', ticketId, 'tx_not_for_ticket', current, stepIndex);
+    const previous = this.#store.listSteps(ticketId).find((record) => record.stepIndex === stepIndex - 1);
+    const outOfOrder = verification.kind !== 'not_for_ticket'
+      && previous?.nonce !== null && previous?.nonce !== undefined && verification.nonce <= previous.nonce;
+    if (verification.kind === 'not_for_ticket' || outOfOrder) {
+      this.#store.releaseStep(ticketId, stepIndex);
+      const latest = this.#store.get(ticketId, this.#now()) ?? ticket;
+      this.#log?.info({ ticketId, action: 'verify', stepIndex, code: 'tx_not_for_ticket' }, 'execution step released');
+      this.#publish(this.#ok(latest), { stepIndex, code: 'tx_not_for_ticket' });
+      return { outcome: 'released', code: 'tx_not_for_ticket', ticket: latest };
     }
 
     const now = this.#now();
     const mined = { txHash: verification.txHash, blockNumber: verification.blockNumber, nonce: verification.nonce };
+    let response: ExecutionResponse;
     if (verification.kind === 'confirmed') {
-      if (!this.#settle({ ticketId: current.id, stepIndex, status: 'confirmed', ...mined, now })) {
-        return this.#settledElsewhere(current, stepIndex);
-      }
-      const last = stepIndex === current.stepCount;
-      return this.#move('submit', current, {
+      if (!this.#settle({ ticketId, stepIndex, status: 'confirmed', ...mined, now })) return { outcome: 'skipped' };
+      const last = stepIndex === ticket.stepCount;
+      response = this.#move('verify', ticket, {
         from: 'executing',
         to: last ? 'succeeded' : 'executing',
         executedSteps: stepIndex,
       }, stepIndex);
+    } else {
+      const reasonCode = verification.kind === 'mismatch' ? `tx_mismatch_${verification.field}` : 'tx_reverted';
+      if (!this.#settle({ ticketId, stepIndex, status: verification.kind, ...mined, reasonCode, now })) {
+        return { outcome: 'skipped' };
+      }
+      response = this.#move('verify', ticket, { from: 'executing', to: 'failed', reasonCode }, stepIndex);
     }
-    const reasonCode = verification.kind === 'mismatch' ? `tx_mismatch_${verification.field}` : 'tx_reverted';
-    if (!this.#settle({ ticketId: current.id, stepIndex, status: verification.kind, ...mined, reasonCode, now })) {
-      return this.#settledElsewhere(current, stepIndex);
-    }
-    return this.#move('submit', current, { from: 'executing', to: 'failed', reasonCode }, stepIndex);
+    const latest = response.ok ? response.ticket : this.#store.get(ticketId, this.#now()) ?? ticket;
+    return { outcome: 'settled', ticket: latest };
   }
 
   /** Records the chain's answer for a step; false when another call already settled it. */
@@ -235,10 +277,9 @@ export class ExecutionService {
     }
   }
 
-  /** A concurrent call with the same hash settled the step first: report the ticket as it is now. */
-  #settledElsewhere(ticket: ExecutionTicket, stepIndex: number): ExecutionResponse {
-    const latest = this.#store.get(ticket.id, this.#now());
-    return latest ? this.#ok(latest) : this.#fail('submit', ticket.id, 'conflict', undefined, stepIndex);
+  #publish(response: ExecutionResponse, notice?: TicketUpdate['notice']): void {
+    if (!response.ok || !this.#events) return;
+    this.#events.publish({ ticket: response.ticket, steps: response.steps, ...(notice ? { notice } : {}) });
   }
 
   /** The ticket, only if it belongs to the caller. */
@@ -272,7 +313,9 @@ export class ExecutionService {
       ...(stepIndex === undefined ? {} : { stepIndex }),
       ...(moved.reasonCode === null ? {} : { reasonCode: moved.reasonCode }),
     }, 'execution ticket moved');
-    return this.#ok(moved);
+    const response = this.#ok(moved);
+    this.#publish(response);
+    return response;
   }
 
   #ok(ticket: ExecutionTicket): ExecutionResponse {

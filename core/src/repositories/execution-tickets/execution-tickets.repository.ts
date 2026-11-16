@@ -201,6 +201,13 @@ export function listTicketSteps(ticketId: string): ExecutionStepRecord[] {
   ).map(toStep);
 }
 
+/** Every step still waiting for the chain, across all tickets, oldest first. */
+export function listPendingTicketSteps(): ExecutionStepRecord[] {
+  return query<StepRow>(
+    `SELECT ${STEP_COLUMNS} FROM execution_ticket_steps WHERE status = 'submitted' ORDER BY created_at, ticket_id`,
+  ).map(toStep);
+}
+
 /**
  * - `claimed`: the hash is now recorded for this step (status `submitted`).
  * - `same`: this step already holds this hash and is still `submitted` (a retry while the transaction is pending).
@@ -292,6 +299,7 @@ export const executionTicketStore: ExecutionTicketStore = {
   get: (id, now) => getExecutionTicket(id, now),
   transition: (id, change) => transitionExecutionTicket(id, change),
   listSteps: (ticketId) => listTicketSteps(ticketId),
+  listPendingSteps: () => listPendingTicketSteps(),
   claimStep: (input) => claimTicketStep(input),
   settleStep: (input) => settleTicketStep(input),
   releaseStep: (ticketId, stepIndex) => releaseTicketStep(ticketId, stepIndex),
