@@ -124,6 +124,20 @@ export const ERROR_CATALOG = {
       "An external service took too long. You may retry once; if it fails again, " +
       "tell the user the service is unavailable.",
   },
+  TICKET_NOT_FOUND: {
+    category: "not_found",
+    retryable: false,
+    hint:
+      "Use the ticketId returned by propose_transaction in this conversation. Do not guess or reuse ids; " +
+      "if you no longer have it, propose the transaction again.",
+  },
+  RUN_NOT_SAVED: {
+    category: "upstream_error",
+    retryable: true,
+    hint:
+      "The checks finished but could not be saved, so nothing can be approved or sent. You may retry once " +
+      "with the same arguments; if it fails again, tell the user the service is unavailable.",
+  },
   INTERNAL_ERROR: {
     category: "internal",
     retryable: false,

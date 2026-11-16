@@ -11,6 +11,8 @@ import { referenceCalculator, ReferenceCalculatorSchema } from "./mcp_tools/refe
 import { getAbi, GetAbiSchema } from "./mcp_tools/get_abi.js";
 import { readChain, ReadChainSchema, READ_CHAIN_DESCRIPTION } from "./mcp_tools/read_chain.js";
 import { extract, ExtractSchema } from "./mcp_tools/extract.js";
+import { proposeTransaction, ProposeTransactionSchema } from "./mcp_tools/propose_transaction.js";
+import { executionStatus, ExecutionStatusSchema } from "./mcp_tools/execution_status.js";
 
 export const tools: ToolDef[] = [
   defineTool({
@@ -103,5 +105,26 @@ export const tools: ToolDef[] = [
       "Read-only. Slow (up to 60 seconds).",
     inputSchema: ExtractSchema.shape,
     handler: extract,
+  }),
+  defineTool({
+    name: "propose_transaction",
+    description:
+      "Proposes a transaction for the user: every step is checked against the user's policies and simulated on " +
+      "a private copy of the chain. Use when the user wants to send or call something on chain. steps run in " +
+      "order, each on top of the previous ones; values may be 0x addresses or <ResolvedN> references from resolve. " +
+      "Does NOT approve, sign or send: on status awaiting_signature, tell the user to review and confirm in their " +
+      "app, and keep the ticketId to check progress with execution_status. Any other status is a stop: explain " +
+      "it using the stage and reasonCode, never retry with different values to get around a deny.",
+    inputSchema: ProposeTransactionSchema.shape,
+    handler: proposeTransaction,
+  }),
+  defineTool({
+    name: "execution_status",
+    description:
+      "Shows how far a proposed transaction has got after the user's review: status (awaiting_approval, " +
+      "approved, executing, succeeded, failed, rejected, expired), stepCount, executedSteps and reasonCode. " +
+      "Pass the ticketId from propose_transaction. Read-only; you cannot approve or send through it.",
+    inputSchema: ExecutionStatusSchema.shape,
+    handler: executionStatus,
   }),
 ];

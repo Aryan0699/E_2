@@ -22,7 +22,8 @@ Tests: [`core/test/unit/execution/`](../core/test/unit/execution/),
 | Execution service: approve, submit step, reject | Done |
 | On-chain verification of each sent transaction (EOA) | Done (viem, read-only) |
 | Smart-account (`simple`, `kernel`) verification | Not built yet: needs its own verifier |
-| Transport (HTTP for the client, MCP status tool for the agent) | Not built yet |
+| MCP tools for the agent: `propose_transaction`, `execution_status` | Done (registered; the host must configure them, see below) |
+| HTTP for the client (review, approve, submit, reject) | Not built yet |
 | Client (wallet connection, review screen, sending) | Not built yet |
 
 ## Flow
@@ -104,6 +105,37 @@ transaction requests, with the user's real addresses and amounts: show them to t
 | `requests_json` | the unsigned transaction requests, in step order |
 | `simulated_block` | the block the simulation forked from (migration 6); a transaction mined at or before it is not for this ticket |
 | `created_at`, `updated_at`, `expires_at` | unix milliseconds |
+
+## Agent tools (MCP)
+
+The model can **propose** and **read status**. No tool approves, signs, submits or rejects: those happen in the
+user's app, so the model can never approve its own proposal (a test checks the registry for this).
+
+| Tool | Model sends | Model gets |
+|---|---|---|
+| `propose_transaction` | `chainId`, `steps[]` (`kind`, `to`, `value`, optional `data`, `gas`, `nonce`, `fees`), optional `account`; values may be `<ResolvedN>` references | the orchestrator's result as is; on `awaiting_signature` the `ticketId` and the simulation digest (codes only) |
+| `execution_status` | `ticketId` | `{ticketId, status, stepCount, executedSteps, reasonCode}` |
+
+The host, never the model, supplies the user context, the request id and, when it knows it, the connected
+account (which wins over the model's). Extra arguments such as `requestId` or `userId` are rejected.
+`propose_transaction` stores the run and its ticket in one database transaction (`recordPreparedRun`); if that
+fails the model gets `RUN_NOT_SAVED` and no `ticketId`, so a `ticketId` always refers to a stored ticket. Another
+user's ticket answers `TICKET_NOT_FOUND`, like a missing one.
+
+Both tools fail closed (`INTERNAL_ERROR`) until the composition layer configures them:
+
+```ts
+import { configureProposeTransactionRuntime, createProposeTransactionRuntime } from './mcp/mcp_tools/propose_transaction.js';
+import { configureExecutionStatusRuntime } from './mcp/mcp_tools/execution_status.js';
+
+configureProposeTransactionRuntime(createProposeTransactionRuntime({
+  orchestrator,                                   // createOrchestrator({ resolver, accessLayer, policyEngine, simulator, ... })
+  getContext: () => hostContextOfThisSession,     // authenticated, never from the model
+  getAccount: () => connectedWalletOrUndefined,   // optional
+  ticketTtlMs: config.execution.ticketTtlMs,
+}));
+configureExecutionStatusRuntime({ service: executionService, getContext: () => hostContextOfThisSession });
+```
 
 ## Execution service
 
