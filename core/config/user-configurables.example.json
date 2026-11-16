@@ -12,6 +12,7 @@
     { "chainId": 11155111, "amount": "20000000000000000" }
   ],
   "dailySpendingLimits": [],
+  "monthlySpendingLimits": [],
   "autopay": {
     "enabled": false,
     "maximumTransactionAmount": "0"

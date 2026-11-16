@@ -33,8 +33,16 @@ before its step loop. Amounts use atomic units and are grouped by chain and asse
    Above the limit returns `DAILY_SPENDING_LIMIT_EXCEEDED`; equality passes.
    If a daily limit is configured but the history reader is missing, it returns
    `DAILY_USAGE_UNAVAILABLE`.
+3. **Rolling 30-day spending limit** — reads transaction amounts from
+   `nowNs - 2,592,000,000,000,000` through `nowNs`, adds the entire prompt amount
+   for the same user, chain, and asset, and compares with `monthlySpendingLimits`.
+   Above the limit returns `MONTHLY_SPENDING_LIMIT_EXCEEDED`; equality passes.
+   If a monthly limit is configured but the history reader is missing, it returns
+   `MONTHLY_USAGE_UNAVAILABLE`. This is exactly 30 rolling 24-hour periods, not a
+   calendar month or an IST month boundary. An available history table with no
+   matching rows contributes zero prior spending.
 
-Both failures stop the request before the step loop. The production transaction
+Any pre-batch failure stops the request before the step loop. The production transaction
 table is being built separately; `transaction-history.fixture.ts` is test-only.
 
 ## Per-step pre-policy checks
@@ -132,6 +140,6 @@ npm test
 node --import tsx test/end-to-end/orchestrator/generate-policy-flow-cases.ts
 ```
 
-The five-case output is in `test/end-to-end/orchestrator/ORCHESTRATOR_FLOW_CASES.json`. It includes
+The six-case output is in `test/end-to-end/orchestrator/ORCHESTRATOR_FLOW_CASES.json`. It includes
 the input configuration, each policy decision, each reached simulator fixture report,
 and the database's two JSON columns, `raw_json` and `final_json`.

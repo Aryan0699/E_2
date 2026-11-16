@@ -1,5 +1,5 @@
 /**
- * Runs five deterministic orchestration cases and writes the exact policy decisions,
+ * Runs six deterministic orchestration cases and writes the exact policy decisions,
  * simulator fixture reports, and saved database JSON to one reviewable file.
  *
  * Run from core/: node --import tsx test/end-to-end/orchestrator/generate-policy-flow-cases.ts
@@ -32,6 +32,7 @@ interface Case {
   readonly promptLimit: string;
   readonly gasLimit: string;
   readonly dailyLimit?: string;
+  readonly monthlyLimit?: string;
   readonly expectedStatus: OrchestratorResult['status'];
   readonly expectedSimulations: number;
   readonly expectedPreBatch: boolean;
@@ -46,6 +47,7 @@ const cases: readonly Case[] = [
   { name: '03_post_gas_denials_continue_to_step_3', amounts: [3n, 3n, 3n], promptLimit: '20', gasLimit: '30000', expectedStatus: 'post_policy_denied', expectedSimulations: 3, expectedPreBatch: true, expectedPre: [true, true, true], expectedPost: [true, false, false], expectedPostFailures: [2, 3] },
   { name: '04_all_checks_pass', amounts: [3n, 3n], promptLimit: '20', gasLimit: '100000', expectedStatus: 'execution_succeeded', expectedSimulations: 2, expectedPreBatch: true, expectedPre: [true, true], expectedPost: [true, true] },
   { name: '05_daily_limit_denied_before_loop', amounts: [3n, 3n], promptLimit: '20', gasLimit: '100000', dailyLimit: '10', expectedStatus: 'pre_policy_denied', expectedSimulations: 0, expectedPreBatch: false, expectedPre: [], expectedPost: [] },
+  { name: '06_monthly_limit_denied_before_loop', amounts: [3n, 3n], promptLimit: '20', gasLimit: '100000', monthlyLimit: '14', expectedStatus: 'pre_policy_denied', expectedSimulations: 0, expectedPreBatch: false, expectedPre: [], expectedPost: [] },
 ];
 
 function intentFor(testCase: Case): ExecutionIntent {
@@ -67,6 +69,9 @@ function userFor(testCase: Case): UserConfigurables {
     maximumGasCosts: [{ chainId: CHAIN_ID, amount: testCase.gasLimit }],
     dailySpendingLimits: testCase.dailyLimit
       ? [{ chainId: CHAIN_ID, asset: 'native', amount: testCase.dailyLimit }]
+      : [],
+    monthlySpendingLimits: testCase.monthlyLimit
+      ? [{ chainId: CHAIN_ID, asset: 'native', amount: testCase.monthlyLimit }]
       : [],
     autopay: { enabled: false, maximumTransactionAmount: '0' },
   });
@@ -99,6 +104,10 @@ async function main(): Promise<void> {
     history.insert({
       id: 'prior-transaction', userId: CONTEXT.userId, chainId: CHAIN_ID,
       asset: 'native', amount: '5', timestampNs: NOW_NS - 3_600_000_000_000n,
+    });
+    history.insert({
+      id: 'ten-days-ago', userId: CONTEXT.userId, chainId: CHAIN_ID,
+      asset: 'native', amount: '5', timestampNs: NOW_NS - 10n * 86_400_000_000_000n,
     });
     const output = [];
 
@@ -142,8 +151,11 @@ async function main(): Promise<void> {
         case: testCase.name,
         input: {
           rawIntent: intent, userConfigurables: user, phoneBook,
-          transactionHistoryRows: testCase.dailyLimit
-            ? [{ userId: CONTEXT.userId, chainId: CHAIN_ID, asset: 'native', amount: '5', timestampNs: (NOW_NS - 3_600_000_000_000n).toString() }]
+          transactionHistoryRows: testCase.dailyLimit || testCase.monthlyLimit
+            ? [
+              { userId: CONTEXT.userId, chainId: CHAIN_ID, asset: 'native', amount: '5', timestampNs: (NOW_NS - 3_600_000_000_000n).toString() },
+              { userId: CONTEXT.userId, chainId: CHAIN_ID, asset: 'native', amount: '5', timestampNs: (NOW_NS - 10n * 86_400_000_000_000n).toString() },
+            ]
             : [],
           simulatorFixture: 'Each reached step returns a successful deterministic report with maximum gas cost = 21000 × stepIndex.',
         },
@@ -166,11 +178,11 @@ async function main(): Promise<void> {
     }
 
     fs.writeFileSync(REPORT_PATH, `${JSON.stringify({
-      note: 'Five executed integration cases. Simulator and access/approval/wallet are deterministic fixtures; pre-batch, pre-policy, post-policy, orchestrator, and encrypted run repository are real.',
+      note: 'Six executed integration cases. Simulator and access/approval/wallet are deterministic fixtures; pre-batch, pre-policy, post-policy, orchestrator, and encrypted run repository are real.',
       nowEpochNanoseconds: NOW_NS.toString(),
       cases: output,
     }, null, 2)}\n`);
-    process.stdout.write(`5/5 policy flow cases passed. Report: ${REPORT_PATH}\n`);
+    process.stdout.write(`6/6 policy flow cases passed. Report: ${REPORT_PATH}\n`);
   } finally {
     closeDatabase();
     history.close();

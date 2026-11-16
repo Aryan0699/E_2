@@ -5,6 +5,7 @@ import { dummyTransactionHistory } from './transaction-history.fixture.js';
 
 const nowNs = 1_800_000_000_000_000_000n;
 const dayNs = 86_400_000_000_000n;
+const monthNs = 30n * dayNs;
 const user: UserConfigurables = {
   version: '1', supportedOperations: ['native_transfer'], allowedChains: [1],
   maximumTransactionAmounts: [], maximumPromptAmounts: [{ chainId: 1, asset: 'native', amount: '10' }],
@@ -31,4 +32,40 @@ test('one dummy table holds many rows and counts only this user and rolling 24 h
 
 test('daily limit fails closed when transaction history is unavailable', () => {
   assert.match(evaluateBatchLimits(request('1'), user, undefined, nowNs).reason, /DAILY_USAGE_UNAVAILABLE/);
+});
+
+test('monthly limit counts the full prompt and only this user’s matching transactions from the past 30 days', (t) => {
+  const db = dummyTransactionHistory();
+  t.after(() => db.close());
+  db.insert({ id: 'boundary', userId: 'u1', chainId: 1, asset: 'native', amount: '4', timestampNs: nowNs - monthNs });
+  db.insert({ id: 'inside', userId: 'u1', chainId: 1, asset: 'native', amount: '3', timestampNs: nowNs - 29n * dayNs });
+  db.insert({ id: 'outside', userId: 'u1', chainId: 1, asset: 'native', amount: '100', timestampNs: nowNs - monthNs - 1n });
+  db.insert({ id: 'future', userId: 'u1', chainId: 1, asset: 'native', amount: '100', timestampNs: nowNs + 1n });
+  db.insert({ id: 'other-user', userId: 'u2', chainId: 1, asset: 'native', amount: '100', timestampNs: nowNs });
+  db.insert({ id: 'other-chain', userId: 'u1', chainId: 2, asset: 'native', amount: '100', timestampNs: nowNs });
+  db.insert({ id: 'other-asset', userId: 'u1', chainId: 1, asset: '0x3333333333333333333333333333333333333333', amount: '100', timestampNs: nowNs });
+  const monthly = { ...user, dailySpendingLimits: [], monthlySpendingLimits: [{ chainId: 1, asset: 'native', amount: '17' }] };
+
+  assert.deepEqual(evaluateBatchLimits(request('5', '5'), monthly, db.history, nowNs), { success: true, reason: 'success' });
+  assert.match(
+    evaluateBatchLimits(request('5', '5'), { ...monthly, monthlySpendingLimits: [{ chainId: 1, asset: 'native', amount: '16' }] }, db.history, nowNs).reason,
+    /MONTHLY_SPENDING_LIMIT_EXCEEDED/,
+  );
+});
+
+test('monthly limit fails closed when transaction history is unavailable', () => {
+  const monthly = { ...user, dailySpendingLimits: [], monthlySpendingLimits: [{ chainId: 1, asset: 'native', amount: '15' }] };
+  assert.match(evaluateBatchLimits(request('1'), monthly, undefined, nowNs).reason, /MONTHLY_USAGE_UNAVAILABLE/);
+});
+
+test('monthly limit treats an available table with no matching transactions as zero prior spending', (t) => {
+  const db = dummyTransactionHistory();
+  t.after(() => db.close());
+  const monthly = {
+    ...user, maximumPromptAmounts: [], dailySpendingLimits: [],
+    monthlySpendingLimits: [{ chainId: 1, asset: 'native', amount: '10' }],
+  };
+
+  assert.deepEqual(evaluateBatchLimits(request('5', '5'), monthly, db.history, nowNs), { success: true, reason: 'success' });
+  assert.match(evaluateBatchLimits(request('6', '5'), monthly, db.history, nowNs).reason, /MONTHLY_SPENDING_LIMIT_EXCEEDED/);
 });

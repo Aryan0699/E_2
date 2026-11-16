@@ -1,22 +1,20 @@
 # Policy Engine Test Results
 
-Last verified: 16 November 2026
+Last verified: 17 November 2026
 
 ## Commands
 
 From `core/`:
 
 ```bash
-npm run typecheck
-npm test
+node --import tsx --test test/unit/policy/batch-limits.test.ts test/unit/policy/config-loader.test.ts test/unit/orchestrator/policy-engine.adapter.test.ts
+node --env-file-if-exists=.env --import tsx --test --test-reporter=dot 'test/**/*.test.ts'
+node --import tsx test/end-to-end/orchestrator/generate-policy-flow-cases.ts
 ```
 
-`npm test` runs the policy tests under `test/unit/policy/`. The complete repository
-regression command used for the result below was:
-
-```bash
-node --env-file-if-exists=.env --import tsx --test test/*.test.ts test/**/*.test.ts
-```
+The full repository suite includes the policy tests under `test/unit/policy/`.
+The flow generator writes its six executed cases to
+`test/end-to-end/orchestrator/ORCHESTRATOR_FLOW_CASES.json`.
 
 ## Policy cases covered
 
@@ -25,6 +23,17 @@ Configuration:
 - valid user configuration loads;
 - invalid unsigned limit values are rejected;
 - duplicate blocked-address entries are rejected.
+- monthly limits default to an empty list, accept unsigned amounts, and reject duplicates.
+
+Pre-batch:
+
+- prompt totals are grouped by chain and asset;
+- the 24-hour limit includes the full prompt and matching user history;
+- the 30-day limit includes the full prompt and matching user, chain, and asset history;
+- the exact 30-day boundary is included; older and future transactions are excluded;
+- an available history table with no matching monthly transactions contributes zero;
+- daily and monthly limits fail closed when transaction history is unavailable;
+- a monthly denial stops the orchestrator before the simulator opens.
 
 Pre-policy:
 
@@ -51,12 +60,11 @@ Post-policy:
 ## Latest output
 
 ```text
-TypeScript type-check: PASS
-Production build:       PASS
-Policy test files:      3 passed, 0 failed
-Complete regression:    28 passed, 0 failed
-Total duration:         1398.585697 ms
+Focused policy/adapter tests: PASS (3 files)
+Six executed flow cases:     PASS (6/6)
+Complete regression suite:   PASS
+TypeScript type-check:       FAIL (existing reference-resolver.ts ResolutionScope import)
 ```
 
-The complete regression includes the pre-existing Input Firewall, model
-provisioner, and encrypted-vault tests in addition to the policy tests.
+The type-check error is in newly pulled resolver code and is unrelated to the
+monthly policy; that file was not changed.

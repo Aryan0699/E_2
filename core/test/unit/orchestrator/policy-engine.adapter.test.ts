@@ -103,6 +103,31 @@ test('rolling 24-hour limit reads the shared dummy transaction table before simu
   assert.equal(harness.count('open'), 0);
 });
 
+test('rolling 30-day limit denies the complete prompt before any step is simulated', async (t) => {
+  const dummy = dummyTransactionHistory();
+  t.after(() => dummy.close());
+  const nowNs = 1_800_000_000_000_000_000n;
+  const dayNs = 86_400_000_000_000n;
+  dummy.insert({ id: 'ten-days-ago', userId: CONTEXT.userId, chainId: 31337, asset: 'native', amount: '5', timestampNs: nowNs - 10n * dayNs });
+  const limited = {
+    ...user, maximumPromptAmounts: [], dailySpendingLimits: [],
+    monthlySpendingLimits: [{ chainId: 31337, asset: 'native', amount: '10' }],
+  };
+  const engine = createPolicyEngineAdapter({ user: limited, phoneBook, history: dummy.history, nowNs: () => nowNs });
+  const harness = new Harness();
+  const value = intent([{ to: FRIEND, value: 3n }, { to: FRIEND, value: 3n }]);
+  harness.resolve = () => value;
+
+  const run = await createOrchestrator({ ...harness.dependencies(), policyEngine: engine }).run(value, CONTEXT);
+
+  assert.deepEqual(run.result, {
+    status: 'pre_policy_denied', requestId: 'req-1', stage: 'pre_policy',
+    stepIndex: null, reasonCode: 'monthly_spending_limit_exceeded',
+  });
+  assert.equal(harness.count('open'), 0);
+  assert.equal(harness.count('wallet'), 0);
+});
+
 test('maps steps to policy tasks, decoding ERC-20 recipient and amount', () => {
   const value = intent([{ to: FRIEND, value: 5n }, { to: FRIEND, value: 7n, token: TOKEN }]);
   assert.deepEqual(toPolicyTask(value, 1), {

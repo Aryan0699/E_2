@@ -3,6 +3,7 @@ import type { PolicyCheckResult, PolicyRequest, UserConfigurables } from './poli
 import { assetKey, checkResult, finding, parseUint } from './policy.utils.js';
 
 const DAY_NS = 86_400_000_000_000n;
+const MONTH_NS = 30n * DAY_NS;
 
 /** Checks every task in one prompt; the caller invokes this once per full request. */
 export function evaluateBatchLimits(
@@ -26,12 +27,22 @@ export function evaluateBatchLimits(
         return checkResult([finding('USER_APPROVAL', 'PROMPT_AMOUNT_LIMIT_EXCEEDED', 'Total amount in this prompt exceeds your configured limit.')]);
       }
       const dailyLimit = user.dailySpendingLimits.find(matches);
-      if (!dailyLimit) continue;
-      if (!history) return checkResult([finding('DENY', 'DAILY_USAGE_UNAVAILABLE', 'Transaction history is unavailable.')]);
-      const spent = history.sumSince({ userId: request.userId, chainId: item.chainId, asset: item.asset, fromNs: nowNs - DAY_NS, toNs: nowNs });
-      if (spent < 0n) throw new Error('negative transaction total');
-      if (spent + item.amount > parseUint(dailyLimit.amount, 'daily limit')) {
-        return checkResult([finding('USER_APPROVAL', 'DAILY_SPENDING_LIMIT_EXCEEDED', 'Transactions in the past 24 hours plus this prompt exceed your configured limit.')]);
+      if (dailyLimit) {
+        if (!history) return checkResult([finding('DENY', 'DAILY_USAGE_UNAVAILABLE', 'Transaction history is unavailable.')]);
+        const spent = history.sumSince({ userId: request.userId, chainId: item.chainId, asset: item.asset, fromNs: nowNs - DAY_NS, toNs: nowNs });
+        if (spent < 0n) throw new Error('negative transaction total');
+        if (spent + item.amount > parseUint(dailyLimit.amount, 'daily limit')) {
+          return checkResult([finding('USER_APPROVAL', 'DAILY_SPENDING_LIMIT_EXCEEDED', 'Transactions in the past 24 hours plus this prompt exceed your configured limit.')]);
+        }
+      }
+      const monthlyLimit = user.monthlySpendingLimits?.find(matches);
+      if (monthlyLimit) {
+        if (!history) return checkResult([finding('DENY', 'MONTHLY_USAGE_UNAVAILABLE', 'Transaction history is unavailable.')]);
+        const spent = history.sumSince({ userId: request.userId, chainId: item.chainId, asset: item.asset, fromNs: nowNs - MONTH_NS, toNs: nowNs });
+        if (spent < 0n) throw new Error('negative transaction total');
+        if (spent + item.amount > parseUint(monthlyLimit.amount, 'monthly limit')) {
+          return checkResult([finding('USER_APPROVAL', 'MONTHLY_SPENDING_LIMIT_EXCEEDED', 'Transactions in the past 30 days plus this prompt exceed your configured limit.')]);
+        }
       }
     }
   } catch {

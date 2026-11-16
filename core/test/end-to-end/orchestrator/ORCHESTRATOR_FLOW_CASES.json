@@ -1,5 +1,5 @@
 {
-  "note": "Five executed integration cases. Simulator and access/approval/wallet are deterministic fixtures; pre-batch, pre-policy, post-policy, orchestrator, and encrypted run repository are real.",
+  "note": "Six executed integration cases. Simulator and access/approval/wallet are deterministic fixtures; pre-batch, pre-policy, post-policy, orchestrator, and encrypted run repository are real.",
   "nowEpochNanoseconds": "1800000000000000000",
   "cases": [
     {
@@ -57,6 +57,7 @@
             }
           ],
           "dailySpendingLimits": [],
+          "monthlySpendingLimits": [],
           "autopay": {
             "enabled": false,
             "maximumTransactionAmount": "0"
@@ -222,6 +223,7 @@
             }
           ],
           "dailySpendingLimits": [],
+          "monthlySpendingLimits": [],
           "autopay": {
             "enabled": false,
             "maximumTransactionAmount": "0"
@@ -583,6 +585,7 @@
             }
           ],
           "dailySpendingLimits": [],
+          "monthlySpendingLimits": [],
           "autopay": {
             "enabled": false,
             "maximumTransactionAmount": "0"
@@ -1271,6 +1274,7 @@
             }
           ],
           "dailySpendingLimits": [],
+          "monthlySpendingLimits": [],
           "autopay": {
             "enabled": false,
             "maximumTransactionAmount": "0"
@@ -1602,7 +1606,7 @@
               "postPolicy": {
                 "allowed": true
               },
-              "durationMs": 1
+              "durationMs": 0
             }
           ],
           "resolvedIntent": {
@@ -1763,6 +1767,7 @@
               "amount": "10"
             }
           ],
+          "monthlySpendingLimits": [],
           "autopay": {
             "enabled": false,
             "maximumTransactionAmount": "0"
@@ -1784,6 +1789,13 @@
             "asset": "native",
             "amount": "5",
             "timestampNs": "1799996400000000000"
+          },
+          {
+            "userId": "user-1",
+            "chainId": 31337,
+            "asset": "native",
+            "amount": "5",
+            "timestampNs": "1799136000000000000"
           }
         ],
         "simulatorFixture": "Each reached step returns a successful deterministic report with maximum gas cost = 21000 × stepIndex."
@@ -1863,6 +1875,187 @@
             "stage": "pre_policy",
             "stepIndex": null,
             "reasonCode": "daily_spending_limit_exceeded"
+          }
+        }
+      },
+      "assertions": {
+        "statusMatched": true,
+        "preBatchMatched": true,
+        "preStepDecisionsMatched": true,
+        "simulatedStepCountMatched": true,
+        "postStepDecisionsMatched": true,
+        "databaseMatched": true
+      }
+    },
+    {
+      "case": "06_monthly_limit_denied_before_loop",
+      "input": {
+        "rawIntent": {
+          "version": "1",
+          "requestId": "06_monthly_limit_denied_before_loop",
+          "chainId": 31337,
+          "account": {
+            "type": "eoa",
+            "address": "0xC0FFEE0000000000000000000000000000C0FFEE"
+          },
+          "steps": [
+            {
+              "kind": "native_transfer",
+              "to": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+              "value": "3",
+              "data": "0x"
+            },
+            {
+              "kind": "native_transfer",
+              "to": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+              "value": "3",
+              "data": "0x"
+            }
+          ]
+        },
+        "userConfigurables": {
+          "version": "1",
+          "supportedOperations": [
+            "native_transfer"
+          ],
+          "allowedChains": [
+            31337
+          ],
+          "maximumTransactionAmounts": [
+            {
+              "chainId": 31337,
+              "asset": "native",
+              "amount": "10"
+            }
+          ],
+          "maximumPromptAmounts": [
+            {
+              "chainId": 31337,
+              "asset": "native",
+              "amount": "20"
+            }
+          ],
+          "maximumGasCosts": [
+            {
+              "chainId": 31337,
+              "amount": "100000"
+            }
+          ],
+          "dailySpendingLimits": [],
+          "monthlySpendingLimits": [
+            {
+              "chainId": 31337,
+              "asset": "native",
+              "amount": "14"
+            }
+          ],
+          "autopay": {
+            "enabled": false,
+            "maximumTransactionAmount": "0"
+          }
+        },
+        "phoneBook": {
+          "version": "1",
+          "blocked": [
+            {
+              "address": "0x3333333333333333333333333333333333333333",
+              "reason": "Blocked in test phone book"
+            }
+          ]
+        },
+        "transactionHistoryRows": [
+          {
+            "userId": "user-1",
+            "chainId": 31337,
+            "asset": "native",
+            "amount": "5",
+            "timestampNs": "1799996400000000000"
+          },
+          {
+            "userId": "user-1",
+            "chainId": 31337,
+            "asset": "native",
+            "amount": "5",
+            "timestampNs": "1799136000000000000"
+          }
+        ],
+        "simulatorFixture": "Each reached step returns a successful deterministic report with maximum gas cost = 21000 × stepIndex."
+      },
+      "preBatchPolicy": {
+        "success": false,
+        "reason": "MONTHLY_SPENDING_LIMIT_EXCEEDED: Transactions in the past 30 days plus this prompt exceed your configured limit."
+      },
+      "loop": [],
+      "orchestratorResult": {
+        "status": "pre_policy_denied",
+        "requestId": "06_monthly_limit_denied_before_loop",
+        "stage": "pre_policy",
+        "stepIndex": null,
+        "reasonCode": "monthly_spending_limit_exceeded"
+      },
+      "database": {
+        "table": "orchestrator_runs",
+        "status": "pre_policy_denied",
+        "raw_json": {
+          "version": "1",
+          "requestId": "06_monthly_limit_denied_before_loop",
+          "chainId": 31337,
+          "account": {
+            "type": "eoa",
+            "address": "0xC0FFEE0000000000000000000000000000C0FFEE"
+          },
+          "steps": [
+            {
+              "kind": "native_transfer",
+              "to": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+              "value": "3",
+              "data": "0x"
+            },
+            {
+              "kind": "native_transfer",
+              "to": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+              "value": "3",
+              "data": "0x"
+            }
+          ]
+        },
+        "final_json": {
+          "runId": "06_monthly_limit_denied_before_loop",
+          "requestId": "06_monthly_limit_denied_before_loop",
+          "steps": [],
+          "resolvedIntent": {
+            "version": "1",
+            "requestId": "06_monthly_limit_denied_before_loop",
+            "chainId": 31337,
+            "account": {
+              "type": "eoa",
+              "address": "0xC0FFEE0000000000000000000000000000C0FFEE"
+            },
+            "steps": [
+              {
+                "kind": "native_transfer",
+                "to": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+                "value": "3",
+                "data": "0x"
+              },
+              {
+                "kind": "native_transfer",
+                "to": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+                "value": "3",
+                "data": "0x"
+              }
+            ]
+          },
+          "preBatchPolicy": {
+            "allowed": false,
+            "reasonCode": "monthly_spending_limit_exceeded"
+          },
+          "result": {
+            "status": "pre_policy_denied",
+            "requestId": "06_monthly_limit_denied_before_loop",
+            "stage": "pre_policy",
+            "stepIndex": null,
+            "reasonCode": "monthly_spending_limit_exceeded"
           }
         }
       },

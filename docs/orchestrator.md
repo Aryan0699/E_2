@@ -180,9 +180,10 @@ shape. `simulator` is the simulator container's `sessions` (`SessionSimulator`, 
 (config: `config/user-configurables.json`, `config/phone-book.json`).
 
 - **Pre-batch, once:** all resolved steps are summed by chain and asset before the loop. The configured maximum
-  prompt amount and rolling 24-hour spending limit are checked. A denial returns only a stable reason code to the
-  model, with `stepIndex: null`; the full decision stays with the host. A daily limit requires a transaction history
-  reader. The test suite uses one dummy SQLite transaction table; production history integration is still pending.
+  prompt amount, rolling 24-hour spending limit, and rolling 30-day spending limit are checked. A denial returns
+  only a stable reason code to the model, with `stepIndex: null`; the full decision stays with the host. Daily and
+  monthly limits require a transaction history reader. The test suite uses one dummy SQLite transaction table;
+  production history integration is still pending.
 - **Pre-policy, step N:** step N is checked as a one-task batch (recipient blocked list, per-transaction limit,
   chain, operation, account type, autopay). Every one of those rules is per task.
 - **Post-policy, step N:** the report for steps 1..N is checked (maximum gas cost), so the last step checks the
