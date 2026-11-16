@@ -137,6 +137,7 @@ export const APP_MIGRATIONS: readonly Migration[] = [
     `),
   },
 
+  {
     // From the tools branch, where it was v5; renumbered after agentic_loop's v5 when merged.
     version: 6,
     name: 'keep_only_raw_and_final_run_json',
