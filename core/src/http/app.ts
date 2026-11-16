@@ -7,8 +7,10 @@ import { errorHandler, notFound } from './middleware/error-handler.js';
 import { requestId } from './middleware/request-id.js';
 import { requestLogger } from './middleware/request-logger.js';
 import { authRoutes } from './routes/auth.routes.js';
+import { cancelPromptRoutes } from './routes/cancel_prompt.routes.js';
 import { healthRoutes } from './routes/health.routes.js';
 import { uploadRoutes } from './routes/upload.routes.js';
+import type { RunRegistry } from './services/cancel_prompt.registry.js';
 import type { UploadStore } from './services/upload-store.js';
 import type { SessionSockets } from './ws/session-sockets.js';
 
@@ -17,6 +19,8 @@ export interface AppDeps {
   readonly firewall: InputFirewall;
   readonly sockets: SessionSockets;
   readonly uploads: UploadStore;
+  /** Running agent turns; shared with whatever starts them, so a user can stop one. */
+  readonly runs: RunRegistry;
   readonly logger: Logger;
   readonly allowedOrigins: readonly string[];
   readonly trustProxy: boolean;
@@ -56,6 +60,8 @@ export function createApp(deps: AppDeps): Express {
   );
   // Images and PDFs never go over the WebSocket: upload here, then reference the uploadId in the chat message.
   app.use('/chat/uploads', uploadRoutes({ auth: deps.auth, uploads: deps.uploads }));
+  // Stop a running prompt, and see which are running (for the Stop button).
+  app.use('/chat/runs', cancelPromptRoutes({ auth: deps.auth, runs: deps.runs }));
 
   app.use(notFound());
   app.use(errorHandler(deps.logger.child({ module: 'http' })));

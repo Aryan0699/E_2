@@ -5,6 +5,7 @@ import { ConfigError, loadConfig, setConfig, type AppConfig } from '../config/en
 import { createFirewallContainer } from '../container.js';
 import { createLogger, setLogger } from '../logger/logger.js';
 import { createApp } from './app.js';
+import { RunRegistry } from './services/cancel_prompt.registry.js';
 import { UploadStore } from './services/upload-store.js';
 import { attachWebSocket } from './ws/ws-server.js';
 import { SessionSockets } from './ws/session-sockets.js';
@@ -39,12 +40,15 @@ async function main(): Promise<void> {
   const auth = new Auth({ domain: siweDomain, chainIds, client: createPublicClient({ transport: http(rpcUrl) }) });
   const sockets = new SessionSockets();
   const uploads = new UploadStore();
+  // One shared instance: the stop routes and (later) the chat handler that starts runs must use the same one.
+  const runs = new RunRegistry();
 
   const app = createApp({
     auth,
     firewall: container.firewall,
     sockets,
     uploads,
+    runs,
     logger,
     allowedOrigins: config.http.allowedOrigins,
     trustProxy: config.http.trustProxy,
@@ -71,6 +75,7 @@ async function main(): Promise<void> {
     });
   } catch (err) {
     // e.g. port already in use: release the vault DB before exiting.
+    runs.close();
     await ws.close();
     await container.close();
     throw err;
@@ -98,6 +103,11 @@ async function main(): Promise<void> {
     }, SHUTDOWN_TIMEOUT_MS).unref();
 
     try {
+      // First, before connections close: stop running prompts so agents and MCP tools wind down
+      // (each run still reports its own end), and refuse new ones.
+      const aborted = runs.abortAll('server shutting down');
+      if (aborted > 0) logger.info({ aborted }, 'running prompts cancelled');
+      runs.close();
       await ws.close();
       await new Promise<void>((resolve) => {
         server.close(() => resolve());
