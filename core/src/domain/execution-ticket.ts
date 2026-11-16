@@ -1,5 +1,6 @@
 import type { IntentHash } from './execution-intent.js';
 import type { TransactionRequest } from './transaction-request.js';
+import type { SimulationSummary } from '../orchestrator/simulation-summary.js';
 
 /**
  * An execution ticket is the checked request waiting for the user's own wallet: created when prepare() ends with
@@ -74,6 +75,11 @@ export interface ExecutionTicket {
    * ticket. Null only for tickets stored before this was recorded; those cannot be executed.
    */
   readonly simulatedBlock: string | null;
+  /**
+   * What the simulation found, for the user's review: each step's balance changes and gas, totals and notices.
+   * Null for tickets stored before it was recorded.
+   */
+  readonly simulation: SimulationSummary | null;
   readonly transactionRequests: readonly TransactionRequest[];
   readonly stepCount: number;
   /** Steps confirmed on chain so far. */

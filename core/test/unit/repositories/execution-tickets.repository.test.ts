@@ -62,6 +62,9 @@ test('an awaiting_signature run becomes a ticket in awaiting_approval, keyed by 
   assert.equal(ticket.reasonCode, null);
   assert.equal(ticket.expiresAt, T0 + TTL);
   assert.deepEqual(ticket.transactionRequests, run.hostOnly.handoff?.transactionRequests);
+  assert.ok(ticket.simulation, 'the simulation summary is kept for the review screen');
+  assert.deepEqual(ticket.simulation, JSON.parse(JSON.stringify(run.hostOnly.simulation)));
+  assert.equal(ticket.simulation.steps.length, 3);
   assert.deepEqual(getExecutionTicket(ticket.id, T0), ticket);
 });
 

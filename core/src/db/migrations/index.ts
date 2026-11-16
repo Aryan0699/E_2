@@ -137,4 +137,14 @@ export const APP_MIGRATIONS: readonly Migration[] = [
       );
     `),
   },
+  {
+    version: 7,
+    name: 'add_execution_ticket_simulation',
+    // simulation_json: the per-step simulation summary the user reviews before approving (balance changes per step
+    // and in total, gas, notices). Real amounts and token addresses: shown to the ticket's owner, never the model.
+    up: (db) => db.exec(`
+      ALTER TABLE execution_tickets
+        ADD COLUMN simulation_json TEXT CHECK (simulation_json IS NULL OR json_valid(simulation_json));
+    `),
+  },
 ];
