@@ -59,3 +59,10 @@ export interface ResolutionFilter {
   readonly sessionId?: string;
   readonly limit: number;
 }
+
+/** Exact scope for resolving placeholders: one user, one session, one source. */
+export interface ResolutionScope {
+  readonly userId: string;
+  readonly sessionId: string;
+  readonly source: Source;
+}

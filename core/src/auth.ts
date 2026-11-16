@@ -50,11 +50,16 @@ export interface AuthOptions {
   readonly now?: () => number;
 }
 
+/** How often expired nonces and tokens are swept from memory. */
+const SWEEP_INTERVAL_MS = 60_000;
+/** Keep expired tokens this long so clients get TOKEN_EXPIRED ("log in again"), not TOKEN_INVALID. */
+const EXPIRED_TOKEN_GRACE_MS = 60 * 60_000;
+
 export class Auth {
   readonly #nonces = new Map<string, number>(); // nonce -> expiresAt
   readonly #tokens = new Map<string, Session>(); // token -> session
-  readonly #revoked = new Set<string>(); // sessionIds
   readonly #opts: Required<AuthOptions>;
+  #nextSweepAt = 0;
 
   constructor(options: AuthOptions) {
     this.#opts = {
@@ -68,6 +73,7 @@ export class Auth {
 
   /** Step 1: one-time value the wallet must include in what it signs. */
   createNonce(): string {
+    this.#sweep();
     const nonce = generateSiweNonce();
     this.#nonces.set(nonce, this.#opts.now() + this.#opts.nonceTtlMs);
     return nonce;
@@ -122,8 +128,9 @@ export class Auth {
    * e.g. prepare: ['user','agent']; approve/execute: ['user'].
    */
   authenticate(token: string, allowed: readonly Actor[]): Session {
+    this.#sweep();
     const session = this.#tokens.get(token);
-    if (!session || this.#revoked.has(session.sessionId)) throw new AuthError('TOKEN_INVALID');
+    if (!session) throw new AuthError('TOKEN_INVALID');
     if (session.expiresAt <= this.#opts.now()) {
       this.#tokens.delete(token);
       throw new AuthError('TOKEN_EXPIRED');
@@ -149,7 +156,25 @@ export class Auth {
    */
   revoke(userToken: string): void {
     const { sessionId } = this.authenticate(userToken, ['user']);
-    this.#revoked.add(sessionId);
+    // Delete the session's tokens instead of remembering revoked ids, so nothing is kept forever.
+    for (const [value, session] of this.#tokens) {
+      if (session.sessionId === sessionId) this.#tokens.delete(value);
+    }
+  }
+
+  /**
+   * Drop expired nonces (never used) and expired tokens (never presented again).
+   * Runs at most once per SWEEP_INTERVAL_MS on normal calls, so memory stays
+   * bounded without a background timer, and tests' injected clock still applies.
+   */
+  #sweep(): void {
+    const now = this.#opts.now();
+    if (now < this.#nextSweepAt) return;
+    this.#nextSweepAt = now + SWEEP_INTERVAL_MS;
+    for (const [nonce, expiresAt] of this.#nonces) if (expiresAt < now) this.#nonces.delete(nonce);
+    for (const [value, session] of this.#tokens) {
+      if (session.expiresAt + EXPIRED_TOKEN_GRACE_MS <= now) this.#tokens.delete(value);
+    }
   }
 
   #issue(session: Session): string {

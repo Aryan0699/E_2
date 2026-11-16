@@ -1,0 +1,63 @@
+import cors from 'cors';
+import express, { type Express } from 'express';
+import type { Auth } from '../auth.js';
+import type { InputFirewall } from '../firewall/index.js';
+import type { Logger } from '../logger/logger.js';
+import { errorHandler, notFound } from './middleware/error-handler.js';
+import { requestId } from './middleware/request-id.js';
+import { requestLogger } from './middleware/request-logger.js';
+import { authRoutes } from './routes/auth.routes.js';
+import { healthRoutes } from './routes/health.routes.js';
+import { uploadRoutes } from './routes/upload.routes.js';
+import type { UploadStore } from './services/upload-store.js';
+import type { SessionSockets } from './ws/session-sockets.js';
+
+export interface AppDeps {
+  readonly auth: Auth;
+  readonly firewall: InputFirewall;
+  readonly sockets: SessionSockets;
+  readonly uploads: UploadStore;
+  readonly logger: Logger;
+  readonly allowedOrigins: readonly string[];
+  readonly trustProxy: boolean;
+  readonly siweDomain: string;
+  readonly chainIds: readonly number[];
+}
+
+export function createApp(deps: AppDeps): Express {
+  const app = express();
+  app.disable('x-powered-by');
+  // Only behind a reverse proxy; otherwise clients could spoof X-Forwarded-For (req.ip).
+  app.set('trust proxy', deps.trustProxy ? 1 : false);
+
+  app.use(requestId());
+  app.use(requestLogger(deps.logger.child({ module: 'http' })));
+  app.use((_req, res, next) => {
+    res.set('X-Content-Type-Options', 'nosniff');
+    next();
+  });
+  app.use(
+    cors({
+      origin: [...deps.allowedOrigins],
+      methods: ['GET', 'POST', 'PUT', 'DELETE'],
+      allowedHeaders: ['Authorization', 'Content-Type', 'X-Request-Id'],
+      exposedHeaders: ['X-Request-Id', 'Retry-After'],
+      maxAge: 600,
+    }),
+  );
+  // JSON bodies are small (login is the largest); chat text goes over the WebSocket.
+  // Only parses Content-Type: application/json, so file uploads pass through untouched.
+  app.use(express.json({ limit: '32kb' }));
+
+  app.use('/health', healthRoutes({ firewall: deps.firewall }));
+  app.use(
+    '/auth',
+    authRoutes({ auth: deps.auth, sockets: deps.sockets, siweDomain: deps.siweDomain, chainIds: deps.chainIds }),
+  );
+  // Images and PDFs never go over the WebSocket: upload here, then reference the uploadId in the chat message.
+  app.use('/chat/uploads', uploadRoutes({ auth: deps.auth, uploads: deps.uploads }));
+
+  app.use(notFound());
+  app.use(errorHandler(deps.logger.child({ module: 'http' })));
+  return app;
+}

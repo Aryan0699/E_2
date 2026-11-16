@@ -86,6 +86,7 @@ const EnvSchema = z.object({
   /** Also log each run's host-only record (real addresses, amounts, reports). Development only. */
   ORCHESTRATOR_LOG_RAW: z.stringbool().default(false),
 
+<<<<<<< Updated upstream
   /**
    * How long a checked request waits for the user to approve and start sending, in milliseconds. After that the
    * simulation is considered stale and the request must be proposed again. No effect once a transaction is sent.
@@ -106,6 +107,36 @@ const EnvSchema = z.object({
   EXECUTION_SSE_MAX_STREAMS_PER_USER: positiveInt.default(10),
   /** Per-request limit for the MCP tools' external HTTP calls (Etherscan, CoinGecko). */
   HTTP_TIMEOUT_MS: positiveInt.default(10_000),
+=======
+  /** HTTP + WebSocket server. Optional here so other entry points (MCP, scripts) still load; server.ts requires them. */
+  HTTP_HOST: z.string().min(1).default('127.0.0.1'),
+  HTTP_PORT: port.default(8_787),
+  /** Comma-separated browser origins allowed by CORS and the WebSocket Origin check, e.g. "http://localhost:5173". */
+  HTTP_ALLOWED_ORIGINS: z
+    .string()
+    .default('')
+    .transform((value) => value.split(',').map((origin) => origin.trim()).filter(Boolean))
+    .pipe(z.array(z.string().refine((origin) => {
+      try {
+        return new URL(origin).origin === origin;
+      } catch {
+        return false;
+      }
+    }, 'each origin must look like "https://host[:port]" with no path or trailing slash'))),
+  /** Set only when running behind a reverse proxy, so req.ip is the client's address and not the proxy's. */
+  HTTP_TRUST_PROXY: z.stringbool().default(false),
+
+  /** SIWE domain the frontend puts in the signed message, e.g. "localhost:5173" or "app.example.com". */
+  AUTH_SIWE_DOMAIN: z.string().min(1).optional(),
+  /** Comma-separated chain ids users may sign in on, e.g. "1,11155111". */
+  AUTH_CHAIN_IDS: z
+    .string()
+    .regex(/^\s*\d+(\s*,\s*\d+)*\s*$/, 'must be comma-separated chain ids')
+    .transform((value) => value.split(',').map((id) => Number(id.trim())))
+    .optional(),
+  /** RPC used to verify smart-account (EIP-1271/6492) signatures. */
+  AUTH_RPC_URL: httpUrl.optional(),
+>>>>>>> Stashed changes
 }).superRefine((env, ctx) => {
   if (env.ORCHESTRATOR_LOG_RAW && env.NODE_ENV === 'production') {
     ctx.addIssue({
@@ -172,6 +203,7 @@ export interface AppConfig {
     /** Log each run's host-only record. Never true in production. */
     readonly logRaw: boolean;
   };
+<<<<<<< Updated upstream
   readonly execution: {
     /** Milliseconds a ticket may wait for approval before it expires. */
     readonly ticketTtlMs: number;
@@ -195,6 +227,18 @@ export interface AppConfig {
   readonly tools: {
     /** Per-request limit for the MCP tools' external HTTP calls. */
     readonly httpTimeoutMs: number;
+=======
+  readonly http: {
+    readonly host: string;
+    readonly port: number;
+    readonly allowedOrigins: readonly string[];
+    readonly trustProxy: boolean;
+  };
+  readonly auth: {
+    readonly siweDomain: string | undefined;
+    readonly chainIds: readonly number[] | undefined;
+    readonly rpcUrl: string | undefined;
+>>>>>>> Stashed changes
   };
   readonly simulator: {
     readonly enabled: boolean;
@@ -278,6 +322,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   return Object.freeze({
     nodeEnv: e.NODE_ENV,
     orchestrator: { logRaw: e.ORCHESTRATOR_LOG_RAW },
+<<<<<<< Updated upstream
     execution: {
       ticketTtlMs: e.EXECUTION_TICKET_TTL_MS,
       confirmations: e.EXECUTION_CONFIRMATIONS,
@@ -296,6 +341,15 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       },
     },
     tools: { httpTimeoutMs: e.HTTP_TIMEOUT_MS },
+=======
+    http: {
+      host: e.HTTP_HOST,
+      port: e.HTTP_PORT,
+      allowedOrigins: e.HTTP_ALLOWED_ORIGINS,
+      trustProxy: e.HTTP_TRUST_PROXY,
+    },
+    auth: { siweDomain: e.AUTH_SIWE_DOMAIN, chainIds: e.AUTH_CHAIN_IDS, rpcUrl: e.AUTH_RPC_URL },
+>>>>>>> Stashed changes
     log: { level: e.LOG_LEVEL, pretty: e.LOG_PRETTY, fd: e.LOG_DESTINATION === 'stdout' ? (1 as const) : (2 as const) },
     appDb: {
       path: e.APP_DB_PATH,
