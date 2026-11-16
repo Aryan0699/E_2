@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "transaction-request.schema.json",
+  "title": "Transaction Request v1",
+  "description": "One unsigned transaction for the user's own wallet to sign and send, produced from one step of a checked Execution Intent. The backend never signs for the user: the client passes these fields to the wallet unchanged (e.g. Wagmi sendTransaction, converting the decimal strings to bigint), one step at a time, in stepIndex order. Fields the intent does not fix (gas, nonce, fees) are absent and left to the wallet. The backend later checks the mined transaction against this request.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["stepIndex", "chainId", "from", "to", "value", "data"],
+  "properties": {
+    "stepIndex": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 10,
+      "description": "1-based intent step this transaction carries out. Step N is sent only after step N-1 is confirmed."
+    },
+    "chainId": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991,
+      "description": "The wallet must be on this chain before sending."
+    },
+    "from": {
+      "$ref": "#/$defs/address",
+      "description": "The account that must sign. A transaction from any other account does not count as this step."
+    },
+    "to": { "$ref": "#/$defs/address" },
+    "value": { "$ref": "#/$defs/uint", "description": "Wei, as a decimal string." },
+    "data": { "type": "string", "pattern": "^0x([0-9a-fA-F]{2})*$" },
+    "gas": { "$ref": "#/$defs/positiveUint" },
+    "nonce": { "$ref": "#/$defs/uint" },
+    "maxFeePerGas": { "$ref": "#/$defs/uint" },
+    "maxPriorityFeePerGas": { "$ref": "#/$defs/uint" }
+  },
+  "dependentRequired": {
+    "maxFeePerGas": ["maxPriorityFeePerGas"],
+    "maxPriorityFeePerGas": ["maxFeePerGas"]
+  },
+  "$defs": {
+    "address": { "type": "string", "pattern": "^0x[0-9a-fA-F]{40}$" },
+    "uint": { "type": "string", "pattern": "^(0|[1-9][0-9]*)$" },
+    "positiveUint": { "type": "string", "pattern": "^[1-9][0-9]*$" }
+  }
+}
