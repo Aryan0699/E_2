@@ -132,6 +132,11 @@ which steps were removed and why. No model is involved: the model proposes once 
   number of transaction request i+1. The ticket stores it (`plan_json`); the app shows the removed steps.
 - `hostOnly.droppedSteps` keeps each removed step with the report that showed the failure.
 - `run()` never removes steps: a server-signed request stays all or nothing.
+- Try it on a local chain: `test/fixtures/orchestrator/three-transfers-middle-fails.json` sends 0.1, 0.5 and
+  0.05 ETH from `0x7E5F…5Bdf` (private key `0x…01`, public, local only). Fund that account with 0.3 ETH first
+  (`cast send … 0x7E5F4552091A69125d5DfCb7b8C2659029395Bdf --value 0.3ether`); step 2 is then removed with
+  `not_enough_eth`. Anvil's own dev accounts (e.g. `0xf39F…2266`) cannot be used for this: the simulator's fork
+  gives them 10000 ETH again, whatever their balance on the source chain.
 - Steps that only make sense together (an approval and the swap that uses it) are not linked yet: if the swap fails
   and is removed, the approval still passes and is kept. Mark such groups before relying on this for them.
 
