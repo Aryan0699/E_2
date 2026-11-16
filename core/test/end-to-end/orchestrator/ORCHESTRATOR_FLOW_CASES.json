@@ -85,7 +85,8 @@
         "requestId": "01_prompt_limit_denied_before_loop",
         "stage": "pre_policy",
         "stepIndex": null,
-        "reasonCode": "prompt_amount_limit_exceeded"
+        "reasonCode": "prompt_amount_limit_exceeded",
+        "message": "Total amount in this prompt exceeds your configured limit."
       },
       "database": {
         "table": "orchestrator_runs",
@@ -142,14 +143,16 @@
           },
           "preBatchPolicy": {
             "allowed": false,
-            "reasonCode": "prompt_amount_limit_exceeded"
+            "reasonCode": "prompt_amount_limit_exceeded",
+            "message": "Total amount in this prompt exceeds your configured limit."
           },
           "result": {
             "status": "pre_policy_denied",
             "requestId": "01_prompt_limit_denied_before_loop",
             "stage": "pre_policy",
             "stepIndex": null,
-            "reasonCode": "prompt_amount_limit_exceeded"
+            "reasonCode": "prompt_amount_limit_exceeded",
+            "message": "Total amount in this prompt exceeds your configured limit."
           }
         }
       },
@@ -328,7 +331,8 @@
         "requestId": "02_blocked_recipient_stops_at_step_2",
         "stage": "pre_policy",
         "stepIndex": 2,
-        "reasonCode": "recipient_blocked"
+        "reasonCode": "recipient_blocked",
+        "message": "The recipient is blocked by your policy settings."
       },
       "database": {
         "table": "orchestrator_runs",
@@ -437,7 +441,8 @@
               },
               "prePolicy": {
                 "allowed": false,
-                "reasonCode": "recipient_blocked"
+                "reasonCode": "recipient_blocked",
+                "message": "The recipient is blocked by your policy settings."
               }
             }
           ],
@@ -511,7 +516,8 @@
             "requestId": "02_blocked_recipient_stops_at_step_2",
             "stage": "pre_policy",
             "stepIndex": 2,
-            "reasonCode": "recipient_blocked"
+            "reasonCode": "recipient_blocked",
+            "message": "The recipient is blocked by your policy settings."
           }
         }
       },
@@ -834,14 +840,17 @@
         "stage": "post_policy",
         "stepIndex": 2,
         "reasonCode": "gas_limit_exceeded",
+        "message": "The simulated maximum gas cost exceeds your configured limit.",
         "failures": [
           {
             "stepIndex": 2,
-            "reasonCode": "gas_limit_exceeded"
+            "reasonCode": "gas_limit_exceeded",
+            "message": "The simulated maximum gas cost exceeds your configured limit."
           },
           {
             "stepIndex": 3,
-            "reasonCode": "gas_limit_exceeded"
+            "reasonCode": "gas_limit_exceeded",
+            "message": "The simulated maximum gas cost exceeds your configured limit."
           }
         ]
       },
@@ -1015,7 +1024,8 @@
               },
               "postPolicy": {
                 "allowed": false,
-                "reasonCode": "gas_limit_exceeded"
+                "reasonCode": "gas_limit_exceeded",
+                "message": "The simulated maximum gas cost exceeds your configured limit."
               },
               "durationMs": 1
             },
@@ -1098,7 +1108,8 @@
               },
               "postPolicy": {
                 "allowed": false,
-                "reasonCode": "gas_limit_exceeded"
+                "reasonCode": "gas_limit_exceeded",
+                "message": "The simulated maximum gas cost exceeds your configured limit."
               },
               "durationMs": 1
             }
@@ -1197,14 +1208,17 @@
             "stage": "post_policy",
             "stepIndex": 2,
             "reasonCode": "gas_limit_exceeded",
+            "message": "The simulated maximum gas cost exceeds your configured limit.",
             "failures": [
               {
                 "stepIndex": 2,
-                "reasonCode": "gas_limit_exceeded"
+                "reasonCode": "gas_limit_exceeded",
+                "message": "The simulated maximum gas cost exceeds your configured limit."
               },
               {
                 "stepIndex": 3,
-                "reasonCode": "gas_limit_exceeded"
+                "reasonCode": "gas_limit_exceeded",
+                "message": "The simulated maximum gas cost exceeds your configured limit."
               }
             ]
           }
@@ -1810,7 +1824,8 @@
         "requestId": "05_daily_limit_denied_before_loop",
         "stage": "pre_policy",
         "stepIndex": null,
-        "reasonCode": "daily_spending_limit_exceeded"
+        "reasonCode": "daily_spending_limit_exceeded",
+        "message": "Transactions in the past 24 hours plus this prompt exceed your configured limit."
       },
       "database": {
         "table": "orchestrator_runs",
@@ -1867,14 +1882,16 @@
           },
           "preBatchPolicy": {
             "allowed": false,
-            "reasonCode": "daily_spending_limit_exceeded"
+            "reasonCode": "daily_spending_limit_exceeded",
+            "message": "Transactions in the past 24 hours plus this prompt exceed your configured limit."
           },
           "result": {
             "status": "pre_policy_denied",
             "requestId": "05_daily_limit_denied_before_loop",
             "stage": "pre_policy",
             "stepIndex": null,
-            "reasonCode": "daily_spending_limit_exceeded"
+            "reasonCode": "daily_spending_limit_exceeded",
+            "message": "Transactions in the past 24 hours plus this prompt exceed your configured limit."
           }
         }
       },
@@ -1991,7 +2008,8 @@
         "requestId": "06_monthly_limit_denied_before_loop",
         "stage": "pre_policy",
         "stepIndex": null,
-        "reasonCode": "monthly_spending_limit_exceeded"
+        "reasonCode": "monthly_spending_limit_exceeded",
+        "message": "Transactions in the past 30 days plus this prompt exceed your configured limit."
       },
       "database": {
         "table": "orchestrator_runs",
@@ -2048,14 +2066,16 @@
           },
           "preBatchPolicy": {
             "allowed": false,
-            "reasonCode": "monthly_spending_limit_exceeded"
+            "reasonCode": "monthly_spending_limit_exceeded",
+            "message": "Transactions in the past 30 days plus this prompt exceed your configured limit."
           },
           "result": {
             "status": "pre_policy_denied",
             "requestId": "06_monthly_limit_denied_before_loop",
             "stage": "pre_policy",
             "stepIndex": null,
-            "reasonCode": "monthly_spending_limit_exceeded"
+            "reasonCode": "monthly_spending_limit_exceeded",
+            "message": "Transactions in the past 30 days plus this prompt exceed your configured limit."
           }
         }
       },

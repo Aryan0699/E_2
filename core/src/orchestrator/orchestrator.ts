@@ -197,7 +197,7 @@ export class Orchestrator {
       hostOnly.preBatchPolicy = batchDecision;
       if (batchDecision?.allowed !== true) {
         const reasonCode = deny(batchSpan, batchDecision);
-        return { status: 'pre_policy_denied', requestId, stage: 'pre_policy', stepIndex: null, reasonCode };
+        return { status: 'pre_policy_denied', requestId, stage: 'pre_policy', stepIndex: null, reasonCode, ...policyMessage(batchDecision) };
       }
       batchSpan.finish({ decision: 'allow' });
     }
@@ -274,7 +274,7 @@ export class Orchestrator {
 
     // Steps, strictly one after another.
     const reports: SimulationReport[] = [];
-    const postPolicyFailures: Array<{ stepIndex: number; reasonCode: string }> = [];
+    const postPolicyFailures: Array<{ stepIndex: number; reasonCode: string; message?: string }> = [];
     let session: SimulationSessionPort | undefined;
     try {
       for (let stepIndex = 1; stepIndex <= resolved.steps.length; stepIndex += 1) {
@@ -309,7 +309,7 @@ export class Orchestrator {
         accessSpan.finish({ decision: 'allow' });
         if (prePolicy.value?.allowed !== true) {
           const reasonCode = deny(preSpan, prePolicy.value);
-          return { status: 'pre_policy_denied', requestId, stage: 'pre_policy', stepIndex, reasonCode };
+          return { status: 'pre_policy_denied', requestId, stage: 'pre_policy', stepIndex, reasonCode, ...policyMessage(prePolicy.value) };
         }
 
         // b. The intent this step's report must describe: steps 1..N, every other field unchanged.
@@ -391,7 +391,7 @@ export class Orchestrator {
         step.postPolicy = postPolicy;
         if (postPolicy?.allowed !== true) {
           const reasonCode = deny(postSpan, postPolicy);
-          postPolicyFailures.push({ stepIndex, reasonCode });
+          postPolicyFailures.push({ stepIndex, reasonCode, ...policyMessage(postPolicy) });
           step.durationMs = Math.max(0, Math.round(this.#now() - stepStarted));
           continue;
         }
@@ -427,7 +427,7 @@ export class Orchestrator {
       const first = postPolicyFailures[0]!;
       return {
         status: 'post_policy_denied', requestId, stage: 'post_policy',
-        stepIndex: first.stepIndex, reasonCode: first.reasonCode, failures: postPolicyFailures,
+        stepIndex: first.stepIndex, reasonCode: first.reasonCode, ...policyMessage(first), failures: postPolicyFailures,
       };
     }
 
@@ -586,6 +586,11 @@ function deepFreeze<T>(value: T): T {
   return value;
 }
 
+/** The policy decision's human-readable message, when it has one, to spread into a deny result. */
+function policyMessage(value: unknown): { message?: string } {
+  const message = (value as { message?: unknown } | undefined)?.message;
+  return typeof message === 'string' && message.length > 0 ? { message } : {};
+}
 
 function createScope(requestId: string, hostOnly: HostOnlyRecord, trace: RunTracer): RunScope {
   return {

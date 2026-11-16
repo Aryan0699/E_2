@@ -22,8 +22,8 @@ export type IntegrityCheck =
   | 'approval_hash'; // the approval is bound to a different intent
 
 /**
- * The LLM-facing result. It holds only statuses, stable codes, step indexes and counts: never addresses, amounts,
- * calldata, resolved reference values, error messages or simulator internals. Safe to serialize to the model.
+ * The LLM-facing result. Policy denials include fixed messages, never raw policy reasons,
+ * addresses, amounts, calldata, resolved reference values or simulator internals.
  */
 export type OrchestratorResult =
   | {
@@ -40,6 +40,7 @@ export type OrchestratorResult =
     /** Null when the complete prompt fails before the step loop. */
     readonly stepIndex: number | null;
     readonly reasonCode: string;
+    readonly message?: string;
   }
   | {
     readonly status: 'simulation_failed';
@@ -65,8 +66,9 @@ export type OrchestratorResult =
     readonly stage: 'post_policy';
     readonly stepIndex: number;
     readonly reasonCode: string;
+    readonly message?: string;
     /** All post-policy denials; later steps are still simulated. */
-    readonly failures: readonly { readonly stepIndex: number; readonly reasonCode: string }[];
+    readonly failures: readonly { readonly stepIndex: number; readonly reasonCode: string; readonly message?: string }[];
   }
   | {
     /**
