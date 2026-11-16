@@ -81,6 +81,14 @@ export function ExecutionPanel({ api, ticketId }: { readonly api: ExecutionApi; 
   const dropped = ticket.plan?.droppedSteps ?? [];
   /** The proposal's number of a ticket step (they differ once a failed step was removed). */
   const originalNumber = (stepIndex: number) => ticket.plan?.keptSteps[stepIndex - 1] ?? stepIndex;
+  // Button wording only. When steps were removed, say plainly what each choice does.
+  const nothingSent = ticket.executedSteps === 0 && steps.length === 0;
+  const passing = `${ticket.stepCount} passing step${ticket.stepCount === 1 ? '' : 's'}`;
+  const sendLabel = ticket.status !== 'awaiting_approval'
+    ? 'Continue sending'
+    : dropped.length > 0 ? `Send the ${passing}` : 'Approve and send';
+  // Once something is on chain it cannot be undone: only the rest can be cancelled.
+  const cancelLabel = !nothingSent ? 'Cancel the rest' : dropped.length > 0 ? 'Cancel all' : 'Decline';
 
   async function run(start: TicketUpdate) {
     setBusy(true);
@@ -168,7 +176,8 @@ export function ExecutionPanel({ api, ticketId }: { readonly api: ExecutionApi; 
           <p className="muted">
             {dropped.length === 1 ? 'This step' : 'These steps'} would fail on chain, so {dropped.length === 1 ? 'it was' : 'they were'} taken
             out. The remaining {ticket.stepCount === 1 ? 'step was' : `${ticket.stepCount} steps were`} checked again without{' '}
-            {dropped.length === 1 ? 'it' : 'them'}. Approving sends only the steps below.
+            {dropped.length === 1 ? 'it' : 'them'}.{' '}
+            {ticket.status === 'awaiting_approval' && <>“{sendLabel}” sends only the steps below; “{cancelLabel}” sends nothing.</>}
           </p>
           <ul>
             {dropped.map((step) => (
@@ -213,10 +222,10 @@ export function ExecutionPanel({ api, ticketId }: { readonly api: ExecutionApi; 
             disabled={busy || !rightAccount || (expiresIn !== undefined && expiresIn <= 0)}
             onClick={() => void run(update)}
           >
-            {ticket.status === 'awaiting_approval' ? 'Approve and send' : 'Continue sending'}
+            {sendLabel}
           </button>
           <button type="button" disabled={busy || pendingStep} onClick={() => void reject()}>
-            Decline
+            {cancelLabel}
           </button>
         </div>
       )}
