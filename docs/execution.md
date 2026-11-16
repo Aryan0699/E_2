@@ -122,6 +122,28 @@ model. Migration 13 moved older tickets' copies into their run and dropped `requ
 | `simulated_block` | the block the simulation forked from (migration 9); a transaction mined at or before it is not for this ticket |
 | `created_at`, `updated_at`, `expires_at` | unix milliseconds |
 
+### Results
+
+`execution_results` (migration 14) holds one row per **finished** execution. It is written in the same transaction
+that moves the ticket into a final state (`succeeded`, `failed`, `rejected`, `expired`, including expiry on read),
+so a finished ticket always has its result and a running one never does. Rows are never updated.
+
+| Column | Holds |
+|---|---|
+| `ticket_id` | the execution id (= `ticketId` = `orchestrator_runs.id`) |
+| `status` | the final status |
+| `result_json` | the outcome: `ticketId`, `requestId`, `status`, `reasonCode`, `chainId`, `account`, `intentHash`, `stepCount`, `executedSteps`, `steps[]` (`stepIndex`, `txHash`, `status`, `blockNumber`, `nonce`, `reasonCode`), `createdAt`, `finishedAt` |
+| `created_at` | unix milliseconds: when it finished |
+
+```ts
+import { getExecutionResult, listExecutionResults } from './repositories/execution-tickets/index.js';
+
+getExecutionResult(ticketId);                          // undefined while still running
+listExecutionResults({ status: 'failed', limit: 20 }); // newest first
+```
+
+`result_json` holds the user's real address: show it to the ticket's owner, never to the model.
+
 ## Agent tools (MCP)
 
 The model can **propose** and **read status**. No tool approves, signs, submits or rejects: those happen in the

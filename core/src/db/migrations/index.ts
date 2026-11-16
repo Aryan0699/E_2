@@ -359,4 +359,37 @@ export const APP_MIGRATIONS: readonly Migration[] = [
       ALTER TABLE execution_tickets DROP COLUMN plan_json;
     `),
   },
+  {
+    version: 14,
+    name: 'create_execution_results',
+    // One row per finished execution, written in the same transaction that moves its ticket into a final state
+    // (succeeded, failed, rejected, expired) and never changed after. ticket_id is the execution id (= ticketId =
+    // orchestrator_runs.id); status is the final status; result_json is the outcome: the ticket's final fields and,
+    // per step, the transaction hash, block, nonce and what the chain said. Tickets already final are backfilled.
+    up: (db) => db.exec(`
+      CREATE TABLE execution_results (
+        ticket_id   TEXT    PRIMARY KEY REFERENCES execution_tickets(id),
+        status      TEXT    NOT NULL CHECK (status IN ('succeeded', 'failed', 'rejected', 'expired')),
+        result_json TEXT    NOT NULL CHECK (json_valid(result_json)),
+        created_at  INTEGER NOT NULL
+      );
+      CREATE INDEX execution_results_status ON execution_results(status, created_at DESC);
+
+      INSERT INTO execution_results (ticket_id, status, result_json, created_at)
+      SELECT t.id, t.status,
+             json_object(
+               'ticketId', t.id, 'requestId', t.request_id, 'status', t.status, 'reasonCode', t.reason_code,
+               'chainId', t.chain_id, 'account', json_object('type', t.account_type, 'address', t.account_address),
+               'intentHash', t.intent_hash, 'stepCount', t.step_count, 'executedSteps', t.executed_steps,
+               -- json(): a subquery's result loses its JSON subtype and would be stored as a string
+               'steps', json((SELECT json_group_array(json_object(
+                                  'stepIndex', s.step_index, 'txHash', s.tx_hash, 'status', s.status,
+                                  'blockNumber', s.block_number, 'nonce', s.nonce, 'reasonCode', s.reason_code))
+                           FROM (SELECT * FROM execution_ticket_steps WHERE ticket_id = t.id ORDER BY step_index) s)),
+               'createdAt', t.created_at, 'finishedAt', t.updated_at),
+             t.updated_at
+        FROM execution_tickets t
+       WHERE t.status IN ('succeeded', 'failed', 'rejected', 'expired');
+    `),
+  },
 ];

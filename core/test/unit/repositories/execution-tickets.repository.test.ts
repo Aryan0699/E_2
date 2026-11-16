@@ -9,8 +9,12 @@ import { canTransition, isTerminal } from '../../../src/domain/execution-ticket.
 import { createOrchestrator, type OrchestratorRun } from '../../../src/orchestrator/index.js';
 import {
   ExecutionTicketError,
+  claimTicketStep,
   createExecutionTicket,
+  getExecutionResult,
   getExecutionTicket,
+  listExecutionResults,
+  settleTicketStep,
   transitionExecutionTicket,
 } from '../../../src/repositories/execution-tickets/index.js';
 import { saveOrchestratorRun } from '../../../src/repositories/orchestrator-runs/index.js';
@@ -193,4 +197,67 @@ test('the ticket keeps the plan: which proposal steps it holds and which were dr
   const ticket = createExecutionTicket({ run, context: CONTEXT, ttlMs: TTL, now: T0 });
   assert.deepEqual(ticket.plan, { originalStepCount: 3, keptSteps: [1, 2, 3], droppedSteps: [] });
   assert.deepEqual(getExecutionTicket(ticket.id, T0)?.plan, run.hostOnly.handoff?.plan);
+});
+
+test('a finished execution stores one result row: ticket id, final status, result JSON with every step', async () => {
+  const { id } = await newTicket();
+  transitionExecutionTicket(id, { from: 'awaiting_approval', to: 'approved', now: T0 + 1 });
+  transitionExecutionTicket(id, { from: 'approved', to: 'executing', now: T0 + 2 });
+  for (const stepIndex of [1, 2, 3]) {
+    const txHash = `0x${String(stepIndex).repeat(64)}`;
+    assert.equal(claimTicketStep({ ticketId: id, stepIndex, txHash, now: T0 + 3 }), 'claimed');
+    settleTicketStep({ ticketId: id, stepIndex, status: 'confirmed', txHash, blockNumber: `${100 + stepIndex}`, nonce: stepIndex, now: T0 + 4 });
+    assert.equal(getExecutionResult(id), undefined, 'no result while still running');
+    transitionExecutionTicket(id, {
+      from: 'executing', to: stepIndex === 3 ? 'succeeded' : 'executing', executedSteps: stepIndex, now: T0 + 5,
+    });
+  }
+
+  const stored = getExecutionResult(id);
+  assert.ok(stored);
+  assert.equal(stored.ticketId, id);
+  assert.equal(stored.status, 'succeeded');
+  assert.equal(stored.createdAt, T0 + 5);
+  assert.equal(stored.result.status, 'succeeded');
+  assert.equal(stored.result.executedSteps, 3);
+  assert.equal(stored.result.reasonCode, null);
+  assert.equal(stored.result.finishedAt, T0 + 5);
+  assert.deepEqual(stored.result.steps.map((step) => [step.stepIndex, step.status, step.blockNumber]),
+    [[1, 'confirmed', '101'], [2, 'confirmed', '102'], [3, 'confirmed', '103']]);
+  assert.deepEqual(stored.result.account, { type: 'eoa', address: SECRET_ACCOUNT });
+});
+
+test('every final state stores its result: rejected, failed, and expired on read', async () => {
+  const rejected = await newTicket();
+  transitionExecutionTicket(rejected.id, { from: 'awaiting_approval', to: 'rejected', reasonCode: 'user_rejected', now: T0 + 1 });
+  assert.equal(getExecutionResult(rejected.id)?.status, 'rejected');
+  assert.equal(getExecutionResult(rejected.id)?.result.reasonCode, 'user_rejected');
+  assert.deepEqual(getExecutionResult(rejected.id)?.result.steps, []);
+
+  const failed = await newTicket();
+  transitionExecutionTicket(failed.id, { from: 'awaiting_approval', to: 'approved', now: T0 + 1 });
+  transitionExecutionTicket(failed.id, { from: 'approved', to: 'executing', now: T0 + 2 });
+  const txHash = `0x${'f'.repeat(64)}`;
+  claimTicketStep({ ticketId: failed.id, stepIndex: 1, txHash, now: T0 + 3 });
+  settleTicketStep({ ticketId: failed.id, stepIndex: 1, status: 'reverted', txHash, blockNumber: '7', nonce: 0, reasonCode: 'tx_reverted', now: T0 + 4 });
+  transitionExecutionTicket(failed.id, { from: 'executing', to: 'failed', reasonCode: 'tx_reverted', now: T0 + 5 });
+  const failedResult = getExecutionResult(failed.id);
+  assert.equal(failedResult?.status, 'failed');
+  assert.deepEqual(failedResult?.result.steps.map((step) => [step.stepIndex, step.status, step.reasonCode]), [[1, 'reverted', 'tx_reverted']]);
+
+  const expired = await newTicket();
+  assert.equal(getExecutionTicket(expired.id, T0 + TTL + 1)?.status, 'expired');
+  assert.equal(getExecutionResult(expired.id)?.status, 'expired');
+  assert.equal(getExecutionResult(expired.id)?.result.reasonCode, 'ticket_expired');
+
+  const ids = listExecutionResults({ limit: 500 }).map((record) => record.ticketId);
+  for (const id of [rejected.id, failed.id, expired.id]) assert.ok(ids.includes(id));
+  assert.ok(listExecutionResults({ status: 'failed', limit: 500 }).every((record) => record.status === 'failed'));
+});
+
+test('a running or waiting execution has no result row', async () => {
+  const { id } = await newTicket();
+  assert.equal(getExecutionResult(id), undefined);
+  transitionExecutionTicket(id, { from: 'awaiting_approval', to: 'approved', now: T0 + 1 });
+  assert.equal(getExecutionResult(id), undefined);
 });

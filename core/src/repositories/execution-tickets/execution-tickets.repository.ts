@@ -3,6 +3,7 @@ import {
   canTransition,
   isExecutionTicketStatus,
   isExpired,
+  isTerminal,
   type ExecutionStepRecord,
   type ExecutionStepStatus,
   type ExecutionTicket,
@@ -14,7 +15,7 @@ import type { StepPlan } from '../../orchestrator/orchestrator.result.js';
 import type { ExecutionTicketStore } from '../../execution/execution.types.js';
 import type { HostContext, OrchestratorRun } from '../../orchestrator/index.js';
 import { safeReasonCode } from '../../orchestrator/index.js';
-import { fromJsonString } from '../orchestrator-runs/run-json.js';
+import { fromJsonString, toJsonString } from '../orchestrator-runs/run-json.js';
 
 export class ExecutionTicketError extends Error {
   constructor(
@@ -168,8 +169,121 @@ export function transitionExecutionTicket(id: string, change: TicketTransition):
         WHERE id = @id AND status = @from`,
       { id, from, to, executedSteps, reasonCode, now },
     );
-    return changes === 1 ? read(id) : undefined;
+    if (changes !== 1) return undefined;
+    const moved = read(id);
+    // Entering a final state stores the execution's result in the same transaction: a finished ticket always has one.
+    if (moved && isTerminal(moved.status)) recordExecutionResult(moved, now);
+    return moved;
   });
+}
+
+// --- Results: one row per finished execution -------------------------------------------------------------------------
+
+export type ExecutionResultStatus = Extract<ExecutionTicketStatus, 'succeeded' | 'failed' | 'rejected' | 'expired'>;
+
+/** What happened to one step on chain (from execution_ticket_steps at the moment the execution finished). */
+export interface ExecutionResultStep {
+  readonly stepIndex: number;
+  readonly txHash: string;
+  readonly status: ExecutionStepStatus;
+  readonly blockNumber: string | null;
+  readonly nonce: number | null;
+  readonly reasonCode: string | null;
+}
+
+/** result_json: the outcome of one execution. Real addresses: show it to the ticket's owner, never the model. */
+export interface ExecutionResult {
+  readonly ticketId: string;
+  readonly requestId: string;
+  readonly status: ExecutionResultStatus;
+  readonly reasonCode: string | null;
+  readonly chainId: number;
+  readonly account: { readonly type: string; readonly address: string };
+  readonly intentHash: string;
+  readonly stepCount: number;
+  readonly executedSteps: number;
+  readonly steps: readonly ExecutionResultStep[];
+  /** Unix milliseconds: when the ticket was created, and when it reached its final state. */
+  readonly createdAt: number;
+  readonly finishedAt: number;
+}
+
+export interface ExecutionResultRecord {
+  /** The execution id (= ticketId = orchestrator_runs.id). */
+  readonly ticketId: string;
+  readonly status: ExecutionResultStatus;
+  readonly result: ExecutionResult;
+  readonly createdAt: number;
+}
+
+interface ResultRow {
+  ticket_id: string;
+  status: string;
+  result_json: string;
+  created_at: number;
+}
+
+function recordExecutionResult(ticket: ExecutionTicket, now: number): void {
+  const result: ExecutionResult = {
+    ticketId: ticket.id,
+    requestId: ticket.requestId,
+    status: ticket.status as ExecutionResultStatus,
+    reasonCode: ticket.reasonCode,
+    chainId: ticket.chainId,
+    account: ticket.account,
+    intentHash: ticket.intentHash,
+    stepCount: ticket.stepCount,
+    executedSteps: ticket.executedSteps,
+    steps: listTicketSteps(ticket.id).map((step) => ({
+      stepIndex: step.stepIndex,
+      txHash: step.txHash,
+      status: step.status,
+      blockNumber: step.blockNumber,
+      nonce: step.nonce,
+      reasonCode: step.reasonCode,
+    })),
+    createdAt: ticket.createdAt,
+    finishedAt: now,
+  };
+  execute(
+    `INSERT INTO execution_results (ticket_id, status, result_json, created_at) VALUES (?, ?, ?, ?)`,
+    [ticket.id, ticket.status, toJsonString(result), now],
+  );
+}
+
+/** The result of a finished execution; undefined while it is still running (or for an unknown id). */
+export function getExecutionResult(ticketId: string): ExecutionResultRecord | undefined {
+  const row = queryOne<ResultRow>(
+    `SELECT ticket_id, status, result_json, created_at FROM execution_results WHERE ticket_id = ?`,
+    [ticketId],
+  );
+  return row ? toResult(row) : undefined;
+}
+
+/** Finished executions, newest first; optionally only one status. */
+export function listExecutionResults(options: { readonly status?: ExecutionResultStatus; readonly limit?: number } = {}):
+  ExecutionResultRecord[] {
+  const limit = Number.isSafeInteger(options.limit) && options.limit! > 0 ? Math.min(options.limit!, 500) : 50;
+  const rows = options.status === undefined
+    ? query<ResultRow>(
+      `SELECT ticket_id, status, result_json, created_at FROM execution_results ORDER BY created_at DESC LIMIT ?`,
+      [limit],
+    )
+    : query<ResultRow>(
+      `SELECT ticket_id, status, result_json, created_at FROM execution_results
+        WHERE status = ? ORDER BY created_at DESC LIMIT ?`,
+      [options.status, limit],
+    );
+  return rows.map(toResult);
+}
+
+function toResult(row: ResultRow): ExecutionResultRecord {
+  return {
+    ticketId: row.ticket_id,
+    status: row.status as ExecutionResultStatus,
+    result: fromJsonString<ExecutionResult>(row.result_json),
+    createdAt: row.created_at,
+  };
 }
 
 function read(id: string): ExecutionTicket | undefined {
