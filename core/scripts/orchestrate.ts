@@ -3,7 +3,11 @@
  *
  *   resolve → per step [access ∥ pre-policy] → simulate on a private fork → post-policy → approval → wallet
  *
- *   npm run orchestrate -- [--yes] [--trace] [--save] [--host-record <file>] [--policy <file>] [--phone-book <file>] <intent.json>
+ *   npm run orchestrate -- [--prepare] [--yes] [--trace] [--save] [--host-record <file>] [--policy <file>] [--phone-book <file>] <intent.json>
+ *
+ * --prepare: run every check, then stop at the handoff (`awaiting_signature`), as the real flow does when the user's own
+ *            wallet signs. Prints the unsigned transactions the wallet would be asked to send (stderr, HOST ONLY) and
+ *            never approves or sends anything. No DEV_WALLET_PRIVATE_KEY needed.
  *
  * Real parts: the orchestrator, the policy engine (with your config files) and the simulator's session forks.
  * Development stand-ins (replace with the real components when they exist):
@@ -56,6 +60,7 @@ const { values, positionals } = parseArgs({
   allowPositionals: true,
   strict: true,
   options: {
+    prepare: { type: 'boolean', default: false },
     yes: { type: 'boolean', default: false },
     trace: { type: 'boolean', default: false },
     save: { type: 'boolean', default: false },
@@ -165,7 +170,7 @@ async function main(): Promise<number> {
   setLogger(logger);
   const intentPath = positionals[0];
   if (!intentPath) {
-    err('usage: npm run orchestrate -- [--yes] [--trace] [--save] [--host-record <file>] [--policy <file>] [--phone-book <file>] <intent.json>');
+    err('usage: npm run orchestrate -- [--prepare] [--yes] [--trace] [--save] [--host-record <file>] [--policy <file>] [--phone-book <file>] <intent.json>');
     return 2;
   }
 
@@ -220,8 +225,16 @@ async function main(): Promise<number> {
   const intent = JSON.parse(await readFile(intentPath, 'utf8')) as UnresolvedExecutionIntent;
   try {
     const context = { userId: 'dev-user', sessionId: `dev-${process.pid}`, source: 'USER' };
-    const run = await orchestrator.run(intent, context);
+    const run = values.prepare ? await orchestrator.prepare(intent, context) : await orchestrator.run(intent, context);
     const { result, hostOnly } = run;
+    if (hostOnly.handoff) {
+      // The user's own view of what their wallet would be asked to send. Real values: never logged.
+      err('');
+      err('──────── HANDOFF (HOST ONLY) · unsigned, for the user\'s wallet ────────');
+      err(`intent hash ${hostOnly.handoff.intentHash}   chain ${hostOnly.handoff.chainId}`);
+      for (const request of hostOnly.handoff.transactionRequests) err(JSON.stringify(request));
+      err('────────────────────────────────────────────────────────────────────────');
+    }
     if (values.save) {
       const id = saveOrchestratorRun({ run, raw: intent, context });
       closeDatabase();
@@ -239,7 +252,8 @@ async function main(): Promise<number> {
       err(`host-only record written to ${values['host-record']} (private: contains real addresses and amounts)`);
     }
     process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
-    return result.status === 'execution_succeeded' ? 0 : 1;
+    const done = values.prepare ? 'awaiting_signature' : 'execution_succeeded';
+    return result.status === done ? 0 : 1;
   } finally {
     await sessions.close();
   }

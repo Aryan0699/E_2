@@ -22,7 +22,9 @@ import {
   type OrchestratorRun,
   type OrchestratorStage,
 } from './orchestrator.result.js';
+import { intentToTransactionRequests } from '../domain/transaction-request.js';
 import { RunTracer, type StageSpan } from './orchestrator.trace.js';
+import { buildSimulationDigest } from './simulation-digest.js';
 import { buildSimulationSummary } from './simulation-summary.js';
 import type {
   GrantedApproval,
@@ -34,15 +36,44 @@ import type {
 
 const MAX_STEPS = 10;
 
+/** The run's shared state and stop helpers, built once per run and used by every phase. */
+interface RunScope {
+  readonly requestId: string;
+  readonly hostOnly: HostOnlyRecord;
+  readonly trace: RunTracer;
+  /** Stops on an unexpected error. */
+  readonly internal: (span: StageSpan, stage: OrchestratorStage, stepIndex: number | null, error: unknown) => OrchestratorResult;
+  /** Stops on a mismatch between what was asked and what came back. */
+  readonly integrity: (span: StageSpan, stage: OrchestratorStage, stepIndex: number | null, check: IntegrityCheck) => OrchestratorResult;
+  /** Finishes a span as a deny and returns the (sanitized) reason code. */
+  readonly deny: (span: StageSpan, value: unknown) => string;
+  /** Runs one dependency call in its own span; a throw finishes the span as an error and rethrows. */
+  readonly traced: <T>(span: StageSpan, call: () => Promise<T>) => Promise<T>;
+}
+
+/** Every check passed: the resolved intent and one report per step (reports[N-1] covers steps 1..N). */
+interface Checked {
+  readonly status: 'checked';
+  readonly resolved: ExecutionIntent;
+  readonly reports: readonly SimulationReport[];
+}
 
 /**
- * Runs one request through the access layer:
+ * Runs one request through the access layer. Both entry points share the same checks:
  *
  *   resolve → for each step N (strictly in order): [access ∥ pre-policy] → simulate steps 1..N → integrity →
- *   post-policy → approval bound to the full intent hash → wallet.
+ *   post-policy
+ *
+ * then
+ *
+ *   prepare()  → handoff: the checked request and its unsigned transactions, for the user's own wallet
+ *                (browser/mobile) to approve, sign and send. Nothing is signed here. Use this when the user holds the
+ *                keys, which is the normal case.
+ *   run()      → approval bound to the full intent hash → wallet adapter. Use this only when the host itself can
+ *                approve and sign in-process (a server-owned wallet, the local development wallet).
  *
  * Every failure, deny or unexpected throw stops the run (fail closed). Simulation uses one private fork per request
- * (a session): step N runs on top of steps 1..N-1, and the fork is destroyed before approval is requested.
+ * (a session): step N runs on top of steps 1..N-1, and the fork is destroyed before approval or handoff.
  */
 export class Orchestrator {
   readonly #deps: OrchestratorDependencies;
@@ -61,16 +92,36 @@ export class Orchestrator {
     this.#newRunId = dependencies.newRunId ?? (() => randomUUID());
   }
 
-  async run(intent: UnresolvedExecutionIntent, context: HostContext): Promise<OrchestratorRun> {
+
+  /** Checks, then approval and wallet in-process. See the class comment for when to use it. */
+  run(intent: UnresolvedExecutionIntent, context: HostContext): Promise<OrchestratorRun> {
+    return this.#start(intent, context, async (scope, checked) => this.#approveAndExecute(scope, checked, context));
+  }
+
+  /**
+   * Checks, then stops with `awaiting_signature`: the user's wallet approves and signs outside this call. The
+   * transactions to sign are in `hostOnly.handoff`; the model-facing result holds only codes and a simulation digest.
+   */
+  prepare(intent: UnresolvedExecutionIntent, context: HostContext): Promise<OrchestratorRun> {
+    return this.#start(intent, context, async (scope, checked) => this.#handoff(scope, checked));
+  }
+
+  async #start(
+    intent: UnresolvedExecutionIntent,
+    context: HostContext,
+    finish: (scope: RunScope, checked: Checked) => Promise<OrchestratorResult>,
+  ): Promise<OrchestratorRun> {
     const requestId = safeRequestId(intent?.requestId);
     const runId = this.#newRunId();
     const hostOnly: HostOnlyRecord = { runId, requestId, steps: [] };
     const trace = new RunTracer(this.#log, this.#now, runId, requestId);
+    const scope = createScope(requestId, hostOnly, trace);
     const started = this.#now();
     trace.runStarted();
     let result: OrchestratorResult;
     try {
-      result = await this.#run(intent, context, requestId, hostOnly, trace);
+      const checked = await this.#check(intent, context, scope);
+      result = checked.status === 'checked' ? await finish(scope, checked) : checked;
     } catch (error) {
       // Defensive: every stage handles its own errors, so this is a bug in the orchestrator itself.
       hostOnly.error = error;
@@ -87,41 +138,13 @@ export class Orchestrator {
     return { result, hostOnly };
   }
 
-  async #run(
+  /** Resolve, then every step's checks and simulation. Returns the checked request, or the result that stopped it. */
+  async #check(
     intent: UnresolvedExecutionIntent,
     context: HostContext,
-    requestId: string,
-    hostOnly: HostOnlyRecord,
-    trace: RunTracer,
-  ): Promise<OrchestratorResult> {
-    const internal = (span: StageSpan, stage: OrchestratorStage, stepIndex: number | null, error: unknown): OrchestratorResult => {
-      hostOnly.error = error;
-      span.finish({ decision: 'error' });
-      return { status: 'internal_error', requestId, stage, stepIndex };
-    };
-    const integrity = (
-      span: StageSpan,
-      stage: OrchestratorStage,
-      stepIndex: number | null,
-      check: IntegrityCheck,
-    ): OrchestratorResult => {
-      span.finish({ decision: 'deny', reasonCode: `integrity_${check}` });
-      return { status: 'integrity_failed', requestId, stage, stepIndex, check };
-    };
-    const deny = (span: StageSpan, value: unknown): string => {
-      const reasonCode = safeReasonCode((value as { reasonCode?: unknown } | undefined)?.reasonCode);
-      span.finish({ decision: 'deny', reasonCode });
-      return reasonCode;
-    };
-    /** Runs one dependency call in its own span; a throw finishes the span as an error and rethrows. */
-    const traced = async <T>(span: StageSpan, call: () => Promise<T>): Promise<T> => {
-      try {
-        return await attempt(call);
-      } catch (error) {
-        span.finish({ decision: 'error' });
-        throw error;
-      }
-    };
+    scope: RunScope,
+  ): Promise<Checked | OrchestratorResult> {
+    const { requestId, hostOnly, trace, internal, integrity, deny, traced } = scope;
 
     // 1. Resolve references once. Everything after this works on the resolved, validated, frozen intent.
     const resolveSpan = trace.stage('resolve');
@@ -284,14 +307,51 @@ export class Orchestrator {
       }
     }
 
-    // 3. Approval is bound to the full intent, never to a per-step hash.
+    return { status: 'checked', resolved, reports: Object.freeze([...reports]) };
+  }
+
+  /** prepare(): hand the checked request to the user's wallet. Nothing is approved or signed here. */
+  async #handoff(scope: RunScope, checked: Checked): Promise<OrchestratorResult> {
+    const { requestId, hostOnly, trace, internal } = scope;
+    const { resolved, reports } = checked;
+    const span = trace.stage('handoff');
+    try {
+      const intentHash = hashExecutionIntent(resolved);
+      hostOnly.fullIntentHash = intentHash;
+      const handoff = deepFreeze({
+        intentHash,
+        chainId: resolved.chainId,
+        transactionRequests: intentToTransactionRequests(resolved),
+      });
+      const simulation = buildSimulationDigest(reports);
+      if (!simulation) return internal(span, 'handoff', null, new Error('no simulation reports'));
+      hostOnly.handoff = handoff;
+      span.finish({ decision: 'allow' });
+      return {
+        status: 'awaiting_signature',
+        requestId,
+        stage: 'handoff',
+        stepCount: handoff.transactionRequests.length,
+        simulation,
+      };
+    } catch (error) {
+      return internal(span, 'handoff', null, error);
+    }
+  }
+
+  /** run(): approval bound to the full intent, then the wallet adapter, in-process. */
+  async #approveAndExecute(scope: RunScope, checked: Checked, context: HostContext): Promise<OrchestratorResult> {
+    const { requestId, hostOnly, trace, internal, integrity, deny } = scope;
+    const { resolved, reports } = checked;
+
+    // Approval is bound to the full intent, never to a per-step hash.
     const fullIntentHash: IntentHash = hashExecutionIntent(resolved);
     hostOnly.fullIntentHash = fullIntentHash;
     const approvalSpan = trace.stage('approval');
     let approval;
     try {
       approval = await attempt(() => this.#deps.approvalManager.requestApproval(
-        { resolvedIntent: resolved, intentHash: fullIntentHash, reports: Object.freeze([...reports]) },
+        { resolvedIntent: resolved, intentHash: fullIntentHash, reports },
         context,
       ));
     } catch (error) {
@@ -305,7 +365,7 @@ export class Orchestrator {
     if (approval.intentHash !== fullIntentHash) return integrity(approvalSpan, 'approval', null, 'approval_hash');
     approvalSpan.finish({ decision: 'allow' });
 
-    // 4. Only now may the user's wallet sign and send.
+    // Only now may the user's wallet sign and send.
     const stepCount = resolved.steps.length;
     const executeSpan = trace.stage('execute');
     let wallet;
@@ -364,4 +424,35 @@ function deepFreeze<T>(value: T): T {
     for (const child of Object.values(value)) deepFreeze(child);
   }
   return value;
+}
+
+
+function createScope(requestId: string, hostOnly: HostOnlyRecord, trace: RunTracer): RunScope {
+  return {
+    requestId,
+    hostOnly,
+    trace,
+    internal: (span, stage, stepIndex, error) => {
+      hostOnly.error = error;
+      span.finish({ decision: 'error' });
+      return { status: 'internal_error', requestId, stage, stepIndex };
+    },
+    integrity: (span, stage, stepIndex, check) => {
+      span.finish({ decision: 'deny', reasonCode: `integrity_${check}` });
+      return { status: 'integrity_failed', requestId, stage, stepIndex, check };
+    },
+    deny: (span, value) => {
+      const reasonCode = safeReasonCode((value as { reasonCode?: unknown } | undefined)?.reasonCode);
+      span.finish({ decision: 'deny', reasonCode });
+      return reasonCode;
+    },
+    traced: async (span, call) => {
+      try {
+        return await attempt(call);
+      } catch (error) {
+        span.finish({ decision: 'error' });
+        throw error;
+      }
+    },
+  };
 }

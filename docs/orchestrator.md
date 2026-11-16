@@ -14,9 +14,12 @@ core/src/orchestrator/
   orchestrator.types.ts      HostContext, Decision, and the dependency interfaces (resolver, access layer, policy
                              engine, simulator session, approval manager, wallet adapter)
   orchestrator.result.ts     LLM-facing OrchestratorResult, host-only record, reason-code sanitizers
-  orchestrator.ts            Orchestrator.run(intent, context)
+  orchestrator.ts            Orchestrator.prepare(intent, context) and Orchestrator.run(intent, context)
   orchestrator.trace.ts      RunTracer: structured trace lines through the shared logger
-  simulation-summary.ts      per-step view of the simulation (what each step did on its own, plus totals)
+  simulation-summary.ts      per-step view of the simulation (what each step did on its own, plus totals; host only)
+  simulation-digest.ts       the model's view of the simulation: statuses and codes only
+core/src/domain/transaction-request.ts   unsigned transaction per step, for the user's wallet
+                                         (contract: contracts/transaction-request.schema.json)
   adapters/
     policy-engine.adapter.ts fits the policy engine (core/src/policy) to the PolicyEngine interface
   index.ts                   public API
@@ -33,8 +36,28 @@ core/scripts/orchestrate.ts         npm run orchestrate: end-to-end development 
 | Orchestrator, tracing, run storage | Done |
 | Simulator (per-request session forks) | Done, real ([simulator.md](simulator.md)) |
 | Policy engine | Real (`core/src/policy`), through the adapter below |
+| `prepare()` handoff to the user's wallet | Done: checks, then unsigned transaction requests and an LLM-safe simulation digest. Approval, signing and on-chain verification of what the wallet sent are not built yet |
 | Resolver, access layer, approval manager, wallet adapter | Not built yet. Interfaces are fixed in `orchestrator.types.ts`; `npm run orchestrate` uses development stand-ins |
 | Intent builder (LLM tool call → `ExecutionIntent`) | Not built yet: the orchestrator expects a ready `ExecutionIntent` |
+
+## Two entry points
+
+Both run the same checks (steps 1–2 below) and differ only in what happens after them:
+
+| | `prepare(intent, context)` | `run(intent, context)` |
+|---|---|---|
+| Use when | the **user** holds the keys (browser or mobile wallet): the normal case | the **host** can approve and sign in-process (a server-owned wallet, the local development wallet) |
+| After the checks | builds the handoff and stops with `awaiting_signature` | `approvalManager` → `walletExecutionAdapter` (steps 3–5) |
+| Signs anything | never | through the wallet adapter |
+| Model gets | `awaiting_signature`, `stepCount` and a simulation digest (codes only) | the final status |
+| Host gets | `hostOnly.handoff`: `intentHash`, `chainId`, `transactionRequests[]` | approval and wallet result |
+
+A user's wallet lives in their browser or device and cannot be driven from the backend, so with `prepare()` the
+approval, signing and sending happen in the client. The client shows the user what they are signing, the user
+approves exactly `intentHash`, and the wallet sends `transactionRequests` one by one, in order, unchanged. Each
+request is plain JSON ([`contracts/transaction-request.schema.json`](../contracts/transaction-request.schema.json)):
+`stepIndex`, `chainId`, `from`, `to`, `value`, `data`, plus `gas`, `nonce` and fees only when the intent fixes them.
+They are built from the fields every step shares, never from the step kind, so new step kinds need no change.
 
 ## Flow
 
@@ -58,6 +81,11 @@ core/scripts/orchestrate.ts         npm run orchestrate: end-to-end development 
        f. policyEngine.evaluatePostSimulation(N, cumulative, report) deny ──► post_policy_denied
      finally: session.close()  (the fork is destroyed before approval)
                          │
+  prepare() stops here:
+     HANDOFF  hostOnly.handoff = {intentHash: hash(resolved), chainId, transactionRequests (one per step)}
+          ──► awaiting_signature {stepCount, simulation digest}
+
+  run() continues:
   3. fullIntentHash = hash(resolved intent)   (= the last step's hash)
   4. approvalManager.requestApproval({resolvedIntent, intentHash: fullIntentHash, reports})
           rejected ──► approval_rejected · approval.intentHash ≠ fullIntentHash ──► integrity_failed
@@ -99,6 +127,7 @@ Never addresses, amounts, calldata, resolved references, error messages or simul
 | `access_denied`, `pre_policy_denied`, `post_policy_denied` | `stepIndex`, `reasonCode` |
 | `simulation_failed` | `stepIndex`, `failedStep` (step failed) or `errorCode` + `retryable` (simulator failed) |
 | `integrity_failed` | `stepIndex` or null, `check`: `request_id`, `chain_id`, `pre_policy_hash`, `report_hash`, `approval_hash` |
+| `awaiting_signature` | `prepare()` only. `stepCount`, `simulation`: `allSucceeded`, `failedStep`, `balanceChangesExplained`, `notices` (codes), per step `stepIndex`, `kind`, `status`, `reasonCode` |
 | `approval_rejected` | `reasonCode` |
 | `execution_succeeded` | `executedSteps` |
 | `execution_failed` | `stepIndex`, `executedSteps` (null when unknown), `reasonCode` |
@@ -236,7 +265,12 @@ cp test/fixtures/orchestrator/phone-book.local.json config/phone-book.json
 npm run orchestrate -- test/fixtures/orchestrator/two-transfers.json       # asks y/n, then 2 txs → execution_succeeded
 npm run orchestrate -- test/fixtures/orchestrator/blocked-recipient.json   # pre_policy_denied at step 2, recipient_blocked
 npm run orchestrate -- test/fixtures/orchestrator/over-limit.json          # pre_policy_denied, transaction_limit_exceeded
+npm run orchestrate -- --prepare test/fixtures/orchestrator/two-transfers.json   # awaiting_signature; prints the unsigned requests
 ```
+
+`--prepare` stops at the handoff, as the real flow does when the user's own wallet signs: it prints the unsigned
+transaction requests to stderr (marked `HOST ONLY`) and never approves or sends anything, so it needs no
+`DEV_WALLET_PRIVATE_KEY`.
 
 The local policy config allows chain 31337 with a 2 ETH per-transaction limit and blocks one address; the
 `config/*.json` copies are gitignored. `--policy <file>` and `--phone-book <file>` point elsewhere. `--yes` approves

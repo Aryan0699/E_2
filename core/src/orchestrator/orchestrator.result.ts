@@ -1,5 +1,7 @@
 import type { ExecutionIntent, IntentHash, SimulationReport, SimulatorErrorCode } from '../simulator/index.js';
+import type { TransactionRequest } from '../domain/transaction-request.js';
 import type { Approval, Decision, PrePolicyDecision, WalletResult } from './orchestrator.types.js';
+import type { SimulationDigest } from './simulation-digest.js';
 import type { SimulationSummary } from './simulation-summary.js';
 
 export type OrchestratorStage =
@@ -8,6 +10,7 @@ export type OrchestratorStage =
   | 'pre_policy'
   | 'simulate'
   | 'post_policy'
+  | 'handoff'
   | 'approval'
   | 'execute';
 
@@ -63,6 +66,18 @@ export type OrchestratorResult =
     readonly reasonCode: string;
   }
   | {
+    /**
+     * prepare() only: every check passed and the user's wallet must now approve and sign. The transactions to sign
+     * are in the host-only record (`hostOnly.handoff`), never here.
+     */
+    readonly status: 'awaiting_signature';
+    readonly requestId: string;
+    readonly stage: 'handoff';
+    /** Transactions the user will be asked to sign (one per step). */
+    readonly stepCount: number;
+    readonly simulation: SimulationDigest;
+  }
+  | {
     readonly status: 'approval_rejected';
     readonly requestId: string;
     readonly stage: 'approval';
@@ -116,10 +131,24 @@ export interface HostOnlyRecord {
   readonly steps: HostStepRecord[];
   /** What each simulated step did on its own, plus totals. Absent when nothing was simulated. */
   simulation?: SimulationSummary;
+  /** prepare() only: what the user's wallet is asked to approve and sign. */
+  handoff?: ExecutionHandoff;
   approval?: Approval;
   wallet?: WalletResult;
   /** The unexpected error behind an internal_error or simulation_failed result. */
   error?: unknown;
+}
+
+/**
+ * HOST ONLY. The checked request, ready for the user's wallet. The client shows it, the user approves exactly
+ * `intentHash`, and the wallet sends `transactionRequests` in order. Nothing in it is signed.
+ */
+export interface ExecutionHandoff {
+  /** Hash of the full resolved intent; the approval must name exactly this hash. */
+  readonly intentHash: IntentHash;
+  readonly chainId: number;
+  /** One per step, in order: step N may be sent only after step N-1 is confirmed. */
+  readonly transactionRequests: readonly TransactionRequest[];
 }
 
 export interface OrchestratorRun {
