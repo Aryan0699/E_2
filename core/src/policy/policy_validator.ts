@@ -1,4 +1,5 @@
 import type { AssetLimit, PolicyCheckResult, UserConfigurables } from './policy.types.js';
+import { policyIdForCode } from './policy.utils.js';
 
 const UINT = /^(0|[1-9][0-9]*)$/;
 
@@ -8,7 +9,7 @@ function parseAmount(value: string): bigint {
 }
 
 function deny(code: string, message: string): PolicyCheckResult {
-  return { success: false, reason: `${code}: ${message}` };
+  return { success: false, reason: `${code}: ${message}`, policyId: policyIdForCode(code) };
 }
 
 function key(limit: AssetLimit): string {
@@ -55,5 +56,5 @@ export function validatePolicyLimits(user: UserConfigurables): PolicyCheckResult
     return deny('INVALID_POLICY_LIMIT', 'The configured amount limits must be unsigned decimal strings.');
   }
 
-  return { success: true, reason: 'success' };
+  return { success: true, reason: 'success', policyId: null };
 }

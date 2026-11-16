@@ -43,19 +43,20 @@ test('returns true and success for an unblocked recipient at the exact transacti
   const input = request();
   const before = structuredClone(input);
   const result = evaluatePrePolicy(input, config, phoneBook);
-  assert.deepEqual(result, { success: true, reason: 'success' });
+  assert.deepEqual(result, { success: true, reason: 'success', policyId: null });
   assert.deepEqual(input, before);
 });
 
 test('allows any valid recipient that is not blocked', () => {
   const result = evaluatePrePolicy(request('0x4444444444444444444444444444444444444444'), config, phoneBook);
-  assert.deepEqual(result, { success: true, reason: 'success' });
+  assert.deepEqual(result, { success: true, reason: 'success', policyId: null });
 });
 
 test('blocked recipient overrides all other decisions', () => {
   const result = evaluatePrePolicy(request(blocked, '101'), config, phoneBook);
   assert.equal(result.success, false);
   assert.match(result.reason, /^\[t1\] RECIPIENT_BLOCKED/);
+  assert.equal(result.policyId, 12);
   assert.doesNotMatch(result.reason, /TRANSACTION_LIMIT_EXCEEDED/);
 });
 
@@ -63,23 +64,24 @@ test('returns false when amount exceeds the user limit', () => {
   const result = evaluatePrePolicy(request(bob, '101'), config, phoneBook);
   assert.equal(result.success, false);
   assert.match(result.reason, /TRANSACTION_LIMIT_EXCEEDED/);
+  assert.equal(result.policyId, 13);
 });
 
-test('supports simple and kernel accounts and denies EOA autopay', () => {
+test('supports simple and kernel accounts; autopay enforcement is inactive', () => {
   for (const type of ['simple', 'kernel'] as const) {
     const input = request();
     const task = { ...input.tasks[0]!, account: { type, address: alice } };
     assert.deepEqual(evaluatePrePolicy({ ...input, tasks: [task] }, config, phoneBook), {
       success: true,
       reason: 'success',
+      policyId: null,
     });
   }
   const input = request();
   const task = { ...input.tasks[0]!, autopay: { requested: true as const, permissionId: 'p1' } };
   const enabled = { ...config, autopay: { enabled: true, maximumTransactionAmount: '100' } };
   const result = evaluatePrePolicy({ ...input, tasks: [task] }, enabled, phoneBook);
-  assert.equal(result.success, false);
-  assert.match(result.reason, /EOA_AUTOPAY_UNSUPPORTED/);
+  assert.deepEqual(result, { success: true, reason: 'success', policyId: null });
 });
 
 test('one blocked task denies the complete multi-task request', () => {

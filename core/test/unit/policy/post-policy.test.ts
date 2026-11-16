@@ -68,7 +68,7 @@ function report(): SimulationReport {
 test('returns true and success for a successful matching simulation', () => {
   const simulation = report();
   const result = evaluatePostPolicy(request(), simulation, config);
-  assert.deepEqual(result, { success: true, reason: 'success' });
+  assert.deepEqual(result, { success: true, reason: 'success', policyId: null });
 });
 
 test('does not revalidate simulation outcome or simulator checks', () => {
@@ -80,7 +80,7 @@ test('does not revalidate simulation outcome or simulator checks', () => {
     checks: { stateRestored: false, balanceChangesExplained: false },
   };
   const result = evaluatePostPolicy(request(), failed, config);
-  assert.deepEqual(result, { success: true, reason: 'success' });
+  assert.deepEqual(result, { success: true, reason: 'success', policyId: null });
 });
 
 test('returns false when maximum gas exceeds the user limit', () => {
@@ -89,12 +89,13 @@ test('returns false when maximum gas exceeds the user limit', () => {
   const result = evaluatePostPolicy(request(), expensive, config);
   assert.equal(result.success, false);
   assert.match(result.reason, /GAS_LIMIT_EXCEEDED/);
+  assert.equal(result.policyId, 14);
 });
 
 test('daily spending limits are disabled in the current version', () => {
   const limited = { ...config, dailySpendingLimits: [{ chainId: 11155111, asset: 'native', amount: '15' }] };
   const result = evaluatePostPolicy(request('100'), report(), limited);
-  assert.deepEqual(result, { success: true, reason: 'success' });
+  assert.deepEqual(result, { success: true, reason: 'success', policyId: null });
 });
 
 test('does not revalidate request, chain, account, step count, order, or operation', () => {
@@ -109,5 +110,5 @@ test('does not revalidate request, chain, account, step count, order, or operati
   };
   const noGasLimitOnChainOne = { ...config, maximumGasCosts: [] };
   const result = evaluatePostPolicy(input, trustedReport, noGasLimitOnChainOne);
-  assert.deepEqual(result, { success: true, reason: 'success' });
+  assert.deepEqual(result, { success: true, reason: 'success', policyId: null });
 });

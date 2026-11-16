@@ -19,6 +19,7 @@ test('rejects a transaction cap greater than the matching prompt cap', () => {
   });
   assert.equal(result.success, false);
   assert.match(result.reason, /^TRANSACTION_LIMIT_EXCEEDS_PROMPT_LIMIT:/);
+  assert.equal(result.policyId, 15);
 });
 
 test('rejects a prompt cap greater than the matching daily cap', () => {
@@ -30,6 +31,7 @@ test('rejects a prompt cap greater than the matching daily cap', () => {
   });
   assert.equal(result.success, false);
   assert.match(result.reason, /^PROMPT_LIMIT_EXCEEDS_DAILY_LIMIT:/);
+  assert.equal(result.policyId, 16);
 });
 
 test('rejects a transaction cap greater than the daily cap when no prompt cap matches', () => {
@@ -41,6 +43,7 @@ test('rejects a transaction cap greater than the daily cap when no prompt cap ma
   });
   assert.equal(result.success, false);
   assert.match(result.reason, /^TRANSACTION_LIMIT_EXCEEDS_DAILY_LIMIT:/);
+  assert.equal(result.policyId, 17);
 });
 
 test('equal caps pass and comparisons are scoped to the same chain and asset', () => {
@@ -49,14 +52,14 @@ test('equal caps pass and comparisons are scoped to the same chain and asset', (
     maximumTransactionAmounts: [limit('10')],
     maximumPromptAmounts: [limit('10')],
     dailySpendingLimits: [limit('10')],
-  }), { success: true, reason: 'success' });
+  }), { success: true, reason: 'success', policyId: null });
 
   assert.deepEqual(validatePolicyLimits({
     ...base,
     maximumTransactionAmounts: [limit('100', 1, 'native')],
     maximumPromptAmounts: [limit('1', 2, 'native')],
     dailySpendingLimits: [limit('1', 1, '0x3333333333333333333333333333333333333333')],
-  }), { success: true, reason: 'success' });
+  }), { success: true, reason: 'success', policyId: null });
 });
 
 test('token address matching is case insensitive and missing caps are not invented', () => {
@@ -67,5 +70,5 @@ test('token address matching is case insensitive and missing caps are not invent
     maximumPromptAmounts: [limit('10', 1, token.toLowerCase())],
   });
   assert.match(result.reason, /^TRANSACTION_LIMIT_EXCEEDS_PROMPT_LIMIT:/);
-  assert.deepEqual(validatePolicyLimits({ ...base, maximumTransactionAmounts: [limit('100')] }), { success: true, reason: 'success' });
+  assert.deepEqual(validatePolicyLimits({ ...base, maximumTransactionAmounts: [limit('100')] }), { success: true, reason: 'success', policyId: null });
 });
