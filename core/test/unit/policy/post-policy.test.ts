@@ -5,7 +5,7 @@ import {
   type PolicyRequest,
   type SimulationReport,
   type UserConfigurables,
-} from '../../src/policy/index.js';
+} from '../../../src/policy/index.js';
 
 const account = '0x1111111111111111111111111111111111111111';
 const recipient = '0x2222222222222222222222222222222222222222';

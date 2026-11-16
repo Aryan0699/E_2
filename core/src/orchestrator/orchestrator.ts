@@ -38,10 +38,11 @@ const MAX_STEPS = 10;
 /**
  * Runs one request through the access layer:
  *
- *   resolve → for each step N (strictly in order): [access ∥ pre-policy] → simulate steps 1..N → integrity →
+ *   resolve → pre-batch policy → for each step N (strictly in order): [access ∥ pre-policy] → simulate steps 1..N → integrity →
  *   post-policy → approval bound to the full intent hash → wallet.
  *
- * Every failure, deny or unexpected throw stops the run (fail closed). Simulation uses one private fork per request
+ * Pre-policy denials and unexpected errors stop the run. Post-policy denials are collected while later steps run.
+ * Simulation uses one private fork per request
  * (a session): step N runs on top of steps 1..N-1, and the fork is destroyed before approval is requested.
  */
 export class Orchestrator {
@@ -139,8 +140,27 @@ export class Orchestrator {
     }
     resolveSpan.finish({ decision: 'allow' });
 
+    // A complete-prompt limit must run once on all resolved steps, before any
+    // individual step is simulated. The detailed result stays host-only.
+    if (this.#deps.policyEngine.evaluatePreBatch) {
+      const batchSpan = trace.stage('pre_policy');
+      let batchDecision;
+      try {
+        batchDecision = await attempt(() => this.#deps.policyEngine.evaluatePreBatch!(resolved, context));
+      } catch (error) {
+        return internal(batchSpan, 'pre_policy', null, error);
+      }
+      hostOnly.preBatchPolicy = batchDecision;
+      if (batchDecision?.allowed !== true) {
+        const reasonCode = deny(batchSpan, batchDecision);
+        return { status: 'pre_policy_denied', requestId, stage: 'pre_policy', stepIndex: null, reasonCode };
+      }
+      batchSpan.finish({ decision: 'allow' });
+    }
+
     // 2. Steps, strictly one after another.
     const reports: SimulationReport[] = [];
+    const postPolicyFailures: Array<{ stepIndex: number; reasonCode: string }> = [];
     let session: SimulationSessionPort | undefined;
     try {
       for (let stepIndex = 1; stepIndex <= resolved.steps.length; stepIndex += 1) {
@@ -257,7 +277,9 @@ export class Orchestrator {
         step.postPolicy = postPolicy;
         if (postPolicy?.allowed !== true) {
           const reasonCode = deny(postSpan, postPolicy);
-          return { status: 'post_policy_denied', requestId, stage: 'post_policy', stepIndex, reasonCode };
+          postPolicyFailures.push({ stepIndex, reasonCode });
+          step.durationMs = Math.max(0, Math.round(this.#now() - stepStarted));
+          continue;
         }
         postSpan.finish({ decision: 'allow' });
         step.durationMs = Math.max(0, Math.round(this.#now() - stepStarted));
@@ -284,9 +306,17 @@ export class Orchestrator {
       }
     }
 
-    // 3. Approval is bound to the full intent, never to a per-step hash.
     const fullIntentHash: IntentHash = hashExecutionIntent(resolved);
     hostOnly.fullIntentHash = fullIntentHash;
+    if (postPolicyFailures.length > 0) {
+      const first = postPolicyFailures[0]!;
+      return {
+        status: 'post_policy_denied', requestId, stage: 'post_policy',
+        stepIndex: first.stepIndex, reasonCode: first.reasonCode, failures: postPolicyFailures,
+      };
+    }
+
+    // 3. Approval is bound to the full intent, never to a per-step hash.
     const approvalSpan = trace.stage('approval');
     let approval;
     try {

@@ -36,13 +36,13 @@ function main(): number {
 
   initDatabase({ config, logger, readonly: true });
   try {
-    // Read-only mode applies no migrations. The server opens the database (and runs migration v5)
+    // Read-only mode applies no migrations. The server opens the database (and runs migration v6)
     // the first time a database tool is called, so until then the table does not exist: nothing was aborted.
     const table = queryOne<{ name: string }>(
       "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'tool_aborts'",
     );
     if (!table) {
-      logger.warn('tool_aborts does not exist yet: no database tool has run since migration v5 was added');
+      logger.warn('tool_aborts does not exist yet: no database tool has run since migration v6 was added');
       process.stdout.write('\ntool_aborts (0)\n');
       return 0;
     }

@@ -2,7 +2,7 @@ import { execute, query } from '../db/index.js';
 
 /**
  * Records of MCP tool calls that ended because the client cancelled them (or the
- * connection closed). Backed by the tool_aborts table (migration v5). A row is
+ * connection closed). Backed by the tool_aborts table (migration v6). A row is
  * written once and never updated. Tool arguments are never stored.
  */
 
