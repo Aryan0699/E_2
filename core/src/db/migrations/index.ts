@@ -137,4 +137,34 @@ export const APP_MIGRATIONS: readonly Migration[] = [
       );
     `),
   },
+  {
+    // From the tools branch, where it was v5; renumbered after agentic_loop's v5 when merged.
+    version: 6,
+    name: 'keep_only_raw_and_final_run_json',
+    up: (db) => db.exec(`
+      UPDATE orchestrator_runs
+      SET final_json = json_insert(final_json, '$.result', json(result_json));
+      ALTER TABLE orchestrator_runs DROP COLUMN result_json;
+      ALTER TABLE orchestrator_runs DROP COLUMN intent_json;
+      ALTER TABLE orchestrator_runs DROP COLUMN report_json;
+    `),
+  },
+  {
+    version: 7,
+    name: 'create_tool_aborts',
+    // One row per MCP tool call that ended because the client cancelled it (or the connection closed). Written
+    // once, never updated. Tool arguments are deliberately not stored: they can hold addresses and amounts.
+    up: (db) => db.exec(`
+      CREATE TABLE tool_aborts (
+        id          INTEGER PRIMARY KEY,
+        tool        TEXT    NOT NULL,                   -- registered tool name, e.g. reference_calculator
+        request_id  TEXT,                               -- the MCP JSON-RPC request id, if known
+        reason      TEXT    CHECK (reason IS NULL OR length(reason) <= 200),  -- client-sent cancel reason, truncated
+        duration_ms INTEGER NOT NULL CHECK (duration_ms >= 0),               -- how long the call ran before the abort
+        aborted_at  INTEGER NOT NULL                    -- unix milliseconds
+      );
+      CREATE INDEX tool_aborts_tool ON tool_aborts(tool, aborted_at DESC);
+      CREATE INDEX tool_aborts_aborted_at ON tool_aborts(aborted_at DESC);
+    `),
+  },
 ];

@@ -44,6 +44,9 @@ core/scripts/orchestrate.ts         npm run orchestrate: end-to-end development 
   1. RESOLVE (once)      resolver.materializeExecutionIntent ──► resolved intent (validated, frozen)
                          throw ──► internal_error · requestId/chainId changed ──► integrity_failed
                          │
+     PRE-BATCH (once)    policyEngine.evaluatePreBatch(resolved intent)
+                         deny ──► pre_policy_denied {stepIndex: null, reasonCode}
+                         │
   2. FOR N = 1..steps    (strictly one after another)
        a. Promise.allSettled ─┬─ accessLayer.checkStep(N)
                               └─ policyEngine.evaluatePreSimulation(N)
@@ -55,9 +58,11 @@ core/scripts/orchestrate.ts         npm run orchestrate: end-to-end development 
           SimulatorError ──► simulation_failed {errorCode, retryable}
        d. report.intentHash ≠ hash(cumulative) ──► integrity_failed
        e. report.outcome.allSucceeded false ──► simulation_failed {failedStep}
-       f. policyEngine.evaluatePostSimulation(N, cumulative, report) deny ──► post_policy_denied
+       f. policyEngine.evaluatePostSimulation(N, cumulative, report)
+          deny ──► record reason code and continue to step N+1
      finally: session.close()  (the fork is destroyed before approval)
                          │
+     any post-policy denials ──► post_policy_denied {failures}; skip approval and wallet
   3. fullIntentHash = hash(resolved intent)   (= the last step's hash)
   4. approvalManager.requestApproval({resolvedIntent, intentHash: fullIntentHash, reports})
           rejected ──► approval_rejected · approval.intentHash ≠ fullIntentHash ──► integrity_failed
@@ -70,6 +75,7 @@ Example for 3 steps:
 
 ```
 resolve
+pre-batch policy on s1..s3
 step 1: [access ∥ pre] → open fork → run s1          → hash ✓ → ok ✓ → post ✓
 step 2: [access ∥ pre] → run s2 (on top of s1)       → hash ✓ → ok ✓ → post ✓
 step 3: [access ∥ pre] → run s3 (on top of s1, s2)   → hash ✓ → ok ✓ → post ✓
@@ -78,7 +84,9 @@ close fork → approval(hash of s1..s3) → wallet: s1 → s2 → s3
 
 ## Rules
 
-- **Fail closed.** Any deny, throw, malformed decision or mismatch stops the run. Nothing later is called.
+- **Fail closed.** Pre-batch and per-step pre-policy denials stop the loop. Post-policy denials are collected, and
+  the remaining steps are simulated; any collected denial prevents approval and wallet execution. Unexpected errors,
+  simulator failures and integrity mismatches stop the run.
 - **Decide on outcome only.** The orchestrator reads `outcome.allSucceeded`, `outcome.failedStep` and `intentHash`.
   Step reason codes and notices go to post-policy untouched; their vocabulary may grow.
 - **Bind to hashes.** Each step's report must carry the hash of steps 1..N. Approval and the wallet are bound to the
@@ -96,7 +104,8 @@ Never addresses, amounts, calldata, resolved references, error messages or simul
 
 | `status` | Extra fields |
 |---|---|
-| `access_denied`, `pre_policy_denied`, `post_policy_denied` | `stepIndex`, `reasonCode` |
+| `access_denied`, `pre_policy_denied` | `stepIndex`, `reasonCode`; pre-batch denial has `stepIndex: null` |
+| `post_policy_denied` | first denied `stepIndex` and `reasonCode`, plus `failures` for every denied step |
 | `simulation_failed` | `stepIndex`, `failedStep` (step failed) or `errorCode` + `retryable` (simulator failed) |
 | `integrity_failed` | `stepIndex` or null, `check`: `request_id`, `chain_id`, `pre_policy_hash`, `report_hash`, `approval_hash` |
 | `approval_rejected` | `reasonCode` |
@@ -167,9 +176,14 @@ shape. `simulator` is the simulator container's `sessions` (`SessionSimulator`, 
 
 ## Policy engine
 
-`createPolicyEngineAdapter({ user, phoneBook, onDecision })` plugs in the policy engine from `core/src/policy`
+`createPolicyEngineAdapter({ user, phoneBook, history?, nowNs?, onDecision })` plugs in the policy engine from `core/src/policy`
 (config: `config/user-configurables.json`, `config/phone-book.json`).
 
+- **Pre-batch, once:** all resolved steps are summed by chain and asset before the loop. The configured maximum
+  prompt amount, rolling 24-hour spending limit, and rolling 30-day spending limit are checked. A denial returns
+  only a stable reason code to the model, with `stepIndex: null`; the full decision stays with the host. Daily and
+  monthly limits require a transaction history reader. The test suite uses one dummy SQLite transaction table;
+  production history integration is still pending.
 - **Pre-policy, step N:** step N is checked as a one-task batch (recipient blocked list, per-transaction limit,
   chain, operation, account type, autopay). Every one of those rules is per task.
 - **Post-policy, step N:** the report for steps 1..N is checked (maximum gas cost), so the last step checks the
@@ -188,20 +202,21 @@ shape. `simulator` is the simulator container's `sessions` (`SessionSimulator`, 
 
 After `run()` returns, the host stores the run with `saveOrchestratorRun({ run, raw, context })` from
 [`core/src/repositories/orchestrator-runs`](../core/src/repositories/orchestrator-runs/). The orchestrator itself has
-no database code. One table in the encrypted app database (`core/data/app.db`, migrations 1 and 2):
+no database code. One table in the encrypted app database (`core/data/app.db`; migration 5 removes the three redundant JSON columns):
 
 | Column | Holds |
 |---|---|
 | `id` | the run's `runId` (same as in the trace logs); primary key, written once |
 | `user_id`, `session_id` | from the trusted host context |
 | `request_id`, `status` | from the result, for lookups |
-| `intent_hash` | the full intent hash the approval was bound to; null if the run stopped before approval |
+| `intent_hash` | the full intent hash when all steps were simulated; null if the run stopped earlier |
 | `raw_json` | the intent exactly as received (may still hold references) |
-| `final_json` | the host-only record: resolved intent, every decision, every step report, approval, wallet result |
-| `result_json` | the LLM-facing result |
-| `intent_json` | the resolved request, in `ExecutionIntent` format (migration 2); null if resolution failed |
-| `report_json` | the final simulation report, in `SimulationReport` format (migration 2): the last simulated step's report, covering steps 1..N (the whole intent when every step passed); null if nothing was simulated |
+| `final_json` | the final LLM-facing result in `result`, plus the host-only record: resolved intent, every decision, every step report, approval, wallet result |
 | `created_at` | unix milliseconds |
+
+`raw_json` and `final_json` are the table's only JSON columns. The repository reads the LLM-facing result from
+`final_json.result`, the resolved intent from `final_json.resolvedIntent`, and the last report from
+`final_json.steps`. The host must send only `final_json.result` to the LLM; the rest of `final_json` is private.
 
 `final_json.simulation` adds a per-step summary built by the orchestrator (`buildSimulationSummary`): the simulator
 runs each step once on one fork and its report for step N covers steps 1..N, so the summary splits that into each

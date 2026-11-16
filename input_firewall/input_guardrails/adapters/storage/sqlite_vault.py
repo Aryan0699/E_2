@@ -14,6 +14,7 @@ from input_guardrails.core.exceptions import GuardrailError
 from input_guardrails.core.types import (
     Mapping, MappingIdentity,
 )
+from input_guardrails.security.file_lock import O_NOFOLLOW, fchmod_if_supported, lock_exclusive, unlock
 
 
 WEB3_CATEGORIES = {
@@ -51,24 +52,28 @@ class SQLiteVault:
                 raise GuardrailError('UNSAFE_VAULT_PATH')
             os.chmod(self.path.parent, 0o700)
             lock_path = self.path.with_suffix('.init.lock')
-            lock_fd = os.open(lock_path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+            lock_fd = os.open(lock_path, os.O_CREAT | os.O_RDWR | O_NOFOLLOW, 0o600)
+            locked = False
             try:
-                os.fchmod(lock_fd, 0o600)
-                import fcntl
-                fcntl.flock(lock_fd, fcntl.LOCK_EX)
+                fchmod_if_supported(lock_fd, 0o600)
+                lock_exclusive(lock_fd)
+                locked = True
                 existing = self.path.exists() and self.path.stat().st_size > 0
                 self._key = key_store.get_or_create_key(allow_create=not existing)
-                fd = os.open(self.path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+                fd = os.open(self.path, os.O_CREAT | os.O_RDWR | O_NOFOLLOW, 0o600)
                 try:
                     if not stat.S_ISREG(os.fstat(fd).st_mode):
                         raise GuardrailError('UNSAFE_VAULT_PATH')
-                    os.fchmod(fd, 0o600)
+                    fchmod_if_supported(fd, 0o600)
                 finally:
                     os.close(fd)
                 self._connection = self._encryption.connect(str(self.path), self._key)
                 with self._transaction():
                     self._initialize_schema()
             finally:
+                # Closing releases a flock on Unix; Windows wants an explicit unlock first.
+                if locked:
+                    unlock(lock_fd)
                 os.close(lock_fd)
         except GuardrailError:
             self.close()

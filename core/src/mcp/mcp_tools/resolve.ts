@@ -3,7 +3,8 @@
 
 import { z } from "zod";
 
-import { ToolError, invalidInput } from "../utils/errors.js";
+import { ToolError, invalidInput, throwIfAborted } from "../utils/errors.js";
+import type { ToolContext } from "../define_tool.js";
 import {
   Category,
   type ResolveArguments,
@@ -46,7 +47,7 @@ export function resetResolveMcpRuntimeForTests(): void {
   runtime = undefined;
 }
 
-export async function resolveMcp(input: ResolveMcpInput): Promise<ResolveResponse> {
+export async function resolveMcp(input: ResolveMcpInput, ctx: ToolContext = {}): Promise<ResolveResponse> {
   const parsed = ResolveMcpSchema.safeParse(input);
   if (!parsed.success) throw invalidInput(parsed.error);
 
@@ -59,6 +60,9 @@ export async function resolveMcp(input: ResolveMcpInput): Promise<ResolveRespons
   }
 
   const context = await runtime.getContext();
+  // Last point to stop. Once the resolver starts, it runs to the end: its
+  // write is one atomic, idempotent transaction, so finishing it is safe.
+  throwIfAborted(ctx.signal);
   const args: ResolveArguments = {
     placeholder: parsed.data.placeholder,
     tag: parsed.data.tag as ResolveArguments["tag"],
