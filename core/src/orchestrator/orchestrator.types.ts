@@ -54,6 +54,8 @@ export interface AccessLayer {
 }
 
 export interface PolicyEngine {
+  /** Evaluates limits over the complete resolved prompt before step processing. */
+  evaluatePreBatch?(intent: ExecutionIntent, context: HostContext): Promise<Decision>;
   evaluatePreSimulation(input: StepInput, context: HostContext): Promise<PrePolicyDecision>;
   evaluatePostSimulation(input: PostPolicyInput, context: HostContext): Promise<Decision>;
 }

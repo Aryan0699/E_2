@@ -86,6 +86,17 @@ export const APP_MIGRATIONS: readonly Migration[] = [
   },
   {
     version: 5,
+    name: 'keep_only_raw_and_final_run_json',
+    up: (db) => db.exec(`
+      UPDATE orchestrator_runs
+      SET final_json = json_insert(final_json, '$.result', json(result_json));
+      ALTER TABLE orchestrator_runs DROP COLUMN result_json;
+      ALTER TABLE orchestrator_runs DROP COLUMN intent_json;
+      ALTER TABLE orchestrator_runs DROP COLUMN report_json;
+    `),
+  },
+  {
+    version: 6,
     name: 'create_tool_aborts',
     // One row per MCP tool call that ended because the client cancelled it (or the connection closed). Written
     // once, never updated. Tool arguments are deliberately not stored: they can hold addresses and amounts.

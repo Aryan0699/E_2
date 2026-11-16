@@ -1,0 +1,2072 @@
+{
+  "note": "Six executed integration cases. Simulator and access/approval/wallet are deterministic fixtures; pre-batch, pre-policy, post-policy, orchestrator, and encrypted run repository are real.",
+  "nowEpochNanoseconds": "1800000000000000000",
+  "cases": [
+    {
+      "case": "01_prompt_limit_denied_before_loop",
+      "input": {
+        "rawIntent": {
+          "version": "1",
+          "requestId": "01_prompt_limit_denied_before_loop",
+          "chainId": 31337,
+          "account": {
+            "type": "eoa",
+            "address": "0xC0FFEE0000000000000000000000000000C0FFEE"
+          },
+          "steps": [
+            {
+              "kind": "native_transfer",
+              "to": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+              "value": "4",
+              "data": "0x"
+            },
+            {
+              "kind": "native_transfer",
+              "to": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+              "value": "4",
+              "data": "0x"
+            }
+          ]
+        },
+        "userConfigurables": {
+          "version": "1",
+          "supportedOperations": [
+            "native_transfer"
+          ],
+          "allowedChains": [
+            31337
+          ],
+          "maximumTransactionAmounts": [
+            {
+              "chainId": 31337,
+              "asset": "native",
+              "amount": "10"
+            }
+          ],
+          "maximumPromptAmounts": [
+            {
+              "chainId": 31337,
+              "asset": "native",
+              "amount": "7"
+            }
+          ],
+          "maximumGasCosts": [
+            {
+              "chainId": 31337,
+              "amount": "100000"
+            }
+          ],
+          "dailySpendingLimits": [],
+          "monthlySpendingLimits": [],
+          "autopay": {
+            "enabled": false,
+            "maximumTransactionAmount": "0"
+          }
+        },
+        "phoneBook": {
+          "version": "1",
+          "blocked": [
+            {
+              "address": "0x3333333333333333333333333333333333333333",
+              "reason": "Blocked in test phone book"
+            }
+          ]
+        },
+        "transactionHistoryRows": [],
+        "simulatorFixture": "Each reached step returns a successful deterministic report with maximum gas cost = 21000 × stepIndex."
+      },
+      "preBatchPolicy": {
+        "success": false,
+        "reason": "PROMPT_AMOUNT_LIMIT_EXCEEDED: Total amount in this prompt exceeds your configured limit."
+      },
+      "loop": [],
+      "orchestratorResult": {
+        "status": "pre_policy_denied",
+        "requestId": "01_prompt_limit_denied_before_loop",
+        "stage": "pre_policy",
+        "stepIndex": null,
+        "reasonCode": "prompt_amount_limit_exceeded"
+      },
+      "database": {
+        "table": "orchestrator_runs",
+        "status": "pre_policy_denied",
+        "raw_json": {
+          "version": "1",
+          "requestId": "01_prompt_limit_denied_before_loop",
+          "chainId": 31337,
+          "account": {
+            "type": "eoa",
+            "address": "0xC0FFEE0000000000000000000000000000C0FFEE"
+          },
+          "steps": [
+            {
+              "kind": "native_transfer",
+              "to": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+              "value": "4",
+              "data": "0x"
+            },
+            {
+              "kind": "native_transfer",
+              "to": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+              "value": "4",
+              "data": "0x"
+            }
+          ]
+        },
+        "final_json": {
+          "runId": "01_prompt_limit_denied_before_loop",
+          "requestId": "01_prompt_limit_denied_before_loop",
+          "steps": [],
+          "resolvedIntent": {
+            "version": "1",
+            "requestId": "01_prompt_limit_denied_before_loop",
+            "chainId": 31337,
+            "account": {
+              "type": "eoa",
+              "address": "0xC0FFEE0000000000000000000000000000C0FFEE"
+            },
+            "steps": [
+              {
+                "kind": "native_transfer",
+                "to": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+                "value": "4",
+                "data": "0x"
+              },
+              {
+                "kind": "native_transfer",
+                "to": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+                "value": "4",
+                "data": "0x"
+              }
+            ]
+          },
+          "preBatchPolicy": {
+            "allowed": false,
+            "reasonCode": "prompt_amount_limit_exceeded"
+          },
+          "result": {
+            "status": "pre_policy_denied",
+            "requestId": "01_prompt_limit_denied_before_loop",
+            "stage": "pre_policy",
+            "stepIndex": null,
+            "reasonCode": "prompt_amount_limit_exceeded"
+          }
+        }
+      },
+      "assertions": {
+        "statusMatched": true,
+        "preBatchMatched": true,
+        "preStepDecisionsMatched": true,
+        "simulatedStepCountMatched": true,
+        "postStepDecisionsMatched": true,
+        "databaseMatched": true
+      }
+    },
+    {
+      "case": "02_blocked_recipient_stops_at_step_2",
+      "input": {
+        "rawIntent": {
+          "version": "1",
+          "requestId": "02_blocked_recipient_stops_at_step_2",
+          "chainId": 31337,
+          "account": {
+            "type": "eoa",
+            "address": "0xC0FFEE0000000000000000000000000000C0FFEE"
+          },
+          "steps": [
+            {
+              "kind": "native_transfer",
+              "to": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+              "value": "3",
+              "data": "0x"
+            },
+            {
+              "kind": "native_transfer",
+              "to": "0x3333333333333333333333333333333333333333",
+              "value": "3",
+              "data": "0x"
+            },
+            {
+              "kind": "native_transfer",
+              "to": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+              "value": "3",
+              "data": "0x"
+            }
+          ]
+        },
+        "userConfigurables": {
+          "version": "1",
+          "supportedOperations": [
+            "native_transfer"
+          ],
+          "allowedChains": [
+            31337
+          ],
+          "maximumTransactionAmounts": [
+            {
+              "chainId": 31337,
+              "asset": "native",
+              "amount": "10"
+            }
+          ],
+          "maximumPromptAmounts": [
+            {
+              "chainId": 31337,
+              "asset": "native",
+              "amount": "20"
+            }
+          ],
+          "maximumGasCosts": [
+            {
+              "chainId": 31337,
+              "amount": "100000"
+            }
+          ],
+          "dailySpendingLimits": [],
+          "monthlySpendingLimits": [],
+          "autopay": {
+            "enabled": false,
+            "maximumTransactionAmount": "0"
+          }
+        },
+        "phoneBook": {
+          "version": "1",
+          "blocked": [
+            {
+              "address": "0x3333333333333333333333333333333333333333",
+              "reason": "Blocked in test phone book"
+            }
+          ]
+        },
+        "transactionHistoryRows": [],
+        "simulatorFixture": "Each reached step returns a successful deterministic report with maximum gas cost = 21000 × stepIndex."
+      },
+      "preBatchPolicy": {
+        "success": true,
+        "reason": "success"
+      },
+      "loop": [
+        {
+          "stepIndex": 1,
+          "access": {
+            "allowed": true
+          },
+          "prePolicy": {
+            "success": true,
+            "reason": "success"
+          },
+          "simulator": {
+            "version": "1",
+            "simulationId": "sim-1",
+            "requestId": "02_blocked_recipient_stops_at_step_2",
+            "intentHash": "0xbc58dce67884e948f2200f72d4f384a6ebd21b60b34a449e4b49ce779a2d0203",
+            "chain": {
+              "chainId": 31337,
+              "blockNumber": "100",
+              "baseFeePerGas": "1"
+            },
+            "account": {
+              "type": "eoa",
+              "address": "0xC0FFEE0000000000000000000000000000C0FFEE"
+            },
+            "outcome": {
+              "allSucceeded": true,
+              "failedStep": null
+            },
+            "steps": [
+              {
+                "index": 1,
+                "kind": "native_transfer",
+                "status": "success",
+                "reasonCode": null,
+                "gasUsed": "21000",
+                "estimatedGasCost": "21000",
+                "maxGasCost": "21000"
+              }
+            ],
+            "gas": {
+              "estimated": "21000",
+              "maximum": "21000"
+            },
+            "accountState": {
+              "native": {
+                "before": "100",
+                "after": "97",
+                "change": "-3"
+              },
+              "tokens": []
+            },
+            "notices": [
+              "recipient_is_contract"
+            ],
+            "checks": {
+              "stateRestored": true,
+              "balanceChangesExplained": true
+            },
+            "durationMs": 1
+          },
+          "postPolicy": {
+            "success": true,
+            "reason": "success"
+          }
+        },
+        {
+          "stepIndex": 2,
+          "access": {
+            "allowed": true
+          },
+          "prePolicy": {
+            "success": false,
+            "reason": "[step-2] RECIPIENT_BLOCKED: The recipient is blocked: Blocked in test phone book"
+          },
+          "simulator": null,
+          "postPolicy": null
+        }
+      ],
+      "orchestratorResult": {
+        "status": "pre_policy_denied",
+        "requestId": "02_blocked_recipient_stops_at_step_2",
+        "stage": "pre_policy",
+        "stepIndex": 2,
+        "reasonCode": "recipient_blocked"
+      },
+      "database": {
+        "table": "orchestrator_runs",
+        "status": "pre_policy_denied",
+        "raw_json": {
+          "version": "1",
+          "requestId": "02_blocked_recipient_stops_at_step_2",
+          "chainId": 31337,
+          "account": {
+            "type": "eoa",
+            "address": "0xC0FFEE0000000000000000000000000000C0FFEE"
+          },
+          "steps": [
+            {
+              "kind": "native_transfer",
+              "to": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+              "value": "3",
+              "data": "0x"
+            },
+            {
+              "kind": "native_transfer",
+              "to": "0x3333333333333333333333333333333333333333",
+              "value": "3",
+              "data": "0x"
+            },
+            {
+              "kind": "native_transfer",
+              "to": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+              "value": "3",
+              "data": "0x"
+            }
+          ]
+        },
+        "final_json": {
+          "runId": "02_blocked_recipient_stops_at_step_2",
+          "requestId": "02_blocked_recipient_stops_at_step_2",
+          "steps": [
+            {
+              "stepIndex": 1,
+              "access": {
+                "allowed": true
+              },
+              "prePolicy": {
+                "allowed": true
+              },
+              "cumulativeIntentHash": "0xbc58dce67884e948f2200f72d4f384a6ebd21b60b34a449e4b49ce779a2d0203",
+              "report": {
+                "version": "1",
+                "simulationId": "sim-1",
+                "requestId": "02_blocked_recipient_stops_at_step_2",
+                "intentHash": "0xbc58dce67884e948f2200f72d4f384a6ebd21b60b34a449e4b49ce779a2d0203",
+                "chain": {
+                  "chainId": 31337,
+                  "blockNumber": "100",
+                  "baseFeePerGas": "1"
+                },
+                "account": {
+                  "type": "eoa",
+                  "address": "0xC0FFEE0000000000000000000000000000C0FFEE"
+                },
+                "outcome": {
+                  "allSucceeded": true,
+                  "failedStep": null
+                },
+                "steps": [
+                  {
+                    "index": 1,
+                    "kind": "native_transfer",
+                    "status": "success",
+                    "reasonCode": null,
+                    "gasUsed": "21000",
+                    "estimatedGasCost": "21000",
+                    "maxGasCost": "21000"
+                  }
+                ],
+                "gas": {
+                  "estimated": "21000",
+                  "maximum": "21000"
+                },
+                "accountState": {
+                  "native": {
+                    "before": "100",
+                    "after": "97",
+                    "change": "-3"
+                  },
+                  "tokens": []
+                },
+                "notices": [
+                  "recipient_is_contract"
+                ],
+                "checks": {
+                  "stateRestored": true,
+                  "balanceChangesExplained": true
+                },
+                "durationMs": 1
+              },
+              "postPolicy": {
+                "allowed": true
+              },
+              "durationMs": 4
+            },
+            {
+              "stepIndex": 2,
+              "access": {
+                "allowed": true
+              },
+              "prePolicy": {
+                "allowed": false,
+                "reasonCode": "recipient_blocked"
+              }
+            }
+          ],
+          "resolvedIntent": {
+            "version": "1",
+            "requestId": "02_blocked_recipient_stops_at_step_2",
+            "chainId": 31337,
+            "account": {
+              "type": "eoa",
+              "address": "0xC0FFEE0000000000000000000000000000C0FFEE"
+            },
+            "steps": [
+              {
+                "kind": "native_transfer",
+                "to": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+                "value": "3",
+                "data": "0x"
+              },
+              {
+                "kind": "native_transfer",
+                "to": "0x3333333333333333333333333333333333333333",
+                "value": "3",
+                "data": "0x"
+              },
+              {
+                "kind": "native_transfer",
+                "to": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+                "value": "3",
+                "data": "0x"
+              }
+            ]
+          },
+          "preBatchPolicy": {
+            "allowed": true
+          },
+          "simulation": {
+            "simulation": {
+              "chainId": 31337,
+              "blockNumber": "100",
+              "forkPid": 4242,
+              "steps": 1,
+              "allSucceeded": true,
+              "failedStep": null,
+              "balanceChangesExplained": true,
+              "notices": [
+                "recipient_is_contract"
+              ]
+            },
+            "steps": [
+              {
+                "step": 1,
+                "kind": "native_transfer",
+                "status": "success",
+                "reasonCode": null,
+                "gasUsed": "21000",
+                "gasCost": "21000",
+                "maxGasCost": "21000",
+                "nativeChange": "-3",
+                "tokenChanges": []
+              }
+            ],
+            "total": {
+              "nativeChange": "-3",
+              "gasCost": "21000",
+              "maxGasCost": "21000",
+              "tokenChanges": []
+            }
+          },
+          "result": {
+            "status": "pre_policy_denied",
+            "requestId": "02_blocked_recipient_stops_at_step_2",
+            "stage": "pre_policy",
+            "stepIndex": 2,
+            "reasonCode": "recipient_blocked"
+          }
+        }
+      },
+      "assertions": {
+        "statusMatched": true,
+        "preBatchMatched": true,
+        "preStepDecisionsMatched": true,
+        "simulatedStepCountMatched": true,
+        "postStepDecisionsMatched": true,
+        "databaseMatched": true
+      }
+    },
+    {
+      "case": "03_post_gas_denials_continue_to_step_3",
+      "input": {
+        "rawIntent": {
+          "version": "1",
+          "requestId": "03_post_gas_denials_continue_to_step_3",
+          "chainId": 31337,
+          "account": {
+            "type": "eoa",
+            "address": "0xC0FFEE0000000000000000000000000000C0FFEE"
+          },
+          "steps": [
+            {
+              "kind": "native_transfer",
+              "to": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+              "value": "3",
+              "data": "0x"
+            },
+            {
+              "kind": "native_transfer",
+              "to": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+              "value": "3",
+              "data": "0x"
+            },
+            {
+              "kind": "native_transfer",
+              "to": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+              "value": "3",
+              "data": "0x"
+            }
+          ]
+        },
+        "userConfigurables": {
+          "version": "1",
+          "supportedOperations": [
+            "native_transfer"
+          ],
+          "allowedChains": [
+            31337
+          ],
+          "maximumTransactionAmounts": [
+            {
+              "chainId": 31337,
+              "asset": "native",
+              "amount": "10"
+            }
+          ],
+          "maximumPromptAmounts": [
+            {
+              "chainId": 31337,
+              "asset": "native",
+              "amount": "20"
+            }
+          ],
+          "maximumGasCosts": [
+            {
+              "chainId": 31337,
+              "amount": "30000"
+            }
+          ],
+          "dailySpendingLimits": [],
+          "monthlySpendingLimits": [],
+          "autopay": {
+            "enabled": false,
+            "maximumTransactionAmount": "0"
+          }
+        },
+        "phoneBook": {
+          "version": "1",
+          "blocked": [
+            {
+              "address": "0x3333333333333333333333333333333333333333",
+              "reason": "Blocked in test phone book"
+            }
+          ]
+        },
+        "transactionHistoryRows": [],
+        "simulatorFixture": "Each reached step returns a successful deterministic report with maximum gas cost = 21000 × stepIndex."
+      },
+      "preBatchPolicy": {
+        "success": true,
+        "reason": "success"
+      },
+      "loop": [
+        {
+          "stepIndex": 1,
+          "access": {
+            "allowed": true
+          },
+          "prePolicy": {
+            "success": true,
+            "reason": "success"
+          },
+          "simulator": {
+            "version": "1",
+            "simulationId": "sim-1",
+            "requestId": "03_post_gas_denials_continue_to_step_3",
+            "intentHash": "0x0c32e39a01e7afc1d178b90b99d76a1b02505440f560824a3a50e10bb120b046",
+            "chain": {
+              "chainId": 31337,
+              "blockNumber": "100",
+              "baseFeePerGas": "1"
+            },
+            "account": {
+              "type": "eoa",
+              "address": "0xC0FFEE0000000000000000000000000000C0FFEE"
+            },
+            "outcome": {
+              "allSucceeded": true,
+              "failedStep": null
+            },
+            "steps": [
+              {
+                "index": 1,
+                "kind": "native_transfer",
+                "status": "success",
+                "reasonCode": null,
+                "gasUsed": "21000",
+                "estimatedGasCost": "21000",
+                "maxGasCost": "21000"
+              }
+            ],
+            "gas": {
+              "estimated": "21000",
+              "maximum": "21000"
+            },
+            "accountState": {
+              "native": {
+                "before": "100",
+                "after": "97",
+                "change": "-3"
+              },
+              "tokens": []
+            },
+            "notices": [
+              "recipient_is_contract"
+            ],
+            "checks": {
+              "stateRestored": true,
+              "balanceChangesExplained": true
+            },
+            "durationMs": 1
+          },
+          "postPolicy": {
+            "success": true,
+            "reason": "success"
+          }
+        },
+        {
+          "stepIndex": 2,
+          "access": {
+            "allowed": true
+          },
+          "prePolicy": {
+            "success": true,
+            "reason": "success"
+          },
+          "simulator": {
+            "version": "1",
+            "simulationId": "sim-2",
+            "requestId": "03_post_gas_denials_continue_to_step_3",
+            "intentHash": "0x4d226baf4f7f0a2dd1540c831f4238d59d9b50f1d69742aa8f46c24424aaa5e1",
+            "chain": {
+              "chainId": 31337,
+              "blockNumber": "100",
+              "baseFeePerGas": "1"
+            },
+            "account": {
+              "type": "eoa",
+              "address": "0xC0FFEE0000000000000000000000000000C0FFEE"
+            },
+            "outcome": {
+              "allSucceeded": true,
+              "failedStep": null
+            },
+            "steps": [
+              {
+                "index": 1,
+                "kind": "native_transfer",
+                "status": "success",
+                "reasonCode": null,
+                "gasUsed": "21000",
+                "estimatedGasCost": "21000",
+                "maxGasCost": "21000"
+              },
+              {
+                "index": 2,
+                "kind": "native_transfer",
+                "status": "success",
+                "reasonCode": null,
+                "gasUsed": "21000",
+                "estimatedGasCost": "21000",
+                "maxGasCost": "21000"
+              }
+            ],
+            "gas": {
+              "estimated": "42000",
+              "maximum": "42000"
+            },
+            "accountState": {
+              "native": {
+                "before": "100",
+                "after": "94",
+                "change": "-6"
+              },
+              "tokens": []
+            },
+            "notices": [
+              "recipient_is_contract"
+            ],
+            "checks": {
+              "stateRestored": true,
+              "balanceChangesExplained": true
+            },
+            "durationMs": 1
+          },
+          "postPolicy": {
+            "success": false,
+            "reason": "GAS_LIMIT_EXCEEDED: The simulated maximum gas cost exceeds your configured limit."
+          }
+        },
+        {
+          "stepIndex": 3,
+          "access": {
+            "allowed": true
+          },
+          "prePolicy": {
+            "success": true,
+            "reason": "success"
+          },
+          "simulator": {
+            "version": "1",
+            "simulationId": "sim-3",
+            "requestId": "03_post_gas_denials_continue_to_step_3",
+            "intentHash": "0xcdc6faa88982baf9cbcddd702824f3e9282a6b8e10eb643cd237f03acc2e4acc",
+            "chain": {
+              "chainId": 31337,
+              "blockNumber": "100",
+              "baseFeePerGas": "1"
+            },
+            "account": {
+              "type": "eoa",
+              "address": "0xC0FFEE0000000000000000000000000000C0FFEE"
+            },
+            "outcome": {
+              "allSucceeded": true,
+              "failedStep": null
+            },
+            "steps": [
+              {
+                "index": 1,
+                "kind": "native_transfer",
+                "status": "success",
+                "reasonCode": null,
+                "gasUsed": "21000",
+                "estimatedGasCost": "21000",
+                "maxGasCost": "21000"
+              },
+              {
+                "index": 2,
+                "kind": "native_transfer",
+                "status": "success",
+                "reasonCode": null,
+                "gasUsed": "21000",
+                "estimatedGasCost": "21000",
+                "maxGasCost": "21000"
+              },
+              {
+                "index": 3,
+                "kind": "native_transfer",
+                "status": "success",
+                "reasonCode": null,
+                "gasUsed": "21000",
+                "estimatedGasCost": "21000",
+                "maxGasCost": "21000"
+              }
+            ],
+            "gas": {
+              "estimated": "63000",
+              "maximum": "63000"
+            },
+            "accountState": {
+              "native": {
+                "before": "100",
+                "after": "91",
+                "change": "-9"
+              },
+              "tokens": []
+            },
+            "notices": [
+              "recipient_is_contract"
+            ],
+            "checks": {
+              "stateRestored": true,
+              "balanceChangesExplained": true
+            },
+            "durationMs": 1
+          },
+          "postPolicy": {
+            "success": false,
+            "reason": "GAS_LIMIT_EXCEEDED: The simulated maximum gas cost exceeds your configured limit."
+          }
+        }
+      ],
+      "orchestratorResult": {
+        "status": "post_policy_denied",
+        "requestId": "03_post_gas_denials_continue_to_step_3",
+        "stage": "post_policy",
+        "stepIndex": 2,
+        "reasonCode": "gas_limit_exceeded",
+        "failures": [
+          {
+            "stepIndex": 2,
+            "reasonCode": "gas_limit_exceeded"
+          },
+          {
+            "stepIndex": 3,
+            "reasonCode": "gas_limit_exceeded"
+          }
+        ]
+      },
+      "database": {
+        "table": "orchestrator_runs",
+        "status": "post_policy_denied",
+        "raw_json": {
+          "version": "1",
+          "requestId": "03_post_gas_denials_continue_to_step_3",
+          "chainId": 31337,
+          "account": {
+            "type": "eoa",
+            "address": "0xC0FFEE0000000000000000000000000000C0FFEE"
+          },
+          "steps": [
+            {
+              "kind": "native_transfer",
+              "to": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+              "value": "3",
+              "data": "0x"
+            },
+            {
+              "kind": "native_transfer",
+              "to": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+              "value": "3",
+              "data": "0x"
+            },
+            {
+              "kind": "native_transfer",
+              "to": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+              "value": "3",
+              "data": "0x"
+            }
+          ]
+        },
+        "final_json": {
+          "runId": "03_post_gas_denials_continue_to_step_3",
+          "requestId": "03_post_gas_denials_continue_to_step_3",
+          "steps": [
+            {
+              "stepIndex": 1,
+              "access": {
+                "allowed": true
+              },
+              "prePolicy": {
+                "allowed": true
+              },
+              "cumulativeIntentHash": "0x0c32e39a01e7afc1d178b90b99d76a1b02505440f560824a3a50e10bb120b046",
+              "report": {
+                "version": "1",
+                "simulationId": "sim-1",
+                "requestId": "03_post_gas_denials_continue_to_step_3",
+                "intentHash": "0x0c32e39a01e7afc1d178b90b99d76a1b02505440f560824a3a50e10bb120b046",
+                "chain": {
+                  "chainId": 31337,
+                  "blockNumber": "100",
+                  "baseFeePerGas": "1"
+                },
+                "account": {
+                  "type": "eoa",
+                  "address": "0xC0FFEE0000000000000000000000000000C0FFEE"
+                },
+                "outcome": {
+                  "allSucceeded": true,
+                  "failedStep": null
+                },
+                "steps": [
+                  {
+                    "index": 1,
+                    "kind": "native_transfer",
+                    "status": "success",
+                    "reasonCode": null,
+                    "gasUsed": "21000",
+                    "estimatedGasCost": "21000",
+                    "maxGasCost": "21000"
+                  }
+                ],
+                "gas": {
+                  "estimated": "21000",
+                  "maximum": "21000"
+                },
+                "accountState": {
+                  "native": {
+                    "before": "100",
+                    "after": "97",
+                    "change": "-3"
+                  },
+                  "tokens": []
+                },
+                "notices": [
+                  "recipient_is_contract"
+                ],
+                "checks": {
+                  "stateRestored": true,
+                  "balanceChangesExplained": true
+                },
+                "durationMs": 1
+              },
+              "postPolicy": {
+                "allowed": true
+              },
+              "durationMs": 2
+            },
+            {
+              "stepIndex": 2,
+              "access": {
+                "allowed": true
+              },
+              "prePolicy": {
+                "allowed": true
+              },
+              "cumulativeIntentHash": "0x4d226baf4f7f0a2dd1540c831f4238d59d9b50f1d69742aa8f46c24424aaa5e1",
+              "report": {
+                "version": "1",
+                "simulationId": "sim-2",
+                "requestId": "03_post_gas_denials_continue_to_step_3",
+                "intentHash": "0x4d226baf4f7f0a2dd1540c831f4238d59d9b50f1d69742aa8f46c24424aaa5e1",
+                "chain": {
+                  "chainId": 31337,
+                  "blockNumber": "100",
+                  "baseFeePerGas": "1"
+                },
+                "account": {
+                  "type": "eoa",
+                  "address": "0xC0FFEE0000000000000000000000000000C0FFEE"
+                },
+                "outcome": {
+                  "allSucceeded": true,
+                  "failedStep": null
+                },
+                "steps": [
+                  {
+                    "index": 1,
+                    "kind": "native_transfer",
+                    "status": "success",
+                    "reasonCode": null,
+                    "gasUsed": "21000",
+                    "estimatedGasCost": "21000",
+                    "maxGasCost": "21000"
+                  },
+                  {
+                    "index": 2,
+                    "kind": "native_transfer",
+                    "status": "success",
+                    "reasonCode": null,
+                    "gasUsed": "21000",
+                    "estimatedGasCost": "21000",
+                    "maxGasCost": "21000"
+                  }
+                ],
+                "gas": {
+                  "estimated": "42000",
+                  "maximum": "42000"
+                },
+                "accountState": {
+                  "native": {
+                    "before": "100",
+                    "after": "94",
+                    "change": "-6"
+                  },
+                  "tokens": []
+                },
+                "notices": [
+                  "recipient_is_contract"
+                ],
+                "checks": {
+                  "stateRestored": true,
+                  "balanceChangesExplained": true
+                },
+                "durationMs": 1
+              },
+              "postPolicy": {
+                "allowed": false,
+                "reasonCode": "gas_limit_exceeded"
+              },
+              "durationMs": 1
+            },
+            {
+              "stepIndex": 3,
+              "access": {
+                "allowed": true
+              },
+              "prePolicy": {
+                "allowed": true
+              },
+              "cumulativeIntentHash": "0xcdc6faa88982baf9cbcddd702824f3e9282a6b8e10eb643cd237f03acc2e4acc",
+              "report": {
+                "version": "1",
+                "simulationId": "sim-3",
+                "requestId": "03_post_gas_denials_continue_to_step_3",
+                "intentHash": "0xcdc6faa88982baf9cbcddd702824f3e9282a6b8e10eb643cd237f03acc2e4acc",
+                "chain": {
+                  "chainId": 31337,
+                  "blockNumber": "100",
+                  "baseFeePerGas": "1"
+                },
+                "account": {
+                  "type": "eoa",
+                  "address": "0xC0FFEE0000000000000000000000000000C0FFEE"
+                },
+                "outcome": {
+                  "allSucceeded": true,
+                  "failedStep": null
+                },
+                "steps": [
+                  {
+                    "index": 1,
+                    "kind": "native_transfer",
+                    "status": "success",
+                    "reasonCode": null,
+                    "gasUsed": "21000",
+                    "estimatedGasCost": "21000",
+                    "maxGasCost": "21000"
+                  },
+                  {
+                    "index": 2,
+                    "kind": "native_transfer",
+                    "status": "success",
+                    "reasonCode": null,
+                    "gasUsed": "21000",
+                    "estimatedGasCost": "21000",
+                    "maxGasCost": "21000"
+                  },
+                  {
+                    "index": 3,
+                    "kind": "native_transfer",
+                    "status": "success",
+                    "reasonCode": null,
+                    "gasUsed": "21000",
+                    "estimatedGasCost": "21000",
+                    "maxGasCost": "21000"
+                  }
+                ],
+                "gas": {
+                  "estimated": "63000",
+                  "maximum": "63000"
+                },
+                "accountState": {
+                  "native": {
+                    "before": "100",
+                    "after": "91",
+                    "change": "-9"
+                  },
+                  "tokens": []
+                },
+                "notices": [
+                  "recipient_is_contract"
+                ],
+                "checks": {
+                  "stateRestored": true,
+                  "balanceChangesExplained": true
+                },
+                "durationMs": 1
+              },
+              "postPolicy": {
+                "allowed": false,
+                "reasonCode": "gas_limit_exceeded"
+              },
+              "durationMs": 1
+            }
+          ],
+          "resolvedIntent": {
+            "version": "1",
+            "requestId": "03_post_gas_denials_continue_to_step_3",
+            "chainId": 31337,
+            "account": {
+              "type": "eoa",
+              "address": "0xC0FFEE0000000000000000000000000000C0FFEE"
+            },
+            "steps": [
+              {
+                "kind": "native_transfer",
+                "to": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+                "value": "3",
+                "data": "0x"
+              },
+              {
+                "kind": "native_transfer",
+                "to": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+                "value": "3",
+                "data": "0x"
+              },
+              {
+                "kind": "native_transfer",
+                "to": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+                "value": "3",
+                "data": "0x"
+              }
+            ]
+          },
+          "preBatchPolicy": {
+            "allowed": true
+          },
+          "simulation": {
+            "simulation": {
+              "chainId": 31337,
+              "blockNumber": "100",
+              "forkPid": 4242,
+              "steps": 3,
+              "allSucceeded": true,
+              "failedStep": null,
+              "balanceChangesExplained": true,
+              "notices": [
+                "recipient_is_contract"
+              ]
+            },
+            "steps": [
+              {
+                "step": 1,
+                "kind": "native_transfer",
+                "status": "success",
+                "reasonCode": null,
+                "gasUsed": "21000",
+                "gasCost": "21000",
+                "maxGasCost": "21000",
+                "nativeChange": "-3",
+                "tokenChanges": []
+              },
+              {
+                "step": 2,
+                "kind": "native_transfer",
+                "status": "success",
+                "reasonCode": null,
+                "gasUsed": "21000",
+                "gasCost": "21000",
+                "maxGasCost": "21000",
+                "nativeChange": "-3",
+                "tokenChanges": []
+              },
+              {
+                "step": 3,
+                "kind": "native_transfer",
+                "status": "success",
+                "reasonCode": null,
+                "gasUsed": "21000",
+                "gasCost": "21000",
+                "maxGasCost": "21000",
+                "nativeChange": "-3",
+                "tokenChanges": []
+              }
+            ],
+            "total": {
+              "nativeChange": "-9",
+              "gasCost": "63000",
+              "maxGasCost": "63000",
+              "tokenChanges": []
+            }
+          },
+          "fullIntentHash": "0xcdc6faa88982baf9cbcddd702824f3e9282a6b8e10eb643cd237f03acc2e4acc",
+          "result": {
+            "status": "post_policy_denied",
+            "requestId": "03_post_gas_denials_continue_to_step_3",
+            "stage": "post_policy",
+            "stepIndex": 2,
+            "reasonCode": "gas_limit_exceeded",
+            "failures": [
+              {
+                "stepIndex": 2,
+                "reasonCode": "gas_limit_exceeded"
+              },
+              {
+                "stepIndex": 3,
+                "reasonCode": "gas_limit_exceeded"
+              }
+            ]
+          }
+        }
+      },
+      "assertions": {
+        "statusMatched": true,
+        "preBatchMatched": true,
+        "preStepDecisionsMatched": true,
+        "simulatedStepCountMatched": true,
+        "postStepDecisionsMatched": true,
+        "databaseMatched": true
+      }
+    },
+    {
+      "case": "04_all_checks_pass",
+      "input": {
+        "rawIntent": {
+          "version": "1",
+          "requestId": "04_all_checks_pass",
+          "chainId": 31337,
+          "account": {
+            "type": "eoa",
+            "address": "0xC0FFEE0000000000000000000000000000C0FFEE"
+          },
+          "steps": [
+            {
+              "kind": "native_transfer",
+              "to": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+              "value": "3",
+              "data": "0x"
+            },
+            {
+              "kind": "native_transfer",
+              "to": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+              "value": "3",
+              "data": "0x"
+            }
+          ]
+        },
+        "userConfigurables": {
+          "version": "1",
+          "supportedOperations": [
+            "native_transfer"
+          ],
+          "allowedChains": [
+            31337
+          ],
+          "maximumTransactionAmounts": [
+            {
+              "chainId": 31337,
+              "asset": "native",
+              "amount": "10"
+            }
+          ],
+          "maximumPromptAmounts": [
+            {
+              "chainId": 31337,
+              "asset": "native",
+              "amount": "20"
+            }
+          ],
+          "maximumGasCosts": [
+            {
+              "chainId": 31337,
+              "amount": "100000"
+            }
+          ],
+          "dailySpendingLimits": [],
+          "monthlySpendingLimits": [],
+          "autopay": {
+            "enabled": false,
+            "maximumTransactionAmount": "0"
+          }
+        },
+        "phoneBook": {
+          "version": "1",
+          "blocked": [
+            {
+              "address": "0x3333333333333333333333333333333333333333",
+              "reason": "Blocked in test phone book"
+            }
+          ]
+        },
+        "transactionHistoryRows": [],
+        "simulatorFixture": "Each reached step returns a successful deterministic report with maximum gas cost = 21000 × stepIndex."
+      },
+      "preBatchPolicy": {
+        "success": true,
+        "reason": "success"
+      },
+      "loop": [
+        {
+          "stepIndex": 1,
+          "access": {
+            "allowed": true
+          },
+          "prePolicy": {
+            "success": true,
+            "reason": "success"
+          },
+          "simulator": {
+            "version": "1",
+            "simulationId": "sim-1",
+            "requestId": "04_all_checks_pass",
+            "intentHash": "0x4551f121db82c9cf192549c264c04f5915e20be62e65b133ebd5bc55ffbeaf8a",
+            "chain": {
+              "chainId": 31337,
+              "blockNumber": "100",
+              "baseFeePerGas": "1"
+            },
+            "account": {
+              "type": "eoa",
+              "address": "0xC0FFEE0000000000000000000000000000C0FFEE"
+            },
+            "outcome": {
+              "allSucceeded": true,
+              "failedStep": null
+            },
+            "steps": [
+              {
+                "index": 1,
+                "kind": "native_transfer",
+                "status": "success",
+                "reasonCode": null,
+                "gasUsed": "21000",
+                "estimatedGasCost": "21000",
+                "maxGasCost": "21000"
+              }
+            ],
+            "gas": {
+              "estimated": "21000",
+              "maximum": "21000"
+            },
+            "accountState": {
+              "native": {
+                "before": "100",
+                "after": "97",
+                "change": "-3"
+              },
+              "tokens": []
+            },
+            "notices": [
+              "recipient_is_contract"
+            ],
+            "checks": {
+              "stateRestored": true,
+              "balanceChangesExplained": true
+            },
+            "durationMs": 1
+          },
+          "postPolicy": {
+            "success": true,
+            "reason": "success"
+          }
+        },
+        {
+          "stepIndex": 2,
+          "access": {
+            "allowed": true
+          },
+          "prePolicy": {
+            "success": true,
+            "reason": "success"
+          },
+          "simulator": {
+            "version": "1",
+            "simulationId": "sim-2",
+            "requestId": "04_all_checks_pass",
+            "intentHash": "0xd457628368863e6b99e57e9640036ee7fad4f659d37e080e1c8ca453b2c93f5d",
+            "chain": {
+              "chainId": 31337,
+              "blockNumber": "100",
+              "baseFeePerGas": "1"
+            },
+            "account": {
+              "type": "eoa",
+              "address": "0xC0FFEE0000000000000000000000000000C0FFEE"
+            },
+            "outcome": {
+              "allSucceeded": true,
+              "failedStep": null
+            },
+            "steps": [
+              {
+                "index": 1,
+                "kind": "native_transfer",
+                "status": "success",
+                "reasonCode": null,
+                "gasUsed": "21000",
+                "estimatedGasCost": "21000",
+                "maxGasCost": "21000"
+              },
+              {
+                "index": 2,
+                "kind": "native_transfer",
+                "status": "success",
+                "reasonCode": null,
+                "gasUsed": "21000",
+                "estimatedGasCost": "21000",
+                "maxGasCost": "21000"
+              }
+            ],
+            "gas": {
+              "estimated": "42000",
+              "maximum": "42000"
+            },
+            "accountState": {
+              "native": {
+                "before": "100",
+                "after": "94",
+                "change": "-6"
+              },
+              "tokens": []
+            },
+            "notices": [
+              "recipient_is_contract"
+            ],
+            "checks": {
+              "stateRestored": true,
+              "balanceChangesExplained": true
+            },
+            "durationMs": 1
+          },
+          "postPolicy": {
+            "success": true,
+            "reason": "success"
+          }
+        }
+      ],
+      "orchestratorResult": {
+        "status": "execution_succeeded",
+        "requestId": "04_all_checks_pass",
+        "stage": "execute",
+        "executedSteps": 2
+      },
+      "database": {
+        "table": "orchestrator_runs",
+        "status": "execution_succeeded",
+        "raw_json": {
+          "version": "1",
+          "requestId": "04_all_checks_pass",
+          "chainId": 31337,
+          "account": {
+            "type": "eoa",
+            "address": "0xC0FFEE0000000000000000000000000000C0FFEE"
+          },
+          "steps": [
+            {
+              "kind": "native_transfer",
+              "to": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+              "value": "3",
+              "data": "0x"
+            },
+            {
+              "kind": "native_transfer",
+              "to": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+              "value": "3",
+              "data": "0x"
+            }
+          ]
+        },
+        "final_json": {
+          "runId": "04_all_checks_pass",
+          "requestId": "04_all_checks_pass",
+          "steps": [
+            {
+              "stepIndex": 1,
+              "access": {
+                "allowed": true
+              },
+              "prePolicy": {
+                "allowed": true
+              },
+              "cumulativeIntentHash": "0x4551f121db82c9cf192549c264c04f5915e20be62e65b133ebd5bc55ffbeaf8a",
+              "report": {
+                "version": "1",
+                "simulationId": "sim-1",
+                "requestId": "04_all_checks_pass",
+                "intentHash": "0x4551f121db82c9cf192549c264c04f5915e20be62e65b133ebd5bc55ffbeaf8a",
+                "chain": {
+                  "chainId": 31337,
+                  "blockNumber": "100",
+                  "baseFeePerGas": "1"
+                },
+                "account": {
+                  "type": "eoa",
+                  "address": "0xC0FFEE0000000000000000000000000000C0FFEE"
+                },
+                "outcome": {
+                  "allSucceeded": true,
+                  "failedStep": null
+                },
+                "steps": [
+                  {
+                    "index": 1,
+                    "kind": "native_transfer",
+                    "status": "success",
+                    "reasonCode": null,
+                    "gasUsed": "21000",
+                    "estimatedGasCost": "21000",
+                    "maxGasCost": "21000"
+                  }
+                ],
+                "gas": {
+                  "estimated": "21000",
+                  "maximum": "21000"
+                },
+                "accountState": {
+                  "native": {
+                    "before": "100",
+                    "after": "97",
+                    "change": "-3"
+                  },
+                  "tokens": []
+                },
+                "notices": [
+                  "recipient_is_contract"
+                ],
+                "checks": {
+                  "stateRestored": true,
+                  "balanceChangesExplained": true
+                },
+                "durationMs": 1
+              },
+              "postPolicy": {
+                "allowed": true
+              },
+              "durationMs": 0
+            },
+            {
+              "stepIndex": 2,
+              "access": {
+                "allowed": true
+              },
+              "prePolicy": {
+                "allowed": true
+              },
+              "cumulativeIntentHash": "0xd457628368863e6b99e57e9640036ee7fad4f659d37e080e1c8ca453b2c93f5d",
+              "report": {
+                "version": "1",
+                "simulationId": "sim-2",
+                "requestId": "04_all_checks_pass",
+                "intentHash": "0xd457628368863e6b99e57e9640036ee7fad4f659d37e080e1c8ca453b2c93f5d",
+                "chain": {
+                  "chainId": 31337,
+                  "blockNumber": "100",
+                  "baseFeePerGas": "1"
+                },
+                "account": {
+                  "type": "eoa",
+                  "address": "0xC0FFEE0000000000000000000000000000C0FFEE"
+                },
+                "outcome": {
+                  "allSucceeded": true,
+                  "failedStep": null
+                },
+                "steps": [
+                  {
+                    "index": 1,
+                    "kind": "native_transfer",
+                    "status": "success",
+                    "reasonCode": null,
+                    "gasUsed": "21000",
+                    "estimatedGasCost": "21000",
+                    "maxGasCost": "21000"
+                  },
+                  {
+                    "index": 2,
+                    "kind": "native_transfer",
+                    "status": "success",
+                    "reasonCode": null,
+                    "gasUsed": "21000",
+                    "estimatedGasCost": "21000",
+                    "maxGasCost": "21000"
+                  }
+                ],
+                "gas": {
+                  "estimated": "42000",
+                  "maximum": "42000"
+                },
+                "accountState": {
+                  "native": {
+                    "before": "100",
+                    "after": "94",
+                    "change": "-6"
+                  },
+                  "tokens": []
+                },
+                "notices": [
+                  "recipient_is_contract"
+                ],
+                "checks": {
+                  "stateRestored": true,
+                  "balanceChangesExplained": true
+                },
+                "durationMs": 1
+              },
+              "postPolicy": {
+                "allowed": true
+              },
+              "durationMs": 0
+            }
+          ],
+          "resolvedIntent": {
+            "version": "1",
+            "requestId": "04_all_checks_pass",
+            "chainId": 31337,
+            "account": {
+              "type": "eoa",
+              "address": "0xC0FFEE0000000000000000000000000000C0FFEE"
+            },
+            "steps": [
+              {
+                "kind": "native_transfer",
+                "to": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+                "value": "3",
+                "data": "0x"
+              },
+              {
+                "kind": "native_transfer",
+                "to": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+                "value": "3",
+                "data": "0x"
+              }
+            ]
+          },
+          "preBatchPolicy": {
+            "allowed": true
+          },
+          "simulation": {
+            "simulation": {
+              "chainId": 31337,
+              "blockNumber": "100",
+              "forkPid": 4242,
+              "steps": 2,
+              "allSucceeded": true,
+              "failedStep": null,
+              "balanceChangesExplained": true,
+              "notices": [
+                "recipient_is_contract"
+              ]
+            },
+            "steps": [
+              {
+                "step": 1,
+                "kind": "native_transfer",
+                "status": "success",
+                "reasonCode": null,
+                "gasUsed": "21000",
+                "gasCost": "21000",
+                "maxGasCost": "21000",
+                "nativeChange": "-3",
+                "tokenChanges": []
+              },
+              {
+                "step": 2,
+                "kind": "native_transfer",
+                "status": "success",
+                "reasonCode": null,
+                "gasUsed": "21000",
+                "gasCost": "21000",
+                "maxGasCost": "21000",
+                "nativeChange": "-3",
+                "tokenChanges": []
+              }
+            ],
+            "total": {
+              "nativeChange": "-6",
+              "gasCost": "42000",
+              "maxGasCost": "42000",
+              "tokenChanges": []
+            }
+          },
+          "fullIntentHash": "0xd457628368863e6b99e57e9640036ee7fad4f659d37e080e1c8ca453b2c93f5d",
+          "approval": {
+            "approved": true,
+            "intentHash": "0xd457628368863e6b99e57e9640036ee7fad4f659d37e080e1c8ca453b2c93f5d",
+            "approvalId": "approval-1"
+          },
+          "wallet": {
+            "ok": true,
+            "executedSteps": 2
+          },
+          "result": {
+            "status": "execution_succeeded",
+            "requestId": "04_all_checks_pass",
+            "stage": "execute",
+            "executedSteps": 2
+          }
+        }
+      },
+      "assertions": {
+        "statusMatched": true,
+        "preBatchMatched": true,
+        "preStepDecisionsMatched": true,
+        "simulatedStepCountMatched": true,
+        "postStepDecisionsMatched": true,
+        "databaseMatched": true
+      }
+    },
+    {
+      "case": "05_daily_limit_denied_before_loop",
+      "input": {
+        "rawIntent": {
+          "version": "1",
+          "requestId": "05_daily_limit_denied_before_loop",
+          "chainId": 31337,
+          "account": {
+            "type": "eoa",
+            "address": "0xC0FFEE0000000000000000000000000000C0FFEE"
+          },
+          "steps": [
+            {
+              "kind": "native_transfer",
+              "to": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+              "value": "3",
+              "data": "0x"
+            },
+            {
+              "kind": "native_transfer",
+              "to": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+              "value": "3",
+              "data": "0x"
+            }
+          ]
+        },
+        "userConfigurables": {
+          "version": "1",
+          "supportedOperations": [
+            "native_transfer"
+          ],
+          "allowedChains": [
+            31337
+          ],
+          "maximumTransactionAmounts": [
+            {
+              "chainId": 31337,
+              "asset": "native",
+              "amount": "10"
+            }
+          ],
+          "maximumPromptAmounts": [
+            {
+              "chainId": 31337,
+              "asset": "native",
+              "amount": "20"
+            }
+          ],
+          "maximumGasCosts": [
+            {
+              "chainId": 31337,
+              "amount": "100000"
+            }
+          ],
+          "dailySpendingLimits": [
+            {
+              "chainId": 31337,
+              "asset": "native",
+              "amount": "10"
+            }
+          ],
+          "monthlySpendingLimits": [],
+          "autopay": {
+            "enabled": false,
+            "maximumTransactionAmount": "0"
+          }
+        },
+        "phoneBook": {
+          "version": "1",
+          "blocked": [
+            {
+              "address": "0x3333333333333333333333333333333333333333",
+              "reason": "Blocked in test phone book"
+            }
+          ]
+        },
+        "transactionHistoryRows": [
+          {
+            "userId": "user-1",
+            "chainId": 31337,
+            "asset": "native",
+            "amount": "5",
+            "timestampNs": "1799996400000000000"
+          },
+          {
+            "userId": "user-1",
+            "chainId": 31337,
+            "asset": "native",
+            "amount": "5",
+            "timestampNs": "1799136000000000000"
+          }
+        ],
+        "simulatorFixture": "Each reached step returns a successful deterministic report with maximum gas cost = 21000 × stepIndex."
+      },
+      "preBatchPolicy": {
+        "success": false,
+        "reason": "DAILY_SPENDING_LIMIT_EXCEEDED: Transactions in the past 24 hours plus this prompt exceed your configured limit."
+      },
+      "loop": [],
+      "orchestratorResult": {
+        "status": "pre_policy_denied",
+        "requestId": "05_daily_limit_denied_before_loop",
+        "stage": "pre_policy",
+        "stepIndex": null,
+        "reasonCode": "daily_spending_limit_exceeded"
+      },
+      "database": {
+        "table": "orchestrator_runs",
+        "status": "pre_policy_denied",
+        "raw_json": {
+          "version": "1",
+          "requestId": "05_daily_limit_denied_before_loop",
+          "chainId": 31337,
+          "account": {
+            "type": "eoa",
+            "address": "0xC0FFEE0000000000000000000000000000C0FFEE"
+          },
+          "steps": [
+            {
+              "kind": "native_transfer",
+              "to": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+              "value": "3",
+              "data": "0x"
+            },
+            {
+              "kind": "native_transfer",
+              "to": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+              "value": "3",
+              "data": "0x"
+            }
+          ]
+        },
+        "final_json": {
+          "runId": "05_daily_limit_denied_before_loop",
+          "requestId": "05_daily_limit_denied_before_loop",
+          "steps": [],
+          "resolvedIntent": {
+            "version": "1",
+            "requestId": "05_daily_limit_denied_before_loop",
+            "chainId": 31337,
+            "account": {
+              "type": "eoa",
+              "address": "0xC0FFEE0000000000000000000000000000C0FFEE"
+            },
+            "steps": [
+              {
+                "kind": "native_transfer",
+                "to": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+                "value": "3",
+                "data": "0x"
+              },
+              {
+                "kind": "native_transfer",
+                "to": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+                "value": "3",
+                "data": "0x"
+              }
+            ]
+          },
+          "preBatchPolicy": {
+            "allowed": false,
+            "reasonCode": "daily_spending_limit_exceeded"
+          },
+          "result": {
+            "status": "pre_policy_denied",
+            "requestId": "05_daily_limit_denied_before_loop",
+            "stage": "pre_policy",
+            "stepIndex": null,
+            "reasonCode": "daily_spending_limit_exceeded"
+          }
+        }
+      },
+      "assertions": {
+        "statusMatched": true,
+        "preBatchMatched": true,
+        "preStepDecisionsMatched": true,
+        "simulatedStepCountMatched": true,
+        "postStepDecisionsMatched": true,
+        "databaseMatched": true
+      }
+    },
+    {
+      "case": "06_monthly_limit_denied_before_loop",
+      "input": {
+        "rawIntent": {
+          "version": "1",
+          "requestId": "06_monthly_limit_denied_before_loop",
+          "chainId": 31337,
+          "account": {
+            "type": "eoa",
+            "address": "0xC0FFEE0000000000000000000000000000C0FFEE"
+          },
+          "steps": [
+            {
+              "kind": "native_transfer",
+              "to": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+              "value": "3",
+              "data": "0x"
+            },
+            {
+              "kind": "native_transfer",
+              "to": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+              "value": "3",
+              "data": "0x"
+            }
+          ]
+        },
+        "userConfigurables": {
+          "version": "1",
+          "supportedOperations": [
+            "native_transfer"
+          ],
+          "allowedChains": [
+            31337
+          ],
+          "maximumTransactionAmounts": [
+            {
+              "chainId": 31337,
+              "asset": "native",
+              "amount": "10"
+            }
+          ],
+          "maximumPromptAmounts": [
+            {
+              "chainId": 31337,
+              "asset": "native",
+              "amount": "20"
+            }
+          ],
+          "maximumGasCosts": [
+            {
+              "chainId": 31337,
+              "amount": "100000"
+            }
+          ],
+          "dailySpendingLimits": [],
+          "monthlySpendingLimits": [
+            {
+              "chainId": 31337,
+              "asset": "native",
+              "amount": "14"
+            }
+          ],
+          "autopay": {
+            "enabled": false,
+            "maximumTransactionAmount": "0"
+          }
+        },
+        "phoneBook": {
+          "version": "1",
+          "blocked": [
+            {
+              "address": "0x3333333333333333333333333333333333333333",
+              "reason": "Blocked in test phone book"
+            }
+          ]
+        },
+        "transactionHistoryRows": [
+          {
+            "userId": "user-1",
+            "chainId": 31337,
+            "asset": "native",
+            "amount": "5",
+            "timestampNs": "1799996400000000000"
+          },
+          {
+            "userId": "user-1",
+            "chainId": 31337,
+            "asset": "native",
+            "amount": "5",
+            "timestampNs": "1799136000000000000"
+          }
+        ],
+        "simulatorFixture": "Each reached step returns a successful deterministic report with maximum gas cost = 21000 × stepIndex."
+      },
+      "preBatchPolicy": {
+        "success": false,
+        "reason": "MONTHLY_SPENDING_LIMIT_EXCEEDED: Transactions in the past 30 days plus this prompt exceed your configured limit."
+      },
+      "loop": [],
+      "orchestratorResult": {
+        "status": "pre_policy_denied",
+        "requestId": "06_monthly_limit_denied_before_loop",
+        "stage": "pre_policy",
+        "stepIndex": null,
+        "reasonCode": "monthly_spending_limit_exceeded"
+      },
+      "database": {
+        "table": "orchestrator_runs",
+        "status": "pre_policy_denied",
+        "raw_json": {
+          "version": "1",
+          "requestId": "06_monthly_limit_denied_before_loop",
+          "chainId": 31337,
+          "account": {
+            "type": "eoa",
+            "address": "0xC0FFEE0000000000000000000000000000C0FFEE"
+          },
+          "steps": [
+            {
+              "kind": "native_transfer",
+              "to": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+              "value": "3",
+              "data": "0x"
+            },
+            {
+              "kind": "native_transfer",
+              "to": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+              "value": "3",
+              "data": "0x"
+            }
+          ]
+        },
+        "final_json": {
+          "runId": "06_monthly_limit_denied_before_loop",
+          "requestId": "06_monthly_limit_denied_before_loop",
+          "steps": [],
+          "resolvedIntent": {
+            "version": "1",
+            "requestId": "06_monthly_limit_denied_before_loop",
+            "chainId": 31337,
+            "account": {
+              "type": "eoa",
+              "address": "0xC0FFEE0000000000000000000000000000C0FFEE"
+            },
+            "steps": [
+              {
+                "kind": "native_transfer",
+                "to": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+                "value": "3",
+                "data": "0x"
+              },
+              {
+                "kind": "native_transfer",
+                "to": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+                "value": "3",
+                "data": "0x"
+              }
+            ]
+          },
+          "preBatchPolicy": {
+            "allowed": false,
+            "reasonCode": "monthly_spending_limit_exceeded"
+          },
+          "result": {
+            "status": "pre_policy_denied",
+            "requestId": "06_monthly_limit_denied_before_loop",
+            "stage": "pre_policy",
+            "stepIndex": null,
+            "reasonCode": "monthly_spending_limit_exceeded"
+          }
+        }
+      },
+      "assertions": {
+        "statusMatched": true,
+        "preBatchMatched": true,
+        "preStepDecisionsMatched": true,
+        "simulatedStepCountMatched": true,
+        "postStepDecisionsMatched": true,
+        "databaseMatched": true
+      }
+    }
+  ]
+}
