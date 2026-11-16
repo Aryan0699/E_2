@@ -1,6 +1,7 @@
 import type { IntentHash } from './execution-intent.js';
 import type { TransactionRequest } from './transaction-request.js';
 import type { SimulationSummary } from '../orchestrator/simulation-summary.js';
+import type { StepPlan } from '../orchestrator/orchestrator.result.js';
 
 /**
  * An execution ticket is the checked request waiting for the user's own wallet: created when prepare() ends with
@@ -80,6 +81,12 @@ export interface ExecutionTicket {
    * Null for tickets stored before it was recorded.
    */
   readonly simulation: SimulationSummary | null;
+  /**
+   * How these steps relate to the proposal: `keptSteps[i]` is the proposal's number of transaction request i+1;
+   * `droppedSteps` failed in simulation and were removed before the handoff. Null for tickets stored before this
+   * was recorded (nothing was dropped then).
+   */
+  readonly plan: StepPlan | null;
   readonly transactionRequests: readonly TransactionRequest[];
   readonly stepCount: number;
   /** Steps confirmed on chain so far. */

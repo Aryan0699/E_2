@@ -47,6 +47,7 @@ Both run the same checks (steps 1–2 below) and differ only in what happens aft
 | | `prepare(intent, context)` | `run(intent, context)` |
 |---|---|---|
 | Use when | the **user** holds the keys (browser or mobile wallet): the normal case | the **host** can approve and sign in-process (a server-owned wallet, the local development wallet) |
+| A step fails in simulation | removed; the remaining steps are checked again from scratch (see below) | the run stops (`simulation_failed`): all or nothing |
 | After the checks | builds the handoff and stops with `awaiting_signature` | `approvalManager` → `walletExecutionAdapter` (steps 3–5) |
 | Signs anything | never | through the wallet adapter |
 | Model gets | `awaiting_signature`, `ticketId`, `stepCount` and a simulation digest (codes only) | the final status |
@@ -81,9 +82,12 @@ They are built from the fields every step shares, never from the step kind, so n
        f. policyEngine.evaluatePostSimulation(N, cumulative, report) deny ──► post_policy_denied
      finally: session.close()  (the fork is destroyed before approval)
                          │
+  prepare() only: a step that failed in simulation (2e) is removed, and 2 runs again on the remaining steps:
+     new cumulative hashes, every policy again, a fresh fork. Repeats until every remaining step passes.
   prepare() stops here:
-     HANDOFF  hostOnly.handoff = {intentHash: hash(resolved), chainId, transactionRequests (one per step)}
-          ──► awaiting_signature {stepCount, simulation digest}
+     HANDOFF  hostOnly.handoff = {intentHash: hash(checked intent), chainId, simulatedBlock, account,
+                                  transactionRequests (one per remaining step), plan}
+          ──► awaiting_signature {ticketId, stepCount, droppedSteps, simulation digest}
 
   run() continues:
   3. fullIntentHash = hash(resolved intent)   (= the last step's hash)
@@ -103,6 +107,33 @@ step 2: [access ∥ pre] → run s2 (on top of s1)       → hash ✓ → ok ✓
 step 3: [access ∥ pre] → run s3 (on top of s1, s2)   → hash ✓ → ok ✓ → post ✓
 close fork → approval(hash of s1..s3) → wallet: s1 → s2 → s3
 ```
+
+## Removing failed steps (prepare only)
+
+When the user's wallet signs, a proposal whose step N would fail on chain is not thrown away: `prepare()` removes
+that step and checks the remaining ones again **from scratch**, because removing a step changes the state later
+steps run on and the totals the policies judge. The user then approves the reduced request (its own hash) and sees
+which steps were removed and why. No model is involved: the model proposes once and is told the outcome.
+
+```
+[1,2,3,4,5]  → step 4 fails (not_enough_eth) → remove 4
+[1,2,3,5]    → every check and a fresh simulation again → all pass → handoff
+```
+
+| Removed | Not removed: the run stops as before |
+|---|---|
+| a step the simulation says would fail (`simulation_failed` with a `failedStep`) | a policy or access deny: a rule must not be sidestepped by dropping the step it caught |
+| | a simulator error (`errorCode`, possibly retryable) or an integrity failure |
+| | the last remaining step (nothing would be left) |
+| | any step of a request that pins nonces (they must stay consecutive) |
+
+- Every step number reported (result, digest, `droppedSteps`, a later deny) is the **proposal's** number.
+- `hostOnly.handoff.plan` = `{ originalStepCount, keptSteps, droppedSteps }`: `keptSteps[i]` is the proposal's
+  number of transaction request i+1. The ticket stores it (`plan_json`); the app shows the removed steps.
+- `hostOnly.droppedSteps` keeps each removed step with the report that showed the failure.
+- `run()` never removes steps: a server-signed request stays all or nothing.
+- Steps that only make sense together (an approval and the swap that uses it) are not linked yet: if the swap fails
+  and is removed, the approval still passes and is kept. Mark such groups before relying on this for them.
 
 ## Rules
 
@@ -127,7 +158,7 @@ Never addresses, amounts, calldata, resolved references, error messages or simul
 | `access_denied`, `pre_policy_denied`, `post_policy_denied` | `stepIndex`, `reasonCode` |
 | `simulation_failed` | `stepIndex`, `failedStep` (step failed) or `errorCode` + `retryable` (simulator failed) |
 | `integrity_failed` | `stepIndex` or null, `check`: `request_id`, `chain_id`, `pre_policy_hash`, `report_hash`, `approval_hash` |
-| `awaiting_signature` | `prepare()` only. `ticketId` (the run's `runId`), `stepCount`, `simulation`: `allSucceeded`, `failedStep`, `balanceChangesExplained`, `notices` (codes), per step `stepIndex`, `kind`, `status`, `reasonCode` |
+| `awaiting_signature` | `prepare()` only. `ticketId` (the run's `runId`), `stepCount` (remaining steps), `droppedSteps` (`stepIndex`, `reasonCode` of each removed step), `simulation`: `allSucceeded`, `failedStep`, `balanceChangesExplained`, `notices` (codes), per step `stepIndex`, `kind`, `status`, `reasonCode` |
 | `approval_rejected` | `reasonCode` |
 | `execution_succeeded` | `executedSteps` |
 | `execution_failed` | `stepIndex`, `executedSteps` (null when unknown), `reasonCode` |

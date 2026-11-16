@@ -33,6 +33,7 @@ function baseTicket(overrides: Partial<Ticket> = {}): Ticket {
     executedSteps: 0,
     reasonCode: null,
     simulation: null,
+    plan: null,
     expiresAt: Date.now() + 60_000,
     createdAt: 0,
     updatedAt: 0,

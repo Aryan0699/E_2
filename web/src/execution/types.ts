@@ -69,6 +69,21 @@ export interface SimulationSummary {
   };
 }
 
+/** A proposal step removed before approval because it failed in simulation. Proposal numbering. */
+export interface DroppedStep {
+  readonly stepIndex: number;
+  readonly kind: string;
+  readonly reasonCode: string;
+}
+
+/** How the ticket's steps relate to the proposal (null on tickets from before this existed: nothing dropped). */
+export interface StepPlan {
+  readonly originalStepCount: number;
+  /** keptSteps[i] = the proposal's number of transaction request i+1. */
+  readonly keptSteps: readonly number[];
+  readonly droppedSteps: readonly DroppedStep[];
+}
+
 export interface Ticket {
   readonly id: string;
   readonly requestId: string;
@@ -82,6 +97,7 @@ export interface Ticket {
   readonly executedSteps: number;
   readonly reasonCode: string | null;
   readonly simulation: SimulationSummary | null;
+  readonly plan: StepPlan | null;
   /** Unix milliseconds. Only matters while awaiting approval. */
   readonly expiresAt: number;
   readonly createdAt: number;

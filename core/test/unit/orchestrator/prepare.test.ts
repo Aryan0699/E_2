@@ -33,6 +33,7 @@ test('prepare runs every check, closes the fork, and stops before approval and w
     stage: 'handoff',
     ticketId: 'run-1',
     stepCount: 3,
+    droppedSteps: [],
     simulation: {
       allSucceeded: true,
       failedStep: null,
@@ -83,9 +84,9 @@ test('a stop before handoff gives the same result as run() and no handoff', asyn
   const setups: Array<(h: Harness) => void> = [
     (h) => { h.access = () => ({ allowed: false, reasonCode: 'blocked' }); },
     (h) => { h.post = (i) => (i.stepIndex === 2 ? { allowed: false, reasonCode: 'limit' } : { allowed: true }); },
-    (h) => { h.runStep = (n) => reportFor(n, { outcome: { allSucceeded: false, failedStep: n } }); },
     (h) => { h.runStep = (n) => reportFor(n, { intentHash: WRONG_HASH }); },
     (h) => { h.resolve = () => { throw new Error(SECRET_ERROR); }; },
+    (h) => { h.runStep = () => { throw new SimulatorError('RPC_UNAVAILABLE', 'rpc', SECRET_ERROR); }; },
   ];
   for (const [index, setup] of setups.entries()) {
     const viaPrepare = new Harness();

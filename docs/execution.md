@@ -106,6 +106,8 @@ transaction requests, with the user's real addresses and amounts: show them to t
 | `reason_code` | why it ended (failed, rejected, expired); null otherwise |
 | `requests_json` | the unsigned transaction requests, in step order |
 | `simulated_block` | the block the simulation forked from (migration 6); a transaction mined at or before it is not for this ticket |
+| `simulation_json` | the per-step simulation summary for the review screen (migration 7) |
+| `plan_json` | `{ originalStepCount, keptSteps, droppedSteps }`: which proposal steps the ticket holds and which were removed because they failed in simulation (migration 8; see [orchestrator.md](orchestrator.md#removing-failed-steps-prepare-only)) |
 | `created_at`, `updated_at`, `expires_at` | unix milliseconds |
 
 ## Agent tools (MCP)

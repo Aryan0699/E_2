@@ -78,6 +78,9 @@ export function ExecutionPanel({ api, ticketId }: { readonly api: ExecutionApi; 
   const rightAccount = connection.address?.toLowerCase() === expected.toLowerCase();
   const expiresIn = ticket.status === 'awaiting_approval' ? Math.max(0, ticket.expiresAt - now) : undefined;
   const simulation = ticket.simulation;
+  const dropped = ticket.plan?.droppedSteps ?? [];
+  /** The proposal's number of a ticket step (they differ once a failed step was removed). */
+  const originalNumber = (stepIndex: number) => ticket.plan?.keptSteps[stepIndex - 1] ?? stepIndex;
 
   async function run(start: TicketUpdate) {
     setBusy(true);
@@ -159,15 +162,31 @@ export function ExecutionPanel({ api, ticketId }: { readonly api: ExecutionApi; 
         </div>
       )}
 
+      {dropped.length > 0 && (
+        <div className="card removed">
+          <h2>Removed before approval</h2>
+          <p className="muted">
+            {dropped.length === 1 ? 'This step' : 'These steps'} would fail on chain, so {dropped.length === 1 ? 'it was' : 'they were'} taken
+            out. The remaining {ticket.stepCount === 1 ? 'step was' : `${ticket.stepCount} steps were`} checked again without{' '}
+            {dropped.length === 1 ? 'it' : 'them'}. Approving sends only the steps below.
+          </p>
+          <ul>
+            {dropped.map((step) => (
+              <li key={step.stepIndex}>Step {step.stepIndex}: {reasonText(step.reasonCode)}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+
       <div className="card">
-        <h2>Steps</h2>
+        <h2>{dropped.length > 0 ? `Steps to send (${ticket.stepCount} of ${ticket.plan?.originalStepCount ?? ticket.stepCount})` : 'Steps'}</h2>
         <ol className="steps">
           {ticket.transactionRequests.map((request) => {
             const description = describeRequest(request, simulation);
             const record = steps.find((step) => step.stepIndex === request.stepIndex);
             const simulated = simulation?.steps.find((step) => step.step === request.stepIndex);
             return (
-              <li key={request.stepIndex}>
+              <li key={request.stepIndex} value={originalNumber(request.stepIndex)}>
                 <div className="step-title">
                   {description.kind === 'native_transfer' && <>Send {description.amount} to <code title={description.to}>{shortAddress(description.to)}</code></>}
                   {description.kind === 'token_transfer' && <>Send {description.amount} {description.symbol ?? <code title={description.token}>{shortAddress(description.token)}</code>} to <code title={description.to}>{shortAddress(description.to)}</code></>}

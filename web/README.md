@@ -34,6 +34,10 @@ Approve and send   → POST approve(intentHash)
 Decline            → POST reject          (also when the user declines in the wallet)
 ```
 
+**Removed steps are shown.** If the proposal had steps that would fail on chain, the backend removed them and
+checked the rest again; the screen lists them under "Removed before approval" with the reason, and numbers the
+remaining steps as the proposal did. Approving sends only the remaining steps.
+
 **Never sends twice.** A sent hash is kept in `localStorage` until the backend has it. After a reload, the runner
 reports the kept hash, or waits for a step the backend already has, instead of asking the wallet again.
 **Wrong account** (connected ≠ the ticket's account) sends nothing.
