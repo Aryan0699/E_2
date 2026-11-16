@@ -27,8 +27,36 @@ export function tempDir(t: { after: (fn: () => void) => void }): string {
   return dir;
 }
 
+let pythonPath: string | undefined;
+
+/**
+ * Absolute path of a working Python interpreter, found once per process. Tries, in order:
+ * TEST_PYTHON, the firewall's venv (Windows or Unix layout), `python3`, then `python`.
+ * Each candidate must actually run, so the Windows Store `python3` stub is skipped.
+ */
 export function systemPython(): string {
-  return execFileSync('python3', ['-c', 'import sys; print(sys.executable)'], { encoding: 'utf8' }).trim();
+  if (pythonPath !== undefined) return pythonPath;
+  const venv = path.join(REPO_ROOT, 'input_firewall', '.venv');
+  const candidates = [
+    process.env['TEST_PYTHON'],
+    path.join(venv, 'Scripts', 'python.exe'),
+    path.join(venv, 'bin', 'python'),
+    'python3',
+    'python',
+  ].filter((candidate): candidate is string => Boolean(candidate));
+
+  for (const candidate of candidates) {
+    try {
+      const executable = execFileSync(candidate, ['-c', 'import sys; print(sys.executable)'], {
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'ignore'],
+      }).trim();
+      if (executable) return (pythonPath = executable);
+    } catch {
+      // Missing or not runnable: try the next one.
+    }
+  }
+  throw new Error(`No working Python found; set TEST_PYTHON. Tried: ${candidates.join(', ')}`);
 }
 
 export function testConfig(overrides: Record<string, string>): AppConfig {

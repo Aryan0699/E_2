@@ -40,8 +40,10 @@ const EnvSchema = z.object({
   MCP_CWD: z.string().default("../../core"),
   MCP_ALLOWED_TOOLS: csv.default(["read_chain", "get_abi", "get_sol_code", "fiat_fetch"]),
 
-  STORE: z.enum(["memory", "sqlite", "core-db"]).default("sqlite"),
+  STORE: z.enum(["memory", "sqlite", "core-db"]).default("core-db"),
   SQLITE_PATH: z.string().min(1).default("./data/agent.db"),
+  // core/ folder (relative to this package). STORE=core-db reads core/.env from here.
+  CORE_ROOT: z.string().min(1).default("../../core"),
   HISTORY_LIMIT: z.coerce.number().int().min(0).max(100).default(10),
 
   EXECUTOR_MAX_TURNS: z.coerce.number().int().min(1).max(50).default(6),
@@ -51,7 +53,7 @@ const EnvSchema = z.object({
 export interface AppConfig {
   openai: { apiKey: string; model: string; baseURL: string | null; api: "responses" | "chat_completions" };
   mcp: { command: string; args: string[]; cwd: string; allowedTools: string[] };
-  store: { kind: "memory" | "sqlite" | "core-db"; sqlitePath: string; historyLimit: number };
+  store: { kind: "memory" | "sqlite" | "core-db"; sqlitePath: string; coreRoot: string; historyLimit: number };
   executor: { maxTurns: number };
   planner: { maxSteps: number };
 }
@@ -72,7 +74,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       api: e.OPENAI_API ?? (e.OPENAI_BASE_URL ? "chat_completions" : "responses"),
     },
     mcp: { command: e.MCP_COMMAND, args: e.MCP_ARGS, cwd: path.resolve(PACKAGE_ROOT, e.MCP_CWD), allowedTools: e.MCP_ALLOWED_TOOLS },
-    store: { kind: e.STORE, sqlitePath: path.resolve(PACKAGE_ROOT, e.SQLITE_PATH), historyLimit: e.HISTORY_LIMIT },
+    store: { kind: e.STORE, sqlitePath: path.resolve(PACKAGE_ROOT, e.SQLITE_PATH), coreRoot: path.resolve(PACKAGE_ROOT, e.CORE_ROOT), historyLimit: e.HISTORY_LIMIT },
     executor: { maxTurns: e.EXECUTOR_MAX_TURNS },
     planner: { maxSteps: e.PLANNER_MAX_STEPS },
   };

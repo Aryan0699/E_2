@@ -72,8 +72,11 @@ interface CheckOptions {
 /**
  * Runs one request through the access layer. Both entry points share the same checks:
  *
- *   resolve → for each step N (strictly in order): [access ∥ pre-policy] → simulate steps 1..N → integrity →
- *   post-policy
+ *   resolve → pre-batch policy (once, on every resolved step) → for each step N (strictly in order):
+ *   [access ∥ pre-policy] → simulate steps 1..N → integrity → post-policy
+ *
+ * Pre-policy, access, integrity and simulator failures stop the run at once. Post-policy denials are collected
+ * while later steps still run, and the run then stops with all of them (post_policy_denied, `failures`).
  *
  * then
  *
@@ -84,8 +87,8 @@ interface CheckOptions {
  *   run()      → approval bound to the full intent hash → wallet adapter. Use this only when the host itself can
  *                approve and sign in-process (a server-owned wallet, the local development wallet).
  *
- * Every failure, deny or unexpected throw stops the run (fail closed). Simulation uses one private fork per request
- * (a session): step N runs on top of steps 1..N-1, and the fork is destroyed before approval or handoff.
+ * Simulation uses one private fork per request (a session): step N runs on top of steps 1..N-1, and the fork is
+ * destroyed before approval or handoff.
  */
 export class Orchestrator {
   readonly #deps: OrchestratorDependencies;
@@ -163,7 +166,7 @@ export class Orchestrator {
     scope: RunScope,
     options: CheckOptions,
   ): Promise<Checked | OrchestratorResult> {
-    const { hostOnly, trace, internal, integrity } = scope;
+    const { requestId, hostOnly, trace, internal, integrity, deny } = scope;
 
     // 1. Resolve references once. Everything after this works on the resolved, validated, frozen intent.
     const resolveSpan = trace.stage('resolve');
@@ -180,6 +183,24 @@ export class Orchestrator {
       return integrity(resolveSpan, 'resolve', null, 'chain_id');
     }
     resolveSpan.finish({ decision: 'allow' });
+
+    // A complete-prompt limit must run once on all resolved steps, before any
+    // individual step is simulated. The detailed result stays host-only.
+    if (this.#deps.policyEngine.evaluatePreBatch) {
+      const batchSpan = trace.stage('pre_policy');
+      let batchDecision;
+      try {
+        batchDecision = await attempt(() => this.#deps.policyEngine.evaluatePreBatch!(resolved, context));
+      } catch (error) {
+        return internal(batchSpan, 'pre_policy', null, error);
+      }
+      hostOnly.preBatchPolicy = batchDecision;
+      if (batchDecision?.allowed !== true) {
+        const reasonCode = deny(batchSpan, batchDecision);
+        return { status: 'pre_policy_denied', requestId, stage: 'pre_policy', stepIndex: null, reasonCode };
+      }
+      batchSpan.finish({ decision: 'allow' });
+    }
 
     return options.dropFailedSteps
       ? this.#checkDroppingFailures(resolved, context, scope)
@@ -253,6 +274,7 @@ export class Orchestrator {
 
     // Steps, strictly one after another.
     const reports: SimulationReport[] = [];
+    const postPolicyFailures: Array<{ stepIndex: number; reasonCode: string }> = [];
     let session: SimulationSessionPort | undefined;
     try {
       for (let stepIndex = 1; stepIndex <= resolved.steps.length; stepIndex += 1) {
@@ -369,7 +391,9 @@ export class Orchestrator {
         step.postPolicy = postPolicy;
         if (postPolicy?.allowed !== true) {
           const reasonCode = deny(postSpan, postPolicy);
-          return { status: 'post_policy_denied', requestId, stage: 'post_policy', stepIndex, reasonCode };
+          postPolicyFailures.push({ stepIndex, reasonCode });
+          step.durationMs = Math.max(0, Math.round(this.#now() - stepStarted));
+          continue;
         }
         postSpan.finish({ decision: 'allow' });
         step.durationMs = Math.max(0, Math.round(this.#now() - stepStarted));
@@ -394,6 +418,17 @@ export class Orchestrator {
           durationMs: Math.max(0, Math.round(this.#now() - closeStarted)),
         });
       }
+    }
+
+    // Every post-policy denial was collected; any one of them stops the run, for prepare() and run() alike.
+    if (postPolicyFailures.length > 0) {
+      // The stored run names the full request these decisions were about.
+      hostOnly.fullIntentHash = hashExecutionIntent(resolved);
+      const first = postPolicyFailures[0]!;
+      return {
+        status: 'post_policy_denied', requestId, stage: 'post_policy',
+        stepIndex: first.stepIndex, reasonCode: first.reasonCode, failures: postPolicyFailures,
+      };
     }
 
     const identity = resolved.steps.map((_, offset) => offset + 1);
@@ -527,6 +562,13 @@ function toOriginalNumbering(result: OrchestratorResult, kept: readonly number[]
   if (!('stepIndex' in result) || result.stepIndex === null) return result;
   const stepIndex = original(result.stepIndex) as number;
   if (result.status === 'simulation_failed') return { ...result, stepIndex, failedStep: original(result.failedStep) };
+  if (result.status === 'post_policy_denied') {
+    return {
+      ...result,
+      stepIndex,
+      failures: result.failures.map((failure) => ({ ...failure, stepIndex: original(failure.stepIndex) as number })),
+    };
+  }
   return { ...result, stepIndex } as OrchestratorResult;
 }
 

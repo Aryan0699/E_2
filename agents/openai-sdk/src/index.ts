@@ -8,6 +8,7 @@ import type { ToolProvider } from "./ports/tool-provider.js";
 import { StdioToolProvider } from "./adapters/stdio-tool-provider.js";
 import { InMemoryStateStore } from "./adapters/in-memory-store.js";
 import { LocalSqliteStore } from "./adapters/local-sqlite-store.js";
+import { CoreDbStateStore } from "./adapters/core-db-store.js";
 import { createPlanner } from "./agent/planner.js";
 import { createExecutor, type ToolEvents } from "./agent/executor.js";
 import { createAnswerer } from "./agent/answerer.js";
@@ -20,7 +21,7 @@ export function createStore(config: AppConfig): StateStore {
     case "sqlite":
       return new LocalSqliteStore(config.store.sqlitePath);
     case "core-db":
-      throw new Error("STORE=core-db is not implemented yet (Step 7: CoreDbStateStore)");
+      return new CoreDbStateStore({ coreRoot: config.store.coreRoot });
   }
 }
 

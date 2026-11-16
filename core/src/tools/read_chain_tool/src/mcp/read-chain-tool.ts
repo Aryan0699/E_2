@@ -15,8 +15,8 @@
 // applies its own defaults and enforces its own cross-field rules.
 
 import { z } from "zod";
-import { defineTool, type ToolDef } from "../../../../mcp/define_tool.js";
-import { ToolError } from "../../../../mcp/utils/errors.js";
+import { defineTool, type ToolContext, type ToolDef } from "../../../../mcp/define_tool.js";
+import { ToolError, abortable } from "../../../../mcp/utils/errors.js";
 import { ReadChainError } from "../errors.js";
 import type { ReadFailure } from "../readers/common.js";
 import { AddressSchema, BlockRefSchema, HashSchema } from "../readers/common.js";
@@ -139,7 +139,7 @@ function toToolError(failure: ReadFailure): ToolError {
 
 // The MCP handler (registry.ts: `handler: readChain`). Returns the result object;
 // on failure throws the shared ToolError, which defineTool turns into isError.
-export async function readChain(args: ReadChainInput) {
+export async function readChain(args: ReadChainInput, ctx: ToolContext = {}) {
   const { operation, ...rest } = args as Record<string, unknown>;
   const op = OPERATIONS[operation as Operation];
   if (!op) {
@@ -158,7 +158,10 @@ export async function readChain(args: ReadChainInput) {
     }).toToolError();
   }
 
-  const result = await op.run(rest as never);
+  // viem reads take no per-call AbortSignal, so on cancel we stop waiting and
+  // return CANCELLED at once. The RPC call finishes in the background (it has
+  // its own 15s timeout) and its result is dropped; it is read-only, so this is safe.
+  const result = await abortable(op.run(rest as never), ctx.signal);
   if (!result.success) throw toToolError(result as ReadFailure);
 
   const { chain_id, data } = result;

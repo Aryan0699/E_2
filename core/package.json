@@ -18,7 +18,8 @@
     "test:sim-e2e": "RUN_SIMULATOR_E2E=1 node --env-file-if-exists=.env --import tsx --test \"test/integration/simulator/*.test.ts\"",
     "test:execution-e2e": "RUN_EXECUTION_E2E=1 node --env-file-if-exists=.env --import tsx --test \"test/integration/execution/*.test.ts\"",
     "db:seed": "node --env-file-if-exists=.env --import tsx scripts/seed-dev-data.ts",
-    "mcp:check": "node --env-file-if-exists=.env --import tsx scripts/check-mcp.ts"
+    "mcp:check": "node --env-file-if-exists=.env --import tsx scripts/check-mcp.ts",
+    "aborts:list": "node --env-file-if-exists=.env --import tsx scripts/list-aborts.ts"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.2",
@@ -27,6 +28,7 @@
     "crawlee": "3.18.2",
     "dotenv": "18.0.10",
     "pino": "^10.4.0",
+    "playwright": "^1.65.1",
     "viem": "2.57.19",
     "zod": "^4.6.7"
   },

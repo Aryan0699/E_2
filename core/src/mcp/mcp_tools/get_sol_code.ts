@@ -1,10 +1,13 @@
 // mcp_tools/get_sol_code.ts
+import { getConfig } from "../../config/env.js";
 import { z } from "zod";
-import { ToolError, invalidInput } from "../utils/errors.js";
+import { ToolError, cancelled, invalidInput, withTimeout } from "../utils/errors.js";
+import type { ToolContext } from "../define_tool.js";
 import { getContractAddress } from "../../tools/contract_reference.js";
 
 const ETHERSCAN_URL = "https://api.etherscan.io/v2/api";
-const TIMEOUT_MS = 10_000;
+// From HTTP_TIMEOUT_MS (config/env.ts); read per call so tests can override it.
+const timeoutMs = () => getConfig().tools.httpTimeoutMs;
 
 const ADDRESS_REGEX = /^0x[a-fA-F0-9]{40}$/;
 const IDENTIFIER = "[A-Za-z_$][A-Za-z0-9_$]*";
@@ -124,7 +127,7 @@ function parseSources(raw: string): Record<string, string> {
 }
 
 
-async function fetchSource(address: string, chainId: number): Promise<ContractSource> {
+async function fetchSource(address: string, chainId: number, signal?: AbortSignal): Promise<ContractSource> {
   const apiKey = process.env.ETHERSCAN_API_KEY;
   if (!apiKey) {
     // Server misconfiguration: logged in full, model gets the catalog's generic hint
@@ -144,10 +147,11 @@ async function fetchSource(address: string, chainId: number): Promise<ContractSo
 
   let res: Response;
   try {
-    res = await fetch(url, { signal: AbortSignal.timeout(TIMEOUT_MS) });
+    res = await fetch(url, { signal: withTimeout(signal, timeoutMs()) });
   } catch (e: any) {
+    if (signal?.aborted) throw cancelled(e);
     if (e?.name === "TimeoutError") {
-      throw new ToolError("TIMEOUT", `Etherscan did not respond within ${TIMEOUT_MS / 1000}s.`, { cause: e });
+      throw new ToolError("TIMEOUT", `Etherscan did not respond within ${timeoutMs() / 1000}s.`, { cause: e });
     }
     throw new ToolError("UPSTREAM_ERROR", "Could not reach Etherscan.", { cause: e });
   }
@@ -162,6 +166,7 @@ async function fetchSource(address: string, chainId: number): Promise<ContractSo
   try {
     data = await res.json();
   } catch (e) {
+    if (signal?.aborted) throw cancelled(e);
     throw new ToolError("UPSTREAM_ERROR", "Etherscan returned a response that is not JSON.", { cause: e });
   }
 
@@ -208,7 +213,8 @@ async function fetchSource(address: string, chainId: number): Promise<ContractSo
 }
 
 
-export async function getSolCode(input: GetSolCodeInput): Promise<string> {
+export async function getSolCode(input: GetSolCodeInput, ctx: ToolContext = {}): Promise<string> {
+  const { signal } = ctx;
   // Runtime validation (input may come from an LLM)
   const parsed = GetSolCodeSchema.safeParse(input);
   if (!parsed.success) throw invalidInput(parsed.error);
@@ -250,7 +256,7 @@ export async function getSolCode(input: GetSolCodeInput): Promise<string> {
     contract_address = resolved;
   }
 
-  const main = await fetchSource(contract_address, chain_id);
+  const main = await fetchSource(contract_address, chain_id, signal);
 
   // Proxy: the logic lives in the implementation, so fetch it too (one level only).
   // The implementation is listed first because that is usually what the caller wants.
@@ -258,14 +264,14 @@ export async function getSolCode(input: GetSolCodeInput): Promise<string> {
   const notes: string[] = [];
   if (main.implementation) {
     try {
-      const impl = await fetchSource(main.implementation, chain_id);
+      const impl = await fetchSource(main.implementation, chain_id, signal);
       sections.push({ label: `implementation ${main.implementation}`, files: impl.files });
       notes.push(
         `${contract_address} is a proxy. Its logic is in the implementation ${main.implementation}, shown first.`
       );
     } catch (e) {
       // The proxy source is already in hand, so degrade instead of failing the whole call
-      if (!(e instanceof ToolError) || e.code === "INTERNAL_ERROR") throw e;
+      if (!(e instanceof ToolError) || e.code === "INTERNAL_ERROR" || e.code === "CANCELLED") throw e;
       const why =
         e.code === "CONTRACT_NOT_VERIFIED" ? "is not verified" : `could not be fetched (${e.message})`;
       notes.push(

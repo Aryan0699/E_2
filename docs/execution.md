@@ -91,7 +91,7 @@ transitionExecutionTicket(ticketId, { from: 'awaiting_approval', to: 'approved' 
 
 ### Storage
 
-Tables `execution_tickets` (migration 5) and `execution_ticket_steps` (migration 6: one row per step with the
+Tables `execution_tickets` (migration 8) and `execution_ticket_steps` (migration 9: one row per step with the
 transaction hash, status, block and nonce; a hash is unique across all tickets) in the encrypted app database. `requests_json` holds the unsigned
 transaction requests, with the user's real addresses and amounts: show them to that user, never to the model.
 
@@ -105,9 +105,9 @@ transaction requests, with the user's real addresses and amounts: show them to t
 | `step_count`, `executed_steps` | steps to send, steps confirmed on chain |
 | `reason_code` | why it ended (failed, rejected, expired); null otherwise |
 | `requests_json` | the unsigned transaction requests, in step order |
-| `simulated_block` | the block the simulation forked from (migration 6); a transaction mined at or before it is not for this ticket |
-| `simulation_json` | the per-step simulation summary for the review screen (migration 7) |
-| `plan_json` | `{ originalStepCount, keptSteps, droppedSteps }`: which proposal steps the ticket holds and which were removed because they failed in simulation (migration 8; see [orchestrator.md](orchestrator.md#removing-failed-steps-prepare-only)) |
+| `simulated_block` | the block the simulation forked from (migration 9); a transaction mined at or before it is not for this ticket |
+| `simulation_json` | the per-step simulation summary for the review screen (migration 10) |
+| `plan_json` | `{ originalStepCount, keptSteps, droppedSteps }`: which proposal steps the ticket holds and which were removed because they failed in simulation (migration 11; see [orchestrator.md](orchestrator.md#removing-failed-steps-prepare-only)) |
 | `created_at`, `updated_at`, `expires_at` | unix milliseconds |
 
 ## Agent tools (MCP)

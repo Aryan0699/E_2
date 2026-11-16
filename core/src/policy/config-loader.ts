@@ -20,8 +20,10 @@ const UserConfigurablesSchema = z
     supportedOperations: z.array(z.enum(OPERATION_KINDS)).min(1),
     allowedChains: z.array(ChainId).min(1),
     maximumTransactionAmounts: z.array(AssetLimitSchema),
+    maximumPromptAmounts: z.array(AssetLimitSchema).default([]),
     maximumGasCosts: z.array(z.object({ chainId: ChainId, amount: Uint }).strict()),
     dailySpendingLimits: z.array(AssetLimitSchema),
+    monthlySpendingLimits: z.array(AssetLimitSchema).default([]),
     autopay: z.object({ enabled: z.boolean(), maximumTransactionAmount: Uint }).strict(),
   })
   .strict();
@@ -71,6 +73,9 @@ export function parseUserConfigurables(value: unknown, file = '<memory>'): UserC
     'transaction limit',
   );
   ensureUnique(file, parsed.data.maximumGasCosts.map((limit) => String(limit.chainId)), 'gas limit');
+  ensureUnique(file, parsed.data.maximumPromptAmounts.map((limit) => `${limit.chainId}:${limit.asset}`), 'prompt limit');
+  ensureUnique(file, parsed.data.dailySpendingLimits.map((limit) => `${limit.chainId}:${limit.asset}`), 'daily limit');
+  ensureUnique(file, parsed.data.monthlySpendingLimits.map((limit) => `${limit.chainId}:${limit.asset}`), 'monthly limit');
   return parsed.data;
 }
 
