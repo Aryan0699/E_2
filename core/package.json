@@ -15,6 +15,7 @@
     "sim": "node --env-file-if-exists=.env --import tsx scripts/simulate.ts",
     "orchestrate": "node --env-file-if-exists=.env --import tsx scripts/orchestrate.ts",
     "test:sim-e2e": "RUN_SIMULATOR_E2E=1 node --env-file-if-exists=.env --import tsx --test \"test/integration/simulator/*.test.ts\"",
+    "test:execution-e2e": "RUN_EXECUTION_E2E=1 node --env-file-if-exists=.env --import tsx --test \"test/integration/execution/*.test.ts\"",
     "db:seed": "node --env-file-if-exists=.env --import tsx scripts/seed-dev-data.ts",
     "mcp:check": "node --env-file-if-exists=.env --import tsx scripts/check-mcp.ts"
   },

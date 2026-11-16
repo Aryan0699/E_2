@@ -50,7 +50,7 @@ Both run the same checks (steps 1–2 below) and differ only in what happens aft
 | After the checks | builds the handoff and stops with `awaiting_signature` | `approvalManager` → `walletExecutionAdapter` (steps 3–5) |
 | Signs anything | never | through the wallet adapter |
 | Model gets | `awaiting_signature`, `ticketId`, `stepCount` and a simulation digest (codes only) | the final status |
-| Host gets | `hostOnly.handoff`: `intentHash`, `chainId`, `account`, `transactionRequests[]`; stores it as an execution ticket ([execution.md](execution.md)) | approval and wallet result |
+| Host gets | `hostOnly.handoff`: `intentHash`, `chainId`, `simulatedBlock`, `account`, `transactionRequests[]`; stores it as an execution ticket ([execution.md](execution.md)) | approval and wallet result |
 
 A user's wallet lives in their browser or device and cannot be driven from the backend, so with `prepare()` the
 approval, signing and sending happen in the client. The client shows the user what they are signing, the user

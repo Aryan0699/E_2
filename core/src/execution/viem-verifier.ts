@@ -1,0 +1,139 @@
+import {
+  TransactionNotFoundError,
+  TransactionReceiptNotFoundError,
+  WaitForTransactionReceiptTimeoutError,
+  createPublicClient,
+  http,
+  isAddressEqual,
+  type PublicClient,
+  type Transaction,
+  type TransactionReceipt,
+} from 'viem';
+
+import type { TransactionRequest } from '../domain/transaction-request.js';
+import type { ExecutionVerifier, MismatchField, Verification, VerifyInput } from './execution.types.js';
+
+/** The read calls the verifier makes. A viem PublicClient fits this shape; tests can pass a fake. */
+export type VerifierChainClient = Pick<
+  PublicClient,
+  'getChainId' | 'getTransaction' | 'waitForTransactionReceipt'
+>;
+
+export interface ViemVerifierOptions {
+  /** The client for a chain, or undefined when this host has no RPC for it. */
+  readonly clientFor: (chainId: number) => VerifierChainClient | undefined;
+  /** Blocks on top of the transaction before it counts. */
+  readonly confirmations: number;
+  /** How long one call waits for the receipt before answering `pending`. */
+  readonly receiptTimeoutMs: number;
+  readonly pollingIntervalMs?: number;
+}
+
+/**
+ * Verifies a transaction an EOA's wallet reported as sent, by reading the chain:
+ *
+ *   wait for the receipt (following a replacement, e.g. "speed up")
+ *   → from is the ticket's account?                 no → not_for_ticket (wrong_sender)
+ *   → mined after the simulated block?              no → not_for_ticket (mined_before_simulation)
+ *   → chainId, to, value, data, and any nonce/gas/fees the request fixes, equal?   no → mismatch (field)
+ *   → receipt status                                 success → confirmed · reverted → reverted
+ *
+ * Read-only: it never signs or sends.
+ */
+export function createViemExecutionVerifier(options: ViemVerifierOptions): ExecutionVerifier {
+  return {
+    async verify(input: VerifyInput): Promise<Verification> {
+      const { request, txHash, afterBlock } = input;
+      const client = options.clientFor(request.chainId);
+      if (!client) return { kind: 'unavailable', reason: 'no_rpc_for_chain' };
+
+      let replacement: Transaction | undefined;
+      let receipt: TransactionReceipt;
+      try {
+        if (await client.getChainId() !== request.chainId) return { kind: 'unavailable', reason: 'rpc_wrong_chain' };
+        receipt = await client.waitForTransactionReceipt({
+          hash: txHash,
+          confirmations: options.confirmations,
+          timeout: options.receiptTimeoutMs,
+          ...(options.pollingIntervalMs === undefined ? {} : { pollingInterval: options.pollingIntervalMs }),
+          onReplaced: (replaced) => {
+            replacement = replaced.transaction;
+          },
+        });
+      } catch (error) {
+        if (
+          error instanceof WaitForTransactionReceiptTimeoutError
+          || error instanceof TransactionNotFoundError
+          || error instanceof TransactionReceiptNotFoundError
+        ) {
+          return { kind: 'pending' };
+        }
+        return { kind: 'unavailable', reason: 'rpc_error' };
+      }
+
+      let transaction: Transaction;
+      try {
+        transaction = replacement ?? await client.getTransaction({ hash: receipt.transactionHash });
+      } catch {
+        return { kind: 'unavailable', reason: 'rpc_error' };
+      }
+
+      if (!isAddressEqual(transaction.from, request.from as `0x${string}`)) {
+        return { kind: 'not_for_ticket', reason: 'wrong_sender' };
+      }
+      if (receipt.blockNumber <= afterBlock) return { kind: 'not_for_ticket', reason: 'mined_before_simulation' };
+
+      const mined = {
+        txHash: transaction.hash,
+        blockNumber: receipt.blockNumber.toString(),
+        nonce: transaction.nonce,
+      };
+      const field = firstMismatch(transaction, request);
+      if (field) return { kind: 'mismatch', field, ...mined };
+      return { kind: receipt.status === 'success' ? 'confirmed' : 'reverted', ...mined };
+    },
+  };
+}
+
+/** The first field where the mined transaction differs from the request, or undefined when it matches. */
+export function firstMismatch(transaction: Transaction, request: TransactionRequest): MismatchField | undefined {
+  if (transaction.chainId !== request.chainId) return 'chain_id';
+  if (!transaction.to || !isAddressEqual(transaction.to, request.to as `0x${string}`)) return 'to';
+  if (transaction.value !== BigInt(request.value)) return 'value';
+  if (transaction.input.toLowerCase() !== request.data.toLowerCase()) return 'data';
+  if (request.nonce !== undefined && BigInt(transaction.nonce) !== BigInt(request.nonce)) return 'nonce';
+  if (request.gas !== undefined && transaction.gas !== BigInt(request.gas)) return 'gas';
+  if (request.maxFeePerGas !== undefined && transaction.maxFeePerGas !== BigInt(request.maxFeePerGas)) {
+    return 'max_fee_per_gas';
+  }
+  if (
+    request.maxPriorityFeePerGas !== undefined
+    && transaction.maxPriorityFeePerGas !== BigInt(request.maxPriorityFeePerGas)
+  ) {
+    return 'max_priority_fee_per_gas';
+  }
+  return undefined;
+}
+
+/** Builds a verifier whose clients come from the RPC URL configured for each chain (config.execution). */
+export function createConfiguredExecutionVerifier(config: {
+  readonly rpcUrls: Readonly<Record<number, string>>;
+  readonly confirmations: number;
+  readonly receiptTimeoutMs: number;
+  readonly rpcTimeoutMs: number;
+}): ExecutionVerifier {
+  const clients = new Map<number, VerifierChainClient>();
+  return createViemExecutionVerifier({
+    confirmations: config.confirmations,
+    receiptTimeoutMs: config.receiptTimeoutMs,
+    clientFor: (chainId) => {
+      const cached = clients.get(chainId);
+      if (cached) return cached;
+      const url = config.rpcUrls[chainId];
+      if (url === undefined) return undefined;
+      const client = createPublicClient({ transport: http(url, { timeout: config.rpcTimeoutMs, retryCount: 1 }) });
+      clients.set(chainId, client);
+      return client;
+    },
+  });
+}
