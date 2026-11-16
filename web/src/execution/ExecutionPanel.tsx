@@ -6,7 +6,15 @@ import type { ExecutionApi } from './api.js';
 import { noticeText, reasonText, statusText } from './labels.js';
 import { runTicket, type PendingHashStore, type RunnerOutcome, type RunnerProgress, type WalletPort } from './runner.js';
 import { describeRequest, formatSignedEth, formatTokenChange, shortAddress } from './transaction.js';
-import { FINAL_STATUSES, type Hex, type StepRecord, type TicketUpdate } from './types.js';
+import {
+  FINAL_STATUSES,
+  type DroppedStep,
+  type Hex,
+  type SimulationSummary,
+  type StepRecord,
+  type TicketUpdate,
+  type TransactionRequest,
+} from './types.js';
 import { useTicket } from './useTicket.js';
 
 /** localStorage, falling back to memory when storage is blocked (private windows). */
@@ -79,8 +87,16 @@ export function ExecutionPanel({ api, ticketId }: { readonly api: ExecutionApi; 
   const expiresIn = ticket.status === 'awaiting_approval' ? Math.max(0, ticket.expiresAt - now) : undefined;
   const simulation = ticket.simulation;
   const dropped = ticket.plan?.droppedSteps ?? [];
-  /** The proposal's number of a ticket step (they differ once a failed step was removed). */
-  const originalNumber = (stepIndex: number) => ticket.plan?.keptSteps[stepIndex - 1] ?? stepIndex;
+  const originalCount = ticket.plan?.originalStepCount ?? ticket.stepCount;
+  /** Every proposed step in the proposal's order: the ones to send and the ones removed after failing. */
+  const proposalSteps = Array.from({ length: originalCount }, (_, offset): ProposalStep | undefined => {
+    const number = offset + 1;
+    const keptAt = ticket.plan ? ticket.plan.keptSteps.indexOf(number) : offset;
+    const request = keptAt >= 0 ? ticket.transactionRequests[keptAt] : undefined;
+    if (request) return { kind: 'kept', number, request };
+    const removed = dropped.find((step) => step.stepIndex === number);
+    return removed ? { kind: 'removed', number, step: removed } : undefined;
+  }).filter((entry): entry is ProposalStep => entry !== undefined);
   // Button wording only. When steps were removed, say plainly what each choice does.
   const nothingSent = ticket.executedSteps === 0 && steps.length === 0;
   const passing = `${ticket.stepCount} passing step${ticket.stepCount === 1 ? '' : 's'}`;
@@ -171,38 +187,37 @@ export function ExecutionPanel({ api, ticketId }: { readonly api: ExecutionApi; 
       )}
 
       {dropped.length > 0 && (
-        <div className="card removed">
-          <h2>Removed before approval</h2>
-          <p className="muted">
-            {dropped.length === 1 ? 'This step' : 'These steps'} would fail on chain, so {dropped.length === 1 ? 'it was' : 'they were'} taken
-            out. The remaining {ticket.stepCount === 1 ? 'step was' : `${ticket.stepCount} steps were`} checked again without{' '}
-            {dropped.length === 1 ? 'it' : 'them'}.{' '}
-            {ticket.status === 'awaiting_approval' && <>“{sendLabel}” sends only the steps below; “{cancelLabel}” sends nothing.</>}
-          </p>
-          <ul>
-            {dropped.map((step) => (
-              <li key={step.stepIndex}>Step {step.stepIndex}: {reasonText(step.reasonCode)}</li>
-            ))}
-          </ul>
-        </div>
+        <p className="notice warn">
+          {dropped.length === 1 ? '1 step' : `${dropped.length} steps`} would fail on chain and {dropped.length === 1 ? 'was' : 'were'} removed;
+          the other {ticket.stepCount === 1 ? 'step was' : `${ticket.stepCount} steps were`} simulated again without {dropped.length === 1 ? 'it' : 'them'}.{' '}
+          {ticket.status === 'awaiting_approval' && <>“{sendLabel}” sends only the steps marked ✓; “{cancelLabel}” sends nothing.</>}
+        </p>
       )}
 
       <div className="card">
-        <h2>{dropped.length > 0 ? `Steps to send (${ticket.stepCount} of ${ticket.plan?.originalStepCount ?? ticket.stepCount})` : 'Steps'}</h2>
+        <h2>Simulation, step by step{dropped.length > 0 ? ` (${ticket.stepCount} of ${originalCount} will be sent)` : ''}</h2>
         <ol className="steps">
-          {ticket.transactionRequests.map((request) => {
-            const description = describeRequest(request, simulation);
-            const record = steps.find((step) => step.stepIndex === request.stepIndex);
-            const simulated = simulation?.steps.find((step) => step.step === request.stepIndex);
+          {proposalSteps.map((entry) => {
+            if (entry.kind === 'kept') {
+              const { request } = entry;
+              const record = steps.find((step) => step.stepIndex === request.stepIndex);
+              const simulated = simulation?.steps.find((step) => step.step === request.stepIndex);
+              return (
+                <li key={entry.number} value={entry.number}>
+                  <StepTitle request={request} simulation={simulation} />
+                  {simulated && <div className="ok">✓ Simulated: {formatSignedEth(simulated.nativeChange)}{simulated.tokenChanges.map((change) => `, ${formatTokenChange(change)}`).join('')}</div>}
+                  <StepState record={record} done={request.stepIndex <= ticket.executedSteps} />
+                </li>
+              );
+            }
+            const { step } = entry;
             return (
-              <li key={request.stepIndex} value={originalNumber(request.stepIndex)}>
-                <div className="step-title">
-                  {description.kind === 'native_transfer' && <>Send {description.amount} to <code title={description.to}>{shortAddress(description.to)}</code></>}
-                  {description.kind === 'token_transfer' && <>Send {description.amount} {description.symbol ?? <code title={description.token}>{shortAddress(description.token)}</code>} to <code title={description.to}>{shortAddress(description.to)}</code></>}
-                  {description.kind === 'contract_call' && <>Call <code title={description.to}>{shortAddress(description.to)}</code> ({description.selector}){description.amount !== '0 ETH' && <> with {description.amount}</>}</>}
-                </div>
-                {simulated && <div className="muted">Simulated: {formatSignedEth(simulated.nativeChange)}{simulated.tokenChanges.map((change) => `, ${formatTokenChange(change)}`).join('')}</div>}
-                <StepState record={record} done={request.stepIndex <= ticket.executedSteps} />
+              <li key={entry.number} value={entry.number} className="removed-step">
+                {step.to
+                  ? <StepTitle request={{ stepIndex: step.stepIndex, chainId: ticket.chainId, from: ticket.account.address, to: step.to, value: step.value ?? '0', data: step.data ?? '0x' }} simulation={simulation} />
+                  : <div className="step-title">Step {step.stepIndex}</div>}
+                <div className="warn">✗ Would fail: {reasonText(step.reasonCode)}{step.simulated ? ` (simulation: ${step.simulated.status})` : ''}</div>
+                <div className="muted">Removed — will not be sent.</div>
               </li>
             );
           })}
@@ -236,6 +251,21 @@ export function ExecutionPanel({ api, ticketId }: { readonly api: ExecutionApi; 
         <p>You approve exactly this checked request: <code className="wrap">{ticket.intentHash}</code></p>
       </details>
     </section>
+  );
+}
+
+type ProposalStep =
+  | { readonly kind: 'kept'; readonly number: number; readonly request: TransactionRequest }
+  | { readonly kind: 'removed'; readonly number: number; readonly step: DroppedStep };
+
+function StepTitle({ request, simulation }: { readonly request: TransactionRequest; readonly simulation: SimulationSummary | null }) {
+  const description = describeRequest(request, simulation);
+  return (
+    <div className="step-title">
+      {description.kind === 'native_transfer' && <>Send {description.amount} to <code title={description.to}>{shortAddress(description.to)}</code></>}
+      {description.kind === 'token_transfer' && <>Send {description.amount} {description.symbol ?? <code title={description.token}>{shortAddress(description.token)}</code>} to <code title={description.to}>{shortAddress(description.to)}</code></>}
+      {description.kind === 'contract_call' && <>Call <code title={description.to}>{shortAddress(description.to)}</code> ({description.selector}){description.amount !== '0 ETH' && <> with {description.amount}</>}</>}
+    </div>
   );
 }
 

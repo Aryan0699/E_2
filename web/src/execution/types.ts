@@ -74,6 +74,12 @@ export interface DroppedStep {
   readonly stepIndex: number;
   readonly kind: string;
   readonly reasonCode: string;
+  /** The step as proposed (absent on tickets from before this was recorded). */
+  readonly to?: string;
+  readonly value?: string;
+  readonly data?: string;
+  /** What the simulation reported for it. */
+  readonly simulated?: { readonly status: string; readonly gasUsed: string; readonly gasCost: string } | null;
 }
 
 /** How the ticket's steps relate to the proposal (null on tickets from before this existed: nothing dropped). */

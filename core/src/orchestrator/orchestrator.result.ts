@@ -152,12 +152,22 @@ export interface HostOnlyRecord {
   error?: unknown;
 }
 
-/** A proposal step removed before the handoff because it failed in simulation. Original numbering. */
+/**
+ * A proposal step removed before the handoff because it failed in simulation. Original numbering. HOST ONLY: holds
+ * the step's real recipient and amount so the user can see what was removed; the model gets stepIndex and
+ * reasonCode only.
+ */
 export interface DroppedStep {
   readonly stepIndex: number;
   readonly kind: string;
   /** Why the simulation failed it (e.g. not_enough_eth), or `step_failed` when the simulator gave no code. */
   readonly reasonCode: string;
+  /** The step as proposed. */
+  readonly to: string;
+  readonly value: string;
+  readonly data: string;
+  /** What the simulation reported for it: status (reverted, rejected…) and gas, when it said. */
+  readonly simulated: { readonly status: string; readonly gasUsed: string; readonly gasCost: string } | null;
 }
 
 /**

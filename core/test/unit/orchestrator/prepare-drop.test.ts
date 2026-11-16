@@ -85,7 +85,15 @@ test('a step that fails in simulation is removed and the rest are checked again 
   assert.deepEqual(handoff.plan, {
     originalStepCount: 3,
     keptSteps: [1, 3],
-    droppedSteps: [{ stepIndex: 2, kind: 'native_transfer', reasonCode: 'not_enough_eth' }],
+    droppedSteps: [{
+      stepIndex: 2,
+      kind: 'native_transfer',
+      reasonCode: 'not_enough_eth',
+      to: RECIPIENTS[1],
+      value: VALUES[1],
+      data: '0x',
+      simulated: { status: 'reverted', gasUsed: '21000', gasCost: '21000' },
+    }],
   });
   assert.equal(hostOnly.droppedSteps?.[0]?.report?.outcome.failedStep, 2, 'the failing report is kept for the record');
   assert.equal(hostOnly.steps.length, 2, 'the step record is the final pass');
@@ -164,6 +172,7 @@ test('dropping is traced, and nothing private reaches the result or the logs', a
     [dropped?.['stepIndex'], dropped?.['reasonCode'], dropped?.['remainingSteps']],
     [2, 'not_enough_eth', 2],
   );
+  // The removed step's recipient and amount are for the user's screen (host only), never the model.
   const visible = [JSON.stringify(result), ...harness.logLines].join('\n').toLowerCase();
   for (const secret of [...SECRETS, ...RECIPIENTS]) assert.ok(!visible.includes(secret.toLowerCase()), secret);
 });

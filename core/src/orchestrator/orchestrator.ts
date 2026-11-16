@@ -219,11 +219,18 @@ export class Orchestrator {
       if (!reducible || failed === null) return toOriginalNumbering(outcome, kept);
 
       const report = hostOnly.steps.at(-1)?.report;
-      const stepReason = report?.steps?.[failed - 1]?.reasonCode;
+      const simulatedStep = report?.steps?.[failed - 1];
+      const step = candidate.steps[failed - 1];
       const removed: DroppedStep = {
         stepIndex: kept[failed - 1] ?? failed,
-        kind: candidate.steps[failed - 1]?.kind ?? 'unknown',
-        reasonCode: typeof stepReason === 'string' ? safeReasonCode(stepReason) : 'step_failed',
+        kind: step?.kind ?? 'unknown',
+        reasonCode: typeof simulatedStep?.reasonCode === 'string' ? safeReasonCode(simulatedStep.reasonCode) : 'step_failed',
+        to: step?.to ?? '',
+        value: step?.value ?? '0',
+        data: step?.data ?? '0x',
+        simulated: simulatedStep
+          ? { status: String(simulatedStep.status), gasUsed: String(simulatedStep.gasUsed), gasCost: String(simulatedStep.estimatedGasCost) }
+          : null,
       };
       dropped.push(removed);
       (hostOnly.droppedSteps ??= []).push({ ...removed, ...(report ? { report } : {}) });
