@@ -28,6 +28,16 @@ export function printEvent(e: OrchestratorEvent): void {
       );
     case "answering":
       return console.error("[answer] writing final answer…");
+    case "waiting":
+      return console.error(`[waiting] ${e.kind} (question ${e.questionsAsked}) — answer below, or type /cancel`);
+    case "resumed":
+      return console.error(`[resumed] ${e.kind}${e.stepId ? ` at ${e.stepId}` : ""}`);
+    case "reask":
+      return console.error(`[waiting] reply judged "${e.verdict}" (re-ask ${e.count})`);
+    case "expired":
+      return console.error(`[expired] previous question timed out after ${Math.round(e.waitedMs / 1000)}s; treating this as a new request`);
+    case "cancelled":
+      return console.error(`[cancelled] ${e.reason}`);
   }
 }
 
@@ -65,13 +75,15 @@ export async function runCli(config: AppConfig, argv: string[], createApp: Creat
   process.once("SIGINT", () => void shutdown().then(() => process.exit(130)));
 
   try {
+    // The async iterator buffers lines typed (or piped) while the agent is still
+    // working; rl.question() would silently drop them.
+    const lines = rl[Symbol.asyncIterator]();
     while (!closing) {
-      let line: string;
-      try {
-        line = (await rl.question("\nyou> ")).trim();
-      } catch {
-        break; // stdin closed (EOF)
-      }
+      rl.setPrompt("\nyou> ");
+      rl.prompt();
+      const next = await lines.next();
+      if (next.done) break; // stdin closed (EOF)
+      const line = String(next.value).trim();
       if (!line) continue;
       if (line === "exit" || line === "quit") break;
       try {

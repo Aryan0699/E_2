@@ -1,7 +1,7 @@
 // core-db-store.ts
 // StateStore on core's encrypted application database (core/data/app.db), through
-// the helpers documented in core/src/db/README. Tables come from core migration 3
-// (create_agent_tables). This is the ONLY file in the agent that imports core's DB code.
+// the helpers documented in core/src/db/README. Tables come from core migrations 5
+// (create_agent_tables) and 6 (agent_runs_clarification). This is the ONLY file in the agent that imports core's DB code.
 //
 // - Uses only query / queryOne / execute / transaction. Never getDb(): the raw
 //   connection is not needed and would allow things like PRAGMA rekey.
@@ -23,7 +23,29 @@ import {
 import { loadConfig as loadCoreConfig } from "../../../../core/src/config/env.js";
 import { createLogger } from "../../../../core/src/logger/logger.js";
 import type { KeyProvider } from "../../../../core/src/connectors/sqlcipher/index.js";
-import type { ChatMessage, MessageRole, Plan, RunStatus, StateStore, StepResult } from "../ports/state-store.js";
+import type {
+  ChatMessage,
+  Clarification,
+  MessageRole,
+  Plan,
+  RunStatus,
+  StateStore,
+  StepResult,
+  WaitState,
+  WaitingRun,
+} from "../ports/state-store.js";
+import {
+  CLAIM_WAITING_RUN,
+  SAVE_CLARIFICATIONS,
+  SELECT_COMPLETED_STEPS,
+  SELECT_WAITING_RUN,
+  SET_WAITING,
+  encodeClarifications,
+  setWaitingParams,
+  toWaitingRun,
+  type StepRow,
+  type WaitingRunRow,
+} from "./agent-runs-sql.js";
 
 export interface CoreDbStateStoreOptions {
   /** Path to core/. Its .env is read so the agent opens exactly the DB the MCP server opens. */
@@ -41,15 +63,17 @@ export class CoreDbStateStore implements StateStore {
     if (opts.testOverrides) coreEnv.APP_DB_PATH = opts.testOverrides.dbPath;
     const config = loadCoreConfig(coreEnv);
 
-    // Opens (creating if needed) the encrypted DB and applies pending migrations, incl. v3.
+    // Opens (creating if needed) the encrypted DB and applies pending migrations, incl. 5 and 6.
     initDatabase({
       config,
       logger: createLogger(config.log, { service: "agent" }),
       ...(opts.testOverrides ? { keyProvider: opts.testOverrides.keyProvider } : {}),
     });
 
-    const v = queryOne<{ n: number }>("SELECT count(*) AS n FROM schema_migrations WHERE name = 'create_agent_tables'");
-    if (!v?.n) throw new Error("core DB is missing migration create_agent_tables (agent_* tables)");
+    const v = queryOne<{ n: number }>(
+      "SELECT count(*) AS n FROM schema_migrations WHERE name IN ('create_agent_tables', 'agent_runs_clarification')"
+    );
+    if (v?.n !== 2) throw new Error("core DB is missing migrations create_agent_tables / agent_runs_clarification");
     console.error(`[store] core-db ${config.appDb.path}`);
   }
 
@@ -120,6 +144,24 @@ export class CoreDbStateStore implements StateStore {
       // Steps never reached (after a failure) are marked skipped.
       execute(`UPDATE agent_steps SET status = 'skipped' WHERE run_id = ? AND status = 'pending'`, [runId]);
     });
+  }
+
+  getWaitingRun(sessionId: string): WaitingRun | null {
+    const row = queryOne<WaitingRunRow>(SELECT_WAITING_RUN, [sessionId]);
+    if (!row) return null;
+    return toWaitingRun(row, query<StepRow>(SELECT_COMPLETED_STEPS, [row.id]));
+  }
+
+  claimWaitingRun(runId: string): boolean {
+    return execute(CLAIM_WAITING_RUN, [runId]).changes === 1;
+  }
+
+  setWaiting(runId: string, wait: WaitState): void {
+    execute(SET_WAITING, setWaitingParams(runId, wait));
+  }
+
+  saveClarifications(runId: string, clarifications: Clarification[]): void {
+    execute(SAVE_CLARIFICATIONS, [encodeClarifications(clarifications), runId]);
   }
 
   close(): void {

@@ -48,6 +48,11 @@ const EnvSchema = z.object({
 
   EXECUTOR_MAX_TURNS: z.coerce.number().int().min(1).max(50).default(6),
   PLANNER_MAX_STEPS: z.coerce.number().int().min(1).max(20).default(6),
+
+  // A run waiting for the user's answer expires after this long (checked on the next message).
+  CLARIFY_TTL_MS: z.coerce.number().int().min(10_000).default(180_000),
+  // Distinct questions one run may ask before it is cancelled.
+  CLARIFY_MAX_QUESTIONS: z.coerce.number().int().min(1).max(5).default(2),
 });
 
 export interface AppConfig {
@@ -56,6 +61,7 @@ export interface AppConfig {
   store: { kind: "memory" | "sqlite" | "core-db"; sqlitePath: string; coreRoot: string; historyLimit: number };
   executor: { maxTurns: number };
   planner: { maxSteps: number };
+  clarify: { ttlMs: number; maxQuestions: number };
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
@@ -77,6 +83,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     store: { kind: e.STORE, sqlitePath: path.resolve(PACKAGE_ROOT, e.SQLITE_PATH), coreRoot: path.resolve(PACKAGE_ROOT, e.CORE_ROOT), historyLimit: e.HISTORY_LIMIT },
     executor: { maxTurns: e.EXECUTOR_MAX_TURNS },
     planner: { maxSteps: e.PLANNER_MAX_STEPS },
+    clarify: { ttlMs: e.CLARIFY_TTL_MS, maxQuestions: e.CLARIFY_MAX_QUESTIONS },
   };
 }
 

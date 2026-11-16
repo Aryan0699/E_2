@@ -48,6 +48,7 @@ export async function createApp(
     executor: createExecutor({ model, mcpServers: tools.servers(), maxTurns: config.executor.maxTurns, ...(hooks.tools ? { events: hooks.tools } : {}) }),
     answerer: createAnswerer({ model }),
     historyLimit: config.store.historyLimit,
+    clarify: config.clarify,
     ...(hooks.onEvent ? { onEvent: hooks.onEvent } : {}),
   });
 

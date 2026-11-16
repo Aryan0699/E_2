@@ -1,10 +1,12 @@
 // planner.ts
 // No tools. Turns the request (+ loaded history) into a structured plan of
-// plain-language subtasks, or a direct answer when no tools are needed.
+// plain-language subtasks, a direct answer when no tools are needed, or a
+// clarifying question when information only the user has is missing.
+// When resumed after a question, it also judges the user's reply (reply_verdict).
 
 import { Agent, run, user, assistant, type AgentInputItem } from "@openai/agents";
 import { z } from "zod";
-import type { ChatMessage, Plan } from "../ports/state-store.js";
+import type { ChatMessage, Clarification, Plan } from "../ports/state-store.js";
 import type { ToolInfo } from "../ports/tool-provider.js";
 
 export const PlanSchema = z.object({
@@ -13,6 +15,14 @@ export const PlanSchema = z.object({
     .string()
     .nullable()
     .describe("Set when no tools are needed or the request is impossible with the available capabilities; then steps is empty."),
+  clarifying_question: z
+    .string()
+    .nullable()
+    .describe("Set when you need information only the user can give before you can plan; then steps is empty."),
+  reply_verdict: z
+    .enum(["answered", "unclear", "unrelated"])
+    .nullable()
+    .describe("Only when the input has a PENDING QUESTION: does the USER REPLY answer it? Otherwise null."),
   steps: z.array(
     z.object({
       id: z.string().describe('Short id like "s1".'),
@@ -42,11 +52,47 @@ Rules:
 - NEVER put live data (balances, prices, on-chain state) in direct_answer unless that exact value already appears in an earlier assistant message. If it is not there, plan a step to fetch it. Never guess numbers.
 - If the request can be answered without tools (greetings, general knowledge, repeating values already given earlier in this conversation), set direct_answer and return no steps.
 - If the request needs something the capabilities above cannot do (e.g. sending funds, signing), set direct_answer explaining what you cannot do, and return no steps.
-- Otherwise direct_answer must be null.`;
+- Otherwise direct_answer must be null.
+
+ASKING THE USER
+- Set clarifying_question (one short, specific question; no steps) only when information needed for the task is missing, cannot be found with the capabilities above, and is not already in the conversation. Examples: which of several wallets, an amount the user did not give.
+- Never ask about things the capabilities can look up. Never ask just to confirm.
+- At most one of direct_answer, clarifying_question, or steps may be used.
+
+CLARIFICATION REPLIES
+If the input has a PENDING QUESTION and a USER REPLY, check the reply first and set reply_verdict:
+- "answered": the reply gives the information you asked for. Then continue normally using ORIGINAL REQUEST + all answers: write the steps (or direct_answer, or one new clarifying_question only if something different is still missing).
+- "unclear": the reply is about the question but does not give what you needed. Do not guess and do not make a plan: return no steps.
+- "unrelated": the reply is about something else entirely. Return no steps.
+Only build the plan once the reply actually answers the question.
+If there is no PENDING QUESTION, reply_verdict must be null.`;
+}
+
+export interface PlannerInput {
+  /** The run's original request (on a resume this is NOT the user's latest message). */
+  request: string;
+  history: ChatMessage[];
+  /** Questions already answered in this run. */
+  clarifications: Clarification[];
+  /** Set when resuming after a planner question. */
+  pending: { question: string; reply: string } | null;
 }
 
 export interface Planner {
-  plan(request: string, history: ChatMessage[]): Promise<Plan>;
+  plan(input: PlannerInput): Promise<Plan>;
+}
+
+/** The final user message: the plain request, or a labelled block when clarifying. */
+export function plannerMessage(input: PlannerInput): string {
+  if (input.clarifications.length === 0 && !input.pending) return input.request;
+  const parts = [`ORIGINAL REQUEST:\n${input.request}`];
+  if (input.clarifications.length) {
+    parts.push(
+      "ANSWERED CLARIFICATIONS:\n" + input.clarifications.map((c) => `- Q: ${c.question}\n  A: ${c.answer}`).join("\n")
+    );
+  }
+  if (input.pending) parts.push(`PENDING QUESTION:\n${input.pending.question}`, `USER REPLY:\n${input.pending.reply}`);
+  return parts.join("\n\n");
 }
 
 export function createPlanner(opts: { model: string; tools: ToolInfo[]; maxSteps: number }): Planner {
@@ -58,11 +104,11 @@ export function createPlanner(opts: { model: string; tools: ToolInfo[]; maxSteps
   });
 
   return {
-    async plan(request, history) {
+    async plan(planInput) {
       // The model is stateless: history is loaded from the DB by the caller every time.
       const input: AgentInputItem[] = [
-        ...history.map((m) => (m.role === "user" ? user(m.content) : assistant(m.content))),
-        user(request),
+        ...planInput.history.map((m) => (m.role === "user" ? user(m.content) : assistant(m.content))),
+        user(plannerMessage(planInput)),
       ];
       // Small models sometimes emit JSON that misses the schema; retry once.
       let lastError: unknown;
@@ -70,7 +116,7 @@ export function createPlanner(opts: { model: string; tools: ToolInfo[]; maxSteps
         try {
           const result = await run(agent, input, { maxTurns: 1 });
           if (!result.finalOutput) throw new Error("Planner returned no plan");
-          return validatePlan(result.finalOutput, opts.maxSteps);
+          return validatePlan(result.finalOutput, opts.maxSteps, planInput.pending !== null);
         } catch (e) {
           lastError = e;
           console.error(`[planner] attempt ${attempt} failed: ${e instanceof Error ? e.message : String(e)}`);
@@ -81,10 +127,21 @@ export function createPlanner(opts: { model: string; tools: ToolInfo[]; maxSteps
   };
 }
 
-/** Structural checks the schema can't express. Throws on an unusable plan. */
-export function validatePlan(plan: Plan, maxSteps: number): Plan {
-  if (plan.direct_answer !== null) return { ...plan, steps: [] };
-  if (plan.steps.length === 0) throw new Error("Plan has neither a direct answer nor steps");
+/**
+ * Structural checks the schema can't express. Throws on an unusable plan.
+ * Normalises so that exactly one outcome is set, in this order of precedence:
+ * reply not answered > clarifying_question > direct_answer > steps.
+ */
+export function validatePlan(plan: Plan, maxSteps: number, hasPendingQuestion = false): Plan {
+  // reply_verdict only means something when we asked a question. If the model
+  // forgot it but still produced an outcome, the reply evidently answered.
+  const reply_verdict = hasPendingQuestion ? (plan.reply_verdict ?? "answered") : null;
+  const none = { direct_answer: null, clarifying_question: null, steps: [] };
+  if (reply_verdict === "unclear" || reply_verdict === "unrelated") return { ...plan, ...none, reply_verdict };
+  if (plan.clarifying_question?.trim()) return { ...plan, ...none, reply_verdict, clarifying_question: plan.clarifying_question };
+  if (plan.direct_answer !== null) return { ...plan, ...none, reply_verdict, direct_answer: plan.direct_answer };
+  plan = { ...plan, reply_verdict, direct_answer: null, clarifying_question: null };
+  if (plan.steps.length === 0) throw new Error("Plan has no direct answer, no question and no steps");
   if (plan.steps.length > maxSteps) throw new Error(`Plan has ${plan.steps.length} steps (max ${maxSteps})`);
   const seen = new Set<string>();
   for (const s of plan.steps) {

@@ -85,3 +85,28 @@ node --env-file=.env --import tsx -e "
 import('./src/db/index.ts').then(({ query }) =>
   console.table(query('SELECT role, content FROM agent_messages ORDER BY id DESC LIMIT 10')))"
 ```
+
+## Clarification (asking the user)
+
+A run can pause with a question and resume on the user's next message in the same session.
+
+- **Planner question**: the plan has `clarifying_question` (no steps). On the reply, the
+  Planner is re-run with ORIGINAL REQUEST + answered clarifications + PENDING QUESTION + USER REPLY.
+- **Executor question**: the Executor returns `status: "needs_input"` + `question`. Finished
+  steps are kept; the same step is re-run with "You asked X / User replied Y".
+- Both judge the reply with `reply_verdict: answered | unclear | unrelated`. The model only
+  judges; the code decides what happens and writes these messages itself:
+
+| Reply not answering | Message |
+|---|---|
+| 1st | "That didn't answer my question. <question>" ("doesn't look like an answer" if unrelated) |
+| 2nd | "I still don't have what I need… Please answer: <question> Or type /cancel…" |
+| 3rd | run auto-cancelled |
+
+- `/cancel` (code, no LLM) cancels a waiting run.
+- A waiting run expires after `CLARIFY_TTL_MS` (default 3 min); the next message is then a new request.
+- At most `CLARIFY_MAX_QUESTIONS` (default 2) distinct questions per run, then it is cancelled.
+- State lives in `agent_runs` (core migration 6): `status` (`running | waiting | completed |
+  failed | cancelled | expired`), `pending_kind`, `pending_step_id`, `pending_question`,
+  `waiting_since`, `questions_asked`, `reask_count`, `clarifications_json`. A pause survives restarts.
+- The Answerer receives the run's clarifications (it has no chat history).
