@@ -147,4 +147,14 @@ export const APP_MIGRATIONS: readonly Migration[] = [
         ADD COLUMN simulation_json TEXT CHECK (simulation_json IS NULL OR json_valid(simulation_json));
     `),
   },
+  {
+    version: 8,
+    name: 'add_execution_ticket_plan',
+    // plan_json: how the ticket's steps relate to the proposal: originalStepCount, keptSteps (the proposal's number
+    // of each ticket step) and droppedSteps (steps removed because they failed in simulation, with the reason).
+    up: (db) => db.exec(`
+      ALTER TABLE execution_tickets
+        ADD COLUMN plan_json TEXT CHECK (plan_json IS NULL OR json_valid(plan_json));
+    `),
+  },
 ];

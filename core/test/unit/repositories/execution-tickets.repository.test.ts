@@ -164,3 +164,10 @@ test('reason codes are stored as stable codes only', async () => {
   });
   assert.equal(rejected?.reasonCode, 'invalid_reason_code');
 });
+
+test('the ticket keeps the plan: which proposal steps it holds and which were dropped', async () => {
+  const run = await prepared();
+  const ticket = createExecutionTicket({ run, context: CONTEXT, ttlMs: TTL, now: T0 });
+  assert.deepEqual(ticket.plan, { originalStepCount: 3, keptSteps: [1, 2, 3], droppedSteps: [] });
+  assert.deepEqual(getExecutionTicket(ticket.id, T0)?.plan, run.hostOnly.handoff?.plan);
+});

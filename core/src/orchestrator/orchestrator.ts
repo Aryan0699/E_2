@@ -18,9 +18,11 @@ import {
   type HostOnlyRecord,
   type HostStepRecord,
   type IntegrityCheck,
+  type DroppedStep,
   type OrchestratorResult,
   type OrchestratorRun,
   type OrchestratorStage,
+  type StepPlan,
 } from './orchestrator.result.js';
 import { intentToTransactionRequests } from '../domain/transaction-request.js';
 import { RunTracer, type StageSpan } from './orchestrator.trace.js';
@@ -51,11 +53,20 @@ interface RunScope {
   readonly traced: <T>(span: StageSpan, call: () => Promise<T>) => Promise<T>;
 }
 
-/** Every check passed: the resolved intent and one report per step (reports[N-1] covers steps 1..N). */
+/**
+ * Every check passed: the checked intent (after any dropped steps) and one report per step (reports[N-1] covers
+ * steps 1..N). `plan` maps its steps back to the proposal's numbering.
+ */
 interface Checked {
   readonly status: 'checked';
   readonly resolved: ExecutionIntent;
   readonly reports: readonly SimulationReport[];
+  readonly plan: StepPlan;
+}
+
+interface CheckOptions {
+  /** prepare(): remove a step that fails in simulation and check the rest again (see #checkDroppingFailures). */
+  readonly dropFailedSteps: boolean;
 }
 
 /**
@@ -68,7 +79,8 @@ interface Checked {
  *
  *   prepare()  → handoff: the checked request and its unsigned transactions, for the user's own wallet
  *                (browser/mobile) to approve, sign and send. Nothing is signed here. Use this when the user holds the
- *                keys, which is the normal case.
+ *                keys, which is the normal case. A step that fails in simulation is removed and the remaining
+ *                steps are checked again from scratch; the user then approves the reduced request.
  *   run()      → approval bound to the full intent hash → wallet adapter. Use this only when the host itself can
  *                approve and sign in-process (a server-owned wallet, the local development wallet).
  *
@@ -95,7 +107,12 @@ export class Orchestrator {
 
   /** Checks, then approval and wallet in-process. See the class comment for when to use it. */
   run(intent: UnresolvedExecutionIntent, context: HostContext): Promise<OrchestratorRun> {
-    return this.#start(intent, context, async (scope, checked) => this.#approveAndExecute(scope, checked, context));
+    return this.#start(
+      intent,
+      context,
+      { dropFailedSteps: false },
+      async (scope, checked) => this.#approveAndExecute(scope, checked, context),
+    );
   }
 
   /**
@@ -103,12 +120,13 @@ export class Orchestrator {
    * transactions to sign are in `hostOnly.handoff`; the model-facing result holds only codes and a simulation digest.
    */
   prepare(intent: UnresolvedExecutionIntent, context: HostContext): Promise<OrchestratorRun> {
-    return this.#start(intent, context, async (scope, checked) => this.#handoff(scope, checked));
+    return this.#start(intent, context, { dropFailedSteps: true }, async (scope, checked) => this.#handoff(scope, checked));
   }
 
   async #start(
     intent: UnresolvedExecutionIntent,
     context: HostContext,
+    options: CheckOptions,
     finish: (scope: RunScope, checked: Checked) => Promise<OrchestratorResult>,
   ): Promise<OrchestratorRun> {
     const requestId = safeRequestId(intent?.requestId);
@@ -120,7 +138,7 @@ export class Orchestrator {
     trace.runStarted();
     let result: OrchestratorResult;
     try {
-      const checked = await this.#check(intent, context, scope);
+      const checked = await this.#check(intent, context, scope, options);
       result = checked.status === 'checked' ? await finish(scope, checked) : checked;
     } catch (error) {
       // Defensive: every stage handles its own errors, so this is a bug in the orchestrator itself.
@@ -143,8 +161,9 @@ export class Orchestrator {
     intent: UnresolvedExecutionIntent,
     context: HostContext,
     scope: RunScope,
+    options: CheckOptions,
   ): Promise<Checked | OrchestratorResult> {
-    const { requestId, hostOnly, trace, internal, integrity, deny, traced } = scope;
+    const { hostOnly, trace, internal, integrity } = scope;
 
     // 1. Resolve references once. Everything after this works on the resolved, validated, frozen intent.
     const resolveSpan = trace.stage('resolve');
@@ -162,7 +181,70 @@ export class Orchestrator {
     }
     resolveSpan.finish({ decision: 'allow' });
 
-    // 2. Steps, strictly one after another.
+    return options.dropFailedSteps
+      ? this.#checkDroppingFailures(resolved, context, scope)
+      : this.#checkSteps(resolved, context, scope);
+  }
+
+  /**
+   * prepare(): like #checkSteps, but a step that fails in simulation is removed and the remaining steps are checked
+   * again from the start: access, policies and a fresh simulation, because removing a step changes both the state
+   * later steps run on and the totals the policies judge. Repeats until every remaining step passes.
+   *
+   * Only simulation failures of a step are removed. Everything else still stops the run: a policy or access deny
+   * (a rule must not be sidestepped by dropping the step it caught), a simulator error, an integrity failure. A
+   * request whose steps pin nonces cannot be reduced (the nonces must stay consecutive), nor can a request with a
+   * single step left. Step numbers in every result are the proposal's original ones.
+   */
+  async #checkDroppingFailures(
+    resolved: ExecutionIntent,
+    context: HostContext,
+    scope: RunScope,
+  ): Promise<Checked | OrchestratorResult> {
+    const { hostOnly, trace } = scope;
+    const originalStepCount = resolved.steps.length;
+    let candidate = resolved;
+    let kept: number[] = resolved.steps.map((_, offset) => offset + 1);
+    const dropped: DroppedStep[] = [];
+
+    for (;;) {
+      const outcome = await this.#checkSteps(candidate, context, scope);
+      if (outcome.status === 'checked') {
+        return { ...outcome, plan: { originalStepCount, keptSteps: kept, droppedSteps: dropped } };
+      }
+      const failed = outcome.status === 'simulation_failed' && outcome.errorCode === null ? outcome.failedStep : null;
+      const reducible = failed !== null && failed >= 1 && failed <= candidate.steps.length
+        && candidate.steps.length > 1
+        && candidate.steps.every((step) => step.nonce === undefined);
+      if (!reducible || failed === null) return toOriginalNumbering(outcome, kept);
+
+      const report = hostOnly.steps.at(-1)?.report;
+      const stepReason = report?.steps?.[failed - 1]?.reasonCode;
+      const removed: DroppedStep = {
+        stepIndex: kept[failed - 1] ?? failed,
+        kind: candidate.steps[failed - 1]?.kind ?? 'unknown',
+        reasonCode: typeof stepReason === 'string' ? safeReasonCode(stepReason) : 'step_failed',
+      };
+      dropped.push(removed);
+      (hostOnly.droppedSteps ??= []).push({ ...removed, ...(report ? { report } : {}) });
+      candidate = deepFreeze({ ...candidate, steps: candidate.steps.filter((_, offset) => offset !== failed - 1) });
+      kept = kept.filter((_, offset) => offset !== failed - 1);
+      trace.stepDropped({ stepIndex: removed.stepIndex, reasonCode: removed.reasonCode, remainingSteps: kept.length });
+      // The record of the next pass replaces this one; the failing report is kept with the dropped step.
+      hostOnly.steps.length = 0;
+      delete hostOnly.simulation;
+    }
+  }
+
+  /** Every step's checks and simulation, strictly in order, on one private fork. */
+  async #checkSteps(
+    resolved: ExecutionIntent,
+    context: HostContext,
+    scope: RunScope,
+  ): Promise<Checked | OrchestratorResult> {
+    const { requestId, hostOnly, trace, internal, integrity, deny, traced } = scope;
+
+    // Steps, strictly one after another.
     const reports: SimulationReport[] = [];
     let session: SimulationSessionPort | undefined;
     try {
@@ -307,13 +389,19 @@ export class Orchestrator {
       }
     }
 
-    return { status: 'checked', resolved, reports: Object.freeze([...reports]) };
+    const identity = resolved.steps.map((_, offset) => offset + 1);
+    return {
+      status: 'checked',
+      resolved,
+      reports: Object.freeze([...reports]),
+      plan: { originalStepCount: resolved.steps.length, keptSteps: identity, droppedSteps: [] },
+    };
   }
 
   /** prepare(): hand the checked request to the user's wallet. Nothing is approved or signed here. */
   async #handoff(scope: RunScope, checked: Checked): Promise<OrchestratorResult> {
     const { requestId, hostOnly, trace, internal } = scope;
-    const { resolved, reports } = checked;
+    const { resolved, reports, plan } = checked;
     const span = trace.stage('handoff');
     try {
       const intentHash = hashExecutionIntent(resolved);
@@ -328,9 +416,15 @@ export class Orchestrator {
         simulatedBlock,
         account: resolved.account,
         transactionRequests: intentToTransactionRequests(resolved),
+        plan,
       });
-      const simulation = buildSimulationDigest(reports);
-      if (!simulation) return internal(span, 'handoff', null, new Error('no simulation reports'));
+      const digest = buildSimulationDigest(reports);
+      if (!digest) return internal(span, 'handoff', null, new Error('no simulation reports'));
+      // The model talks about the proposal it made: number the digest's steps as the proposal did.
+      const simulation = {
+        ...digest,
+        steps: digest.steps.map((step) => ({ ...step, stepIndex: plan.keptSteps[step.stepIndex - 1] ?? step.stepIndex })),
+      };
       hostOnly.handoff = handoff;
       span.finish({ decision: 'allow' });
       return {
@@ -339,6 +433,7 @@ export class Orchestrator {
         stage: 'handoff',
         ticketId: hostOnly.runId,
         stepCount: handoff.transactionRequests.length,
+        droppedSteps: plan.droppedSteps.map(({ stepIndex, reasonCode }) => ({ stepIndex, reasonCode })),
         simulation,
       };
     } catch (error) {
@@ -417,6 +512,15 @@ export class Orchestrator {
 
 export function createOrchestrator(dependencies: OrchestratorDependencies): Orchestrator {
   return new Orchestrator(dependencies);
+}
+
+/** A result from a reduced request, with its step numbers mapped back to the proposal's (`kept[i]` = original of i+1). */
+function toOriginalNumbering(result: OrchestratorResult, kept: readonly number[]): OrchestratorResult {
+  const original = (index: number | null): number | null => (index === null ? null : kept[index - 1] ?? index);
+  if (!('stepIndex' in result) || result.stepIndex === null) return result;
+  const stepIndex = original(result.stepIndex) as number;
+  if (result.status === 'simulation_failed') return { ...result, stepIndex, failedStep: original(result.failedStep) };
+  return { ...result, stepIndex } as OrchestratorResult;
 }
 
 /** Calls a dependency so that a synchronous throw becomes a rejection. */

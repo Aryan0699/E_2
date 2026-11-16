@@ -20,6 +20,20 @@ const NOTICES: Readonly<Record<string, string>> = {
 };
 
 const REASONS: Readonly<Record<string, string>> = {
+  // Why the simulation failed a step
+  not_enough_eth: 'Not enough ETH for this step (amount plus gas).',
+  not_enough_tokens: 'Not enough tokens for this step.',
+  nonce_mismatch: 'The account nonce did not match.',
+  nonce_out_of_range: 'The nonce was out of range.',
+  fee_too_low: 'The fee was too low.',
+  gas_too_low: 'The gas limit was too low.',
+  transfer_to_zero_address: 'It sends to the zero address.',
+  token_refused: 'The token contract refused the transfer.',
+  recipient_refused: 'The recipient refused the payment.',
+  node_refused: 'The network node refused the transaction.',
+  receipt_timeout: 'The simulation timed out waiting for this step.',
+  out_of_gas_or_unknown: 'It would fail (out of gas or another reason).',
+  step_failed: 'It would fail on chain.',
   tx_reverted: 'A transaction was mined but reverted.',
   tx_mismatch_chain_id: 'The wallet sent on a different chain than approved.',
   tx_mismatch_to: 'The wallet sent to a different address than approved.',

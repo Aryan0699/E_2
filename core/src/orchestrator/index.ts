@@ -1,7 +1,9 @@
 export { Orchestrator, createOrchestrator } from './orchestrator.js';
 export { safeCount, safeReasonCode, safeRequestId } from './orchestrator.result.js';
 export type {
+  DroppedStep,
   ExecutionHandoff,
+  StepPlan,
   HostOnlyRecord,
   HostStepRecord,
   IntegrityCheck,

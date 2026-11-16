@@ -78,8 +78,14 @@ export type OrchestratorResult =
      * a ticket id that was never stored refers to nothing.
      */
     readonly ticketId: string;
-    /** Transactions the user will be asked to sign (one per step). */
+    /** Transactions the user will be asked to sign (one per remaining step). */
     readonly stepCount: number;
+    /**
+     * Steps of the proposal that failed in simulation and were removed before the handoff (original numbering).
+     * The rest were checked again without them; the user approves the reduced request. Empty when none failed.
+     */
+    readonly droppedSteps: readonly { readonly stepIndex: number; readonly reasonCode: string }[];
+    /** Steps use the proposal's original numbering. */
     readonly simulation: SimulationDigest;
   }
   | {
@@ -138,10 +144,30 @@ export interface HostOnlyRecord {
   simulation?: SimulationSummary;
   /** prepare() only: what the user's wallet is asked to approve and sign. */
   handoff?: ExecutionHandoff;
+  /** prepare() only: steps removed after failing in simulation, with the report that showed the failure. */
+  droppedSteps?: Array<DroppedStep & { readonly report?: SimulationReport }>;
   approval?: Approval;
   wallet?: WalletResult;
   /** The unexpected error behind an internal_error or simulation_failed result. */
   error?: unknown;
+}
+
+/** A proposal step removed before the handoff because it failed in simulation. Original numbering. */
+export interface DroppedStep {
+  readonly stepIndex: number;
+  readonly kind: string;
+  /** Why the simulation failed it (e.g. not_enough_eth), or `step_failed` when the simulator gave no code. */
+  readonly reasonCode: string;
+}
+
+/**
+ * How the handed-off request relates to the proposal. `keptSteps[i]` is the original number of the request's step
+ * i+1 (transaction request `stepIndex` i+1). Identity when nothing was dropped.
+ */
+export interface StepPlan {
+  readonly originalStepCount: number;
+  readonly keptSteps: readonly number[];
+  readonly droppedSteps: readonly DroppedStep[];
 }
 
 /**
@@ -158,6 +184,8 @@ export interface ExecutionHandoff {
   readonly account: ExecutionIntent['account'];
   /** One per step, in order: step N may be sent only after step N-1 is confirmed. */
   readonly transactionRequests: readonly TransactionRequest[];
+  /** Which proposal steps these are, and which were dropped. */
+  readonly plan: StepPlan;
 }
 
 export interface OrchestratorRun {

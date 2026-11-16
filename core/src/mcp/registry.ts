@@ -113,8 +113,10 @@ export const tools: ToolDef[] = [
       "a private copy of the chain. Use when the user wants to send or call something on chain. steps run in " +
       "order, each on top of the previous ones; values may be 0x addresses or <ResolvedN> references from resolve. " +
       "Does NOT approve, sign or send: on status awaiting_signature, tell the user to review and confirm in their " +
-      "app, and keep the ticketId to check progress with execution_status. Any other status is a stop: explain " +
-      "it using the stage and reasonCode, never retry with different values to get around a deny.",
+      "app, and keep the ticketId to check progress with execution_status. Steps that would fail on chain are " +
+      "removed automatically and listed in droppedSteps (stepIndex, reasonCode): tell the user which steps were " +
+      "removed and why; the rest were checked again without them. Any other status is a stop: explain it using " +
+      "the stage and reasonCode, never retry with different values to get around a deny.",
     inputSchema: ProposeTransactionSchema.shape,
     handler: proposeTransaction,
   }),

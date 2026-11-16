@@ -89,6 +89,11 @@ export class RunTracer {
     this.#log?.info({ ...this.#ids, stage: 'simulate', ...fields }, 'simulation session opened');
   }
 
+  /** prepare(): a step failed in simulation and was removed; the remaining steps are checked again. */
+  stepDropped(fields: { readonly stepIndex: number; readonly reasonCode: string; readonly remainingSteps: number }): void {
+    this.#log?.info({ ...this.#ids, stage: 'simulate', ...fields }, 'step dropped');
+  }
+
   sessionClosed(fields: { readonly durationMs: number; readonly decision: TraceDecision }): void {
     const line = { ...this.#ids, stage: 'simulate', ...fields };
     if (fields.decision === 'error') this.#log?.warn(line, 'simulation session closed');
