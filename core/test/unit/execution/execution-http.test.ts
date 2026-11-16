@@ -213,7 +213,7 @@ test('SSE: a transaction that is not for the ticket arrives as a notice', async 
   await post(`${base}/tickets/${id}/steps/1`, { txHash: wrong });
   await events.next(); // submitted
   const released = await events.next();
-  assert.deepEqual(released?.['notice'], { stepIndex: 1, code: 'tx_not_for_ticket' });
+  assert.deepEqual(released?.['notice'], { stepIndex: 1, code: 'tx_not_for_ticket', txHash: wrong });
   assert.equal(released?.['steps'].length, 0);
   events.close();
 });

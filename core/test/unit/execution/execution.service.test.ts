@@ -229,7 +229,7 @@ test('a transaction that is not for this ticket frees the step and says so', asy
   verifier.answer(wrong, { kind: 'not_for_ticket', reason: 'wrong_sender' });
   const { verified } = await send(1, wrong);
   assert.equal(verified?.outcome, 'released');
-  assert.deepEqual(updates.at(-1)?.notice, { stepIndex: 1, code: 'tx_not_for_ticket' });
+  assert.deepEqual(updates.at(-1)?.notice, { stepIndex: 1, code: 'tx_not_for_ticket', txHash: wrong });
   assert.equal(updates.at(-1)?.steps.length, 0);
   const right = hash();
   verifier.answer(right, verifier.confirmed(right));

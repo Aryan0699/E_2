@@ -24,7 +24,8 @@ Tests: [`core/test/unit/execution/`](../core/test/unit/execution/),
 | Smart-account (`simple`, `kernel`) verification | Not built yet: needs its own verifier |
 | MCP tools for the agent: `propose_transaction`, `execution_status` | Done (registered; the host must configure them, see below) |
 | HTTP + Server-Sent Events for the client | Done (`node:http`, no framework); the host plugs in its own session check |
-| Client (wallet connection, review screen, sending) | Not built yet |
+| Client: review screen, approve, send each step from the user's wallet, live progress | Done: [`web/`](../web/README.md) (Vite + React + Wagmi) |
+| Real sign-in for the HTTP endpoint | Not built yet: the host's `authenticate`; development uses the `x-dev-user` stand-in |
 
 ## Flow
 
@@ -216,7 +217,9 @@ account (`simple`, `kernel`) needs its own, chosen by `ticket.account.type`, wit
 is checked and safe to repeat on its own. SSE reconnects by itself (`retry: 3000`), passes through proxies as plain
 HTTP, and needs no library.
 
-- Each `ticket` event carries the **whole current state** (`{ticket, steps, notice?}`), not a diff. The first event
+- Each `ticket` event carries the **whole current state** (`{ticket, steps, notice?}`), not a diff. The ticket
+  includes `simulation` (the per-step summary: balance changes, gas, notices) for the review screen.
+  `notice` carries the `txHash` it is about, so a client can tell it apart from an earlier one. The first event
   is the state on connect, read in the same tick as the subscription, so nothing is missed between them, and a
   reconnect needs no event log: the database is the source of truth.
 - The stream ends after a final state (`succeeded`, `failed`, `rejected`, `expired`).
@@ -232,6 +235,9 @@ cross-site. Cross-origin browsers are allowed only from `EXECUTION_ALLOWED_ORIGI
 browser `EventSource` cannot set an `Authorization` header: use a cookie session, or read the stream with `fetch`.
 
 ### Client flow (Wagmi)
+
+The app in [`web/`](../web/README.md) implements this (`web/src/execution/runner.ts`), plus keeping a sent hash
+until the backend has it so a reload never sends a step twice. In outline:
 
 ```ts
 const events = new EventSource(`${api}/tickets/${ticketId}/events`, { withCredentials: true });

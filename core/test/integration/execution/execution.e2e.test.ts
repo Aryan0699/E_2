@@ -206,7 +206,7 @@ test('a transaction from before the simulation cannot be passed off as a step', 
   const events = await subscribe(ticket.id);
   await post(`${api}/tickets/${ticket.id}/steps/1`, { txHash: old });
   const released = await events.until((event) => event['notice'] !== undefined);
-  assert.deepEqual(released?.['notice'], { stepIndex: 1, code: 'tx_not_for_ticket' });
+  assert.deepEqual(released?.['notice'], { stepIndex: 1, code: 'tx_not_for_ticket', txHash: old.toLowerCase() });
   assert.equal(released?.['ticket']['executedSteps'], 0);
   events.close();
 });

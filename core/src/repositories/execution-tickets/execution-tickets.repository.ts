@@ -9,6 +9,7 @@ import {
   type ExecutionTicketStatus,
 } from '../../domain/execution-ticket.js';
 import type { TransactionRequest } from '../../domain/transaction-request.js';
+import type { SimulationSummary } from '../../orchestrator/simulation-summary.js';
 import type { ExecutionTicketStore } from '../../execution/execution.types.js';
 import type { HostContext, OrchestratorRun } from '../../orchestrator/index.js';
 import { safeReasonCode } from '../../orchestrator/index.js';
@@ -39,13 +40,14 @@ interface Row {
   reason_code: string | null;
   requests_json: string;
   simulated_block: string | null;
+  simulation_json: string | null;
   created_at: number;
   updated_at: number;
   expires_at: number;
 }
 
 const COLUMNS = 'id, user_id, session_id, request_id, status, intent_hash, chain_id, account_type, account_address, '
-  + 'step_count, executed_steps, reason_code, requests_json, simulated_block, created_at, updated_at, expires_at';
+  + 'step_count, executed_steps, reason_code, requests_json, simulated_block, simulation_json, created_at, updated_at, expires_at';
 
 export interface CreateExecutionTicketInput {
   /** What Orchestrator.prepare() returned. Only an `awaiting_signature` run with a handoff makes a ticket. */
@@ -72,7 +74,7 @@ export function createExecutionTicket(input: CreateExecutionTicketInput): Execut
   execute(
     `INSERT INTO execution_tickets (${COLUMNS})
      VALUES (@id, @userId, @sessionId, @requestId, 'awaiting_approval', @intentHash, @chainId, @accountType,
-             @accountAddress, @stepCount, 0, NULL, @requests, @simulatedBlock, @now, @now, @expiresAt)`,
+             @accountAddress, @stepCount, 0, NULL, @requests, @simulatedBlock, @simulation, @now, @now, @expiresAt)`,
     {
       id: run.hostOnly.runId,
       userId: context.userId,
@@ -85,6 +87,7 @@ export function createExecutionTicket(input: CreateExecutionTicketInput): Execut
       stepCount: handoff.transactionRequests.length,
       requests: toJsonString(handoff.transactionRequests),
       simulatedBlock: handoff.simulatedBlock,
+      simulation: run.hostOnly.simulation === undefined ? null : toJsonString(run.hostOnly.simulation),
       now,
       expiresAt: now + ttlMs,
     },
@@ -166,6 +169,7 @@ function toTicket(row: Row): ExecutionTicket {
     chainId: row.chain_id,
     account: { type: row.account_type, address: row.account_address },
     simulatedBlock: row.simulated_block,
+    simulation: row.simulation_json === null ? null : fromJsonString<SimulationSummary>(row.simulation_json),
     transactionRequests: fromJsonString<TransactionRequest[]>(row.requests_json),
     stepCount: row.step_count,
     executedSteps: row.executed_steps,

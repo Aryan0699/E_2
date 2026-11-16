@@ -241,7 +241,7 @@ export class ExecutionService {
       this.#store.releaseStep(ticketId, stepIndex);
       const latest = this.#store.get(ticketId, this.#now()) ?? ticket;
       this.#log?.info({ ticketId, action: 'verify', stepIndex, code: 'tx_not_for_ticket' }, 'execution step released');
-      this.#publish(this.#ok(latest), { stepIndex, code: 'tx_not_for_ticket' });
+      this.#publish(this.#ok(latest), { stepIndex, code: 'tx_not_for_ticket', txHash: step.txHash });
       return { outcome: 'released', code: 'tx_not_for_ticket', ticket: latest };
     }
 
