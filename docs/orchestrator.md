@@ -129,7 +129,9 @@ which steps were removed and why. No model is involved: the model proposes once 
 
 - Every step number reported (result, digest, `droppedSteps`, a later deny) is the **proposal's** number.
 - `hostOnly.handoff.plan` = `{ originalStepCount, keptSteps, droppedSteps }`: `keptSteps[i]` is the proposal's
-  number of transaction request i+1. The ticket stores it (`plan_json`); the app shows the removed steps.
+  number of transaction request i+1. Each dropped step keeps what it was (`to`, `value`, `data`) and what the
+  simulation said (`simulated`: status, gas), so the app can show every proposed step's result in order. The
+  ticket stores it (`plan_json`). The model gets only `stepIndex` and `reasonCode` of each dropped step.
 - `hostOnly.droppedSteps` keeps each removed step with the report that showed the failure.
 - `run()` never removes steps: a server-signed request stays all or nothing.
 - Try it on a local chain: `test/fixtures/orchestrator/three-transfers-middle-fails.json` sends 0.1, 0.5 and
