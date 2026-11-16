@@ -1,0 +1,162 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+import {
+  createPolicyEngineAdapter,
+  policyReasonCode,
+  toPolicyTask,
+  type PolicyDecisionRecord,
+} from '../../../src/orchestrator/adapters/policy-engine.adapter.js';
+import { createOrchestrator } from '../../../src/orchestrator/index.js';
+import { parsePhoneBook, parseUserConfigurables } from '../../../src/policy/index.js';
+import { ExecutionIntentSchema, hashExecutionIntent, type ExecutionIntent } from '../../../src/simulator/index.js';
+import { CONTEXT, Harness, cut, reportFor } from './fakes.js';
+
+const ACCOUNT = '0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266';
+const FRIEND = '0x70997970C51812dc3A010C7d01b50e0d17dc79C8';
+const BLOCKED = '0x3333333333333333333333333333333333333333';
+const TOKEN = '0x5FbDB2315678afecb367f032d93F642f64180aa3';
+const PRIVATE_NOTE = 'PRIVATE-NOTE scammer from the family group';
+const ONE_ETH = 10n ** 18n;
+
+const user = parseUserConfigurables({
+  version: '1',
+  supportedOperations: ['native_transfer', 'erc20_transfer'],
+  allowedChains: [31337],
+  maximumTransactionAmounts: [{ chainId: 31337, asset: 'native', amount: ONE_ETH.toString() }],
+  maximumGasCosts: [{ chainId: 31337, amount: '30000' }],
+  dailySpendingLimits: [],
+  autopay: { enabled: false, maximumTransactionAmount: '0' },
+});
+const phoneBook = parsePhoneBook({ version: '1', blocked: [{ address: BLOCKED, reason: PRIVATE_NOTE }] });
+
+function transferData(recipient: string, amount: bigint): string {
+  return `0xa9059cbb${recipient.slice(2).toLowerCase().padStart(64, '0')}${amount.toString(16).padStart(64, '0')}`;
+}
+
+function intent(steps: Array<{ to: string; value?: bigint; token?: string }>, chainId = 31337): ExecutionIntent {
+  return ExecutionIntentSchema.parse({
+    version: '1',
+    requestId: 'req-1',
+    chainId,
+    account: { type: 'eoa', address: ACCOUNT },
+    steps: steps.map(({ to, value = 1n, token }) => (token
+      ? { kind: 'erc20_transfer', to: token, value: '0', data: transferData(to, value) }
+      : { kind: 'native_transfer', to, value: value.toString(), data: '0x' })),
+  });
+}
+
+function adapter() {
+  const records: PolicyDecisionRecord[] = [];
+  return { engine: createPolicyEngineAdapter({ user, phoneBook, onDecision: (record) => records.push(record) }), records };
+}
+
+test('maps steps to policy tasks, decoding ERC-20 recipient and amount', () => {
+  const value = intent([{ to: FRIEND, value: 5n }, { to: FRIEND, value: 7n, token: TOKEN }]);
+  assert.deepEqual(toPolicyTask(value, 1), {
+    taskId: 'step-1',
+    kind: 'native_transfer',
+    chainId: 31337,
+    account: value.account,
+    recipient: FRIEND,
+    asset: { kind: 'native' },
+    amount: '5',
+  });
+  assert.deepEqual(toPolicyTask(value, 2), {
+    taskId: 'step-2',
+    kind: 'erc20_transfer',
+    chainId: 31337,
+    account: value.account,
+    recipient: FRIEND.toLowerCase(),
+    asset: { kind: 'erc20', token: TOKEN },
+    amount: '7',
+  });
+});
+
+test('pre-policy allows a valid step and checks only that step', async () => {
+  const { engine, records } = adapter();
+  const value = intent([{ to: FRIEND }, { to: BLOCKED }]);
+  assert.deepEqual(await engine.evaluatePreSimulation({ stepIndex: 1, resolvedIntent: value }, CONTEXT), { allowed: true });
+  assert.equal(records[0]?.stage, 'pre_policy');
+  assert.equal(records[0]?.result.success, true);
+});
+
+test('a blocked recipient is denied with a code; the private note stays host-only', async () => {
+  const { engine, records } = adapter();
+  const decision = await engine.evaluatePreSimulation(
+    { stepIndex: 2, resolvedIntent: intent([{ to: FRIEND }, { to: BLOCKED }]) },
+    CONTEXT,
+  );
+  assert.deepEqual(decision, { allowed: false, reasonCode: 'recipient_blocked' });
+  assert.ok(!JSON.stringify(decision).includes('PRIVATE-NOTE'));
+  assert.ok(records[0]?.result.reason.includes(PRIVATE_NOTE), 'the host still gets the full message');
+});
+
+test('a blocked ERC-20 recipient is found through the calldata', async () => {
+  const { engine } = adapter();
+  const decision = await engine.evaluatePreSimulation(
+    { stepIndex: 1, resolvedIntent: intent([{ to: BLOCKED, token: TOKEN }]) },
+    CONTEXT,
+  );
+  assert.deepEqual(decision, { allowed: false, reasonCode: 'recipient_blocked' });
+});
+
+test('user-approval findings are denied for now (fail closed)', async () => {
+  const { engine } = adapter();
+  const decision = await engine.evaluatePreSimulation(
+    { stepIndex: 1, resolvedIntent: intent([{ to: FRIEND, value: ONE_ETH + 1n }]) },
+    CONTEXT,
+  );
+  assert.deepEqual(decision, { allowed: false, reasonCode: 'transaction_limit_exceeded' });
+});
+
+test('a chain that is not enabled is denied', async () => {
+  const { engine } = adapter();
+  const decision = await engine.evaluatePreSimulation(
+    { stepIndex: 1, resolvedIntent: intent([{ to: FRIEND }], 1) },
+    CONTEXT,
+  );
+  assert.deepEqual(decision, { allowed: false, reasonCode: 'unsupported_chain' });
+});
+
+test('post-policy checks the cumulative report against the gas limit', async () => {
+  const { engine } = adapter();
+  const value = intent([{ to: FRIEND }, { to: FRIEND }]);
+  const input = (maximum: string) => ({
+    stepIndex: 2,
+    resolvedIntent: value,
+    cumulativeIntent: cut(value, 2),
+    report: reportFor(2, { gas: { estimated: '21000', maximum } }),
+  });
+  assert.deepEqual(await engine.evaluatePostSimulation(input('30000'), CONTEXT), { allowed: true });
+  assert.deepEqual(
+    await engine.evaluatePostSimulation(input('30001'), CONTEXT),
+    { allowed: false, reasonCode: 'gas_limit_exceeded' },
+  );
+});
+
+test('reason strings reduce to a stable code', () => {
+  assert.equal(policyReasonCode('[step-1] RECIPIENT_BLOCKED: The recipient is blocked: x'), 'recipient_blocked');
+  assert.equal(policyReasonCode('GAS_LIMIT_EXCEEDED: too much'), 'gas_limit_exceeded');
+  assert.equal(policyReasonCode('something went wrong'), 'policy_denied');
+  assert.equal(policyReasonCode(undefined), 'policy_denied');
+});
+
+test('the orchestrator stops at the blocked step without leaking the note', async () => {
+  const harness = new Harness();
+  const value = intent([{ to: FRIEND }, { to: BLOCKED }, { to: FRIEND }]);
+  harness.resolve = () => structuredClone(value);
+  harness.runStep = (n) => reportFor(n, { intentHash: hashExecutionIntent(cut(value, n)) });
+  const { engine } = adapter();
+  const orchestrator = createOrchestrator({ ...harness.dependencies(), policyEngine: engine });
+
+  const { result } = await orchestrator.run({ requestId: 'req-1', chainId: 31337 }, CONTEXT);
+
+  assert.deepEqual(result, {
+    status: 'pre_policy_denied', requestId: 'req-1', stage: 'pre_policy', stepIndex: 2, reasonCode: 'recipient_blocked',
+  });
+  assert.deepEqual(harness.calls.filter((call) => call.startsWith('sim:')), ['sim:1']);
+  assert.equal(harness.count('approval'), 0);
+  const visible = [JSON.stringify(result), ...harness.logLines].join('\n');
+  assert.ok(!visible.includes('PRIVATE-NOTE'));
+});

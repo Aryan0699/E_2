@@ -1,0 +1,13 @@
+{
+  "version": "1",
+  "supportedOperations": ["native_transfer", "erc20_transfer"],
+  "allowedChains": [31337],
+  "maximumTransactionAmounts": [
+    { "chainId": 31337, "asset": "native", "amount": "2000000000000000000" }
+  ],
+  "maximumGasCosts": [
+    { "chainId": 31337, "amount": "1000000000000000" }
+  ],
+  "dailySpendingLimits": [],
+  "autopay": { "enabled": false, "maximumTransactionAmount": "0" }
+}

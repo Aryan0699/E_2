@@ -60,6 +60,9 @@ test('parses a pinned simulator configuration', () => {
     maxRestarts: 3,
     restartWindowMs: 300_000,
     restartBackoffMs: 500,
+    maxSessions: 4,
+    sessionWaitMs: 10_000,
+    sessionTimeoutMs: 120_000,
   });
 });
 

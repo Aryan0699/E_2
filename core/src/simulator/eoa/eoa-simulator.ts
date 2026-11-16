@@ -105,7 +105,7 @@ export class EoaSimulator implements Simulator {
           stage: 'before_state',
         });
         beforeForRestore = initial;
-        const baseFeePerGas = await this.#readBaseFee(initial.blockNumber);
+        const baseFeePerGas = await readBaseFee(this.#dependencies.chainClient, initial.blockNumber);
         const execution = await this.#dependencies.executor.execute(intent);
 
         // Tokens that moved this account's balance without being named in a step. Their starting balance is
@@ -149,22 +149,26 @@ export class EoaSimulator implements Simulator {
       durationMs,
     });
   }
+}
 
-  async #readBaseFee(blockNumber: bigint): Promise<bigint> {
-    try {
-      const block = await this.#dependencies.chainClient.getBlock({ blockNumber });
-      if (block.baseFeePerGas !== null && block.baseFeePerGas < 0n) {
-        throw new Error('negative base fee');
-      }
-      return block.baseFeePerGas ?? 0n;
-    } catch (cause) {
-      throw new SimulatorError(
-        'STATE_READ_FAILED',
-        'before_state',
-        'The simulator could not read the simulation block.',
-        { cause },
-      );
+/** Base fee of the pinned simulation block (0 on chains without one). */
+export async function readBaseFee(
+  chainClient: EoaSimulationChainClient,
+  blockNumber: bigint,
+): Promise<bigint> {
+  try {
+    const block = await chainClient.getBlock({ blockNumber });
+    if (block.baseFeePerGas !== null && block.baseFeePerGas < 0n) {
+      throw new Error('negative base fee');
     }
+    return block.baseFeePerGas ?? 0n;
+  } catch (cause) {
+    throw new SimulatorError(
+      'STATE_READ_FAILED',
+      'before_state',
+      'The simulator could not read the simulation block.',
+      { cause },
+    );
   }
 }
 
