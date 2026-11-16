@@ -19,6 +19,12 @@ stops before the loop on a pre-batch denial and stops the loop on a per-step pre
 denial. It records post-policy denials and continues later steps; any post-policy
 denial prevents approval and wallet execution. The engine never rewrites the request.
 
+The orchestrator's final `result` also includes a `message` for each pre-batch,
+pre-policy, or post-policy denial. Post-policy `failures` include a message for
+each denied step. These are fixed user-facing messages selected by reason code;
+the raw policy reason stays with the host because it may include a private
+phone-book note.
+
 ## Pre-batch policy checks
 
 The orchestrator runs `evaluateBatchLimits` once on the entire resolved request,
@@ -69,7 +75,8 @@ Pre-policy runs for each reached step after resolution and before that step's si
    1. The recipient must be a valid Ethereum address; otherwise the task fails
       with `INVALID_RECIPIENT`.
    2. A recipient in the blocked list fails with `RECIPIENT_BLOCKED`. The
-      reason stored with the blocked address is included in the result.
+      stored phone-book reason is available only in the raw policy result; the
+      orchestrator's final result uses a fixed blocked-recipient message.
    3. Every other valid recipient address passes. The engine does not check a
       contacts list, known-contract list, or unknown-recipient status.
 9. **Maximum per-transaction amount** — when a matching chain-and-asset limit
@@ -131,6 +138,21 @@ only blocked addresses.
 
 `config-loader.ts` validates only these trusted local configuration files, not the
 LLM proposal.
+
+`policy_validator.ts` checks cap relationships for the same chain and asset and
+returns `{ success: false, reason: 'CODE: explanation' }` on the first violation:
+
+1. `maximumTransactionAmounts` must be no greater than `maximumPromptAmounts`
+   when both are configured.
+2. `maximumPromptAmounts` must be no greater than `dailySpendingLimits` when
+   both are configured.
+3. If no prompt cap is configured for that chain and asset,
+   `maximumTransactionAmounts` must be no greater than `dailySpendingLimits`
+   when both are configured.
+
+Equal caps pass. A missing cap is not treated as zero. The validator is standalone:
+the frontend can import it directly before saving user configurables. The config
+loader and transaction policies do not call it.
 
 ## Tests
 

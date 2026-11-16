@@ -7,7 +7,7 @@ Last verified: 17 November 2026
 From `core/`:
 
 ```bash
-node --import tsx --test test/unit/policy/batch-limits.test.ts test/unit/policy/config-loader.test.ts test/unit/orchestrator/policy-engine.adapter.test.ts
+node --import tsx --test test/unit/policy/policy-validator.test.ts
 node --env-file-if-exists=.env --import tsx --test --test-reporter=dot 'test/**/*.test.ts'
 node --import tsx test/end-to-end/orchestrator/generate-policy-flow-cases.ts
 ```
@@ -24,6 +24,7 @@ Configuration:
 - invalid unsigned limit values are rejected;
 - duplicate blocked-address entries are rejected.
 - monthly limits default to an empty list, accept unsigned amounts, and reject duplicates.
+- the standalone validator returns `false` with a specific reason for each cap hierarchy violation;
 
 Pre-batch:
 
@@ -60,7 +61,7 @@ Post-policy:
 ## Latest output
 
 ```text
-Focused policy/adapter tests: PASS (3 files)
+Standalone validator tests: PASS
 Six executed flow cases:     PASS (6/6)
 Complete regression suite:   PASS
 TypeScript type-check:       FAIL (existing reference-resolver.ts ResolutionScope import)
