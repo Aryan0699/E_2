@@ -51,10 +51,6 @@ export class RunAlreadyActiveError extends Error {
 }
 
 export interface RunRegistryOptions {
-  /** How long a finished run stays queryable (status, and 409 on a late stop). Default 10 minutes. */
-  readonly finishedRetentionMs?: number;
-  /** How often finished runs past retention are removed. Default 1 minute. */
-  readonly sweepIntervalMs?: number;
   /** Clock, for tests. */
   readonly now?: () => number;
 }
@@ -73,19 +69,17 @@ interface RunEntry {
   cancelReason: string | null;
 }
 
+/**
+ * Finished runs are kept (so status and a late stop's 409 keep working) until the
+ * server restarts; there is no cleanup yet.
+ */
 export class RunRegistry {
   readonly #runs = new Map<string, RunEntry>();
-  readonly #retentionMs: number;
   readonly #now: () => number;
-  readonly #sweepTimer: NodeJS.Timeout;
   #shuttingDown = false;
 
   constructor(options: RunRegistryOptions = {}) {
-    this.#retentionMs = options.finishedRetentionMs ?? 10 * 60_000;
     this.#now = options.now ?? Date.now;
-    this.#sweepTimer = setInterval(() => this.sweep(), options.sweepIntervalMs ?? 60_000);
-    // The sweep alone must not keep the process alive.
-    this.#sweepTimer.unref();
   }
 
   /**
@@ -176,19 +170,6 @@ export class RunRegistry {
       aborted += 1;
     }
     return aborted;
-  }
-
-  /** Removes finished runs older than the retention period. Runs on a timer; public for tests. */
-  sweep(): void {
-    const cutoff = this.#now() - this.#retentionMs;
-    for (const [runId, run] of this.#runs) {
-      if (run.finishedAt !== null && run.finishedAt <= cutoff) this.#runs.delete(runId);
-    }
-  }
-
-  /** Stops the sweep timer. Call when the registry is no longer used (tests, shutdown). */
-  close(): void {
-    clearInterval(this.#sweepTimer);
   }
 
   #owned(runId: string, userId: string): RunEntry | undefined {

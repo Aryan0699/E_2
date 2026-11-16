@@ -75,7 +75,6 @@ async function main(): Promise<void> {
     });
   } catch (err) {
     // e.g. port already in use: release the vault DB before exiting.
-    runs.close();
     await ws.close();
     await container.close();
     throw err;
@@ -107,7 +106,6 @@ async function main(): Promise<void> {
       // (each run still reports its own end), and refuse new ones.
       const aborted = runs.abortAll('server shutting down');
       if (aborted > 0) logger.info({ aborted }, 'running prompts cancelled');
-      runs.close();
       await ws.close();
       await new Promise<void>((resolve) => {
         server.close(() => resolve());

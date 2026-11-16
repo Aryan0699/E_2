@@ -44,7 +44,7 @@ describe('RunRegistry', () => {
 
   beforeEach(() => {
     clock = 1_000_000;
-    runs = new RunRegistry({ now: () => clock, sweepIntervalMs: 60_000 });
+    runs = new RunRegistry({ now: () => clock });
   });
 
   test('start registers a live run with a fresh, unaborted signal', () => {
@@ -53,7 +53,6 @@ describe('RunRegistry', () => {
     assert.equal(runId, 'run-1');
     assert.equal(signal.aborted, false);
     assert.deepEqual(runs.listActive('alice').map((r) => [r.runId, r.status]), [['run-1', 'running']]);
-    runs.close();
   });
 
   test('stop aborts the signal with the reason; a second stop is harmless', () => {
@@ -68,14 +67,12 @@ describe('RunRegistry', () => {
     assert.equal(signal.reason, 'user clicked stop');
     assert.equal(second.kind, 'stopping');
     assert.equal(runs.get('run-1', 'alice')?.cancelReason, 'user clicked stop');
-    runs.close();
   });
 
   test('stop without a reason uses the default reason', () => {
     const { signal } = runs.start('alice', 'chat-1', 'run-1');
     runs.stop('run-1', 'alice');
     assert.equal(signal.reason, DEFAULT_STOP_REASON);
-    runs.close();
   });
 
   test("another user cannot see or stop someone else's run", () => {
@@ -86,7 +83,6 @@ describe('RunRegistry', () => {
     assert.equal(signal.aborted, false);
     assert.equal(runs.get('run-1', 'bob'), undefined);
     assert.deepEqual(runs.listActive('bob'), []);
-    runs.close();
   });
 
   test('a finished run cannot be stopped; late or double finish is ignored', () => {
@@ -97,7 +93,6 @@ describe('RunRegistry', () => {
     show(`${C.cyan}stop after finish${C.reset} → ${JSON.stringify(result)}`);
     assert.deepEqual(result, { kind: 'finished', finalStatus: 'completed' });
     assert.deepEqual(runs.listActive('alice'), []);
-    runs.close();
   });
 
   test('a stopped run ends as cancelled when the agent reports it', () => {
@@ -109,7 +104,6 @@ describe('RunRegistry', () => {
     show(`${C.cyan}after finish${C.reset} → status=${run.status}, ran ${run.finishedAt! - run.startedAt} ms`);
     assert.equal(run.status, 'cancelled');
     assert.equal(run.finishedAt! - run.startedAt, 1_500);
-    runs.close();
   });
 
   test('only one live run per chat session; other sessions are independent', () => {
@@ -119,7 +113,6 @@ describe('RunRegistry', () => {
     runs.finish('run-1', 'completed');
     assert.doesNotThrow(() => runs.start('alice', 'chat-1', 'run-4'), 'a new run once the old one finished');
     show(`${C.cyan}active for alice${C.reset} → ${runs.listActive('alice').map((r) => r.runId).join(', ')}`);
-    runs.close();
   });
 
   test('abortAll stops every live run, then refuses new runs and new stops', () => {
@@ -131,21 +124,8 @@ describe('RunRegistry', () => {
     assert.equal(a.signal.aborted && b.signal.aborted, true);
     assert.throws(() => runs.start('alice', 'chat-5'));
     assert.equal(runs.stop('run-1', 'alice').kind, 'shutting_down');
-    runs.close();
   });
 
-  test('sweep forgets finished runs after the retention period, never live ones', () => {
-    runs = new RunRegistry({ now: () => clock, finishedRetentionMs: 10_000 });
-    runs.start('alice', 'chat-1', 'old');
-    runs.finish('old', 'completed');
-    runs.start('alice', 'chat-2', 'live');
-    clock += 10_001;
-    runs.sweep();
-    show(`${C.cyan}after sweep${C.reset} → old=${runs.get('old', 'alice') ? 'kept' : 'removed'}, live=${runs.get('live', 'alice')?.status}`);
-    assert.equal(runs.get('old', 'alice'), undefined);
-    assert.equal(runs.get('live', 'alice')?.status, 'running');
-    runs.close();
-  });
 });
 
 // ─── Routes over real HTTP ───────────────────────────────────────────────────
@@ -196,7 +176,6 @@ describe('/chat/runs routes', () => {
   });
 
   after(async () => {
-    runs.close();
     await new Promise<void>((resolve) => server.close(() => resolve()));
   });
 
