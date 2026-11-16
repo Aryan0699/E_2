@@ -6,6 +6,10 @@ export interface SpendingKey {
   readonly date: string;
 }
 
+export interface TransactionHistoryReader {
+  sumSince(input: { readonly userId: string; readonly chainId: number; readonly asset: string; readonly fromNs: bigint; readonly toNs: bigint }): bigint;
+}
+
 export interface PolicyUsageRepository {
   getCommitted(key: SpendingKey): bigint;
   addCommitted(key: SpendingKey, amount: bigint): void;

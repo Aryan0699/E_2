@@ -93,14 +93,15 @@ test('a successful run is stored with its raw, final and LLM-facing JSON', async
   assert.equal(stored.createdAt, 1_000);
   assert.deepEqual(stored.raw, UNRESOLVED, 'raw JSON is the intent exactly as received');
   assert.deepEqual(stored.result, run.result);
+  assert.deepEqual(stored.final.result, run.result, 'final JSON includes the final status');
   assert.deepEqual(stored.final.resolvedIntent, RESOLVED, 'final JSON holds the resolved intent');
   assert.equal(stored.final.steps.length, 3);
   assert.equal(stored.final.steps[2]?.report?.intentHash, hashExecutionIntent(RESOLVED));
   assert.equal(stored.final.approval?.approved, true);
   assert.deepEqual(stored.final.wallet, { ok: true, executedSteps: 3 });
-  assert.deepEqual(stored.intent, RESOLVED, 'intent_json is the resolved request in ExecutionIntent format');
+  assert.deepEqual(stored.intent, RESOLVED, 'resolved request is read from final_json');
   assert.doesNotThrow(() => parseExecutionIntent(stored.intent));
-  assert.deepEqual(stored.report, run.hostOnly.steps[2]?.report, 'report_json is the final simulation report');
+  assert.deepEqual(stored.report, run.hostOnly.steps[2]?.report, 'last report is read from final_json');
   assert.doesNotThrow(() => parseSimulationReport(stored.report));
   assert.equal(stored.report?.intentHash, hashExecutionIntent(RESOLVED), 'the final report covers the whole intent');
   assert.equal(stored.report?.steps.length, 3);
@@ -131,13 +132,54 @@ test('a run is written once; the same id cannot be saved twice', async () => {
   assert.throws(() => saveOrchestratorRun({ run, raw: UNRESOLVED, context: CONTEXT }));
 });
 
-test('a run stopped at step 2 stores the report for steps 1..2 as its final report', async () => {
+test('a post-policy denial at step 2 stores all three step reports and their decisions', async () => {
   const run = await runOnce((h) => {
     h.post = (input) => (input.stepIndex === 2 ? { allowed: false, reasonCode: 'limit' } : { allowed: true });
   });
   const stored = getOrchestratorRun(saveOrchestratorRun({ run, raw: UNRESOLVED, context: CONTEXT }));
   assert.equal(stored?.status, 'post_policy_denied');
-  assert.equal(stored?.report?.steps.length, 2);
+  assert.equal(stored?.intentHash, hashExecutionIntent(RESOLVED));
+  assert.equal(stored?.report?.steps.length, 3);
+  assert.deepEqual(stored?.final.steps.map((step) => step.postPolicy?.allowed), [true, false, true]);
+  assert.deepEqual(stored?.final.result, stored?.result);
+});
+
+test('a per-step pre-policy denial is saved with no later step or wallet execution', async () => {
+  const run = await runOnce((h) => {
+    h.pre = ({ stepIndex }) => stepIndex === 2
+      ? { allowed: false, reasonCode: 'recipient_blocked' }
+      : { allowed: true };
+  });
+  const stored = getOrchestratorRun(saveOrchestratorRun({ run, raw: UNRESOLVED, context: CONTEXT }));
+  assert.equal(stored?.status, 'pre_policy_denied');
+  assert.equal(stored?.final.steps.length, 2);
+  assert.equal(stored?.final.steps[1]?.prePolicy?.allowed, false);
+  assert.equal(stored?.final.wallet, undefined);
+  assert.deepEqual(stored?.final.result, stored?.result);
+});
+
+test('a pre-batch denial is saved before any step or simulation begins', async () => {
+  const harness = new Harness();
+  counter += 1;
+  const dependencies = harness.dependencies();
+  const run = await createOrchestrator({
+    ...dependencies,
+    newRunId: () => `run-${counter}`,
+    policyEngine: {
+      ...dependencies.policyEngine,
+      evaluatePreBatch: async () => ({ allowed: false, reasonCode: 'prompt_amount_limit_exceeded' }),
+    },
+  }).run(UNRESOLVED, CONTEXT);
+  const stored = getOrchestratorRun(saveOrchestratorRun({ run, raw: UNRESOLVED, context: CONTEXT }));
+  assert.equal(stored?.status, 'pre_policy_denied');
+  assert.deepEqual(stored?.result, {
+    status: 'pre_policy_denied', requestId: 'req-1', stage: 'pre_policy',
+    stepIndex: null, reasonCode: 'prompt_amount_limit_exceeded',
+  });
+  assert.deepEqual(stored?.final.steps, []);
+  assert.deepEqual(stored?.final.preBatchPolicy, { allowed: false, reasonCode: 'prompt_amount_limit_exceeded' });
+  assert.deepEqual(stored?.final.result, stored?.result);
+  assert.equal(harness.count('open'), 0);
 });
 
 test('a run whose resolver failed stores neither intent nor report', async () => {
@@ -169,8 +211,15 @@ test('runs are listed per user, newest first', async () => {
 test('the database rejects JSON columns that are not valid JSON', () => {
   assert.throws(() => queryOne(
     `INSERT INTO orchestrator_runs (id, user_id, session_id, request_id, status, intent_hash, raw_json, final_json,
-       result_json, created_at) VALUES ('bad', 'u', 's', 'r', 'x', NULL, '{not json', '{}', '{}', 0) RETURNING id`,
+       created_at) VALUES ('bad', 'u', 's', 'r', 'x', NULL, '{not json', '{}', 0) RETURNING id`,
   ));
+});
+
+test('the run table has exactly raw_json and final_json as JSON columns', () => {
+  const columns = queryOne<{ names: string }>(
+    "SELECT group_concat(name, ',') AS names FROM pragma_table_info('orchestrator_runs') WHERE name LIKE '%_json'",
+  );
+  assert.deepEqual(columns?.names?.split(',').sort(), ['final_json', 'raw_json']);
 });
 
 test('getOrchestratorRun returns undefined for an unknown id', () => {
