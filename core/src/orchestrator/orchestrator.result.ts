@@ -73,6 +73,11 @@ export type OrchestratorResult =
     readonly status: 'awaiting_signature';
     readonly requestId: string;
     readonly stage: 'handoff';
+    /**
+     * Identifies this handoff for the client and for status checks (the run's runId). The host stores the ticket;
+     * a ticket id that was never stored refers to nothing.
+     */
+    readonly ticketId: string;
     /** Transactions the user will be asked to sign (one per step). */
     readonly stepCount: number;
     readonly simulation: SimulationDigest;
@@ -147,6 +152,8 @@ export interface ExecutionHandoff {
   /** Hash of the full resolved intent; the approval must name exactly this hash. */
   readonly intentHash: IntentHash;
   readonly chainId: number;
+  /** The account that must sign every request; its type decides how execution is verified. */
+  readonly account: ExecutionIntent['account'];
   /** One per step, in order: step N may be sent only after step N-1 is confirmed. */
   readonly transactionRequests: readonly TransactionRequest[];
 }

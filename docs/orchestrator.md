@@ -49,8 +49,8 @@ Both run the same checks (steps 1–2 below) and differ only in what happens aft
 | Use when | the **user** holds the keys (browser or mobile wallet): the normal case | the **host** can approve and sign in-process (a server-owned wallet, the local development wallet) |
 | After the checks | builds the handoff and stops with `awaiting_signature` | `approvalManager` → `walletExecutionAdapter` (steps 3–5) |
 | Signs anything | never | through the wallet adapter |
-| Model gets | `awaiting_signature`, `stepCount` and a simulation digest (codes only) | the final status |
-| Host gets | `hostOnly.handoff`: `intentHash`, `chainId`, `transactionRequests[]` | approval and wallet result |
+| Model gets | `awaiting_signature`, `ticketId`, `stepCount` and a simulation digest (codes only) | the final status |
+| Host gets | `hostOnly.handoff`: `intentHash`, `chainId`, `account`, `transactionRequests[]`; stores it as an execution ticket ([execution.md](execution.md)) | approval and wallet result |
 
 A user's wallet lives in their browser or device and cannot be driven from the backend, so with `prepare()` the
 approval, signing and sending happen in the client. The client shows the user what they are signing, the user
@@ -127,7 +127,7 @@ Never addresses, amounts, calldata, resolved references, error messages or simul
 | `access_denied`, `pre_policy_denied`, `post_policy_denied` | `stepIndex`, `reasonCode` |
 | `simulation_failed` | `stepIndex`, `failedStep` (step failed) or `errorCode` + `retryable` (simulator failed) |
 | `integrity_failed` | `stepIndex` or null, `check`: `request_id`, `chain_id`, `pre_policy_hash`, `report_hash`, `approval_hash` |
-| `awaiting_signature` | `prepare()` only. `stepCount`, `simulation`: `allSucceeded`, `failedStep`, `balanceChangesExplained`, `notices` (codes), per step `stepIndex`, `kind`, `status`, `reasonCode` |
+| `awaiting_signature` | `prepare()` only. `ticketId` (the run's `runId`), `stepCount`, `simulation`: `allSucceeded`, `failedStep`, `balanceChangesExplained`, `notices` (codes), per step `stepIndex`, `kind`, `status`, `reasonCode` |
 | `approval_rejected` | `reasonCode` |
 | `execution_succeeded` | `executedSteps` |
 | `execution_failed` | `stepIndex`, `executedSteps` (null when unknown), `reasonCode` |

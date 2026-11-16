@@ -1,0 +1,162 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { after, before, test } from 'node:test';
+
+import { closeDatabase, initDatabase } from '../../../src/db/index.js';
+import { canTransition, isTerminal } from '../../../src/domain/execution-ticket.js';
+import { createOrchestrator, type OrchestratorRun } from '../../../src/orchestrator/index.js';
+import {
+  ExecutionTicketError,
+  createExecutionTicket,
+  getExecutionTicket,
+  transitionExecutionTicket,
+} from '../../../src/repositories/execution-tickets/index.js';
+import { hashExecutionIntent } from '../../../src/simulator/index.js';
+import { StaticKeyProvider, testConfig, testLogger } from '../../helpers.js';
+import { CONTEXT, Harness, RESOLVED, SECRET_ACCOUNT, UNRESOLVED } from '../orchestrator/fakes.js';
+
+const TTL = 60_000;
+const T0 = 1_700_000_000_000;
+
+let dir: string;
+
+before(() => {
+  dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'tickets-db-')));
+  const config = testConfig({ APP_DB_PATH: path.join(dir, 'app.db') });
+  initDatabase({ config, logger: testLogger(config), keyProvider: new StaticKeyProvider() });
+});
+
+after(() => {
+  closeDatabase();
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+let counter = 0;
+async function prepared(setup: (harness: Harness) => void = () => undefined): Promise<OrchestratorRun> {
+  const harness = new Harness();
+  setup(harness);
+  counter += 1;
+  const runId = `ticket-run-${counter}`;
+  return createOrchestrator({ ...harness.dependencies(), newRunId: () => runId }).prepare(UNRESOLVED, CONTEXT);
+}
+
+async function newTicket() {
+  return createExecutionTicket({ run: await prepared(), context: CONTEXT, ttlMs: TTL, now: T0 });
+}
+
+test('an awaiting_signature run becomes a ticket in awaiting_approval, keyed by the result ticketId', async () => {
+  const run = await prepared();
+  const ticket = createExecutionTicket({ run, context: CONTEXT, ttlMs: TTL, now: T0 });
+
+  assert.equal(run.result.status, 'awaiting_signature');
+  assert.equal(ticket.id, run.result.status === 'awaiting_signature' ? run.result.ticketId : undefined);
+  assert.equal(ticket.status, 'awaiting_approval');
+  assert.equal(ticket.userId, CONTEXT.userId);
+  assert.equal(ticket.sessionId, CONTEXT.sessionId);
+  assert.equal(ticket.intentHash, hashExecutionIntent(RESOLVED));
+  assert.deepEqual(ticket.account, { type: 'eoa', address: SECRET_ACCOUNT });
+  assert.equal(ticket.stepCount, 3);
+  assert.equal(ticket.executedSteps, 0);
+  assert.equal(ticket.reasonCode, null);
+  assert.equal(ticket.expiresAt, T0 + TTL);
+  assert.deepEqual(ticket.transactionRequests, run.hostOnly.handoff?.transactionRequests);
+  assert.deepEqual(getExecutionTicket(ticket.id, T0), ticket);
+});
+
+test('only an awaiting_signature run can become a ticket, and only once', async () => {
+  const denied = await prepared((h) => { h.post = () => ({ allowed: false, reasonCode: 'limit' }); });
+  assert.throws(
+    () => createExecutionTicket({ run: denied, context: CONTEXT, ttlMs: TTL }),
+    (error: unknown) => error instanceof ExecutionTicketError && error.code === 'not_awaiting_signature',
+  );
+  const run = await prepared();
+  createExecutionTicket({ run, context: CONTEXT, ttlMs: TTL, now: T0 });
+  assert.throws(() => createExecutionTicket({ run, context: CONTEXT, ttlMs: TTL, now: T0 }), 'duplicate id refused');
+  const another = await prepared();
+  assert.throws(() => createExecutionTicket({ run: another, context: CONTEXT, ttlMs: 0 }), RangeError);
+});
+
+test('the happy path: approve, execute step by step, succeed', async () => {
+  const { id } = await newTicket();
+  const approved = transitionExecutionTicket(id, { from: 'awaiting_approval', to: 'approved', now: T0 + 1 });
+  assert.equal(approved?.status, 'approved');
+  let ticket = transitionExecutionTicket(id, { from: 'approved', to: 'executing', now: T0 + 2 });
+  for (const executedSteps of [1, 2]) {
+    ticket = transitionExecutionTicket(id, { from: 'executing', to: 'executing', executedSteps, now: T0 + 3 });
+    assert.equal(ticket?.executedSteps, executedSteps);
+  }
+  ticket = transitionExecutionTicket(id, { from: 'executing', to: 'succeeded', executedSteps: 3, now: T0 + 4 });
+  assert.equal(ticket?.status, 'succeeded');
+  assert.equal(ticket?.executedSteps, 3);
+  assert.equal(ticket?.updatedAt, T0 + 4);
+});
+
+test('compare-and-set: a move from a status the ticket has left does nothing', async () => {
+  const { id } = await newTicket();
+  assert.ok(transitionExecutionTicket(id, { from: 'awaiting_approval', to: 'approved', now: T0 }));
+  assert.equal(transitionExecutionTicket(id, { from: 'awaiting_approval', to: 'rejected', now: T0 }), undefined);
+  assert.equal(getExecutionTicket(id, T0)?.status, 'approved');
+  assert.equal(transitionExecutionTicket('no-such-ticket', { from: 'approved', to: 'executing' }), undefined);
+});
+
+test('the state machine refuses skipped and backward moves, and terminal states are final', async () => {
+  const { id } = await newTicket();
+  const invalid = (error: unknown) => error instanceof ExecutionTicketError && error.code === 'invalid_transition';
+  assert.throws(() => transitionExecutionTicket(id, { from: 'awaiting_approval', to: 'executing' }), invalid);
+  assert.throws(() => transitionExecutionTicket(id, { from: 'awaiting_approval', to: 'succeeded' }), invalid);
+  assert.throws(() => transitionExecutionTicket(id, { from: 'succeeded', to: 'executing' }), invalid);
+  for (const status of ['succeeded', 'failed', 'rejected', 'expired'] as const) {
+    assert.ok(isTerminal(status), status);
+    assert.ok(!canTransition(status, 'approved'), status);
+  }
+});
+
+test('executedSteps never goes backwards or past the step count', async () => {
+  const { id } = await newTicket();
+  transitionExecutionTicket(id, { from: 'awaiting_approval', to: 'approved', now: T0 });
+  transitionExecutionTicket(id, { from: 'approved', to: 'executing', executedSteps: 2, now: T0 });
+  assert.throws(() => transitionExecutionTicket(id, { from: 'executing', to: 'executing', executedSteps: 1, now: T0 }));
+  assert.throws(() => transitionExecutionTicket(id, { from: 'executing', to: 'succeeded', executedSteps: 4, now: T0 }));
+  assert.equal(getExecutionTicket(id, T0)?.executedSteps, 2);
+});
+
+test('a ticket that has not started sending expires on read; it cannot then be approved', async () => {
+  const { id } = await newTicket();
+  assert.equal(getExecutionTicket(id, T0 + TTL - 1)?.status, 'awaiting_approval');
+  assert.throws(
+    () => transitionExecutionTicket(id, { from: 'awaiting_approval', to: 'approved', now: T0 + TTL }),
+    ExecutionTicketError,
+  );
+  const expired = getExecutionTicket(id, T0 + TTL);
+  assert.equal(expired?.status, 'expired');
+  assert.equal(expired?.reasonCode, 'ticket_expired');
+});
+
+test('an approved ticket cannot start sending after expiry', async () => {
+  const { id } = await newTicket();
+  transitionExecutionTicket(id, { from: 'awaiting_approval', to: 'approved', now: T0 });
+  assert.throws(() => transitionExecutionTicket(id, { from: 'approved', to: 'executing', now: T0 + TTL }));
+  assert.equal(getExecutionTicket(id, T0 + TTL)?.status, 'expired');
+});
+
+test('a ticket that is executing never expires: sent transactions must still be verified', async () => {
+  const { id } = await newTicket();
+  transitionExecutionTicket(id, { from: 'awaiting_approval', to: 'approved', now: T0 });
+  transitionExecutionTicket(id, { from: 'approved', to: 'executing', now: T0 });
+  assert.equal(getExecutionTicket(id, T0 + TTL * 10)?.status, 'executing');
+  const done = transitionExecutionTicket(id, { from: 'executing', to: 'succeeded', executedSteps: 3, now: T0 + TTL * 10 });
+  assert.equal(done?.status, 'succeeded');
+});
+
+test('reason codes are stored as stable codes only', async () => {
+  const { id } = await newTicket();
+  const rejected = transitionExecutionTicket(id, {
+    from: 'awaiting_approval',
+    to: 'rejected',
+    reasonCode: 'User said no to 0xabc',
+    now: T0,
+  });
+  assert.equal(rejected?.reasonCode, 'invalid_reason_code');
+});

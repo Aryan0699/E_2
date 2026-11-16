@@ -321,6 +321,7 @@ export class Orchestrator {
       const handoff = deepFreeze({
         intentHash,
         chainId: resolved.chainId,
+        account: resolved.account,
         transactionRequests: intentToTransactionRequests(resolved),
       });
       const simulation = buildSimulationDigest(reports);
@@ -331,6 +332,7 @@ export class Orchestrator {
         status: 'awaiting_signature',
         requestId,
         stage: 'handoff',
+        ticketId: hostOnly.runId,
         stepCount: handoff.transactionRequests.length,
         simulation,
       };

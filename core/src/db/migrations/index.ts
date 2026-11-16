@@ -84,4 +84,33 @@ export const APP_MIGRATIONS: readonly Migration[] = [
         ADD COLUMN report_json TEXT CHECK (report_json IS NULL OR json_valid(report_json));
     `),
   },
+  {
+    version: 5,
+    name: 'create_execution_tickets',
+    // One row per checked request handed to the user's wallet (prepare() → awaiting_signature). The id is the run's
+    // runId, so it joins orchestrator_runs.id. Moved forward only by the user and by on-chain verification; the
+    // status column changes by compare-and-set. requests_json holds real addresses and amounts (encrypted database).
+    up: (db) => db.exec(`
+      CREATE TABLE execution_tickets (
+        id              TEXT    PRIMARY KEY,
+        user_id         TEXT    NOT NULL,
+        session_id      TEXT    NOT NULL,
+        request_id      TEXT    NOT NULL,
+        status          TEXT    NOT NULL CHECK (status IN (
+                          'awaiting_approval', 'approved', 'executing', 'succeeded', 'failed', 'rejected', 'expired')),
+        intent_hash     TEXT    NOT NULL,
+        chain_id        INTEGER NOT NULL,
+        account_type    TEXT    NOT NULL,
+        account_address TEXT    NOT NULL,
+        step_count      INTEGER NOT NULL CHECK (step_count BETWEEN 1 AND 10),
+        executed_steps  INTEGER NOT NULL DEFAULT 0 CHECK (executed_steps BETWEEN 0 AND step_count),
+        reason_code     TEXT,
+        requests_json   TEXT    NOT NULL CHECK (json_valid(requests_json)),
+        created_at      INTEGER NOT NULL,
+        updated_at      INTEGER NOT NULL,
+        expires_at      INTEGER NOT NULL
+      );
+      CREATE INDEX execution_tickets_user ON execution_tickets(user_id, created_at DESC);
+    `),
+  },
 ];
