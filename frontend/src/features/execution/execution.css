@@ -1,0 +1,40 @@
+/* Review-and-send screen (from web/src/styles.css), scoped under .execution-view so it never touches the rest of the app. */
+.execution-view {
+  --bg: #f6f7f9; --surface: #ffffff; --text: #1b1f24; --muted: #5f6b7a; --border: #dde2e8;
+  --accent: #2557d6; --accent-text: #ffffff; --ok: #1a7f45; --warn: #a8460c;
+  max-width: 720px; margin: 0 auto; padding: 24px 16px 48px; color: var(--text);
+  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; display: flex; flex-direction: column; gap: 12px;
+}
+.execution-view * { box-sizing: border-box; }
+.execution-view h1 { font-size: 1.35rem; margin: 0; }
+.execution-view h2 { font-size: 1rem; margin: 0 0 8px; }
+.execution-view code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.9em; }
+.execution-view .wrap { word-break: break-all; }
+.execution-view .panel { display: flex; flex-direction: column; gap: 12px; }
+.execution-view .panel-header { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.execution-view .card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; }
+.execution-view .card p { margin: 4px 0; }
+.execution-view .grid { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 0; }
+.execution-view .grid dt { color: var(--muted); }
+.execution-view .grid dd { margin: 0; }
+.execution-view .steps { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 10px; }
+.execution-view .step-title { font-weight: 500; }
+.execution-view .notices { margin: 8px 0 0; padding-left: 20px; color: var(--warn); }
+.execution-view .row { display: flex; gap: 8px; flex-wrap: wrap; }
+.execution-view .actions { margin-top: 4px; }
+.execution-view button { font: inherit; padding: 8px 14px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); color: var(--text); cursor: pointer; }
+.execution-view button:disabled { opacity: 0.5; cursor: not-allowed; }
+.execution-view button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+.execution-view input { font: inherit; display: block; width: 100%; margin-top: 4px; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); color: var(--text); }
+.execution-view .muted { color: var(--muted); }
+.execution-view .ok { color: var(--ok); }
+.execution-view .warn { color: var(--warn); }
+.execution-view .notice { margin: 0; padding: 10px 12px; border-radius: 8px; background: var(--surface); border: 1px solid var(--border); }
+.execution-view .notice.warn { border-color: var(--warn); }
+.execution-view .badge { font-size: 0.8rem; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border); }
+.execution-view .badge-succeeded { color: var(--ok); border-color: var(--ok); }
+.execution-view .badge-failed, .execution-view .badge-expired, .execution-view .badge-rejected { color: var(--warn); border-color: var(--warn); }
+.execution-view .live { font-size: 0.75rem; color: var(--muted); }
+.execution-view .live.on::before { content: '● '; color: var(--ok); }
+.execution-view details summary { cursor: pointer; }
+.execution-view .removed-step .step-title { text-decoration: line-through; color: var(--muted); }

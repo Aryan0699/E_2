@@ -10,10 +10,24 @@ import { PhonebookPage } from "../pages/PhonebookPage";
 import { PrivacyPage } from "../pages/PrivacyPage";
 import { SettingsPage } from "../pages/SettingsPage";
 import { AttackLabPage } from "../pages/AttackLabPage";
+import { ExecutionView, ticketIdFromUrl } from "../features/execution/ExecutionView";
 export default function App() {
   const { page, notice, setNotice, settings } = useApp();
   const [nav, setNav] = useState(false),
     [wallet, setWallet] = useState(false);
+  // An execution ticket link (?ticket=<id>) opens the review-and-send screen in place of the current page.
+  const [ticketOpen, setTicketOpen] = useState(() => ticketIdFromUrl() !== "");
+  const closeTicket = () => setTicketOpen(false);
+  // Choosing a page in the sidebar leaves the ticket screen.
+  const [shownPage, setShownPage] = useState(page);
+  if (page !== shownPage) {
+    setShownPage(page);
+    setTicketOpen(false);
+  }
+  // Once the ticket screen is closed, drop ?ticket= so a reload does not reopen it.
+  useEffect(() => {
+    if (!ticketOpen && ticketIdFromUrl()) window.history.replaceState(null, "", window.location.pathname);
+  }, [ticketOpen]);
   useEffect(() => {
     if (!notice) return;
     const timer = setTimeout(() => setNotice(""), 5000);
@@ -46,9 +60,13 @@ export default function App() {
       </div>
       <main
         id="main"
-        className={page === "Chat" ? "main chat-main" : "main secondary-main"}
+        className={page === "Chat" && !ticketOpen ? "main chat-main" : "main secondary-main"}
       >
-        {page === "Chat" ? (
+        {ticketOpen ? (
+          <div className="page-content">
+            <ExecutionView onClose={closeTicket} />
+          </div>
+        ) : page === "Chat" ? (
           <ChatPage />
         ) : (
           <div className="page-content" key={page}>
