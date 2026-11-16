@@ -137,4 +137,83 @@ export const APP_MIGRATIONS: readonly Migration[] = [
       );
     `),
   },
+  {
+    // Owned by agents/openai-sdk. Lets a run pause to ask the user a question
+    // (status 'waiting') and adds the 'cancelled' / 'expired' outcomes.
+    //
+    // SQLite cannot change a CHECK constraint, so agent_runs is rebuilt. It has child
+    // tables (agent_messages, agent_steps) and migrations run with foreign_keys=ON inside
+    // a transaction, where the usual "drop and rename" fails. So: rename the old table
+    // aside (children follow the rename), create the new agent_runs, rebuild both
+    // children so they point at it, then drop the old table once nothing references it.
+    version: 6,
+    name: 'agent_runs_clarification',
+    up: (db) => db.exec(`
+      ALTER TABLE agent_runs RENAME TO agent_runs_v5;
+      DROP INDEX agent_runs_session;
+
+      CREATE TABLE agent_runs (
+        id                  TEXT    PRIMARY KEY,
+        session_id          TEXT    NOT NULL REFERENCES agent_sessions(id),
+        user_message        TEXT    NOT NULL,
+        status              TEXT    NOT NULL CHECK (status IN
+                              ('running', 'waiting', 'completed', 'failed', 'cancelled', 'expired')),
+        plan_json           TEXT,
+        final_answer        TEXT,
+        error               TEXT,
+        started_at          INTEGER NOT NULL,
+        finished_at         INTEGER,
+        -- set while status = 'waiting'
+        pending_kind        TEXT    CHECK (pending_kind IS NULL OR pending_kind IN ('planner_question', 'executor_question')),
+        pending_step_id     TEXT,
+        pending_question    TEXT,
+        waiting_since       INTEGER,
+        -- caps: distinct questions in this run / re-asks of the current question
+        questions_asked     INTEGER NOT NULL DEFAULT 0,
+        reask_count         INTEGER NOT NULL DEFAULT 0,
+        -- answered questions: [{ kind, step_id, question, answer }]
+        clarifications_json TEXT    NOT NULL DEFAULT '[]' CHECK (json_valid(clarifications_json))
+      );
+      INSERT INTO agent_runs (id, session_id, user_message, status, plan_json, final_answer, error, started_at, finished_at)
+        SELECT id, session_id, user_message, status, plan_json, final_answer, error, started_at, finished_at
+        FROM agent_runs_v5;
+      CREATE INDEX agent_runs_session ON agent_runs(session_id, started_at);
+
+      CREATE TABLE agent_messages_new (
+        id         INTEGER PRIMARY KEY AUTOINCREMENT,
+        session_id TEXT    NOT NULL REFERENCES agent_sessions(id),
+        run_id     TEXT    REFERENCES agent_runs(id),
+        role       TEXT    NOT NULL CHECK (role IN ('user', 'assistant')),
+        content    TEXT    NOT NULL,
+        created_at INTEGER NOT NULL
+      );
+      INSERT INTO agent_messages_new (id, session_id, run_id, role, content, created_at)
+        SELECT id, session_id, run_id, role, content, created_at FROM agent_messages;
+      DROP TABLE agent_messages;
+      ALTER TABLE agent_messages_new RENAME TO agent_messages;
+      CREATE INDEX agent_messages_session ON agent_messages(session_id, id);
+
+      CREATE TABLE agent_steps_new (
+        run_id          TEXT    NOT NULL REFERENCES agent_runs(id),
+        step_id         TEXT    NOT NULL,
+        position        INTEGER NOT NULL,
+        task            TEXT    NOT NULL,
+        depends_on_json TEXT    NOT NULL,
+        expected_output TEXT    NOT NULL,
+        status          TEXT    NOT NULL CHECK (status IN ('pending', 'success', 'failed', 'skipped')),
+        output          TEXT,
+        error           TEXT,
+        started_at      INTEGER,
+        finished_at     INTEGER,
+        PRIMARY KEY (run_id, step_id)
+      );
+      INSERT INTO agent_steps_new SELECT
+        run_id, step_id, position, task, depends_on_json, expected_output, status, output, error, started_at, finished_at
+        FROM agent_steps;
+      DROP TABLE agent_steps;
+      ALTER TABLE agent_steps_new RENAME TO agent_steps;
+
+      DROP TABLE agent_runs_v5;
+    `),
+  },
 ];
