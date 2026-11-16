@@ -84,4 +84,15 @@ export const APP_MIGRATIONS: readonly Migration[] = [
         ADD COLUMN report_json TEXT CHECK (report_json IS NULL OR json_valid(report_json));
     `),
   },
+  {
+    version: 5,
+    name: 'keep_only_raw_and_final_run_json',
+    up: (db) => db.exec(`
+      UPDATE orchestrator_runs
+      SET final_json = json_insert(final_json, '$.result', json(result_json));
+      ALTER TABLE orchestrator_runs DROP COLUMN result_json;
+      ALTER TABLE orchestrator_runs DROP COLUMN intent_json;
+      ALTER TABLE orchestrator_runs DROP COLUMN report_json;
+    `),
+  },
 ];

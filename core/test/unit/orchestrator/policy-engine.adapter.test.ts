@@ -11,6 +11,7 @@ import { createOrchestrator } from '../../../src/orchestrator/index.js';
 import { parsePhoneBook, parseUserConfigurables } from '../../../src/policy/index.js';
 import { ExecutionIntentSchema, hashExecutionIntent, type ExecutionIntent } from '../../../src/simulator/index.js';
 import { CONTEXT, Harness, cut, reportFor } from './fakes.js';
+import { dummyTransactionHistory } from '../policy/transaction-history.fixture.js';
 
 const ACCOUNT = '0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266';
 const FRIEND = '0x70997970C51812dc3A010C7d01b50e0d17dc79C8';
@@ -50,6 +51,57 @@ function adapter() {
   const records: PolicyDecisionRecord[] = [];
   return { engine: createPolicyEngineAdapter({ user, phoneBook, onDecision: (record) => records.push(record) }), records };
 }
+
+test('complete-prompt limit stops the orchestrator before the step loop', async () => {
+  const harness = new Harness();
+  const limited = { ...user, maximumPromptAmounts: [{ chainId: 31337, asset: 'native', amount: '5' }] };
+  const engine = createPolicyEngineAdapter({ user: limited, phoneBook });
+  const value = intent([{ to: FRIEND, value: 3n }, { to: FRIEND, value: 3n }]);
+  harness.resolve = () => value;
+  const run = await createOrchestrator({ ...harness.dependencies(), policyEngine: engine }).run(value, CONTEXT);
+  assert.deepEqual(run.result, {
+    status: 'pre_policy_denied', requestId: 'req-1', stage: 'pre_policy', stepIndex: null,
+    reasonCode: 'prompt_amount_limit_exceeded',
+  });
+  assert.equal(harness.count('open'), 0);
+  assert.equal(harness.count('wallet'), 0);
+});
+
+test('a passing complete-prompt check continues through the step loop', async () => {
+  const harness = new Harness();
+  const limited = {
+    ...user,
+    maximumPromptAmounts: [{ chainId: 31337, asset: 'native', amount: '6' }],
+    maximumGasCosts: [{ chainId: 31337, amount: '100000' }],
+  };
+  const records: PolicyDecisionRecord[] = [];
+  const engine = createPolicyEngineAdapter({ user: limited, phoneBook, onDecision: (record) => records.push(record) });
+  const value = intent([{ to: FRIEND, value: 3n }, { to: FRIEND, value: 3n }]);
+  harness.resolve = () => value;
+  harness.runStep = (n) => reportFor(n, { intentHash: hashExecutionIntent(cut(value, n)) });
+
+  const run = await createOrchestrator({ ...harness.dependencies(), policyEngine: engine }).run(value, CONTEXT);
+
+  assert.equal(run.result.status, 'execution_succeeded');
+  assert.deepEqual(records.filter((record) => record.stage === 'pre_policy').map((record) => record.stepIndex), [null, 1, 2]);
+  assert.equal(harness.count('sim'), 2);
+});
+
+test('rolling 24-hour limit reads the shared dummy transaction table before simulation', async (t) => {
+  const dummy = dummyTransactionHistory();
+  t.after(() => dummy.close());
+  const nowNs = 1_800_000_000_000_000_000n;
+  dummy.insert({ id: 'previous', userId: CONTEXT.userId, chainId: 31337, asset: 'native', amount: '5', timestampNs: nowNs - 1n });
+  const limited = { ...user, maximumPromptAmounts: [], dailySpendingLimits: [{ chainId: 31337, asset: 'native', amount: '10' }] };
+  const engine = createPolicyEngineAdapter({ user: limited, phoneBook, history: dummy.history, nowNs: () => nowNs });
+  const harness = new Harness();
+  const value = intent([{ to: FRIEND, value: 3n }, { to: FRIEND, value: 3n }]);
+  harness.resolve = () => value;
+  const run = await createOrchestrator({ ...harness.dependencies(), policyEngine: engine }).run(value, CONTEXT);
+  assert.equal(run.result.status, 'pre_policy_denied');
+  assert.equal('reasonCode' in run.result ? run.result.reasonCode : '', 'daily_spending_limit_exceeded');
+  assert.equal(harness.count('open'), 0);
+});
 
 test('maps steps to policy tasks, decoding ERC-20 recipient and amount', () => {
   const value = intent([{ to: FRIEND, value: 5n }, { to: FRIEND, value: 7n, token: TOKEN }]);

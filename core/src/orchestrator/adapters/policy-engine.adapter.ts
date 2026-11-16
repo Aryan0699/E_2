@@ -1,6 +1,7 @@
 import {
   evaluatePostPolicy,
   evaluatePrePolicy,
+  evaluateBatchLimits,
   type PhoneBook,
   type PolicyCheckResult,
   type PolicyRequest,
@@ -8,6 +9,7 @@ import {
   type SimulationReport as PolicySimulationReport,
   type UserConfigurables,
 } from '../../policy/index.js';
+import type { TransactionHistoryReader } from '../../repositories/policy-usage.repository.js';
 import { decodeErc20TransferData, type ExecutionIntent, type SimulationReport } from '../../simulator/index.js';
 import type { Decision, HostContext, PolicyEngine } from '../orchestrator.types.js';
 
@@ -15,13 +17,16 @@ import type { Decision, HostContext, PolicyEngine } from '../orchestrator.types.
 export interface PolicyDecisionRecord {
   readonly requestId: string;
   readonly stage: 'pre_policy' | 'post_policy';
-  readonly stepIndex: number;
+  readonly stepIndex: number | null;
   readonly result: PolicyCheckResult;
 }
 
 export interface PolicyEngineAdapterOptions {
   readonly user: UserConfigurables;
   readonly phoneBook: PhoneBook;
+  /** Required when rolling 24-hour limits are configured. */
+  readonly history?: TransactionHistoryReader;
+  readonly nowNs?: () => bigint;
   /**
    * Receives every policy result with its full message. The message can hold private data (for example the note
    * stored with a blocked address), so it must stay with the host: never pass it to the model or to logs.
@@ -43,7 +48,7 @@ export interface PolicyEngineAdapterOptions {
 export function createPolicyEngineAdapter(options: PolicyEngineAdapterOptions): PolicyEngine {
   const decide = (
     stage: PolicyDecisionRecord['stage'],
-    stepIndex: number,
+    stepIndex: number | null,
     requestId: string,
     result: PolicyCheckResult,
   ): Decision => {
@@ -52,6 +57,10 @@ export function createPolicyEngineAdapter(options: PolicyEngineAdapterOptions): 
   };
 
   return {
+    async evaluatePreBatch(resolvedIntent, context: HostContext) {
+      const request = toPolicyRequest(resolvedIntent, context, resolvedIntent.steps.map((_, offset) => offset + 1));
+      return decide('pre_policy', null, resolvedIntent.requestId, evaluateBatchLimits(request, options.user, options.history, options.nowNs?.()));
+    },
     async evaluatePreSimulation({ stepIndex, resolvedIntent }, context: HostContext) {
       const request = toPolicyRequest(resolvedIntent, context, [stepIndex]);
       return decide('pre_policy', stepIndex, resolvedIntent.requestId, evaluatePrePolicy(request, options.user, options.phoneBook));

@@ -11,7 +11,7 @@ npm run typecheck
 npm test
 ```
 
-`npm test` runs the policy tests under `test/policy/`. The complete repository
+`npm test` runs the policy tests under `test/unit/policy/`. The complete repository
 regression command used for the result below was:
 
 ```bash

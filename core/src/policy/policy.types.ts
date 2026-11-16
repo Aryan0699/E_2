@@ -70,6 +70,7 @@ export interface UserConfigurables {
   readonly supportedOperations: readonly OperationKind[];
   readonly allowedChains: readonly number[];
   readonly maximumTransactionAmounts: readonly AssetLimit[];
+  readonly maximumPromptAmounts?: readonly AssetLimit[];
   readonly maximumGasCosts: readonly GasLimit[];
   readonly dailySpendingLimits: readonly AssetLimit[];
   readonly autopay: {

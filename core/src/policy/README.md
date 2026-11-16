@@ -6,22 +6,40 @@ treats an LLM proposal as user authorization.
 
 ## Return contract
 
-Both stages return the same minimal result:
+Pre-batch, pre-policy, and post-policy return the same minimal result:
 
 ```ts
 { success: true, reason: 'success' }
 { success: false, reason: 'REASON_CODE: Human-readable explanation.' }
 ```
 
-Every deny or user-approval condition is a failed policy result. Both engines are
-fail-fast: the first failed check immediately returns `success=false` with exactly
-that check's stable reason code and explanation. Later checks and later tasks are
-not evaluated. The engine never rewrites the request, so the orchestrator forwards
-its original object after `success=true`.
+Every deny or user-approval condition is a failed policy result. Each policy call
+returns the first failed check with its stable code and explanation. The orchestrator
+stops before the loop on a pre-batch denial and stops the loop on a per-step pre-policy
+denial. It records post-policy denials and continues later steps; any post-policy
+denial prevents approval and wallet execution. The engine never rewrites the request.
 
-## Pre-policy checks
+## Pre-batch policy checks
 
-Pre-policy runs after name/placeholder resolution and before simulation:
+The orchestrator runs `evaluateBatchLimits` once on the entire resolved request,
+before its step loop. Amounts use atomic units and are grouped by chain and asset.
+
+1. **Maximum amount per prompt** — adds every task amount for the same chain and
+   asset and compares the sum to the matching `maximumPromptAmounts` setting.
+   Above the limit returns `PROMPT_AMOUNT_LIMIT_EXCEEDED`; equality passes.
+2. **Rolling 24-hour spending limit** — reads transaction amounts from
+   `nowNs - 86,400,000,000,000` through `nowNs`, adds the entire prompt amount
+   for the same user, chain, and asset, and compares with `dailySpendingLimits`.
+   Above the limit returns `DAILY_SPENDING_LIMIT_EXCEEDED`; equality passes.
+   If a daily limit is configured but the history reader is missing, it returns
+   `DAILY_USAGE_UNAVAILABLE`.
+
+Both failures stop the request before the step loop. The production transaction
+table is being built separately; `transaction-history.fixture.ts` is test-only.
+
+## Per-step pre-policy checks
+
+Pre-policy runs for each reached step after resolution and before that step's simulation:
 
 1. **Non-empty batch** — the request must contain at least one task. An empty
    batch fails with `EMPTY_BATCH`.
@@ -111,4 +129,9 @@ LLM proposal.
 ```bash
 npm run typecheck
 npm test
+node --import tsx test/end-to-end/orchestrator/generate-policy-flow-cases.ts
 ```
+
+The five-case output is in `test/end-to-end/orchestrator/ORCHESTRATOR_FLOW_CASES.json`. It includes
+the input configuration, each policy decision, each reached simulator fixture report,
+and the database's two JSON columns, `raw_json` and `final_json`.

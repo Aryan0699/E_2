@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { parsePhoneBook, parseUserConfigurables, PolicyConfigError } from '../../src/policy/index.js';
+import { parsePhoneBook, parseUserConfigurables, PolicyConfigError } from '../../../src/policy/index.js';
 
 test('loads valid user configuration and rejects invalid unsigned limits', () => {
   const valid = {
