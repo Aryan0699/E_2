@@ -84,4 +84,22 @@ export const APP_MIGRATIONS: readonly Migration[] = [
         ADD COLUMN report_json TEXT CHECK (report_json IS NULL OR json_valid(report_json));
     `),
   },
+  {
+    version: 5,
+    name: 'create_tool_aborts',
+    // One row per MCP tool call that ended because the client cancelled it (or the connection closed). Written
+    // once, never updated. Tool arguments are deliberately not stored: they can hold addresses and amounts.
+    up: (db) => db.exec(`
+      CREATE TABLE tool_aborts (
+        id          INTEGER PRIMARY KEY,
+        tool        TEXT    NOT NULL,                   -- registered tool name, e.g. reference_calculator
+        request_id  TEXT,                               -- the MCP JSON-RPC request id, if known
+        reason      TEXT    CHECK (reason IS NULL OR length(reason) <= 200),  -- client-sent cancel reason, truncated
+        duration_ms INTEGER NOT NULL CHECK (duration_ms >= 0),               -- how long the call ran before the abort
+        aborted_at  INTEGER NOT NULL                    -- unix milliseconds
+      );
+      CREATE INDEX tool_aborts_tool ON tool_aborts(tool, aborted_at DESC);
+      CREATE INDEX tool_aborts_aborted_at ON tool_aborts(aborted_at DESC);
+    `),
+  },
 ];

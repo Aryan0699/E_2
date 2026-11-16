@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { extractContent } from "../../tools/extract/extract.js";
+import type { ToolContext } from "../define_tool.js";
 
 export const ExtractSchema = z.object({
   urls: z
@@ -16,8 +17,9 @@ export const ExtractSchema = z.object({
     .describe("Maximum pages to read in total, including linked pages on the same site. Defaults to 3."),
 });
 
-export async function extract(args: z.infer<typeof ExtractSchema>) {
+export async function extract(args: z.infer<typeof ExtractSchema>, ctx: ToolContext = {}) {
   return extractContent(args.urls, {
     ...(args.max_pages === undefined ? {} : { maxPages: args.max_pages }),
+    ...(ctx.signal ? { signal: ctx.signal } : {}),
   });
 }
