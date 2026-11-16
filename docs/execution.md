@@ -78,12 +78,12 @@ before returning it, so callers always see the real state.
 ### API
 
 ```ts
-import { createExecutionTicket, getExecutionTicket, transitionExecutionTicket } from './repositories/execution-tickets/index.js';
+import { recordPreparedRun } from './execution/index.js';
+import { getExecutionTicket, transitionExecutionTicket } from './repositories/execution-tickets/index.js';
 
 const run = await orchestrator.prepare(intent, context);
-if (run.result.status === 'awaiting_signature') {
-  createExecutionTicket({ run, context, ttlMs: config.execution.ticketTtlMs });
-}
+// Stores the run (raw_json + final_json) and, for awaiting_signature, its ticket, in one transaction.
+const { runId, ticket } = recordPreparedRun({ run, raw: intent, context, ttlMs: config.execution.ticketTtlMs });
 
 const ticket = getExecutionTicket(ticketId);                       // expired applied on read
 transitionExecutionTicket(ticketId, { from: 'awaiting_approval', to: 'approved' });   // undefined if it moved
@@ -92,8 +92,23 @@ transitionExecutionTicket(ticketId, { from: 'awaiting_approval', to: 'approved' 
 ### Storage
 
 Tables `execution_tickets` (migration 8) and `execution_ticket_steps` (migration 9: one row per step with the
-transaction hash, status, block and nonce; a hash is unique across all tickets) in the encrypted app database. `requests_json` holds the unsigned
-transaction requests, with the user's real addresses and amounts: show them to that user, never to the model.
+transaction hash, status, block and nonce; a hash is unique across all tickets) in the encrypted app database.
+
+**A ticket keeps no JSON of its own.** The orchestrator stores exactly two JSON values per run in `orchestrator_runs`:
+`raw_json` (the intent as received) and `final_json` (the whole run record, result included). The ticket row holds
+only status and progress; on read it joins its run (`execution_tickets.id = orchestrator_runs.id`) and takes, with
+`json_extract`, the three parts it needs from `final_json`:
+
+| Ticket field | From `final_json` |
+|---|---|
+| `transactionRequests` | `$.handoff.transactionRequests`: the unsigned requests, in step order |
+| `plan` | `$.handoff.plan`: `{ originalStepCount, keptSteps, droppedSteps }` ([orchestrator.md](orchestrator.md#removing-failed-steps-prepare-only)) |
+| `simulation` | `$.simulation`: the per-step simulation summary from prepare, shown on the review screen |
+
+So a ticket needs its stored run: `createExecutionTicket` refuses an unsaved run (`run_not_saved`); use
+`recordPreparedRun`. The requests hold the user's real addresses and amounts: show them to that user, never to the
+model. Migration 13 moved older tickets' copies into their run and dropped `requests_json`, `simulation_json` and
+`plan_json`.
 
 | Column | Holds |
 |---|---|
@@ -104,10 +119,7 @@ transaction requests, with the user's real addresses and amounts: show them to t
 | `chain_id`, `account_type`, `account_address` | where and from which account the wallet must send |
 | `step_count`, `executed_steps` | steps to send, steps confirmed on chain |
 | `reason_code` | why it ended (failed, rejected, expired); null otherwise |
-| `requests_json` | the unsigned transaction requests, in step order |
 | `simulated_block` | the block the simulation forked from (migration 9); a transaction mined at or before it is not for this ticket |
-| `simulation_json` | the per-step simulation summary for the review screen (migration 10) |
-| `plan_json` | `{ originalStepCount, keptSteps, droppedSteps }`: which proposal steps the ticket holds and which were removed because they failed in simulation (migration 11; see [orchestrator.md](orchestrator.md#removing-failed-steps-prepare-only)) |
 | `created_at`, `updated_at`, `expires_at` | unix milliseconds |
 
 ## Agent tools (MCP)
@@ -304,7 +316,7 @@ The same `runtime.service` serves the `execution_status` MCP tool.
 ## Try it
 
 ```bash
-npm run orchestrate -- --prepare --save test/fixtures/orchestrator/two-transfers.json
+npm run orchestrate -- --prepare test/fixtures/orchestrator/two-transfers.json
 # → awaiting_signature; the run and its ticket are stored, and the ticket id is printed
 npm run execution:serve
 # HTTP + SSE on 127.0.0.1:8788 over the same database, watcher running. DEVELOPMENT authentication: the caller is

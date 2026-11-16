@@ -8,7 +8,7 @@
  * POST /tickets/:id/reject, GET /tickets/:id/events (SSE). See docs/execution.md.
  *
  * DEVELOPMENT STAND-IN for authentication: the caller is whoever the `x-dev-user` header names (the user id the
- * tickets were created for; `npm run orchestrate -- --prepare --save` uses "dev-user"). Anyone who can reach the
+ * tickets were created for; `npm run orchestrate -- --prepare` uses "dev-user"). Anyone who can reach the
  * port can act as any user, so this refuses NODE_ENV=production and listens on loopback only. A real host passes its
  * own session check as `authenticate`.
  *

@@ -14,11 +14,11 @@ import type { StepPlan } from '../../orchestrator/orchestrator.result.js';
 import type { ExecutionTicketStore } from '../../execution/execution.types.js';
 import type { HostContext, OrchestratorRun } from '../../orchestrator/index.js';
 import { safeReasonCode } from '../../orchestrator/index.js';
-import { fromJsonString, toJsonString } from '../orchestrator-runs/run-json.js';
+import { fromJsonString } from '../orchestrator-runs/run-json.js';
 
 export class ExecutionTicketError extends Error {
   constructor(
-    readonly code: 'not_awaiting_signature' | 'invalid_transition',
+    readonly code: 'not_awaiting_signature' | 'run_not_saved' | 'invalid_transition',
     message: string,
   ) {
     super(message);
@@ -39,17 +39,32 @@ interface Row {
   step_count: number;
   executed_steps: number;
   reason_code: string | null;
-  requests_json: string;
   simulated_block: string | null;
-  simulation_json: string | null;
-  plan_json: string | null;
   created_at: number;
   updated_at: number;
   expires_at: number;
+  /** From orchestrator_runs.final_json (handoff.transactionRequests); null if the run row has none. */
+  requests_json: string | null;
+  /** From orchestrator_runs.final_json (simulation). */
+  simulation_json: string | null;
+  /** From orchestrator_runs.final_json (handoff.plan). */
+  plan_json: string | null;
 }
 
+/** Columns stored on execution_tickets: status and progress only. The run's JSON is never copied here. */
 const COLUMNS = 'id, user_id, session_id, request_id, status, intent_hash, chain_id, account_type, account_address, '
-  + 'step_count, executed_steps, reason_code, requests_json, simulated_block, simulation_json, plan_json, created_at, updated_at, expires_at';
+  + 'step_count, executed_steps, reason_code, simulated_block, created_at, updated_at, expires_at';
+
+/**
+ * A ticket as read: its own columns, plus the parts of its run's final_json the user reviews and the wallet sends.
+ * json_extract returns only those parts, so the (possibly large) run record is not parsed on every read.
+ */
+const SELECT_TICKET = `SELECT ${COLUMNS.split(', ').map((column) => `t.${column}`).join(', ')},
+       json_extract(r.final_json, '$.handoff.transactionRequests') AS requests_json,
+       json_extract(r.final_json, '$.simulation') AS simulation_json,
+       json_extract(r.final_json, '$.handoff.plan') AS plan_json
+  FROM execution_tickets t
+  JOIN orchestrator_runs r ON r.id = t.id`;
 
 export interface CreateExecutionTicketInput {
   /** What Orchestrator.prepare() returned. Only an `awaiting_signature` run with a handoff makes a ticket. */
@@ -62,8 +77,10 @@ export interface CreateExecutionTicketInput {
 }
 
 /**
- * Stores the handoff of an `awaiting_signature` run as a new ticket in `awaiting_approval`. The ticket id is the
- * run's runId, which is also the `ticketId` in the model-facing result. Throws for any other kind of run.
+ * Starts execution of an `awaiting_signature` run: a new ticket in `awaiting_approval`. The ticket id is the run's
+ * runId, which is also the `ticketId` in the model-facing result. The run must already be stored in
+ * orchestrator_runs (use recordPreparedRun to store both in one transaction): the ticket reads its transaction
+ * requests, plan and simulation from that run's final_json. Throws for any other kind of run, or an unsaved one.
  */
 export function createExecutionTicket(input: CreateExecutionTicketInput): ExecutionTicket {
   const { run, context, ttlMs } = input;
@@ -72,11 +89,14 @@ export function createExecutionTicket(input: CreateExecutionTicketInput): Execut
     throw new ExecutionTicketError('not_awaiting_signature', 'only an awaiting_signature run can become a ticket');
   }
   if (!Number.isSafeInteger(ttlMs) || ttlMs <= 0) throw new RangeError('ttlMs must be a positive integer');
+  if (!queryOne(`SELECT 1 FROM orchestrator_runs WHERE id = ?`, [run.hostOnly.runId])) {
+    throw new ExecutionTicketError('run_not_saved', 'save the run in orchestrator_runs before creating its ticket');
+  }
   const now = input.now ?? Date.now();
   execute(
     `INSERT INTO execution_tickets (${COLUMNS})
      VALUES (@id, @userId, @sessionId, @requestId, 'awaiting_approval', @intentHash, @chainId, @accountType,
-             @accountAddress, @stepCount, 0, NULL, @requests, @simulatedBlock, @simulation, @plan, @now, @now, @expiresAt)`,
+             @accountAddress, @stepCount, 0, NULL, @simulatedBlock, @now, @now, @expiresAt)`,
     {
       id: run.hostOnly.runId,
       userId: context.userId,
@@ -87,10 +107,7 @@ export function createExecutionTicket(input: CreateExecutionTicketInput): Execut
       accountType: handoff.account.type,
       accountAddress: handoff.account.address,
       stepCount: handoff.transactionRequests.length,
-      requests: toJsonString(handoff.transactionRequests),
       simulatedBlock: handoff.simulatedBlock,
-      simulation: run.hostOnly.simulation === undefined ? null : toJsonString(run.hostOnly.simulation),
-      plan: toJsonString(handoff.plan),
       now,
       expiresAt: now + ttlMs,
     },
@@ -156,12 +173,13 @@ export function transitionExecutionTicket(id: string, change: TicketTransition):
 }
 
 function read(id: string): ExecutionTicket | undefined {
-  const row = queryOne<Row>(`SELECT ${COLUMNS} FROM execution_tickets WHERE id = ?`, [id]);
+  const row = queryOne<Row>(`${SELECT_TICKET} WHERE t.id = ?`, [id]);
   return row ? toTicket(row) : undefined;
 }
 
 function toTicket(row: Row): ExecutionTicket {
   if (!isExecutionTicketStatus(row.status)) throw new Error('unknown ticket status in database');
+  if (row.requests_json === null) throw new Error('ticket run has no transaction requests in final_json');
   return {
     id: row.id,
     userId: row.user_id,

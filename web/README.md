@@ -52,7 +52,7 @@ npm run dev            # http://localhost:5173, /api/execution proxied to the ba
 
 Backend (in `core/`): `npm run execution:serve`, with `RPC_URL_<chainId>` set for the ticket's chain. A ticket to
 open comes from the assistant (`propose_transaction`), or for development from
-`npm run orchestrate -- --prepare --save <intent.json>` (user `dev-user`).
+`npm run orchestrate -- --prepare <intent.json>` (user `dev-user`).
 
 | Variable | Meaning |
 |---|---|

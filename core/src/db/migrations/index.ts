@@ -320,5 +320,43 @@ export const APP_MIGRATIONS: readonly Migration[] = [
       DROP TABLE agent_runs_v5;
     `),
   },
+  {
+    version: 13,
+    name: 'read_ticket_json_from_run',
+    // The orchestrator keeps exactly two JSON values per run (raw_json, final_json); a ticket keeps no copy of them.
+    // Its transaction requests and plan are final_json.handoff, its simulation is final_json.simulation, joined on
+    // execution_tickets.id = orchestrator_runs.id. Before dropping the copies, every existing ticket is made readable
+    // that way: a ticket without a run row gets one, and a run without a handoff/simulation gets the ticket's.
+    up: (db) => db.exec(`
+      INSERT INTO orchestrator_runs (id, user_id, session_id, request_id, status, intent_hash, raw_json, final_json, created_at)
+      SELECT t.id, t.user_id, t.session_id, t.request_id, 'awaiting_signature', t.intent_hash, 'null',
+             json_object('runId', t.id, 'requestId', t.request_id, 'steps', json('[]')), t.created_at
+        FROM execution_tickets t
+       WHERE NOT EXISTS (SELECT 1 FROM orchestrator_runs r WHERE r.id = t.id);
 
+      UPDATE orchestrator_runs
+         SET final_json = (
+               SELECT json_set(orchestrator_runs.final_json, '$.handoff', json_object(
+                        'intentHash', t.intent_hash,
+                        'chainId', t.chain_id,
+                        'simulatedBlock', t.simulated_block,
+                        'account', json_object('type', t.account_type, 'address', t.account_address),
+                        'transactionRequests', json(t.requests_json),
+                        'plan', json(t.plan_json)))
+                 FROM execution_tickets t WHERE t.id = orchestrator_runs.id)
+       WHERE id IN (SELECT id FROM execution_tickets)
+         AND json_extract(final_json, '$.handoff.transactionRequests') IS NULL;
+
+      UPDATE orchestrator_runs
+         SET final_json = (
+               SELECT json_set(orchestrator_runs.final_json, '$.simulation', json(t.simulation_json))
+                 FROM execution_tickets t WHERE t.id = orchestrator_runs.id)
+       WHERE id IN (SELECT id FROM execution_tickets WHERE simulation_json IS NOT NULL)
+         AND json_type(final_json, '$.simulation') IS NULL;
+
+      ALTER TABLE execution_tickets DROP COLUMN requests_json;
+      ALTER TABLE execution_tickets DROP COLUMN simulation_json;
+      ALTER TABLE execution_tickets DROP COLUMN plan_json;
+    `),
+  },
 ];

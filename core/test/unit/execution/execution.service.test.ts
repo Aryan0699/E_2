@@ -13,10 +13,10 @@ import {
   type TicketUpdate,
   type Verification,
   type VerifyInput,
+  recordPreparedRun,
 } from '../../../src/execution/index.js';
 import { createOrchestrator } from '../../../src/orchestrator/index.js';
 import {
-  createExecutionTicket,
   executionTicketStore,
 } from '../../../src/repositories/execution-tickets/index.js';
 import { StaticKeyProvider, testConfig, testLogger } from '../../helpers.js';
@@ -75,7 +75,7 @@ async function setup() {
   const runId = `exec-run-${runCounter}`;
   const run = await createOrchestrator({ ...new Harness().dependencies(), newRunId: () => runId })
     .prepare(UNRESOLVED, CONTEXT);
-  const ticket = createExecutionTicket({ run, context: CONTEXT, ttlMs: TTL, now: clock });
+  const ticket = recordPreparedRun({ run, raw: UNRESOLVED, context: CONTEXT, ttlMs: TTL, now: clock }).ticket!;
   const verifier = new FakeVerifier();
   const events = createInProcessExecutionEvents();
   const updates: TicketUpdate[] = [];

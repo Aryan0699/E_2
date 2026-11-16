@@ -21,9 +21,10 @@ import {
   createExecutionRuntime,
   createViemExecutionVerifier,
   type ExecutionRuntime,
+  recordPreparedRun,
 } from '../../../core/src/execution/index.js';
 import { createOrchestrator } from '../../../core/src/orchestrator/index.js';
-import { createExecutionTicket, executionTicketStore } from '../../../core/src/repositories/execution-tickets/index.js';
+import { executionTicketStore } from '../../../core/src/repositories/execution-tickets/index.js';
 import { ExecutionIntentSchema, hashExecutionIntent } from '../../../core/src/simulator/index.js';
 import { StaticKeyProvider, testConfig, testLogger } from '../../../core/test/helpers.js';
 import { startSourceChain, type SourceChain } from '../../../core/test/integration/simulator/anvil.helpers.js';
@@ -117,7 +118,7 @@ async function prepareTicket(requestId: string) {
   });
   const run = await createOrchestrator({ ...harness.dependencies(), newRunId: () => `web-${requestId}` })
     .prepare({ ...intent }, CONTEXT);
-  return createExecutionTicket({ run, context: CONTEXT, ttlMs: 60_000 });
+  return recordPreparedRun({ run, raw: intent, context: CONTEXT, ttlMs: 60_000 }).ticket!;
 }
 
 /** MetaMask stand-in: sends exactly what it is given. */

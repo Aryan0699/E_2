@@ -25,9 +25,10 @@ import {
   createExecutionRuntime,
   createViemExecutionVerifier,
   type ExecutionRuntime,
+  recordPreparedRun,
 } from '../../../src/execution/index.js';
 import { createOrchestrator } from '../../../src/orchestrator/index.js';
-import { createExecutionTicket, executionTicketStore } from '../../../src/repositories/execution-tickets/index.js';
+import { executionTicketStore } from '../../../src/repositories/execution-tickets/index.js';
 import { ExecutionIntentSchema, hashExecutionIntent, type ExecutionIntent } from '../../../src/simulator/index.js';
 import { StaticKeyProvider, testConfig, testLogger } from '../../helpers.js';
 import { CONTEXT, Harness, cut, reportFor } from '../../unit/orchestrator/fakes.js';
@@ -120,7 +121,7 @@ async function prepareTicket(requestId: string) {
   const run = await createOrchestrator({ ...harness.dependencies(), newRunId: () => `e2e-${requestId}` })
     .prepare({ ...intent }, CONTEXT);
   assert.equal(run.result.status, 'awaiting_signature');
-  return createExecutionTicket({ run, context: CONTEXT, ttlMs: 60_000 });
+  return recordPreparedRun({ run, raw: intent, context: CONTEXT, ttlMs: 60_000 }).ticket!;
 }
 
 /** What the client does with a request: hand it to the wallet unchanged (Wagmi sendTransaction). */

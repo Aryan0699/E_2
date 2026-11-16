@@ -12,9 +12,9 @@ import {
   type ExecutionRuntime,
   type Verification,
   type VerifyInput,
+  recordPreparedRun,
 } from '../../../src/execution/index.js';
 import { createOrchestrator } from '../../../src/orchestrator/index.js';
-import { createExecutionTicket } from '../../../src/repositories/execution-tickets/index.js';
 import { StaticKeyProvider, testConfig, testLogger } from '../../helpers.js';
 import { CONTEXT, Harness, UNRESOLVED } from '../orchestrator/fakes.js';
 
@@ -72,7 +72,7 @@ async function newTicket() {
   counter += 1;
   const runId = `http-run-${counter}`;
   const run = await createOrchestrator({ ...new Harness().dependencies(), newRunId: () => runId }).prepare(UNRESOLVED, CONTEXT);
-  return createExecutionTicket({ run, context: CONTEXT, ttlMs: 60_000 });
+  return recordPreparedRun({ run, raw: UNRESOLVED, context: CONTEXT, ttlMs: 60_000 }).ticket!;
 }
 
 let hashCounter = 0;

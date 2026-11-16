@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
 
-import { closeDatabase, initDatabase } from '../../../src/db/index.js';
+import { closeDatabase, getDb, initDatabase } from '../../../src/db/index.js';
 import { canTransition, isTerminal } from '../../../src/domain/execution-ticket.js';
 import { createOrchestrator, type OrchestratorRun } from '../../../src/orchestrator/index.js';
 import {
@@ -13,6 +13,7 @@ import {
   getExecutionTicket,
   transitionExecutionTicket,
 } from '../../../src/repositories/execution-tickets/index.js';
+import { saveOrchestratorRun } from '../../../src/repositories/orchestrator-runs/index.js';
 import { hashExecutionIntent } from '../../../src/simulator/index.js';
 import { StaticKeyProvider, testConfig, testLogger } from '../../helpers.js';
 import { CONTEXT, Harness, RESOLVED, SECRET_ACCOUNT, UNRESOLVED } from '../orchestrator/fakes.js';
@@ -34,12 +35,18 @@ after(() => {
 });
 
 let counter = 0;
-async function prepared(setup: (harness: Harness) => void = () => undefined): Promise<OrchestratorRun> {
+/** A prepare() run, stored in orchestrator_runs like the real flow does (unless `save` is false). */
+async function prepared(
+  setup: (harness: Harness) => void = () => undefined,
+  { save = true }: { save?: boolean } = {},
+): Promise<OrchestratorRun> {
   const harness = new Harness();
   setup(harness);
   counter += 1;
   const runId = `ticket-run-${counter}`;
-  return createOrchestrator({ ...harness.dependencies(), newRunId: () => runId }).prepare(UNRESOLVED, CONTEXT);
+  const run = await createOrchestrator({ ...harness.dependencies(), newRunId: () => runId }).prepare(UNRESOLVED, CONTEXT);
+  if (save) saveOrchestratorRun({ run, raw: UNRESOLVED, context: CONTEXT, now: T0 });
+  return run;
 }
 
 async function newTicket() {
@@ -79,6 +86,22 @@ test('only an awaiting_signature run can become a ticket, and only once', async 
   assert.throws(() => createExecutionTicket({ run, context: CONTEXT, ttlMs: TTL, now: T0 }), 'duplicate id refused');
   const another = await prepared();
   assert.throws(() => createExecutionTicket({ run: another, context: CONTEXT, ttlMs: 0 }), RangeError);
+});
+
+test('a ticket needs its stored run: it reads requests, plan and simulation from final_json, keeping no copy', async () => {
+  const unsaved = await prepared(undefined, { save: false });
+  assert.throws(
+    () => createExecutionTicket({ run: unsaved, context: CONTEXT, ttlMs: TTL, now: T0 }),
+    (error: unknown) => error instanceof ExecutionTicketError && error.code === 'run_not_saved',
+  );
+  assert.equal(getExecutionTicket(unsaved.hostOnly.runId, T0), undefined, 'nothing stored');
+
+  const run = await prepared();
+  const ticket = createExecutionTicket({ run, context: CONTEXT, ttlMs: TTL, now: T0 });
+  const db = getDb();
+  const columns = (db.prepare(`PRAGMA table_info(execution_tickets)`).all() as Array<{ name: string }>).map((c) => c.name);
+  assert.deepEqual(columns.filter((name) => name.endsWith('_json')), [], 'no JSON column on execution_tickets');
+  assert.deepEqual(ticket.transactionRequests, run.hostOnly.handoff?.transactionRequests);
 });
 
 test('the happy path: approve, execute step by step, succeed', async () => {

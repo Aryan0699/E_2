@@ -3,7 +3,7 @@
  *
  *   resolve → per step [access ∥ pre-policy] → simulate on a private fork → post-policy → approval → wallet
  *
- *   npm run orchestrate -- [--prepare] [--yes] [--trace] [--save] [--host-record <file>] [--policy <file>] [--phone-book <file>] <intent.json>
+ *   npm run orchestrate -- [--prepare] [--yes] [--trace] [--host-record <file>] [--policy <file>] [--phone-book <file>] <intent.json>
  *
  * --prepare: run every check, then stop at the handoff (`awaiting_signature`), as the real flow does when the user's own
  *            wallet signs. Prints the unsigned transactions the wallet would be asked to send (stderr, HOST ONLY) and
@@ -23,8 +23,9 @@
  * stderr: logs from the shared logger (core/src/logger; --trace = every stage, pretty), the approval screen, and
  *         host-only policy messages. The policy messages are printed for the developer but never logged: they can
  *         contain private notes.
- * --save: stores the run in the app database (orchestrator_runs; encrypted, key in the OS keyring) and prints its id.
- *         With --prepare, also stores the handoff as an execution ticket (execution_tickets) waiting for approval.
+ * Every run is stored in the app database (orchestrator_runs: raw_json + final_json; encrypted, key in the OS keyring)
+ * and its id printed. With --prepare, its execution ticket (awaiting approval) is stored in the same transaction.
+ * --save: accepted for older commands; has no effect (saving always happens).
  * --host-record <file>: writes the host-only record (resolved intent, decisions, reports; private) to a file.
  */
 import { readFile, writeFile } from 'node:fs/promises';
@@ -47,8 +48,7 @@ import {
 } from '../src/orchestrator/index.js';
 import { closeDatabase } from '../src/db/index.js';
 import { loadPolicyConfiguration } from '../src/policy/index.js';
-import { createExecutionTicket } from '../src/repositories/execution-tickets/index.js';
-import { saveOrchestratorRun } from '../src/repositories/orchestrator-runs/index.js';
+import { recordPreparedRun } from '../src/execution/index.js';
 import {
   ForkSessionPool,
   SimulatorError,
@@ -65,7 +65,7 @@ const { values, positionals } = parseArgs({
     prepare: { type: 'boolean', default: false },
     yes: { type: 'boolean', default: false },
     trace: { type: 'boolean', default: false },
-    save: { type: 'boolean', default: false },
+    save: { type: 'boolean', default: false }, // no effect: every run is saved
     'host-record': { type: 'string' },
     policy: { type: 'string', default: 'config/user-configurables.json' },
     'phone-book': { type: 'string', default: 'config/phone-book.json' },
@@ -172,7 +172,7 @@ async function main(): Promise<number> {
   setLogger(logger);
   const intentPath = positionals[0];
   if (!intentPath) {
-    err('usage: npm run orchestrate -- [--prepare] [--yes] [--trace] [--save] [--host-record <file>] [--policy <file>] [--phone-book <file>] <intent.json>');
+    err('usage: npm run orchestrate -- [--prepare] [--yes] [--trace] [--host-record <file>] [--policy <file>] [--phone-book <file>] <intent.json>');
     return 2;
   }
 
@@ -243,11 +243,12 @@ async function main(): Promise<number> {
       for (const request of hostOnly.handoff.transactionRequests) err(JSON.stringify(request));
       err('────────────────────────────────────────────────────────────────────────');
     }
-    if (values.save) {
-      const id = saveOrchestratorRun({ run, raw: intent, context });
-      err(`run stored in orchestrator_runs with id ${id}`);
-      if (result.status === 'awaiting_signature') {
-        const ticket = createExecutionTicket({ run, context, ttlMs: config.execution.ticketTtlMs });
+    {
+      // Always saved. Run and ticket in one transaction: the ticket reads its requests, plan and simulation from the
+      // run's final_json.
+      const { runId, ticket } = recordPreparedRun({ run, raw: intent, context, ttlMs: config.execution.ticketTtlMs });
+      err(`run stored in orchestrator_runs with id ${runId}`);
+      if (ticket) {
         err(`ticket stored in execution_tickets with id ${ticket.id} (${ticket.status}, expires ${new Date(ticket.expiresAt).toISOString()})`);
       }
       closeDatabase();
