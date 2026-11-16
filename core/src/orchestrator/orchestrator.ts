@@ -18,11 +18,15 @@ import {
   type HostOnlyRecord,
   type HostStepRecord,
   type IntegrityCheck,
+  type DroppedStep,
   type OrchestratorResult,
   type OrchestratorRun,
   type OrchestratorStage,
+  type StepPlan,
 } from './orchestrator.result.js';
+import { intentToTransactionRequests } from '../domain/transaction-request.js';
 import { RunTracer, type StageSpan } from './orchestrator.trace.js';
+import { buildSimulationDigest } from './simulation-digest.js';
 import { buildSimulationSummary } from './simulation-summary.js';
 import type {
   GrantedApproval,
@@ -34,15 +38,57 @@ import type {
 
 const MAX_STEPS = 10;
 
+/** The run's shared state and stop helpers, built once per run and used by every phase. */
+interface RunScope {
+  readonly requestId: string;
+  readonly hostOnly: HostOnlyRecord;
+  readonly trace: RunTracer;
+  /** Stops on an unexpected error. */
+  readonly internal: (span: StageSpan, stage: OrchestratorStage, stepIndex: number | null, error: unknown) => OrchestratorResult;
+  /** Stops on a mismatch between what was asked and what came back. */
+  readonly integrity: (span: StageSpan, stage: OrchestratorStage, stepIndex: number | null, check: IntegrityCheck) => OrchestratorResult;
+  /** Finishes a span as a deny and returns the (sanitized) reason code. */
+  readonly deny: (span: StageSpan, value: unknown) => string;
+  /** Runs one dependency call in its own span; a throw finishes the span as an error and rethrows. */
+  readonly traced: <T>(span: StageSpan, call: () => Promise<T>) => Promise<T>;
+}
 
 /**
- * Runs one request through the access layer:
+ * Every check passed: the checked intent (after any dropped steps) and one report per step (reports[N-1] covers
+ * steps 1..N). `plan` maps its steps back to the proposal's numbering.
+ */
+interface Checked {
+  readonly status: 'checked';
+  readonly resolved: ExecutionIntent;
+  readonly reports: readonly SimulationReport[];
+  readonly plan: StepPlan;
+}
+
+interface CheckOptions {
+  /** prepare(): remove a step that fails in simulation and check the rest again (see #checkDroppingFailures). */
+  readonly dropFailedSteps: boolean;
+}
+
+/**
+ * Runs one request through the access layer. Both entry points share the same checks:
  *
- *   resolve → for each step N (strictly in order): [access ∥ pre-policy] → simulate steps 1..N → integrity →
- *   post-policy → approval bound to the full intent hash → wallet.
+ *   resolve → pre-batch policy (once, on every resolved step) → for each step N (strictly in order):
+ *   [access ∥ pre-policy] → simulate steps 1..N → integrity → post-policy
  *
- * Every failure, deny or unexpected throw stops the run (fail closed). Simulation uses one private fork per request
- * (a session): step N runs on top of steps 1..N-1, and the fork is destroyed before approval is requested.
+ * Pre-policy, access, integrity and simulator failures stop the run at once. Post-policy denials are collected
+ * while later steps still run, and the run then stops with all of them (post_policy_denied, `failures`).
+ *
+ * then
+ *
+ *   prepare()  → handoff: the checked request and its unsigned transactions, for the user's own wallet
+ *                (browser/mobile) to approve, sign and send. Nothing is signed here. Use this when the user holds the
+ *                keys, which is the normal case. A step that fails in simulation is removed and the remaining
+ *                steps are checked again from scratch; the user then approves the reduced request.
+ *   run()      → approval bound to the full intent hash → wallet adapter. Use this only when the host itself can
+ *                approve and sign in-process (a server-owned wallet, the local development wallet).
+ *
+ * Simulation uses one private fork per request (a session): step N runs on top of steps 1..N-1, and the fork is
+ * destroyed before approval or handoff.
  */
 export class Orchestrator {
   readonly #deps: OrchestratorDependencies;
@@ -61,16 +107,42 @@ export class Orchestrator {
     this.#newRunId = dependencies.newRunId ?? (() => randomUUID());
   }
 
-  async run(intent: UnresolvedExecutionIntent, context: HostContext): Promise<OrchestratorRun> {
+
+  /** Checks, then approval and wallet in-process. See the class comment for when to use it. */
+  run(intent: UnresolvedExecutionIntent, context: HostContext): Promise<OrchestratorRun> {
+    return this.#start(
+      intent,
+      context,
+      { dropFailedSteps: false },
+      async (scope, checked) => this.#approveAndExecute(scope, checked, context),
+    );
+  }
+
+  /**
+   * Checks, then stops with `awaiting_signature`: the user's wallet approves and signs outside this call. The
+   * transactions to sign are in `hostOnly.handoff`; the model-facing result holds only codes and a simulation digest.
+   */
+  prepare(intent: UnresolvedExecutionIntent, context: HostContext): Promise<OrchestratorRun> {
+    return this.#start(intent, context, { dropFailedSteps: true }, async (scope, checked) => this.#handoff(scope, checked));
+  }
+
+  async #start(
+    intent: UnresolvedExecutionIntent,
+    context: HostContext,
+    options: CheckOptions,
+    finish: (scope: RunScope, checked: Checked) => Promise<OrchestratorResult>,
+  ): Promise<OrchestratorRun> {
     const requestId = safeRequestId(intent?.requestId);
     const runId = this.#newRunId();
     const hostOnly: HostOnlyRecord = { runId, requestId, steps: [] };
     const trace = new RunTracer(this.#log, this.#now, runId, requestId);
+    const scope = createScope(requestId, hostOnly, trace);
     const started = this.#now();
     trace.runStarted();
     let result: OrchestratorResult;
     try {
-      result = await this.#run(intent, context, requestId, hostOnly, trace);
+      const checked = await this.#check(intent, context, scope, options);
+      result = checked.status === 'checked' ? await finish(scope, checked) : checked;
     } catch (error) {
       // Defensive: every stage handles its own errors, so this is a bug in the orchestrator itself.
       hostOnly.error = error;
@@ -87,41 +159,14 @@ export class Orchestrator {
     return { result, hostOnly };
   }
 
-  async #run(
+  /** Resolve, then every step's checks and simulation. Returns the checked request, or the result that stopped it. */
+  async #check(
     intent: UnresolvedExecutionIntent,
     context: HostContext,
-    requestId: string,
-    hostOnly: HostOnlyRecord,
-    trace: RunTracer,
-  ): Promise<OrchestratorResult> {
-    const internal = (span: StageSpan, stage: OrchestratorStage, stepIndex: number | null, error: unknown): OrchestratorResult => {
-      hostOnly.error = error;
-      span.finish({ decision: 'error' });
-      return { status: 'internal_error', requestId, stage, stepIndex };
-    };
-    const integrity = (
-      span: StageSpan,
-      stage: OrchestratorStage,
-      stepIndex: number | null,
-      check: IntegrityCheck,
-    ): OrchestratorResult => {
-      span.finish({ decision: 'deny', reasonCode: `integrity_${check}` });
-      return { status: 'integrity_failed', requestId, stage, stepIndex, check };
-    };
-    const deny = (span: StageSpan, value: unknown): string => {
-      const reasonCode = safeReasonCode((value as { reasonCode?: unknown } | undefined)?.reasonCode);
-      span.finish({ decision: 'deny', reasonCode });
-      return reasonCode;
-    };
-    /** Runs one dependency call in its own span; a throw finishes the span as an error and rethrows. */
-    const traced = async <T>(span: StageSpan, call: () => Promise<T>): Promise<T> => {
-      try {
-        return await attempt(call);
-      } catch (error) {
-        span.finish({ decision: 'error' });
-        throw error;
-      }
-    };
+    scope: RunScope,
+    options: CheckOptions,
+  ): Promise<Checked | OrchestratorResult> {
+    const { requestId, hostOnly, trace, internal, integrity, deny } = scope;
 
     // 1. Resolve references once. Everything after this works on the resolved, validated, frozen intent.
     const resolveSpan = trace.stage('resolve');
@@ -139,8 +184,97 @@ export class Orchestrator {
     }
     resolveSpan.finish({ decision: 'allow' });
 
-    // 2. Steps, strictly one after another.
+    // A complete-prompt limit must run once on all resolved steps, before any
+    // individual step is simulated. The detailed result stays host-only.
+    if (this.#deps.policyEngine.evaluatePreBatch) {
+      const batchSpan = trace.stage('pre_policy');
+      let batchDecision;
+      try {
+        batchDecision = await attempt(() => this.#deps.policyEngine.evaluatePreBatch!(resolved, context));
+      } catch (error) {
+        return internal(batchSpan, 'pre_policy', null, error);
+      }
+      hostOnly.preBatchPolicy = batchDecision;
+      if (batchDecision?.allowed !== true) {
+        const reasonCode = deny(batchSpan, batchDecision);
+        return { status: 'pre_policy_denied', requestId, stage: 'pre_policy', stepIndex: null, reasonCode, ...policyMessage(batchDecision) };
+      }
+      batchSpan.finish({ decision: 'allow' });
+    }
+
+    return options.dropFailedSteps
+      ? this.#checkDroppingFailures(resolved, context, scope)
+      : this.#checkSteps(resolved, context, scope);
+  }
+
+  /**
+   * prepare(): like #checkSteps, but a step that fails in simulation is removed and the remaining steps are checked
+   * again from the start: access, policies and a fresh simulation, because removing a step changes both the state
+   * later steps run on and the totals the policies judge. Repeats until every remaining step passes.
+   *
+   * Only simulation failures of a step are removed. Everything else still stops the run: a policy or access deny
+   * (a rule must not be sidestepped by dropping the step it caught), a simulator error, an integrity failure. A
+   * request whose steps pin nonces cannot be reduced (the nonces must stay consecutive), nor can a request with a
+   * single step left. Step numbers in every result are the proposal's original ones.
+   */
+  async #checkDroppingFailures(
+    resolved: ExecutionIntent,
+    context: HostContext,
+    scope: RunScope,
+  ): Promise<Checked | OrchestratorResult> {
+    const { hostOnly, trace } = scope;
+    const originalStepCount = resolved.steps.length;
+    let candidate = resolved;
+    let kept: number[] = resolved.steps.map((_, offset) => offset + 1);
+    const dropped: DroppedStep[] = [];
+
+    for (;;) {
+      const outcome = await this.#checkSteps(candidate, context, scope);
+      if (outcome.status === 'checked') {
+        return { ...outcome, plan: { originalStepCount, keptSteps: kept, droppedSteps: dropped } };
+      }
+      const failed = outcome.status === 'simulation_failed' && outcome.errorCode === null ? outcome.failedStep : null;
+      const reducible = failed !== null && failed >= 1 && failed <= candidate.steps.length
+        && candidate.steps.length > 1
+        && candidate.steps.every((step) => step.nonce === undefined);
+      if (!reducible || failed === null) return toOriginalNumbering(outcome, kept);
+
+      const report = hostOnly.steps.at(-1)?.report;
+      const simulatedStep = report?.steps?.[failed - 1];
+      const step = candidate.steps[failed - 1];
+      const removed: DroppedStep = {
+        stepIndex: kept[failed - 1] ?? failed,
+        kind: step?.kind ?? 'unknown',
+        reasonCode: typeof simulatedStep?.reasonCode === 'string' ? safeReasonCode(simulatedStep.reasonCode) : 'step_failed',
+        to: step?.to ?? '',
+        value: step?.value ?? '0',
+        data: step?.data ?? '0x',
+        simulated: simulatedStep
+          ? { status: String(simulatedStep.status), gasUsed: String(simulatedStep.gasUsed), gasCost: String(simulatedStep.estimatedGasCost) }
+          : null,
+      };
+      dropped.push(removed);
+      (hostOnly.droppedSteps ??= []).push({ ...removed, ...(report ? { report } : {}) });
+      candidate = deepFreeze({ ...candidate, steps: candidate.steps.filter((_, offset) => offset !== failed - 1) });
+      kept = kept.filter((_, offset) => offset !== failed - 1);
+      trace.stepDropped({ stepIndex: removed.stepIndex, reasonCode: removed.reasonCode, remainingSteps: kept.length });
+      // The record of the next pass replaces this one; the failing report is kept with the dropped step.
+      hostOnly.steps.length = 0;
+      delete hostOnly.simulation;
+    }
+  }
+
+  /** Every step's checks and simulation, strictly in order, on one private fork. */
+  async #checkSteps(
+    resolved: ExecutionIntent,
+    context: HostContext,
+    scope: RunScope,
+  ): Promise<Checked | OrchestratorResult> {
+    const { requestId, hostOnly, trace, internal, integrity, deny, traced } = scope;
+
+    // Steps, strictly one after another.
     const reports: SimulationReport[] = [];
+    const postPolicyFailures: Array<{ stepIndex: number; reasonCode: string; message?: string }> = [];
     let session: SimulationSessionPort | undefined;
     try {
       for (let stepIndex = 1; stepIndex <= resolved.steps.length; stepIndex += 1) {
@@ -175,7 +309,7 @@ export class Orchestrator {
         accessSpan.finish({ decision: 'allow' });
         if (prePolicy.value?.allowed !== true) {
           const reasonCode = deny(preSpan, prePolicy.value);
-          return { status: 'pre_policy_denied', requestId, stage: 'pre_policy', stepIndex, reasonCode };
+          return { status: 'pre_policy_denied', requestId, stage: 'pre_policy', stepIndex, reasonCode, ...policyMessage(prePolicy.value) };
         }
 
         // b. The intent this step's report must describe: steps 1..N, every other field unchanged.
@@ -257,7 +391,9 @@ export class Orchestrator {
         step.postPolicy = postPolicy;
         if (postPolicy?.allowed !== true) {
           const reasonCode = deny(postSpan, postPolicy);
-          return { status: 'post_policy_denied', requestId, stage: 'post_policy', stepIndex, reasonCode };
+          postPolicyFailures.push({ stepIndex, reasonCode, ...policyMessage(postPolicy) });
+          step.durationMs = Math.max(0, Math.round(this.#now() - stepStarted));
+          continue;
         }
         postSpan.finish({ decision: 'allow' });
         step.durationMs = Math.max(0, Math.round(this.#now() - stepStarted));
@@ -284,14 +420,82 @@ export class Orchestrator {
       }
     }
 
-    // 3. Approval is bound to the full intent, never to a per-step hash.
+    // Every post-policy denial was collected; any one of them stops the run, for prepare() and run() alike.
+    if (postPolicyFailures.length > 0) {
+      // The stored run names the full request these decisions were about.
+      hostOnly.fullIntentHash = hashExecutionIntent(resolved);
+      const first = postPolicyFailures[0]!;
+      return {
+        status: 'post_policy_denied', requestId, stage: 'post_policy',
+        stepIndex: first.stepIndex, reasonCode: first.reasonCode, ...policyMessage(first), failures: postPolicyFailures,
+      };
+    }
+
+    const identity = resolved.steps.map((_, offset) => offset + 1);
+    return {
+      status: 'checked',
+      resolved,
+      reports: Object.freeze([...reports]),
+      plan: { originalStepCount: resolved.steps.length, keptSteps: identity, droppedSteps: [] },
+    };
+  }
+
+  /** prepare(): hand the checked request to the user's wallet. Nothing is approved or signed here. */
+  async #handoff(scope: RunScope, checked: Checked): Promise<OrchestratorResult> {
+    const { requestId, hostOnly, trace, internal } = scope;
+    const { resolved, reports, plan } = checked;
+    const span = trace.stage('handoff');
+    try {
+      const intentHash = hashExecutionIntent(resolved);
+      hostOnly.fullIntentHash = intentHash;
+      const simulatedBlock = reports[0]?.chain?.blockNumber;
+      if (typeof simulatedBlock !== 'string' || !/^(0|[1-9][0-9]*)$/.test(simulatedBlock)) {
+        return internal(span, 'handoff', null, new Error('simulation report has no fork block'));
+      }
+      const handoff = deepFreeze({
+        intentHash,
+        chainId: resolved.chainId,
+        simulatedBlock,
+        account: resolved.account,
+        transactionRequests: intentToTransactionRequests(resolved),
+        plan,
+      });
+      const digest = buildSimulationDigest(reports);
+      if (!digest) return internal(span, 'handoff', null, new Error('no simulation reports'));
+      // The model talks about the proposal it made: number the digest's steps as the proposal did.
+      const simulation = {
+        ...digest,
+        steps: digest.steps.map((step) => ({ ...step, stepIndex: plan.keptSteps[step.stepIndex - 1] ?? step.stepIndex })),
+      };
+      hostOnly.handoff = handoff;
+      span.finish({ decision: 'allow' });
+      return {
+        status: 'awaiting_signature',
+        requestId,
+        stage: 'handoff',
+        ticketId: hostOnly.runId,
+        stepCount: handoff.transactionRequests.length,
+        droppedSteps: plan.droppedSteps.map(({ stepIndex, reasonCode }) => ({ stepIndex, reasonCode })),
+        simulation,
+      };
+    } catch (error) {
+      return internal(span, 'handoff', null, error);
+    }
+  }
+
+  /** run(): approval bound to the full intent, then the wallet adapter, in-process. */
+  async #approveAndExecute(scope: RunScope, checked: Checked, context: HostContext): Promise<OrchestratorResult> {
+    const { requestId, hostOnly, trace, internal, integrity, deny } = scope;
+    const { resolved, reports } = checked;
+
+    // Approval is bound to the full intent, never to a per-step hash.
     const fullIntentHash: IntentHash = hashExecutionIntent(resolved);
     hostOnly.fullIntentHash = fullIntentHash;
     const approvalSpan = trace.stage('approval');
     let approval;
     try {
       approval = await attempt(() => this.#deps.approvalManager.requestApproval(
-        { resolvedIntent: resolved, intentHash: fullIntentHash, reports: Object.freeze([...reports]) },
+        { resolvedIntent: resolved, intentHash: fullIntentHash, reports },
         context,
       ));
     } catch (error) {
@@ -305,7 +509,7 @@ export class Orchestrator {
     if (approval.intentHash !== fullIntentHash) return integrity(approvalSpan, 'approval', null, 'approval_hash');
     approvalSpan.finish({ decision: 'allow' });
 
-    // 4. Only now may the user's wallet sign and send.
+    // Only now may the user's wallet sign and send.
     const stepCount = resolved.steps.length;
     const executeSpan = trace.stage('execute');
     let wallet;
@@ -352,6 +556,22 @@ export function createOrchestrator(dependencies: OrchestratorDependencies): Orch
   return new Orchestrator(dependencies);
 }
 
+/** A result from a reduced request, with its step numbers mapped back to the proposal's (`kept[i]` = original of i+1). */
+function toOriginalNumbering(result: OrchestratorResult, kept: readonly number[]): OrchestratorResult {
+  const original = (index: number | null): number | null => (index === null ? null : kept[index - 1] ?? index);
+  if (!('stepIndex' in result) || result.stepIndex === null) return result;
+  const stepIndex = original(result.stepIndex) as number;
+  if (result.status === 'simulation_failed') return { ...result, stepIndex, failedStep: original(result.failedStep) };
+  if (result.status === 'post_policy_denied') {
+    return {
+      ...result,
+      stepIndex,
+      failures: result.failures.map((failure) => ({ ...failure, stepIndex: original(failure.stepIndex) as number })),
+    };
+  }
+  return { ...result, stepIndex } as OrchestratorResult;
+}
+
 /** Calls a dependency so that a synchronous throw becomes a rejection. */
 function attempt<T>(call: () => Promise<T>): Promise<T> {
   return new Promise<T>((resolve) => resolve(call()));
@@ -364,4 +584,40 @@ function deepFreeze<T>(value: T): T {
     for (const child of Object.values(value)) deepFreeze(child);
   }
   return value;
+}
+
+/** The policy decision's human-readable message, when it has one, to spread into a deny result. */
+function policyMessage(value: unknown): { message?: string } {
+  const message = (value as { message?: unknown } | undefined)?.message;
+  return typeof message === 'string' && message.length > 0 ? { message } : {};
+}
+
+function createScope(requestId: string, hostOnly: HostOnlyRecord, trace: RunTracer): RunScope {
+  return {
+    requestId,
+    hostOnly,
+    trace,
+    internal: (span, stage, stepIndex, error) => {
+      hostOnly.error = error;
+      span.finish({ decision: 'error' });
+      return { status: 'internal_error', requestId, stage, stepIndex };
+    },
+    integrity: (span, stage, stepIndex, check) => {
+      span.finish({ decision: 'deny', reasonCode: `integrity_${check}` });
+      return { status: 'integrity_failed', requestId, stage, stepIndex, check };
+    },
+    deny: (span, value) => {
+      const reasonCode = safeReasonCode((value as { reasonCode?: unknown } | undefined)?.reasonCode);
+      span.finish({ decision: 'deny', reasonCode });
+      return reasonCode;
+    },
+    traced: async (span, call) => {
+      try {
+        return await attempt(call);
+      } catch (error) {
+        span.finish({ decision: 'error' });
+        throw error;
+      }
+    },
+  };
 }

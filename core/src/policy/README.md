@@ -6,22 +6,54 @@ treats an LLM proposal as user authorization.
 
 ## Return contract
 
-Both stages return the same minimal result:
+Pre-batch, pre-policy, and post-policy return the same minimal result:
 
 ```ts
 { success: true, reason: 'success' }
 { success: false, reason: 'REASON_CODE: Human-readable explanation.' }
 ```
 
-Every deny or user-approval condition is a failed policy result. Both engines are
-fail-fast: the first failed check immediately returns `success=false` with exactly
-that check's stable reason code and explanation. Later checks and later tasks are
-not evaluated. The engine never rewrites the request, so the orchestrator forwards
-its original object after `success=true`.
+Every deny or user-approval condition is a failed policy result. Each policy call
+returns the first failed check with its stable code and explanation. The orchestrator
+stops before the loop on a pre-batch denial and stops the loop on a per-step pre-policy
+denial. It records post-policy denials and continues later steps; any post-policy
+denial prevents approval and wallet execution. The engine never rewrites the request.
 
-## Pre-policy checks
+The orchestrator's final `result` also includes a `message` for each pre-batch,
+pre-policy, or post-policy denial. Post-policy `failures` include a message for
+each denied step. These are fixed user-facing messages selected by reason code;
+the raw policy reason stays with the host because it may include a private
+phone-book note.
 
-Pre-policy runs after name/placeholder resolution and before simulation:
+## Pre-batch policy checks
+
+The orchestrator runs `evaluateBatchLimits` once on the entire resolved request,
+before its step loop. Amounts use atomic units and are grouped by chain and asset.
+
+1. **Maximum amount per prompt** — adds every task amount for the same chain and
+   asset and compares the sum to the matching `maximumPromptAmounts` setting.
+   Above the limit returns `PROMPT_AMOUNT_LIMIT_EXCEEDED`; equality passes.
+2. **Rolling 24-hour spending limit** — reads transaction amounts from
+   `nowNs - 86,400,000,000,000` through `nowNs`, adds the entire prompt amount
+   for the same user, chain, and asset, and compares with `dailySpendingLimits`.
+   Above the limit returns `DAILY_SPENDING_LIMIT_EXCEEDED`; equality passes.
+   If a daily limit is configured but the history reader is missing, it returns
+   `DAILY_USAGE_UNAVAILABLE`.
+3. **Rolling 30-day spending limit** — reads transaction amounts from
+   `nowNs - 2,592,000,000,000,000` through `nowNs`, adds the entire prompt amount
+   for the same user, chain, and asset, and compares with `monthlySpendingLimits`.
+   Above the limit returns `MONTHLY_SPENDING_LIMIT_EXCEEDED`; equality passes.
+   If a monthly limit is configured but the history reader is missing, it returns
+   `MONTHLY_USAGE_UNAVAILABLE`. This is exactly 30 rolling 24-hour periods, not a
+   calendar month or an IST month boundary. An available history table with no
+   matching rows contributes zero prior spending.
+
+Any pre-batch failure stops the request before the step loop. The production transaction
+table is being built separately; `transaction-history.fixture.ts` is test-only.
+
+## Per-step pre-policy checks
+
+Pre-policy runs for each reached step after resolution and before that step's simulation:
 
 1. **Non-empty batch** — the request must contain at least one task. An empty
    batch fails with `EMPTY_BATCH`.
@@ -43,7 +75,8 @@ Pre-policy runs after name/placeholder resolution and before simulation:
    1. The recipient must be a valid Ethereum address; otherwise the task fails
       with `INVALID_RECIPIENT`.
    2. A recipient in the blocked list fails with `RECIPIENT_BLOCKED`. The
-      reason stored with the blocked address is included in the result.
+      stored phone-book reason is available only in the raw policy result; the
+      orchestrator's final result uses a fixed blocked-recipient message.
    3. Every other valid recipient address passes. The engine does not check a
       contacts list, known-contract list, or unknown-recipient status.
 9. **Maximum per-transaction amount** — when a matching chain-and-asset limit
@@ -106,9 +139,29 @@ only blocked addresses.
 `config-loader.ts` validates only these trusted local configuration files, not the
 LLM proposal.
 
+`policy_validator.ts` checks cap relationships for the same chain and asset and
+returns `{ success: false, reason: 'CODE: explanation' }` on the first violation:
+
+1. `maximumTransactionAmounts` must be no greater than `maximumPromptAmounts`
+   when both are configured.
+2. `maximumPromptAmounts` must be no greater than `dailySpendingLimits` when
+   both are configured.
+3. If no prompt cap is configured for that chain and asset,
+   `maximumTransactionAmounts` must be no greater than `dailySpendingLimits`
+   when both are configured.
+
+Equal caps pass. A missing cap is not treated as zero. The validator is standalone:
+the frontend can import it directly before saving user configurables. The config
+loader and transaction policies do not call it.
+
 ## Tests
 
 ```bash
 npm run typecheck
 npm test
+node --import tsx test/end-to-end/orchestrator/generate-policy-flow-cases.ts
 ```
+
+The six-case output is in `test/end-to-end/orchestrator/ORCHESTRATOR_FLOW_CASES.json`. It includes
+the input configuration, each policy decision, each reached simulator fixture report,
+and the database's two JSON columns, `raw_json` and `final_json`.

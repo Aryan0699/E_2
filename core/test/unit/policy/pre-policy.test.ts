@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { evaluatePrePolicy, type PhoneBook, type PolicyRequest, type UserConfigurables } from '../../src/policy/index.js';
+import { evaluatePrePolicy, type PhoneBook, type PolicyRequest, type UserConfigurables } from '../../../src/policy/index.js';
 
 const alice = '0x1111111111111111111111111111111111111111';
 const bob = '0x2222222222222222222222222222222222222222';

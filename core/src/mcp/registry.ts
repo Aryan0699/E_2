@@ -11,10 +11,13 @@ import { referenceCalculator, ReferenceCalculatorSchema } from "./mcp_tools/refe
 import { getAbi, GetAbiSchema } from "./mcp_tools/get_abi.js";
 import { readChain, ReadChainSchema, READ_CHAIN_DESCRIPTION } from "./mcp_tools/read_chain.js";
 import { extract, ExtractSchema } from "./mcp_tools/extract.js";
+import { proposeTransaction, ProposeTransactionSchema } from "./mcp_tools/propose_transaction.js";
+import { executionStatus, ExecutionStatusSchema } from "./mcp_tools/execution_status.js";
 
 export const tools: ToolDef[] = [
   defineTool({
     name: "build_txn",
+    usesDb: true, // looks up or writes app data; aborts are recorded in tool_aborts
     description:
       "Builds an unsigned Ethereum transaction object for a native ETH transfer. " +
       "Use when the user wants to send ETH to a recipient. 'to' is a 0x address or a " +
@@ -25,6 +28,7 @@ export const tools: ToolDef[] = [
   }),
   defineTool({
     name: "build_smart_txn",
+    usesDb: true, // looks up or writes app data; aborts are recorded in tool_aborts
     description:
       "Builds an unsigned Ethereum transaction that calls a smart contract function. " +
       "First call get_abi for the exact function name and types, then pass them here " +
@@ -36,6 +40,7 @@ export const tools: ToolDef[] = [
   }),
   defineTool({
     name: "get_sol_code",
+    usesDb: true, // looks up or writes app data; aborts are recorded in tool_aborts
     description:
       "Fetches the verified Solidity source code of a contract from Etherscan. " +
       "contract_address is a 0x address or a registered reference name. " +
@@ -47,6 +52,7 @@ export const tools: ToolDef[] = [
   }),
   defineTool({
     name: "resolve",
+    usesDb: true, // looks up or writes app data; aborts are recorded in tool_aborts
     description:
       "Resolves one typed, session-scoped placeholder into an opaque <ResolvedN> placeholder. " +
       "The authenticated user, session, and source are supplied by the trusted host. " +
@@ -64,6 +70,7 @@ export const tools: ToolDef[] = [
   }),
   defineTool({
     name: "reference_calculator",
+    usesDb: true, // looks up or writes app data; aborts are recorded in tool_aborts
     description:
       "Evaluates an arithmetic or comparison expression over stored reference names, " +
       "e.g. (a+b)*c or a >= b. Supports + - * / ^ and > >= < <= == !=. " +
@@ -103,5 +110,28 @@ export const tools: ToolDef[] = [
       "Read-only. Slow (up to 60 seconds).",
     inputSchema: ExtractSchema.shape,
     handler: extract,
+  }),
+  defineTool({
+    name: "propose_transaction",
+    description:
+      "Proposes a transaction for the user: every step is checked against the user's policies and simulated on " +
+      "a private copy of the chain. Use when the user wants to send or call something on chain. steps run in " +
+      "order, each on top of the previous ones; values may be 0x addresses or <ResolvedN> references from resolve. " +
+      "Does NOT approve, sign or send: on status awaiting_signature, tell the user to review and confirm in their " +
+      "app, and keep the ticketId to check progress with execution_status. Steps that would fail on chain are " +
+      "removed automatically and listed in droppedSteps (stepIndex, reasonCode): tell the user which steps were " +
+      "removed and why; the rest were checked again without them. Any other status is a stop: explain it using " +
+      "the stage and reasonCode, never retry with different values to get around a deny.",
+    inputSchema: ProposeTransactionSchema.shape,
+    handler: proposeTransaction,
+  }),
+  defineTool({
+    name: "execution_status",
+    description:
+      "Shows how far a proposed transaction has got after the user's review: status (awaiting_approval, " +
+      "approved, executing, succeeded, failed, rejected, expired), stepCount, executedSteps and reasonCode. " +
+      "Pass the ticketId from propose_transaction. Read-only; you cannot approve or send through it.",
+    inputSchema: ExecutionStatusSchema.shape,
+    handler: executionStatus,
   }),
 ];

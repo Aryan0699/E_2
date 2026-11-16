@@ -356,9 +356,50 @@ test('a post-policy deny stops before approval', async () => {
   const { result } = await run(harness);
   assert.deepEqual(result, {
     status: 'post_policy_denied', requestId: 'req-1', stage: 'post_policy', stepIndex: 3, reasonCode: 'unexplained_balance_change',
+    failures: [{ stepIndex: 3, reasonCode: 'unexplained_balance_change' }],
   });
   assert.equal(harness.count('approval'), 0);
   assert.equal(harness.count('close'), 1);
+});
+
+test('post-policy denials are collected while every later step is simulated', async () => {
+  const harness = new Harness();
+  harness.post = ({ stepIndex }) => stepIndex < 3
+    ? { allowed: false, reasonCode: `limit_${stepIndex}` }
+    : { allowed: true };
+
+  const { result, hostOnly } = await run(harness);
+
+  assert.deepEqual(result, {
+    status: 'post_policy_denied', requestId: 'req-1', stage: 'post_policy',
+    stepIndex: 1, reasonCode: 'limit_1',
+    failures: [{ stepIndex: 1, reasonCode: 'limit_1' }, { stepIndex: 2, reasonCode: 'limit_2' }],
+  });
+  assert.deepEqual(harness.calls.filter((call) => call.startsWith('sim:')), ['sim:1', 'sim:2', 'sim:3']);
+  assert.deepEqual(hostOnly.steps.map((step) => step.postPolicy?.allowed), [false, false, true]);
+  assert.equal(harness.count('approval'), 0);
+  assert.equal(harness.count('wallet'), 0);
+});
+
+test('a later pre-policy denial stops the loop after an earlier post-policy denial', async () => {
+  const harness = new Harness();
+  harness.post = ({ stepIndex }) => stepIndex === 1
+    ? { allowed: false, reasonCode: 'gas_limit_exceeded' }
+    : { allowed: true };
+  harness.pre = ({ stepIndex }) => stepIndex === 2
+    ? { allowed: false, reasonCode: 'recipient_blocked' }
+    : { allowed: true };
+
+  const { result, hostOnly } = await run(harness);
+
+  assert.deepEqual(result, {
+    status: 'pre_policy_denied', requestId: 'req-1', stage: 'pre_policy',
+    stepIndex: 2, reasonCode: 'recipient_blocked',
+  });
+  assert.deepEqual(harness.calls.filter((call) => call.startsWith('sim:')), ['sim:1']);
+  assert.equal(hostOnly.steps[0]?.postPolicy?.allowed, false);
+  assert.equal(hostOnly.steps[1]?.prePolicy?.allowed, false);
+  assert.equal(harness.count('approval'), 0);
 });
 
 test('a post-policy throw fails closed', async () => {

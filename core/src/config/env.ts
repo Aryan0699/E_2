@@ -85,6 +85,58 @@ const EnvSchema = z.object({
 
   /** Also log each run's host-only record (real addresses, amounts, reports). Development only. */
   ORCHESTRATOR_LOG_RAW: z.stringbool().default(false),
+
+<<<<<<< Updated upstream
+  /**
+   * How long a checked request waits for the user to approve and start sending, in milliseconds. After that the
+   * simulation is considered stale and the request must be proposed again. No effect once a transaction is sent.
+   */
+  EXECUTION_TICKET_TTL_MS: positiveInt.default(900_000),
+  /** Blocks on top of a transaction before its step counts as confirmed. */
+  EXECUTION_CONFIRMATIONS: positiveInt.default(1),
+  /** How long one verification waits for a receipt before answering "pending" (the client asks again). */
+  EXECUTION_RECEIPT_TIMEOUT_MS: positiveInt.default(60_000),
+  EXECUTION_RPC_TIMEOUT_MS: positiveInt.default(10_000),
+  /** HTTP + SSE endpoint for the user's app. Loopback by default. */
+  EXECUTION_HTTP_HOST: z.string().min(1).default('127.0.0.1'),
+  EXECUTION_HTTP_PORT: z.coerce.number().int().min(1).max(65_535).default(8788),
+  EXECUTION_HTTP_BASE_PATH: z.string().regex(/^(\/[A-Za-z0-9._-]+)*$/, 'e.g. /api/execution').default(''),
+  /** Comma-separated browser origins allowed to call cross-origin, e.g. https://app.example.com */
+  EXECUTION_ALLOWED_ORIGINS: z.string().default(''),
+  EXECUTION_SSE_HEARTBEAT_MS: positiveInt.default(15_000),
+  EXECUTION_SSE_MAX_STREAMS_PER_USER: positiveInt.default(10),
+  /** Per-request limit for the MCP tools' external HTTP calls (Etherscan, CoinGecko). */
+  HTTP_TIMEOUT_MS: positiveInt.default(10_000),
+=======
+  /** HTTP + WebSocket server. Optional here so other entry points (MCP, scripts) still load; server.ts requires them. */
+  HTTP_HOST: z.string().min(1).default('127.0.0.1'),
+  HTTP_PORT: port.default(8_787),
+  /** Comma-separated browser origins allowed by CORS and the WebSocket Origin check, e.g. "http://localhost:5173". */
+  HTTP_ALLOWED_ORIGINS: z
+    .string()
+    .default('')
+    .transform((value) => value.split(',').map((origin) => origin.trim()).filter(Boolean))
+    .pipe(z.array(z.string().refine((origin) => {
+      try {
+        return new URL(origin).origin === origin;
+      } catch {
+        return false;
+      }
+    }, 'each origin must look like "https://host[:port]" with no path or trailing slash'))),
+  /** Set only when running behind a reverse proxy, so req.ip is the client's address and not the proxy's. */
+  HTTP_TRUST_PROXY: z.stringbool().default(false),
+
+  /** SIWE domain the frontend puts in the signed message, e.g. "localhost:5173" or "app.example.com". */
+  AUTH_SIWE_DOMAIN: z.string().min(1).optional(),
+  /** Comma-separated chain ids users may sign in on, e.g. "1,11155111". */
+  AUTH_CHAIN_IDS: z
+    .string()
+    .regex(/^\s*\d+(\s*,\s*\d+)*\s*$/, 'must be comma-separated chain ids')
+    .transform((value) => value.split(',').map((id) => Number(id.trim())))
+    .optional(),
+  /** RPC used to verify smart-account (EIP-1271/6492) signatures. */
+  AUTH_RPC_URL: httpUrl.optional(),
+>>>>>>> Stashed changes
 }).superRefine((env, ctx) => {
   if (env.ORCHESTRATOR_LOG_RAW && env.NODE_ENV === 'production') {
     ctx.addIssue({
@@ -151,6 +203,43 @@ export interface AppConfig {
     /** Log each run's host-only record. Never true in production. */
     readonly logRaw: boolean;
   };
+<<<<<<< Updated upstream
+  readonly execution: {
+    /** Milliseconds a ticket may wait for approval before it expires. */
+    readonly ticketTtlMs: number;
+    readonly confirmations: number;
+    readonly receiptTimeoutMs: number;
+    readonly rpcTimeoutMs: number;
+    /**
+     * RPC endpoint per chain id, from RPC_URL_<chainId> variables (the same names the read-chain tool uses). The
+     * verifier reads the chain a ticket is on through this; a chain without an entry cannot be verified.
+     */
+    readonly rpcUrls: Readonly<Record<number, string>>;
+    readonly http: {
+      readonly host: string;
+      readonly port: number;
+      readonly basePath: string;
+      readonly allowedOrigins: readonly string[];
+      readonly heartbeatMs: number;
+      readonly maxStreamsPerUser: number;
+    };
+  };
+  readonly tools: {
+    /** Per-request limit for the MCP tools' external HTTP calls. */
+    readonly httpTimeoutMs: number;
+=======
+  readonly http: {
+    readonly host: string;
+    readonly port: number;
+    readonly allowedOrigins: readonly string[];
+    readonly trustProxy: boolean;
+  };
+  readonly auth: {
+    readonly siweDomain: string | undefined;
+    readonly chainIds: readonly number[] | undefined;
+    readonly rpcUrl: string | undefined;
+>>>>>>> Stashed changes
+  };
   readonly simulator: {
     readonly enabled: boolean;
     readonly anvilBin: string;
@@ -190,6 +279,16 @@ export class ConfigError extends Error {
 }
 
 const PASSTHROUGH_PREFIX = 'INPUT_GUARDRAILS_';
+const RPC_URL_ENV = /^RPC_URL_([1-9][0-9]*)$/;
+
+function isHttpUrl(value: string): boolean {
+  try {
+    const { protocol } = new URL(value);
+    return protocol === 'http:' || protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
 const MODEL_PATH_ENV = 'INPUT_GUARDRAILS_MODEL_PATH';
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
@@ -201,6 +300,20 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   }
   const e = parsed.data;
 
+  const rpcUrls: Record<number, string> = {};
+  const rpcIssues: string[] = [];
+  for (const [key, value] of Object.entries(env)) {
+    const match = RPC_URL_ENV.exec(key);
+    if (!match?.[1] || value === undefined || value === '') continue;
+    const chainId = Number(match[1]);
+    if (!Number.isSafeInteger(chainId) || chainId <= 0 || !isHttpUrl(value)) {
+      rpcIssues.push(`${key}: expected an http(s) URL for a positive chain id`);
+      continue;
+    }
+    rpcUrls[chainId] = value;
+  }
+  if (rpcIssues.length > 0) throw new ConfigError(rpcIssues);
+
   const passthroughEnv: Record<string, string> = {};
   for (const [key, value] of Object.entries(env)) {
     if (key.startsWith(PASSTHROUGH_PREFIX) && value !== undefined) passthroughEnv[key] = value;
@@ -209,6 +322,34 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   return Object.freeze({
     nodeEnv: e.NODE_ENV,
     orchestrator: { logRaw: e.ORCHESTRATOR_LOG_RAW },
+<<<<<<< Updated upstream
+    execution: {
+      ticketTtlMs: e.EXECUTION_TICKET_TTL_MS,
+      confirmations: e.EXECUTION_CONFIRMATIONS,
+      receiptTimeoutMs: e.EXECUTION_RECEIPT_TIMEOUT_MS,
+      rpcTimeoutMs: e.EXECUTION_RPC_TIMEOUT_MS,
+      rpcUrls: Object.freeze(rpcUrls),
+      http: {
+        host: e.EXECUTION_HTTP_HOST,
+        port: e.EXECUTION_HTTP_PORT,
+        basePath: e.EXECUTION_HTTP_BASE_PATH,
+        allowedOrigins: Object.freeze(
+          e.EXECUTION_ALLOWED_ORIGINS.split(',').map((origin) => origin.trim()).filter((origin) => origin.length > 0),
+        ),
+        heartbeatMs: e.EXECUTION_SSE_HEARTBEAT_MS,
+        maxStreamsPerUser: e.EXECUTION_SSE_MAX_STREAMS_PER_USER,
+      },
+    },
+    tools: { httpTimeoutMs: e.HTTP_TIMEOUT_MS },
+=======
+    http: {
+      host: e.HTTP_HOST,
+      port: e.HTTP_PORT,
+      allowedOrigins: e.HTTP_ALLOWED_ORIGINS,
+      trustProxy: e.HTTP_TRUST_PROXY,
+    },
+    auth: { siweDomain: e.AUTH_SIWE_DOMAIN, chainIds: e.AUTH_CHAIN_IDS, rpcUrl: e.AUTH_RPC_URL },
+>>>>>>> Stashed changes
     log: { level: e.LOG_LEVEL, pretty: e.LOG_PRETTY, fd: e.LOG_DESTINATION === 'stdout' ? (1 as const) : (2 as const) },
     appDb: {
       path: e.APP_DB_PATH,

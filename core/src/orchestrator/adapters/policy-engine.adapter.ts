@@ -1,6 +1,7 @@
 import {
   evaluatePostPolicy,
   evaluatePrePolicy,
+  evaluateBatchLimits,
   type PhoneBook,
   type PolicyCheckResult,
   type PolicyRequest,
@@ -8,6 +9,7 @@ import {
   type SimulationReport as PolicySimulationReport,
   type UserConfigurables,
 } from '../../policy/index.js';
+import type { TransactionHistoryReader } from '../../repositories/policy-usage.repository.js';
 import { decodeErc20TransferData, type ExecutionIntent, type SimulationReport } from '../../simulator/index.js';
 import type { Decision, HostContext, PolicyEngine } from '../orchestrator.types.js';
 
@@ -15,16 +17,18 @@ import type { Decision, HostContext, PolicyEngine } from '../orchestrator.types.
 export interface PolicyDecisionRecord {
   readonly requestId: string;
   readonly stage: 'pre_policy' | 'post_policy';
-  readonly stepIndex: number;
+  readonly stepIndex: number | null;
   readonly result: PolicyCheckResult;
 }
 
 export interface PolicyEngineAdapterOptions {
   readonly user: UserConfigurables;
   readonly phoneBook: PhoneBook;
+  /** Required when rolling 24-hour limits are configured. */
+  readonly history?: TransactionHistoryReader;
+  readonly nowNs?: () => bigint;
   /**
-   * Receives every policy result with its full message. The message can hold private data (for example the note
-   * stored with a blocked address), so it must stay with the host: never pass it to the model or to logs.
+   * Receives every raw policy result. Its reason can contain a private phone-book note, so it stays with the host.
    */
   readonly onDecision?: (record: PolicyDecisionRecord) => void;
 }
@@ -35,23 +39,28 @@ export interface PolicyEngineAdapterOptions {
  * - Pre-policy for step N checks step N as a one-task batch. Every pre-policy rule is per task, so this is the same
  *   decision the batch check would make for that task.
  * - Post-policy for step N checks the report for steps 1..N, so the last step checks the whole batch.
- * - The engine's `reason` ("CODE: message") is reduced to the lower_snake_case code. The message goes only to
- *   `onDecision`.
+ * - The engine's raw reason stays host-only. A fixed message associated with its code is returned to the caller.
  * - Every failure is a deny, including the engine's USER_APPROVAL findings (e.g. TRANSACTION_LIMIT_EXCEEDED): its
  *   result has no severity yet, so the orchestrator cannot tell them apart and fails closed.
  */
 export function createPolicyEngineAdapter(options: PolicyEngineAdapterOptions): PolicyEngine {
   const decide = (
     stage: PolicyDecisionRecord['stage'],
-    stepIndex: number,
+    stepIndex: number | null,
     requestId: string,
     result: PolicyCheckResult,
   ): Decision => {
     options.onDecision?.({ requestId, stage, stepIndex, result });
-    return result.success === true ? { allowed: true } : { allowed: false, reasonCode: policyReasonCode(result.reason) };
+    if (result.success === true) return { allowed: true };
+    const reasonCode = policyReasonCode(result.reason);
+    return { allowed: false, reasonCode, message: policyReasonMessage(reasonCode) };
   };
 
   return {
+    async evaluatePreBatch(resolvedIntent, context: HostContext) {
+      const request = toPolicyRequest(resolvedIntent, context, resolvedIntent.steps.map((_, offset) => offset + 1));
+      return decide('pre_policy', null, resolvedIntent.requestId, evaluateBatchLimits(request, options.user, options.history, options.nowNs?.()));
+    },
     async evaluatePreSimulation({ stepIndex, resolvedIntent }, context: HostContext) {
       const request = toPolicyRequest(resolvedIntent, context, [stepIndex]);
       return decide('pre_policy', stepIndex, resolvedIntent.requestId, evaluatePrePolicy(request, options.user, options.phoneBook));
@@ -114,4 +123,34 @@ const POLICY_CODE = /^(?:\[[^\]]*\]\s*)?([A-Z][A-Z0-9_]{0,62}):/;
 export function policyReasonCode(reason: unknown): string {
   const match = typeof reason === 'string' ? POLICY_CODE.exec(reason) : null;
   return match?.[1] ? match[1].toLowerCase() : 'policy_denied';
+}
+
+/** Safe messages for policy results. Never forward text from a raw policy reason. */
+const POLICY_MESSAGES: Readonly<Record<string, string>> = {
+  empty_batch: 'At least one task is required.',
+  batch_too_large: 'A request may contain at most 10 tasks.',
+  duplicate_task_id: 'Every task must have a unique task ID.',
+  unsupported_operation: 'This operation is not enabled.',
+  unsupported_chain: 'This chain is not enabled.',
+  unsupported_account_type: 'The account type is not supported.',
+  invalid_account_address: 'The selected account must be a valid address.',
+  invalid_recipient: 'The recipient must be a valid address.',
+  recipient_blocked: 'The recipient is blocked by your policy settings.',
+  transaction_limit_exceeded: 'The transaction amount exceeds your configured per-transaction limit.',
+  autopay_disabled: 'Autopay is disabled in your policy settings.',
+  eoa_autopay_unsupported: 'Autopay requires a scoped smart-account permission.',
+  autopay_limit_exceeded: 'The payment exceeds your configured autopay transaction limit.',
+  prompt_amount_limit_exceeded: 'Total amount in this prompt exceeds your configured limit.',
+  daily_usage_unavailable: 'Transaction history is unavailable.',
+  daily_spending_limit_exceeded: 'Transactions in the past 24 hours plus this prompt exceed your configured limit.',
+  monthly_usage_unavailable: 'Transaction history is unavailable.',
+  monthly_spending_limit_exceeded: 'Transactions in the past 30 days plus this prompt exceed your configured limit.',
+  batch_limit_unavailable: 'Batch limits could not be evaluated safely.',
+  gas_limit_exceeded: 'The simulated maximum gas cost exceeds your configured limit.',
+  invalid_gas_report: 'The simulation contains an invalid gas value.',
+  invalid_daily_spending_data: 'Daily spending could not be evaluated safely.',
+};
+
+export function policyReasonMessage(reasonCode: string): string {
+  return POLICY_MESSAGES[reasonCode] ?? 'A policy check prevented this request.';
 }

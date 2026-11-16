@@ -14,9 +14,12 @@ core/src/orchestrator/
   orchestrator.types.ts      HostContext, Decision, and the dependency interfaces (resolver, access layer, policy
                              engine, simulator session, approval manager, wallet adapter)
   orchestrator.result.ts     LLM-facing OrchestratorResult, host-only record, reason-code sanitizers
-  orchestrator.ts            Orchestrator.run(intent, context)
+  orchestrator.ts            Orchestrator.prepare(intent, context) and Orchestrator.run(intent, context)
   orchestrator.trace.ts      RunTracer: structured trace lines through the shared logger
-  simulation-summary.ts      per-step view of the simulation (what each step did on its own, plus totals)
+  simulation-summary.ts      per-step view of the simulation (what each step did on its own, plus totals; host only)
+  simulation-digest.ts       the model's view of the simulation: statuses and codes only
+core/src/domain/transaction-request.ts   unsigned transaction per step, for the user's wallet
+                                         (contract: contracts/transaction-request.schema.json)
   adapters/
     policy-engine.adapter.ts fits the policy engine (core/src/policy) to the PolicyEngine interface
   index.ts                   public API
@@ -33,8 +36,29 @@ core/scripts/orchestrate.ts         npm run orchestrate: end-to-end development 
 | Orchestrator, tracing, run storage | Done |
 | Simulator (per-request session forks) | Done, real ([simulator.md](simulator.md)) |
 | Policy engine | Real (`core/src/policy`), through the adapter below |
+| `prepare()` handoff to the user's wallet | Done: checks, then unsigned transaction requests and an LLM-safe simulation digest. Approval, signing and on-chain verification of what the wallet sent are not built yet |
 | Resolver, access layer, approval manager, wallet adapter | Not built yet. Interfaces are fixed in `orchestrator.types.ts`; `npm run orchestrate` uses development stand-ins |
 | Intent builder (LLM tool call → `ExecutionIntent`) | Not built yet: the orchestrator expects a ready `ExecutionIntent` |
+
+## Two entry points
+
+Both run the same checks (steps 1–2 below) and differ only in what happens after them:
+
+| | `prepare(intent, context)` | `run(intent, context)` |
+|---|---|---|
+| Use when | the **user** holds the keys (browser or mobile wallet): the normal case | the **host** can approve and sign in-process (a server-owned wallet, the local development wallet) |
+| A step fails in simulation | removed; the remaining steps are checked again from scratch (see below) | the run stops (`simulation_failed`): all or nothing |
+| After the checks | builds the handoff and stops with `awaiting_signature` | `approvalManager` → `walletExecutionAdapter` (steps 3–5) |
+| Signs anything | never | through the wallet adapter |
+| Model gets | `awaiting_signature`, `ticketId`, `stepCount` and a simulation digest (codes only) | the final status |
+| Host gets | `hostOnly.handoff`: `intentHash`, `chainId`, `simulatedBlock`, `account`, `transactionRequests[]`; stores it as an execution ticket ([execution.md](execution.md)) | approval and wallet result |
+
+A user's wallet lives in their browser or device and cannot be driven from the backend, so with `prepare()` the
+approval, signing and sending happen in the client. The client shows the user what they are signing, the user
+approves exactly `intentHash`, and the wallet sends `transactionRequests` one by one, in order, unchanged. Each
+request is plain JSON ([`contracts/transaction-request.schema.json`](../contracts/transaction-request.schema.json)):
+`stepIndex`, `chainId`, `from`, `to`, `value`, `data`, plus `gas`, `nonce` and fees only when the intent fixes them.
+They are built from the fields every step shares, never from the step kind, so new step kinds need no change.
 
 ## Flow
 
@@ -43,6 +67,9 @@ core/scripts/orchestrate.ts         npm run orchestrate: end-to-end development 
                          │                                       from the host, never from model arguments
   1. RESOLVE (once)      resolver.materializeExecutionIntent ──► resolved intent (validated, frozen)
                          throw ──► internal_error · requestId/chainId changed ──► integrity_failed
+                         │
+     PRE-BATCH (once)    policyEngine.evaluatePreBatch(resolved intent)
+                         deny ──► pre_policy_denied {stepIndex: null, reasonCode}
                          │
   2. FOR N = 1..steps    (strictly one after another)
        a. Promise.allSettled ─┬─ accessLayer.checkStep(N)
@@ -55,9 +82,19 @@ core/scripts/orchestrate.ts         npm run orchestrate: end-to-end development 
           SimulatorError ──► simulation_failed {errorCode, retryable}
        d. report.intentHash ≠ hash(cumulative) ──► integrity_failed
        e. report.outcome.allSucceeded false ──► simulation_failed {failedStep}
-       f. policyEngine.evaluatePostSimulation(N, cumulative, report) deny ──► post_policy_denied
+       f. policyEngine.evaluatePostSimulation(N, cumulative, report)
+          deny ──► record reason code and continue to step N+1
      finally: session.close()  (the fork is destroyed before approval)
                          │
+     any post-policy denials ──► post_policy_denied {failures}; nothing is handed off, approved or sent (both entry points)
+  prepare() only: a step that failed in simulation (2e) is removed, and 2 runs again on the remaining steps:
+     new cumulative hashes, every policy again, a fresh fork. Repeats until every remaining step passes.
+  prepare() stops here:
+     HANDOFF  hostOnly.handoff = {intentHash: hash(checked intent), chainId, simulatedBlock, account,
+                                  transactionRequests (one per remaining step), plan}
+          ──► awaiting_signature {ticketId, stepCount, droppedSteps, simulation digest}
+
+  run() continues:
   3. fullIntentHash = hash(resolved intent)   (= the last step's hash)
   4. approvalManager.requestApproval({resolvedIntent, intentHash: fullIntentHash, reports})
           rejected ──► approval_rejected · approval.intentHash ≠ fullIntentHash ──► integrity_failed
@@ -70,15 +107,52 @@ Example for 3 steps:
 
 ```
 resolve
+pre-batch policy on s1..s3
 step 1: [access ∥ pre] → open fork → run s1          → hash ✓ → ok ✓ → post ✓
 step 2: [access ∥ pre] → run s2 (on top of s1)       → hash ✓ → ok ✓ → post ✓
 step 3: [access ∥ pre] → run s3 (on top of s1, s2)   → hash ✓ → ok ✓ → post ✓
 close fork → approval(hash of s1..s3) → wallet: s1 → s2 → s3
 ```
 
+## Removing failed steps (prepare only)
+
+When the user's wallet signs, a proposal whose step N would fail on chain is not thrown away: `prepare()` removes
+that step and checks the remaining ones again **from scratch**, because removing a step changes the state later
+steps run on and the totals the policies judge. The user then approves the reduced request (its own hash) and sees
+which steps were removed and why. No model is involved: the model proposes once and is told the outcome.
+
+```
+[1,2,3,4,5]  → step 4 fails (not_enough_eth) → remove 4
+[1,2,3,5]    → every check and a fresh simulation again → all pass → handoff
+```
+
+| Removed | Not removed: the run stops as before |
+|---|---|
+| a step the simulation says would fail (`simulation_failed` with a `failedStep`) | a policy or access deny: a rule must not be sidestepped by dropping the step it caught |
+| | a simulator error (`errorCode`, possibly retryable) or an integrity failure |
+| | the last remaining step (nothing would be left) |
+| | any step of a request that pins nonces (they must stay consecutive) |
+
+- Every step number reported (result, digest, `droppedSteps`, a later deny) is the **proposal's** number.
+- `hostOnly.handoff.plan` = `{ originalStepCount, keptSteps, droppedSteps }`: `keptSteps[i]` is the proposal's
+  number of transaction request i+1. Each dropped step keeps what it was (`to`, `value`, `data`) and what the
+  simulation said (`simulated`: status, gas), so the app can show every proposed step's result in order. The
+  ticket stores it (`plan_json`). The model gets only `stepIndex` and `reasonCode` of each dropped step.
+- `hostOnly.droppedSteps` keeps each removed step with the report that showed the failure.
+- `run()` never removes steps: a server-signed request stays all or nothing.
+- Try it on a local chain: `test/fixtures/orchestrator/three-transfers-middle-fails.json` sends 0.1, 0.5 and
+  0.05 ETH from `0x7E5F…5Bdf` (private key `0x…01`, public, local only). Fund that account with 0.3 ETH first
+  (`cast send … 0x7E5F4552091A69125d5DfCb7b8C2659029395Bdf --value 0.3ether`); step 2 is then removed with
+  `not_enough_eth`. Anvil's own dev accounts (e.g. `0xf39F…2266`) cannot be used for this: the simulator's fork
+  gives them 10000 ETH again, whatever their balance on the source chain.
+- Steps that only make sense together (an approval and the swap that uses it) are not linked yet: if the swap fails
+  and is removed, the approval still passes and is kept. Mark such groups before relying on this for them.
+
 ## Rules
 
-- **Fail closed.** Any deny, throw, malformed decision or mismatch stops the run. Nothing later is called.
+- **Fail closed.** Pre-batch and per-step pre-policy denials stop the loop. Post-policy denials are collected, and
+  the remaining steps are simulated; any collected denial prevents approval and wallet execution. Unexpected errors,
+  simulator failures and integrity mismatches stop the run.
 - **Decide on outcome only.** The orchestrator reads `outcome.allSucceeded`, `outcome.failedStep` and `intentHash`.
   Step reason codes and notices go to post-policy untouched; their vocabulary may grow.
 - **Bind to hashes.** Each step's report must carry the hash of steps 1..N. Approval and the wallet are bound to the
@@ -96,9 +170,11 @@ Never addresses, amounts, calldata, resolved references, error messages or simul
 
 | `status` | Extra fields |
 |---|---|
-| `access_denied`, `pre_policy_denied`, `post_policy_denied` | `stepIndex`, `reasonCode` |
+| `access_denied`, `pre_policy_denied` | `stepIndex`, `reasonCode`; pre-batch denial has `stepIndex: null` |
+| `post_policy_denied` | first denied `stepIndex` and `reasonCode`, plus `failures` for every denied step |
 | `simulation_failed` | `stepIndex`, `failedStep` (step failed) or `errorCode` + `retryable` (simulator failed) |
 | `integrity_failed` | `stepIndex` or null, `check`: `request_id`, `chain_id`, `pre_policy_hash`, `report_hash`, `approval_hash` |
+| `awaiting_signature` | `prepare()` only. `ticketId` (the run's `runId`), `stepCount` (remaining steps), `droppedSteps` (`stepIndex`, `reasonCode` of each removed step), `simulation`: `allSucceeded`, `failedStep`, `balanceChangesExplained`, `notices` (codes), per step `stepIndex`, `kind`, `status`, `reasonCode` |
 | `approval_rejected` | `reasonCode` |
 | `execution_succeeded` | `executedSteps` |
 | `execution_failed` | `stepIndex`, `executedSteps` (null when unknown), `reasonCode` |
@@ -167,9 +243,14 @@ shape. `simulator` is the simulator container's `sessions` (`SessionSimulator`, 
 
 ## Policy engine
 
-`createPolicyEngineAdapter({ user, phoneBook, onDecision })` plugs in the policy engine from `core/src/policy`
+`createPolicyEngineAdapter({ user, phoneBook, history?, nowNs?, onDecision })` plugs in the policy engine from `core/src/policy`
 (config: `config/user-configurables.json`, `config/phone-book.json`).
 
+- **Pre-batch, once:** all resolved steps are summed by chain and asset before the loop. The configured maximum
+  prompt amount, rolling 24-hour spending limit, and rolling 30-day spending limit are checked. A denial returns
+  only a stable reason code to the model, with `stepIndex: null`; the full decision stays with the host. Daily and
+  monthly limits require a transaction history reader. The test suite uses one dummy SQLite transaction table;
+  production history integration is still pending.
 - **Pre-policy, step N:** step N is checked as a one-task batch (recipient blocked list, per-transaction limit,
   chain, operation, account type, autopay). Every one of those rules is per task.
 - **Post-policy, step N:** the report for steps 1..N is checked (maximum gas cost), so the last step checks the
@@ -188,20 +269,21 @@ shape. `simulator` is the simulator container's `sessions` (`SessionSimulator`, 
 
 After `run()` returns, the host stores the run with `saveOrchestratorRun({ run, raw, context })` from
 [`core/src/repositories/orchestrator-runs`](../core/src/repositories/orchestrator-runs/). The orchestrator itself has
-no database code. One table in the encrypted app database (`core/data/app.db`, migrations 1 and 2):
+no database code. One table in the encrypted app database (`core/data/app.db`; migration 5 removes the three redundant JSON columns):
 
 | Column | Holds |
 |---|---|
 | `id` | the run's `runId` (same as in the trace logs); primary key, written once |
 | `user_id`, `session_id` | from the trusted host context |
 | `request_id`, `status` | from the result, for lookups |
-| `intent_hash` | the full intent hash the approval was bound to; null if the run stopped before approval |
+| `intent_hash` | the full intent hash when all steps were simulated; null if the run stopped earlier |
 | `raw_json` | the intent exactly as received (may still hold references) |
-| `final_json` | the host-only record: resolved intent, every decision, every step report, approval, wallet result |
-| `result_json` | the LLM-facing result |
-| `intent_json` | the resolved request, in `ExecutionIntent` format (migration 2); null if resolution failed |
-| `report_json` | the final simulation report, in `SimulationReport` format (migration 2): the last simulated step's report, covering steps 1..N (the whole intent when every step passed); null if nothing was simulated |
+| `final_json` | the final LLM-facing result in `result`, plus the host-only record: resolved intent, every decision, every step report, approval, wallet result |
 | `created_at` | unix milliseconds |
+
+`raw_json` and `final_json` are the table's only JSON columns. The repository reads the LLM-facing result from
+`final_json.result`, the resolved intent from `final_json.resolvedIntent`, and the last report from
+`final_json.steps`. The host must send only `final_json.result` to the LLM; the rest of `final_json` is private.
 
 `final_json.simulation` adds a per-step summary built by the orchestrator (`buildSimulationSummary`): the simulator
 runs each step once on one fork and its report for step N covers steps 1..N, so the summary splits that into each
@@ -236,7 +318,12 @@ cp test/fixtures/orchestrator/phone-book.local.json config/phone-book.json
 npm run orchestrate -- test/fixtures/orchestrator/two-transfers.json       # asks y/n, then 2 txs → execution_succeeded
 npm run orchestrate -- test/fixtures/orchestrator/blocked-recipient.json   # pre_policy_denied at step 2, recipient_blocked
 npm run orchestrate -- test/fixtures/orchestrator/over-limit.json          # pre_policy_denied, transaction_limit_exceeded
+npm run orchestrate -- --prepare test/fixtures/orchestrator/two-transfers.json   # awaiting_signature; prints the unsigned requests
 ```
+
+`--prepare` stops at the handoff, as the real flow does when the user's own wallet signs: it prints the unsigned
+transaction requests to stderr (marked `HOST ONLY`) and never approves or sends anything, so it needs no
+`DEV_WALLET_PRIVATE_KEY`.
 
 The local policy config allows chain 31337 with a 2 ETH per-transaction limit and blocks one address; the
 `config/*.json` copies are gitignored. `--policy <file>` and `--phone-book <file>` point elsewhere. `--yes` approves

@@ -14,22 +14,37 @@
     "db:query": "node --env-file-if-exists=.env --import tsx scripts/query-vault.ts",
     "sim": "node --env-file-if-exists=.env --import tsx scripts/simulate.ts",
     "orchestrate": "node --env-file-if-exists=.env --import tsx scripts/orchestrate.ts",
+    "execution:serve": "node --env-file-if-exists=.env --import tsx scripts/execution-serve.ts",
     "test:sim-e2e": "RUN_SIMULATOR_E2E=1 node --env-file-if-exists=.env --import tsx --test \"test/integration/simulator/*.test.ts\"",
+    "test:execution-e2e": "RUN_EXECUTION_E2E=1 node --env-file-if-exists=.env --import tsx --test \"test/integration/execution/*.test.ts\"",
     "db:seed": "node --env-file-if-exists=.env --import tsx scripts/seed-dev-data.ts",
+<<<<<<< Updated upstream
+    "mcp:check": "node --env-file-if-exists=.env --import tsx scripts/check-mcp.ts",
+    "aborts:list": "node --env-file-if-exists=.env --import tsx scripts/list-aborts.ts"
+=======
+    "http": "node --env-file-if-exists=.env --import tsx src/http/server.ts",
     "mcp:check": "node --env-file-if-exists=.env --import tsx scripts/check-mcp.ts"
+>>>>>>> Stashed changes
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.2",
     "@napi-rs/keyring": "^2.1.2",
     "better-sqlite3-multiple-ciphers": "^13.1.1",
+    "cors": "^2.8.6",
     "crawlee": "3.18.2",
     "dotenv": "18.0.10",
+    "express": "^5.3.0",
     "pino": "^10.4.0",
+    "playwright": "^1.65.1",
     "viem": "2.57.19",
+    "ws": "^8.23.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@types/cors": "^2.8.19",
+    "@types/express": "^5.0.6",
     "@types/node": "^26.6.6",
+    "@types/ws": "^8.18.2",
     "pino-pretty": "^13.2.0",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2"

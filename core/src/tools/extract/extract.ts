@@ -1,11 +1,13 @@
 import { Configuration, PlaywrightCrawler, log, LogLevel } from "crawlee";
-import { ToolError } from "../../mcp/utils/errors.js";
+import { ToolError, cancelled, throwIfAborted } from "../../mcp/utils/errors.js";
 import { createRouter, type ExtractedPage } from "./routes.js";
 
 export type { ExtractedPage };
 
 export interface ExtractOptions {
     maxPages?: number;
+    /** Aborting it tears the crawler down (closes the browser) and throws CANCELLED. */
+    signal?: AbortSignal;
 }
 
 // ─── Limits (change here) ────────────────────────────────────────────────────
@@ -70,6 +72,8 @@ export async function extractContent(
     }
 
     // ── Crawl ──
+    const { signal } = options;
+    throwIfAborted(signal); // don't launch a browser for a call that is already cancelled
     log.setLevel(LogLevel.OFF); // crawlee logs to stdout, which carries the MCP protocol
 
     const pages: ExtractedPage[] = [];
@@ -99,9 +103,14 @@ export async function extractContent(
         void crawler.teardown();
     }, TOTAL_TIMEOUT_MS);
 
+    // Cancelled by the client: stop crawling and close the browser right away
+    const onAbort = () => void crawler.teardown();
+    signal?.addEventListener("abort", onAbort, { once: true });
+
     try {
         await crawler.run(urls);
     } catch (e) {
+        if (signal?.aborted) throw cancelled(e);
         const msg = e instanceof Error ? e.message : String(e);
         if (/executable doesn't exist|playwright install/i.test(msg)) {
             throw new ToolError("INTERNAL_ERROR", "Web extraction is not configured on the server.", { cause: e });
@@ -109,7 +118,11 @@ export async function extractContent(
         throw new ToolError("UPSTREAM_ERROR", "The page crawler failed.", { cause: e });
     } finally {
         clearTimeout(timer);
+        signal?.removeEventListener("abort", onAbort);
     }
+
+    // run() resolves normally after a teardown, so check again: partial pages are discarded
+    throwIfAborted(signal);
 
     if (pages.length === 0) {
         if (timedOut) {

@@ -1,0 +1,66 @@
+import { ZodError } from 'zod';
+import { AuthError, type AuthErrorCode } from '../auth.js';
+
+/** An error a route throws on purpose, with the status and code the client should see. */
+export class HttpError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string,
+    message?: string,
+  ) {
+    super(message ?? code);
+    this.name = 'HttpError';
+  }
+}
+
+export interface ErrorResponse {
+  readonly status: number;
+  readonly code: string;
+  readonly message: string;
+  readonly issues?: readonly { readonly path: string; readonly message: string }[];
+}
+
+const AUTH_STATUS: Record<AuthErrorCode, number> = {
+  MESSAGE_INVALID: 400,
+  NONCE_INVALID: 401,
+  SIGNATURE_INVALID: 401,
+  TOKEN_INVALID: 401,
+  TOKEN_EXPIRED: 401,
+  CHAIN_NOT_ALLOWED: 403,
+  ACTOR_NOT_ALLOWED: 403,
+};
+
+/**
+ * The single mapping from thrown errors to what the client sees, shared by the
+ * REST error handler and the WebSocket dispatcher. Unknown errors become a
+ * generic 500 so internals (stack traces, SQL, file paths) never leave the server.
+ */
+export function toErrorResponse(error: unknown): ErrorResponse {
+  if (error instanceof HttpError) {
+    return { status: error.status, code: error.code, message: error.message };
+  }
+  if (error instanceof AuthError) {
+    return { status: AUTH_STATUS[error.code], code: error.code, message: error.code };
+  }
+  if (error instanceof ZodError) {
+    return {
+      status: 400,
+      code: 'VALIDATION_FAILED',
+      message: 'Request is invalid',
+      issues: error.issues.map((issue) => ({ path: issue.path.join('.'), message: issue.message })),
+    };
+  }
+  // body-parser errors (bad JSON, body too large) carry a safe status and `expose: true`.
+  if (isExposedHttpError(error)) {
+    return { status: error.status, code: error.type ?? 'BAD_REQUEST', message: error.message };
+  }
+  return { status: 500, code: 'INTERNAL_ERROR', message: 'Internal server error' };
+}
+
+function isExposedHttpError(
+  error: unknown,
+): error is { status: number; type?: string; message: string; expose: true } {
+  if (typeof error !== 'object' || error === null) return false;
+  const e = error as { status?: unknown; expose?: unknown };
+  return e.expose === true && typeof e.status === 'number' && e.status >= 400 && e.status < 500;
+}

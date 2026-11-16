@@ -8,6 +8,7 @@ import {
 } from './connectors/sqlcipher/index.js';
 import { InputFirewall } from './firewall/index.js';
 import type { Logger } from './logger/logger.js';
+import { ReferenceResolver, type TokenConfig } from './reference-resolver.js';
 import { ensureVaultSchema, VaultRepository } from './repositories/vault/index.js';
 
 export { createSimulatorContainer } from './simulator/simulator.service.js';
@@ -72,4 +73,9 @@ export function createFirewallContainer(config: AppConfig, logger: Logger, optio
       }
     },
   };
+}
+
+/** Reference resolver backed by the vault's tool_resolutions table. */
+export function createReferenceResolver(vault: VaultRepository, tokens: TokenConfig): ReferenceResolver {
+  return new ReferenceResolver(vault, tokens);
 }

@@ -20,6 +20,7 @@ import type {
   MappingRow,
   ResolutionFilter,
   ResolutionRow,
+  ResolutionScope,
   ResolvedMapping,
 } from './vault.types.js';
 
@@ -233,6 +234,25 @@ export class VaultRepository {
               resolved_value, tag, resolver, created_at
        FROM ${RESOLUTION_TABLE} ${clause} ORDER BY created_at, id LIMIT ?`,
       [...params, filter.limit],
+    ) as unknown as ResolutionRow[];
+  }
+
+  /**
+   * Exact lookup for the reference resolver: rows of one user/session/source whose
+   * resolved_placeholder is in `names`. Satisfies ResolutionLookup.
+   */
+  findResolutions(scope: ResolutionScope, names: readonly string[]): ResolutionRow[] {
+    const unique = [...new Set(names)];
+    if (unique.length === 0) return [];
+    if (unique.length > 512) throw new VaultError('VAULT_QUERY_FAILED');
+    return this.#query(
+      `SELECT id, user_id, session_id, source, source_placeholder, resolved_placeholder,
+              resolved_value, tag, resolver, created_at
+       FROM ${RESOLUTION_TABLE}
+       WHERE user_id=? AND session_id=? AND source=?
+         AND resolved_placeholder IN (${unique.map(() => '?').join(',')})
+       ORDER BY id`,
+      [scope.userId, scope.sessionId, scope.source, ...unique],
     ) as unknown as ResolutionRow[];
   }
 

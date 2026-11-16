@@ -3,7 +3,7 @@ import type { ExecutionIntent, IntentHash, SimulationReport } from '../simulator
 
 /**
  * Narrow dependency interfaces for the orchestrator. Each owner replaces the fake with a real implementation that
- * fits the same shape. Decisions carry stable lower_snake_case reason codes, never free text.
+ * fits the same shape. Policy denials may carry fixed user-facing messages alongside stable reason codes.
  */
 
 /** Trusted context from the host (MCP server session). Never taken from model arguments. */
@@ -25,12 +25,12 @@ export interface UnresolvedExecutionIntent {
 
 export type Decision =
   | { readonly allowed: true }
-  | { readonly allowed: false; readonly reasonCode: string };
+  | { readonly allowed: false; readonly reasonCode: string; readonly message?: string };
 
 /** Pre-policy may bind its decision to the intent it checked (steps 1..N). */
 export type PrePolicyDecision =
   | { readonly allowed: true; readonly intentHash?: IntentHash }
-  | { readonly allowed: false; readonly reasonCode: string };
+  | { readonly allowed: false; readonly reasonCode: string; readonly message?: string };
 
 export interface StepInput {
   /** 1-based. */
@@ -54,6 +54,8 @@ export interface AccessLayer {
 }
 
 export interface PolicyEngine {
+  /** Evaluates limits over the complete resolved prompt before step processing. */
+  evaluatePreBatch?(intent: ExecutionIntent, context: HostContext): Promise<Decision>;
   evaluatePreSimulation(input: StepInput, context: HostContext): Promise<PrePolicyDecision>;
   evaluatePostSimulation(input: PostPolicyInput, context: HostContext): Promise<Decision>;
 }

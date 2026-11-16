@@ -11,6 +11,7 @@ import { createOrchestrator } from '../../../src/orchestrator/index.js';
 import { parsePhoneBook, parseUserConfigurables } from '../../../src/policy/index.js';
 import { ExecutionIntentSchema, hashExecutionIntent, type ExecutionIntent } from '../../../src/simulator/index.js';
 import { CONTEXT, Harness, cut, reportFor } from './fakes.js';
+import { dummyTransactionHistory } from '../policy/transaction-history.fixture.js';
 
 const ACCOUNT = '0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266';
 const FRIEND = '0x70997970C51812dc3A010C7d01b50e0d17dc79C8';
@@ -51,6 +52,85 @@ function adapter() {
   return { engine: createPolicyEngineAdapter({ user, phoneBook, onDecision: (record) => records.push(record) }), records };
 }
 
+test('complete-prompt limit stops the orchestrator before the step loop', async () => {
+  const harness = new Harness();
+  const limited = { ...user, maximumPromptAmounts: [{ chainId: 31337, asset: 'native', amount: '5' }] };
+  const engine = createPolicyEngineAdapter({ user: limited, phoneBook });
+  const value = intent([{ to: FRIEND, value: 3n }, { to: FRIEND, value: 3n }]);
+  harness.resolve = () => value;
+  const run = await createOrchestrator({ ...harness.dependencies(), policyEngine: engine }).run(value, CONTEXT);
+  assert.deepEqual(run.result, {
+    status: 'pre_policy_denied', requestId: 'req-1', stage: 'pre_policy', stepIndex: null,
+    reasonCode: 'prompt_amount_limit_exceeded',
+    message: 'Total amount in this prompt exceeds your configured limit.',
+  });
+  assert.equal(harness.count('open'), 0);
+  assert.equal(harness.count('wallet'), 0);
+});
+
+test('a passing complete-prompt check continues through the step loop', async () => {
+  const harness = new Harness();
+  const limited = {
+    ...user,
+    maximumPromptAmounts: [{ chainId: 31337, asset: 'native', amount: '6' }],
+    maximumGasCosts: [{ chainId: 31337, amount: '100000' }],
+  };
+  const records: PolicyDecisionRecord[] = [];
+  const engine = createPolicyEngineAdapter({ user: limited, phoneBook, onDecision: (record) => records.push(record) });
+  const value = intent([{ to: FRIEND, value: 3n }, { to: FRIEND, value: 3n }]);
+  harness.resolve = () => value;
+  harness.runStep = (n) => reportFor(n, { intentHash: hashExecutionIntent(cut(value, n)) });
+
+  const run = await createOrchestrator({ ...harness.dependencies(), policyEngine: engine }).run(value, CONTEXT);
+
+  assert.equal(run.result.status, 'execution_succeeded');
+  assert.deepEqual(records.filter((record) => record.stage === 'pre_policy').map((record) => record.stepIndex), [null, 1, 2]);
+  assert.equal(harness.count('sim'), 2);
+});
+
+test('rolling 24-hour limit reads the shared dummy transaction table before simulation', async (t) => {
+  const dummy = dummyTransactionHistory();
+  t.after(() => dummy.close());
+  const nowNs = 1_800_000_000_000_000_000n;
+  dummy.insert({ id: 'previous', userId: CONTEXT.userId, chainId: 31337, asset: 'native', amount: '5', timestampNs: nowNs - 1n });
+  const limited = { ...user, maximumPromptAmounts: [], dailySpendingLimits: [{ chainId: 31337, asset: 'native', amount: '10' }] };
+  const engine = createPolicyEngineAdapter({ user: limited, phoneBook, history: dummy.history, nowNs: () => nowNs });
+  const harness = new Harness();
+  const value = intent([{ to: FRIEND, value: 3n }, { to: FRIEND, value: 3n }]);
+  harness.resolve = () => value;
+  const run = await createOrchestrator({ ...harness.dependencies(), policyEngine: engine }).run(value, CONTEXT);
+  assert.equal(run.result.status, 'pre_policy_denied');
+  assert.equal('reasonCode' in run.result ? run.result.reasonCode : '', 'daily_spending_limit_exceeded');
+  assert.equal('message' in run.result ? run.result.message : '', 'Transactions in the past 24 hours plus this prompt exceed your configured limit.');
+  assert.equal(harness.count('open'), 0);
+});
+
+test('rolling 30-day limit denies the complete prompt before any step is simulated', async (t) => {
+  const dummy = dummyTransactionHistory();
+  t.after(() => dummy.close());
+  const nowNs = 1_800_000_000_000_000_000n;
+  const dayNs = 86_400_000_000_000n;
+  dummy.insert({ id: 'ten-days-ago', userId: CONTEXT.userId, chainId: 31337, asset: 'native', amount: '5', timestampNs: nowNs - 10n * dayNs });
+  const limited = {
+    ...user, maximumPromptAmounts: [], dailySpendingLimits: [],
+    monthlySpendingLimits: [{ chainId: 31337, asset: 'native', amount: '10' }],
+  };
+  const engine = createPolicyEngineAdapter({ user: limited, phoneBook, history: dummy.history, nowNs: () => nowNs });
+  const harness = new Harness();
+  const value = intent([{ to: FRIEND, value: 3n }, { to: FRIEND, value: 3n }]);
+  harness.resolve = () => value;
+
+  const run = await createOrchestrator({ ...harness.dependencies(), policyEngine: engine }).run(value, CONTEXT);
+
+  assert.deepEqual(run.result, {
+    status: 'pre_policy_denied', requestId: 'req-1', stage: 'pre_policy',
+    stepIndex: null, reasonCode: 'monthly_spending_limit_exceeded',
+    message: 'Transactions in the past 30 days plus this prompt exceed your configured limit.',
+  });
+  assert.equal(harness.count('open'), 0);
+  assert.equal(harness.count('wallet'), 0);
+});
+
 test('maps steps to policy tasks, decoding ERC-20 recipient and amount', () => {
   const value = intent([{ to: FRIEND, value: 5n }, { to: FRIEND, value: 7n, token: TOKEN }]);
   assert.deepEqual(toPolicyTask(value, 1), {
@@ -87,7 +167,7 @@ test('a blocked recipient is denied with a code; the private note stays host-onl
     { stepIndex: 2, resolvedIntent: intent([{ to: FRIEND }, { to: BLOCKED }]) },
     CONTEXT,
   );
-  assert.deepEqual(decision, { allowed: false, reasonCode: 'recipient_blocked' });
+  assert.deepEqual(decision, { allowed: false, reasonCode: 'recipient_blocked', message: 'The recipient is blocked by your policy settings.' });
   assert.ok(!JSON.stringify(decision).includes('PRIVATE-NOTE'));
   assert.ok(records[0]?.result.reason.includes(PRIVATE_NOTE), 'the host still gets the full message');
 });
@@ -98,7 +178,7 @@ test('a blocked ERC-20 recipient is found through the calldata', async () => {
     { stepIndex: 1, resolvedIntent: intent([{ to: BLOCKED, token: TOKEN }]) },
     CONTEXT,
   );
-  assert.deepEqual(decision, { allowed: false, reasonCode: 'recipient_blocked' });
+  assert.deepEqual(decision, { allowed: false, reasonCode: 'recipient_blocked', message: 'The recipient is blocked by your policy settings.' });
 });
 
 test('user-approval findings are denied for now (fail closed)', async () => {
@@ -107,7 +187,7 @@ test('user-approval findings are denied for now (fail closed)', async () => {
     { stepIndex: 1, resolvedIntent: intent([{ to: FRIEND, value: ONE_ETH + 1n }]) },
     CONTEXT,
   );
-  assert.deepEqual(decision, { allowed: false, reasonCode: 'transaction_limit_exceeded' });
+  assert.deepEqual(decision, { allowed: false, reasonCode: 'transaction_limit_exceeded', message: 'The transaction amount exceeds your configured per-transaction limit.' });
 });
 
 test('a chain that is not enabled is denied', async () => {
@@ -116,7 +196,7 @@ test('a chain that is not enabled is denied', async () => {
     { stepIndex: 1, resolvedIntent: intent([{ to: FRIEND }], 1) },
     CONTEXT,
   );
-  assert.deepEqual(decision, { allowed: false, reasonCode: 'unsupported_chain' });
+  assert.deepEqual(decision, { allowed: false, reasonCode: 'unsupported_chain', message: 'This chain is not enabled.' });
 });
 
 test('post-policy checks the cumulative report against the gas limit', async () => {
@@ -131,8 +211,34 @@ test('post-policy checks the cumulative report against the gas limit', async () 
   assert.deepEqual(await engine.evaluatePostSimulation(input('30000'), CONTEXT), { allowed: true });
   assert.deepEqual(
     await engine.evaluatePostSimulation(input('30001'), CONTEXT),
-    { allowed: false, reasonCode: 'gas_limit_exceeded' },
+    { allowed: false, reasonCode: 'gas_limit_exceeded', message: 'The simulated maximum gas cost exceeds your configured limit.' },
   );
+});
+
+test('post-policy denial includes the message in the final result and each failure', async () => {
+  const harness = new Harness();
+  const value = intent([{ to: FRIEND }]);
+  harness.resolve = () => value;
+  harness.runStep = () => reportFor(1, {
+    intentHash: hashExecutionIntent(value),
+    gas: { estimated: '21000', maximum: '21000' },
+  });
+  const engine = createPolicyEngineAdapter({
+    user: { ...user, maximumGasCosts: [{ chainId: 31337, amount: '1' }] },
+    phoneBook,
+  });
+
+  const { result } = await createOrchestrator({ ...harness.dependencies(), policyEngine: engine }).run(value, CONTEXT);
+
+  assert.deepEqual(result, {
+    status: 'post_policy_denied', requestId: 'req-1', stage: 'post_policy', stepIndex: 1,
+    reasonCode: 'gas_limit_exceeded',
+    message: 'The simulated maximum gas cost exceeds your configured limit.',
+    failures: [{
+      stepIndex: 1, reasonCode: 'gas_limit_exceeded',
+      message: 'The simulated maximum gas cost exceeds your configured limit.',
+    }],
+  });
 });
 
 test('reason strings reduce to a stable code', () => {
@@ -154,6 +260,7 @@ test('the orchestrator stops at the blocked step without leaking the note', asyn
 
   assert.deepEqual(result, {
     status: 'pre_policy_denied', requestId: 'req-1', stage: 'pre_policy', stepIndex: 2, reasonCode: 'recipient_blocked',
+    message: 'The recipient is blocked by your policy settings.',
   });
   assert.deepEqual(harness.calls.filter((call) => call.startsWith('sim:')), ['sim:1']);
   assert.equal(harness.count('approval'), 0);

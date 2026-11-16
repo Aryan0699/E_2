@@ -84,7 +84,6 @@ export const APP_MIGRATIONS: readonly Migration[] = [
         ADD COLUMN report_json TEXT CHECK (report_json IS NULL OR json_valid(report_json));
     `),
   },
-
   {
     // Owned by agents/openai-sdk (CoreDbStateStore). Conversation memory and run state
     // for the planner-executor loop. Only user prompts and final answers go into
@@ -137,6 +136,110 @@ export const APP_MIGRATIONS: readonly Migration[] = [
       );
     `),
   },
+
+    // From the tools branch, where it was v5; renumbered after agentic_loop's v5 when merged.
+    version: 6,
+    name: 'keep_only_raw_and_final_run_json',
+    up: (db) => db.exec(`
+      UPDATE orchestrator_runs
+      SET final_json = json_insert(final_json, '$.result', json(result_json));
+      ALTER TABLE orchestrator_runs DROP COLUMN result_json;
+      ALTER TABLE orchestrator_runs DROP COLUMN intent_json;
+      ALTER TABLE orchestrator_runs DROP COLUMN report_json;
+    `),
+  },
+  {
+    version: 7,
+    name: 'create_tool_aborts',
+    // One row per MCP tool call that ended because the client cancelled it (or the connection closed). Written
+    // once, never updated. Tool arguments are deliberately not stored: they can hold addresses and amounts.
+    up: (db) => db.exec(`
+      CREATE TABLE tool_aborts (
+        id          INTEGER PRIMARY KEY,
+        tool        TEXT    NOT NULL,                   -- registered tool name, e.g. reference_calculator
+        request_id  TEXT,                               -- the MCP JSON-RPC request id, if known
+        reason      TEXT    CHECK (reason IS NULL OR length(reason) <= 200),  -- client-sent cancel reason, truncated
+        duration_ms INTEGER NOT NULL CHECK (duration_ms >= 0),               -- how long the call ran before the abort
+        aborted_at  INTEGER NOT NULL                    -- unix milliseconds
+      );
+      CREATE INDEX tool_aborts_tool ON tool_aborts(tool, aborted_at DESC);
+      CREATE INDEX tool_aborts_aborted_at ON tool_aborts(aborted_at DESC);
+    `),
+  },
+  {
+    version: 8,
+    name: 'create_execution_tickets',
+    // One row per checked request handed to the user's wallet (prepare() → awaiting_signature). The id is the run's
+    // runId, so it joins orchestrator_runs.id. Moved forward only by the user and by on-chain verification; the
+    // status column changes by compare-and-set. requests_json holds real addresses and amounts (encrypted database).
+    up: (db) => db.exec(`
+      CREATE TABLE execution_tickets (
+        id              TEXT    PRIMARY KEY,
+        user_id         TEXT    NOT NULL,
+        session_id      TEXT    NOT NULL,
+        request_id      TEXT    NOT NULL,
+        status          TEXT    NOT NULL CHECK (status IN (
+                          'awaiting_approval', 'approved', 'executing', 'succeeded', 'failed', 'rejected', 'expired')),
+        intent_hash     TEXT    NOT NULL,
+        chain_id        INTEGER NOT NULL,
+        account_type    TEXT    NOT NULL,
+        account_address TEXT    NOT NULL,
+        step_count      INTEGER NOT NULL CHECK (step_count BETWEEN 1 AND 10),
+        executed_steps  INTEGER NOT NULL DEFAULT 0 CHECK (executed_steps BETWEEN 0 AND step_count),
+        reason_code     TEXT,
+        requests_json   TEXT    NOT NULL CHECK (json_valid(requests_json)),
+        created_at      INTEGER NOT NULL,
+        updated_at      INTEGER NOT NULL,
+        expires_at      INTEGER NOT NULL
+      );
+      CREATE INDEX execution_tickets_user ON execution_tickets(user_id, created_at DESC);
+    `),
+  },
+  {
+    version: 9,
+    name: 'add_execution_ticket_steps',
+    // simulated_block: the block the simulation forked from; a transaction mined at or before it is not one the user
+    //                  sent for the ticket. Null for tickets stored before it was recorded (those cannot execute).
+    // execution_ticket_steps: the transaction the user's wallet sent for each step and what the chain says about it.
+    //                  A hash is used once across all tickets, so an old or someone else's transaction cannot be
+    //                  presented as proof twice.
+    up: (db) => db.exec(`
+      ALTER TABLE execution_tickets ADD COLUMN simulated_block TEXT;
+      CREATE TABLE execution_ticket_steps (
+        ticket_id    TEXT    NOT NULL REFERENCES execution_tickets(id),
+        step_index   INTEGER NOT NULL CHECK (step_index BETWEEN 1 AND 10),
+        tx_hash      TEXT    NOT NULL UNIQUE,                -- lowercase; the replacement's hash if it was replaced
+        status       TEXT    NOT NULL CHECK (status IN ('submitted', 'confirmed', 'reverted', 'mismatch')),
+        block_number TEXT,
+        nonce        INTEGER,
+        reason_code  TEXT,
+        created_at   INTEGER NOT NULL,
+        updated_at   INTEGER NOT NULL,
+        PRIMARY KEY (ticket_id, step_index)
+      );
+    `),
+  },
+  {
+    version: 10,
+    name: 'add_execution_ticket_simulation',
+    // simulation_json: the per-step simulation summary the user reviews before approving (balance changes per step
+    // and in total, gas, notices). Real amounts and token addresses: shown to the ticket's owner, never the model.
+    up: (db) => db.exec(`
+      ALTER TABLE execution_tickets
+        ADD COLUMN simulation_json TEXT CHECK (simulation_json IS NULL OR json_valid(simulation_json));
+    `),
+  },
+  {
+    version: 11,
+    name: 'add_execution_ticket_plan',
+    // plan_json: how the ticket's steps relate to the proposal: originalStepCount, keptSteps (the proposal's number
+    // of each ticket step) and droppedSteps (steps removed because they failed in simulation, with the reason).
+    up: (db) => db.exec(`
+      ALTER TABLE execution_tickets
+        ADD COLUMN plan_json TEXT CHECK (plan_json IS NULL OR json_valid(plan_json));
+    `),
+  },
+
   {
     // Owned by agents/openai-sdk. Lets a run pause to ask the user a question
     // (status 'waiting') and adds the 'cancelled' / 'expired' outcomes.
@@ -146,7 +249,7 @@ export const APP_MIGRATIONS: readonly Migration[] = [
     // a transaction, where the usual "drop and rename" fails. So: rename the old table
     // aside (children follow the rename), create the new agent_runs, rebuild both
     // children so they point at it, then drop the old table once nothing references it.
-    version: 6,
+    version: 12,
     name: 'agent_runs_clarification',
     up: (db) => db.exec(`
       ALTER TABLE agent_runs RENAME TO agent_runs_v5;
@@ -216,4 +319,5 @@ export const APP_MIGRATIONS: readonly Migration[] = [
       DROP TABLE agent_runs_v5;
     `),
   },
+
 ];

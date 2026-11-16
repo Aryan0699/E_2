@@ -1,5 +1,7 @@
 import type { ExecutionIntent, IntentHash, SimulationReport, SimulatorErrorCode } from '../simulator/index.js';
+import type { TransactionRequest } from '../domain/transaction-request.js';
 import type { Approval, Decision, PrePolicyDecision, WalletResult } from './orchestrator.types.js';
+import type { SimulationDigest } from './simulation-digest.js';
 import type { SimulationSummary } from './simulation-summary.js';
 
 export type OrchestratorStage =
@@ -8,6 +10,7 @@ export type OrchestratorStage =
   | 'pre_policy'
   | 'simulate'
   | 'post_policy'
+  | 'handoff'
   | 'approval'
   | 'execute';
 
@@ -19,8 +22,8 @@ export type IntegrityCheck =
   | 'approval_hash'; // the approval is bound to a different intent
 
 /**
- * The LLM-facing result. It holds only statuses, stable codes, step indexes and counts: never addresses, amounts,
- * calldata, resolved reference values, error messages or simulator internals. Safe to serialize to the model.
+ * The LLM-facing result. Policy denials include fixed messages, never raw policy reasons,
+ * addresses, amounts, calldata, resolved reference values or simulator internals.
  */
 export type OrchestratorResult =
   | {
@@ -34,8 +37,10 @@ export type OrchestratorResult =
     readonly status: 'pre_policy_denied';
     readonly requestId: string;
     readonly stage: 'pre_policy';
-    readonly stepIndex: number;
+    /** Null when the complete prompt fails before the step loop. */
+    readonly stepIndex: number | null;
     readonly reasonCode: string;
+    readonly message?: string;
   }
   | {
     readonly status: 'simulation_failed';
@@ -61,6 +66,32 @@ export type OrchestratorResult =
     readonly stage: 'post_policy';
     readonly stepIndex: number;
     readonly reasonCode: string;
+    readonly message?: string;
+    /** All post-policy denials; later steps are still simulated. */
+    readonly failures: readonly { readonly stepIndex: number; readonly reasonCode: string; readonly message?: string }[];
+  }
+  | {
+    /**
+     * prepare() only: every check passed and the user's wallet must now approve and sign. The transactions to sign
+     * are in the host-only record (`hostOnly.handoff`), never here.
+     */
+    readonly status: 'awaiting_signature';
+    readonly requestId: string;
+    readonly stage: 'handoff';
+    /**
+     * Identifies this handoff for the client and for status checks (the run's runId). The host stores the ticket;
+     * a ticket id that was never stored refers to nothing.
+     */
+    readonly ticketId: string;
+    /** Transactions the user will be asked to sign (one per remaining step). */
+    readonly stepCount: number;
+    /**
+     * Steps of the proposal that failed in simulation and were removed before the handoff (original numbering).
+     * The rest were checked again without them; the user approves the reduced request. Empty when none failed.
+     */
+    readonly droppedSteps: readonly { readonly stepIndex: number; readonly reasonCode: string }[];
+    /** Steps use the proposal's original numbering. */
+    readonly simulation: SimulationDigest;
   }
   | {
     readonly status: 'approval_rejected';
@@ -112,14 +143,65 @@ export interface HostOnlyRecord {
   readonly runId: string;
   readonly requestId: string;
   resolvedIntent?: ExecutionIntent;
+  preBatchPolicy?: Decision;
   fullIntentHash?: IntentHash;
   readonly steps: HostStepRecord[];
   /** What each simulated step did on its own, plus totals. Absent when nothing was simulated. */
   simulation?: SimulationSummary;
+  /** prepare() only: what the user's wallet is asked to approve and sign. */
+  handoff?: ExecutionHandoff;
+  /** prepare() only: steps removed after failing in simulation, with the report that showed the failure. */
+  droppedSteps?: Array<DroppedStep & { readonly report?: SimulationReport }>;
   approval?: Approval;
   wallet?: WalletResult;
   /** The unexpected error behind an internal_error or simulation_failed result. */
   error?: unknown;
+}
+
+/**
+ * A proposal step removed before the handoff because it failed in simulation. Original numbering. HOST ONLY: holds
+ * the step's real recipient and amount so the user can see what was removed; the model gets stepIndex and
+ * reasonCode only.
+ */
+export interface DroppedStep {
+  readonly stepIndex: number;
+  readonly kind: string;
+  /** Why the simulation failed it (e.g. not_enough_eth), or `step_failed` when the simulator gave no code. */
+  readonly reasonCode: string;
+  /** The step as proposed. */
+  readonly to: string;
+  readonly value: string;
+  readonly data: string;
+  /** What the simulation reported for it: status (reverted, rejected…) and gas, when it said. */
+  readonly simulated: { readonly status: string; readonly gasUsed: string; readonly gasCost: string } | null;
+}
+
+/**
+ * How the handed-off request relates to the proposal. `keptSteps[i]` is the original number of the request's step
+ * i+1 (transaction request `stepIndex` i+1). Identity when nothing was dropped.
+ */
+export interface StepPlan {
+  readonly originalStepCount: number;
+  readonly keptSteps: readonly number[];
+  readonly droppedSteps: readonly DroppedStep[];
+}
+
+/**
+ * HOST ONLY. The checked request, ready for the user's wallet. The client shows it, the user approves exactly
+ * `intentHash`, and the wallet sends `transactionRequests` in order. Nothing in it is signed.
+ */
+export interface ExecutionHandoff {
+  /** Hash of the full resolved intent; the approval must name exactly this hash. */
+  readonly intentHash: IntentHash;
+  readonly chainId: number;
+  /** The block the simulation forked from: what was checked describes the chain as of this block. */
+  readonly simulatedBlock: string;
+  /** The account that must sign every request; its type decides how execution is verified. */
+  readonly account: ExecutionIntent['account'];
+  /** One per step, in order: step N may be sent only after step N-1 is confirmed. */
+  readonly transactionRequests: readonly TransactionRequest[];
+  /** Which proposal steps these are, and which were dropped. */
+  readonly plan: StepPlan;
 }
 
 export interface OrchestratorRun {

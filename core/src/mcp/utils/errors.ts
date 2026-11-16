@@ -27,6 +27,7 @@ export type ErrorCategory =
   | "rate_limited"   // 429: too many requests, slow down
   | "upstream_error" // 502: a database or external API we depend on failed
   | "timeout"        // 504: a call we depend on took too long
+  | "cancelled"      // 499: the client cancelled the call before it finished
   | "internal";      // 500: a bug or bad data on our side
 
 export const ERROR_CATALOG = {
@@ -123,6 +124,25 @@ export const ERROR_CATALOG = {
     hint:
       "An external service took too long. You may retry once; if it fails again, " +
       "tell the user the service is unavailable.",
+  },
+  TICKET_NOT_FOUND: {
+    category: "not_found",
+    retryable: false,
+    hint:
+      "Use the ticketId returned by propose_transaction in this conversation. Do not guess or reuse ids; " +
+      "if you no longer have it, propose the transaction again.",
+  },
+  RUN_NOT_SAVED: {
+    category: "upstream_error",
+    retryable: true,
+    hint:
+      "The checks finished but could not be saved, so nothing can be approved or sent. You may retry once " +
+      "with the same arguments; if it fails again, tell the user the service is unavailable.",
+  },
+  CANCELLED: {
+    category: "cancelled",
+    retryable: false,
+    hint: "The call was cancelled before it finished. Do not retry unless the user asks again.",
   },
   INTERNAL_ERROR: {
     category: "internal",
@@ -222,10 +242,58 @@ export function invalidInput(error: ZodError, message = "Invalid arguments."): T
   });
 }
 
+// ─── Cancellation ────────────────────────────────────────────────────────────
+// The MCP SDK aborts a call's AbortSignal when the client cancels it or the
+// connection closes. The abort reason is whatever the client sent (often a plain
+// string), so callers check `signal.aborted` instead of the error's name.
+
+export function cancelled(cause?: unknown): ToolError {
+  return new ToolError("CANCELLED", "The call was cancelled.", { cause });
+}
+
+// Throws CANCELLED if the signal is already aborted. Call it before starting
+// expensive work and right before any write.
+export function throwIfAborted(signal: AbortSignal | undefined): void {
+  if (signal?.aborted) throw cancelled(signal.reason);
+}
+
+// A signal that aborts on cancellation or after `ms`, whichever comes first.
+// A timeout still rejects with a DOMException named "TimeoutError".
+export function withTimeout(signal: AbortSignal | undefined, ms: number): AbortSignal {
+  const timeout = AbortSignal.timeout(ms);
+  return signal ? AbortSignal.any([signal, timeout]) : timeout;
+}
+
+// Resolves or rejects with `promise`, but rejects with CANCELLED as soon as the
+// signal aborts. For work that cannot itself be aborted (e.g. viem reads): the
+// caller stops waiting and the abandoned promise's result is ignored.
+export function abortable<T>(promise: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
+  if (!signal) return promise;
+  if (signal.aborted) {
+    promise.catch(() => undefined);
+    return Promise.reject(cancelled(signal.reason));
+  }
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(cancelled(signal.reason));
+    signal.addEventListener("abort", onAbort, { once: true });
+    promise.then(
+      (value) => {
+        signal.removeEventListener("abort", onAbort);
+        resolve(value);
+      },
+      (error) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(error);
+      }
+    );
+  });
+}
+
 // Converts anything thrown into a ToolError. Unknown errors become INTERNAL_ERROR
 // with a generic message, so internals never reach the client.
 export function toToolError(e: unknown): ToolError {
   if (e instanceof ToolError) return e;
+  if (e instanceof Error && e.name === "AbortError") return cancelled(e);
   if (e instanceof ZodError) return invalidInput(e);
   return new ToolError("INTERNAL_ERROR", "Internal tool failure.", { cause: e });
 }

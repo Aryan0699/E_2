@@ -1,0 +1,122 @@
+import { createServer } from 'node:http';
+import { createPublicClient, http } from 'viem';
+import { Auth } from '../auth.js';
+import { ConfigError, loadConfig, setConfig, type AppConfig } from '../config/env.js';
+import { createFirewallContainer } from '../container.js';
+import { createLogger, setLogger } from '../logger/logger.js';
+import { createApp } from './app.js';
+import { UploadStore } from './services/upload-store.js';
+import { attachWebSocket } from './ws/ws-server.js';
+import { SessionSockets } from './ws/session-sockets.js';
+
+/** If graceful shutdown hangs (stuck worker, open sockets), exit anyway. */
+const SHUTDOWN_TIMEOUT_MS = 15_000;
+
+/** HTTP-only settings that are optional in env.ts but required to run this server. */
+function requireServerConfig(config: AppConfig) {
+  const missing: string[] = [];
+  if (config.http.allowedOrigins.length === 0) missing.push('HTTP_ALLOWED_ORIGINS');
+  if (!config.auth.siweDomain) missing.push('AUTH_SIWE_DOMAIN');
+  if (!config.auth.chainIds?.length) missing.push('AUTH_CHAIN_IDS');
+  if (!config.auth.rpcUrl) missing.push('AUTH_RPC_URL');
+  if (missing.length > 0) throw new ConfigError(missing.map((name) => `${name}: is required to run the HTTP server`));
+  return {
+    siweDomain: config.auth.siweDomain!,
+    chainIds: config.auth.chainIds!,
+    rpcUrl: config.auth.rpcUrl!,
+  };
+}
+
+async function main(): Promise<void> {
+  const config = loadConfig();
+  setConfig(config);
+  const logger = createLogger(config.log, { service: 'http' });
+  setLogger(logger);
+  const { siweDomain, chainIds, rpcUrl } = requireServerConfig(config);
+
+  // Built once and shared: they hold a DB connection, a Python process and in-memory sessions.
+  const container = createFirewallContainer(config, logger);
+  const auth = new Auth({ domain: siweDomain, chainIds, client: createPublicClient({ transport: http(rpcUrl) }) });
+  const sockets = new SessionSockets();
+  const uploads = new UploadStore();
+
+  const app = createApp({
+    auth,
+    firewall: container.firewall,
+    sockets,
+    uploads,
+    logger,
+    allowedOrigins: config.http.allowedOrigins,
+    trustProxy: config.http.trustProxy,
+    siweDomain,
+    chainIds,
+  });
+  const server = createServer(app);
+  const ws = attachWebSocket(server, {
+    auth,
+    sockets,
+    logger,
+    allowedOrigins: config.http.allowedOrigins,
+    maxPayload: config.firewall.maxMessageBytes,
+    handlers: [],
+  });
+
+  try {
+    await new Promise<void>((resolve, reject) => {
+      server.once('error', reject);
+      server.listen(config.http.port, config.http.host, () => {
+        server.off('error', reject);
+        resolve();
+      });
+    });
+  } catch (err) {
+    // e.g. port already in use: release the vault DB before exiting.
+    await ws.close();
+    await container.close();
+    throw err;
+  }
+  logger.info({ host: config.http.host, port: config.http.port }, 'http server listening');
+
+  // Loading the firewall model can take minutes. Listen first and report progress on
+  // /health/ready, instead of leaving the port closed with no way to tell why.
+  container.firewall
+    .start()
+    .then(() => logger.info('firewall ready'))
+    .catch((err: unknown) => logger.error({ err }, 'firewall failed to start; /health/ready will report not_ready'));
+
+  let shuttingDown = false;
+  const shutdown = async (signal: NodeJS.Signals) => {
+    if (shuttingDown) {
+      logger.warn({ signal }, 'second signal; exiting now');
+      process.exit(1);
+    }
+    shuttingDown = true;
+    logger.info({ signal }, 'shutting down');
+    setTimeout(() => {
+      logger.error('shutdown timed out; exiting');
+      process.exit(1);
+    }, SHUTDOWN_TIMEOUT_MS).unref();
+
+    try {
+      await ws.close();
+      await new Promise<void>((resolve) => {
+        server.close(() => resolve());
+        server.closeIdleConnections();
+      });
+      await container.close(); // stops the Python worker and the vault DB
+      logger.info('shutdown complete');
+      process.exit(0);
+    } catch (err) {
+      logger.error({ err }, 'shutdown failed');
+      process.exit(1);
+    }
+  };
+  process.on('SIGINT', (signal) => void shutdown(signal));
+  process.on('SIGTERM', (signal) => void shutdown(signal));
+}
+
+main().catch((err: unknown) => {
+  // The logger may not exist yet (bad config), so write to stderr directly.
+  console.error(err instanceof ConfigError ? err.message : err);
+  process.exit(1);
+});

@@ -1,0 +1,51 @@
+import type { RequestHandler } from 'express';
+import { HttpError } from '../errors.js';
+import type { UploadMimeType, UploadStore } from '../services/upload-store.js';
+
+export interface UploadControllerDeps {
+  readonly uploads: UploadStore;
+}
+
+const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+/**
+ * Identify the file from its first bytes, never from the client's Content-Type,
+ * which can be anything. Returns null for anything that isn't an allowed type.
+ */
+export function sniffFileType(data: Buffer): UploadMimeType | null {
+  if (data.length >= 8 && data.subarray(0, 8).equals(PNG_SIGNATURE)) return 'image/png';
+  if (data.length >= 3 && data[0] === 0xff && data[1] === 0xd8 && data[2] === 0xff) return 'image/jpeg';
+  if (data.length >= 12 && data.toString('ascii', 0, 4) === 'RIFF' && data.toString('ascii', 8, 12) === 'WEBP') {
+    return 'image/webp';
+  }
+  if (data.length >= 6 && ['GIF87a', 'GIF89a'].includes(data.toString('ascii', 0, 6))) return 'image/gif';
+  if (data.length >= 5 && data.toString('ascii', 0, 5) === '%PDF-') return 'application/pdf';
+  return null;
+}
+
+export function createUploadController({ uploads }: UploadControllerDeps) {
+  /**
+   * Body is the raw file bytes (fetch(url, { method: 'POST', body: file })).
+   * Returns an uploadId the client then puts in its chat message over the WebSocket.
+   */
+  const upload: RequestHandler = (req, res) => {
+    const body: unknown = req.body;
+    if (!Buffer.isBuffer(body) || body.length === 0) {
+      throw new HttpError(400, 'EMPTY_UPLOAD', 'Send the file bytes as the request body');
+    }
+    const mimeType = sniffFileType(body);
+    if (!mimeType) {
+      throw new HttpError(415, 'UNSUPPORTED_MEDIA_TYPE', 'Only PNG, JPEG, WebP, GIF images and PDF files are accepted');
+    }
+
+    const stored = uploads.put(req.auth!.session.userId, mimeType, body);
+    res.status(201).json({
+      uploadId: stored.uploadId,
+      mimeType: stored.mimeType,
+      size: stored.data.length,
+      expiresAt: stored.expiresAt,
+    });
+  };
+
+  return { upload };
+}
