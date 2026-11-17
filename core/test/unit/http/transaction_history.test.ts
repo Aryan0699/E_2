@@ -1,0 +1,220 @@
+// Transaction-history feature: the repository against a real encrypted SQLite database,
+// and GET /chat/transactions over real HTTP.
+//
+// Run on its own:  node --import tsx --test test/unit/http/transaction_history.test.ts
+
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import type { AddressInfo } from 'node:net';
+import { createServer, type Server } from 'node:http';
+import { after, before, beforeEach, describe, test } from 'node:test';
+import express from 'express';
+
+import { AuthError, type Auth, type Session } from '../../../src/auth.js';
+import { loadConfig, setConfig } from '../../../src/config/env.js';
+import { closeDatabase, execute, initDatabase } from '../../../src/db/index.js';
+import { errorHandler, notFound } from '../../../src/http/middleware/error-handler.js';
+import { requestId } from '../../../src/http/middleware/request-id.js';
+import { transactionHistoryRoutes } from '../../../src/http/routes/transaction_history.routes.js';
+import { createLogger } from '../../../src/logger/logger.js';
+import { transactionHistoryRepository } from '../../../src/repositories/transaction-history.repository.js';
+import { StaticKeyProvider } from '../../helpers.js';
+
+const C = { dim: '\x1b[2m', cyan: '\x1b[36m', green: '\x1b[32m', yellow: '\x1b[33m', red: '\x1b[31m', reset: '\x1b[0m' };
+const show = (line: string) => console.log(`    ${line}`);
+const colourFor = (status: number) => (status < 300 ? C.green : status < 500 ? C.yellow : C.red);
+
+// ─── Encrypted test database ─────────────────────────────────────────────────
+
+let dir: string;
+
+before(() => {
+  dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'tx-history-')));
+  const config = loadConfig({
+    LOG_LEVEL: 'fatal',
+    APP_DB_PATH: path.join(dir, 'app.db'),
+    VAULT_DB_PATH: path.join(dir, 'vault.db'),
+    FIREWALL_AUTO_DOWNLOAD_MODEL: 'false',
+  });
+  setConfig(config);
+  initDatabase({ config, logger: createLogger(config.log, { fd: 2 }), keyProvider: new StaticKeyProvider() });
+});
+
+after(() => {
+  closeDatabase();
+  setConfig(null);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+beforeEach(() => {
+  for (const table of ['execution_results', 'execution_ticket_steps', 'execution_tickets']) execute(`DELETE FROM ${table}`);
+});
+
+// ─── Seed data ───────────────────────────────────────────────────────────────
+
+const T0 = 1_763_400_000_000;
+let seq = 0;
+
+/** One ticket with `steps` sent transactions. Returns its id. */
+function seedTicket(userId: string, sessionId: string, createdAt: number, steps = 1): string {
+  seq += 1;
+  const id = `ticket-${seq}`;
+  execute(
+    `INSERT INTO execution_tickets (id, user_id, session_id, request_id, status, intent_hash, chain_id,
+       account_type, account_address, step_count, executed_steps, created_at, updated_at, expires_at)
+     VALUES (?, ?, ?, ?, 'succeeded', '0xhash', 1, 'eoa', '0x0000000000000000000000000000000000000001', ?, ?, ?, ?, ?)`,
+    [id, userId, sessionId, `req-${seq}`, steps, steps, createdAt, createdAt, createdAt + 60_000],
+  );
+  for (let s = 1; s <= steps; s += 1) {
+    execute(
+      `INSERT INTO execution_ticket_steps (ticket_id, step_index, tx_hash, status, block_number, nonce, created_at, updated_at)
+       VALUES (?, ?, ?, 'confirmed', '100', ?, ?, ?)`,
+      [id, s, `0x${String(seq * 10 + s).padStart(64, '0')}`, s, createdAt, createdAt],
+    );
+  }
+  return id;
+}
+
+const list = (input: { userId: string; sessionId?: string; timestamp?: number; limit?: number }) =>
+  transactionHistoryRepository.listForUser({ limit: 50, ...input });
+
+// ─── Repository ──────────────────────────────────────────────────────────────
+
+describe('transactionHistoryRepository.listForUser', () => {
+  test('returns only the caller’s transactions, newest first, with their steps in order', () => {
+    const older = seedTicket('alice', 'chat-a', T0, 2);
+    const newer = seedTicket('alice', 'chat-b', T0 + 1000);
+    seedTicket('bob', 'chat-a', T0 + 2000);
+
+    const items = list({ userId: 'alice' });
+    show(`${C.cyan}alice${C.reset} → ${items.map((t) => t.ticketId).join(', ')}`);
+
+    assert.deepEqual(items.map((t) => t.ticketId), [newer, older]);
+    assert.deepEqual(items[1]!.steps.map((s) => s.stepIndex), [1, 2]);
+    assert.equal(items[0]!.steps.length, 1);
+    assert.deepEqual(items[0]!.account, { type: 'eoa', address: '0x0000000000000000000000000000000000000001' });
+  });
+
+  test('sessionId filter', () => {
+    const a = seedTicket('alice', 'chat-a', T0);
+    seedTicket('alice', 'chat-b', T0);
+    assert.deepEqual(list({ userId: 'alice', sessionId: 'chat-a' }).map((t) => t.ticketId), [a]);
+  });
+
+  test('exact timestamp filter', () => {
+    seedTicket('alice', 'chat-a', T0);
+    const hit = seedTicket('alice', 'chat-a', T0 + 5);
+    assert.deepEqual(list({ userId: 'alice', timestamp: T0 + 5 }).map((t) => t.ticketId), [hit]);
+    assert.deepEqual(list({ userId: 'alice', timestamp: T0 + 6 }), []);
+  });
+
+  test('filters combine with AND', () => {
+    seedTicket('alice', 'chat-a', T0);
+    const hit = seedTicket('alice', 'chat-b', T0);
+    seedTicket('alice', 'chat-b', T0 + 1);
+    assert.deepEqual(list({ userId: 'alice', sessionId: 'chat-b', timestamp: T0 }).map((t) => t.ticketId), [hit]);
+  });
+
+  test('limit keeps the newest', () => {
+    seedTicket('alice', 'chat-a', T0);
+    const mid = seedTicket('alice', 'chat-a', T0 + 1);
+    const top = seedTicket('alice', 'chat-a', T0 + 2);
+    assert.deepEqual(list({ userId: 'alice', limit: 2 }).map((t) => t.ticketId), [top, mid]);
+  });
+
+  test("bob filtering on alice's session id sees nothing", () => {
+    seedTicket('alice', 'chat-a', T0);
+    assert.deepEqual(list({ userId: 'bob', sessionId: 'chat-a' }), []);
+  });
+
+  test('a ticket with no sent transaction yet has an empty steps list', () => {
+    seedTicket('alice', 'chat-a', T0);
+    execute('DELETE FROM execution_ticket_steps'); // as if the wallet has not sent anything yet
+    assert.deepEqual(list({ userId: 'alice' })[0]!.steps, []);
+  });
+});
+
+// ─── Route over real HTTP ────────────────────────────────────────────────────
+
+const TOKENS: Record<string, Session> = { 'tok-alice': session('alice'), 'tok-bob': session('bob') };
+
+function session(userId: string): Session {
+  return {
+    sessionId: `login-${userId}`, userId, address: '0x0000000000000000000000000000000000000001',
+    accountType: 'eoa', chainId: 1, actor: 'user', expiresAt: Date.now() + 3_600_000,
+  } as Session;
+}
+
+const fakeAuth = {
+  authenticate(token: string): Session {
+    const found = TOKENS[token];
+    if (!found) throw new AuthError('TOKEN_INVALID');
+    return found;
+  },
+} as unknown as Auth;
+
+describe('GET /chat/transactions', () => {
+  let server: Server;
+  let base: string;
+
+  before(async () => {
+    const app = express();
+    app.use(requestId());
+    app.use(express.json({ limit: '32kb' }));
+    app.use('/chat/transactions', transactionHistoryRoutes({ auth: fakeAuth, transactions: transactionHistoryRepository }));
+    app.use(notFound());
+    app.use(errorHandler(createLogger({ level: 'fatal', pretty: false, fd: 2 })));
+    server = createServer(app);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  });
+
+  after(async () => {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  });
+
+  async function get(query: string, who?: 'alice' | 'bob') {
+    const res = await fetch(`${base}/chat/transactions${query}`, {
+      headers: who ? { Authorization: `Bearer tok-${who}` } : {},
+    });
+    const json = await res.json();
+    const summary = json.transactions ? `${json.transactions.length} transaction(s)` : JSON.stringify(json.code);
+    show(
+      `${C.dim}→${C.reset} GET /chat/transactions${query.padEnd(36)} ${C.dim}[${who ?? 'no login'}]${C.reset}` +
+        `  ${C.dim}←${C.reset} ${colourFor(res.status)}${res.status}${C.reset} ${summary}`,
+    );
+    return { status: res.status, json };
+  }
+
+  test('no login → 401', async () => {
+    assert.equal((await get('')).status, 401);
+  });
+
+  test('all, then filtered by session, timestamp and limit', async () => {
+    seedTicket('alice', 'chat-a', T0);
+    seedTicket('alice', 'chat-b', T0 + 1);
+    seedTicket('bob', 'chat-a', T0);
+
+    assert.equal((await get('', 'alice')).json.transactions.length, 2);
+    assert.equal((await get('?sessionId=chat-a', 'alice')).json.transactions.length, 1);
+    assert.equal((await get(`?timestamp=${T0 + 1}`, 'alice')).json.transactions[0].sessionId, 'chat-b');
+    assert.equal((await get('?limit=1', 'alice')).json.transactions.length, 1);
+    assert.equal((await get('', 'bob')).json.transactions.length, 1);
+  });
+
+  test('?userId=... is rejected; the user id only comes from the login', async () => {
+    seedTicket('alice', 'chat-a', T0);
+    const res = await get('?userId=alice', 'bob');
+    assert.equal(res.status, 400);
+  });
+
+  test('bad input → 400', async () => {
+    for (const q of ['?sessionId=bad!id', '?timestamp=abc', '?timestamp=-1', '?timestamp=1.5', '?limit=0', '?limit=201']) {
+      const res = await get(q, 'alice');
+      assert.equal(res.status, 400, q);
+      assert.equal(res.json.code, 'VALIDATION_FAILED', q);
+    }
+  });
+});
