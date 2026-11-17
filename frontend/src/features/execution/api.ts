@@ -3,7 +3,7 @@ import type { ApiResult, Hex } from './types.js';
 export interface ExecutionApiOptions {
   /** e.g. "/api/execution" (same origin, proxied in dev) or "https://api.example.com/execution". */
   readonly baseUrl: string;
-  /** Extra headers per request (development login stand-in). Real logins use the session cookie. */
+  /** Headers per request: `authorization: Bearer <token>` from sign-in. */
   readonly headers?: () => Readonly<Record<string, string>>;
   readonly fetch?: typeof fetch;
 }
@@ -22,7 +22,6 @@ export interface ExecutionApi {
   /** Reports the hash of step `stepIndex`. Answers at once (202); the result arrives as a ticket update. */
   submitStep(ticketId: string, stepIndex: number, txHash: Hex): Promise<ApiResult>;
   reject(ticketId: string, reasonCode?: string): Promise<ApiResult>;
-  eventsUrl(ticketId: string): string;
   headers(): Readonly<Record<string, string>>;
 }
 
@@ -64,7 +63,6 @@ export function createExecutionApi(options: ExecutionApiOptions): ExecutionApi {
     submitStep: (ticketId, stepIndex, txHash) => call('POST', `${ticketPath(ticketId)}/steps/${stepIndex}`, { txHash }),
     reject: (ticketId, reasonCode) =>
       call('POST', `${ticketPath(ticketId)}/reject`, reasonCode === undefined ? {} : { reasonCode }),
-    eventsUrl: (ticketId) => `${ticketPath(ticketId)}/events`,
     headers,
   };
 }

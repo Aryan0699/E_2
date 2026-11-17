@@ -1,6 +1,9 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useConnect, useConnection, useConnectors } from "wagmi";
 
 import { appConfig } from "../../config/env";
+import { useAuthSession } from "../auth/useAuthSession";
+import { RealtimeClient } from "../realtime/socket";
 import { wagmiConfig } from "../wallet/wagmi";
 import { createExecutionApi } from "./api";
 import { ExecutionPanel } from "./ExecutionPanel";
@@ -12,21 +15,11 @@ export function ticketIdFromUrl(): string {
 }
 
 /**
- * Review and send one execution ticket: what the simulation found, approve, then each step from the user's own
- * wallet, with live progress over SSE. Opens ?ticket=<id>, or asks for an id.
+ * Review and send one execution ticket. In order: connect the wallet → sign in with it (SIWE; the session token
+ * authorizes REST and the WebSocket) → what the simulation found, approve, each step from the wallet, with live
+ * progress over the WebSocket. Opens ?ticket=<id>, or asks for an id.
  */
 export function ExecutionView({ onClose }: { onClose?: () => void }) {
-  const api = useMemo(
-    () =>
-      createExecutionApi({
-        baseUrl: appConfig.executionApiUrl,
-        ...(appConfig.devUser ? { headers: () => ({ "x-dev-user": appConfig.devUser! }) } : {}),
-      }),
-    [],
-  );
-  const [ticketId, setTicketId] = useState(ticketIdFromUrl);
-  const [draft, setDraft] = useState("");
-
   if (!wagmiConfig) {
     return (
       <div className="execution-view">
@@ -37,18 +30,93 @@ export function ExecutionView({ onClose }: { onClose?: () => void }) {
       </div>
     );
   }
+  return <SignedInExecution onClose={onClose} />;
+}
+
+function SignedInExecution({ onClose }: { onClose?: () => void }) {
+  const { address, isConnected } = useConnection();
+  const connectors = useConnectors();
+  const connect = useConnect();
+  const auth = useAuthSession();
+  const token = auth.session?.token;
+  const [ticketId, setTicketId] = useState(ticketIdFromUrl);
+  const [draft, setDraft] = useState("");
+
+  const api = useMemo(
+    () =>
+      createExecutionApi({
+        baseUrl: appConfig.executionApiUrl,
+        headers: (): Record<string, string> => (token ? { authorization: `Bearer ${token}` } : {}),
+      }),
+    [token],
+  );
+  // One socket per session; a new sign-in (or sign-out) replaces it.
+  const client = useMemo(
+    () => (token ? new RealtimeClient({ url: appConfig.wsUrl, getToken: () => token, onAuthLost: auth.signOut }) : undefined),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- signOut is stable; the socket follows the token only
+    [token],
+  );
+  useEffect(() => () => client?.close(), [client]);
+
+  const back = onClose && (
+    <div className="row">
+      <button type="button" onClick={onClose}>
+        ← Back
+      </button>
+    </div>
+  );
+
+  if (!isConnected || !address) {
+    return (
+      <div className="execution-view">
+        {back}
+        <div className="panel card">
+          <h1>Connect your wallet</h1>
+          <p className="muted">The transactions are sent from your own wallet; nothing is signed for you.</p>
+          <div className="row">
+            {connectors.map((connector) => (
+              <button
+                key={connector.uid}
+                type="button"
+                className="primary"
+                disabled={connect.isPending}
+                onClick={() => connect.mutate({ connector })}
+              >
+                Connect {connector.name}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (!auth.session || !client) {
+    return (
+      <div className="execution-view">
+        {back}
+        <div className="panel card">
+          <h1>Sign in with your wallet</h1>
+          <p className="muted">
+            Your wallet asks you to sign a short message proving you own <code>{address}</code>. It sends nothing and
+            costs no gas.
+          </p>
+          {auth.error && <p className="notice warn">{auth.error}</p>}
+          <div className="row">
+            <button type="button" className="primary" disabled={auth.signingIn} onClick={() => void auth.signIn()}>
+              {auth.signingIn ? "Waiting for your wallet…" : "Sign in"}
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="execution-view">
-      {onClose && (
-        <div className="row">
-          <button type="button" onClick={onClose}>
-            ← Back
-          </button>
-        </div>
-      )}
+      {back}
       {ticketId ? (
-        <ExecutionPanel key={ticketId} api={api} ticketId={ticketId} />
+        <ExecutionPanel key={`${ticketId}:${token}`} api={api} client={client} ticketId={ticketId} />
       ) : (
         <form
           className="panel"

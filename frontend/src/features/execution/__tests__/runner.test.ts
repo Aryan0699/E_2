@@ -109,7 +109,6 @@ class FakeBackend {
       this.ticket = { ...this.ticket, status: 'rejected', reasonCode: reasonCode ?? 'user_rejected' };
       return this.#ok();
     },
-    eventsUrl: () => '/events',
     headers: () => ({}),
   };
 

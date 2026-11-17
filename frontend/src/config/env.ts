@@ -31,10 +31,23 @@ function chainSettings(): ChainSetting[] {
     });
 }
 
+/** The API host (core: `npm run http`): a path proxied by the dev server, or a full URL. No trailing slash. */
+const apiUrl = (env["VITE_API_URL"] || "/api").replace(/\/+$/, "");
+
+/** The API host's WebSocket: VITE_WS_URL, or the API URL's /ws with ws(s):// (same origin when the API is a path). */
+function wsUrl(): string {
+  if (env["VITE_WS_URL"]) return env["VITE_WS_URL"];
+  const base = new URL(`${apiUrl}/ws`, window.location.href);
+  base.protocol = base.protocol === "https:" ? "wss:" : "ws:";
+  return base.toString();
+}
+
 export const appConfig = {
-  /** Path (proxied in dev to EXECUTION_PROXY_TARGET) or full URL of the execution API (HTTP + SSE). */
-  executionApiUrl: env["VITE_EXECUTION_API_URL"] || "/api/execution",
+  apiUrl,
+  /** Ticket routes: GET /tickets/:id, POST approve | steps/:n | reject (Bearer token from sign-in). */
+  executionApiUrl: `${apiUrl}/execution`,
+  get wsUrl() {
+    return wsUrl();
+  },
   chains: chainSettings(),
-  /** DEVELOPMENT ONLY: sent as x-dev-user to `npm run execution:serve`. Empty with a real backend. */
-  devUser: env["VITE_DEV_USER"] || undefined,
 };
