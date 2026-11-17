@@ -3,11 +3,13 @@ import express, { type Express } from 'express';
 import type { Auth } from '../auth.js';
 import type { InputFirewall } from '../firewall/index.js';
 import type { Logger } from '../logger/logger.js';
+import { chatHistoryRepository } from '../repositories/chat-history.repository.js';
 import { errorHandler, notFound } from './middleware/error-handler.js';
 import { requestId } from './middleware/request-id.js';
 import { requestLogger } from './middleware/request-logger.js';
 import { authRoutes } from './routes/auth.routes.js';
 import { cancelPromptRoutes } from './routes/cancel_prompt.routes.js';
+import { deleteChatHistoryRoutes } from './routes/delete_chat_history.routes.js';
 import { healthRoutes } from './routes/health.routes.js';
 import { uploadRoutes } from './routes/upload.routes.js';
 import type { RunRegistry } from './services/cancel_prompt.registry.js';
@@ -62,6 +64,11 @@ export function createApp(deps: AppDeps): Express {
   app.use('/chat/uploads', uploadRoutes({ auth: deps.auth, uploads: deps.uploads }));
   // Stop a running prompt, and see which are running (for the Stop button).
   app.use('/chat/runs', cancelPromptRoutes({ auth: deps.auth, runs: deps.runs }));
+  // Delete a chat's history (and, with ?transactions=true, its transaction records).
+  app.use(
+    '/chat/sessions',
+    deleteChatHistoryRoutes({ auth: deps.auth, history: chatHistoryRepository, runs: deps.runs }),
+  );
 
   app.use(notFound());
   app.use(errorHandler(deps.logger.child({ module: 'http' })));

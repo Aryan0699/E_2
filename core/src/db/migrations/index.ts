@@ -392,4 +392,15 @@ export const APP_MIGRATIONS: readonly Migration[] = [
        WHERE t.status IN ('succeeded', 'failed', 'rejected', 'expired');
     `),
   },
+  {
+    version: 15,
+    name: 'add_agent_sessions_user_id',
+    // The owner of a chat (lowercase wallet address, same as execution_tickets.user_id), so only they can delete it.
+    // Nullable: chats created before this column have no recorded owner, and the agent fills it for new chats.
+    // A chat without an owner cannot be deleted through the API.
+    up: (db) => db.exec(`
+      ALTER TABLE agent_sessions ADD COLUMN user_id TEXT;
+      CREATE INDEX agent_sessions_user ON agent_sessions(user_id);
+    `),
+  },
 ];
