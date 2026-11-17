@@ -1,0 +1,211 @@
+import assert from "node:assert/strict";
+import { test } from "vitest";
+
+import type { SocketLike } from "../../realtime/socket";
+import { signInWithAccount } from "../accountSignIn";
+import { createLiveChatBackend, progressLabel } from "../backend";
+import { ChatRequestError, ChatSocket } from "../chatSocket";
+
+interface Sent {
+  readonly id: string;
+  readonly type: string;
+  readonly payload: Record<string, unknown>;
+}
+
+/** A scripted WebSocket: the test opens it, feeds it server messages and closes it. */
+class FakeSocket implements SocketLike {
+  readyState = 0;
+  readonly sent: Sent[] = [];
+  onopen: SocketLike["onopen"] = null;
+  onmessage: SocketLike["onmessage"] = null;
+  onclose: SocketLike["onclose"] = null;
+  onerror: SocketLike["onerror"] = null;
+  send(data: string) {
+    this.sent.push(JSON.parse(data) as Sent);
+  }
+  close() {
+    this.readyState = 3;
+  }
+  open() {
+    this.readyState = 1;
+    this.onopen?.({});
+  }
+  receive(message: Record<string, unknown>) {
+    this.onmessage?.({ data: JSON.stringify(message) });
+  }
+  drop(code = 1006) {
+    this.readyState = 3;
+    this.onclose?.({ code });
+  }
+  last(type: string) {
+    return [...this.sent].reverse().find((m) => m.type === type)!;
+  }
+}
+
+const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+function setup() {
+  const sockets: FakeSocket[] = [];
+  const authLost: string[] = [];
+  const chat = new ChatSocket({
+    url: "ws://test/ws",
+    getToken: () => "tok",
+    onAuthLost: (code) => authLost.push(code),
+    createSocket: () => {
+      const s = new FakeSocket();
+      sockets.push(s);
+      return s;
+    },
+  });
+  /** Opens the current socket and answers auth. */
+  const connect = async () => {
+    await tick();
+    const s = sockets.at(-1)!;
+    s.open();
+    assert.deepEqual(s.sent[0], { id: "auth", type: "auth", payload: { token: "tok" } });
+    s.receive({ type: "auth.ok", replyTo: "auth" });
+    await tick();
+    return s;
+  };
+  return { chat, sockets, authLost, connect, backend: createLiveChatBackend(chat) };
+}
+
+test("authenticates first, then routes replies to their request", async () => {
+  const { backend, connect } = setup();
+  const listing = backend.list();
+  const s = await connect();
+  const req = s.last("chat.list");
+  assert.deepEqual(req.payload, { limit: 50 });
+  s.receive({ type: "chat.list.result", replyTo: "other", chats: [] }); // not ours: ignored
+  s.receive({
+    type: "chat.list.result",
+    replyTo: req.id,
+    chats: [{ chatSessionId: "c1", title: null, messageCount: 4, createdAt: 1, updatedAt: 2 }],
+  });
+  assert.deepEqual(await listing, [{ id: "c1", title: "New conversation", messages: [], messageCount: 4 }]);
+});
+
+test("chat.send streams progress and ends with the answer (warning first if the input was suspicious)", async () => {
+  const { backend, connect } = setup();
+  const labels: string[] = [];
+  const sending = backend.send("c1", "balance?", { signal: new AbortController().signal, idempotencyKey: "k", onProgress: (l) => labels.push(l) });
+  const s = await connect();
+  const req = s.last("chat.send");
+  assert.deepEqual(req.payload, { chatSessionId: "c1", text: "balance?" });
+  for (const m of [
+    { type: "chat.accepted", turnId: "t" },
+    { type: "chat.status", turnId: "t", event: { type: "firewall" } },
+    { type: "chat.warning", turnId: "t", code: "INPUT_SUSPICIOUS", message: "careful" },
+    { type: "chat.status", turnId: "t", event: { type: "step", index: 0, total: 2, state: "started" } },
+    { type: "chat.answer", turnId: "t", runId: "r", status: "completed", text: "5 ETH" },
+  ]) s.receive({ ...m, replyTo: req.id });
+  const [user, reply] = await sending;
+  assert.deepEqual(user!.content, [{ kind: "text", text: "balance?" }]);
+  assert.deepEqual(reply!.content, [{ kind: "warning", text: "careful" }, { kind: "text", text: "5 ETH" }]);
+  assert.deepEqual(labels, ["Checking your message", "Step 1 of 2"]);
+});
+
+test("question, blocked and chat.error map to the page's message kinds", async () => {
+  const { backend, connect } = setup();
+  const signal = new AbortController().signal;
+  const q = backend.send("c1", "send eth", { signal, idempotencyKey: "k" });
+  const s = await connect();
+  s.receive({ type: "chat.question", replyTo: s.last("chat.send").id, turnId: "t", runId: "r", text: "Which wallet?" });
+  assert.deepEqual((await q)[1]!.content, [{ kind: "clarification", text: "Which wallet?", options: [] }]);
+
+  const b = backend.send("c1", "seed words…", { signal, idempotencyKey: "k" });
+  await tick();
+  s.receive({ type: "chat.blocked", replyTo: s.last("chat.send").id, turnId: "t", reasonCode: "SECRET", message: "Blocked." });
+  assert.deepEqual((await b)[1]!.content, [{ kind: "warning", text: "Blocked." }]);
+
+  const e = backend.send("c1", "hi", { signal, idempotencyKey: "k" });
+  await tick();
+  s.receive({ type: "chat.error", replyTo: s.last("chat.send").id, turnId: "t", code: "FIREWALL_UNAVAILABLE", message: "Input check is unavailable" });
+  await assert.rejects(e, (err) => err instanceof ChatRequestError && err.code === "FIREWALL_UNAVAILABLE");
+});
+
+test("an error reply rejects the request (e.g. CHAT_BUSY before acceptance)", async () => {
+  const { backend, connect } = setup();
+  const sending = backend.send("c1", "hi", { signal: new AbortController().signal, idempotencyKey: "k" });
+  const s = await connect();
+  s.receive({ type: "error", replyTo: s.last("chat.send").id, code: "CHAT_BUSY", message: "still answering" });
+  await assert.rejects(sending, (err) => err instanceof ChatRequestError && err.message === "still answering");
+});
+
+test("stop sends chat.cancel; the turn still ends with its own reply", async () => {
+  const { backend, connect } = setup();
+  const stop = new AbortController();
+  const sending = backend.send("c1", "long task", { signal: stop.signal, idempotencyKey: "k" });
+  const s = await connect();
+  const send = s.last("chat.send");
+  stop.abort();
+  await tick();
+  assert.deepEqual(s.last("chat.cancel").payload, { chatSessionId: "c1" });
+  s.receive({ type: "chat.cancelled", replyTo: s.last("chat.cancel").id, chatSessionId: "c1", cancelled: "turn" });
+  s.receive({ type: "chat.answer", replyTo: send.id, turnId: "t", runId: "r", status: "cancelled", text: "Stopped." });
+  assert.deepEqual((await sending)[1]!.content, [{ kind: "text", text: "Stopped." }]);
+});
+
+test("a refused token (close 4401) signs out and fails pending requests; a drop reconnects on the next request", async () => {
+  const { backend, connect, sockets, authLost } = setup();
+  const pending = backend.list();
+  const s = await connect();
+  s.drop(1006);
+  await assert.rejects(pending, (err) => err instanceof ChatRequestError && err.code === "DISCONNECTED");
+  assert.deepEqual(authLost, []);
+
+  const again = backend.list(); // opens a new socket
+  const s2 = await connect();
+  assert.equal(sockets.length, 2);
+  s2.drop(4401);
+  await assert.rejects(again, (err) => err instanceof ChatRequestError && err.code === "TOKEN_INVALID");
+  assert.deepEqual(authLost, ["TOKEN_INVALID"]);
+});
+
+test("progress labels never include text from the server", () => {
+  assert.equal(progressLabel({ type: "planned", steps: 0 }), "Writing the answer");
+  assert.equal(progressLabel({ type: "step", index: 1, total: 3, state: "failed" }), "Step 2 of 3 failed");
+  assert.equal(progressLabel({ type: "unknown", text: "secret" }), undefined);
+});
+
+test("account sign-in: signup (optional) → login → nonce → wallet signs → siwe", async () => {
+  const calls: { path: string; body?: Record<string, unknown> }[] = [];
+  const reply = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
+  const fetchStub = (async (url: string, init?: RequestInit) => {
+    const path = url.replace("/api", "");
+    calls.push({ path, ...(init?.body ? { body: JSON.parse(String(init.body)) } : {}) });
+    if (path === "/auth/signup") return reply(201, { userId: "u1", username: "alice" });
+    if (path === "/auth/login") return reply(200, { userId: "u1", loginToken: "lt" });
+    if (path === "/auth/nonce") return reply(200, { nonce: "abcdefgh12345678", domain: "localhost:5173", chainIds: [11155111] });
+    if (path === "/auth/siwe") return reply(200, { token: "T", expiresAt: 99, address: "0xabc", chainId: 11155111 });
+    return reply(404, {});
+  }) as typeof fetch;
+  const signed: string[] = [];
+  const session = await signInWithAccount({
+    apiUrl: "/api", username: " alice ", password: "pw-12345678", createAccount: true,
+    address: "0x70997970C51812dc3A010C7d01b50e0d17dc79C8", chainId: 11155111,
+    signMessage: async (m) => (signed.push(m), "0x1234"), origin: "http://localhost:5173", fetch: fetchStub,
+  });
+  assert.deepEqual(session, { token: "T", expiresAt: 99, address: "0xabc", chainId: 11155111 });
+  assert.deepEqual(calls.map((c) => c.path), ["/auth/signup", "/auth/login", "/auth/nonce", "/auth/siwe"]);
+  assert.deepEqual(calls[1]!.body, { username: "alice", password: "pw-12345678" });
+  assert.equal(calls[3]!.body!["loginToken"], "lt");
+  assert.match(signed[0]!, /localhost:5173 wants you to sign in/);
+});
+
+test("account sign-in: wrong password and unsupported network give readable errors; nothing is signed", async () => {
+  const signed: string[] = [];
+  const base = {
+    apiUrl: "/api", username: "alice", password: "x", createAccount: false,
+    address: "0x70997970C51812dc3A010C7d01b50e0d17dc79C8" as const, chainId: 1,
+    signMessage: async (m: string) => (signed.push(m), "0x1" as const), origin: "http://localhost:5173",
+  };
+  const denied = (async () => new Response(JSON.stringify({ code: "CREDENTIALS_INVALID" }), { status: 401 })) as unknown as typeof fetch;
+  await assert.rejects(signInWithAccount({ ...base, fetch: denied }), /Wrong username or password/);
+  const wrongChain = (async (url: string) =>
+    url.endsWith("/auth/nonce")
+      ? new Response(JSON.stringify({ nonce: "abcdefgh12345678", domain: "d", chainIds: [11155111] }))
+      : new Response(JSON.stringify({ loginToken: "lt" }))) as unknown as typeof fetch;
+  await assert.rejects(signInWithAccount({ ...base, fetch: wrongChain }), /Switch your wallet/);
+  assert.deepEqual(signed, []);
+});

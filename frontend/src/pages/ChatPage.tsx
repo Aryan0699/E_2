@@ -1,20 +1,30 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   ArrowDown,
   History,
   LoaderCircle,
   Plus,
   Send,
+  Square,
   User,
   MessageSquare,
   SquarePen,
 } from "lucide-react";
 import type { Conversation, Message, Proposal } from "../types";
-import { chatService } from "../services/chatService";
 import { useApp } from "../app/AppContext";
 import { EthMark, ErrorState, Loading, Modal } from "../components/common/UI";
 import { StructuredMessage } from "../components/chat/StructuredMessage";
+import { mockChatBackend, type ChatBackend } from "../features/chat/backend";
+import { chatMode } from "../features/chat/config";
+import { LiveChat } from "../features/chat/LiveChat";
+
+/** Demo data by default; VITE_CHAT_MODE=live talks to the API host (sign-in, WebSocket). */
 export function ChatPage() {
+  return chatMode === "live" ? <LiveChat /> : <ChatView backend={mockChatBackend} />;
+}
+
+/** The chat UI. `account` is shown in the header (live mode: who is signed in, sign out). */
+export function ChatView({ backend, account }: { backend: ChatBackend; account?: ReactNode }) {
   const { recipient, setRecipient, setPending, security } = useApp();
   const [conversations, setConversations] = useState<Conversation[]>([]),
     [current, setCurrent] = useState(""),
@@ -23,7 +33,10 @@ export function ChatPage() {
     [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
     [failed, setFailed] = useState(""),
-    [history, setHistory] = useState(false);
+    [history, setHistory] = useState(false),
+    [progress, setProgress] = useState("");
+  // Chats whose messages are on screen (live: loaded when first opened; mock: always).
+  const [loaded, setLoaded] = useState<ReadonlySet<string>>(new Set());
   const end = useRef<HTMLDivElement>(null);
   const initialScroll = useRef(true);
   const controller = useRef<AbortController | null>(null);
@@ -35,8 +48,8 @@ export function ChatPage() {
     setLoading(true);
     setError("");
     try {
-      let list = await chatService.list();
-      if (!list.length) list = [await chatService.create()];
+      let list = await backend.list();
+      if (!list.length) list = [await backend.create()];
       setConversations(list);
       setCurrent(list[0].id);
     } catch (e) {
@@ -48,7 +61,24 @@ export function ChatPage() {
   useEffect(() => {
     void load();
     return () => controller.current?.abort();
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- load once per backend (the page is keyed by session)
+  }, [backend]);
+  // Live: fetch a chat's messages the first time it is opened.
+  useEffect(() => {
+    if (!backend.history || !current || loaded.has(current)) return;
+    let cancelled = false;
+    backend
+      .history(current)
+      .then((messages) => {
+        if (cancelled) return;
+        setConversations((list) => list.map((c) => (c.id === current ? { ...c, messages } : c)));
+        setLoaded((set) => new Set(set).add(current));
+      })
+      .catch((e) => !cancelled && setError((e as Error).message));
+    return () => {
+      cancelled = true;
+    };
+  }, [backend, current, loaded]);
   useEffect(() => {
     const messages = conversation?.messages || [];
     let p: Proposal | null = null;
@@ -83,7 +113,8 @@ export function ChatPage() {
     setBusy(true);
     setError("");
     try {
-      const c = await chatService.create();
+      const c = await backend.create();
+      setLoaded((set) => new Set(set).add(c.id)); // a new chat is empty: nothing to fetch
       setConversations((list) => [c, ...list]);
       setCurrent(c.id);
       setInput("");
@@ -108,15 +139,14 @@ export function ChatPage() {
     setFailed("");
     if (!retry) requestKey.current = crypto.randomUUID();
     setInput("");
+    setProgress("");
     controller.current = new AbortController();
     try {
-      const r = await chatService.send(
-        { conversationId: current, message: text.trim() },
-        {
-          signal: controller.current.signal,
-          idempotencyKey: requestKey.current,
-        },
-      );
+      const messages = await backend.send(current, text.trim(), {
+        signal: controller.current.signal,
+        idempotencyKey: requestKey.current,
+        onProgress: setProgress,
+      });
       setConversations((list) =>
         list.map((c) =>
           c.id === current
@@ -124,7 +154,8 @@ export function ChatPage() {
                 ...c,
                 title:
                   c.title === "New conversation" ? text.slice(0, 32) : c.title,
-                messages: [...c.messages, ...r.messages],
+                messages: [...c.messages, ...messages],
+                messageCount: undefined,
               }
             : c,
         ),
@@ -136,6 +167,7 @@ export function ChatPage() {
       }
     } finally {
       setBusy(false);
+      setProgress("");
       inFlight.current = false;
     }
   }
@@ -166,6 +198,7 @@ export function ChatPage() {
         </div>
         <div className="header-actions">
           {security.data?.paused && <span className="badge amber">Paused</span>}
+          {account}
           <button
             className="icon-button"
             aria-label="Chat history"
@@ -222,7 +255,7 @@ export function ChatPage() {
                   <span />
                   <span />
                   <span />
-                  Preparing your response
+                  {progress || "Preparing your response"}
                 </div>
               </div>
             )}
@@ -272,20 +305,32 @@ export function ChatPage() {
             aria-label="Message your wallet assistant"
             disabled={loading}
           />
-          <button
-            className="send-button"
-            disabled={
-              busy || !input.trim() || loading || !!security.data?.paused
-            }
-            aria-label="Send message"
-            type="submit"
-          >
-            {busy ? (
-              <LoaderCircle size={21} className="spin" />
-            ) : (
-              <Send size={22} />
-            )}
-          </button>
+          {busy && inFlight.current ? (
+            <button
+              className="send-button"
+              type="button"
+              aria-label="Stop the reply"
+              title="Stop the reply"
+              onClick={() => controller.current?.abort()}
+            >
+              <Square size={18} />
+            </button>
+          ) : (
+            <button
+              className="send-button"
+              disabled={
+                busy || !input.trim() || loading || !!security.data?.paused
+              }
+              aria-label="Send message"
+              type="submit"
+            >
+              {busy ? (
+                <LoaderCircle size={21} className="spin" />
+              ) : (
+                <Send size={22} />
+              )}
+            </button>
+          )}
         </form>
         <div className="composer-caption">
           <span>
@@ -316,7 +361,7 @@ export function ChatPage() {
               >
                 <MessageSquare size={18} />
                 <span>{c.title}</span>
-                <small>{c.messages.length} messages</small>
+                <small>{c.messageCount ?? c.messages.length} messages</small>
               </button>
             ))}
           </div>

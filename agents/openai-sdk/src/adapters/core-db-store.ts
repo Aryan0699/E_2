@@ -28,6 +28,7 @@ import type {
   Clarification,
   MessageRole,
   Plan,
+  RunMeta,
   RunStatus,
   StateStore,
   StepResult,
@@ -52,10 +53,30 @@ export interface CoreDbStateStoreOptions {
   coreRoot: string;
   /** Tests only: a different DB file and an in-memory key instead of the OS keyring. */
   testOverrides?: { dbPath: string; keyProvider: KeyProvider };
+  /**
+   * true (CLI, default): this store opens the DB and closes it in close().
+   * false (inside core's HTTP server): the server already opened the shared connection and
+   * closes it last at shutdown; this store must neither open nor close it.
+   */
+  ownsDatabase?: boolean;
 }
 
+const REQUIRED_MIGRATIONS = ["create_agent_tables", "agent_runs_clarification", "agent_chat_ownership"];
+
 export class CoreDbStateStore implements StateStore {
+  readonly #ownsDatabase: boolean;
+
   constructor(opts: CoreDbStateStoreOptions) {
+    this.#ownsDatabase = opts.ownsDatabase ?? true;
+    if (this.#ownsDatabase) this.#open(opts);
+    const placeholders = REQUIRED_MIGRATIONS.map(() => "?").join(", ");
+    const v = queryOne<{ n: number }>(`SELECT count(*) AS n FROM schema_migrations WHERE name IN (${placeholders})`, REQUIRED_MIGRATIONS);
+    if (v?.n !== REQUIRED_MIGRATIONS.length) {
+      throw new Error(`core DB is missing agent migrations (${REQUIRED_MIGRATIONS.join(", ")})`);
+    }
+  }
+
+  #open(opts: CoreDbStateStoreOptions): void {
     // Build core's config from core/.env (not from this process's env, which holds the
     // LLM key and agent settings). Same APP_DB_PATH / keyring service as the MCP server.
     const envFile = path.join(opts.coreRoot, ".env");
@@ -70,10 +91,6 @@ export class CoreDbStateStore implements StateStore {
       ...(opts.testOverrides ? { keyProvider: opts.testOverrides.keyProvider } : {}),
     });
 
-    const v = queryOne<{ n: number }>(
-      "SELECT count(*) AS n FROM schema_migrations WHERE name IN ('create_agent_tables', 'agent_runs_clarification')"
-    );
-    if (v?.n !== 2) throw new Error("core DB is missing migrations create_agent_tables / agent_runs_clarification");
     console.error(`[store] core-db ${config.appDb.path}`);
   }
 
@@ -104,12 +121,12 @@ export class CoreDbStateStore implements StateStore {
     return rows.reverse().map((r) => ({ role: r.role, content: r.content, createdAt: r.created_at }));
   }
 
-  createRun(sessionId: string, userMessage: string): string {
+  createRun(sessionId: string, userMessage: string, meta?: RunMeta): string {
     const id = randomUUID();
     execute(
-      `INSERT INTO agent_runs (id, session_id, user_message, status, started_at)
-       VALUES (?, ?, ?, 'running', ?)`,
-      [id, sessionId, userMessage, Date.now()]
+      `INSERT INTO agent_runs (id, session_id, user_message, status, started_at, firewall_verdict, firewall_trace_id)
+       VALUES (?, ?, ?, 'running', ?, ?, ?)`,
+      [id, sessionId, userMessage, Date.now(), meta?.firewallVerdict ?? null, meta?.firewallTraceId ?? null]
     );
     return id;
   }
@@ -165,6 +182,6 @@ export class CoreDbStateStore implements StateStore {
   }
 
   close(): void {
-    closeDatabase();
+    if (this.#ownsDatabase) closeDatabase();
   }
 }

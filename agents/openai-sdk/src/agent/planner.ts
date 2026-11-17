@@ -8,6 +8,7 @@ import { Agent, run, user, assistant, type AgentInputItem } from "@openai/agents
 import { z } from "zod";
 import type { ChatMessage, Clarification, Plan } from "../ports/state-store.js";
 import type { ToolInfo } from "../ports/tool-provider.js";
+import type { AgentCallOptions } from "../orchestrator.js";
 
 export const PlanSchema = z.object({
   goal: z.string().describe("One sentence: what the user wants."),
@@ -45,6 +46,7 @@ An executor will run each step you write, one at a time, using these capabilitie
 ${capabilities}
 
 Rules:
+- Values written like <Public_address1>, <Eth_name1>, <Number1> or <Resolved1> are placeholders for the user's real data (hidden for privacy). They are complete, valid values: copy them into tasks exactly as written. Never ask the user to provide or spell out a value that is already given as a placeholder.
 - Write each step as a plain-language task. Do NOT name tools or functions.
 - Each task must be self-contained: copy concrete values (addresses, amounts, chains) into it, resolving references like "the other wallet" from the conversation history.
 - Group closely related work into one step. Use at most ${maxSteps} steps.
@@ -68,7 +70,7 @@ Only build the plan once the reply actually answers the question.
 If there is no PENDING QUESTION, reply_verdict must be null.`;
 }
 
-export interface PlannerInput {
+export interface PlannerInput extends AgentCallOptions {
   /** The run's original request (on a resume this is NOT the user's latest message). */
   request: string;
   history: ChatMessage[];
@@ -114,11 +116,17 @@ export function createPlanner(opts: { model: string; tools: ToolInfo[]; maxSteps
       let lastError: unknown;
       for (let attempt = 1; attempt <= 2; attempt++) {
         try {
-          const result = await run(agent, input, { maxTurns: 1 });
+          const { signal, host } = planInput;
+          const result = await run(agent, input, {
+            maxTurns: 1,
+            ...(signal ? { signal } : {}),
+            ...(host ? { context: host } : {}),
+          });
           if (!result.finalOutput) throw new Error("Planner returned no plan");
           return validatePlan(result.finalOutput, opts.maxSteps, planInput.pending !== null);
         } catch (e) {
           lastError = e;
+          if (planInput.signal?.aborted) break; // stopped: don't retry
           console.error(`[planner] attempt ${attempt} failed: ${e instanceof Error ? e.message : String(e)}`);
         }
       }

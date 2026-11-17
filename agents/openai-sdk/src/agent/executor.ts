@@ -7,6 +7,7 @@
 import { Agent, run, type MCPServer } from "@openai/agents";
 import { z } from "zod";
 import type { Clarification, ReplyVerdict } from "../ports/state-store.js";
+import type { AgentCallOptions } from "../orchestrator.js";
 
 export const ExecutorOutput = z.object({
   status: z.enum(["success", "failed", "needs_input"]),
@@ -31,6 +32,7 @@ const INSTRUCTIONS = `You complete exactly one task using the tools you have.
 - If a tool returns an error, or no tool can do the task, return status "failed" with a short error.
 - Context from earlier steps may be provided; use it, but do not redo those steps.
 - Do only the task given.
+- Values written like <Public_address1> or <Resolved1> are placeholders for the user's real data. Pass them to tools exactly as written; never guess or invent the real value. Tool results may contain placeholders too: copy them as they are.
 
 ASKING THE USER
 - If the task cannot be done because information only the user can give is missing (it is not in the task, the context, or anything the tools can look up), do not guess: return status "needs_input" with one short, specific question in "question".
@@ -78,7 +80,7 @@ function normalise(r: z.infer<typeof ExecutorOutput>, hasPendingQuestion: boolea
   return { status: r.status, output: r.output, error: r.error, question, reply_verdict };
 }
 
-export interface ExecutorInput {
+export interface ExecutorInput extends AgentCallOptions {
   task: string;
   /** Outputs of the step's depends_on steps, already formatted. */
   context: string | null;
@@ -129,7 +131,12 @@ export function createExecutor(opts: {
     async execute(input) {
       try {
         // maxTurns belongs on run(), not on the Agent.
-        const result = await run(agent, executorMessage(input), { maxTurns: opts.maxTurns });
+        const { signal, host } = input;
+        const result = await run(agent, executorMessage(input), {
+          maxTurns: opts.maxTurns,
+          ...(signal ? { signal } : {}),
+          ...(host ? { context: host } : {}),
+        });
         return parseExecutorReply(result.finalOutput ?? "", input.pending !== null);
       } catch (e) {
         const error = e instanceof Error ? e.message : String(e);
