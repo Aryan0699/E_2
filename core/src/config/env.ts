@@ -96,14 +96,6 @@ const EnvSchema = z.object({
   /** How long one verification waits for a receipt before answering "pending" (the client asks again). */
   EXECUTION_RECEIPT_TIMEOUT_MS: positiveInt.default(60_000),
   EXECUTION_RPC_TIMEOUT_MS: positiveInt.default(10_000),
-  /** HTTP + SSE endpoint for the user's app. Loopback by default. */
-  EXECUTION_HTTP_HOST: z.string().min(1).default('127.0.0.1'),
-  EXECUTION_HTTP_PORT: z.coerce.number().int().min(1).max(65_535).default(8788),
-  EXECUTION_HTTP_BASE_PATH: z.string().regex(/^(\/[A-Za-z0-9._-]+)*$/, 'e.g. /api/execution').default(''),
-  /** Comma-separated browser origins allowed to call cross-origin, e.g. https://app.example.com */
-  EXECUTION_ALLOWED_ORIGINS: z.string().default(''),
-  EXECUTION_SSE_HEARTBEAT_MS: positiveInt.default(15_000),
-  EXECUTION_SSE_MAX_STREAMS_PER_USER: positiveInt.default(10),
   /** Per-request limit for the MCP tools' external HTTP calls (Etherscan, CoinGecko). */
   HTTP_TIMEOUT_MS: positiveInt.default(10_000),
   /** HTTP + WebSocket server. Optional here so other entry points (MCP, scripts) still load; server.ts requires them. */
@@ -211,14 +203,6 @@ export interface AppConfig {
      * verifier reads the chain a ticket is on through this; a chain without an entry cannot be verified.
      */
     readonly rpcUrls: Readonly<Record<number, string>>;
-    readonly http: {
-      readonly host: string;
-      readonly port: number;
-      readonly basePath: string;
-      readonly allowedOrigins: readonly string[];
-      readonly heartbeatMs: number;
-      readonly maxStreamsPerUser: number;
-    };
   };
   readonly tools: {
     /** Per-request limit for the MCP tools' external HTTP calls. */
@@ -323,16 +307,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       receiptTimeoutMs: e.EXECUTION_RECEIPT_TIMEOUT_MS,
       rpcTimeoutMs: e.EXECUTION_RPC_TIMEOUT_MS,
       rpcUrls: Object.freeze(rpcUrls),
-      http: {
-        host: e.EXECUTION_HTTP_HOST,
-        port: e.EXECUTION_HTTP_PORT,
-        basePath: e.EXECUTION_HTTP_BASE_PATH,
-        allowedOrigins: Object.freeze(
-          e.EXECUTION_ALLOWED_ORIGINS.split(',').map((origin) => origin.trim()).filter((origin) => origin.length > 0),
-        ),
-        heartbeatMs: e.EXECUTION_SSE_HEARTBEAT_MS,
-        maxStreamsPerUser: e.EXECUTION_SSE_MAX_STREAMS_PER_USER,
-      },
     },
     tools: { httpTimeoutMs: e.HTTP_TIMEOUT_MS },
     http: {

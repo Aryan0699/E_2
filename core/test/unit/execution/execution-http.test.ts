@@ -44,7 +44,6 @@ before(async () => {
   runtime.watcher.start();
   http = createExecutionHttpServer({
     service: runtime.service,
-    events: runtime.events,
     // Test stand-in for the host's session: the user id comes from a header.
     authenticate: (request) => {
       const userId = request.headers['x-test-user'];
@@ -52,8 +51,6 @@ before(async () => {
     },
     basePath: '/api/execution',
     allowedOrigins: [ORIGIN],
-    heartbeatMs: 50,
-    maxStreamsPerUser: 2,
     logger: null,
   });
   await new Promise<void>((resolve) => http.server.listen(0, '127.0.0.1', resolve));
@@ -88,35 +85,24 @@ function confirmed(txHash: `0x${string}`, nonce: number): Verification {
 const post = (url: string, body: unknown, headers: Record<string, string> = JSON_OWNER) =>
   fetch(url, { method: 'POST', headers, body: JSON.stringify(body) });
 
-/** Reads `ticket` events from an SSE response, as a browser EventSource would. */
-async function openEvents(url: string, headers: Record<string, string> = OWNER) {
-  const abort = new AbortController();
-  const response = await fetch(url, { headers, signal: abort.signal });
-  const reader = response.body!.getReader();
-  const decoder = new TextDecoder();
-  let buffer = '';
-  let pings = 0;
+/** The bus the service publishes every change on (pushed to clients over the WebSocket). */
+function watchBus(ticketId: string) {
+  const seen: Array<Record<string, any>> = [];
+  const waiters: Array<() => void> = [];
+  const stop = runtime.events.subscribe(ticketId, (update) => {
+    seen.push(update as unknown as Record<string, any>);
+    for (const wake of waiters.splice(0)) wake();
+  });
   return {
-    response,
-    get pings() { return pings; },
-    /** The next `ticket` event's data, or undefined when the stream ended. */
-    async next(): Promise<Record<string, any> | undefined> {
+    /** Resolves with the first update (already seen or future) that matches. */
+    async until(predicate: (update: Record<string, any>) => boolean): Promise<Record<string, any>> {
       for (;;) {
-        const end = buffer.indexOf('\n\n');
-        if (end >= 0) {
-          const block = buffer.slice(0, end);
-          buffer = buffer.slice(end + 2);
-          if (block.startsWith(': ping')) pings += 1;
-          const data = block.split('\n').find((line) => line.startsWith('data: '));
-          if (block.includes('event: ticket') && data) return JSON.parse(data.slice(6)) as Record<string, any>;
-          continue;
-        }
-        const { value, done } = await reader.read();
-        if (done) return undefined;
-        buffer += decoder.decode(value, { stream: true });
+        const hit = seen.find(predicate);
+        if (hit) return hit;
+        await new Promise<void>((resolve) => waiters.push(resolve));
       }
     },
-    close: () => abort.abort(),
+    stop,
   };
 }
 
@@ -126,7 +112,7 @@ test('without a session every route is 401; unknown routes 404; wrong methods 40
   const { id } = await newTicket();
   assert.equal((await fetch(`${base}/tickets/${id}`)).status, 401);
   assert.equal((await post(`${base}/tickets/${id}/approve`, {}, { 'content-type': 'application/json' })).status, 401);
-  assert.equal((await fetch(`${base}/tickets/${id}/events`)).status, 401);
+  assert.equal((await fetch(`${base}/tickets/${id}/events`, { headers: OWNER })).status, 404, 'no SSE route any more');
   assert.equal((await fetch(`${base}/nope`, { headers: OWNER })).status, 404);
   assert.equal((await fetch(`${base}/tickets/${id}/approve`, { headers: OWNER })).status, 405);
 });
@@ -181,67 +167,6 @@ test('CORS: only allowed origins get access headers; preflight is answered', asy
 
 // --- Server-Sent Events ------------------------------------------------------------------------------------------
 
-test('SSE: current state on connect, a push per change, and the stream ends at the final state', async () => {
-  const { id, intentHash } = await newTicket();
-  const events = await openEvents(`${base}/tickets/${id}/events`);
-  assert.equal(events.response.headers.get('content-type'), 'text/event-stream; charset=utf-8');
-  assert.equal((await events.next())?.['ticket']['status'], 'awaiting_approval', 'snapshot first');
-
-  await post(`${base}/tickets/${id}/approve`, { intentHash });
-  assert.equal((await events.next())?.['ticket']['status'], 'approved');
-
-  for (const stepIndex of [1, 2, 3]) {
-    const txHash = hash();
-    answers.set(txHash, [{ kind: 'pending' }, confirmed(txHash, stepIndex)]);
-    assert.equal((await post(`${base}/tickets/${id}/steps/${stepIndex}`, { txHash })).status, 202);
-    const submitted = await events.next();
-    assert.equal(submitted?.['steps'][stepIndex - 1]['status'], 'submitted');
-    const settled = await events.next();
-    assert.equal(settled?.['ticket']['executedSteps'], stepIndex, `the watcher confirmed step ${stepIndex}`);
-  }
-  assert.equal((await events.next()), undefined, 'the stream closes after succeeded');
-  assert.equal(http.handler.openStreams, 0);
-});
-
-test('SSE: a transaction that is not for the ticket arrives as a notice', async () => {
-  const { id, intentHash } = await newTicket();
-  await post(`${base}/tickets/${id}/approve`, { intentHash });
-  const events = await openEvents(`${base}/tickets/${id}/events`);
-  await events.next();
-  const wrong = hash();
-  answers.set(wrong, [{ kind: 'not_for_ticket', reason: 'wrong_sender' }]);
-  await post(`${base}/tickets/${id}/steps/1`, { txHash: wrong });
-  await events.next(); // submitted
-  const released = await events.next();
-  assert.deepEqual(released?.['notice'], { stepIndex: 1, code: 'tx_not_for_ticket', txHash: wrong });
-  assert.equal(released?.['steps'].length, 0);
-  events.close();
-});
-
-test("SSE: another user's ticket is 404, streams per user are capped, heartbeats keep the stream alive", async () => {
-  const { id } = await newTicket();
-  assert.equal((await fetch(`${base}/tickets/${id}/events`, { headers: { 'x-test-user': 'mallory' } })).status, 404);
-
-  const a = await openEvents(`${base}/tickets/${id}/events`);
-  const b = await openEvents(`${base}/tickets/${id}/events`);
-  await a.next();
-  await b.next();
-  assert.equal((await fetch(`${base}/tickets/${id}/events`, { headers: OWNER })).status, 429);
-
-  await new Promise((resolve) => setTimeout(resolve, 150));
-  const pending = a.next(); // reads past the heartbeats
-  await new Promise((resolve) => setTimeout(resolve, 20));
-  assert.ok(a.pings > 0, 'heartbeat comments arrived');
-  a.close();
-  b.close();
-  await pending.catch(() => undefined);
-  await new Promise((resolve) => setTimeout(resolve, 50));
-  assert.equal(http.handler.openStreams, 0, 'closed streams are released');
-  const c = await openEvents(`${base}/tickets/${id}/events`);
-  assert.equal(c.response.status, 200, 'the cap frees up');
-  c.close();
-});
-
 test('a step left waiting is resumed by a new watcher (restart)', async () => {
   const { id, intentHash } = await newTicket();
   await post(`${base}/tickets/${id}/approve`, { intentHash });
@@ -249,9 +174,9 @@ test('a step left waiting is resumed by a new watcher (restart)', async () => {
   const txHash = hash();
   await post(`${base}/tickets/${id}/steps/1`, { txHash }); // recorded while nothing is watching
   answers.set(txHash, [confirmed(txHash, 1)]);
-  const events = await openEvents(`${base}/tickets/${id}/events`);
-  assert.equal((await events.next())?.['ticket']['executedSteps'], 0);
+  const bus = watchBus(id);
   runtime.watcher.start(); // resumes from the database
-  assert.equal((await events.next())?.['ticket']['executedSteps'], 1);
-  events.close();
+  const settled = await bus.until((update) => update['ticket']['executedSteps'] === 1);
+  assert.equal(settled['ticket']['executedSteps'], 1);
+  bus.stop();
 });

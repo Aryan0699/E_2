@@ -3,10 +3,14 @@ import { createPublicClient, http } from 'viem';
 import { Auth } from '../auth.js';
 import { ConfigError, loadConfig, setConfig, type AppConfig } from '../config/env.js';
 import { createFirewallContainer } from '../container.js';
+import { closeDatabase, getDb } from '../db/index.js';
+import { createConfiguredExecutionVerifier, createExecutionRuntime } from '../execution/index.js';
+import { executionTicketStore } from '../repositories/execution-tickets/index.js';
 import { createLogger, setLogger } from '../logger/logger.js';
 import { createApp } from './app.js';
 import { RunRegistry } from './services/cancel_prompt.registry.js';
 import { UploadStore } from './services/upload-store.js';
+import { createTicketHandlers } from './ws/handlers/ticket.handlers.js';
 import { attachWebSocket } from './ws/ws-server.js';
 import { SessionSockets } from './ws/session-sockets.js';
 
@@ -42,6 +46,13 @@ async function main(): Promise<void> {
   const uploads = new UploadStore();
   // One shared instance: the stop routes and (later) the chat handler that starts runs must use the same one.
   const runs = new RunRegistry();
+  // Execution tickets: the service (review, approve, report a step, reject), the event bus every change is published
+  // on (pushed to clients over the WebSocket), and the watcher that verifies sent steps on chain in the background.
+  getDb(); // open (and migrate) the app database before the watcher resumes pending steps
+  const execution = createExecutionRuntime({
+    store: executionTicketStore,
+    verifier: createConfiguredExecutionVerifier(config.execution),
+  });
 
   const app = createApp({
     auth,
@@ -54,6 +65,7 @@ async function main(): Promise<void> {
     trustProxy: config.http.trustProxy,
     siweDomain,
     chainIds,
+    execution: { service: execution.service },
   });
   const server = createServer(app);
   const ws = attachWebSocket(server, {
@@ -62,7 +74,7 @@ async function main(): Promise<void> {
     logger,
     allowedOrigins: config.http.allowedOrigins,
     maxPayload: config.firewall.maxMessageBytes,
-    handlers: [],
+    handlers: [...createTicketHandlers({ service: execution.service, events: execution.events })],
   });
 
   try {
@@ -77,9 +89,11 @@ async function main(): Promise<void> {
     // e.g. port already in use: release the vault DB before exiting.
     await ws.close();
     await container.close();
+    closeDatabase();
     throw err;
   }
   logger.info({ host: config.http.host, port: config.http.port }, 'http server listening');
+  execution.watcher.start();
 
   // Loading the firewall model can take minutes. Listen first and report progress on
   // /health/ready, instead of leaving the port closed with no way to tell why.
@@ -111,7 +125,9 @@ async function main(): Promise<void> {
         server.close(() => resolve());
         server.closeIdleConnections();
       });
+      await execution.watcher.stop();
       await container.close(); // stops the Python worker and the vault DB
+      closeDatabase(); // the app database (tickets, runs)
       logger.info('shutdown complete');
       process.exit(0);
     } catch (err) {

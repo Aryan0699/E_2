@@ -3,7 +3,7 @@
  *
  *   resolve → per step [access ∥ pre-policy] → simulate on a private fork → post-policy → approval → wallet
  *
- *   npm run orchestrate -- [--prepare] [--yes] [--trace] [--host-record <file>] [--policy <file>] [--phone-book <file>] <intent.json>
+ *   npm run orchestrate -- [--prepare] [--yes] [--trace] [--user <id>] [--host-record <file>] [--policy <file>] [--phone-book <file>] <intent.json>
  *
  * --prepare: run every check, then stop at the handoff (`awaiting_signature`), as the real flow does when the user's own
  *            wallet signs. Prints the unsigned transactions the wallet would be asked to send (stderr, HOST ONLY) and
@@ -26,6 +26,8 @@
  * Every run is stored in the app database (orchestrator_runs: raw_json + final_json; encrypted, key in the OS keyring)
  * and its id printed. With --prepare, its execution ticket (awaiting approval) is stored in the same transaction.
  * --save: accepted for older commands; has no effect (saving always happens).
+ * --user <id>: who owns the run and ticket. Default: the intent's account address in lowercase, which is the userId of
+ *         that wallet once it signs in to the app (npm run http).
  * --host-record <file>: writes the host-only record (resolved intent, decisions, reports; private) to a file.
  */
 import { readFile, writeFile } from 'node:fs/promises';
@@ -36,7 +38,7 @@ import { createPublicClient, createWalletClient, http, isAddressEqual, type Hex 
 import { privateKeyToAccount } from 'viem/accounts';
 import { foundry } from 'viem/chains';
 
-import { loadConfig } from '../src/config/env.js';
+import { ConfigError, loadConfig } from '../src/config/env.js';
 import { createLogger, setLogger, type Logger } from '../src/logger/logger.js';
 import { createPolicyEngineAdapter } from '../src/orchestrator/adapters/policy-engine.adapter.js';
 import {
@@ -66,6 +68,7 @@ const { values, positionals } = parseArgs({
     yes: { type: 'boolean', default: false },
     trace: { type: 'boolean', default: false },
     save: { type: 'boolean', default: false }, // no effect: every run is saved
+    user: { type: 'string' },
     'host-record': { type: 'string' },
     policy: { type: 'string', default: 'config/user-configurables.json' },
     'phone-book': { type: 'string', default: 'config/phone-book.json' },
@@ -172,7 +175,7 @@ async function main(): Promise<number> {
   setLogger(logger);
   const intentPath = positionals[0];
   if (!intentPath) {
-    err('usage: npm run orchestrate -- [--prepare] [--yes] [--trace] [--host-record <file>] [--policy <file>] [--phone-book <file>] <intent.json>');
+    err('usage: npm run orchestrate -- [--prepare] [--yes] [--trace] [--user <id>] [--host-record <file>] [--policy <file>] [--phone-book <file>] <intent.json>');
     return 2;
   }
 
@@ -226,7 +229,11 @@ async function main(): Promise<number> {
 
   const intent = JSON.parse(await readFile(intentPath, 'utf8')) as UnresolvedExecutionIntent;
   try {
-    const context = { userId: 'dev-user', sessionId: `dev-${process.pid}`, source: 'USER' };
+    // Who owns the run and its ticket. A signed-in user's id is their wallet address in lowercase (src/auth.ts), so by
+    // default the ticket belongs to the intent's account: signing in with that wallet in the app shows it.
+    const intentAccount = (intent as { account?: { address?: unknown } }).account?.address;
+    const userId = values.user ?? (typeof intentAccount === 'string' ? intentAccount.toLowerCase() : 'dev-user');
+    const context = { userId, sessionId: `dev-${process.pid}`, source: 'USER' };
     const run = values.prepare ? await orchestrator.prepare(intent, context) : await orchestrator.run(intent, context);
     const { result, hostOnly } = run;
     if (hostOnly.handoff) {
@@ -275,6 +282,10 @@ async function main(): Promise<number> {
 main().then(
   (code) => process.exit(code),
   (error: unknown) => {
+    if (error instanceof ConfigError) {
+      err(`orchestrate CLI failed: ConfigError\n${error.message}`);
+      process.exit(1);
+    }
     // Name and code only: messages can hold private values or RPC URLs.
     const code = (error as { code?: unknown } | null)?.code;
     err(`orchestrate CLI failed: ${error instanceof Error ? error.name : typeof error}${typeof code === 'string' ? ` (${code})` : ''}`);

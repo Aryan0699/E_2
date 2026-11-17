@@ -14,7 +14,6 @@
     "db:query": "node --env-file-if-exists=.env --import tsx scripts/query-vault.ts",
     "sim": "node --env-file-if-exists=.env --import tsx scripts/simulate.ts",
     "orchestrate": "node --env-file-if-exists=.env --import tsx scripts/orchestrate.ts",
-    "execution:serve": "node --env-file-if-exists=.env --import tsx scripts/execution-serve.ts",
     "test:sim-e2e": "RUN_SIMULATOR_E2E=1 node --env-file-if-exists=.env --import tsx --test \"test/integration/simulator/*.test.ts\"",
     "test:execution-e2e": "RUN_EXECUTION_E2E=1 node --env-file-if-exists=.env --import tsx --test \"test/integration/execution/*.test.ts\"",
     "db:seed": "node --env-file-if-exists=.env --import tsx scripts/seed-dev-data.ts",
