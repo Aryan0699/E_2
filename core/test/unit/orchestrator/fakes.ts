@@ -28,7 +28,7 @@ export const SECRET_AMOUNT = '987654321987654321';
 export const SECRET_ERROR = 'SECRET-ERROR-TEXT rpc https://user:pass@rpc.example';
 export const SECRETS = [SECRET_ACCOUNT, SECRET_RECIPIENT, SECRET_AMOUNT, SECRET_ERROR, 'SECRET-ERROR-TEXT'];
 
-export const CONTEXT: HostContext = { userId: 'user-1', sessionId: 'session-1', source: 'USER' };
+export const CONTEXT: HostContext = { userId: 'user-1', walletId: '0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266', sessionId: 'session-1', source: 'USER' };
 
 export const RESOLVED: ExecutionIntent = ExecutionIntentSchema.parse({
   version: '1',

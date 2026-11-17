@@ -84,7 +84,7 @@ function checkDailySpending(
         ...(item.asset === 'native' ? {} : { token: item.asset }),
       });
       if (!limit) continue;
-      const committed = usage.getCommitted({ userId: request.userId, chainId: item.chainId, asset: item.asset, date });
+      const committed = usage.getCommitted({ userId: request.userId, walletId: request.walletId, chainId: item.chainId, asset: item.asset, date });
       if (committed + item.amount > parseUint(limit.amount, 'configured daily spending limit')) {
         return finding(
           'USER_APPROVAL',
@@ -108,7 +108,7 @@ export function recordCommittedSpending(
   const date = now.toISOString().slice(0, 10);
   for (const task of request.tasks) {
     usage.addCommitted(
-      { userId: request.userId, chainId: task.chainId, asset: assetKey(task.asset), date },
+      { userId: request.userId, walletId: request.walletId, chainId: task.chainId, asset: assetKey(task.asset), date },
       parseUint(task.amount, 'committed task amount'),
     );
   }

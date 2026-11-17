@@ -93,7 +93,7 @@ test('rolling 24-hour limit reads the shared dummy transaction table before simu
   const dummy = dummyTransactionHistory();
   t.after(() => dummy.close());
   const nowNs = 1_800_000_000_000_000_000n;
-  dummy.insert({ id: 'previous', userId: CONTEXT.userId, chainId: 31337, asset: 'native', amount: '5', timestampNs: nowNs - 1n });
+  dummy.insert({ id: 'previous', userId: CONTEXT.userId, walletId: CONTEXT.walletId, chainId: 31337, asset: 'native', amount: '5', timestampNs: nowNs - 1n });
   const limited = { ...user, maximumPromptAmounts: [], dailySpendingLimits: [{ chainId: 31337, asset: 'native', amount: '10' }] };
   const engine = createPolicyEngineAdapter({ user: limited, phoneBook, history: dummy.history, nowNs: () => nowNs });
   const harness = new Harness();
@@ -111,7 +111,7 @@ test('rolling 30-day limit denies the complete prompt before any step is simulat
   t.after(() => dummy.close());
   const nowNs = 1_800_000_000_000_000_000n;
   const dayNs = 86_400_000_000_000n;
-  dummy.insert({ id: 'ten-days-ago', userId: CONTEXT.userId, chainId: 31337, asset: 'native', amount: '5', timestampNs: nowNs - 10n * dayNs });
+  dummy.insert({ id: 'ten-days-ago', userId: CONTEXT.userId, walletId: CONTEXT.walletId, chainId: 31337, asset: 'native', amount: '5', timestampNs: nowNs - 10n * dayNs });
   const limited = {
     ...user, maximumPromptAmounts: [], dailySpendingLimits: [],
     monthlySpendingLimits: [{ chainId: 31337, asset: 'native', amount: '10' }],
