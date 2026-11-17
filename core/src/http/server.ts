@@ -4,6 +4,7 @@ import { Auth } from '../auth.js';
 import { ConfigError, loadConfig, setConfig, type AppConfig } from '../config/env.js';
 import { createFirewallContainer } from '../container.js';
 import { createLogger, setLogger } from '../logger/logger.js';
+import { DbUserStore } from '../users/database.js';
 import { createApp } from './app.js';
 import { UploadStore } from './services/upload-store.js';
 import { attachWebSocket } from './ws/ws-server.js';
@@ -27,6 +28,25 @@ function requireServerConfig(config: AppConfig) {
   };
 }
 
+/**
+ * Password lockout, from env (defaults: 3 wrong passwords -> locked 15 minutes):
+ *   AUTH_MAX_FAILED_LOGINS  wrong passwords in a row before the username is locked
+ *   AUTH_LOCKOUT_MINUTES    how long it stays locked
+ */
+function loginLimits() {
+  const positiveInt = (name: string, fallback: number): number => {
+    const raw = process.env[name]?.trim();
+    if (!raw) return fallback;
+    const value = Number(raw);
+    if (!Number.isInteger(value) || value < 1) throw new ConfigError([`${name}: must be a positive whole number`]);
+    return value;
+  };
+  return {
+    maxFailedLogins: positiveInt('AUTH_MAX_FAILED_LOGINS', 3),
+    lockoutMs: positiveInt('AUTH_LOCKOUT_MINUTES', 15) * 60_000,
+  };
+}
+
 async function main(): Promise<void> {
   const config = loadConfig();
   setConfig(config);
@@ -36,7 +56,13 @@ async function main(): Promise<void> {
 
   // Built once and shared: they hold a DB connection, a Python process and in-memory sessions.
   const container = createFirewallContainer(config, logger);
-  const auth = new Auth({ domain: siweDomain, chainIds, client: createPublicClient({ transport: http(rpcUrl) }) });
+  const auth = new Auth({
+    domain: siweDomain,
+    chainIds,
+    client: createPublicClient({ transport: http(rpcUrl) }),
+    users: new DbUserStore(),
+    ...loginLimits(),
+  });
   const sockets = new SessionSockets();
   const uploads = new UploadStore();
 

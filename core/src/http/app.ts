@@ -3,6 +3,8 @@ import express, { type Express } from 'express';
 import type { Auth } from '../auth.js';
 import type { InputFirewall } from '../firewall/index.js';
 import type { Logger } from '../logger/logger.js';
+import { phonebookRoutes } from './routes/phonebook.routes.js';
+import { PhonebookService } from './services/phonebook.service.js';
 import { errorHandler, notFound } from './middleware/error-handler.js';
 import { requestId } from './middleware/request-id.js';
 import { requestLogger } from './middleware/request-logger.js';
@@ -56,6 +58,7 @@ export function createApp(deps: AppDeps): Express {
   );
   // Images and PDFs never go over the WebSocket: upload here, then reference the uploadId in the chat message.
   app.use('/chat/uploads', uploadRoutes({ auth: deps.auth, uploads: deps.uploads }));
+  app.use('/phonebook', phonebookRoutes({ auth: deps.auth, phonebook: new PhonebookService() }));
 
   app.use(notFound());
   app.use(errorHandler(deps.logger.child({ module: 'http' })));

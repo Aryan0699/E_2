@@ -4,13 +4,25 @@ import type { Auth } from '../../auth.js';
 import type { SessionSockets } from '../ws/session-sockets.js';
 import { CLOSE } from '../ws/protocol.js';
 
-export const LoginBody = z.strictObject({
+const Username = z.string().trim().min(3).max(32).regex(/^[a-zA-Z0-9_.-]+$/, 'letters, digits, _ . - only');
+const Password = z.string().min(8).max(256);
+
+export const SignupBody = z.strictObject({ username: Username, password: Password });
+type SignupBody = z.infer<typeof SignupBody>;
+
+/** Password check only (no length rules), so old accounts can always log in. */
+export const LoginBody = z.strictObject({ username: z.string().min(1).max(64), password: z.string().min(1).max(256) });
+type LoginBody = z.infer<typeof LoginBody>;
+
+export const WalletLoginBody = z.strictObject({
+  /** From POST /auth/login; proves the password step passed. */
+  loginToken: z.string().min(1).max(128),
   /** The full SIWE message the wallet signed. Address, chainId and nonce are read from it, never sent separately. */
   message: z.string().min(1).max(4096),
   signature: z.string().regex(/^0x[0-9a-fA-F]+$/, 'must be 0x-prefixed hex').max(20_000),
   accountType: z.enum(['eoa', 'simple', 'kernel']),
 });
-type LoginBody = z.infer<typeof LoginBody>;
+type WalletLoginBody = z.infer<typeof WalletLoginBody>;
 
 export interface AuthControllerDeps {
   readonly auth: Auth;
@@ -21,23 +33,52 @@ export interface AuthControllerDeps {
 }
 
 export function createAuthController({ auth, sockets, siweDomain, chainIds }: AuthControllerDeps) {
+  /** Step 1: create the account. */
+  const signup: RequestHandler = async (req, res) => {
+    const { username, password } = req.body as SignupBody;
+    res.status(201).json(await auth.signUp(username, password));
+  };
+
+  /** Step 2: username + password -> userId and a loginToken for the wallet step. */
+  const login: RequestHandler = async (req, res) => {
+    const { username, password } = req.body as LoginBody;
+    const result = await auth.logIn(username, password);
+    res.set('Cache-Control', 'no-store');
+    res.json(result);
+  };
+
+  /** Step 3a: SIWE nonce. */
   const nonce: RequestHandler = (_req, res) => {
     res.set('Cache-Control', 'no-store');
     res.json({ nonce: auth.createNonce(), domain: siweDomain, chainIds });
   };
 
-  const login: RequestHandler = async (req, res) => {
-    const { message, signature, accountType } = req.body as LoginBody;
-    const token = await auth.signIn(message, signature as `0x${string}`, accountType);
+  /** Step 3b: SIWE with the loginToken -> session token. */
+  const walletLogin: RequestHandler = async (req, res) => {
+    const { loginToken, message, signature, accountType } = req.body as WalletLoginBody;
+    const token = await auth.signIn(loginToken, message, signature as `0x${string}`, accountType);
     const session = auth.authenticate(token, ['user']);
     // Tokens must never be stored by a browser or proxy cache.
     res.set('Cache-Control', 'no-store');
     res.json({
       token,
+      userId: session.userId,
       expiresAt: session.expiresAt,
       address: session.address,
       chainId: session.chainId,
       accountType: session.accountType,
+    });
+  };
+
+  /** Who am I: lets any client with a session token read its userId. */
+  const me: RequestHandler = (req, res) => {
+    const { session } = req.auth!;
+    res.json({
+      userId: session.userId,
+      address: session.address,
+      chainId: session.chainId,
+      accountType: session.accountType,
+      expiresAt: session.expiresAt,
     });
   };
 
@@ -49,5 +90,5 @@ export function createAuthController({ auth, sockets, siweDomain, chainIds }: Au
     res.status(204).end();
   };
 
-  return { nonce, login, logout };
+  return { signup, login, nonce, walletLogin, me, logout };
 }

@@ -10,10 +10,12 @@ const DOMAIN = 'app.example.com';
 // EOA signatures verify offline; any RPC call here would mean something is wrong.
 const client = createPublicClient({ chain: mainnet, transport: custom({ request: async () => { throw new Error('no rpc'); } }) });
 
-function setup() {
+async function setup() {
   let now = Date.parse('2026-11-15T10:00:00Z');
   const auth = new Auth({ domain: DOMAIN, chainIds: [1], client, now: () => now });
   const wallet = privateKeyToAccount(generatePrivateKey());
+  const { userId } = await auth.signUp('Alice', 'correct horse');
+  const login = async () => (await auth.logIn('alice', 'correct horse')).loginToken;
   const message = (nonce: string, over: Partial<Parameters<typeof createSiweMessage>[0]> = {}) =>
     createSiweMessage({
       domain: DOMAIN,
@@ -27,9 +29,9 @@ function setup() {
     });
   const signIn = async (over = {}) => {
     const msg = message(auth.createNonce(), over);
-    return auth.signIn(msg, await wallet.signMessage({ message: msg }), 'eoa');
+    return auth.signIn(await login(), msg, await wallet.signMessage({ message: msg }), 'eoa');
   };
-  return { auth, wallet, message, signIn, advance: (ms: number) => (now += ms) };
+  return { auth, wallet, userId, login, message, signIn, advance: (ms: number) => (now += ms) };
 }
 
 async function rejectsWith(promise: Promise<unknown>, code: string) {
@@ -37,12 +39,14 @@ async function rejectsWith(promise: Promise<unknown>, code: string) {
 }
 
 test('wallet sign-in yields a user session usable by the resolver', async () => {
-  const { auth, wallet, signIn } = setup();
+  const { auth, wallet, userId, signIn } = await setup();
   const session = auth.authenticate(await signIn(), ['user']);
   assert.equal(session.address, wallet.address.toLowerCase());
   assert.equal(session.actor, 'user');
+  assert.equal(session.userId, userId); // the id made at sign-up, not the wallet
+  assert.equal(auth.authenticate(await signIn(), ['user']).userId, session.userId); // stable across logins
   assert.deepEqual(toResolutionContext(session, 'USER'), {
-    userId: wallet.address.toLowerCase(),
+    userId: session.userId,
     sessionId: session.sessionId,
     chainId: 1,
     source: 'USER',
@@ -51,25 +55,25 @@ test('wallet sign-in yields a user session usable by the resolver', async () => 
 });
 
 test('a nonce works once', async () => {
-  const { auth, wallet, message } = setup();
+  const { auth, wallet, login, message } = await setup();
   const msg = message(auth.createNonce());
   const signature = await wallet.signMessage({ message: msg });
-  await auth.signIn(msg, signature, 'eoa');
-  await rejectsWith(auth.signIn(msg, signature, 'eoa'), 'NONCE_INVALID');
-  await rejectsWith(auth.signIn(message('unknownnonce123'), signature, 'eoa'), 'NONCE_INVALID');
+  await auth.signIn(await login(), msg, signature, 'eoa');
+  await rejectsWith(auth.signIn(await login(), msg, signature, 'eoa'), 'NONCE_INVALID');
+  await rejectsWith(auth.signIn(await login(), message('unknownnonce123'), signature, 'eoa'), 'NONCE_INVALID');
 });
 
 test('rejects wrong signer, domain and chain', async () => {
-  const { auth, message, signIn } = setup();
+  const { auth, login, message, signIn } = await setup();
   const other = privateKeyToAccount(generatePrivateKey());
   const msg = message(auth.createNonce());
-  await rejectsWith(auth.signIn(msg, await other.signMessage({ message: msg }), 'eoa'), 'SIGNATURE_INVALID');
+  await rejectsWith(auth.signIn(await login(), msg, await other.signMessage({ message: msg }), 'eoa'), 'SIGNATURE_INVALID');
   await rejectsWith(signIn({ domain: 'evil.example.com' }), 'SIGNATURE_INVALID');
   await rejectsWith(signIn({ chainId: 137 }), 'CHAIN_NOT_ALLOWED');
 });
 
 test('agent token can prepare but not approve, and dies with the session', async () => {
-  const { auth, signIn } = setup();
+  const { auth, signIn } = await setup();
   const userToken = await signIn();
   const agentToken = auth.issueAgentToken(userToken);
 
@@ -86,7 +90,7 @@ test('agent token can prepare but not approve, and dies with the session', async
 });
 
 test('withAuth runs the step only for allowed actors, with the verified session', async () => {
-  const { auth, wallet, signIn } = setup();
+  const { auth, wallet, signIn } = await setup();
   const userToken = await signIn();
   const agentToken = auth.issueAgentToken(userToken);
   const approve = auth.withAuth(['user'], (session, id: string) => `${session.address}:${id}`);
@@ -97,7 +101,7 @@ test('withAuth runs the step only for allowed actors, with the verified session'
 });
 
 test('tokens expire', async () => {
-  const { auth, signIn, advance } = setup();
+  const { auth, signIn, advance } = await setup();
   const userToken = await signIn();
   const agentToken = auth.issueAgentToken(userToken);
   advance(10 * 60_000);
@@ -106,4 +110,70 @@ test('tokens expire', async () => {
   advance(5 * 60_000);
   assert.throws(() => auth.authenticate(userToken, ['user']), { code: 'TOKEN_EXPIRED' });
   assert.throws(() => auth.authenticate('made-up', ['user']), { code: 'TOKEN_INVALID' });
+});
+
+test('sign-up, then password login gives the user id; bad credentials and duplicate names fail', async () => {
+  const { auth, userId } = await setup();
+  assert.match(userId, /^[0-9a-f-]{36}$/);
+  await rejectsWith(auth.signUp('ALICE', 'whatever1'), 'USERNAME_TAKEN');
+  const login = await auth.logIn(' Alice ', 'correct horse');
+  assert.equal(login.userId, userId);
+  assert.deepEqual(login.wallets, []);
+  await rejectsWith(auth.logIn('alice', 'wrong'), 'CREDENTIALS_INVALID');
+  await rejectsWith(auth.logIn('nobody', 'correct horse'), 'CREDENTIALS_INVALID');
+});
+
+test('SIWE needs a fresh login token, used once', async () => {
+  const { auth, wallet, login, message, advance } = await setup();
+  const sign = async (loginToken: string) => {
+    const msg = message(auth.createNonce());
+    return auth.signIn(loginToken, msg, await wallet.signMessage({ message: msg }), 'eoa');
+  };
+  await rejectsWith(sign('made-up'), 'TOKEN_INVALID');
+  const token = await login();
+  await sign(token);
+  await rejectsWith(sign(token), 'TOKEN_INVALID');
+  const stale = await login();
+  advance(5 * 60_000);
+  await rejectsWith(sign(stale), 'TOKEN_EXPIRED');
+});
+
+test('a user can link several wallets; a wallet belongs to one user', async () => {
+  const { auth, wallet, login, message, signIn } = await setup();
+  await signIn();
+  const second = privateKeyToAccount(generatePrivateKey());
+  const msg2 = message(auth.createNonce(), { address: second.address });
+  await auth.signIn(await login(), msg2, await second.signMessage({ message: msg2 }), 'eoa');
+  await signIn(); // a known wallet signs in again without duplicating
+  assert.deepEqual((await auth.logIn('alice', 'correct horse')).wallets, [
+    wallet.address.toLowerCase(),
+    second.address.toLowerCase(),
+  ]);
+
+  await auth.signUp('bob', 'bob password');
+  const bob = (await auth.logIn('bob', 'bob password')).loginToken;
+  const msg = message(auth.createNonce());
+  await rejectsWith(auth.signIn(bob, msg, await wallet.signMessage({ message: msg }), 'eoa'), 'WALLET_TAKEN');
+});
+
+test('wrong passwords lock the username after the configured limit, then it unlocks', async () => {
+  let now = 0;
+  const auth = new Auth({ domain: DOMAIN, chainIds: [1], client, now: () => now, maxFailedLogins: 2, lockoutMs: 60_000 });
+  await auth.signUp('carol', 'carol password');
+  await rejectsWith(auth.logIn('carol', 'nope'), 'CREDENTIALS_INVALID');
+  await rejectsWith(auth.logIn('carol', 'nope'), 'ACCOUNT_LOCKED');
+  await rejectsWith(auth.logIn('carol', 'carol password'), 'ACCOUNT_LOCKED'); // even the right one
+  now += 60_000;
+  await auth.logIn('carol', 'carol password');
+  // A success resets the count.
+  await rejectsWith(auth.logIn('carol', 'nope'), 'CREDENTIALS_INVALID');
+  await auth.logIn('carol', 'carol password');
+  await rejectsWith(auth.logIn('carol', 'nope'), 'CREDENTIALS_INVALID');
+});
+
+test('default limit is 3 wrong passwords', async () => {
+  const { auth } = await setup();
+  await rejectsWith(auth.logIn('alice', 'x'), 'CREDENTIALS_INVALID');
+  await rejectsWith(auth.logIn('alice', 'x'), 'CREDENTIALS_INVALID');
+  await rejectsWith(auth.logIn('alice', 'x'), 'ACCOUNT_LOCKED');
 });

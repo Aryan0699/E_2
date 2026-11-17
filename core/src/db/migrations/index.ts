@@ -239,4 +239,40 @@ export const APP_MIGRATIONS: readonly Migration[] = [
         ADD COLUMN plan_json TEXT CHECK (plan_json IS NULL OR json_valid(plan_json));
     `),
   },
+  {
+    version: 12,
+    name: 'create_phonebook_contacts',
+    // Per-user phonebook: contact name → address. Names are unique per user.
+    up: (db) => db.exec(`
+      CREATE TABLE phonebook_contacts (
+        user_id    TEXT    NOT NULL,                   -- owner's user id (users.user_id)
+        name       TEXT    NOT NULL,
+        address    TEXT    NOT NULL,                   -- lowercase 0x address
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        PRIMARY KEY (user_id, name)
+      );
+    `),
+  },
+  {
+    version: 13,
+    name: 'create_users',
+    // Accounts. user_id is a random UUID made at sign-up, independent of any wallet; it is the userId every part
+    // of the app sees (sessions, phonebook, policy, firewall, runs). A user can have many wallets, each linked on
+    // its first SIWE login; a wallet belongs to one user.
+    up: (db) => db.exec(`
+      CREATE TABLE users (
+        user_id       TEXT    PRIMARY KEY,             -- random UUID
+        username      TEXT    NOT NULL UNIQUE,         -- lowercase
+        password_hash TEXT    NOT NULL,                -- scrypt$salt$hash, never the plain password
+        created_at    INTEGER NOT NULL
+      );
+      CREATE TABLE user_wallets (
+        address    TEXT    PRIMARY KEY,                -- lowercase 0x wallet
+        user_id    TEXT    NOT NULL REFERENCES users(user_id),
+        created_at INTEGER NOT NULL
+      );
+      CREATE INDEX user_wallets_user ON user_wallets(user_id);
+    `),
+  },
 ];
