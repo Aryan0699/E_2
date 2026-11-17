@@ -169,9 +169,8 @@ by `(user_id, wallet_id)`. The API takes both from the authenticated session; ca
 cannot choose either ID in a policy request. Migration 16 creates the table, and
 migration 17 adds the wallet key. Existing rows are assigned a wallet ID from their
 old user ID, which was the wallet address. A reserved `wallet_id = '*'` row stores
-the user-wide limits; real wallet policy rows use wallet addresses. The current
-wallet sign-in still uses the wallet address as `userId`; a future shared user
-identity must be supplied by auth.
+the user-wide limits; real wallet policy rows use wallet addresses. Current
+sign-in supplies the account's stable user ID and the linked wallet address.
 
 - `GET /policy` requires a user session and returns `{ "policy": null }` until
   that user has saved a policy for the authenticated wallet. Afterwards it returns

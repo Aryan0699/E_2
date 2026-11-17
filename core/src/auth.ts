@@ -1,12 +1,20 @@
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID, scrypt, timingSafeEqual } from 'node:crypto';
+import { promisify } from 'node:util';
 import type { PublicClient } from 'viem';
 import { generateSiweNonce, parseSiweMessage, verifySiweMessage } from 'viem/siwe';
 import type { Source } from './repositories/vault/index.js';
 import type { Address, ResolutionContext } from './reference-resolver.js';
 
 /**
- * Wallet login (SIWE) + session tokens + the `authenticate` guard that every
- * step calls first. Sessions live in memory for now (lost on restart).
+ * Accounts and login, in this order:
+ *   1. signUp(username, password)            -> creates the account and its random userId
+ *   2. logIn(username, password)             -> returns userId + a short-lived loginToken
+ *   3. createNonce() + signIn(loginToken, …) -> SIWE: the wallet proves itself; a wallet the
+ *                                               account hasn't used before is linked to it
+ * A user can have many wallets; a wallet belongs to one user. After `maxFailedLogins`
+ * wrong passwords in a row the username is locked for `lockoutMs`.
+ * Then session tokens + the `authenticate` guard that every step calls first.
+ * Sessions live in memory for now (lost on restart); accounts live in the UserStore.
  */
 
 export type AuthErrorCode =
@@ -16,7 +24,11 @@ export type AuthErrorCode =
   | 'SIGNATURE_INVALID'
   | 'TOKEN_INVALID'
   | 'TOKEN_EXPIRED'
-  | 'ACTOR_NOT_ALLOWED';
+  | 'ACTOR_NOT_ALLOWED'
+  | 'USERNAME_TAKEN'
+  | 'CREDENTIALS_INVALID'
+  | 'ACCOUNT_LOCKED'
+  | 'WALLET_TAKEN';
 
 export class AuthError extends Error {
   constructor(readonly code: AuthErrorCode) {
@@ -31,7 +43,7 @@ export type AccountType = ResolutionContext['account']['type'];
 
 export interface Session {
   readonly sessionId: string;
-  readonly userId: string; // lowercase wallet address
+  readonly userId: string; // random id made at sign-up (not the wallet address)
   readonly address: Address;
   readonly accountType: AccountType;
   readonly chainId: number;
@@ -39,14 +51,50 @@ export interface Session {
   readonly expiresAt: number; // ms epoch
 }
 
+/** A registered account. Its wallets are kept separately (see UserStore.listWallets). */
+export interface UserRecord {
+  readonly userId: string;
+  readonly username: string;
+  readonly passwordHash: string;
+}
+
+/** Where accounts live. The server uses the database (users/database.ts); tests use the in-memory default. */
+export interface UserStore {
+  /** Returns false if the username is taken. */
+  create(user: UserRecord): boolean;
+  findByUsername(username: string): UserRecord | undefined;
+  findById(userId: string): UserRecord | undefined;
+  /** The user's linked wallets (lowercase), oldest first. */
+  listWallets(userId: string): Address[];
+  /** Links a wallet to the user (no-op if already theirs). Returns false if it belongs to another user. */
+  linkWallet(userId: string, address: Address): boolean;
+}
+
+/** Result of the password step; `loginToken` is required by the wallet step. */
+export interface LoginResult {
+  readonly userId: string;
+  readonly username: string;
+  readonly loginToken: string;
+  readonly expiresAt: number;
+  /** Wallets already linked to the account. Signing with a new one links it. */
+  readonly wallets: Address[];
+}
+
 export interface AuthOptions {
   readonly domain: string; // must match the SIWE message, e.g. "app.example.com"
   readonly chainIds: readonly number[];
   /** Used to verify smart-account (EIP-1271/6492) signatures; EOAs verify offline. */
   readonly client: PublicClient;
+  readonly users?: UserStore;
   readonly sessionTtlMs?: number;
   readonly agentTtlMs?: number;
   readonly nonceTtlMs?: number;
+  /** How long the password step stays valid while the user signs with the wallet. */
+  readonly loginTtlMs?: number;
+  /** Wrong passwords in a row before the username is locked. Default 3. */
+  readonly maxFailedLogins?: number;
+  /** How long a locked username stays locked. Default 15 minutes. */
+  readonly lockoutMs?: number;
   readonly now?: () => number;
 }
 
@@ -57,21 +105,69 @@ const EXPIRED_TOKEN_GRACE_MS = 60 * 60_000;
 
 export class Auth {
   readonly #nonces = new Map<string, number>(); // nonce -> expiresAt
+  readonly #logins = new Map<string, { userId: string; expiresAt: number }>(); // loginToken -> password step
   readonly #tokens = new Map<string, Session>(); // token -> session
+  readonly #failures = new Map<string, { count: number; lockedUntil: number }>(); // username -> wrong passwords
   readonly #opts: Required<AuthOptions>;
   #nextSweepAt = 0;
 
   constructor(options: AuthOptions) {
     this.#opts = {
+      users: new InMemoryUserStore(),
       sessionTtlMs: 15 * 60_000,
       agentTtlMs: 10 * 60_000,
       nonceTtlMs: 5 * 60_000,
+      loginTtlMs: 5 * 60_000,
+      maxFailedLogins: 3,
+      lockoutMs: 15 * 60_000,
       now: Date.now,
       ...options,
     };
   }
 
-  /** Step 1: one-time value the wallet must include in what it signs. */
+  /** Sign-up: creates the account with a new random user id. */
+  async signUp(username: string, password: string): Promise<{ userId: string; username: string }> {
+    const name = normalizeUsername(username);
+    if (this.#opts.users.findByUsername(name)) throw new AuthError('USERNAME_TAKEN');
+    const user: UserRecord = { userId: randomUUID(), username: name, passwordHash: await hashPassword(password) };
+    if (!this.#opts.users.create(user)) throw new AuthError('USERNAME_TAKEN'); // lost a race
+    return { userId: user.userId, username: name };
+  }
+
+  /** Login step 1: username + password. Returns the user id and a short-lived token for the wallet step. */
+  async logIn(username: string, password: string): Promise<LoginResult> {
+    this.#sweep();
+    const name = normalizeUsername(username);
+    const now = this.#opts.now();
+    // Counted per username (existing or not), so locking doesn't reveal which usernames exist.
+    const failures = this.#failures.get(name);
+    if (failures && failures.lockedUntil > now) throw new AuthError('ACCOUNT_LOCKED');
+
+    const user = this.#opts.users.findByUsername(name);
+    // Always hash, so a wrong username takes as long as a wrong password.
+    const ok = await verifyPassword(password, user?.passwordHash ?? DUMMY_HASH);
+    if (!user || !ok) {
+      // Locked entries store count 0, so an expired lock starts counting from scratch.
+      const count = (failures?.count ?? 0) + 1;
+      const locked = count >= this.#opts.maxFailedLogins;
+      this.#failures.set(name, { count: locked ? 0 : count, lockedUntil: locked ? now + this.#opts.lockoutMs : 0 });
+      throw new AuthError(locked ? 'ACCOUNT_LOCKED' : 'CREDENTIALS_INVALID');
+    }
+    this.#failures.delete(name);
+
+    const loginToken = token();
+    const expiresAt = this.#opts.now() + this.#opts.loginTtlMs;
+    this.#logins.set(loginToken, { userId: user.userId, expiresAt });
+    return {
+      userId: user.userId,
+      username: user.username,
+      loginToken,
+      expiresAt,
+      wallets: this.#opts.users.listWallets(user.userId),
+    };
+  }
+
+  /** Login step 2a: one-time value the wallet must include in what it signs. */
   createNonce(): string {
     this.#sweep();
     const nonce = generateSiweNonce();
@@ -79,8 +175,22 @@ export class Auth {
     return nonce;
   }
 
-  /** Step 2: verify the signed SIWE message and return a user token. */
-  async signIn(message: string, signature: `0x${string}`, accountType: AccountType): Promise<string> {
+  /**
+   * Login step 2b: verify the SIWE message and return the session token.
+   * A wallet the account hasn't used before is linked to it, unless another account owns it.
+   */
+  async signIn(
+    loginToken: string,
+    message: string,
+    signature: `0x${string}`,
+    accountType: AccountType,
+  ): Promise<string> {
+    // Consume the password step: one wallet attempt per password login.
+    const login = this.#logins.get(loginToken);
+    this.#logins.delete(loginToken);
+    if (!login) throw new AuthError('TOKEN_INVALID');
+    if (login.expiresAt <= this.#opts.now()) throw new AuthError('TOKEN_EXPIRED');
+
     const fields = parseSiweMessage(message);
     if (!fields.address || !fields.nonce || !fields.chainId) throw new AuthError('MESSAGE_INVALID');
 
@@ -102,9 +212,13 @@ export class Auth {
     if (!valid) throw new AuthError('SIGNATURE_INVALID');
 
     const address = fields.address.toLowerCase() as Address;
+    const user = this.#opts.users.findById(login.userId);
+    if (!user) throw new AuthError('TOKEN_INVALID');
+    if (!this.#opts.users.linkWallet(user.userId, address)) throw new AuthError('WALLET_TAKEN');
+
     return this.#issue({
       sessionId: token(),
-      userId: address,
+      userId: user.userId,
       address,
       accountType,
       chainId: fields.chainId,
@@ -163,7 +277,7 @@ export class Auth {
   }
 
   /**
-   * Drop expired nonces (never used) and expired tokens (never presented again).
+   * Drop expired nonces, login tokens and session tokens.
    * Runs at most once per SWEEP_INTERVAL_MS on normal calls, so memory stays
    * bounded without a background timer, and tests' injected clock still applies.
    */
@@ -172,6 +286,8 @@ export class Auth {
     if (now < this.#nextSweepAt) return;
     this.#nextSweepAt = now + SWEEP_INTERVAL_MS;
     for (const [nonce, expiresAt] of this.#nonces) if (expiresAt < now) this.#nonces.delete(nonce);
+    for (const [value, login] of this.#logins) if (login.expiresAt < now) this.#logins.delete(value);
+    for (const [name, f] of this.#failures) if (f.lockedUntil > 0 && f.lockedUntil < now) this.#failures.delete(name);
     for (const [value, session] of this.#tokens) {
       if (session.expiresAt + EXPIRED_TOKEN_GRACE_MS <= now) this.#tokens.delete(value);
     }
@@ -193,6 +309,62 @@ export function toResolutionContext(session: Session, source: Source): Resolutio
     source,
     account: { type: session.accountType, address: session.address },
   };
+}
+
+/** Usernames are case-insensitive. */
+const normalizeUsername = (username: string) => username.trim().toLowerCase();
+
+const scryptAsync = promisify(scrypt) as (password: string, salt: Buffer, keylen: number) => Promise<Buffer>;
+const KEY_LEN = 64;
+
+/** Stored as "scrypt$<salt b64>$<hash b64>". The plain password is never stored or logged. */
+export async function hashPassword(password: string): Promise<string> {
+  const salt = randomBytes(16);
+  const hash = await scryptAsync(password, salt, KEY_LEN);
+  return `scrypt$${salt.toString('base64')}$${hash.toString('base64')}`;
+}
+
+async function verifyPassword(password: string, stored: string): Promise<boolean> {
+  const [scheme, salt, hash] = stored.split('$');
+  if (scheme !== 'scrypt' || !salt || !hash) return false;
+  const expected = Buffer.from(hash, 'base64');
+  const actual = await scryptAsync(password, Buffer.from(salt, 'base64'), expected.length);
+  return timingSafeEqual(actual, expected);
+}
+
+/** Compared against when the username doesn't exist, so timing doesn't reveal which usernames exist. */
+const DUMMY_HASH = `scrypt$${randomBytes(16).toString('base64')}$${randomBytes(KEY_LEN).toString('base64')}`;
+
+/** Default store for tests and scripts; the server uses DbUserStore. */
+export class InMemoryUserStore implements UserStore {
+  readonly #byId = new Map<string, UserRecord>();
+  readonly #walletOwner = new Map<Address, string>(); // wallet -> userId, in link order
+
+  create(user: UserRecord): boolean {
+    if (this.findByUsername(user.username)) return false;
+    this.#byId.set(user.userId, user);
+    return true;
+  }
+
+  findByUsername(username: string): UserRecord | undefined {
+    for (const user of this.#byId.values()) if (user.username === username) return user;
+    return undefined;
+  }
+
+  findById(userId: string): UserRecord | undefined {
+    return this.#byId.get(userId);
+  }
+
+  listWallets(userId: string): Address[] {
+    return [...this.#walletOwner].filter(([, owner]) => owner === userId).map(([address]) => address);
+  }
+
+  linkWallet(userId: string, address: Address): boolean {
+    const owner = this.#walletOwner.get(address);
+    if (owner) return owner === userId;
+    this.#walletOwner.set(address, userId);
+    return true;
+  }
 }
 
 const token = () => randomBytes(32).toString('base64url');

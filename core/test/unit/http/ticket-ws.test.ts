@@ -49,8 +49,8 @@ const verifier = {
 const events = createInProcessExecutionEvents();
 const alice = privateKeyToAccount(generatePrivateKey());
 const bob = privateKeyToAccount(generatePrivateKey());
-/** Tickets belong to the signed-in wallet: its userId is the lowercase address. */
-const ALICE: HostContext = { userId: alice.address.toLowerCase(), walletId: alice.address.toLowerCase(), sessionId: 'alice-session', source: 'USER' };
+/** Tickets belong to the signed-in account and its linked wallet. */
+let ALICE: HostContext;
 
 let dir: string;
 let runtime: ExecutionRuntime;
@@ -68,6 +68,9 @@ before(async () => {
   runtime = createExecutionRuntime({ store: executionTicketStore, verifier, events, logger: null, retryDelayMs: () => 20 });
   runtime.watcher.start();
   auth = new Auth({ domain: DOMAIN, chainIds: [1], client });
+  const { userId } = await auth.signUp('alice', 'alice-test-password');
+  await auth.signUp('bob', 'bob-test-password');
+  ALICE = { userId, walletId: alice.address.toLowerCase(), sessionId: 'alice-session', source: 'USER' };
   server = createServer((_req, res) => res.writeHead(404).end());
   ws = attachWebSocket(server, {
     auth,
@@ -90,10 +93,13 @@ after(async () => {
 });
 
 async function tokenFor(wallet: typeof alice): Promise<string> {
+  const isAlice = wallet.address.toLowerCase() === alice.address.toLowerCase();
+  const username = isAlice ? 'alice' : 'bob';
+  const { loginToken } = await auth.logIn(username, `${username}-test-password`);
   const message = createSiweMessage({
     domain: DOMAIN, address: wallet.address, uri: `https://${DOMAIN}`, version: '1', chainId: 1, nonce: auth.createNonce(),
   });
-  return auth.signIn(message, await wallet.signMessage({ message }), 'eoa');
+  return auth.signIn(loginToken, message, await wallet.signMessage({ message }), 'eoa');
 }
 
 let counter = 0;

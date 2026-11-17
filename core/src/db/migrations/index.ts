@@ -240,7 +240,6 @@ export const APP_MIGRATIONS: readonly Migration[] = [
         ADD COLUMN plan_json TEXT CHECK (plan_json IS NULL OR json_valid(plan_json));
     `),
   },
-
   {
     // Owned by agents/openai-sdk. Lets a run pause to ask the user a question
     // (status 'waiting') and adds the 'cancelled' / 'expired' outcomes.
@@ -453,6 +452,40 @@ export const APP_MIGRATIONS: readonly Migration[] = [
       ON CONFLICT(user_id, wallet_id) DO UPDATE
       SET policy_json = excluded.policy_json, updated_at = excluded.updated_at;
       DROP TABLE user_across_wallet_limits;
+    `),
+  },
+  {
+    version: 20,
+    name: 'create_phonebook_contacts',
+    // Per-user phonebook: contact name → address. Names are unique per user.
+    up: (db) => db.exec(`
+      CREATE TABLE phonebook_contacts (
+        user_id    TEXT    NOT NULL,
+        name       TEXT    NOT NULL,
+        address    TEXT    NOT NULL,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        PRIMARY KEY (user_id, name)
+      );
+    `),
+  },
+  {
+    version: 21,
+    name: 'create_users',
+    // Accounts have stable user IDs; each wallet is linked to exactly one account.
+    up: (db) => db.exec(`
+      CREATE TABLE users (
+        user_id       TEXT    PRIMARY KEY,
+        username      TEXT    NOT NULL UNIQUE,
+        password_hash TEXT    NOT NULL,
+        created_at    INTEGER NOT NULL
+      );
+      CREATE TABLE user_wallets (
+        address    TEXT    PRIMARY KEY,
+        user_id    TEXT    NOT NULL REFERENCES users(user_id),
+        created_at INTEGER NOT NULL
+      );
+      CREATE INDEX user_wallets_user ON user_wallets(user_id);
     `),
   },
 ];

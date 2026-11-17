@@ -52,8 +52,8 @@ const USER = privateKeyToAccount('0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed
 const ALICE = '0x70997970C51812dc3A010C7d01b50e0d17dc79C8';
 const BOB = '0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC';
 const DOMAIN = 'app.example';
-/** The signed-in user: tickets belong to the wallet (userId = lowercase address). */
-const CONTEXT: HostContext = { userId: USER.address.toLowerCase(), walletId: USER.address.toLowerCase(), sessionId: 'e2e', source: 'USER' };
+/** Tickets belong to the signed-in account and its linked wallet. */
+let CONTEXT: HostContext;
 
 let chain: SourceChain;
 let dir: string;
@@ -114,11 +114,14 @@ before(async () => {
   const port = (server.address() as AddressInfo).port;
   api = `http://127.0.0.1:${port}/execution`;
   wsUrl = `ws://127.0.0.1:${port}${WS_PATH}`;
-  // Sign in with the wallet, as the app does (SIWE): the session's userId is the wallet address.
+  // Sign up and complete both login steps, including wallet ownership (SIWE).
+  const { userId } = await auth.signUp('execution-user', 'execution-test-password');
+  const { loginToken } = await auth.logIn('execution-user', 'execution-test-password');
+  CONTEXT = { userId, walletId: USER.address.toLowerCase(), sessionId: 'e2e', source: 'USER' };
   const message = createSiweMessage({
     domain: DOMAIN, address: USER.address, uri: `https://${DOMAIN}`, version: '1', chainId: 31337, nonce: auth.createNonce(),
   });
-  token = await auth.signIn(message, await USER.signMessage({ message }), 'eoa');
+  token = await auth.signIn(loginToken, message, await USER.signMessage({ message }), 'eoa');
 });
 
 after(async () => {

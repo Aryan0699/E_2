@@ -4,7 +4,8 @@ import type { Auth } from '../auth.js';
 import { createExecutionRequestHandler, type ExecutionService } from '../execution/index.js';
 import type { InputFirewall } from '../firewall/index.js';
 import type { Logger } from '../logger/logger.js';
-import { chatHistoryRepository } from '../repositories/chat-history.repository.js';
+import { phonebookRoutes } from './routes/phonebook.routes.js';
+import { PhonebookService } from './services/phonebook.service.js';
 import { errorHandler, notFound } from './middleware/error-handler.js';
 import { requestId } from './middleware/request-id.js';
 import { requestLogger } from './middleware/request-logger.js';
@@ -19,6 +20,7 @@ import type { UploadStore } from './services/upload-store.js';
 import type { PolicyService } from './services/policy.service.js';
 import type { SessionSockets } from './ws/session-sockets.js';
 import { hostContextOf } from './ws/handlers/ticket.handlers.js';
+import { chatHistoryRepository } from '../repositories/chat-history.repository.js';
 
 export interface AppDeps {
   readonly auth: Auth;
@@ -93,6 +95,8 @@ export function createApp(deps: AppDeps): Express {
   );
   // Images and PDFs never go over the WebSocket: upload here, then reference the uploadId in the chat message.
   app.use('/chat/uploads', uploadRoutes({ auth: deps.auth, uploads: deps.uploads }));
+  app.use('/phonebook', phonebookRoutes({ auth: deps.auth, phonebook: new PhonebookService() }));
+  if (deps.policy) app.use('/policy', policyRoutes({ auth: deps.auth, policy: deps.policy }));
   // Stop a running prompt, and see which are running (for the Stop button).
   app.use('/chat/runs', cancelPromptRoutes({ auth: deps.auth, runs: deps.runs }));
   // Delete a chat's history (and, with ?transactions=true, its transaction records).
@@ -100,7 +104,6 @@ export function createApp(deps: AppDeps): Express {
     '/chat/sessions',
     deleteChatHistoryRoutes({ auth: deps.auth, history: chatHistoryRepository, runs: deps.runs }),
   );
-  if (deps.policy) app.use('/policy', policyRoutes({ auth: deps.auth, policy: deps.policy }));
 
   app.use(notFound());
   app.use(errorHandler(deps.logger.child({ module: 'http' })));

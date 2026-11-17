@@ -33,7 +33,7 @@ test('migration 19 moves user-wide limits into the existing policy table', (t) =
   assert.deepEqual(runMigrations(db, APP_MIGRATIONS.slice(0, 18), logger), [18]);
   db.prepare('INSERT INTO user_across_wallet_limits (user_id, limits_json, updated_at) VALUES (?, ?, ?)')
     .run('alice', '{"version":"1","dailyTransLimitAcrossWallets":[],"monthlyTransLimitAcrossWallets":[]}', 123);
-  assert.deepEqual(runMigrations(db, APP_MIGRATIONS, logger), [19]);
+  assert.deepEqual(runMigrations(db, APP_MIGRATIONS, logger), [19, 20, 21]);
   assert.deepEqual(db.prepare('SELECT user_id, wallet_id, policy_json, updated_at FROM user_policy_configs WHERE user_id = ?').all('alice'), [
     { user_id: 'alice', wallet_id: '*', policy_json: '{"version":"1","dailyTransLimitAcrossWallets":[],"monthlyTransLimitAcrossWallets":[]}', updated_at: 123 },
   ]);
