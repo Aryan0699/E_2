@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import type { ChatHistoryMessage } from '../../chat/agent-runtime.js';
+import type { ChatOutbound, ChatSummary } from '../../chat/chat.service.js';
 import type { TicketUpdate } from '../../execution/execution-events.js';
 
 /** URL path the WebSocket is served on. */
@@ -63,4 +65,25 @@ export type ServerMessage =
     readonly code: string;
     readonly message: string;
     readonly issues?: readonly { readonly path: string; readonly message: string }[];
+  }
+  | ChatServerMessage;
+
+/**
+ * Chat messages. Every one carries `replyTo` (the client's chat.* message id). A chat.send
+ * produces: chat.accepted, chat.status*, optional chat.warning, then exactly one of
+ * chat.answer | chat.question | chat.blocked | chat.error. Errors raised before acceptance
+ * (not your chat, busy, too long, ...) arrive as a plain `error` instead.
+ */
+export type ChatServerMessage =
+  | (ChatOutbound & { readonly replyTo: string })
+  | { readonly type: 'chat.created'; readonly replyTo: string; readonly chatSessionId: string }
+  | { readonly type: 'chat.list.result'; readonly replyTo: string; readonly chats: readonly ChatSummary[] }
+  | { readonly type: 'chat.history.result'; readonly replyTo: string; readonly chatSessionId: string; readonly messages: readonly ChatHistoryMessage[] }
+  | {
+    readonly type: 'chat.cancelled';
+    readonly replyTo: string;
+    readonly chatSessionId: string;
+    /** 'turn': a running reply was told to stop (its own chat.answer follows). 'question': a pending question was dropped. */
+    readonly cancelled: 'turn' | 'question' | 'nothing';
+    readonly text?: string;
   };

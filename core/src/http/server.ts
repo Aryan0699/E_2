@@ -1,6 +1,14 @@
 import { createServer } from 'node:http';
+import { pathToFileURL } from 'node:url';
 import { createPublicClient, http } from 'viem';
 import { Auth } from '../auth.js';
+import type { ChatAgentRuntime, CreateChatAgentRuntime, ReferenceGate } from '../chat/agent-runtime.js';
+import { createReferenceGate } from '../chat/reference-gate.js';
+import { createVaultResolver, ensLookup } from '../chat/vault-resolver.js';
+import { ChatService } from '../chat/chat.service.js';
+import { assertChatOwner, createChatSession, listChatSessions, recoverInterruptedRuns } from '../chat/chat-sessions.js';
+import { initDatabase } from '../db/index.js';
+import type { Logger } from '../logger/logger.js';
 import { ConfigError, loadConfig, setConfig, type AppConfig } from '../config/env.js';
 import { createFirewallContainer } from '../container.js';
 import { closeDatabase, getDb } from '../db/index.js';
@@ -13,6 +21,7 @@ import { DbUserStore } from '../users/database.js';
 import { createApp } from './app.js';
 import { RunRegistry } from './services/cancel_prompt.registry.js';
 import { UploadStore } from './services/upload-store.js';
+import { chatHandlers } from './ws/handlers/chat.handlers.js';
 import { createTicketHandlers } from './ws/handlers/ticket.handlers.js';
 import { createPolicyService } from './services/policy.service.js';
 import { attachWebSocket } from './ws/ws-server.js';
@@ -34,6 +43,18 @@ function requireServerConfig(config: AppConfig) {
     chainIds: config.auth.chainIds!,
     rpcUrl: config.auth.rpcUrl!,
   };
+}
+
+/**
+ * Loads the agent runtime named by CHAT_AGENT_MODULE. A dynamic import keeps agent code out
+ * of core's static import graph and build; the shape is checked here because the import is untyped.
+ */
+async function loadChatRuntime(modulePath: string, logger: Logger, references: ReferenceGate): Promise<ChatAgentRuntime> {
+  const mod = (await import(pathToFileURL(modulePath).href)) as { createChatAgentRuntime?: unknown };
+  if (typeof mod.createChatAgentRuntime !== 'function') {
+    throw new Error(`CHAT_AGENT_MODULE ${modulePath} does not export a createChatAgentRuntime function`);
+  }
+  return (mod.createChatAgentRuntime as CreateChatAgentRuntime)({ logger: logger.child({ module: 'agent' }), references });
 }
 
 /**
@@ -62,12 +83,19 @@ async function main(): Promise<void> {
   setLogger(logger);
   const { siweDomain, chainIds, rpcUrl } = requireServerConfig(config);
 
+  // The app DB is owned by this process: opened here (applying migrations), closed last at
+  // shutdown. The in-process agent shares this one connection and never closes it.
+  initDatabase();
+  const recovered = recoverInterruptedRuns();
+  if (recovered > 0) logger.warn({ recovered }, 'marked chat runs cut off by the last shutdown as failed');
+
   // Built once and shared: they hold a DB connection, a Python process and in-memory sessions.
   const container = createFirewallContainer(config, logger);
   const auth = new Auth({
     domain: siweDomain,
     chainIds,
     client: createPublicClient({ transport: http(rpcUrl) }),
+    sessionTtlMs: config.auth.sessionTtlMs,
     users: new DbUserStore(),
     ...loginLimits(),
   });
@@ -76,6 +104,24 @@ async function main(): Promise<void> {
   const policy = createPolicyService(userPolicyStore, acrossWalletPolicyStore);
   // One shared instance: the stop routes and (later) the chat handler that starts runs must use the same one.
   const runs = new RunRegistry();
+  // Tool calls see real values only through this gate: placeholder → resolve step (writes the
+  // vault's tool_resolutions; ENS names via mainnet RPC) → value; tool output is masked again.
+  const resolver = createVaultResolver(container.vault, ensLookup(config.execution.rpcUrls[1]));
+  const references = createReferenceGate({ vault: container.vault, resolver });
+
+  // Starts the agent (and its MCP tool server child) before accepting connections.
+  const runtime = await loadChatRuntime(config.chat.agentModule, logger, references);
+  let firewallReady = false;
+  const chat = new ChatService({
+    runtime,
+    firewall: container.firewall,
+    firewallReady: () => firewallReady,
+    runs,
+    vault: container.vault,
+    sessions: { create: (userId) => createChatSession(userId), assertOwner: assertChatOwner, list: listChatSessions },
+    logger,
+    limits: config.chat,
+  });
   // Execution tickets: the service (review, approve, report a step, reject), the event bus every change is published
   // on (pushed to clients over the WebSocket), and the watcher that verifies sent steps on chain in the background.
   getDb(); // open (and migrate) the app database before the watcher resumes pending steps
@@ -105,7 +151,10 @@ async function main(): Promise<void> {
     logger,
     allowedOrigins: config.http.allowedOrigins,
     maxPayload: config.firewall.maxMessageBytes,
-    handlers: [...createTicketHandlers({ service: execution.service, events: execution.events })],
+    handlers: [
+      ...chatHandlers(chat, config.chat),
+      ...createTicketHandlers({ service: execution.service, events: execution.events }),
+    ],
   });
 
   try {
@@ -117,8 +166,9 @@ async function main(): Promise<void> {
       });
     });
   } catch (err) {
-    // e.g. port already in use: release the vault DB before exiting.
+    // e.g. port already in use: release the agent, the vault DB and the app DB before exiting.
     await ws.close();
+    await runtime.close();
     await container.close();
     closeDatabase();
     throw err;
@@ -130,7 +180,10 @@ async function main(): Promise<void> {
   // /health/ready, instead of leaving the port closed with no way to tell why.
   container.firewall
     .start()
-    .then(() => logger.info('firewall ready'))
+    .then(() => {
+      firewallReady = true;
+      logger.info('firewall ready');
+    })
     .catch((err: unknown) => logger.error({ err }, 'firewall failed to start; /health/ready will report not_ready'));
 
   let shuttingDown = false;
@@ -156,9 +209,10 @@ async function main(): Promise<void> {
         server.close(() => resolve());
         server.closeIdleConnections();
       });
+      await runtime.close(); // the agent and its MCP child; leaves the shared app DB open
       await execution.watcher.stop();
       await container.close(); // stops the Python worker and the vault DB
-      closeDatabase(); // the app database (tickets, runs)
+      closeDatabase(); // last: nothing uses the app DB any more
       logger.info('shutdown complete');
       process.exit(0);
     } catch (err) {

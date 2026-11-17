@@ -18,6 +18,7 @@
     "test:execution-e2e": "RUN_EXECUTION_E2E=1 node --env-file-if-exists=.env --import tsx --test \"test/integration/execution/*.test.ts\"",
     "db:seed": "node --env-file-if-exists=.env --import tsx scripts/seed-dev-data.ts",
     "http": "node --env-file-if-exists=.env --import tsx src/http/server.ts",
+    "chat:client": "node --env-file-if-exists=.env --import tsx scripts/chat-client.ts",
     "mcp:check": "node --env-file-if-exists=.env --import tsx scripts/check-mcp.ts",
     "aborts:list": "node --env-file-if-exists=.env --import tsx scripts/list-aborts.ts"
   },

@@ -488,4 +488,17 @@ export const APP_MIGRATIONS: readonly Migration[] = [
       CREATE INDEX user_wallets_user ON user_wallets(user_id);
     `),
   },
+   {
+    // Owned by agents/openai-sdk + core/src/chat. Links each agent run to the input-firewall
+    // trace that let its prompt through. (Chat ownership, agent_sessions.user_id, comes from
+    // migration 15; the chat route sets it to the login's userId and checks it on every chat.* call.)
+    version: 22,
+    name: 'agent_chat_ownership',
+    up: (db) => db.exec(`
+      ALTER TABLE agent_runs ADD COLUMN firewall_verdict TEXT
+        CHECK (firewall_verdict IS NULL OR firewall_verdict IN ('ALLOW', 'SUSPICIOUS'));
+      ALTER TABLE agent_runs ADD COLUMN firewall_trace_id TEXT;
+    `),
+  },
+
 ];
