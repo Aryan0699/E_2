@@ -52,6 +52,44 @@ function adapter() {
   return { engine: createPolicyEngineAdapter({ user, phoneBook, onDecision: (record) => records.push(record) }), records };
 }
 
+test('pre-batch passes the same trusted user and wallet IDs to policy and history readers', async () => {
+  const context = { ...CONTEXT, userId: 'stable-user-42', walletId: ACCOUNT.toLowerCase() };
+  const calls: unknown[] = [];
+  const limited = { ...user, dailySpendingLimits: [{ chainId: 31337, asset: 'native', amount: '10' }] };
+  const engine = createPolicyEngineAdapter({
+    getUserPolicy: (userId, walletId) => {
+      calls.push(['wallet-policy', userId, walletId]);
+      return limited;
+    },
+    getAcrossWalletLimits: (userId) => {
+      calls.push(['user-policy', userId]);
+      return {
+        version: '1',
+        dailyTransLimitAcrossWallets: [{ chainId: 31337, asset: 'native', amount: '10' }],
+        monthlyTransLimitAcrossWallets: [],
+      };
+    },
+    phoneBook,
+    history: {
+      sumSince: ({ userId, walletId }) => {
+        calls.push(['wallet-history', userId, walletId]);
+        return 0n;
+      },
+      sumAcrossWalletsSince: ({ userId }) => {
+        calls.push(['user-history', userId]);
+        return 0n;
+      },
+    },
+  });
+  assert.deepEqual(await engine.evaluatePreBatch!(intent([{ to: FRIEND, value: 1n }]), context), { allowed: true });
+  assert.deepEqual(calls, [
+    ['wallet-policy', context.userId, context.walletId],
+    ['user-policy', context.userId],
+    ['wallet-history', context.userId, context.walletId],
+    ['user-history', context.userId],
+  ]);
+});
+
 test('complete-prompt limit stops the orchestrator before the step loop', async () => {
   const harness = new Harness();
   const limited = { ...user, maximumPromptAmounts: [{ chainId: 31337, asset: 'native', amount: '5' }] };

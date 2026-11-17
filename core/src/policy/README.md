@@ -46,6 +46,8 @@ single check caused the result.
 | Transaction ≤ prompt configuration | `15` |
 | Prompt ≤ daily configuration | `16` |
 | Transaction ≤ daily configuration without a prompt cap | `17` |
+| Rolling 24-hour spending across all user wallets | `24` |
+| Rolling 30-day spending across all user wallets | `25` |
 
 Unavailable history uses the corresponding spending policy ID. IDs `18`–`20`
 cover batch evaluation failure, invalid configuration format, and the disabled
@@ -74,6 +76,20 @@ before its step loop. Amounts use atomic units and are grouped by chain and asse
    `MONTHLY_USAGE_UNAVAILABLE`. This is exactly 30 rolling 24-hour periods, not a
    calendar month or an IST month boundary. An available history table with no
    matching rows contributes zero prior spending.
+4. **Rolling 24-hour spending across wallets** — adds transaction amounts for
+   every wallet recorded under the same `userId`, chain, and asset, then adds
+   the current prompt once. It compares the result with
+   `dailyTransLimitAcrossWallets`. Exceeding the limit returns
+   `DAILY_ACROSS_WALLETS_LIMIT_EXCEEDED` (policy ID `24`). Missing or unreadable
+   history for a matching configured limit returns
+   `DAILY_ACROSS_WALLETS_USAGE_UNAVAILABLE` with the same ID.
+5. **Rolling 30-day spending across wallets** — performs the same calculation
+   over 30 rolling days using `monthlyTransLimitAcrossWallets`. Exceeding the
+   limit returns `MONTHLY_ACROSS_WALLETS_LIMIT_EXCEEDED` (policy ID `25`);
+   unavailable history returns `MONTHLY_ACROSS_WALLETS_USAGE_UNAVAILABLE`.
+
+Both across-wallet caps are per chain and asset. An empty array disables that
+cap. Pre-batch remains fail-fast: it returns the first failed check.
 
 Any pre-batch failure stops the request before the step loop. The production transaction
 table is being built separately; `transaction-history.fixture.ts` is test-only.
@@ -152,8 +168,10 @@ application database (`APP_DB_PATH`, default `core/data/app.db`). Each row is ke
 by `(user_id, wallet_id)`. The API takes both from the authenticated session; callers
 cannot choose either ID in a policy request. Migration 16 creates the table, and
 migration 17 adds the wallet key. Existing rows are assigned a wallet ID from their
-old user ID, which was the wallet address. The current wallet sign-in still uses the
-wallet address as `userId`; a future shared user identity must be supplied by auth.
+old user ID, which was the wallet address. A reserved `wallet_id = '*'` row stores
+the user-wide limits; real wallet policy rows use wallet addresses. The current
+wallet sign-in still uses the wallet address as `userId`; a future shared user
+identity must be supplied by auth.
 
 - `GET /policy` requires a user session and returns `{ "policy": null }` until
   that user has saved a policy for the authenticated wallet. Afterwards it returns
@@ -172,12 +190,25 @@ wallet address as `userId`; a future shared user identity must be supplied by au
   shapes return HTTP 400 through the shared HTTP error handler.
 - Autopay cannot be set through this API while its permission flow is inactive.
   Saved policies include the disabled value internally.
+- `GET /policy/across-wallets` returns `{ "limits": null }` before the user
+  configures any user-wide limits. `PUT /policy/across-wallets` accepts partial
+  updates to `dailyTransLimitAcrossWallets` and
+  `monthlyTransLimitAcrossWallets`. Each is an array of
+  `{ "chainId": 1, "asset": "native", "amount": "100" }` entries. The first
+  update defaults omitted arrays to empty; later updates preserve them.
+  These settings are shared by all wallets under the authenticated `userId`
+  and stored in `user_policy_configs` with reserved `wallet_id = '*'`.
+  Migration 19 moves any earlier user-wide rows from the separate limits table
+  into this table and removes that table. Duplicate limits
+  for a chain and asset return HTTP 422 without changing the saved row.
 
 The orchestrator policy adapter can read the saved policy with
 `getUserPolicy: userPolicyStore.get`. The trusted host context supplies both
 `userId` and `walletId`; the adapter reads that pair once per resolved intent and
 denies a transaction if it has no policy. Rolling spending queries also include
-both IDs. The HTTP server does not currently create the transaction proposal
+both IDs. Database-backed adapters must also receive
+`getAcrossWalletLimits: acrossWalletPolicyStore.get` so user-wide caps are checked.
+The HTTP server does not currently create the transaction proposal
 runtime; its startup path only serves the policy API.
 
 The legacy local files remain available for CLI runs and test fixtures:

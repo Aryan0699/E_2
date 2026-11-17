@@ -2,6 +2,7 @@ import {
   evaluatePostPolicy,
   evaluatePrePolicy,
   evaluateBatchLimits,
+  type AcrossWalletLimits,
   type PhoneBook,
   type PolicyCheckResult,
   type PolicyRequest,
@@ -26,6 +27,10 @@ export interface PolicyEngineAdapterOptions {
   readonly user?: UserConfigurables;
   /** Database-backed policy lookup for authenticated requests. */
   readonly getUserPolicy?: (userId: string, walletId: string) => UserConfigurables | null;
+  /** User-wide limits must be supplied alongside database-backed wallet policies. */
+  readonly getAcrossWalletLimits?: (userId: string) => AcrossWalletLimits | null;
+  /** Fixed user-wide limits for CLI/tests. */
+  readonly acrossWallets?: AcrossWalletLimits;
   readonly phoneBook: PhoneBook;
   /** Required when rolling 24-hour limits are configured. */
   readonly history?: TransactionHistoryReader;
@@ -48,6 +53,7 @@ export interface PolicyEngineAdapterOptions {
  */
 export function createPolicyEngineAdapter(options: PolicyEngineAdapterOptions): PolicyEngine {
   if (!options.user && !options.getUserPolicy) throw new Error('A policy source is required');
+  if (options.getUserPolicy && !options.getAcrossWalletLimits) throw new Error('A user-wide policy source is required');
   // Keep one policy snapshot per resolved intent and trusted identity pair.
   const snapshots = new WeakMap<ExecutionIntent, Map<string, UserConfigurables | null>>();
   const userFor = (intent: ExecutionIntent, context: HostContext): UserConfigurables | null => {
@@ -81,7 +87,8 @@ export function createPolicyEngineAdapter(options: PolicyEngineAdapterOptions): 
       const user = userFor(resolvedIntent, context);
       if (!user) return missingPolicy('pre_policy', null, resolvedIntent.requestId);
       const request = toPolicyRequest(resolvedIntent, context, resolvedIntent.steps.map((_, offset) => offset + 1));
-      return decide('pre_policy', null, resolvedIntent.requestId, evaluateBatchLimits(request, user, options.history, options.nowNs?.()));
+      const acrossWallets = options.acrossWallets ?? options.getAcrossWalletLimits?.(context.userId) ?? null;
+      return decide('pre_policy', null, resolvedIntent.requestId, evaluateBatchLimits(request, user, options.history, options.nowNs?.(), acrossWallets));
     },
     async evaluatePreSimulation({ stepIndex, resolvedIntent }, context: HostContext) {
       const user = userFor(resolvedIntent, context);
@@ -172,6 +179,10 @@ const POLICY_MESSAGES: Readonly<Record<string, string>> = {
   daily_spending_limit_exceeded: 'Transactions in the past 24 hours plus this prompt exceed your configured limit.',
   monthly_usage_unavailable: 'Transaction history is unavailable.',
   monthly_spending_limit_exceeded: 'Transactions in the past 30 days plus this prompt exceed your configured limit.',
+  daily_across_wallets_usage_unavailable: 'Transaction history across your wallets is unavailable.',
+  daily_across_wallets_limit_exceeded: 'Transactions across your wallets in the past 24 hours plus this prompt exceed your configured limit.',
+  monthly_across_wallets_usage_unavailable: 'Transaction history across your wallets is unavailable.',
+  monthly_across_wallets_limit_exceeded: 'Transactions across your wallets in the past 30 days plus this prompt exceed your configured limit.',
   batch_limit_unavailable: 'Batch limits could not be evaluated safely.',
   gas_limit_exceeded: 'The simulated maximum gas cost exceeds your configured limit.',
   invalid_gas_report: 'The simulation contains an invalid gas value.',

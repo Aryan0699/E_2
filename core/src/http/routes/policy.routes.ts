@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import type { Auth } from '../../auth.js';
-import { PolicyUpdateSchema } from '../../policy/config-loader.js';
+import { AcrossWalletLimitsUpdateSchema, PolicyUpdateSchema } from '../../policy/config-loader.js';
 import { createPolicyController } from '../controllers/policy.controller.js';
 import { authenticate } from '../middleware/authenticate.js';
 import { validateBody } from '../middleware/validate.js';
@@ -13,5 +13,7 @@ export function policyRoutes(deps: { readonly auth: Auth; readonly policy: Polic
 
   router.get('/', user, controller.get);
   router.put('/', user, validateBody(PolicyUpdateSchema), controller.put);
+  router.get('/across-wallets', user, controller.getAcrossWallets);
+  router.put('/across-wallets', user, validateBody(AcrossWalletLimitsUpdateSchema), controller.putAcrossWallets);
   return router;
 }

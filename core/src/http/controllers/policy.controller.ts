@@ -1,5 +1,5 @@
 import type { RequestHandler } from 'express';
-import type { PolicyService, PolicyUpdate } from '../services/policy.service.js';
+import type { AcrossWalletLimitsUpdate, PolicyService, PolicyUpdate } from '../services/policy.service.js';
 
 export function createPolicyController(policy: PolicyService) {
   const get: RequestHandler = (req, res) => {
@@ -11,5 +11,14 @@ export function createPolicyController(policy: PolicyService) {
     res.status(result.success ? 200 : 422).json(result);
   };
 
-  return { get, put };
+  const getAcrossWallets: RequestHandler = (req, res) => {
+    res.json({ limits: policy.getAcrossWallets(req.auth!.session.userId) });
+  };
+
+  const putAcrossWallets: RequestHandler = (req, res) => {
+    const result = policy.updateAcrossWallets(req.auth!.session.userId, req.body as AcrossWalletLimitsUpdate);
+    res.status(result.success ? 200 : 422).json(result);
+  };
+
+  return { get, put, getAcrossWallets, putAcrossWallets };
 }

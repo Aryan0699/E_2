@@ -432,4 +432,27 @@ export const APP_MIGRATIONS: readonly Migration[] = [
       ALTER TABLE user_policy_configs_new RENAME TO user_policy_configs;
     `),
   },
+  {
+    version: 18,
+    name: 'create_across_wallet_policy_limits',
+    up: (db) => db.exec(`
+      CREATE TABLE user_across_wallet_limits (
+        user_id     TEXT    PRIMARY KEY,
+        limits_json TEXT    NOT NULL CHECK (json_valid(limits_json)),
+        updated_at  INTEGER NOT NULL
+      );
+    `),
+  },
+  {
+    version: 19,
+    name: 'combine_user_and_wallet_policy_rows',
+    // Preserve any user-wide settings saved before both policy scopes shared one table.
+    up: (db) => db.exec(`
+      INSERT INTO user_policy_configs (user_id, wallet_id, policy_json, updated_at)
+      SELECT user_id, '*', limits_json, updated_at FROM user_across_wallet_limits WHERE 1
+      ON CONFLICT(user_id, wallet_id) DO UPDATE
+      SET policy_json = excluded.policy_json, updated_at = excluded.updated_at;
+      DROP TABLE user_across_wallet_limits;
+    `),
+  },
 ];

@@ -15,6 +15,7 @@ export function dummyTransactionHistory(): {
   const insert = db.prepare('INSERT INTO transaction_history VALUES (?, ?, ?, ?, ?, ?, ?)');
   // Fixed-width decimal text retains numeric ordering beyond SQLite's signed 64-bit integer range.
   const select = db.prepare('SELECT amount FROM transaction_history WHERE user_id = ? AND wallet_id = ? AND chain_id = ? AND asset = ? AND timestamp_ns >= ? AND timestamp_ns <= ?');
+  const selectAcrossWallets = db.prepare('SELECT wallet_id, amount FROM transaction_history WHERE user_id = ? AND chain_id = ? AND asset = ? AND timestamp_ns >= ? AND timestamp_ns <= ?');
   const epochText = (value: bigint) => value.toString().padStart(20, '0');
   return {
     insert: (row) => { insert.run(row.id, row.userId, row.walletId.toLowerCase(), row.chainId, row.asset.toLowerCase(), row.amount, epochText(row.timestampNs)); },
@@ -22,6 +23,12 @@ export function dummyTransactionHistory(): {
       sumSince: ({ userId, walletId, chainId, asset, fromNs, toNs }) => {
         const rows = select.all(userId, walletId.toLowerCase(), chainId, asset.toLowerCase(), epochText(fromNs), epochText(toNs)) as { amount: string }[];
         return rows.reduce((sum, row) => sum + BigInt(row.amount), 0n);
+      },
+      sumAcrossWalletsSince: ({ userId, chainId, asset, fromNs, toNs }) => {
+        const rows = selectAcrossWallets.all(userId, chainId, asset.toLowerCase(), epochText(fromNs), epochText(toNs)) as { wallet_id: string; amount: string }[];
+        const totals = new Map<string, bigint>();
+        for (const row of rows) totals.set(row.wallet_id, (totals.get(row.wallet_id) ?? 0n) + BigInt(row.amount));
+        return [...totals.values()].reduce((sum, amount) => sum + amount, 0n);
       },
     },
     close: () => db.close(),

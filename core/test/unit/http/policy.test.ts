@@ -8,13 +8,14 @@ import { after, before, test } from 'node:test';
 import express from 'express';
 
 import { AuthError, type Auth, type Session } from '../../../src/auth.js';
-import { closeDatabase, initDatabase } from '../../../src/db/index.js';
+import { closeDatabase, initDatabase, queryOne } from '../../../src/db/index.js';
 import { errorHandler } from '../../../src/http/middleware/error-handler.js';
 import { requestId } from '../../../src/http/middleware/request-id.js';
 import { policyRoutes } from '../../../src/http/routes/policy.routes.js';
 import { createPolicyService } from '../../../src/http/services/policy.service.js';
 import { createLogger } from '../../../src/logger/logger.js';
 import { createPolicyEngineAdapter } from '../../../src/orchestrator/adapters/policy-engine.adapter.js';
+import { acrossWalletPolicyStore } from '../../../src/repositories/across-wallet-policy.repository.js';
 import { userPolicyStore } from '../../../src/repositories/user-policy.repository.js';
 import { ExecutionIntentSchema } from '../../../src/simulator/index.js';
 import { StaticKeyProvider, testConfig, testLogger } from '../../helpers.js';
@@ -53,7 +54,7 @@ before(async () => {
   const app = express();
   app.use(requestId());
   app.use(express.json({ limit: '32kb' }));
-  app.use('/policy', policyRoutes({ auth, policy: createPolicyService(userPolicyStore) }));
+  app.use('/policy', policyRoutes({ auth, policy: createPolicyService(userPolicyStore, acrossWalletPolicyStore) }));
   app.use(errorHandler(createLogger({ level: 'fatal', pretty: false, fd: 2 })));
   server = createServer(app);
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -72,6 +73,49 @@ const get = (user: string) => fetch(base, { headers: headers(user) });
 test('policy routes require a user session', async () => {
   assert.equal((await fetch(base)).status, 401);
   assert.equal((await fetch(base, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: '{}' })).status, 401);
+  assert.equal((await fetch(`${base}/across-wallets`)).status, 401);
+});
+
+test('user-wide limits are shared by this user’s wallets and isolated from another user', async () => {
+  assert.deepEqual(await (await fetch(`${base}/across-wallets`, { headers: headers('alice') })).json(), { limits: null });
+  const saved = await fetch(`${base}/across-wallets`, {
+    method: 'PUT', headers: headers('alice'),
+    body: JSON.stringify({ dailyTransLimitAcrossWallets: [{ chainId: 31337, asset: 'native', amount: '20' }] }),
+  });
+  assert.equal(saved.status, 200);
+  const expected = { version: '1', dailyTransLimitAcrossWallets: [{ chainId: 31337, asset: 'native', amount: '20' }], monthlyTransLimitAcrossWallets: [] };
+  assert.deepEqual(await saved.json(), { success: true, limits: expected });
+  assert.deepEqual(await (await fetch(`${base}/across-wallets`, { headers: headers('alice-wallet2') })).json(), { limits: expected });
+  assert.deepEqual(await (await fetch(`${base}/across-wallets`, { headers: headers('bob') })).json(), { limits: null });
+  const updated = await fetch(`${base}/across-wallets`, {
+    method: 'PUT', headers: headers('alice-wallet2'),
+    body: JSON.stringify({ monthlyTransLimitAcrossWallets: [{ chainId: 31337, asset: 'native', amount: '100' }] }),
+  });
+  assert.equal(updated.status, 200);
+  assert.deepEqual(await (await fetch(`${base}/across-wallets`, { headers: headers('alice') })).json(), {
+    limits: { ...expected, monthlyTransLimitAcrossWallets: [{ chainId: 31337, asset: 'native', amount: '100' }] },
+  });
+  const globalRow = queryOne<{ wallet_id: string }>(
+    'SELECT wallet_id FROM user_policy_configs WHERE user_id = ? AND wallet_id = ?', ['alice', '*'],
+  );
+  assert.deepEqual(globalRow, { wallet_id: '*' });
+  assert.equal(queryOne<{ total: number }>(
+    "SELECT count(*) AS total FROM sqlite_master WHERE type = 'table' AND name = 'user_across_wallet_limits'",
+  )?.total, 0);
+});
+
+test('an invalid user-wide update returns a reason and leaves saved limits intact', async () => {
+  const before = await (await fetch(`${base}/across-wallets`, { headers: headers('alice') })).json();
+  const failed = await fetch(`${base}/across-wallets`, {
+    method: 'PUT', headers: headers('alice'),
+    body: JSON.stringify({ dailyTransLimitAcrossWallets: [
+      { chainId: 31337, asset: 'native', amount: '10' },
+      { chainId: 31337, asset: 'native', amount: '20' },
+    ] }),
+  });
+  assert.equal(failed.status, 422);
+  assert.equal((await failed.json() as { success: boolean; policyId: number }).policyId, 19);
+  assert.deepEqual(await (await fetch(`${base}/across-wallets`, { headers: headers('alice') })).json(), before);
 });
 
 test('first PUT requires a complete policy and saves it only after validation', async () => {
@@ -137,8 +181,9 @@ test('valid partial PUT changes only supplied fields; autopay cannot be enabled'
 test('the adapter reads the saved user policy and denies users without one', async () => {
   const engine = createPolicyEngineAdapter({
     getUserPolicy: userPolicyStore.get,
+    getAcrossWalletLimits: acrossWalletPolicyStore.get,
     phoneBook: { version: '1', blocked: [] },
-    history: { sumSince: () => 0n },
+    history: { sumSince: () => 0n, sumAcrossWalletsSince: () => 0n },
   });
   const intent = () => ExecutionIntentSchema.parse({
     version: '1', requestId: 'policy-http-test', chainId: 31337,
@@ -166,4 +211,14 @@ test('the adapter reads the saved user policy and denies users without one', asy
   const sameIntent = intent();
   assert.equal((await engine.evaluatePreBatch!(sameIntent, context('alice'))).allowed, false);
   assert.equal((await engine.evaluatePreBatch!(sameIntent, context('alice', SECOND_WALLET))).allowed, true);
+
+  const globalDeny = createPolicyEngineAdapter({
+    getUserPolicy: userPolicyStore.get,
+    getAcrossWalletLimits: acrossWalletPolicyStore.get,
+    phoneBook: { version: '1', blocked: [] },
+    history: { sumSince: () => 0n, sumAcrossWalletsSince: () => 20n },
+  });
+  const acrossDecision = await globalDeny.evaluatePreBatch!(intent(), context('alice', SECOND_WALLET));
+  assert.equal(acrossDecision.allowed, false);
+  if (!acrossDecision.allowed) assert.equal(acrossDecision.policyId, 24);
 });

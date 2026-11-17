@@ -8,6 +8,7 @@ import { createConfiguredExecutionVerifier, createExecutionRuntime } from '../ex
 import { executionTicketStore } from '../repositories/execution-tickets/index.js';
 import { createLogger, setLogger } from '../logger/logger.js';
 import { userPolicyStore } from '../repositories/user-policy.repository.js';
+import { acrossWalletPolicyStore } from '../repositories/across-wallet-policy.repository.js';
 import { createApp } from './app.js';
 import { RunRegistry } from './services/cancel_prompt.registry.js';
 import { UploadStore } from './services/upload-store.js';
@@ -46,7 +47,7 @@ async function main(): Promise<void> {
   const auth = new Auth({ domain: siweDomain, chainIds, client: createPublicClient({ transport: http(rpcUrl) }) });
   const sockets = new SessionSockets();
   const uploads = new UploadStore();
-  const policy = createPolicyService(userPolicyStore);
+  const policy = createPolicyService(userPolicyStore, acrossWalletPolicyStore);
   // One shared instance: the stop routes and (later) the chat handler that starts runs must use the same one.
   const runs = new RunRegistry();
   // Execution tickets: the service (review, approve, report a step, reject), the event bus every change is published

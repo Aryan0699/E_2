@@ -84,6 +84,13 @@ export interface UserConfigurables {
   };
 }
 
+/** One set of limits shared by every wallet belonging to a user. */
+export interface AcrossWalletLimits {
+  readonly version: '1';
+  readonly dailyTransLimitAcrossWallets: readonly AssetLimit[];
+  readonly monthlyTransLimitAcrossWallets: readonly AssetLimit[];
+}
+
 export interface BlockedAddress {
   readonly address: string;
   readonly reason: string;

@@ -1,18 +1,26 @@
 import type { z } from 'zod';
 import {
+  AcrossWalletLimitsUpdateSchema,
   PolicyConfigError,
   PolicyUpdateSchema,
+  parseAcrossWalletLimits,
   parseUserConfigurables,
 } from '../../policy/config-loader.js';
-import type { UserConfigurables } from '../../policy/policy.types.js';
+import type { AcrossWalletLimits, UserConfigurables } from '../../policy/policy.types.js';
 import { validatePolicyLimits } from '../../policy/policy_validator.js';
+import type { AcrossWalletPolicyStore } from '../../repositories/across-wallet-policy.repository.js';
 import type { UserPolicyStore } from '../../repositories/user-policy.repository.js';
 
 export type PolicyUpdate = z.infer<typeof PolicyUpdateSchema>;
+export type AcrossWalletLimitsUpdate = z.infer<typeof AcrossWalletLimitsUpdateSchema>;
 export type VisiblePolicy = Omit<UserConfigurables, 'autopay'>;
 
 export type PolicySaveResult =
   | { readonly success: true; readonly policy: VisiblePolicy }
+  | { readonly success: false; readonly reason: string; readonly policyId: number };
+
+export type AcrossWalletSaveResult =
+  | { readonly success: true; readonly limits: AcrossWalletLimits }
   | { readonly success: false; readonly reason: string; readonly policyId: number };
 
 const INITIAL_FIELDS = [
@@ -31,8 +39,36 @@ function visible(policy: UserConfigurables): VisiblePolicy {
   return fields;
 }
 
-export function createPolicyService(store: UserPolicyStore) {
+export function createPolicyService(store: UserPolicyStore, acrossStore: AcrossWalletPolicyStore) {
   return {
+    getAcrossWallets(userId: string): AcrossWalletLimits | null {
+      return acrossStore.get(userId);
+    },
+
+    updateAcrossWallets(userId: string, input: AcrossWalletLimitsUpdate): AcrossWalletSaveResult {
+      const changes = AcrossWalletLimitsUpdateSchema.parse(input);
+      try {
+        const limits = acrossStore.update(userId, (current) => {
+          try {
+            return parseAcrossWalletLimits({
+              version: '1',
+              dailyTransLimitAcrossWallets: [],
+              monthlyTransLimitAcrossWallets: [],
+              ...current,
+              ...changes,
+            }, '<across-wallet policy update>');
+          } catch (error) {
+            if (!(error instanceof PolicyConfigError)) throw error;
+            throw new PolicyRejected(error.issues.join('; '), 19);
+          }
+        });
+        return { success: true, limits };
+      } catch (error) {
+        if (error instanceof PolicyRejected) return { success: false, reason: error.reason, policyId: error.policyId };
+        throw error;
+      }
+    },
+
     get(userId: string, walletId: string): VisiblePolicy | null {
       const policy = store.get(userId, walletId);
       return policy ? visible(policy) : null;

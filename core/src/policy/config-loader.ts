@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import { z } from 'zod';
-import { ACCOUNT_TYPES, OPERATION_KINDS, type PhoneBook, type UserConfigurables } from './policy.types.js';
+import { ACCOUNT_TYPES, OPERATION_KINDS, type AcrossWalletLimits, type PhoneBook, type UserConfigurables } from './policy.types.js';
 
 const Address = z.string().regex(/^0x[0-9a-fA-F]{40}$/);
 const Uint = z.string().regex(/^(0|[1-9][0-9]*)$/);
@@ -36,6 +36,14 @@ export const PolicyUpdateSchema = UserConfigurablesSchema.omit({ version: true, 
     maximumPromptAmounts: UserConfigurablesSchema.shape.maximumPromptAmounts.unwrap().optional(),
     monthlySpendingLimits: UserConfigurablesSchema.shape.monthlySpendingLimits.unwrap().optional(),
   });
+
+export const AcrossWalletLimitsSchema = z.object({
+  version: z.literal('1'),
+  dailyTransLimitAcrossWallets: z.array(AssetLimitSchema),
+  monthlyTransLimitAcrossWallets: z.array(AssetLimitSchema),
+}).strict();
+
+export const AcrossWalletLimitsUpdateSchema = AcrossWalletLimitsSchema.omit({ version: true }).partial();
 
 const PhoneBookSchema = z
   .object({
@@ -85,6 +93,14 @@ export function parseUserConfigurables(value: unknown, file = '<memory>'): UserC
   ensureUnique(file, parsed.data.maximumPromptAmounts.map((limit) => `${limit.chainId}:${limit.asset}`), 'prompt limit');
   ensureUnique(file, parsed.data.dailySpendingLimits.map((limit) => `${limit.chainId}:${limit.asset}`), 'daily limit');
   ensureUnique(file, parsed.data.monthlySpendingLimits.map((limit) => `${limit.chainId}:${limit.asset}`), 'monthly limit');
+  return parsed.data;
+}
+
+export function parseAcrossWalletLimits(value: unknown, file = '<memory>'): AcrossWalletLimits {
+  const parsed = AcrossWalletLimitsSchema.safeParse(value);
+  if (!parsed.success) throw new PolicyConfigError(file, issues(parsed.error));
+  ensureUnique(file, parsed.data.dailyTransLimitAcrossWallets.map((limit) => `${limit.chainId}:${limit.asset}`), 'across-wallet daily limit');
+  ensureUnique(file, parsed.data.monthlyTransLimitAcrossWallets.map((limit) => `${limit.chainId}:${limit.asset}`), 'across-wallet monthly limit');
   return parsed.data;
 }
 
