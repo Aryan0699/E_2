@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { formatUnits } from 'viem';
 import { useConnect, useConnection, useConnectors, useSendTransaction, useSwitchChain } from 'wagmi';
 
+import type { RealtimeClient } from '../realtime/socket';
 import type { ExecutionApi } from './api.js';
 import { noticeText, reasonText, statusText } from './labels.js';
 import { runTicket, type PendingHashStore, type RunnerOutcome, type RunnerProgress, type WalletPort } from './runner.js';
@@ -54,8 +55,16 @@ const pendingStore: PendingHashStore = (() => {
   };
 })();
 
-export function ExecutionPanel({ api, ticketId }: { readonly api: ExecutionApi; readonly ticketId: string }) {
-  const { update, connected, refused, waitFor } = useTicket(api, ticketId);
+export function ExecutionPanel({
+  api,
+  client,
+  ticketId,
+}: {
+  readonly api: ExecutionApi;
+  readonly client: RealtimeClient;
+  readonly ticketId: string;
+}) {
+  const { update, connected, refused, waitFor } = useTicket(client, ticketId);
   const connection = useConnection();
   const connectors = useConnectors();
   const connect = useConnect();

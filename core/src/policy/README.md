@@ -9,8 +9,8 @@ treats an LLM proposal as user authorization.
 Pre-batch, pre-policy, and post-policy return the same minimal result:
 
 ```ts
-{ success: true, reason: 'success' }
-{ success: false, reason: 'REASON_CODE: Human-readable explanation.' }
+{ success: true, reason: 'success', policyId: null }
+{ success: false, reason: 'REASON_CODE: Human-readable explanation.', policyId: 1 }
 ```
 
 Every deny or user-approval condition is a failed policy result. Each policy call
@@ -23,7 +23,34 @@ The orchestrator's final `result` also includes a `message` for each pre-batch,
 pre-policy, or post-policy denial. Post-policy `failures` include a message for
 each denied step. These are fixed user-facing messages selected by reason code;
 the raw policy reason stays with the host because it may include a private
-phone-book note.
+phone-book note. Denied orchestrator results and each post-policy failure also
+carry the same `policyId`. A passing policy call has `policyId: null` because no
+single check caused the result.
+
+| Check | Policy ID |
+| --- | --- |
+| Prompt amount | `1` |
+| Rolling 24-hour spending | `2` |
+| Rolling 30-day spending | `3` |
+| Non-empty request | `4` |
+| At most ten tasks | `5` |
+| Unique task IDs | `6` |
+| Supported operation | `7` |
+| Allowed chain | `8` |
+| Supported account type | `9` |
+| Valid account address | `10` |
+| Valid recipient address | `11` |
+| Blocked recipient | `12` |
+| Maximum transaction amount | `13` |
+| Maximum gas cost and gas report validity | `14` |
+| Transaction ≤ prompt configuration | `15` |
+| Prompt ≤ daily configuration | `16` |
+| Transaction ≤ daily configuration without a prompt cap | `17` |
+
+Unavailable history uses the corresponding spending policy ID. IDs `18`–`20`
+cover batch evaluation failure, invalid configuration format, and the disabled
+post-policy daily-spending scaffold. IDs `21`–`23` are reserved for the
+commented-out autopay checks. Unknown codes use `0`.
 
 ## Pre-batch policy checks
 
@@ -83,16 +110,10 @@ Pre-policy runs for each reached step after resolution and before that step's si
    exists, the task amount must not exceed it. Exceeding the user's limit
    fails with `TRANSACTION_LIMIT_EXCEEDED`. Equality is allowed. Input structure,
    amount format, and ERC-20 asset validation belong to the orchestrator.
-10. **Autopay enabled** — an autopay task is accepted only when autopay is
-    enabled in the user configuration. Otherwise it fails with
-    `AUTOPAY_DISABLED`.
-11. **Autopay account type** — autopay cannot use an EOA because the application
-    must not hold an EOA signing key. EOA autopay fails with
-    `EOA_AUTOPAY_UNSUPPORTED`; scoped `simple` and `kernel` permissions are
-    supported.
-12. **Maximum autopay transaction amount** — an autopay amount must not exceed
-    the configured autopay limit. Exceeding it fails with
-    `AUTOPAY_LIMIT_EXCEEDED`.
+
+Autopay enforcement is currently inactive. Its enabled, account-type, and
+maximum-amount checks are commented out until the orchestrator carries autopay
+requests and verifies scoped permissions.
 
 The engine intentionally does not validate the LLM JSON Schema. The orchestrator
 owns parsing, amount formatting, asset validation, and other structural validation.

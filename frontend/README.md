@@ -1,6 +1,6 @@
 # Ethereum AI Wallet Agent — frontend
 
-A React + TypeScript + Vite frontend for the Inter IIT wallet-agent demo. The interface preserves the reference’s grey-white and pale blue gradients. Tailwind v4 is configured alongside shared CSS tokens and reusable components.
+A React + TypeScript + Vite frontend for the wallet agent. The interface preserves the reference’s grey-white and pale blue gradients. Tailwind v4 is configured alongside shared CSS tokens and reusable components.
 
 ## Run
 
@@ -19,6 +19,24 @@ npm run lint
 npm test
 npm run build
 ```
+
+## Wallet and execution (connected)
+
+Opening `/?ticket=<id>` shows the review-and-send screen, connected to the real backend (core: `npm run http`):
+
+1. **Connect** a browser wallet (wagmi, injected: MetaMask, Rabby, …).
+2. **Sign in** with it (Sign-In with Ethereum): the wallet signs a short message; the API host returns a session
+   token. Nothing is sent and no gas is spent. The token authorizes the REST calls and the WebSocket.
+3. **Review** what the simulation found, **approve**, then confirm each step in the wallet. Progress is pushed live
+   over the API host's WebSocket (`ticket.subscribe`); approving, reporting a step and rejecting are HTTP POSTs.
+
+Code: `src/features/auth` (sign-in), `src/features/realtime` (the shared WebSocket: auth, resubscribe after a
+reconnect, back-off), `src/features/execution` (API client, runner, screen), `src/features/wallet` (wagmi).
+Settings: `VITE_API_URL` (default `/api`, proxied in dev to `API_PROXY_TARGET`, REST and WebSocket),
+`VITE_CHAIN_IDS` + `VITE_RPC_URL_<id>`. The API host must allow this origin (`HTTP_ALLOWED_ORIGINS`) and sign-in
+domain (`AUTH_SIWE_DOMAIN=localhost:5173`) and list the chain in `AUTH_CHAIN_IDS`.
+
+A ticket belongs to the wallet it was made for: sign in with that wallet to see it.
 
 ## API modes
 

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { TicketUpdate } from '../../execution/execution-events.js';
 
 /** URL path the WebSocket is served on. */
 export const WS_PATH = '/ws';
@@ -39,6 +40,21 @@ export type ServerMessage =
     readonly expiresAt: number;
     readonly address: string;
     readonly chainId: number;
+  }
+  | {
+    /**
+     * One execution ticket's full current state. The first one answers `ticket.subscribe` (`replyTo` set); every
+     * later one is pushed on a change. After a final status (succeeded, failed, rejected, expired) no more follow.
+     */
+    readonly type: 'ticket.update';
+    readonly replyTo?: string;
+    readonly ticketId: string;
+    readonly update: TicketUpdate;
+  }
+  | {
+    readonly type: 'ticket.unsubscribed';
+    readonly replyTo: string;
+    readonly ticketId: string;
   }
   | {
     readonly type: 'error';

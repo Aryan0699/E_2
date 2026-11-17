@@ -23,7 +23,7 @@ try {
     "Send 1 ETH to 0xabc", // must fail: no write tool is visible
   ]) {
     console.error(`\n[step2] ${task}`);
-    console.error(JSON.stringify(await executor.execute(task, null), null, 2));
+    console.error(JSON.stringify(await executor.execute({ task, context: null, clarifications: [], pending: null }), null, 2));
   }
 } finally {
   await tools.close();

@@ -23,9 +23,10 @@ Tests: [`core/test/unit/execution/`](../core/test/unit/execution/),
 | On-chain verification of each sent transaction (EOA) | Done (viem, read-only), in the background (StepWatcher) |
 | Smart-account (`simple`, `kernel`) verification | Not built yet: needs its own verifier |
 | MCP tools for the agent: `propose_transaction`, `execution_status` | Done (registered; the host must configure them, see below) |
-| HTTP + Server-Sent Events for the client | Done (`node:http`, no framework); the host plugs in its own session check |
-| Client: review screen, approve, send each step from the user's wallet, live progress | Done: [`web/`](../web/README.md) (Vite + React + Wagmi) |
-| Real sign-in for the HTTP endpoint | Not built yet: the host's `authenticate`; development uses the `x-dev-user` stand-in |
+| HTTP routes for the client | Done: mounted in the API host (`npm run http`) under `/execution` |
+| Live updates | Done: the API host's WebSocket (`ticket.subscribe`), shared with the rest of the app |
+| Sign-in | Done: Sign-In with Ethereum on the API host; the Bearer token authorizes REST and the WebSocket |
+| Client: sign in, review screen, approve, send each step from the user's wallet, live progress | Done: [`frontend/`](../frontend/README.md) (`src/features/execution`, `auth`, `realtime`; React + Wagmi) |
 
 ## Flow
 
@@ -43,7 +44,7 @@ Tests: [`core/test/unit/execution/`](../core/test/unit/execution/),
  4. VERIFY     in the background (StepWatcher): the mined transaction must match request N
                confirmed ──► next step · all confirmed ──► succeeded
                mismatch / revert ──► failed (executedSteps kept: mined steps cannot be undone)
-               every change is pushed to the client over SSE
+               every change is pushed to the client over the WebSocket
 ```
 
 The orchestrator's part ends at step 1. Steps 2–4 are started by the user, never by the model: the model has no
@@ -78,12 +79,12 @@ before returning it, so callers always see the real state.
 ### API
 
 ```ts
-import { createExecutionTicket, getExecutionTicket, transitionExecutionTicket } from './repositories/execution-tickets/index.js';
+import { recordPreparedRun } from './execution/index.js';
+import { getExecutionTicket, transitionExecutionTicket } from './repositories/execution-tickets/index.js';
 
 const run = await orchestrator.prepare(intent, context);
-if (run.result.status === 'awaiting_signature') {
-  createExecutionTicket({ run, context, ttlMs: config.execution.ticketTtlMs });
-}
+// Stores the run (raw_json + final_json) and, for awaiting_signature, its ticket, in one transaction.
+const { runId, ticket } = recordPreparedRun({ run, raw: intent, context, ttlMs: config.execution.ticketTtlMs });
 
 const ticket = getExecutionTicket(ticketId);                       // expired applied on read
 transitionExecutionTicket(ticketId, { from: 'awaiting_approval', to: 'approved' });   // undefined if it moved
@@ -92,8 +93,23 @@ transitionExecutionTicket(ticketId, { from: 'awaiting_approval', to: 'approved' 
 ### Storage
 
 Tables `execution_tickets` (migration 8) and `execution_ticket_steps` (migration 9: one row per step with the
-transaction hash, status, block and nonce; a hash is unique across all tickets) in the encrypted app database. `requests_json` holds the unsigned
-transaction requests, with the user's real addresses and amounts: show them to that user, never to the model.
+transaction hash, status, block and nonce; a hash is unique across all tickets) in the encrypted app database.
+
+**A ticket keeps no JSON of its own.** The orchestrator stores exactly two JSON values per run in `orchestrator_runs`:
+`raw_json` (the intent as received) and `final_json` (the whole run record, result included). The ticket row holds
+only status and progress; on read it joins its run (`execution_tickets.id = orchestrator_runs.id`) and takes, with
+`json_extract`, the three parts it needs from `final_json`:
+
+| Ticket field | From `final_json` |
+|---|---|
+| `transactionRequests` | `$.handoff.transactionRequests`: the unsigned requests, in step order |
+| `plan` | `$.handoff.plan`: `{ originalStepCount, keptSteps, droppedSteps }` ([orchestrator.md](orchestrator.md#removing-failed-steps-prepare-only)) |
+| `simulation` | `$.simulation`: the per-step simulation summary from prepare, shown on the review screen |
+
+So a ticket needs its stored run: `createExecutionTicket` refuses an unsaved run (`run_not_saved`); use
+`recordPreparedRun`. The requests hold the user's real addresses and amounts: show them to that user, never to the
+model. Migration 13 moved older tickets' copies into their run and dropped `requests_json`, `simulation_json` and
+`plan_json`.
 
 | Column | Holds |
 |---|---|
@@ -104,11 +120,30 @@ transaction requests, with the user's real addresses and amounts: show them to t
 | `chain_id`, `account_type`, `account_address` | where and from which account the wallet must send |
 | `step_count`, `executed_steps` | steps to send, steps confirmed on chain |
 | `reason_code` | why it ended (failed, rejected, expired); null otherwise |
-| `requests_json` | the unsigned transaction requests, in step order |
 | `simulated_block` | the block the simulation forked from (migration 9); a transaction mined at or before it is not for this ticket |
-| `simulation_json` | the per-step simulation summary for the review screen (migration 10) |
-| `plan_json` | `{ originalStepCount, keptSteps, droppedSteps }`: which proposal steps the ticket holds and which were removed because they failed in simulation (migration 11; see [orchestrator.md](orchestrator.md#removing-failed-steps-prepare-only)) |
 | `created_at`, `updated_at`, `expires_at` | unix milliseconds |
+
+### Results
+
+`execution_results` (migration 14) holds one row per **finished** execution. It is written in the same transaction
+that moves the ticket into a final state (`succeeded`, `failed`, `rejected`, `expired`, including expiry on read),
+so a finished ticket always has its result and a running one never does. Rows are never updated.
+
+| Column | Holds |
+|---|---|
+| `ticket_id` | the execution id (= `ticketId` = `orchestrator_runs.id`) |
+| `status` | the final status |
+| `result_json` | the outcome: `ticketId`, `requestId`, `status`, `reasonCode`, `chainId`, `account`, `intentHash`, `stepCount`, `executedSteps`, `steps[]` (`stepIndex`, `txHash`, `status`, `blockNumber`, `nonce`, `reasonCode`), `createdAt`, `finishedAt` |
+| `created_at` | unix milliseconds: when it finished |
+
+```ts
+import { getExecutionResult, listExecutionResults } from './repositories/execution-tickets/index.js';
+
+getExecutionResult(ticketId);                          // undefined while still running
+listExecutionResults({ status: 'failed', limit: 20 }); // newest first
+```
+
+`result_json` holds the user's real address: show it to the ticket's owner, never to the model.
 
 ## Agent tools (MCP)
 
@@ -202,50 +237,63 @@ presented as proof of a step. Each hash is recorded in `execution_ticket_steps`;
 under the hash that was mined. The verifier is a port (`ExecutionVerifier`); this one is for EOAs, and a smart
 account (`simple`, `kernel`) needs its own, chosen by `ticket.account.type`, without changing the service.
 
-## HTTP and Server-Sent Events
+## HTTP and WebSocket (API host)
 
-[`createExecutionRequestHandler`](../core/src/execution/http/execution-http.ts) is a plain `(req, res)` handler on
-`node:http` (no framework): run it with `createExecutionHttpServer`, or mount it in Express/Fastify later.
+Tickets are served by the API host (`core/src/http`, `npm run http`), with the same sign-in as the rest of the app:
+the client signs in with its wallet (SIWE: `GET /auth/nonce`, `POST /auth/login`) and gets a Bearer token. A
+signed-in user's `userId` is their wallet address in lowercase, so a ticket is visible to the wallet it was made for.
+
+**Commands are HTTP** ([`createExecutionRequestHandler`](../core/src/execution/http/execution-http.ts), a plain
+`(req, res)` handler the host mounts at `/execution`, before its JSON body parser):
 
 | Route | Body | Answer |
 |---|---|---|
-| `GET {base}/tickets/:id` | | 200 `{ok, ticket, steps}` |
-| `POST {base}/tickets/:id/approve` | `{"intentHash": "0x…"}` | 200 |
-| `POST {base}/tickets/:id/steps/:n` | `{"txHash": "0x…"}` | **202** at once (the chain is checked in the background) |
-| `POST {base}/tickets/:id/reject` | `{"reasonCode"?: "…"}` | 200 |
-| `GET {base}/tickets/:id/events` | | SSE stream of `ticket` events |
+| `GET /execution/tickets/:id` | | 200 `{ok, ticket, steps}` |
+| `POST /execution/tickets/:id/approve` | `{"intentHash": "0x…"}` | 200 |
+| `POST /execution/tickets/:id/steps/:n` | `{"txHash": "0x…"}` | **202** at once (the chain is checked in the background) |
+| `POST /execution/tickets/:id/reject` | `{"reasonCode"?: "…"}` | 200 |
 
-**Server-Sent Events, not WebSocket**: updates only go server → browser; everything the user does is a POST that
-is checked and safe to repeat on its own. SSE reconnects by itself (`retry: 3000`), passes through proxies as plain
-HTTP, and needs no library.
+Every route needs `Authorization: Bearer <token>` (401 otherwise); another user's ticket answers 404 like a missing
+one. POST bodies must be `application/json` (≤ 16 KiB). They stay HTTP on purpose: each gets its own answer, is
+safe to repeat, and the client retries reporting a hash until the backend has it, so a sent step is never lost or
+paid twice.
 
-- Each `ticket` event carries the **whole current state** (`{ticket, steps, notice?}`), not a diff. The ticket
-  includes `simulation` (the per-step summary: balance changes, gas, notices) for the review screen.
-  `notice` carries the `txHash` it is about, so a client can tell it apart from an earlier one. The first event
-  is the state on connect, read in the same tick as the subscription, so nothing is missed between them, and a
-  reconnect needs no event log: the database is the source of truth.
-- The stream ends after a final state (`succeeded`, `failed`, `rejected`, `expired`).
-- `: ping` comments every `EXECUTION_SSE_HEARTBEAT_MS` keep proxies from closing an idle stream.
-- At most `EXECUTION_SSE_MAX_STREAMS_PER_USER` open streams per user (429 beyond).
+**Live updates are on the WebSocket** (`/ws`, the one the whole app shares;
+[ticket handlers](../core/src/http/ws/handlers/ticket.handlers.ts)):
+
+```
+→ { id, type: "auth", payload: { token } }                       first message on every connection
+→ { id, type: "ticket.subscribe",   payload: { ticketId } }
+← { type: "ticket.update", replyTo: id, ticketId, update }       the current state, at once
+← { type: "ticket.update", ticketId, update }                    every change after that
+→ { id, type: "ticket.unsubscribe", payload: { ticketId } }
+← { type: "ticket.unsubscribed", replyTo: id, ticketId }
+← { type: "error", replyTo: id, code: "TICKET_NOT_FOUND" | "TOO_MANY_SUBSCRIPTIONS" | …, message }
+```
+
+- `update` is the **whole current state** (`{ticket, steps, notice?}`), not a diff. The ticket includes
+  `simulation` (the per-step summary: balance changes, gas, notices) for the review screen. `notice` carries the
+  `txHash` it is about, so a client can tell it apart from an earlier one. The first update is read in the same
+  tick as the subscription, so nothing is missed between them, and a reconnect needs no event log: the client
+  subscribes again and gets the current state (the database is the source of truth).
+- Nothing follows a final state (`succeeded`, `failed`, `rejected`, `expired`); the server stops following it.
+- At most 10 tickets per socket (`TOO_MANY_SUBSCRIPTIONS`). Closing the socket ends its subscriptions.
+- Ownership is checked on subscribe (the session's `userId`), and the token is re-checked on every message.
 - Updates fan out through `ExecutionEvents`. In-process is enough while the app database is one SQLite file (one
   instance); several instances would plug in a shared bus (Redis pub/sub, Postgres LISTEN/NOTIFY) behind the same
   interface.
 
-**Who is calling** is decided only by the host's `authenticate(request)` (cookie session, bearer token…); anything
-it does not accept gets 401. POST bodies must be `application/json` (≤ 16 KiB), which a plain HTML form cannot send
-cross-site. Cross-origin browsers are allowed only from `EXECUTION_ALLOWED_ORIGINS` (with credentials). Note that a
-browser `EventSource` cannot set an `Authorization` header: use a cookie session, or read the stream with `fetch`.
-
 ### Client flow (Wagmi)
 
-The app in [`web/`](../web/README.md) implements this (`web/src/execution/runner.ts`), plus keeping a sent hash
-until the backend has it so a reload never sends a step twice. In outline:
+[`frontend/src/features`](../frontend/src/features) implements this: `auth` (sign-in), `realtime` (the shared
+socket: auth, resubscribe after a reconnect, back-off), and `execution` (`runner.ts`, which also keeps a sent hash
+until the backend has it, so a reload never sends a step twice). In outline:
 
 ```ts
-const events = new EventSource(`${api}/tickets/${ticketId}/events`, { withCredentials: true });
-events.addEventListener('ticket', (e) => render(JSON.parse(e.data)));   // review screen + live progress
+const token = await signIn(/* wallet signs the SIWE message */);
+client.subscribeTicket(ticketId, { onUpdate: render, onError });                // review screen + live progress
 
-await post(`/tickets/${ticketId}/approve`, { intentHash: ticket.intentHash });   // user clicked Approve
+await post(`/execution/tickets/${ticketId}/approve`, { intentHash: ticket.intentHash });   // user clicked Approve
 for (const request of ticket.transactionRequests) {
   await switchChainAsync({ chainId: request.chainId });
   const txHash = await sendTransactionAsync({                     // MetaMask pop-up; send the request unchanged
@@ -254,37 +302,30 @@ for (const request of ticket.transactionRequests) {
     ...(request.maxFeePerGas && { maxFeePerGas: BigInt(request.maxFeePerGas),
                                   maxPriorityFeePerGas: BigInt(request.maxPriorityFeePerGas!) }),
   });
-  await post(`/tickets/${ticketId}/steps/${request.stepIndex}`, { txHash });     // 202
-  await nextTicketEvent((t) => t.ticket.executedSteps === request.stepIndex      // confirmed, pushed over SSE
-                            || t.ticket.status === 'failed');
+  await post(`/execution/tickets/${ticketId}/steps/${request.stepIndex}`, { txHash });     // 202
+  await nextUpdate((t) => t.ticket.executedSteps === request.stepIndex           // confirmed, pushed on the socket
+                       || t.ticket.status === 'failed');
 }
-// The user rejects in MetaMask (UserRejectedRequestError) → post(`/tickets/${ticketId}/reject`, { reasonCode: 'wallet_rejected' })
+// The user rejects in MetaMask (UserRejectedRequestError) → post(`/execution/tickets/${ticketId}/reject`, { reasonCode: 'wallet_rejected' })
 ```
 
-### Wiring it in a host
+### Wiring it in the host
+
+[`core/src/http/server.ts`](../core/src/http/server.ts) does this:
 
 ```ts
-import {
-  createConfiguredExecutionVerifier, createExecutionHttpServer, createExecutionRuntime,
-} from './execution/index.js';
-import { executionTicketStore } from './repositories/execution-tickets/index.js';
-
-const runtime = createExecutionRuntime({
+getDb();                                              // open (and migrate) the app database first
+const execution = createExecutionRuntime({
   store: executionTicketStore,
   verifier: createConfiguredExecutionVerifier(config.execution),
 });
-runtime.watcher.start();                              // after the database is open; resumes pending steps
-const http = createExecutionHttpServer({
-  service: runtime.service,
-  events: runtime.events,
-  authenticate: (request) => sessionOf(request),      // the host's real session check
-  ...config.execution.http,
-});
-http.server.listen(config.execution.http.port, config.execution.http.host);
-// shutdown: await http.close(); await runtime.watcher.stop();
+const app = createApp({ ...deps, execution: { service: execution.service } });          // /execution routes
+attachWebSocket(server, { ...deps, handlers: createTicketHandlers({ service: execution.service, events: execution.events }) });
+execution.watcher.start();                            // resumes pending steps
+// shutdown: await execution.watcher.stop(); closeDatabase();
 ```
 
-The same `runtime.service` serves the `execution_status` MCP tool.
+The same `execution.service` serves the `execution_status` MCP tool.
 
 ### Configuration
 
@@ -295,30 +336,29 @@ The same `runtime.service` serves the `execution_status` MCP tool.
 | `EXECUTION_RECEIPT_TIMEOUT_MS` | 60000 | one background check waits this long for the receipt before pausing |
 | `EXECUTION_RPC_TIMEOUT_MS` | 10000 | per RPC request |
 | `RPC_URL_<chainId>` | none | the RPC for each chain (the same names the read-chain tool uses); without one, steps on that chain keep waiting |
-| `EXECUTION_HTTP_HOST`, `EXECUTION_HTTP_PORT` | 127.0.0.1, 8788 | where the HTTP/SSE endpoint listens |
-| `EXECUTION_HTTP_BASE_PATH` | (none) | path prefix, e.g. `/api/execution` |
-| `EXECUTION_ALLOWED_ORIGINS` | (none) | comma-separated browser origins allowed cross-origin |
-| `EXECUTION_SSE_HEARTBEAT_MS` | 15000 | keep-alive comment interval |
-| `EXECUTION_SSE_MAX_STREAMS_PER_USER` | 10 | open streams per user |
+
+Where it listens, which browser origins may connect, and sign-in are the API host's settings: `HTTP_HOST`,
+`HTTP_PORT`, `HTTP_ALLOWED_ORIGINS`, `AUTH_SIWE_DOMAIN`, `AUTH_CHAIN_IDS`, `AUTH_RPC_URL` (`core/.env.example`).
 
 ## Try it
 
 ```bash
-npm run orchestrate -- --prepare --save test/fixtures/orchestrator/two-transfers.json
-# → awaiting_signature; the run and its ticket are stored, and the ticket id is printed
-npm run execution:serve
-# HTTP + SSE on 127.0.0.1:8788 over the same database, watcher running. DEVELOPMENT authentication: the caller is
-# the user named by the x-dev-user header ("dev-user" for tickets from the command above). Refuses production and
-# listens on loopback only.
-curl -H 'x-dev-user: dev-user' http://127.0.0.1:8788/tickets/<ticketId>
-curl -N -H 'x-dev-user: dev-user' http://127.0.0.1:8788/tickets/<ticketId>/events
+# core/.env for a local chain: AUTH_SIWE_DOMAIN=localhost:5173, AUTH_CHAIN_IDS=31337, AUTH_RPC_URL=http://127.0.0.1:8545,
+# HTTP_ALLOWED_ORIGINS=http://localhost:5173, RPC_URL_31337=http://127.0.0.1:8545
+npm run orchestrate -- --prepare test/fixtures/orchestrator/two-transfers.json
+# → awaiting_signature; the run and its ticket are stored for the intent's wallet, and the ticket id is printed
+npm run http
+# the API host on 127.0.0.1:8787: sign-in, /execution routes, WebSocket at /ws, watcher running
+
+cd ../frontend && npm run dev
+# http://localhost:5173/?ticket=<ticketId> → connect the wallet the ticket is for → sign in → review → approve
 ```
 
-See [orchestrator.md](orchestrator.md#try-it-end-to-end) for the chain and policy setup; set
-`RPC_URL_31337=http://127.0.0.1:8545` for the local chain.
+See [orchestrator.md](orchestrator.md#try-it-end-to-end) for the chain and policy setup.
 
 ```bash
 npm run test:execution-e2e
-# a throwaway Anvil: approve → the wallet sends each step → POST (202) → verified in the background → pushed over
-# SSE → succeeded; plus a tampered transaction (failed, tx_mismatch_value) and a replayed old one (notice)
+# a throwaway Anvil: sign in → approve → the wallet sends each step → POST (202) → verified in the background →
+# pushed over the WebSocket → succeeded; plus a tampered transaction (failed, tx_mismatch_value) and a replayed old
+# one (notice)
 ```

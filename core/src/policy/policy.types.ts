@@ -7,6 +7,7 @@ export type OperationKind = (typeof OPERATION_KINDS)[number];
 export type PolicyOutcome = 'ALLOW' | 'USER_APPROVAL' | 'DENY';
 
 export interface PolicyReason {
+  readonly policyId: number;
   readonly code: string;
   readonly message: string;
   readonly severity: Exclude<PolicyOutcome, 'ALLOW'>;
@@ -18,6 +19,8 @@ export interface PolicyCheckResult {
   readonly success: boolean;
   /** Exactly `success` on pass; stable code(s) and explanation(s) on failure. */
   readonly reason: string;
+  /** Stable identifier of the failed check; null when every check passes. */
+  readonly policyId: number | null;
 }
 
 export interface PolicyAccount {

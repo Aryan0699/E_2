@@ -274,7 +274,7 @@ export class Orchestrator {
 
     // Steps, strictly one after another.
     const reports: SimulationReport[] = [];
-    const postPolicyFailures: Array<{ stepIndex: number; reasonCode: string; message?: string }> = [];
+    const postPolicyFailures: Array<{ stepIndex: number; reasonCode: string; message?: string; policyId?: number }> = [];
     let session: SimulationSessionPort | undefined;
     try {
       for (let stepIndex = 1; stepIndex <= resolved.steps.length; stepIndex += 1) {
@@ -586,10 +586,15 @@ function deepFreeze<T>(value: T): T {
   return value;
 }
 
-/** The policy decision's human-readable message, when it has one, to spread into a deny result. */
-function policyMessage(value: unknown): { message?: string } {
-  const message = (value as { message?: unknown } | undefined)?.message;
-  return typeof message === 'string' && message.length > 0 ? { message } : {};
+/** Only fixed-format policy metadata is forwarded to the final result. */
+function policyMessage(value: unknown): { message?: string; policyId?: number } {
+  const decision = value as { message?: unknown; policyId?: unknown } | undefined;
+  const message = decision?.message;
+  const policyId = decision?.policyId;
+  return {
+    ...(typeof message === 'string' && message.length > 0 ? { message } : {}),
+    ...(typeof policyId === 'number' && Number.isSafeInteger(policyId) && policyId >= 0 ? { policyId } : {}),
+  };
 }
 
 function createScope(requestId: string, hostOnly: HostOnlyRecord, trace: RunTracer): RunScope {

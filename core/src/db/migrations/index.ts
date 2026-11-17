@@ -136,6 +136,7 @@ export const APP_MIGRATIONS: readonly Migration[] = [
       );
     `),
   },
+
   {
     // From the tools branch, where it was v5; renumbered after agentic_loop's v5 when merged.
     version: 6,
@@ -240,7 +241,169 @@ export const APP_MIGRATIONS: readonly Migration[] = [
     `),
   },
   {
+    // Owned by agents/openai-sdk. Lets a run pause to ask the user a question
+    // (status 'waiting') and adds the 'cancelled' / 'expired' outcomes.
+    //
+    // SQLite cannot change a CHECK constraint, so agent_runs is rebuilt. It has child
+    // tables (agent_messages, agent_steps) and migrations run with foreign_keys=ON inside
+    // a transaction, where the usual "drop and rename" fails. So: rename the old table
+    // aside (children follow the rename), create the new agent_runs, rebuild both
+    // children so they point at it, then drop the old table once nothing references it.
     version: 12,
+    name: 'agent_runs_clarification',
+    up: (db) => db.exec(`
+      ALTER TABLE agent_runs RENAME TO agent_runs_v5;
+      DROP INDEX agent_runs_session;
+
+      CREATE TABLE agent_runs (
+        id                  TEXT    PRIMARY KEY,
+        session_id          TEXT    NOT NULL REFERENCES agent_sessions(id),
+        user_message        TEXT    NOT NULL,
+        status              TEXT    NOT NULL CHECK (status IN
+                              ('running', 'waiting', 'completed', 'failed', 'cancelled', 'expired')),
+        plan_json           TEXT,
+        final_answer        TEXT,
+        error               TEXT,
+        started_at          INTEGER NOT NULL,
+        finished_at         INTEGER,
+        -- set while status = 'waiting'
+        pending_kind        TEXT    CHECK (pending_kind IS NULL OR pending_kind IN ('planner_question', 'executor_question')),
+        pending_step_id     TEXT,
+        pending_question    TEXT,
+        waiting_since       INTEGER,
+        -- caps: distinct questions in this run / re-asks of the current question
+        questions_asked     INTEGER NOT NULL DEFAULT 0,
+        reask_count         INTEGER NOT NULL DEFAULT 0,
+        -- answered questions: [{ kind, step_id, question, answer }]
+        clarifications_json TEXT    NOT NULL DEFAULT '[]' CHECK (json_valid(clarifications_json))
+      );
+      INSERT INTO agent_runs (id, session_id, user_message, status, plan_json, final_answer, error, started_at, finished_at)
+        SELECT id, session_id, user_message, status, plan_json, final_answer, error, started_at, finished_at
+        FROM agent_runs_v5;
+      CREATE INDEX agent_runs_session ON agent_runs(session_id, started_at);
+
+      CREATE TABLE agent_messages_new (
+        id         INTEGER PRIMARY KEY AUTOINCREMENT,
+        session_id TEXT    NOT NULL REFERENCES agent_sessions(id),
+        run_id     TEXT    REFERENCES agent_runs(id),
+        role       TEXT    NOT NULL CHECK (role IN ('user', 'assistant')),
+        content    TEXT    NOT NULL,
+        created_at INTEGER NOT NULL
+      );
+      INSERT INTO agent_messages_new (id, session_id, run_id, role, content, created_at)
+        SELECT id, session_id, run_id, role, content, created_at FROM agent_messages;
+      DROP TABLE agent_messages;
+      ALTER TABLE agent_messages_new RENAME TO agent_messages;
+      CREATE INDEX agent_messages_session ON agent_messages(session_id, id);
+
+      CREATE TABLE agent_steps_new (
+        run_id          TEXT    NOT NULL REFERENCES agent_runs(id),
+        step_id         TEXT    NOT NULL,
+        position        INTEGER NOT NULL,
+        task            TEXT    NOT NULL,
+        depends_on_json TEXT    NOT NULL,
+        expected_output TEXT    NOT NULL,
+        status          TEXT    NOT NULL CHECK (status IN ('pending', 'success', 'failed', 'skipped')),
+        output          TEXT,
+        error           TEXT,
+        started_at      INTEGER,
+        finished_at     INTEGER,
+        PRIMARY KEY (run_id, step_id)
+      );
+      INSERT INTO agent_steps_new SELECT
+        run_id, step_id, position, task, depends_on_json, expected_output, status, output, error, started_at, finished_at
+        FROM agent_steps;
+      DROP TABLE agent_steps;
+      ALTER TABLE agent_steps_new RENAME TO agent_steps;
+
+      DROP TABLE agent_runs_v5;
+    `),
+  },
+  {
+    version: 13,
+    name: 'read_ticket_json_from_run',
+    // The orchestrator keeps exactly two JSON values per run (raw_json, final_json); a ticket keeps no copy of them.
+    // Its transaction requests and plan are final_json.handoff, its simulation is final_json.simulation, joined on
+    // execution_tickets.id = orchestrator_runs.id. Before dropping the copies, every existing ticket is made readable
+    // that way: a ticket without a run row gets one, and a run without a handoff/simulation gets the ticket's.
+    up: (db) => db.exec(`
+      INSERT INTO orchestrator_runs (id, user_id, session_id, request_id, status, intent_hash, raw_json, final_json, created_at)
+      SELECT t.id, t.user_id, t.session_id, t.request_id, 'awaiting_signature', t.intent_hash, 'null',
+             json_object('runId', t.id, 'requestId', t.request_id, 'steps', json('[]')), t.created_at
+        FROM execution_tickets t
+       WHERE NOT EXISTS (SELECT 1 FROM orchestrator_runs r WHERE r.id = t.id);
+
+      UPDATE orchestrator_runs
+         SET final_json = (
+               SELECT json_set(orchestrator_runs.final_json, '$.handoff', json_object(
+                        'intentHash', t.intent_hash,
+                        'chainId', t.chain_id,
+                        'simulatedBlock', t.simulated_block,
+                        'account', json_object('type', t.account_type, 'address', t.account_address),
+                        'transactionRequests', json(t.requests_json),
+                        'plan', json(t.plan_json)))
+                 FROM execution_tickets t WHERE t.id = orchestrator_runs.id)
+       WHERE id IN (SELECT id FROM execution_tickets)
+         AND json_extract(final_json, '$.handoff.transactionRequests') IS NULL;
+
+      UPDATE orchestrator_runs
+         SET final_json = (
+               SELECT json_set(orchestrator_runs.final_json, '$.simulation', json(t.simulation_json))
+                 FROM execution_tickets t WHERE t.id = orchestrator_runs.id)
+       WHERE id IN (SELECT id FROM execution_tickets WHERE simulation_json IS NOT NULL)
+         AND json_type(final_json, '$.simulation') IS NULL;
+
+      ALTER TABLE execution_tickets DROP COLUMN requests_json;
+      ALTER TABLE execution_tickets DROP COLUMN simulation_json;
+      ALTER TABLE execution_tickets DROP COLUMN plan_json;
+    `),
+  },
+  {
+    version: 14,
+    name: 'create_execution_results',
+    // One row per finished execution, written in the same transaction that moves its ticket into a final state
+    // (succeeded, failed, rejected, expired) and never changed after. ticket_id is the execution id (= ticketId =
+    // orchestrator_runs.id); status is the final status; result_json is the outcome: the ticket's final fields and,
+    // per step, the transaction hash, block, nonce and what the chain said. Tickets already final are backfilled.
+    up: (db) => db.exec(`
+      CREATE TABLE execution_results (
+        ticket_id   TEXT    PRIMARY KEY REFERENCES execution_tickets(id),
+        status      TEXT    NOT NULL CHECK (status IN ('succeeded', 'failed', 'rejected', 'expired')),
+        result_json TEXT    NOT NULL CHECK (json_valid(result_json)),
+        created_at  INTEGER NOT NULL
+      );
+      CREATE INDEX execution_results_status ON execution_results(status, created_at DESC);
+
+      INSERT INTO execution_results (ticket_id, status, result_json, created_at)
+      SELECT t.id, t.status,
+             json_object(
+               'ticketId', t.id, 'requestId', t.request_id, 'status', t.status, 'reasonCode', t.reason_code,
+               'chainId', t.chain_id, 'account', json_object('type', t.account_type, 'address', t.account_address),
+               'intentHash', t.intent_hash, 'stepCount', t.step_count, 'executedSteps', t.executed_steps,
+               -- json(): a subquery's result loses its JSON subtype and would be stored as a string
+               'steps', json((SELECT json_group_array(json_object(
+                                  'stepIndex', s.step_index, 'txHash', s.tx_hash, 'status', s.status,
+                                  'blockNumber', s.block_number, 'nonce', s.nonce, 'reasonCode', s.reason_code))
+                           FROM (SELECT * FROM execution_ticket_steps WHERE ticket_id = t.id ORDER BY step_index) s)),
+               'createdAt', t.created_at, 'finishedAt', t.updated_at),
+             t.updated_at
+        FROM execution_tickets t
+       WHERE t.status IN ('succeeded', 'failed', 'rejected', 'expired');
+    `),
+  },
+  {
+    version: 15,
+    name: 'add_agent_sessions_user_id',
+    // The owner of a chat (lowercase wallet address, same as execution_tickets.user_id), so only they can delete it.
+    // Nullable: chats created before this column have no recorded owner, and the agent fills it for new chats.
+    // A chat without an owner cannot be deleted through the API.
+    up: (db) => db.exec(`
+      ALTER TABLE agent_sessions ADD COLUMN user_id TEXT;
+      CREATE INDEX agent_sessions_user ON agent_sessions(user_id);
+    `),
+  },
+    {
+    version: 16,
     name: 'create_phonebook_contacts',
     // Per-user phonebook: contact name → address. Names are unique per user.
     up: (db) => db.exec(`
@@ -255,7 +418,7 @@ export const APP_MIGRATIONS: readonly Migration[] = [
     `),
   },
   {
-    version: 13,
+    version: 17,
     name: 'create_users',
     // Accounts. user_id is a random UUID made at sign-up, independent of any wallet; it is the userId every part
     // of the app sees (sessions, phonebook, policy, firewall, runs). A user can have many wallets, each linked on

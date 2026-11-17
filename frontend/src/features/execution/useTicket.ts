@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import type { ExecutionApi } from './api.js';
+import type { RealtimeClient } from '../realtime/socket';
 import { openTicketStream } from './events.js';
 import type { TicketUpdate } from './types.js';
 
@@ -13,8 +13,8 @@ export interface TicketState {
   readonly waitFor: (predicate: (update: TicketUpdate) => boolean) => Promise<TicketUpdate>;
 }
 
-/** Follows one ticket live over SSE. The first update is the current state; every change is pushed after that. */
-export function useTicket(api: ExecutionApi, ticketId: string | undefined): TicketState {
+/** Follows one ticket live over the WebSocket. The first update is the current state; every change follows. */
+export function useTicket(client: RealtimeClient, ticketId: string | undefined): TicketState {
   const [update, setUpdate] = useState<TicketUpdate>();
   const [connected, setConnected] = useState(false);
   const [refused, setRefused] = useState<number>();
@@ -27,8 +27,8 @@ export function useTicket(api: ExecutionApi, ticketId: string | undefined): Tick
     setRefused(undefined);
     if (!ticketId) return undefined;
     const stream = openTicketStream({
-      url: api.eventsUrl(ticketId),
-      headers: api.headers(),
+      client,
+      ticketId,
       onUpdate: (next) => {
         latest.current = next;
         setUpdate(next);
@@ -43,7 +43,7 @@ export function useTicket(api: ExecutionApi, ticketId: string | undefined): Tick
       onRefused: setRefused,
     });
     return () => stream.close();
-  }, [api, ticketId]);
+  }, [client, ticketId]);
 
   const waitFor = useCallback((predicate: (u: TicketUpdate) => boolean) => {
     const now = latest.current;

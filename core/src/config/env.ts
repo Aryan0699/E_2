@@ -86,7 +86,6 @@ const EnvSchema = z.object({
   /** Also log each run's host-only record (real addresses, amounts, reports). Development only. */
   ORCHESTRATOR_LOG_RAW: z.stringbool().default(false),
 
-<<<<<<< Updated upstream
   /**
    * How long a checked request waits for the user to approve and start sending, in milliseconds. After that the
    * simulation is considered stale and the request must be proposed again. No effect once a transaction is sent.
@@ -97,17 +96,8 @@ const EnvSchema = z.object({
   /** How long one verification waits for a receipt before answering "pending" (the client asks again). */
   EXECUTION_RECEIPT_TIMEOUT_MS: positiveInt.default(60_000),
   EXECUTION_RPC_TIMEOUT_MS: positiveInt.default(10_000),
-  /** HTTP + SSE endpoint for the user's app. Loopback by default. */
-  EXECUTION_HTTP_HOST: z.string().min(1).default('127.0.0.1'),
-  EXECUTION_HTTP_PORT: z.coerce.number().int().min(1).max(65_535).default(8788),
-  EXECUTION_HTTP_BASE_PATH: z.string().regex(/^(\/[A-Za-z0-9._-]+)*$/, 'e.g. /api/execution').default(''),
-  /** Comma-separated browser origins allowed to call cross-origin, e.g. https://app.example.com */
-  EXECUTION_ALLOWED_ORIGINS: z.string().default(''),
-  EXECUTION_SSE_HEARTBEAT_MS: positiveInt.default(15_000),
-  EXECUTION_SSE_MAX_STREAMS_PER_USER: positiveInt.default(10),
   /** Per-request limit for the MCP tools' external HTTP calls (Etherscan, CoinGecko). */
   HTTP_TIMEOUT_MS: positiveInt.default(10_000),
-=======
   /** HTTP + WebSocket server. Optional here so other entry points (MCP, scripts) still load; server.ts requires them. */
   HTTP_HOST: z.string().min(1).default('127.0.0.1'),
   HTTP_PORT: port.default(8_787),
@@ -136,7 +126,6 @@ const EnvSchema = z.object({
     .optional(),
   /** RPC used to verify smart-account (EIP-1271/6492) signatures. */
   AUTH_RPC_URL: httpUrl.optional(),
->>>>>>> Stashed changes
 }).superRefine((env, ctx) => {
   if (env.ORCHESTRATOR_LOG_RAW && env.NODE_ENV === 'production') {
     ctx.addIssue({
@@ -203,7 +192,6 @@ export interface AppConfig {
     /** Log each run's host-only record. Never true in production. */
     readonly logRaw: boolean;
   };
-<<<<<<< Updated upstream
   readonly execution: {
     /** Milliseconds a ticket may wait for approval before it expires. */
     readonly ticketTtlMs: number;
@@ -215,19 +203,11 @@ export interface AppConfig {
      * verifier reads the chain a ticket is on through this; a chain without an entry cannot be verified.
      */
     readonly rpcUrls: Readonly<Record<number, string>>;
-    readonly http: {
-      readonly host: string;
-      readonly port: number;
-      readonly basePath: string;
-      readonly allowedOrigins: readonly string[];
-      readonly heartbeatMs: number;
-      readonly maxStreamsPerUser: number;
-    };
   };
   readonly tools: {
     /** Per-request limit for the MCP tools' external HTTP calls. */
     readonly httpTimeoutMs: number;
-=======
+  };
   readonly http: {
     readonly host: string;
     readonly port: number;
@@ -238,7 +218,6 @@ export interface AppConfig {
     readonly siweDomain: string | undefined;
     readonly chainIds: readonly number[] | undefined;
     readonly rpcUrl: string | undefined;
->>>>>>> Stashed changes
   };
   readonly simulator: {
     readonly enabled: boolean;
@@ -322,26 +301,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   return Object.freeze({
     nodeEnv: e.NODE_ENV,
     orchestrator: { logRaw: e.ORCHESTRATOR_LOG_RAW },
-<<<<<<< Updated upstream
     execution: {
       ticketTtlMs: e.EXECUTION_TICKET_TTL_MS,
       confirmations: e.EXECUTION_CONFIRMATIONS,
       receiptTimeoutMs: e.EXECUTION_RECEIPT_TIMEOUT_MS,
       rpcTimeoutMs: e.EXECUTION_RPC_TIMEOUT_MS,
       rpcUrls: Object.freeze(rpcUrls),
-      http: {
-        host: e.EXECUTION_HTTP_HOST,
-        port: e.EXECUTION_HTTP_PORT,
-        basePath: e.EXECUTION_HTTP_BASE_PATH,
-        allowedOrigins: Object.freeze(
-          e.EXECUTION_ALLOWED_ORIGINS.split(',').map((origin) => origin.trim()).filter((origin) => origin.length > 0),
-        ),
-        heartbeatMs: e.EXECUTION_SSE_HEARTBEAT_MS,
-        maxStreamsPerUser: e.EXECUTION_SSE_MAX_STREAMS_PER_USER,
-      },
     },
     tools: { httpTimeoutMs: e.HTTP_TIMEOUT_MS },
-=======
     http: {
       host: e.HTTP_HOST,
       port: e.HTTP_PORT,
@@ -349,7 +316,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       trustProxy: e.HTTP_TRUST_PROXY,
     },
     auth: { siweDomain: e.AUTH_SIWE_DOMAIN, chainIds: e.AUTH_CHAIN_IDS, rpcUrl: e.AUTH_RPC_URL },
->>>>>>> Stashed changes
     log: { level: e.LOG_LEVEL, pretty: e.LOG_PRETTY, fd: e.LOG_DESTINATION === 'stdout' ? (1 as const) : (2 as const) },
     appDb: {
       path: e.APP_DB_PATH,

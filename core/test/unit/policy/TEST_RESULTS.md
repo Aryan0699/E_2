@@ -39,18 +39,18 @@ Pre-batch:
 Pre-policy:
 
 - the engine stops at the first failed check and returns only that reason;
-- an unblocked recipient at the exact amount limit returns `{ success: true, reason: "success" }`;
+- an unblocked recipient at the exact amount limit returns `{ success: true, reason: "success", policyId: null }`;
 - the input request is not mutated;
 - any valid recipient not in the blocked list passes;
 - a blocked recipient returns `false` with `RECIPIENT_BLOCKED`;
 - an amount above the user limit returns `false` with `TRANSACTION_LIMIT_EXCEEDED`;
 - Simple and Kernel smart-account types pass;
-- EOA autopay returns `false` with `EOA_AUTOPAY_UNSUPPORTED`;
+- autopay enforcement is inactive; an otherwise valid task with an autopay flag passes;
 - one blocked task fails the complete multi-task request and identifies its task ID.
 
 Post-policy:
 
-- a successful matching simulation returns `{ success: true, reason: "success" }`;
+- a successful matching simulation returns `{ success: true, reason: "success", policyId: null }`;
 - simulation outcome, step status, restored state, and explained balances are
   trusted and not revalidated by post-policy;
 - request ID, chain, account, task count, order, and operation are trusted and

@@ -21,6 +21,8 @@ export class Connection {
   #expiryTimer: NodeJS.Timeout | undefined;
   #windowStart = Date.now();
   #windowCount = 0;
+  /** Live subscriptions on this socket (e.g. `ticket:<id>`) → how to stop each. Ended when the socket closes. */
+  readonly #subscriptions = new Map<string, () => void>();
 
   constructor(
     readonly ws: WebSocket,
@@ -71,8 +73,37 @@ export class Connection {
     this.ws.close(code, reason);
   }
 
-  /** Release timers. Called once when the socket has closed. */
+  /** Registers a live subscription; false if one with this key already exists. */
+  addSubscription(key: string, stop: () => void): boolean {
+    if (this.#subscriptions.has(key)) return false;
+    this.#subscriptions.set(key, stop);
+    return true;
+  }
+
+  /** Stops and forgets one subscription; false if there was none. */
+  removeSubscription(key: string): boolean {
+    const stop = this.#subscriptions.get(key);
+    if (!stop) return false;
+    this.#subscriptions.delete(key);
+    stop();
+    return true;
+  }
+
+  hasSubscription(key: string): boolean {
+    return this.#subscriptions.has(key);
+  }
+
+  /** Live subscriptions whose key starts with `prefix` (e.g. "ticket:"). */
+  subscriptionCount(prefix = ''): number {
+    let count = 0;
+    for (const key of this.#subscriptions.keys()) if (key.startsWith(prefix)) count += 1;
+    return count;
+  }
+
+  /** Release timers and subscriptions. Called once when the socket has closed. */
   dispose(): void {
     clearTimeout(this.#expiryTimer);
+    for (const stop of this.#subscriptions.values()) stop();
+    this.#subscriptions.clear();
   }
 }

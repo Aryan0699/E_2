@@ -53,7 +53,7 @@ export function createPolicyEngineAdapter(options: PolicyEngineAdapterOptions): 
     options.onDecision?.({ requestId, stage, stepIndex, result });
     if (result.success === true) return { allowed: true };
     const reasonCode = policyReasonCode(result.reason);
-    return { allowed: false, reasonCode, message: policyReasonMessage(reasonCode) };
+    return { allowed: false, reasonCode, message: policyReasonMessage(reasonCode), policyId: result.policyId ?? 0 };
   };
 
   return {

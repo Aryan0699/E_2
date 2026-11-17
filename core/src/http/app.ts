@@ -1,30 +1,45 @@
 import cors from 'cors';
 import express, { type Express } from 'express';
 import type { Auth } from '../auth.js';
+import { createExecutionRequestHandler, type ExecutionService } from '../execution/index.js';
 import type { InputFirewall } from '../firewall/index.js';
 import type { Logger } from '../logger/logger.js';
+<<<<<<< HEAD
 import { phonebookRoutes } from './routes/phonebook.routes.js';
 import { PhonebookService } from './services/phonebook.service.js';
+=======
+import { chatHistoryRepository } from '../repositories/chat-history.repository.js';
+>>>>>>> f5c148262ebd36656b8e3019bd07318e17537dcc
 import { errorHandler, notFound } from './middleware/error-handler.js';
 import { requestId } from './middleware/request-id.js';
 import { requestLogger } from './middleware/request-logger.js';
 import { authRoutes } from './routes/auth.routes.js';
+import { cancelPromptRoutes } from './routes/cancel_prompt.routes.js';
+import { deleteChatHistoryRoutes } from './routes/delete_chat_history.routes.js';
 import { healthRoutes } from './routes/health.routes.js';
 import { uploadRoutes } from './routes/upload.routes.js';
+import type { RunRegistry } from './services/cancel_prompt.registry.js';
 import type { UploadStore } from './services/upload-store.js';
 import type { SessionSockets } from './ws/session-sockets.js';
+import { hostContextOf } from './ws/handlers/ticket.handlers.js';
 
 export interface AppDeps {
   readonly auth: Auth;
   readonly firewall: InputFirewall;
   readonly sockets: SessionSockets;
   readonly uploads: UploadStore;
+  /** Running agent turns; shared with whatever starts them, so a user can stop one. */
+  readonly runs: RunRegistry;
   readonly logger: Logger;
   readonly allowedOrigins: readonly string[];
   readonly trustProxy: boolean;
   readonly siweDomain: string;
   readonly chainIds: readonly number[];
+  /** Execution tickets (review, approve, report a step, reject). Omitted: no /execution routes. */
+  readonly execution?: { readonly service: Pick<ExecutionService, 'getTicket' | 'approve' | 'submitStep' | 'reject'> };
 }
+
+const BEARER = /^Bearer ([A-Za-z0-9_-]+)$/;
 
 export function createApp(deps: AppDeps): Express {
   const app = express();
@@ -47,6 +62,28 @@ export function createApp(deps: AppDeps): Express {
       maxAge: 600,
     }),
   );
+  // Execution tickets: mounted before the JSON parser, because the handler reads (and size-limits) its own body.
+  // Same sign-in as everything else: the Bearer token's session decides whose tickets these are. Live updates are
+  // on the WebSocket (ticket.subscribe).
+  if (deps.execution) {
+    app.use(
+      '/execution',
+      createExecutionRequestHandler({
+        service: deps.execution.service,
+        authenticate: (req) => {
+          const token = BEARER.exec(req.headers.authorization ?? '')?.[1];
+          if (!token) return undefined;
+          try {
+            return hostContextOf(deps.auth.authenticate(token, ['user']));
+          } catch {
+            return undefined; // invalid, expired or revoked token → 401
+          }
+        },
+        logger: deps.logger,
+      }),
+    );
+  }
+
   // JSON bodies are small (login is the largest); chat text goes over the WebSocket.
   // Only parses Content-Type: application/json, so file uploads pass through untouched.
   app.use(express.json({ limit: '32kb' }));
@@ -58,7 +95,17 @@ export function createApp(deps: AppDeps): Express {
   );
   // Images and PDFs never go over the WebSocket: upload here, then reference the uploadId in the chat message.
   app.use('/chat/uploads', uploadRoutes({ auth: deps.auth, uploads: deps.uploads }));
+<<<<<<< HEAD
   app.use('/phonebook', phonebookRoutes({ auth: deps.auth, phonebook: new PhonebookService() }));
+=======
+  // Stop a running prompt, and see which are running (for the Stop button).
+  app.use('/chat/runs', cancelPromptRoutes({ auth: deps.auth, runs: deps.runs }));
+  // Delete a chat's history (and, with ?transactions=true, its transaction records).
+  app.use(
+    '/chat/sessions',
+    deleteChatHistoryRoutes({ auth: deps.auth, history: chatHistoryRepository, runs: deps.runs }),
+  );
+>>>>>>> f5c148262ebd36656b8e3019bd07318e17537dcc
 
   app.use(notFound());
   app.use(errorHandler(deps.logger.child({ module: 'http' })));

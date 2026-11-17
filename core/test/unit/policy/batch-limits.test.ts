@@ -25,13 +25,15 @@ test('one dummy table holds many rows and counts only this user and rolling 24 h
   db.insert({ id: 'a', userId: 'u1', chainId: 1, asset: 'native', amount: '4', timestampNs: nowNs - dayNs });
   db.insert({ id: 'old', userId: 'u1', chainId: 1, asset: 'native', amount: '100', timestampNs: nowNs - dayNs - 1n });
   db.insert({ id: 'other', userId: 'u2', chainId: 1, asset: 'native', amount: '100', timestampNs: nowNs });
-  assert.deepEqual(evaluateBatchLimits(request('5', '5'), user, db.history, nowNs), { success: true, reason: 'success' });
+  assert.deepEqual(evaluateBatchLimits(request('5', '5'), user, db.history, nowNs), { success: true, reason: 'success', policyId: null });
   assert.match(evaluateBatchLimits(request('6', '5'), user, db.history, nowNs).reason, /PROMPT_AMOUNT_LIMIT_EXCEEDED/);
+  assert.equal(evaluateBatchLimits(request('6', '5'), user, db.history, nowNs).policyId, 1);
   assert.match(evaluateBatchLimits(request('5', '5'), { ...user, maximumPromptAmounts: [] , dailySpendingLimits: [{ chainId: 1, asset: 'native', amount: '13' }] }, db.history, nowNs).reason, /DAILY_SPENDING_LIMIT_EXCEEDED/);
 });
 
 test('daily limit fails closed when transaction history is unavailable', () => {
   assert.match(evaluateBatchLimits(request('1'), user, undefined, nowNs).reason, /DAILY_USAGE_UNAVAILABLE/);
+  assert.equal(evaluateBatchLimits(request('1'), user, undefined, nowNs).policyId, 2);
 });
 
 test('monthly limit counts the full prompt and only this user’s matching transactions from the past 30 days', (t) => {
@@ -46,7 +48,7 @@ test('monthly limit counts the full prompt and only this user’s matching trans
   db.insert({ id: 'other-asset', userId: 'u1', chainId: 1, asset: '0x3333333333333333333333333333333333333333', amount: '100', timestampNs: nowNs });
   const monthly = { ...user, dailySpendingLimits: [], monthlySpendingLimits: [{ chainId: 1, asset: 'native', amount: '17' }] };
 
-  assert.deepEqual(evaluateBatchLimits(request('5', '5'), monthly, db.history, nowNs), { success: true, reason: 'success' });
+  assert.deepEqual(evaluateBatchLimits(request('5', '5'), monthly, db.history, nowNs), { success: true, reason: 'success', policyId: null });
   assert.match(
     evaluateBatchLimits(request('5', '5'), { ...monthly, monthlySpendingLimits: [{ chainId: 1, asset: 'native', amount: '16' }] }, db.history, nowNs).reason,
     /MONTHLY_SPENDING_LIMIT_EXCEEDED/,
@@ -66,6 +68,6 @@ test('monthly limit treats an available table with no matching transactions as z
     monthlySpendingLimits: [{ chainId: 1, asset: 'native', amount: '10' }],
   };
 
-  assert.deepEqual(evaluateBatchLimits(request('5', '5'), monthly, db.history, nowNs), { success: true, reason: 'success' });
+  assert.deepEqual(evaluateBatchLimits(request('5', '5'), monthly, db.history, nowNs), { success: true, reason: 'success', policyId: null });
   assert.match(evaluateBatchLimits(request('6', '5'), monthly, db.history, nowNs).reason, /MONTHLY_SPENDING_LIMIT_EXCEEDED/);
 });

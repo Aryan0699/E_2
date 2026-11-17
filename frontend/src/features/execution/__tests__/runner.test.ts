@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { test } from 'vitest';
 
-import { ExecutionApiNetworkError, type ExecutionApi } from '../src/execution/api.js';
+import { ExecutionApiNetworkError, type ExecutionApi } from '../api.js';
 import {
   isUserRejection,
   pendingKey,
@@ -9,9 +9,9 @@ import {
   type PendingHashStore,
   type RunnerDependencies,
   type WalletPort,
-} from '../src/execution/runner.js';
-import type { SendParameters } from '../src/execution/transaction.js';
-import type { ApiResult, Hex, StepRecord, Ticket, TicketUpdate } from '../src/execution/types.js';
+} from '../runner.js';
+import type { SendParameters } from '../transaction.js';
+import type { ApiResult, Hex, StepRecord, Ticket, TicketUpdate } from '../types.js';
 
 const ACCOUNT = '0x1111111111111111111111111111111111111111';
 const ALICE = '0x2222222222222222222222222222222222222222';
@@ -109,7 +109,6 @@ class FakeBackend {
       this.ticket = { ...this.ticket, status: 'rejected', reasonCode: reasonCode ?? 'user_rejected' };
       return this.#ok();
     },
-    eventsUrl: () => '/events',
     headers: () => ({}),
   };
 

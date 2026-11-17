@@ -24,7 +24,7 @@ const prompts = [
 
 for (const [label, p] of prompts) {
   try {
-    const plan = await planner.plan(p, []);
+    const plan = await planner.plan({ request: p, history: [], clarifications: [], pending: null });
     console.error(`\n[step3:${label}] ${p}\n${JSON.stringify(plan, null, 2)}`);
   } catch (e) {
     console.error(`\n[step3:${label}] PLANNER ERROR: ${(e as Error).message}`);

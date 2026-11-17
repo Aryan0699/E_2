@@ -25,12 +25,12 @@ export interface UnresolvedExecutionIntent {
 
 export type Decision =
   | { readonly allowed: true }
-  | { readonly allowed: false; readonly reasonCode: string; readonly message?: string };
+  | { readonly allowed: false; readonly reasonCode: string; readonly message?: string; readonly policyId?: number };
 
 /** Pre-policy may bind its decision to the intent it checked (steps 1..N). */
 export type PrePolicyDecision =
   | { readonly allowed: true; readonly intentHash?: IntentHash }
-  | { readonly allowed: false; readonly reasonCode: string; readonly message?: string };
+  | { readonly allowed: false; readonly reasonCode: string; readonly message?: string; readonly policyId?: number };
 
 export interface StepInput {
   /** 1-based. */

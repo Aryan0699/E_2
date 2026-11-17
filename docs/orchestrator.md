@@ -136,8 +136,9 @@ which steps were removed and why. No model is involved: the model proposes once 
 - Every step number reported (result, digest, `droppedSteps`, a later deny) is the **proposal's** number.
 - `hostOnly.handoff.plan` = `{ originalStepCount, keptSteps, droppedSteps }`: `keptSteps[i]` is the proposal's
   number of transaction request i+1. Each dropped step keeps what it was (`to`, `value`, `data`) and what the
-  simulation said (`simulated`: status, gas), so the app can show every proposed step's result in order. The
-  ticket stores it (`plan_json`). The model gets only `stepIndex` and `reasonCode` of each dropped step.
+  simulation said (`simulated`: status, gas), so the app can show every proposed step's result in order. It is
+  stored once, in the run's `final_json`; the ticket reads it from there. The model gets only `stepIndex` and
+  `reasonCode` of each dropped step.
 - `hostOnly.droppedSteps` keeps each removed step with the report that showed the failure.
 - `run()` never removes steps: a server-signed request stays all or nothing.
 - Try it on a local chain: `test/fixtures/orchestrator/three-transfers-middle-fails.json` sends 0.1, 0.5 and
@@ -327,8 +328,8 @@ transaction requests to stderr (marked `HOST ONLY`) and never approves or sends 
 
 The local policy config allows chain 31337 with a 2 ETH per-transaction limit and blocks one address; the
 `config/*.json` copies are gitignored. `--policy <file>` and `--phone-book <file>` point elsewhere. `--yes` approves
-without asking. `--save` stores the run in `orchestrator_runs` and prints its id (the database key is kept in the
-OS keyring; set `APP_DB_PATH` to use another file). `--trace` prints the full trace (debug, pretty) to stderr.
+without asking. Every run is stored in `orchestrator_runs` and its id printed; with `--prepare` its execution ticket too (the
+database key is kept in the OS keyring; set `APP_DB_PATH` to use another file). `--trace` prints the full trace (debug, pretty) to stderr.
 `--host-record <file>` writes the host-only record (resolved intent, decisions, reports, approval, wallet result) to a file readable only by you; it
 contains real addresses and amounts. Without a terminal and without `--yes`, approval is rejected
 (`no_interactive_approver`). stdout carries only the LLM-facing result; stderr shows the approval screen, the

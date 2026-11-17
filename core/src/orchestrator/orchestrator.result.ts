@@ -41,6 +41,7 @@ export type OrchestratorResult =
     readonly stepIndex: number | null;
     readonly reasonCode: string;
     readonly message?: string;
+    readonly policyId?: number;
   }
   | {
     readonly status: 'simulation_failed';
@@ -67,8 +68,9 @@ export type OrchestratorResult =
     readonly stepIndex: number;
     readonly reasonCode: string;
     readonly message?: string;
+    readonly policyId?: number;
     /** All post-policy denials; later steps are still simulated. */
-    readonly failures: readonly { readonly stepIndex: number; readonly reasonCode: string; readonly message?: string }[];
+    readonly failures: readonly { readonly stepIndex: number; readonly reasonCode: string; readonly message?: string; readonly policyId?: number }[];
   }
   | {
     /**

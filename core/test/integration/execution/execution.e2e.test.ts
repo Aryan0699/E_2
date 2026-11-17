@@ -1,14 +1,17 @@
 /**
  * The whole user-wallet path on a real local chain, the way the app drives it:
  *
- *   prepare() → ticket → POST approve → for each step: the wallet sends the request unchanged (as the client would,
- *   through Wagmi) → POST the hash (202 at once) → the watcher verifies it on chain → SSE pushes the result
+ *   sign in (SIWE) → prepare() → ticket → POST approve → for each step: the wallet sends the request unchanged (as
+ *   the client would, through Wagmi) → POST the hash (202 at once) → the watcher verifies it on chain → the
+ *   WebSocket (ticket.subscribe) pushes the result
  *
- * The orchestrator's checks use the unit-test fakes (their behaviour is covered elsewhere); the ticket store,
- * service, watcher, verifier, HTTP/SSE, chain and wallet are real. Runs with `npm run test:execution-e2e`.
+ * The orchestrator's checks use the unit-test fakes (their behaviour is covered elsewhere); sign-in, the ticket
+ * store, service, watcher, verifier, HTTP routes, WebSocket, chain and wallet are real. Runs with
+ * `npm run test:execution-e2e`.
  */
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
@@ -17,20 +20,28 @@ import { after, before, test } from 'node:test';
 import { createPublicClient, createWalletClient, http, type Hex } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { foundry } from 'viem/chains';
+import { createSiweMessage } from 'viem/siwe';
+import { WebSocket } from 'ws';
 
+import { Auth } from '../../../src/auth.js';
 import { closeDatabase, initDatabase } from '../../../src/db/index.js';
 import type { TransactionRequest } from '../../../src/domain/transaction-request.js';
 import {
-  createExecutionHttpServer,
+  createExecutionRequestHandler,
   createExecutionRuntime,
   createViemExecutionVerifier,
   type ExecutionRuntime,
+  recordPreparedRun,
 } from '../../../src/execution/index.js';
-import { createOrchestrator } from '../../../src/orchestrator/index.js';
-import { createExecutionTicket, executionTicketStore } from '../../../src/repositories/execution-tickets/index.js';
+import { createTicketHandlers, hostContextOf } from '../../../src/http/ws/handlers/ticket.handlers.js';
+import { WS_PATH } from '../../../src/http/ws/protocol.js';
+import { SessionSockets } from '../../../src/http/ws/session-sockets.js';
+import { attachWebSocket, type WebSocketHandle } from '../../../src/http/ws/ws-server.js';
+import { createOrchestrator, type HostContext } from '../../../src/orchestrator/index.js';
+import { executionTicketStore } from '../../../src/repositories/execution-tickets/index.js';
 import { ExecutionIntentSchema, hashExecutionIntent, type ExecutionIntent } from '../../../src/simulator/index.js';
 import { StaticKeyProvider, testConfig, testLogger } from '../../helpers.js';
-import { CONTEXT, Harness, cut, reportFor } from '../../unit/orchestrator/fakes.js';
+import { Harness, cut, reportFor } from '../../unit/orchestrator/fakes.js';
 import { startSourceChain, type SourceChain } from '../simulator/anvil.helpers.js';
 
 const RUN = process.env['RUN_EXECUTION_E2E'] === '1';
@@ -40,14 +51,19 @@ const options = { skip: RUN ? false : 'set RUN_EXECUTION_E2E=1 (needs anvil)' };
 const USER = privateKeyToAccount('0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80');
 const ALICE = '0x70997970C51812dc3A010C7d01b50e0d17dc79C8';
 const BOB = '0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC';
-const SESSION = { 'x-test-user': CONTEXT.userId };
-const JSON_SESSION = { ...SESSION, 'content-type': 'application/json' };
+const DOMAIN = 'app.example';
+/** The signed-in user: tickets belong to the wallet (userId = lowercase address). */
+const CONTEXT: HostContext = { userId: USER.address.toLowerCase(), sessionId: 'e2e', source: 'USER' };
 
 let chain: SourceChain;
 let dir: string;
 let runtime: ExecutionRuntime;
-let server: ReturnType<typeof createExecutionHttpServer>;
+let auth: Auth;
+let server: Server;
+let ws: WebSocketHandle;
 let api: string;
+let wsUrl: string;
+let token: string;
 let reader: ReturnType<typeof createPublicClient>;
 
 before(async () => {
@@ -70,22 +86,45 @@ before(async () => {
     retryDelayMs: () => 50,
   });
   runtime.watcher.start();
-  server = createExecutionHttpServer({
+  // The API host's pieces, as src/http/server.ts wires them: ticket routes behind the Bearer token, live updates on /ws.
+  auth = new Auth({ domain: DOMAIN, chainIds: [31337], client: createPublicClient({ transport: http(chain.rpcUrl) }) });
+  const tickets = createExecutionRequestHandler({
     service: runtime.service,
-    events: runtime.events,
+    basePath: '/execution',
     authenticate: (request) => {
-      const userId = request.headers['x-test-user'];
-      return typeof userId === 'string' ? { userId, sessionId: 's', source: 'USER' } : undefined;
+      const bearer = /^Bearer ([A-Za-z0-9_-]+)$/.exec(request.headers.authorization ?? '')?.[1];
+      try {
+        return bearer ? hostContextOf(auth.authenticate(bearer, ['user'])) : undefined;
+      } catch {
+        return undefined;
+      }
     },
     logger: null,
   });
-  await new Promise<void>((resolve) => server.server.listen(0, '127.0.0.1', resolve));
-  api = `http://127.0.0.1:${(server.server.address() as AddressInfo).port}`;
+  server = createServer(tickets);
+  ws = attachWebSocket(server, {
+    auth,
+    sockets: new SessionSockets(),
+    logger: testLogger(config),
+    allowedOrigins: [],
+    maxPayload: 64 * 1024,
+    handlers: createTicketHandlers({ service: runtime.service, events: runtime.events }),
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const port = (server.address() as AddressInfo).port;
+  api = `http://127.0.0.1:${port}/execution`;
+  wsUrl = `ws://127.0.0.1:${port}${WS_PATH}`;
+  // Sign in with the wallet, as the app does (SIWE): the session's userId is the wallet address.
+  const message = createSiweMessage({
+    domain: DOMAIN, address: USER.address, uri: `https://${DOMAIN}`, version: '1', chainId: 31337, nonce: auth.createNonce(),
+  });
+  token = await auth.signIn(message, await USER.signMessage({ message }), 'eoa');
 });
 
 after(async () => {
   if (!RUN) return;
-  await server.close();
+  await ws.close();
+  await new Promise<void>((resolve) => server.close(() => resolve()));
   await runtime.watcher.stop();
   closeDatabase();
   fs.rmSync(dir, { recursive: true, force: true });
@@ -120,7 +159,7 @@ async function prepareTicket(requestId: string) {
   const run = await createOrchestrator({ ...harness.dependencies(), newRunId: () => `e2e-${requestId}` })
     .prepare({ ...intent }, CONTEXT);
   assert.equal(run.result.status, 'awaiting_signature');
-  return createExecutionTicket({ run, context: CONTEXT, ttlMs: 60_000 });
+  return recordPreparedRun({ run, raw: intent, context: CONTEXT, ttlMs: 60_000 }).ticket!;
 }
 
 /** What the client does with a request: hand it to the wallet unchanged (Wagmi sendTransaction). */
@@ -129,43 +168,47 @@ function sendFromWallet(request: TransactionRequest): Promise<Hex> {
   return wallet.sendTransaction({ to: request.to as Hex, value: BigInt(request.value), data: request.data as Hex });
 }
 
-/** A minimal EventSource: yields each `ticket` event's data. */
+/** Follows a ticket on the WebSocket, as the app does: auth, then ticket.subscribe; yields each update. */
 async function subscribe(ticketId: string) {
-  const abort = new AbortController();
-  const response = await fetch(`${api}/tickets/${ticketId}/events`, { headers: SESSION, signal: abort.signal });
-  const stream = response.body!.getReader();
-  const decoder = new TextDecoder();
-  let buffer = '';
-  const next = async (): Promise<Record<string, any> | undefined> => {
-    for (;;) {
-      const end = buffer.indexOf('\n\n');
-      if (end >= 0) {
-        const block = buffer.slice(0, end);
-        buffer = buffer.slice(end + 2);
-        const data = block.split('\n').find((line) => line.startsWith('data: '));
-        if (block.includes('event: ticket') && data) return JSON.parse(data.slice(6)) as Record<string, any>;
-        continue;
-      }
-      const { value, done } = await stream.read();
-      if (done) return undefined;
-      buffer += decoder.decode(value, { stream: true });
+  const socket = new WebSocket(wsUrl);
+  const queue: Array<Record<string, any>> = [];
+  let wake: (() => void) | undefined;
+  socket.on('message', (data) => {
+    const message = JSON.parse(String(data)) as Record<string, any>;
+    if (message['type'] === 'ticket.update' && message['ticketId'] === ticketId) queue.push(message['update']);
+    if (message['type'] === 'error') queue.push({ error: message['code'] });
+    wake?.();
+  });
+  await new Promise<void>((resolve, reject) => { socket.once('open', () => resolve()); socket.once('error', reject); });
+  socket.send(JSON.stringify({ id: 'a', type: 'auth', payload: { token } }));
+  socket.send(JSON.stringify({ id: 's', type: 'ticket.subscribe', payload: { ticketId } }));
+  /** The next update, or undefined when none arrives within `ms`. */
+  const next = async (ms = 15_000): Promise<Record<string, any> | undefined> => {
+    const deadline = Date.now() + ms;
+    while (queue.length === 0 && Date.now() < deadline) {
+      await new Promise<void>((resolve) => { wake = resolve; setTimeout(resolve, 100); });
     }
+    return queue.shift();
   };
   return {
     next,
-    /** Next event matching `predicate`, or undefined when the stream ends first. */
-    async until(predicate: (event: Record<string, any>) => boolean) {
-      for (let event = await next(); event; event = await next()) if (predicate(event)) return event;
+    /** Next update matching `predicate`, or undefined when none arrives in time. */
+    async until(predicate: (update: Record<string, any>) => boolean) {
+      for (let update = await next(); update; update = await next()) if (predicate(update)) return update;
       return undefined;
     },
-    close: () => abort.abort(),
+    close: () => socket.close(),
   };
 }
 
 const post = (url: string, body: unknown) =>
-  fetch(url, { method: 'POST', headers: JSON_SESSION, body: JSON.stringify(body) });
+  fetch(url, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  });
 
-test('approve → the wallet sends each step → 202 → verified on chain → pushed over SSE → succeeded', options, async () => {
+test('approve → the wallet sends each step → 202 → verified on chain → pushed over the WebSocket → succeeded', options, async () => {
   const ticket = await prepareTicket('e2e-two-transfers');
   const before = await reader.getBalance({ address: ALICE });
   const events = await subscribe(ticket.id);
@@ -176,14 +219,16 @@ test('approve → the wallet sends each step → 202 → verified on chain → p
     const txHash = await sendFromWallet(request);
     assert.equal((await post(`${api}/tickets/${ticket.id}/steps/${request.stepIndex}`, { txHash })).status, 202);
     const confirmed = await events.until((event) => event['ticket']['executedSteps'] === request.stepIndex);
-    assert.ok(confirmed, `step ${request.stepIndex} confirmed over SSE`);
+    assert.ok(confirmed, `step ${request.stepIndex} confirmed over the WebSocket`);
   }
 
-  const final = await (await fetch(`${api}/tickets/${ticket.id}`, { headers: SESSION })).json() as Record<string, any>;
+  const final = await (await fetch(`${api}/tickets/${ticket.id}`, { headers: { authorization: `Bearer ${token}` } }))
+    .json() as Record<string, any>;
   assert.equal(final['ticket']['status'], 'succeeded');
   assert.deepEqual(final['steps'].map((step: { status: string }) => step.status), ['confirmed', 'confirmed']);
   assert.equal(await reader.getBalance({ address: ALICE }) - before, 100000000000000000n);
-  assert.equal(await events.next(), undefined, 'the stream ends at the final state');
+  assert.equal(await events.next(1_000), undefined, 'nothing is pushed after the final state');
+  events.close();
 });
 
 test('if the wallet sends something else, the ticket fails and says what differed', options, async () => {
@@ -194,6 +239,7 @@ test('if the wallet sends something else, the ticket fails and says what differe
   await post(`${api}/tickets/${ticket.id}/steps/1`, { txHash });
   const failed = await events.until((event) => event['ticket']['status'] === 'failed');
   assert.equal(failed?.['ticket']['reasonCode'], 'tx_mismatch_value');
+  events.close();
 });
 
 test('a transaction from before the simulation cannot be passed off as a step', options, async () => {

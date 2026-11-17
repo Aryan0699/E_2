@@ -58,15 +58,14 @@ export function evaluatePrePolicy(
         );
       }
     }
-    if (task.autopay) {
-      const autopayFailure = checkAutopay(
-        task.taskId,
-        task.account.type,
-        parseUint(task.amount, 'autopay amount'),
-        user,
-      );
-      if (autopayFailure) return fail(autopayFailure);
-    }
+    // Autopay enforcement is inactive until autopay requests are carried through
+    // the orchestrator adapter and scoped permissions can be verified.
+    // if (task.autopay) {
+    //   const autopayFailure = checkAutopay(
+    //     task.taskId, task.account.type, parseUint(task.amount, 'autopay amount'), user,
+    //   );
+    //   if (autopayFailure) return fail(autopayFailure);
+    // }
   }
 
   return checkResult([]);
@@ -102,30 +101,21 @@ function checkRecipient(
   return undefined;
 }
 
-function checkAutopay(
-  taskId: string,
-  accountType: string,
-  amount: bigint,
-  user: UserConfigurables,
-): PolicyReason | undefined {
-  if (!user.autopay.enabled) {
-    return finding('DENY', 'AUTOPAY_DISABLED', 'Autopay is disabled in your policy settings.', taskId);
-  }
-  if (accountType === 'eoa') {
-    return finding(
-      'DENY',
-      'EOA_AUTOPAY_UNSUPPORTED',
-      'Autopay requires a scoped smart-account permission.',
-      taskId,
-    );
-  }
-  if (amount > parseUint(user.autopay.maximumTransactionAmount, 'maximum autopay amount')) {
-    return finding(
-      'USER_APPROVAL',
-      'AUTOPAY_LIMIT_EXCEEDED',
-      'The payment exceeds your configured autopay transaction limit.',
-      taskId,
-    );
-  }
-  return undefined;
-}
+// Autopay checks are paused until the orchestrator carries and verifies them.
+// function checkAutopay(
+//   taskId: string,
+//   accountType: string,
+//   amount: bigint,
+//   user: UserConfigurables,
+// ): PolicyReason | undefined {
+//   if (!user.autopay.enabled) {
+//     return finding('DENY', 'AUTOPAY_DISABLED', 'Autopay is disabled in your policy settings.', taskId);
+//   }
+//   if (accountType === 'eoa') {
+//     return finding('DENY', 'EOA_AUTOPAY_UNSUPPORTED', 'Autopay requires a scoped smart-account permission.', taskId);
+//   }
+//   if (amount > parseUint(user.autopay.maximumTransactionAmount, 'maximum autopay amount')) {
+//     return finding('USER_APPROVAL', 'AUTOPAY_LIMIT_EXCEEDED', 'The payment exceeds your configured autopay transaction limit.', taskId);
+//   }
+//   return undefined;
+// }

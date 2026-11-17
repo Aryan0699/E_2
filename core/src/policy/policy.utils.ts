@@ -9,6 +9,40 @@ import type {
 const ADDRESS_RE = /^0x[0-9a-fA-F]{40}$/;
 const UINT_RE = /^(0|[1-9][0-9]*)$/;
 
+/** Stable check identifiers; error codes can change without changing these IDs. */
+const POLICY_IDS: Readonly<Record<string, number>> = {
+  PROMPT_AMOUNT_LIMIT_EXCEEDED: 1,
+  DAILY_USAGE_UNAVAILABLE: 2,
+  DAILY_SPENDING_LIMIT_EXCEEDED: 2,
+  MONTHLY_USAGE_UNAVAILABLE: 3,
+  MONTHLY_SPENDING_LIMIT_EXCEEDED: 3,
+  EMPTY_BATCH: 4,
+  BATCH_TOO_LARGE: 5,
+  DUPLICATE_TASK_ID: 6,
+  UNSUPPORTED_OPERATION: 7,
+  UNSUPPORTED_CHAIN: 8,
+  UNSUPPORTED_ACCOUNT_TYPE: 9,
+  INVALID_ACCOUNT_ADDRESS: 10,
+  INVALID_RECIPIENT: 11,
+  RECIPIENT_BLOCKED: 12,
+  TRANSACTION_LIMIT_EXCEEDED: 13,
+  GAS_LIMIT_EXCEEDED: 14,
+  INVALID_GAS_REPORT: 14,
+  TRANSACTION_LIMIT_EXCEEDS_PROMPT_LIMIT: 15,
+  PROMPT_LIMIT_EXCEEDS_DAILY_LIMIT: 16,
+  TRANSACTION_LIMIT_EXCEEDS_DAILY_LIMIT: 17,
+  BATCH_LIMIT_UNAVAILABLE: 18,
+  INVALID_POLICY_LIMIT: 19,
+  INVALID_DAILY_SPENDING_DATA: 20,
+  AUTOPAY_DISABLED: 21,
+  EOA_AUTOPAY_UNSUPPORTED: 22,
+  AUTOPAY_LIMIT_EXCEEDED: 23,
+};
+
+export function policyIdForCode(code: string): number {
+  return POLICY_IDS[code] ?? 0;
+}
+
 export function isAddress(value: string): boolean {
   return ADDRESS_RE.test(value);
 }
@@ -45,14 +79,16 @@ export function finding(
   message: string,
   taskId?: string,
 ): PolicyReason {
-  return taskId === undefined ? { severity, code, message } : { severity, code, message, taskId };
+  const policyId = policyIdForCode(code);
+  return taskId === undefined ? { severity, policyId, code, message } : { severity, policyId, code, message, taskId };
 }
 
 export function checkResult(reasons: readonly PolicyReason[]): PolicyCheckResult {
-  if (reasons.length === 0) return { success: true, reason: 'success' };
+  if (reasons.length === 0) return { success: true, reason: 'success', policyId: null };
   const ordered = [...reasons].sort((left, right) => Number(right.severity === 'DENY') - Number(left.severity === 'DENY'));
   return {
     success: false,
+    policyId: ordered[0]!.policyId,
     reason: ordered
       .map((item) => `${item.taskId ? `[${item.taskId}] ` : ''}${item.code}: ${item.message}`)
       .join('; '),
