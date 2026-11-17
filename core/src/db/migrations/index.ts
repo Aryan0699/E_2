@@ -414,4 +414,22 @@ export const APP_MIGRATIONS: readonly Migration[] = [
       );
     `),
   },
+  {
+    version: 17,
+    name: 'scope_user_policies_to_wallets',
+    up: (db) => db.exec(`
+      CREATE TABLE user_policy_configs_new (
+        user_id     TEXT    NOT NULL,
+        wallet_id   TEXT    NOT NULL,
+        policy_json TEXT    NOT NULL CHECK (json_valid(policy_json)),
+        updated_at  INTEGER NOT NULL,
+        PRIMARY KEY (user_id, wallet_id)
+      );
+      -- Before wallet linking, user_id was the lowercase wallet address.
+      INSERT INTO user_policy_configs_new (user_id, wallet_id, policy_json, updated_at)
+      SELECT user_id, lower(user_id), policy_json, updated_at FROM user_policy_configs;
+      DROP TABLE user_policy_configs;
+      ALTER TABLE user_policy_configs_new RENAME TO user_policy_configs;
+    `),
+  },
 ];

@@ -47,7 +47,7 @@ before(async () => {
     // Test stand-in for the host's session: the user id comes from a header.
     authenticate: (request) => {
       const userId = request.headers['x-test-user'];
-      return typeof userId === 'string' ? { userId, sessionId: 's', source: 'USER' } : undefined;
+      return typeof userId === 'string' ? { userId, walletId: userId, sessionId: 's', source: 'USER' } : undefined;
     },
     basePath: '/api/execution',
     allowedOrigins: [ORIGIN],

@@ -50,7 +50,7 @@ const events = createInProcessExecutionEvents();
 const alice = privateKeyToAccount(generatePrivateKey());
 const bob = privateKeyToAccount(generatePrivateKey());
 /** Tickets belong to the signed-in wallet: its userId is the lowercase address. */
-const ALICE: HostContext = { userId: alice.address.toLowerCase(), sessionId: 'alice-session', source: 'USER' };
+const ALICE: HostContext = { userId: alice.address.toLowerCase(), walletId: alice.address.toLowerCase(), sessionId: 'alice-session', source: 'USER' };
 
 let dir: string;
 let runtime: ExecutionRuntime;

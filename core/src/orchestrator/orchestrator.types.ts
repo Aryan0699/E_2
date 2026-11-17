@@ -9,6 +9,7 @@ import type { ExecutionIntent, IntentHash, SimulationReport } from '../simulator
 /** Trusted context from the host (MCP server session). Never taken from model arguments. */
 export interface HostContext {
   readonly userId: string;
+  readonly walletId: string;
   readonly sessionId: string;
   readonly source: string;
 }

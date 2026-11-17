@@ -62,13 +62,13 @@ before its step loop. Amounts use atomic units and are grouped by chain and asse
    Above the limit returns `PROMPT_AMOUNT_LIMIT_EXCEEDED`; equality passes.
 2. **Rolling 24-hour spending limit** — reads transaction amounts from
    `nowNs - 86,400,000,000,000` through `nowNs`, adds the entire prompt amount
-   for the same user, chain, and asset, and compares with `dailySpendingLimits`.
+   for the same user, wallet, chain, and asset, and compares with `dailySpendingLimits`.
    Above the limit returns `DAILY_SPENDING_LIMIT_EXCEEDED`; equality passes.
    If a daily limit is configured but the history reader is missing, it returns
    `DAILY_USAGE_UNAVAILABLE`.
 3. **Rolling 30-day spending limit** — reads transaction amounts from
    `nowNs - 2,592,000,000,000,000` through `nowNs`, adds the entire prompt amount
-   for the same user, chain, and asset, and compares with `monthlySpendingLimits`.
+   for the same user, wallet, chain, and asset, and compares with `monthlySpendingLimits`.
    Above the limit returns `MONTHLY_SPENDING_LIMIT_EXCEEDED`; equality passes.
    If a monthly limit is configured but the history reader is missing, it returns
    `MONTHLY_USAGE_UNAVAILABLE`. This is exactly 30 rolling 24-hour periods, not a
@@ -147,14 +147,17 @@ post-policy does not revalidate that grouping.
 
 ### User policy HTTP API
 
-The HTTP server stores each user's policy in `user_policy_configs` in the existing
-encrypted application database (`APP_DB_PATH`, default `core/data/app.db`). The row
-is keyed by the authenticated session's `userId`; callers cannot choose another
-user's ID. Database migration 16 creates this table.
+The HTTP server stores policies in `user_policy_configs` in the existing encrypted
+application database (`APP_DB_PATH`, default `core/data/app.db`). Each row is keyed
+by `(user_id, wallet_id)`. The API takes both from the authenticated session; callers
+cannot choose either ID in a policy request. Migration 16 creates the table, and
+migration 17 adds the wallet key. Existing rows are assigned a wallet ID from their
+old user ID, which was the wallet address. The current wallet sign-in still uses the
+wallet address as `userId`; a future shared user identity must be supplied by auth.
 
 - `GET /policy` requires a user session and returns `{ "policy": null }` until
-  that user has saved a policy. Afterwards it returns the saved policy, excluding
-  the inactive autopay field.
+  that user has saved a policy for the authenticated wallet. Afterwards it returns
+  that wallet's saved policy, excluding the inactive autopay field.
 - The first `PUT /policy` requires `supportedOperations`, `allowedChains`,
   `maximumTransactionAmounts`, `maximumPromptAmounts`, `maximumGasCosts`,
   `dailySpendingLimits`, and `monthlySpendingLimits`. Amounts are decimal strings
@@ -171,10 +174,11 @@ user's ID. Database migration 16 creates this table.
   Saved policies include the disabled value internally.
 
 The orchestrator policy adapter can read the saved policy with
-`getUserPolicy: userPolicyStore.get`. It reads the policy once per resolved intent
-and denies a transaction if the user has not configured one. The HTTP server does
-not currently create the transaction proposal runtime; its startup path only
-serves the policy API.
+`getUserPolicy: userPolicyStore.get`. The trusted host context supplies both
+`userId` and `walletId`; the adapter reads that pair once per resolved intent and
+denies a transaction if it has no policy. Rolling spending queries also include
+both IDs. The HTTP server does not currently create the transaction proposal
+runtime; its startup path only serves the policy API.
 
 The legacy local files remain available for CLI runs and test fixtures:
 

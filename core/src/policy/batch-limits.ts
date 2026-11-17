@@ -29,7 +29,7 @@ export function evaluateBatchLimits(
       const dailyLimit = user.dailySpendingLimits.find(matches);
       if (dailyLimit) {
         if (!history) return checkResult([finding('DENY', 'DAILY_USAGE_UNAVAILABLE', 'Transaction history is unavailable.')]);
-        const spent = history.sumSince({ userId: request.userId, chainId: item.chainId, asset: item.asset, fromNs: nowNs - DAY_NS, toNs: nowNs });
+        const spent = history.sumSince({ userId: request.userId, walletId: request.walletId, chainId: item.chainId, asset: item.asset, fromNs: nowNs - DAY_NS, toNs: nowNs });
         if (spent < 0n) throw new Error('negative transaction total');
         if (spent + item.amount > parseUint(dailyLimit.amount, 'daily limit')) {
           return checkResult([finding('USER_APPROVAL', 'DAILY_SPENDING_LIMIT_EXCEEDED', 'Transactions in the past 24 hours plus this prompt exceed your configured limit.')]);
@@ -38,7 +38,7 @@ export function evaluateBatchLimits(
       const monthlyLimit = user.monthlySpendingLimits?.find(matches);
       if (monthlyLimit) {
         if (!history) return checkResult([finding('DENY', 'MONTHLY_USAGE_UNAVAILABLE', 'Transaction history is unavailable.')]);
-        const spent = history.sumSince({ userId: request.userId, chainId: item.chainId, asset: item.asset, fromNs: nowNs - MONTH_NS, toNs: nowNs });
+        const spent = history.sumSince({ userId: request.userId, walletId: request.walletId, chainId: item.chainId, asset: item.asset, fromNs: nowNs - MONTH_NS, toNs: nowNs });
         if (spent < 0n) throw new Error('negative transaction total');
         if (spent + item.amount > parseUint(monthlyLimit.amount, 'monthly limit')) {
           return checkResult([finding('USER_APPROVAL', 'MONTHLY_SPENDING_LIMIT_EXCEEDED', 'Transactions in the past 30 days plus this prompt exceed your configured limit.')]);

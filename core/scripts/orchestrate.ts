@@ -233,7 +233,7 @@ async function main(): Promise<number> {
     // default the ticket belongs to the intent's account: signing in with that wallet in the app shows it.
     const intentAccount = (intent as { account?: { address?: unknown } }).account?.address;
     const userId = values.user ?? (typeof intentAccount === 'string' ? intentAccount.toLowerCase() : 'dev-user');
-    const context = { userId, sessionId: `dev-${process.pid}`, source: 'USER' };
+    const context = { userId, walletId: userId, sessionId: `dev-${process.pid}`, source: 'USER' };
     const run = values.prepare ? await orchestrator.prepare(intent, context) : await orchestrator.run(intent, context);
     const { result, hostOnly } = run;
     if (hostOnly.handoff) {

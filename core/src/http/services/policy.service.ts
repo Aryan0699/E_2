@@ -33,15 +33,15 @@ function visible(policy: UserConfigurables): VisiblePolicy {
 
 export function createPolicyService(store: UserPolicyStore) {
   return {
-    get(userId: string): VisiblePolicy | null {
-      const policy = store.get(userId);
+    get(userId: string, walletId: string): VisiblePolicy | null {
+      const policy = store.get(userId, walletId);
       return policy ? visible(policy) : null;
     },
 
-    update(userId: string, input: PolicyUpdate): PolicySaveResult {
+    update(userId: string, walletId: string, input: PolicyUpdate): PolicySaveResult {
       const changes = PolicyUpdateSchema.parse(input);
       try {
-        const saved = store.update(userId, (current) => {
+        const saved = store.update(userId, walletId, (current) => {
           if (!current) {
             const missing = INITIAL_FIELDS.filter((field) => changes[field] === undefined);
             if (missing.length > 0) {

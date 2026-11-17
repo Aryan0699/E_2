@@ -102,11 +102,11 @@ async function main(): Promise<void> {
     const config = testConfig({ APP_DB_PATH: path.join(temp, 'app.db') });
     initDatabase({ config, logger: testLogger(config), keyProvider: new StaticKeyProvider() });
     history.insert({
-      id: 'prior-transaction', userId: CONTEXT.userId, chainId: CHAIN_ID,
+      id: 'prior-transaction', userId: CONTEXT.userId, walletId: CONTEXT.walletId, chainId: CHAIN_ID,
       asset: 'native', amount: '5', timestampNs: NOW_NS - 3_600_000_000_000n,
     });
     history.insert({
-      id: 'ten-days-ago', userId: CONTEXT.userId, chainId: CHAIN_ID,
+      id: 'ten-days-ago', userId: CONTEXT.userId, walletId: CONTEXT.walletId, chainId: CHAIN_ID,
       asset: 'native', amount: '5', timestampNs: NOW_NS - 10n * 86_400_000_000_000n,
     });
     const output = [];
@@ -153,8 +153,8 @@ async function main(): Promise<void> {
           rawIntent: intent, userConfigurables: user, phoneBook,
           transactionHistoryRows: testCase.dailyLimit || testCase.monthlyLimit
             ? [
-              { userId: CONTEXT.userId, chainId: CHAIN_ID, asset: 'native', amount: '5', timestampNs: (NOW_NS - 3_600_000_000_000n).toString() },
-              { userId: CONTEXT.userId, chainId: CHAIN_ID, asset: 'native', amount: '5', timestampNs: (NOW_NS - 10n * 86_400_000_000_000n).toString() },
+              { userId: CONTEXT.userId, walletId: CONTEXT.walletId, chainId: CHAIN_ID, asset: 'native', amount: '5', timestampNs: (NOW_NS - 3_600_000_000_000n).toString() },
+              { userId: CONTEXT.userId, walletId: CONTEXT.walletId, chainId: CHAIN_ID, asset: 'native', amount: '5', timestampNs: (NOW_NS - 10n * 86_400_000_000_000n).toString() },
             ]
             : [],
           simulatorFixture: 'Each reached step returns a successful deterministic report with maximum gas cost = 21000 × stepIndex.',

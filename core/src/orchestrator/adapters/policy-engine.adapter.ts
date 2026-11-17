@@ -25,7 +25,7 @@ export interface PolicyEngineAdapterOptions {
   /** Fixed policy for CLI/tests. */
   readonly user?: UserConfigurables;
   /** Database-backed policy lookup for authenticated requests. */
-  readonly getUserPolicy?: (userId: string) => UserConfigurables | null;
+  readonly getUserPolicy?: (userId: string, walletId: string) => UserConfigurables | null;
   readonly phoneBook: PhoneBook;
   /** Required when rolling 24-hour limits are configured. */
   readonly history?: TransactionHistoryReader;
@@ -48,13 +48,16 @@ export interface PolicyEngineAdapterOptions {
  */
 export function createPolicyEngineAdapter(options: PolicyEngineAdapterOptions): PolicyEngine {
   if (!options.user && !options.getUserPolicy) throw new Error('A policy source is required');
-  // The resolved intent is a new object per run. Keep one policy snapshot for every step in that run.
-  const snapshots = new WeakMap<ExecutionIntent, UserConfigurables | null>();
+  // Keep one policy snapshot per resolved intent and trusted identity pair.
+  const snapshots = new WeakMap<ExecutionIntent, Map<string, UserConfigurables | null>>();
   const userFor = (intent: ExecutionIntent, context: HostContext): UserConfigurables | null => {
     if (options.user) return options.user;
-    if (snapshots.has(intent)) return snapshots.get(intent) ?? null;
-    const policy = options.getUserPolicy!(context.userId);
-    snapshots.set(intent, policy);
+    const key = JSON.stringify([context.userId, context.walletId.toLowerCase()]);
+    const byIdentity = snapshots.get(intent);
+    if (byIdentity?.has(key)) return byIdentity.get(key) ?? null;
+    const policy = options.getUserPolicy!(context.userId, context.walletId);
+    if (byIdentity) byIdentity.set(key, policy);
+    else snapshots.set(intent, new Map([[key, policy]]));
     return policy;
   };
   const missingPolicy = (stage: PolicyDecisionRecord['stage'], stepIndex: number | null, requestId: string) =>
@@ -104,6 +107,7 @@ export function toPolicyRequest(
   return {
     requestId: intent.requestId,
     userId: context.userId,
+    walletId: context.walletId,
     tasks: stepIndexes.map((stepIndex) => toPolicyTask(intent, stepIndex)),
   };
 }

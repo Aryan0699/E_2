@@ -53,6 +53,7 @@ export interface PolicyTask {
 export interface PolicyRequest {
   readonly requestId: string;
   readonly userId: string;
+  readonly walletId: string;
   readonly tasks: readonly PolicyTask[];
 }
 
