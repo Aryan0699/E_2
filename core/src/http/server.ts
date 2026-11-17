@@ -7,11 +7,14 @@ import { closeDatabase, getDb } from '../db/index.js';
 import { createConfiguredExecutionVerifier, createExecutionRuntime } from '../execution/index.js';
 import { executionTicketStore } from '../repositories/execution-tickets/index.js';
 import { createLogger, setLogger } from '../logger/logger.js';
+import { userPolicyStore } from '../repositories/user-policy.repository.js';
 import { DbUserStore } from '../users/database.js';
+
 import { createApp } from './app.js';
 import { RunRegistry } from './services/cancel_prompt.registry.js';
 import { UploadStore } from './services/upload-store.js';
 import { createTicketHandlers } from './ws/handlers/ticket.handlers.js';
+import { createPolicyService } from './services/policy.service.js';
 import { attachWebSocket } from './ws/ws-server.js';
 import { SessionSockets } from './ws/session-sockets.js';
 
@@ -70,6 +73,7 @@ async function main(): Promise<void> {
   });
   const sockets = new SessionSockets();
   const uploads = new UploadStore();
+  const policy = createPolicyService(userPolicyStore);
   // One shared instance: the stop routes and (later) the chat handler that starts runs must use the same one.
   const runs = new RunRegistry();
   // Execution tickets: the service (review, approve, report a step, reject), the event bus every change is published
@@ -85,6 +89,7 @@ async function main(): Promise<void> {
     firewall: container.firewall,
     sockets,
     uploads,
+    policy,
     runs,
     logger,
     allowedOrigins: config.http.allowedOrigins,

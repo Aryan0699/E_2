@@ -4,12 +4,8 @@ import type { Auth } from '../auth.js';
 import { createExecutionRequestHandler, type ExecutionService } from '../execution/index.js';
 import type { InputFirewall } from '../firewall/index.js';
 import type { Logger } from '../logger/logger.js';
-<<<<<<< HEAD
 import { phonebookRoutes } from './routes/phonebook.routes.js';
 import { PhonebookService } from './services/phonebook.service.js';
-=======
-import { chatHistoryRepository } from '../repositories/chat-history.repository.js';
->>>>>>> f5c148262ebd36656b8e3019bd07318e17537dcc
 import { errorHandler, notFound } from './middleware/error-handler.js';
 import { requestId } from './middleware/request-id.js';
 import { requestLogger } from './middleware/request-logger.js';
@@ -17,17 +13,21 @@ import { authRoutes } from './routes/auth.routes.js';
 import { cancelPromptRoutes } from './routes/cancel_prompt.routes.js';
 import { deleteChatHistoryRoutes } from './routes/delete_chat_history.routes.js';
 import { healthRoutes } from './routes/health.routes.js';
+import { policyRoutes } from './routes/policy.routes.js';
 import { uploadRoutes } from './routes/upload.routes.js';
 import type { RunRegistry } from './services/cancel_prompt.registry.js';
 import type { UploadStore } from './services/upload-store.js';
+import type { PolicyService } from './services/policy.service.js';
 import type { SessionSockets } from './ws/session-sockets.js';
 import { hostContextOf } from './ws/handlers/ticket.handlers.js';
+import { chatHistoryRepository } from '../repositories/chat-history.repository.js';
 
 export interface AppDeps {
   readonly auth: Auth;
   readonly firewall: InputFirewall;
   readonly sockets: SessionSockets;
   readonly uploads: UploadStore;
+  readonly policy?: PolicyService;
   /** Running agent turns; shared with whatever starts them, so a user can stop one. */
   readonly runs: RunRegistry;
   readonly logger: Logger;
@@ -95,9 +95,8 @@ export function createApp(deps: AppDeps): Express {
   );
   // Images and PDFs never go over the WebSocket: upload here, then reference the uploadId in the chat message.
   app.use('/chat/uploads', uploadRoutes({ auth: deps.auth, uploads: deps.uploads }));
-<<<<<<< HEAD
   app.use('/phonebook', phonebookRoutes({ auth: deps.auth, phonebook: new PhonebookService() }));
-=======
+  if (deps.policy) app.use('/policy', policyRoutes({ auth: deps.auth, policy: deps.policy }));
   // Stop a running prompt, and see which are running (for the Stop button).
   app.use('/chat/runs', cancelPromptRoutes({ auth: deps.auth, runs: deps.runs }));
   // Delete a chat's history (and, with ?transactions=true, its transaction records).
@@ -105,7 +104,6 @@ export function createApp(deps: AppDeps): Express {
     '/chat/sessions',
     deleteChatHistoryRoutes({ auth: deps.auth, history: chatHistoryRepository, runs: deps.runs }),
   );
->>>>>>> f5c148262ebd36656b8e3019bd07318e17537dcc
 
   app.use(notFound());
   app.use(errorHandler(deps.logger.child({ module: 'http' })));

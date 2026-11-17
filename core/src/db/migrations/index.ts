@@ -402,7 +402,7 @@ export const APP_MIGRATIONS: readonly Migration[] = [
       CREATE INDEX agent_sessions_user ON agent_sessions(user_id);
     `),
   },
-    {
+      {
     version: 16,
     name: 'create_phonebook_contacts',
     // Per-user phonebook: contact name → address. Names are unique per user.
@@ -438,4 +438,14 @@ export const APP_MIGRATIONS: readonly Migration[] = [
       CREATE INDEX user_wallets_user ON user_wallets(user_id);
     `),
   },
+    {
+    version: 18,
+    name: 'create_user_policy_configs',
+    up: (db) => db.exec(`
+      CREATE TABLE user_policy_configs (
+        user_id     TEXT    PRIMARY KEY,
+        policy_json TEXT    NOT NULL CHECK (json_valid(policy_json)),
+        updated_at  INTEGER NOT NULL
+      );
+    `),
 ];

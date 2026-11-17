@@ -22,7 +22,10 @@ export interface PolicyDecisionRecord {
 }
 
 export interface PolicyEngineAdapterOptions {
-  readonly user: UserConfigurables;
+  /** Fixed policy for CLI/tests. */
+  readonly user?: UserConfigurables;
+  /** Database-backed policy lookup for authenticated requests. */
+  readonly getUserPolicy?: (userId: string) => UserConfigurables | null;
   readonly phoneBook: PhoneBook;
   /** Required when rolling 24-hour limits are configured. */
   readonly history?: TransactionHistoryReader;
@@ -44,6 +47,20 @@ export interface PolicyEngineAdapterOptions {
  *   result has no severity yet, so the orchestrator cannot tell them apart and fails closed.
  */
 export function createPolicyEngineAdapter(options: PolicyEngineAdapterOptions): PolicyEngine {
+  if (!options.user && !options.getUserPolicy) throw new Error('A policy source is required');
+  // The resolved intent is a new object per run. Keep one policy snapshot for every step in that run.
+  const snapshots = new WeakMap<ExecutionIntent, UserConfigurables | null>();
+  const userFor = (intent: ExecutionIntent, context: HostContext): UserConfigurables | null => {
+    if (options.user) return options.user;
+    if (snapshots.has(intent)) return snapshots.get(intent) ?? null;
+    const policy = options.getUserPolicy!(context.userId);
+    snapshots.set(intent, policy);
+    return policy;
+  };
+  const missingPolicy = (stage: PolicyDecisionRecord['stage'], stepIndex: number | null, requestId: string) =>
+    decide(stage, stepIndex, requestId, {
+      success: false, reason: 'POLICY_NOT_CONFIGURED: Set up your policy before making a transaction.', policyId: 0,
+    });
   const decide = (
     stage: PolicyDecisionRecord['stage'],
     stepIndex: number | null,
@@ -58,16 +75,22 @@ export function createPolicyEngineAdapter(options: PolicyEngineAdapterOptions): 
 
   return {
     async evaluatePreBatch(resolvedIntent, context: HostContext) {
+      const user = userFor(resolvedIntent, context);
+      if (!user) return missingPolicy('pre_policy', null, resolvedIntent.requestId);
       const request = toPolicyRequest(resolvedIntent, context, resolvedIntent.steps.map((_, offset) => offset + 1));
-      return decide('pre_policy', null, resolvedIntent.requestId, evaluateBatchLimits(request, options.user, options.history, options.nowNs?.()));
+      return decide('pre_policy', null, resolvedIntent.requestId, evaluateBatchLimits(request, user, options.history, options.nowNs?.()));
     },
     async evaluatePreSimulation({ stepIndex, resolvedIntent }, context: HostContext) {
+      const user = userFor(resolvedIntent, context);
+      if (!user) return missingPolicy('pre_policy', stepIndex, resolvedIntent.requestId);
       const request = toPolicyRequest(resolvedIntent, context, [stepIndex]);
-      return decide('pre_policy', stepIndex, resolvedIntent.requestId, evaluatePrePolicy(request, options.user, options.phoneBook));
+      return decide('pre_policy', stepIndex, resolvedIntent.requestId, evaluatePrePolicy(request, user, options.phoneBook));
     },
-    async evaluatePostSimulation({ stepIndex, cumulativeIntent, report }, context: HostContext) {
+    async evaluatePostSimulation({ stepIndex, resolvedIntent, cumulativeIntent, report }, context: HostContext) {
+      const user = userFor(resolvedIntent, context);
+      if (!user) return missingPolicy('post_policy', stepIndex, cumulativeIntent.requestId);
       const request = toPolicyRequest(cumulativeIntent, context, cumulativeIntent.steps.map((_, offset) => offset + 1));
-      return decide('post_policy', stepIndex, cumulativeIntent.requestId, evaluatePostPolicy(request, toPolicyReport(report), options.user));
+      return decide('post_policy', stepIndex, cumulativeIntent.requestId, evaluatePostPolicy(request, toPolicyReport(report), user));
     },
   };
 }
@@ -149,6 +172,7 @@ const POLICY_MESSAGES: Readonly<Record<string, string>> = {
   gas_limit_exceeded: 'The simulated maximum gas cost exceeds your configured limit.',
   invalid_gas_report: 'The simulation contains an invalid gas value.',
   invalid_daily_spending_data: 'Daily spending could not be evaluated safely.',
+  policy_not_configured: 'Set up your policy before making a transaction.',
 };
 
 export function policyReasonMessage(reasonCode: string): string {

@@ -14,7 +14,7 @@ const AssetLimitSchema = z
   })
   .strict();
 
-const UserConfigurablesSchema = z
+export const UserConfigurablesSchema = z
   .object({
     version: z.literal('1'),
     supportedOperations: z.array(z.enum(OPERATION_KINDS)).min(1),
@@ -27,6 +27,15 @@ const UserConfigurablesSchema = z
     autopay: z.object({ enabled: z.boolean(), maximumTransactionAmount: Uint }).strict(),
   })
   .strict();
+
+/** HTTP updates omit the internal version and paused autopay fields. */
+export const PolicyUpdateSchema = UserConfigurablesSchema.omit({ version: true, autopay: true })
+  .partial()
+  .extend({
+    // The stored policy supplies these defaults. An omitted PUT field must stay omitted.
+    maximumPromptAmounts: UserConfigurablesSchema.shape.maximumPromptAmounts.unwrap().optional(),
+    monthlySpendingLimits: UserConfigurablesSchema.shape.monthlySpendingLimits.unwrap().optional(),
+  });
 
 const PhoneBookSchema = z
   .object({
