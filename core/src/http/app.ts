@@ -12,9 +12,11 @@ import { authRoutes } from './routes/auth.routes.js';
 import { cancelPromptRoutes } from './routes/cancel_prompt.routes.js';
 import { deleteChatHistoryRoutes } from './routes/delete_chat_history.routes.js';
 import { healthRoutes } from './routes/health.routes.js';
+import { policyRoutes } from './routes/policy.routes.js';
 import { uploadRoutes } from './routes/upload.routes.js';
 import type { RunRegistry } from './services/cancel_prompt.registry.js';
 import type { UploadStore } from './services/upload-store.js';
+import type { PolicyService } from './services/policy.service.js';
 import type { SessionSockets } from './ws/session-sockets.js';
 import { hostContextOf } from './ws/handlers/ticket.handlers.js';
 
@@ -23,6 +25,7 @@ export interface AppDeps {
   readonly firewall: InputFirewall;
   readonly sockets: SessionSockets;
   readonly uploads: UploadStore;
+  readonly policy?: PolicyService;
   /** Running agent turns; shared with whatever starts them, so a user can stop one. */
   readonly runs: RunRegistry;
   readonly logger: Logger;
@@ -97,6 +100,7 @@ export function createApp(deps: AppDeps): Express {
     '/chat/sessions',
     deleteChatHistoryRoutes({ auth: deps.auth, history: chatHistoryRepository, runs: deps.runs }),
   );
+  if (deps.policy) app.use('/policy', policyRoutes({ auth: deps.auth, policy: deps.policy }));
 
   app.use(notFound());
   app.use(errorHandler(deps.logger.child({ module: 'http' })));

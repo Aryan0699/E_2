@@ -403,4 +403,15 @@ export const APP_MIGRATIONS: readonly Migration[] = [
       CREATE INDEX agent_sessions_user ON agent_sessions(user_id);
     `),
   },
+  {
+    version: 16,
+    name: 'create_user_policy_configs',
+    up: (db) => db.exec(`
+      CREATE TABLE user_policy_configs (
+        user_id     TEXT    PRIMARY KEY,
+        policy_json TEXT    NOT NULL CHECK (json_valid(policy_json)),
+        updated_at  INTEGER NOT NULL
+      );
+    `),
+  },
 ];

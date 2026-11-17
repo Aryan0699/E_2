@@ -145,6 +145,39 @@ post-policy does not revalidate that grouping.
 
 ## Configuration
 
+### User policy HTTP API
+
+The HTTP server stores each user's policy in `user_policy_configs` in the existing
+encrypted application database (`APP_DB_PATH`, default `core/data/app.db`). The row
+is keyed by the authenticated session's `userId`; callers cannot choose another
+user's ID. Database migration 16 creates this table.
+
+- `GET /policy` requires a user session and returns `{ "policy": null }` until
+  that user has saved a policy. Afterwards it returns the saved policy, excluding
+  the inactive autopay field.
+- The first `PUT /policy` requires `supportedOperations`, `allowedChains`,
+  `maximumTransactionAmounts`, `maximumPromptAmounts`, `maximumGasCosts`,
+  `dailySpendingLimits`, and `monthlySpendingLimits`. Amounts are decimal strings
+  in atomic units; an empty limit array means no cap of that kind.
+- Later `PUT /policy` requests may contain only changed fields. The server merges
+  them with the stored policy and validates the complete candidate, including the
+  three cap relationships listed below. A valid update returns HTTP 200 with
+  `{ "success": true, "policy": ... }`.
+- A missing initial field or cap relationship violation returns HTTP 422 with
+  `{ "success": false, "reason": "...", "policyId": 19 }` (or the relevant
+  relationship policy ID). The previous row remains unchanged. Invalid JSON
+  shapes return HTTP 400 through the shared HTTP error handler.
+- Autopay cannot be set through this API while its permission flow is inactive.
+  Saved policies include the disabled value internally.
+
+The orchestrator policy adapter can read the saved policy with
+`getUserPolicy: userPolicyStore.get`. It reads the policy once per resolved intent
+and denies a transaction if the user has not configured one. The HTTP server does
+not currently create the transaction proposal runtime; its startup path only
+serves the policy API.
+
+The legacy local files remain available for CLI runs and test fixtures:
+
 Copy the examples and edit the local files:
 
 ```bash
@@ -157,8 +190,8 @@ may be private.
 Amounts are unsigned decimal strings in atomic units. The phone-book file contains
 only blocked addresses.
 
-`config-loader.ts` validates only these trusted local configuration files, not the
-LLM proposal.
+`config-loader.ts` validates the trusted local files and saved HTTP policy values,
+not the LLM proposal.
 
 `policy_validator.ts` checks cap relationships for the same chain and asset and
 returns `{ success: false, reason: 'CODE: explanation' }` on the first violation:
@@ -172,8 +205,8 @@ returns `{ success: false, reason: 'CODE: explanation' }` on the first violation
    when both are configured.
 
 Equal caps pass. A missing cap is not treated as zero. The validator is standalone:
-the frontend can import it directly before saving user configurables. The config
-loader and transaction policies do not call it.
+the HTTP policy service calls it when saving a policy. The config loader and
+transaction policies do not call it.
 
 ## Tests
 
