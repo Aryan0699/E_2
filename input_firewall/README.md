@@ -1,11 +1,13 @@
 # Input Guardrails
 
-A local four-stage Python input-security pipeline:
+A local input-security pipeline with four checks and a deferred vault commit:
 
 1. Unicode canonicalization and bounded decoding;
 2. deterministic secret detection;
-3. local Horizon prompt-injection classification;
-4. Presidio/entity detection, indexed replacement, and encrypted persistence.
+3. Presidio/entity detection and temporary masking without storage;
+4. local Horizon prompt-injection classification of the masked visible and decoded views.
+
+Only ALLOW and SUSPICIOUS results commit indexed placeholders to the encrypted vault.
 
 The four-stage component returns a structured decision and sanitized text. It does
 not call a main LLM, authorize wallet operations, or sign transactions. A separately
@@ -81,16 +83,12 @@ fall back to the original prompt when sanitized output is absent.
 
 ## Core integration and database ownership
 
-Keep the SQLCipher connection in this Python package. Stage 4 must allocate mappings,
-persist them, and construct `sanitized_prompt` as one security operation; moving the
-write to TypeScript would split that operation and create failure modes where output
-and stored references disagree.
-
-The TypeScript core should own ordinary application databases for users, runs,
-chats, policies, and transactions. It should treat Input Guardrails as the sole owner
-of its encrypted placeholder vault and consume only the public pipeline/vault
-operations. Do not open `vault_v2.db` from both languages or copy normalized original
-values into the core database.
+The TypeScript core owns the encrypted placeholder vault. The Python worker prepares
+masked classifier views without storage, then requests an atomic `vault.resolve`
+through the worker bridge only after ALLOW or SUSPICIOUS. The core commits mappings
+before returning placeholder names to Python, which then constructs `sanitized_prompt`.
+The ordinary application database for users, chats, policies, and transactions is
+separate from the vault. Do not copy normalized entity values into it.
 
 The intended wrapper flow is:
 
@@ -141,8 +139,8 @@ session_id)` and retained only in bounded process RAM; EXTERNAL text never enter
 
 ### Stage 3 — injection classification
 
-The verified local Horizon model classifies canonical visible and decoded views before
-entity replacement. It uses overlapping token windows and the maximum INJECTION
+The verified local Horizon model classifies temporarily masked visible and decoded
+views after entity detection. It uses overlapping token windows and the maximum INJECTION
 probability.
 
 | Source | SUSPICIOUS | BLOCK |
@@ -150,11 +148,17 @@ probability.
 | USER | `>= 0.50` | `>= 0.75` |
 | EXTERNAL | `>= 0.30` | `>= 0.50` |
 
-BLOCK stops before Presidio and before any mapping write. SUSPICIOUS deliberately
-continues through Stage 4, returns sanitized text, persists mappings, and sets
+BLOCK stops before any mapping write. SUSPICIOUS deliberately
+continues to the vault commit, returns sanitized text, persists mappings, and sets
 `requires_review=True` for later application logic.
 
 ### Stage 4 — entity replacement
+
+Entity detection runs before Stage 3 and substitutes category markers such as
+`<TRANSACTION_HASH>` in classifier-only views. It does not allocate placeholder
+numbers or write to the vault. Accepted prompts then commit the actual indexed
+placeholders atomically. The audit and worker logs record the score, reason code,
+detected tag counts, and number of committed mappings without raw values.
 
 Recognizes seven categories:
 

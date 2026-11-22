@@ -5,8 +5,8 @@ stdout carries only protocol messages (see ``input_guardrails.ipc.channel``);
 everything else, including third-party library output, is redirected to stderr
 as structured JSON log lines.
 
-The worker never opens the SQLCipher vault. Stage 4 persists mappings through
-``IpcVault``, which calls back into the core.
+The worker never opens the SQLCipher vault. Stage 4 prepares classifier views
+without storage, then commits accepted mappings through ``IpcVault``.
 """
 from dataclasses import dataclass
 import json
@@ -97,20 +97,24 @@ def _log(level: int, msg: str, **fields) -> None:
 
 
 def _instrument_stages(pipeline) -> None:
-    """Wrap each stage's ``run`` with metadata-only timing and outcome logs."""
-    summaries = {
-        'stage1': ('STAGE_1_CANONICALIZATION', lambda r: {
+    """Log timing and safe metadata for preparation, classification, and commit."""
+    summaries = (
+        ('stage1', 'run', 'STAGE_1_CANONICALIZATION', lambda r: {
             'flags': sorted(r.flags), 'decoded_segments': len(r.decoded_segments)}),
-        'stage2': ('STAGE_2_SECRET_DETECTION', lambda r: {
+        ('stage2', 'run', 'STAGE_2_SECRET_DETECTION', lambda r: {
             'secret_detected': r.detected, 'stop': r.stop, 'reason_code': r.reason_code}),
-        'stage3': ('STAGE_3_INJECTION_DETECTION', lambda r: {
+        ('stage4', 'prepare', 'STAGE_4_ENTITY_PREPARATION', lambda r: {
+            'entity_tags': sorted(r.entity_counts), 'entity_counts': r.entity_counts,
+            'vault_committed': False}),
+        ('stage3', 'run', 'STAGE_3_INJECTION_DETECTION', lambda r: {
             'verdict': r.verdict.value, 'injection_score': r.score}),
-        'stage4': ('STAGE_4_ENTITY_REPLACEMENT', lambda r: {
-            'placeholder_count': len(r.mappings), 'flags': sorted(r.flags)}),
-    }
-    for attr, (label, summarize) in summaries.items():
+        ('stage4', 'commit', 'STAGE_4_VAULT_COMMIT', lambda r: {
+            'placeholder_count': len(r.mappings), 'flags': sorted(r.flags),
+            'vault_committed': True}),
+    )
+    for attr, method, label, summarize in summaries:
         stage = getattr(pipeline, attr)
-        original = stage.run
+        original = getattr(stage, method)
 
         def run(*args, _original=original, _label=label, _summarize=summarize, **kwargs):
             started = monotonic()
@@ -130,7 +134,7 @@ def _instrument_stages(pipeline) -> None:
                  duration_ms=round((monotonic() - started) * 1000, 3), **_summarize(result))
             return result
 
-        stage.run = run
+        setattr(stage, method, run)
 
 
 def _build_pipeline(settings: Settings, worker: WorkerSettings, channel: StdioChannel):
@@ -229,6 +233,7 @@ def _handle(pipeline, components: dict, message: dict) -> tuple[dict | None, str
         _log(logging.INFO, 'process finished', prompt_id=response.prompt_id,
              trace_id=response.trace_id, verdict=response.verdict,
              reason_code=response.reason_code, blocking_stage=response.blocking_stage,
+             injection_score=response.injection_score,
              placeholder_count=len(response.placeholders),
              duration_ms=round((monotonic() - started) * 1000, 3))
         return response.to_dict(), None

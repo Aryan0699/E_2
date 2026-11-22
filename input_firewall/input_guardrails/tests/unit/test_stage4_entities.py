@@ -65,6 +65,27 @@ class Stage4EntityTests(unittest.TestCase):
         self.assertEqual(prepared.sanitized_text.count('<Number1>'), 2)
         self.assertEqual(len(prepared.placeholders), 2)
 
+    def test_preparation_masks_with_real_detector_without_writing_vault(self):
+        tx_hash = '0x' + 'ab' * 32
+        text = f'show me transaction of {tx_hash}'
+        request = Request.validate('prompt-a', 'session-a', text, 'USER', 'user-a')
+        plan = self.stage.prepare(request, self.canonicalizer.run(text))
+        self.assertEqual(plan.classifier_views[0],
+                         'show me transaction of <TRANSACTION_HASH>')
+        self.assertEqual(plan.entity_counts, {'transaction_hash': 1})
+        self.assertEqual(self.vault._connection.execute(
+            'SELECT count(*) FROM web3_placeholders'
+        ).fetchone()[0], 0)
+        self.assertEqual(self.vault._connection.execute(
+            'SELECT count(*) FROM session_placeholder_counters'
+        ).fetchone()[0], 0)
+
+        prepared = self.stage.commit(plan)
+        self.assertIn('<Transaction_hash1>', prepared.sanitized_text)
+        self.assertEqual(self.vault._connection.execute(
+            'SELECT count(*) FROM web3_placeholders'
+        ).fetchone()[0], 1)
+
     def test_sequential_placeholders_continue_across_prompts_in_session(self):
         first_text = 'Send to alice.eth'
         first = self.stage.run(

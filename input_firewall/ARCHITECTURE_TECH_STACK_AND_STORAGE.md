@@ -2,9 +2,9 @@
 
 **Current implementation:** v0.4.0 / vault schema v4
 
-Injection classification happens before placeholder creation. Unsafe prompts are
-therefore blocked before entity detection or storage, while SUSPICIOUS prompts
-continue so downstream code can review sanitized content.
+Entity detection prepares masked classifier views without vault writes. Injection
+classification then blocks unsafe prompts before indexed placeholders are stored.
+SUSPICIOUS prompts commit mappings for downstream review.
 
 ## Architecture
 
@@ -19,19 +19,22 @@ Stage 1: canonicalization and bounded decoding
 Stage 2: secret detection --------------------------> BLOCK
   |
   v
-Stage 3: local Horizon injection classification ----> BLOCK
+Stage 4 prepare: Presidio/entity detection and temporary masking
+  | no vault write
+  v
+Stage 3: local Horizon classification of masked views -> BLOCK
   |                         |
   | ALLOW or SUSPICIOUS     | SUSPICIOUS retains requires_review=True
   v
-Stage 4: Presidio/entity detection and replacement
+Stage 4 commit: indexed replacement
   |
   | atomically allocate and store session-scoped placeholders
   v
 Sanitized GuardrailResponse + metadata-only audit event
 ```
 
-SUSPICIOUS continues through Stage 4. BLOCK at Stage 2 or 3 prevents entity detection
-and database writes.
+SUSPICIOUS reaches the Stage-4 commit. BLOCK at Stage 2 prevents entity detection;
+BLOCK at Stage 3 prevents vault writes and counter advances.
 
 The public call is:
 
@@ -140,8 +143,8 @@ pipeline closes.
 ### Model-worker memory
 
 The separate spawned worker contains the verified Horizon model, tokenizer, temporary
-token windows, tensors, logits, and scores. It receives canonical visible and decoded
-views at Stage 3, before entity replacement. The model stays loaded until close,
+token windows, tensors, logits, and scores. It receives temporarily masked visible and
+decoded views at Stage 3, after entity detection. The model stays loaded until close,
 timeout, crash, or termination.
 
 ### OS keyring
@@ -235,7 +238,7 @@ number            <Number1>
 
 Repeated normalized values reuse a placeholder inside
 `(user_id, session_id, source, tag)`. Different prompt IDs in that session share the
-same counter. Schema v4 has no TTL. Stage 4 writes immediately and atomically for both
+same counter. Schema v4 has no TTL. Stage-4 commit writes atomically for both
 ALLOW and SUSPICIOUS outcomes.
 
 The vault structurally implements the separately packaged resolver's `ResolveStore`
@@ -281,8 +284,8 @@ Permanent vault removal also requires removal of its matching keyring credential
 ## Output and persistence
 
 ```text
-ALLOW       -> Stage 4 runs, mappings stored, sanitized text returned
-SUSPICIOUS  -> Stage 4 runs, mappings stored, sanitized text returned,
+ALLOW       -> Stage-4 commit runs, mappings stored, sanitized text returned
+SUSPICIOUS  -> Stage-4 commit runs, mappings stored, sanitized text returned,
                requires_review=True
 BLOCK       -> no Stage-4 mapping write, no sanitized text/placeholders returned,
                safe reason_code + block_reason returned

@@ -34,13 +34,14 @@ acquires a non-blocking one-request gate.
 Request
   -> Stage 1 Canonicalization
   -> Stage 2 Secret detection
-  -> Stage 3 Horizon injection classification
-  -> Stage 4 Presidio/entity replacement + encrypted write
+  -> Stage 4 Presidio/entity detection + temporary masking (no write)
+  -> Stage 3 Horizon classification of masked views
+  -> Stage 4 indexed replacement + encrypted write, only for ALLOW/SUSPICIOUS
   -> GuardrailResponse + audit event
 ```
 
-A Stage-2 secret block never reaches Horizon. A Stage-3 injection block never reaches
-Presidio and never creates a mapping. Both ALLOW and SUSPICIOUS reach Stage 4;
+A Stage-2 secret block never reaches Horizon. A Stage-3 injection block follows
+entity detection but never creates a mapping. Both ALLOW and SUSPICIOUS reach the commit;
 SUSPICIOUS retains `requires_review=True`.
 
 | Result point | What happens next | Vault write |
@@ -48,10 +49,11 @@ SUSPICIOUS retains `requires_review=True`.
 | API validation or busy-instance failure | Return BLOCK with a safe reason | No |
 | Stage 1 failure/limit | Return BLOCK | No |
 | Stage 2 detects a secret or fails | Return BLOCK; Horizon is not called | No |
-| Stage 3 returns BLOCK or fails | Return BLOCK; entity detection is not called | No |
-| Stage 3 returns SUSPICIOUS | Continue through Stage 4 and mark the response for review | Yes, if Stage 4 succeeds |
-| Stage 3 returns ALLOW | Continue through Stage 4 | Yes, if entities exist |
-| Stage 4 fails | Roll back its transaction and return BLOCK | No partial write |
+| Stage 4 preparation fails | Return BLOCK before classification | No |
+| Stage 3 returns BLOCK or fails | Return BLOCK with score and detected tags in logs | No |
+| Stage 3 returns SUSPICIOUS | Commit mappings and mark the response for review | Yes, if commit succeeds |
+| Stage 3 returns ALLOW | Commit mappings | Yes, if entities exist |
+| Stage 4 commit fails | Roll back its transaction and return BLOCK | No partial write |
 
 The gate belongs to one `GuardrailPipeline` object. It prevents two threads from
 processing on that same object at once and returns `PIPELINE_BUSY` immediately. It
@@ -159,10 +161,10 @@ Files:
 - `adapters/injection_classifier/horizon_classifier.py`;
 - `adapters/injection_classifier/runtime_validation.py`.
 
-Stage 3 receives canonical text before placeholders exist:
+Stage 3 receives temporary category-masked text, including decoded views:
 
 ```python
-(canonical.scan_text, *decoded_segment_texts)
+(entity_plan.classifier_views)
 ```
 
 The persistent spawned worker verifies the pinned manifest, runtime versions, full
@@ -173,8 +175,9 @@ Each view is tokenized into at most 2,048-token windows with 256-token overlap. 
 maximum INJECTION softmax probability across all windows/views becomes the request
 score. No per-token probability is returned.
 
-Because this happens before Stage 4, Horizon never sees generated placeholder names.
-Long placeholder strings therefore cannot inflate the Stage-3 injection score.
+The temporary markers contain category names but no entity values or session indexes.
+Surrounding instructions remain visible to the classifier. The final indexed names
+are allocated only after the model accepts the prompt.
 
 Thresholds:
 
@@ -184,7 +187,7 @@ EXTERNAL: suspicious 0.30, block 0.50
 ```
 
 BLOCK raises `INJECTION_BLOCK`, retaining the actual score in the response. ALLOW and
-SUSPICIOUS continue to Stage 4.
+SUSPICIOUS continue to the Stage-4 commit.
 
 ## 6. Stage 4 — entity replacement
 
@@ -228,10 +231,11 @@ Span priority prevents duplicate matching:
 ENS -> email -> address -> hash -> phone -> contact -> number
 ```
 
-Stage 4 builds ordered mapping identities from clean text and decoded segments. It
-rejects unsafe nested/source relationships before storage. Then `vault.resolve()`
-atomically reuses or allocates every mapping. The returned names are inserted into
-visible/decoded views; encoded protected sources become `<REDACTED_ENCODED>`.
+Stage-4 preparation builds ordered mapping identities from clean text and decoded
+segments, rejects unsafe nested/source relationships, and masks each detected span
+without storage. After Stage 3 returns ALLOW or SUSPICIOUS, `vault.resolve()` atomically
+reuses or allocates every mapping. The returned names are inserted into visible/decoded
+views; encoded protected sources become `<REDACTED_ENCODED>`.
 
 Example:
 
@@ -246,8 +250,8 @@ placeholder within the complete session scope. A new prompt ID continues all cou
 when the user, session, and source are unchanged. Schema v4 intentionally provides
 cross-prompt placeholder reuse and has no TTL-based reuse.
 
-Persistence happens immediately inside Stage 4. There is no later wait for an ALLOW:
-Stage 3 has already returned ALLOW or SUSPICIOUS before Stage 4 begins.
+Persistence happens only in the Stage-4 commit, after Stage 3 returns ALLOW or
+SUSPICIOUS. Rejected prompts do not allocate indexes or write mappings.
 `vault.resolve()` commits all mappings atomically before the successful response is
 built. Any detection, allocation, insertion, or commit failure blocks the request and
 does not return partially sanitized output.
@@ -383,11 +387,13 @@ security verdict.
 .venv/bin/python -m unittest discover -s input_guardrails/tests -t . -v
 ```
 
-Result: 18 passed.
+Run this suite in an environment with the pinned SQLCipher, Presidio, and model
+dependencies installed. The dependency-free stage-order tests can also run with
+`python3 -m unittest input_guardrails.tests.unit.test_reordered_pipeline`.
 
 Coverage includes:
 
-- Stage-3 block before entity detection/storage;
+- Stage-4 detection before Stage 3, with no storage on a Stage-3 block;
 - SUSPICIOUS continuation and persistence;
 - five response identifiers and safe block reason;
 - real Horizon safe/injection end-to-end paths;

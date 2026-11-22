@@ -1,4 +1,4 @@
-"""Classify canonicalized visible and decoded views before entity replacement."""
+"""Classify prepared visible and decoded views without persisting entities."""
 from dataclasses import dataclass
 import math
 
@@ -19,8 +19,10 @@ class InjectionDetectionStage:
     def __init__(self, classifier: InjectionClassifier):
         self.classifier = classifier
 
-    def run(self, canonical: Canonicalized, source: Source) -> InjectionResult:
-        views = (canonical.scan_text, *(segment.text for segment in canonical.decoded_segments))
+    def run(self, canonical: Canonicalized, source: Source,
+            *, views: tuple[str, ...] | None = None) -> InjectionResult:
+        if views is None:
+            views = (canonical.scan_text, *(segment.text for segment in canonical.decoded_segments))
         try:
             score = self.classifier.predict_many(views)
         except GuardrailError:

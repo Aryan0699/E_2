@@ -5,7 +5,7 @@
 **Project version:** 0.4.0
 
 **Status:** Implemented with one documented Stage-2 deviation
-**Updated:** 14 November 2026
+**Updated:** 23 November 2026
 
 ## 1. Scope
 
@@ -13,8 +13,11 @@ The pipeline MUST process input through exactly four ordered stages:
 
 1. canonicalization and bounded decoding;
 2. secret detection;
-3. local prompt-injection classification;
-4. entity detection, indexed replacement, and encrypted persistence.
+3. entity detection and temporary masking without storage;
+4. local prompt-injection classification of masked views.
+
+For ALLOW and SUSPICIOUS only, a final commit allocates indexed placeholders and
+persists mappings atomically. This commit is part of Stage 4's completion.
 
 It MUST NOT execute prompts, call a main LLM, authorize tools or wallets, or treat an
 ALLOW verdict as downstream authorization.
@@ -46,8 +49,9 @@ the same instance MUST return `PIPELINE_BUSY`, not enter an unbounded queue.
 Validate five fields
     -> Stage 1
     -> Stage 2 (secret => BLOCK)
-    -> Stage 3 (injection BLOCK => BLOCK)
-    -> Stage 4 for ALLOW or SUSPICIOUS
+    -> Stage 4 prepare (detect and mask, no vault write)
+    -> Stage 3 (injection BLOCK => BLOCK, no vault write)
+    -> Stage 4 commit for ALLOW or SUSPICIOUS
     -> response and audit
 ```
 
@@ -102,8 +106,9 @@ be assembled. This remains tracked by `STATEFUL_SCENARIOS_012`.
 
 ## 6. Stage 3 — Horizon injection classification
 
-Stage 3 MUST receive the Stage-1 canonical visible view plus every decoded view before
-entity replacement. It MUST run locally using the pinned Horizon checkpoint.
+Stage 3 MUST receive the Stage-4 masked visible view plus every masked decoded view.
+Unmasked surrounding instructions MUST remain visible. Stage 3 MUST run locally
+using the pinned Horizon checkpoint.
 
 The adapter MUST verify:
 
@@ -124,12 +129,14 @@ be the maximum INJECTION softmax probability across every window and decoded vie
 | USER | `< 0.50` | `0.50 <= score < 0.75` | `>= 0.75` |
 | EXTERNAL | `< 0.30` | `0.30 <= score < 0.50` | `>= 0.50` |
 
-BLOCK MUST prevent Stage 4 and all mapping writes. Timeout, crash, incompatible
-runtime, incomplete coverage, or invalid output MUST also block at Stage 3.
+BLOCK MUST prevent the Stage-4 commit and all mapping writes. Timeout, crash,
+incompatible runtime, incomplete coverage, or invalid output MUST also block at Stage 3.
 
 ## 7. Stage 4 — entity detection and replacement
 
-Stage 4 MUST run for both ALLOW and SUSPICIOUS.
+Stage-4 preparation MUST run after Stage 2 and before Stage 3 for every prompt
+that reaches classification. It MUST NOT write mappings or advance counters.
+Stage-4 commit MUST run only for ALLOW and SUSPICIOUS.
 
 ### 7.1 Categories
 
@@ -181,9 +188,9 @@ source cannot be rewritten safely.
 
 ### 7.3 Persistence
 
-All detected mappings MUST be resolved and inserted atomically in Stage 4. A storage,
-schema, constraint, or source-rewrite failure MUST block without returning sanitized
-text. No later classifier/commit stage exists.
+All accepted mappings MUST be resolved and inserted atomically in the Stage-4 commit.
+A storage, schema, constraint, or source-rewrite failure MUST block without returning
+sanitized text. Rejected prompts MUST NOT write mappings or advance counters.
 
 ## 8. Encrypted vault schema v4
 
@@ -276,7 +283,7 @@ placeholders
 |---|---|---|---|
 | ALLOW | Required | Required when entities exist | No |
 | SUSPICIOUS | Required | Required when entities exist | Required |
-| BLOCK | Forbidden | Forbidden when blocked before Stage 4 | No |
+| BLOCK | Forbidden | Forbidden when classification rejects or any stage fails before commit | No |
 
 A serialized BLOCK MUST omit `sanitized_prompt` and `placeholders`. Every BLOCK MUST
 include a stable uppercase `reason_code`, safe human-readable `block_reason`, and
