@@ -5,10 +5,14 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 
-import { recordPreparedRun } from "../../execution/index.js";
+import { recordPreparedRun, type ExecutionService } from "../../execution/index.js";
 import type { HostContext, OrchestratorResult, OrchestratorRun, UnresolvedExecutionIntent } from "../../orchestrator/index.js";
 import { ExecutionAccountSchema, ExecutionStepSchema, type ExecutionAccount } from "../../simulator/index.js";
-import { ToolError, invalidInput } from "../utils/errors.js";
+import type { ToolContext } from "../define_tool.js";
+import { ToolError, cancelled, invalidInput, throwIfAborted } from "../utils/errors.js";
+
+/** Reason stored on a ticket that was saved after the user had already stopped the run. */
+export const RUN_CANCELLED_REASON = "run_cancelled";
 
 // Values may be real (0x addresses, decimal strings) or references such as <Resolved1>; the trusted resolver
 // replaces references, and the orchestrator validates the result strictly. Kinds and account types come from the
@@ -47,6 +51,11 @@ export interface ProposeTransactionRuntime {
   record(input: { readonly run: OrchestratorRun; readonly raw: UnresolvedExecutionIntent; readonly context: HostContext }): Promise<void> | void;
   /** Request ids are made by the host so the model cannot reuse or collide them. */
   newRequestId?(): string;
+  /**
+   * Voids a ticket that was saved after the call was cancelled, so it can never be signed. Must throw if the ticket
+   * could not be voided. Without it, a ticket saved after a stop stays signable.
+   */
+  cancelTicket?(ticketId: string, context: HostContext): Promise<void> | void;
 }
 
 let runtime: ProposeTransactionRuntime | undefined;
@@ -69,7 +78,10 @@ export function createProposeTransactionRuntime(options: {
   /** config.execution.ticketTtlMs */
   readonly ticketTtlMs: number;
   readonly newRequestId?: () => string;
+  /** Used to reject a ticket saved after the call was cancelled. */
+  readonly execution?: Pick<ExecutionService, "reject">;
 }): ProposeTransactionRuntime {
+  const { execution } = options;
   return {
     orchestrator: options.orchestrator,
     getContext: options.getContext,
@@ -78,6 +90,14 @@ export function createProposeTransactionRuntime(options: {
     record: ({ run, raw, context }) => {
       recordPreparedRun({ run, raw, context, ttlMs: options.ticketTtlMs });
     },
+    ...(execution
+      ? {
+          cancelTicket: (ticketId: string, context: HostContext) => {
+            const response = execution.reject(ticketId, { reasonCode: RUN_CANCELLED_REASON }, context);
+            if (!response.ok) throw new Error(`Could not void ticket ${ticketId}: ${response.code}`);
+          },
+        }
+      : {}),
   };
 }
 
@@ -85,7 +105,10 @@ export function createProposeTransactionRuntime(options: {
  * Returns the orchestrator's model-facing result as is: statuses, codes and counts only. On `awaiting_signature` it
  * holds the ticketId; approval and signing then happen in the user's app, never through a tool.
  */
-export async function proposeTransaction(input: ProposeTransactionInput): Promise<OrchestratorResult> {
+export async function proposeTransaction(
+  input: ProposeTransactionInput,
+  ctx: ToolContext = {},
+): Promise<OrchestratorResult> {
   const parsed = ProposeTransactionSchema.safeParse(input);
   if (!parsed.success) throw invalidInput(parsed.error);
 
@@ -114,12 +137,26 @@ export async function proposeTransaction(input: ProposeTransactionInput): Promis
   };
 
   const run = await current.orchestrator.prepare(intent, context);
+  // Last point to stop: a stop during the checks saves nothing. Once saving starts it runs to the end
+  // (one transaction), so a ticket is either fully stored or not at all.
+  throwIfAborted(ctx.signal);
   try {
     await current.record({ run, raw: intent, context });
   } catch (error) {
     throw new ToolError("RUN_NOT_SAVED", "The checks finished but could not be saved; nothing can be approved.", {
       cause: error,
     });
+  }
+
+  // Stopped while saving: the caller will be told CANCELLED, so the ticket must not stay signable.
+  if (ctx.signal?.aborted && run.result.status === "awaiting_signature") {
+    const { ticketId } = run.result;
+    try {
+      await current.cancelTicket?.(ticketId, context);
+    } catch (error) {
+      console.error(JSON.stringify({ level: "error", event: "cancelled_ticket_not_voided", ticketId, error: String(error) }));
+    }
+    throw cancelled(ctx.signal.reason);
   }
   return run.result;
 }

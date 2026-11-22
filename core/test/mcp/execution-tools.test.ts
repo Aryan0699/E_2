@@ -227,3 +227,99 @@ test("status for an unknown ticket, or another user's, is not found", async () =
     assert.equal(payload(result)["error"]["code"], "TICKET_NOT_FOUND");
   }
 });
+
+// --- Stopping a proposal ------------------------------------------------------------------------------------------
+
+function realExecutionService() {
+  return createExecutionService({
+    store: executionTicketStore,
+    verifier: { verify: async (): Promise<Verification> => ({ kind: "pending" }) },
+    logger: null,
+  });
+}
+
+/** Runs propose_transaction with a stop signal, as the MCP SDK passes it. */
+function proposeWithSignal(signal: AbortSignal) {
+  return tool("propose_transaction").run(MODEL_ARGS, { signal } as never);
+}
+
+test("stopped during the checks: nothing is saved and the call is cancelled", async () => {
+  const harness = new Harness();
+  const orchestrator = createOrchestrator({ ...harness.dependencies(), newRunId: () => "mcp-run-stop-early" });
+  const controller = new AbortController();
+  configureProposeTransactionRuntime(createProposeTransactionRuntime({
+    orchestrator: {
+      prepare: async (intent, context) => {
+        const run = await orchestrator.prepare(intent, context);
+        controller.abort("stopped by user"); // the user presses Stop while the checks run
+        return run;
+      },
+    },
+    getContext: () => CONTEXT,
+    ticketTtlMs: 60_000,
+    newRequestId: () => "req-1",
+    execution: realExecutionService(),
+  }));
+
+  const result = await proposeWithSignal(controller.signal);
+  assert.equal(result.isError, true);
+  assert.equal(payload(result)["error"]["code"], "CANCELLED");
+  assert.equal(getOrchestratorRun("mcp-run-stop-early"), undefined, "no run record");
+  assert.equal(executionTicketStore.get("mcp-run-stop-early", Date.now()), undefined, "no ticket");
+});
+
+test("stopped while saving: the ticket is saved but rejected, so it can never be signed", async () => {
+  const harness = new Harness();
+  const controller = new AbortController();
+  const runtime = createProposeTransactionRuntime({
+    orchestrator: createOrchestrator({ ...harness.dependencies(), newRunId: () => "mcp-run-stop-late" }),
+    getContext: () => CONTEXT,
+    ticketTtlMs: 60_000,
+    newRequestId: () => "req-1",
+    execution: realExecutionService(),
+  });
+  configureProposeTransactionRuntime({
+    ...runtime,
+    record: async (input) => {
+      await runtime.record(input);
+      controller.abort("stopped by user"); // the user presses Stop while the ticket is being saved
+    },
+  });
+
+  const result = await proposeWithSignal(controller.signal);
+  assert.equal(result.isError, true);
+  assert.equal(payload(result)["error"]["code"], "CANCELLED");
+  assert.ok(!JSON.stringify(payload(result)).includes("mcp-run-stop-late"), "the model never gets the ticketId");
+
+  const ticket = executionTicketStore.get("mcp-run-stop-late", Date.now());
+  assert.ok(ticket, "the save finished, so the ticket exists");
+  assert.equal(ticket.status, "rejected");
+  assert.equal(ticket.reasonCode, "run_cancelled");
+  assert.equal(
+    realExecutionService().approve(ticket.id, { intentHash: ticket.intentHash }, CONTEXT).ok,
+    false,
+    "a voided ticket cannot be approved",
+  );
+});
+
+test("stopped while saving, without an execution service: still cancelled (ticket cannot be voided)", async () => {
+  const harness = new Harness();
+  const controller = new AbortController();
+  const runtime = createProposeTransactionRuntime({
+    orchestrator: createOrchestrator({ ...harness.dependencies(), newRunId: () => "mcp-run-stop-noexec" }),
+    getContext: () => CONTEXT,
+    ticketTtlMs: 60_000,
+    newRequestId: () => "req-1",
+  });
+  configureProposeTransactionRuntime({
+    ...runtime,
+    record: async (input) => {
+      await runtime.record(input);
+      controller.abort("stopped by user");
+    },
+  });
+
+  const result = await proposeWithSignal(controller.signal);
+  assert.equal(payload(result)["error"]["code"], "CANCELLED");
+  assert.equal(executionTicketStore.get("mcp-run-stop-noexec", Date.now())?.status, "awaiting_approval");
+});
