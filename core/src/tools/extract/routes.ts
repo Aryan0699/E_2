@@ -2,13 +2,13 @@ import { createPlaywrightRouter } from "crawlee";
 
 export interface ExtractedPage {
     url: string;
-    sourceType: "web2_api" | "webpage";
+    sourceType: "web2_api" | "webpage" | "document" | "file";
     title: string;
     content: string;
     truncated: boolean;
 }
 
-function toPage(
+export function toPage(
     url: string,
     sourceType: ExtractedPage["sourceType"],
     title: string,
@@ -39,7 +39,8 @@ export function createRouter(pages: ExtractedPage[], maxChars: number) {
             return;
         }
 
-        // 2. Rendered webpage: extract text and follow same-host links
+        // 2. Rendered webpage: give client-side rendering a moment to settle (best effort), then read the text
+        await page.waitForLoadState("networkidle", { timeout: 5_000 }).catch(() => {});
         const title = await page.title();
         const content = await page.locator("body").innerText();
         pages.push(toPage(url, "webpage", title, content, maxChars));
