@@ -118,6 +118,25 @@ test('an invalid user-wide update returns a reason and leaves saved limits intac
   assert.deepEqual(await (await fetch(`${base}/across-wallets`, { headers: headers('alice') })).json(), before);
 });
 
+test('partial across-wallet updates cannot put monthly below daily', async () => {
+  const before = await (await fetch(`${base}/across-wallets`, { headers: headers('alice') })).json();
+  for (const update of [
+    { monthlyTransLimitAcrossWallets: [{ chainId: 31337, asset: 'native', amount: '19' }] },
+    { dailyTransLimitAcrossWallets: [{ chainId: 31337, asset: 'native', amount: '101' }] },
+  ]) {
+    const response = await fetch(`${base}/across-wallets`, {
+      method: 'PUT', headers: headers('alice-wallet2'), body: JSON.stringify(update),
+    });
+    assert.equal(response.status, 422);
+    assert.deepEqual(await response.json(), {
+      success: false,
+      reason: 'MONTHLY_ACROSS_WALLETS_LIMIT_BELOW_DAILY_LIMIT: The monthly across-wallet limit for 31337:native is less than the daily across-wallet limit.',
+      policyId: 27,
+    });
+    assert.deepEqual(await (await fetch(`${base}/across-wallets`, { headers: headers('alice') })).json(), before);
+  }
+});
+
 test('first PUT requires a complete policy and saves it only after validation', async () => {
   assert.deepEqual(await (await get('alice')).json(), { policy: null });
   const incomplete = await put('alice', { allowedChains: [31337] });
@@ -151,6 +170,22 @@ test('a violating partial PUT returns the policy ID and leaves the existing row 
     policyId: 16,
   });
   assert.deepEqual(await (await get('alice')).json(), { policy: { version: '1', ...fullPolicy } });
+});
+
+test('partial wallet updates cannot put monthly below daily', async () => {
+  for (const update of [
+    { monthlySpendingLimits: [{ chainId: 31337, asset: 'native', amount: '9' }] },
+    { dailySpendingLimits: [{ chainId: 31337, asset: 'native', amount: '21' }] },
+  ]) {
+    const response = await put('alice', update);
+    assert.equal(response.status, 422);
+    assert.deepEqual(await response.json(), {
+      success: false,
+      reason: 'MONTHLY_LIMIT_BELOW_DAILY_LIMIT: The monthly limit for 31337:native is less than the daily limit.',
+      policyId: 26,
+    });
+    assert.deepEqual(await (await get('alice')).json(), { policy: { version: '1', ...fullPolicy } });
+  }
 });
 
 test('the other cap relationships also reject updates without changing the stored policy', async () => {

@@ -1,4 +1,4 @@
-import type { AssetLimit, PolicyCheckResult, UserConfigurables } from './policy.types.js';
+import type { AcrossWalletLimits, AssetLimit, PolicyCheckResult, UserConfigurables } from './policy.types.js';
 import { policyIdForCode } from './policy.utils.js';
 
 const UINT = /^(0|[1-9][0-9]*)$/;
@@ -50,6 +50,31 @@ export function validatePolicyLimits(user: UserConfigurables): PolicyCheckResult
       if (daily && parseAmount(transaction.amount) > parseAmount(daily.amount)) {
         return deny('TRANSACTION_LIMIT_EXCEEDS_DAILY_LIMIT',
           `The per-transaction limit for ${key(transaction)} exceeds the daily limit.`);
+      }
+    }
+
+    for (const daily of dailyLimits) {
+      const monthly = matching(user.monthlySpendingLimits ?? [], daily);
+      if (monthly && parseAmount(monthly.amount) < parseAmount(daily.amount)) {
+        return deny('MONTHLY_LIMIT_BELOW_DAILY_LIMIT',
+          `The monthly limit for ${key(daily)} is less than the daily limit.`);
+      }
+    }
+  } catch {
+    return deny('INVALID_POLICY_LIMIT', 'The configured amount limits must be unsigned decimal strings.');
+  }
+
+  return { success: true, reason: 'success', policyId: null };
+}
+
+/** Validates shared spending caps for matching chains and assets. */
+export function validateAcrossWalletLimits(limits: AcrossWalletLimits): PolicyCheckResult {
+  try {
+    for (const daily of limits.dailyTransLimitAcrossWallets) {
+      const monthly = matching(limits.monthlyTransLimitAcrossWallets, daily);
+      if (monthly && parseAmount(monthly.amount) < parseAmount(daily.amount)) {
+        return deny('MONTHLY_ACROSS_WALLETS_LIMIT_BELOW_DAILY_LIMIT',
+          `The monthly across-wallet limit for ${key(daily)} is less than the daily across-wallet limit.`);
       }
     }
   } catch {

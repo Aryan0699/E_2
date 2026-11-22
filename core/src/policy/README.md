@@ -48,6 +48,8 @@ single check caused the result.
 | Transaction ≤ daily configuration without a prompt cap | `17` |
 | Rolling 24-hour spending across all user wallets | `24` |
 | Rolling 30-day spending across all user wallets | `25` |
+| Monthly ≥ daily configuration for one wallet | `26` |
+| Monthly ≥ daily configuration across all wallets | `27` |
 
 Unavailable history uses the corresponding spending policy ID. IDs `18`–`20`
 cover batch evaluation failure, invalid configuration format, and the disabled
@@ -181,7 +183,7 @@ sign-in supplies the account's stable user ID and the linked wallet address.
   in atomic units; an empty limit array means no cap of that kind.
 - Later `PUT /policy` requests may contain only changed fields. The server merges
   them with the stored policy and validates the complete candidate, including the
-  three cap relationships listed below. A valid update returns HTTP 200 with
+  cap relationships listed below. A valid update returns HTTP 200 with
   `{ "success": true, "policy": ... }`.
 - A missing initial field or cap relationship violation returns HTTP 422 with
   `{ "success": false, "reason": "...", "policyId": 19 }` (or the relevant
@@ -200,6 +202,8 @@ sign-in supplies the account's stable user ID and the linked wallet address.
   Migration 19 moves any earlier user-wide rows from the separate limits table
   into this table and removes that table. Duplicate limits
   for a chain and asset return HTTP 422 without changing the saved row.
+  A matching monthly limit below the daily limit also returns HTTP 422 with
+  policy ID `27`; the previous row stays unchanged.
 
 The orchestrator policy adapter can read the saved policy with
 `getUserPolicy: userPolicyStore.get`. The trusted host context supplies both
@@ -237,10 +241,14 @@ returns `{ success: false, reason: 'CODE: explanation' }` on the first violation
 3. If no prompt cap is configured for that chain and asset,
    `maximumTransactionAmounts` must be no greater than `dailySpendingLimits`
    when both are configured.
+4. For a wallet, `monthlySpendingLimits` must be at least `dailySpendingLimits`
+   when both are configured for the same chain and asset (policy ID `26`).
+5. Across wallets, `monthlyTransLimitAcrossWallets` must be at least
+   `dailyTransLimitAcrossWallets` for the same chain and asset (policy ID `27`).
 
-Equal caps pass. A missing cap is not treated as zero. The validator is standalone:
-the HTTP policy service calls it when saving a policy. The config loader and
-transaction policies do not call it.
+Equal caps pass. A missing cap is not treated as zero. Token addresses match
+case-insensitively. The HTTP policy service calls these validators on the merged
+candidate before saving. The config loader and transaction policies do not call them.
 
 ## Tests
 

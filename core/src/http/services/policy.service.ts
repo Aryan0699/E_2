@@ -7,7 +7,7 @@ import {
   parseUserConfigurables,
 } from '../../policy/config-loader.js';
 import type { AcrossWalletLimits, UserConfigurables } from '../../policy/policy.types.js';
-import { validatePolicyLimits } from '../../policy/policy_validator.js';
+import { validateAcrossWalletLimits, validatePolicyLimits } from '../../policy/policy_validator.js';
 import type { AcrossWalletPolicyStore } from '../../repositories/across-wallet-policy.repository.js';
 import type { UserPolicyStore } from '../../repositories/user-policy.repository.js';
 
@@ -50,13 +50,16 @@ export function createPolicyService(store: UserPolicyStore, acrossStore: AcrossW
       try {
         const limits = acrossStore.update(userId, (current) => {
           try {
-            return parseAcrossWalletLimits({
+            const candidate = parseAcrossWalletLimits({
               version: '1',
               dailyTransLimitAcrossWallets: [],
               monthlyTransLimitAcrossWallets: [],
               ...current,
               ...changes,
             }, '<across-wallet policy update>');
+            const validation = validateAcrossWalletLimits(candidate);
+            if (!validation.success) throw new PolicyRejected(validation.reason, validation.policyId ?? 0);
+            return candidate;
           } catch (error) {
             if (!(error instanceof PolicyConfigError)) throw error;
             throw new PolicyRejected(error.issues.join('; '), 19);
