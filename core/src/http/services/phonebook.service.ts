@@ -1,10 +1,15 @@
 import { HttpError } from '../errors.js';
 import {
   addContact,
+  blockContact,
   deleteContact,
   getContact,
+  listBlockedContacts,
   listContacts,
+  unblockContact,
   updateContact,
+  type BlockContactInput,
+  type BlockedContactEntry,
   type ContactInput,
   type PhonebookContact,
 } from '../../phonebook/database.js';
@@ -31,4 +36,19 @@ export class PhonebookService {
   remove(userId: string, name: string): void {
     if (!deleteContact(userId, name)) throw new HttpError(404, 'CONTACT_NOT_FOUND', 'No contact with this name');
   }
+
+  listBlocked(userId: string, walletId: string): BlockedContactEntry[] {
+    return listBlockedContacts(userId, walletId);
+  }
+
+  block(userId: string, walletId: string, input: BlockContactInput): BlockedContactEntry {
+    return blockContact(userId, walletId, input);
+  }
+
+  unblock(userId: string, walletId: string, blockedAddress: string): void {
+    if (!unblockContact(userId, walletId, blockedAddress)) {
+      throw new HttpError(404, 'BLOCKED_CONTACT_NOT_FOUND', 'No blocked contact with this address');
+    }
+  }
 }
+

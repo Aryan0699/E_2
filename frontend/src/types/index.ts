@@ -25,6 +25,12 @@ export interface Contact {
   network: string;
   note: string;
 }
+export interface BlockedContact {
+  readonly userId?: string;
+  readonly walletId?: string;
+  readonly blockedAddress: string;
+  readonly name?: string;
+}
 export interface Wallet {
   connected: boolean;
   address: string;

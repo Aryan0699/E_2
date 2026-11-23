@@ -488,10 +488,7 @@ export const APP_MIGRATIONS: readonly Migration[] = [
       CREATE INDEX user_wallets_user ON user_wallets(user_id);
     `),
   },
-   {
-    // Owned by agents/openai-sdk + core/src/chat. Links each agent run to the input-firewall
-    // trace that let its prompt through. (Chat ownership, agent_sessions.user_id, comes from
-    // migration 15; the chat route sets it to the login's userId and checks it on every chat.* call.)
+  {
     version: 22,
     name: 'agent_chat_ownership',
     up: (db) => db.exec(`
@@ -500,5 +497,30 @@ export const APP_MIGRATIONS: readonly Migration[] = [
       ALTER TABLE agent_runs ADD COLUMN firewall_trace_id TEXT;
     `),
   },
-
+  {
+    version: 23,
+    name: 'create_phonebook_blocked',
+    up: (db) => db.exec(`
+      CREATE TABLE phonebook_blocked (
+        user_id         TEXT NOT NULL,
+        wallet_id       TEXT NOT NULL,
+        blocked_address TEXT NOT NULL,
+        name            TEXT NOT NULL DEFAULT '',
+        PRIMARY KEY (user_id, wallet_id, blocked_address)
+      );
+      CREATE INDEX phonebook_blocked_lookup ON phonebook_blocked(user_id, wallet_id);
+    `),
+  },
+ {
+    // Owned by agents/openai-sdk + core/src/chat. Links each agent run to the input-firewall
+    // trace that let its prompt through. (Chat ownership, agent_sessions.user_id, comes from
+    // migration 15; the chat route sets it to the login's userId and checks it on every chat.* call.)
+    version: 24,
+    name: 'agent_chat_ownership',
+    up: (db) => db.exec(`
+      ALTER TABLE agent_runs ADD COLUMN firewall_verdict TEXT
+        CHECK (firewall_verdict IS NULL OR firewall_verdict IN ('ALLOW', 'SUSPICIOUS'));
+      ALTER TABLE agent_runs ADD COLUMN firewall_trace_id TEXT;
+    `),
+  },
 ];

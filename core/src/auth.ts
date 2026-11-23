@@ -311,7 +311,8 @@ export function toResolutionContext(session: Session, source: Source): Resolutio
   };
 }
 
-const normalizeUsername = (username: string) => username.trim();
+/** Usernames are case-insensitive. */
+const normalizeUsername = (username: string) => username.trim().toLowerCase();
 
 const scryptAsync = promisify(scrypt) as (password: string, salt: Buffer, keylen: number) => Promise<Buffer>;
 const KEY_LEN = 64;
