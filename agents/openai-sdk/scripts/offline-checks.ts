@@ -302,8 +302,14 @@ await scenarios("memory", new InMemoryStateStore(), (s) => s);
 
   const last = await scenarios("core-db", open(), (s) => (s.close(), open()));
   const { query } = await import("../../../core/src/db/index.js");
-  assert.deepEqual(query<{ version: number }>("SELECT version FROM schema_migrations ORDER BY version").map((r) => r.version), [1, 2, 3, 4, 5, 6]);
+  const names = query<{ name: string }>("SELECT name FROM schema_migrations").map((r) => r.name);
+  for (const n of ["create_agent_tables", "agent_runs_clarification", "agent_chat_ownership"]) assert.ok(names.includes(n), `missing ${n}`);
   assert.deepEqual(query("PRAGMA foreign_key_check"), []);
+  // Finding 3: a store that doesn't own the DB must not close the shared connection.
+  const guest = new CoreDbStateStore({ coreRoot, ownsDatabase: false });
+  guest.close();
+  assert.ok(query("SELECT 1 AS ok").length === 1, "shared DB was closed by a non-owning store");
+  guest.ensureSession("guest-check"); // still usable
   const cl = query<{ c: string }>("SELECT clarifications_json c FROM agent_runs WHERE session_id = 'b'")[0]!.c;
   assert.deepEqual(JSON.parse(cl), [{ kind: "planner_question", step_id: null, question: "Which wallet?", answer: "wallet A" }]);
   last.close();
@@ -313,5 +319,151 @@ await scenarios("memory", new InMemoryStateStore(), (s) => s);
   assert.notEqual(bytes.subarray(0, 15).toString("latin1"), "SQLite format 3");
   assert.equal(bytes.includes(Buffer.from("Which wallet?")), false);
   fs.rmSync(dir, { recursive: true });
-  console.error("[offline] core-db store (encrypted, migrations 1-6) OK");
+  console.error("[offline] core-db store (encrypted, all core migrations) OK");
+}
+
+// ---- Per-turn options: event routing (finding 1) and cancellation (finding 2) --------------
+import type { OrchestratorEvent } from "../src/orchestrator.js";
+{
+  const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  const calls = { planner: 0, executed: [] as string[], answerer: 0 };
+  const controllers = new Map<string, AbortController>();
+  const store = new InMemoryStateStore();
+  const o = new Orchestrator({
+    store, historyLimit: 10, clarify: { ttlMs: 180_000, maxQuestions: 2 },
+    planner: {
+      async plan(input: PlannerInput): Promise<Plan> {
+        calls.planner++;
+        await sleep(input.request.endsWith("slow") ? 30 : 5); // interleave the two turns
+        return P({ steps: [S("s1", `${input.request}:a`), S("s2", `${input.request}:b`, ["s1"])] });
+      },
+    },
+    executor: {
+      async execute(input: ExecutorInput): Promise<ExecutorResult> {
+        calls.executed.push(input.task);
+        if (input.task === "abort-step:a") controllers.get("abort-step")!.abort("stop"); // abort mid-step
+        await sleep(5);
+        return ok(`done(${input.task})`);
+      },
+    },
+    answerer: {
+      async answer(_r: string, _s: string, _c: Clarification[], call?: { signal?: AbortSignal }) {
+        calls.answerer++;
+        if (call?.signal === controllers.get("abort-answer")?.signal) controllers.get("abort-answer")!.abort("stop");
+        if (call?.signal?.aborted) throw new Error("aborted");
+        return "ANSWER";
+      },
+    },
+  });
+
+  // Finding 1: two concurrent turns, each with its own sink, get only their own events.
+  const sinkA: OrchestratorEvent[] = [], sinkB: OrchestratorEvent[] = [];
+  const [ra, rb] = await Promise.all([
+    o.handle("ua", "A-slow", { onEvent: (e) => sinkA.push(e) }),
+    o.handle("ub", "B", { onEvent: (e) => sinkB.push(e) }),
+  ]);
+  assert.equal(ra.status, "completed"); assert.equal(rb.status, "completed");
+  const tasks = (sink: OrchestratorEvent[]) => sink.flatMap((e) => (e.type === "step_start" ? [e.step.task] : []));
+  assert.deepEqual(tasks(sinkA), ["A-slow:a", "A-slow:b"]);
+  assert.deepEqual(tasks(sinkB), ["B:a", "B:b"]);
+
+  // Finding 2a: already aborted → nothing runs, stored as cancelled.
+  const pre = new AbortController(); pre.abort("stop");
+  const plannerBefore = calls.planner;
+  const c1 = await o.handle("uc", "pre-aborted", { signal: pre.signal });
+  assert.equal(c1.status, "cancelled");
+  assert.equal(calls.planner, plannerBefore);
+  assert.equal(store.runs.get(c1.runId!)!.status, "cancelled");
+
+  // Finding 2b: aborted during s1 → s1 recorded failed:aborted, s2 never runs.
+  controllers.set("abort-step", new AbortController());
+  const c2 = await o.handle("ud", "abort-step", { signal: controllers.get("abort-step")!.signal });
+  assert.equal(c2.status, "cancelled");
+  assert.ok(!calls.executed.includes("abort-step:b"), "s2 ran after abort");
+  const steps = store.runs.get(c2.runId!)!.steps;
+  assert.equal(steps.get("s1")!.error, "aborted");
+  assert.equal(steps.has("s2"), false);
+
+  // Finding 2c: aborted while answering → cancelled, not a "completed" fallback.
+  controllers.set("abort-answer", new AbortController());
+  const c3 = await o.handle("ue", "abort-answer", { signal: controllers.get("abort-answer")!.signal });
+  assert.equal(c3.status, "cancelled");
+
+  // The CLI path (no options) still works.
+  assert.equal((await o.handle("uf", "plain")).status, "completed");
+  console.error("[offline] per-turn events + cancellation OK");
+}
+
+// ---- Reference gate wrapper around the MCP server -------------------------------------------
+import { withReferenceGate } from "../src/adapters/resolving-mcp-server.js";
+import type { MCPServer } from "@openai/agents";
+{
+  const seen: { args: unknown; meta: unknown }[] = [];
+  const inner = {
+    name: "fake", cacheToolsList: true, toolFilter: { allowedToolNames: ["read_chain"] },
+    connect: async () => {}, close: async () => {}, invalidateToolsCache: async () => {},
+    listTools: async () => [{ name: "read_chain", inputSchema: { type: "object", properties: { address: { type: "string", pattern: "^0x[0-9a-fA-F]{40}$" } } } }],
+    callTool: async (_n: string, args: unknown, meta: unknown) => {
+      seen.push({ args, meta });
+      return [{ type: "text", text: '{"address":"0xd8da6bf26964af9d7eed9e03e53415d37aa96045","balance":"1"}' }];
+    },
+  } as unknown as MCPServer;
+  const gate = {
+    async resolveArgs(args: Record<string, unknown> | null, scope: { userId: string }) {
+      if (scope.userId !== "alice") return { ok: false as const, code: "REFERENCE_NOT_FOUND", message: "nope" };
+      return { ok: true as const, args: { ...args, address: "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045" } };
+    },
+    maskOutput: async (text: string) => text.replace(/0xd8da6bf26964af9d7eed9e03e53415d37aa96045/gi, "<Public_address1>"),
+  };
+  const wrapped = withReferenceGate(inner, gate);
+  assert.deepEqual(wrapped.toolFilter, { allowedToolNames: ["read_chain"] }); // allowlist preserved
+
+  // Schema: placeholders allowed through the regex-checked field.
+  const [tool] = await wrapped.listTools();
+  const address = (tool!.inputSchema as any).properties.address;
+  assert.equal(address.pattern, undefined);
+  assert.match(address.description, /placeholder/);
+
+  // A chat turn: host from the run context → meta → gate; the child never sees the host.
+  const metaFor = (context: unknown) => wrapped.toolMetaResolver!({ runContext: { context } as any, serverName: "fake", toolName: "read_chain", arguments: null });
+  const meta = await metaFor({ userId: "alice", chatSessionId: "c1", firewall: { verdict: "ALLOW", traceId: "t" } });
+  const out = await wrapped.callTool("read_chain", { address: "<Public_address1>" }, meta);
+  assert.deepEqual(seen.at(-1), { args: { address: "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045" }, meta: null });
+  assert.equal(String(out[0]?.["text"]), '{"address":"<Public_address1>","balance":"1"}');
+
+  // Unresolvable → error result to the model; the tool is not called.
+  const calls = seen.length;
+  const denied = await wrapped.callTool("read_chain", { address: "<Public_address1>" }, await metaFor({ userId: "bob", chatSessionId: "c2" }));
+  assert.match(String(denied[0]?.["text"]), /REFERENCE_NOT_FOUND/);
+  assert.equal(seen.length, calls);
+
+  // CLI (no host): untouched pass-through.
+  assert.equal(await metaFor(undefined), null);
+  await wrapped.callTool("read_chain", { address: "0xabc" }, undefined);
+  assert.deepEqual(seen.at(-1), { args: { address: "0xabc" }, meta: undefined });
+  console.error("[offline] reference gate MCP wrapper OK");
+}
+
+// ---- Planner last-resort parsing + no provider errors shown to the user ------------------------
+import { parsePlanText } from "../src/agent/planner.js";
+{
+  const good = '{"goal":"g","direct_answer":"hi","clarifying_question":null,"reply_verdict":null,"steps":[]}';
+  assert.equal(parsePlanText(`Sure! Here is the plan:\n${good}\nDone.`).direct_answer, "hi"); // extra text tolerated
+  assert.throws(() => parsePlanText("no json here"), /no JSON object/);
+  assert.throws(() => parsePlanText("{not json}"), /not valid JSON/);
+  assert.throws(() => parsePlanText('{"goal":"g"}'), /did not match the plan schema/); // same schema as JSON mode
+
+  const store = new InMemoryStateStore();
+  const o = new Orchestrator({
+    store, historyLimit: 10, clarify: { ttlMs: 180_000, maxQuestions: 2 },
+    planner: { plan: async () => { throw new Error("400 Generated JSON does not match the expected schema. failed_generation ..."); } },
+    executor: { execute: async () => ok("x") },
+    answerer: { answer: async () => "x" },
+  });
+  const t = await o.handle("pf", "check my balance");
+  assert.equal(t.status, "failed");
+  assert.doesNotMatch(t.answer, /400|schema|failed_generation/); // user sees a plain message
+  assert.match(store.runs.get(t.runId!)!.error!, /^planner: 400 Generated JSON/); // details kept for debugging
+  assert.doesNotMatch(store.loadRecentMessages("pf", 5).at(-1)!.content, /400/); // not in chat memory either
+  console.error("[offline] planner fallback parsing + clean failure message OK");
 }

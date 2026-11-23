@@ -1,0 +1,96 @@
+import { createSiweMessage } from "viem/siwe";
+
+import { SignInError, type AuthSession } from "../auth/session";
+
+/**
+ * The API host's sign-in (core: src/auth.ts), three steps:
+ *
+ *   1. POST /auth/signup  { username, password }          (only when creating an account)
+ *   2. POST /auth/login   { username, password }          → { userId, loginToken }
+ *   3. GET  /auth/nonce → the wallet signs a SIWE message → POST /auth/siwe { loginToken, message, signature }
+ *                                                          → { token, expiresAt, address, chainId }
+ *
+ * The result has the same shape as features/auth's AuthSession and is saved in the same sessionStore, so every
+ * screen that reads the session (chat, tickets) uses one sign-in.
+ */
+export interface AccountSignInOptions {
+  /** API host base, e.g. "/api". */
+  readonly apiUrl: string;
+  readonly username: string;
+  readonly password: string;
+  /** Create the account first (step 1). */
+  readonly createAccount: boolean;
+  readonly address: `0x${string}`;
+  readonly chainId: number;
+  /** Asks the wallet to sign (wagmi signMessageAsync). The user sees the full message. */
+  readonly signMessage: (message: string) => Promise<`0x${string}`>;
+  readonly origin?: string;
+  readonly fetch?: typeof fetch;
+  readonly now?: () => Date;
+}
+
+/** Plain-language messages for the codes the host returns (core: src/http/errors.ts). */
+const MESSAGES: Record<string, string> = {
+  USERNAME_TAKEN: "That username is taken. Sign in instead, or choose another.",
+  CREDENTIALS_INVALID: "Wrong username or password.",
+  TOKEN_INVALID: "The sign-in step expired. Try again.",
+  ACCOUNT_LOCKED: "Too many wrong passwords. Try again later.",
+  WALLET_TAKEN: "This wallet belongs to another account.",
+  CHAIN_NOT_ALLOWED: "Switch your wallet to a supported network.",
+  SIGNATURE_INVALID: "The wallet signature was not accepted.",
+  NONCE_INVALID: "The sign-in request expired. Try again.",
+  VALIDATION_FAILED: "Check the username (3–32 letters, digits, _ . -) and password (at least 8 characters).",
+};
+
+export async function signInWithAccount(options: AccountSignInOptions): Promise<AuthSession> {
+  const doFetch = options.fetch ?? ((input, init) => fetch(input, init));
+  const post = async (path: string, body: unknown) => {
+    const response = await doFetch(`${options.apiUrl}${path}`, {
+      method: "POST",
+      headers: { accept: "application/json", "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    const data = (await response.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!response.ok) {
+      const code = typeof data["code"] === "string" ? data["code"] : `http_${response.status}`;
+      throw new SignInError(code, MESSAGES[code] ?? (typeof data["message"] === "string" ? data["message"] : "Sign-in failed"));
+    }
+    return data;
+  };
+  const credentials = { username: options.username.trim(), password: options.password };
+
+  if (options.createAccount) await post("/auth/signup", credentials);
+  const login = await post("/auth/login", credentials);
+  const loginToken = login["loginToken"];
+  if (typeof loginToken !== "string") throw new SignInError("LOGIN_FAILED", "Sign-in failed");
+
+  const nonceResponse = await doFetch(`${options.apiUrl}/auth/nonce`, { headers: { accept: "application/json" } });
+  if (!nonceResponse.ok) throw new SignInError(`http_${nonceResponse.status}`, "Could not start the wallet step");
+  const { nonce, domain, chainIds } = (await nonceResponse.json()) as {
+    nonce: string;
+    domain: string;
+    chainIds: readonly number[];
+  };
+  if (!chainIds.includes(options.chainId)) {
+    throw new SignInError("CHAIN_NOT_ALLOWED", `Switch your wallet to one of these networks: ${chainIds.join(", ")}`);
+  }
+  const message = createSiweMessage({
+    domain,
+    address: options.address,
+    uri: options.origin ?? window.location.origin,
+    version: "1",
+    chainId: options.chainId,
+    nonce,
+    issuedAt: options.now?.() ?? new Date(),
+    statement: "Sign in to your wallet assistant. This does not send anything or cost gas.",
+  });
+  const signature = await options.signMessage(message);
+  const session = await post("/auth/siwe", { loginToken, message, signature, accountType: "eoa" });
+  if (typeof session["token"] !== "string") throw new SignInError("SIGN_IN_FAILED", "Sign-in was refused");
+  return {
+    token: session["token"],
+    expiresAt: Number(session["expiresAt"]),
+    address: String(session["address"]),
+    chainId: Number(session["chainId"]),
+  };
+}

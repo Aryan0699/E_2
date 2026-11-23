@@ -60,6 +60,14 @@ export interface ResolutionFilter {
   readonly limit: number;
 }
 
+/** A value the resolve step found for a firewall placeholder, to record in tool_resolutions. */
+export interface NewResolution {
+  readonly sourcePlaceholder: string;
+  readonly tag: Category;
+  readonly resolvedValue: string;
+  readonly resolver: string;
+}
+
 /** Exact scope for resolving placeholders: one user, one session, one source. */
 export interface ResolutionScope {
   readonly userId: string;

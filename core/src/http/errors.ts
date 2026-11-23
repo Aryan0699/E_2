@@ -1,5 +1,7 @@
 import { ZodError } from 'zod';
 import { AuthError, type AuthErrorCode } from '../auth.js';
+import { FirewallError } from '../firewall/errors.js';
+import { RunAlreadyActiveError } from './services/cancel_prompt.registry.js';
 
 /** An error a route throws on purpose, with the status and code the client should see. */
 export class HttpError extends Error {
@@ -45,6 +47,14 @@ export function toErrorResponse(error: unknown): ErrorResponse {
   }
   if (error instanceof AuthError) {
     return { status: AUTH_STATUS[error.code], code: error.code, message: error.code };
+  }
+  if (error instanceof RunAlreadyActiveError) {
+    return { status: 409, code: 'CHAT_BUSY', message: 'This chat is still answering your previous message' };
+  }
+  // Worker down, timed out, crashed or not started: the check could not run, so the prompt
+  // is refused (fail closed). The specific code stays in the server log.
+  if (error instanceof FirewallError) {
+    return { status: 503, code: 'FIREWALL_UNAVAILABLE', message: 'Input check is unavailable; try again shortly' };
   }
   if (error instanceof ZodError) {
     return {

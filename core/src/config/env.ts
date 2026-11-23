@@ -126,6 +126,19 @@ const EnvSchema = z.object({
     .optional(),
   /** RPC used to verify smart-account (EIP-1271/6492) signatures. */
   AUTH_RPC_URL: httpUrl.optional(),
+  /** How long a login lasts. Sessions are in memory, so a restart still logs everyone out. Max 7 days. */
+  AUTH_SESSION_TTL_MS: positiveInt.max(7 * 24 * 60 * 60_000).default(12 * 60 * 60_000),
+
+  /** Module that implements the chat agent runtime (core/src/chat/agent-runtime.ts). Relative to core/. */
+  CHAT_AGENT_MODULE: z.string().min(1).default('../agents/openai-sdk/src/chat-runtime.ts'),
+  /** Longest chat message accepted, in characters. */
+  CHAT_MAX_TEXT_CHARS: positiveInt.max(60_000).default(8_000),
+  /** A whole turn (firewall + agent) is aborted after this long. */
+  CHAT_RUN_TIMEOUT_MS: positiveInt.default(180_000),
+  /** Turns one user may have running at once, across all their chats. */
+  CHAT_MAX_RUNS_PER_USER: positiveInt.max(20).default(2),
+  /** Prompts allowed to wait for the (single, serial) firewall worker before new ones are refused. */
+  CHAT_MAX_PENDING_FIREWALL: positiveInt.max(100).default(8),
 }).superRefine((env, ctx) => {
   if (env.ORCHESTRATOR_LOG_RAW && env.NODE_ENV === 'production') {
     ctx.addIssue({
@@ -218,6 +231,15 @@ export interface AppConfig {
     readonly siweDomain: string | undefined;
     readonly chainIds: readonly number[] | undefined;
     readonly rpcUrl: string | undefined;
+    readonly sessionTtlMs: number;
+  };
+  readonly chat: {
+    /** Absolute path of the agent runtime module. */
+    readonly agentModule: string;
+    readonly maxTextChars: number;
+    readonly runTimeoutMs: number;
+    readonly maxRunsPerUser: number;
+    readonly maxPendingFirewall: number;
   };
   readonly simulator: {
     readonly enabled: boolean;
@@ -315,7 +337,19 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       allowedOrigins: e.HTTP_ALLOWED_ORIGINS,
       trustProxy: e.HTTP_TRUST_PROXY,
     },
-    auth: { siweDomain: e.AUTH_SIWE_DOMAIN, chainIds: e.AUTH_CHAIN_IDS, rpcUrl: e.AUTH_RPC_URL },
+    auth: {
+      siweDomain: e.AUTH_SIWE_DOMAIN,
+      chainIds: e.AUTH_CHAIN_IDS,
+      rpcUrl: e.AUTH_RPC_URL,
+      sessionTtlMs: e.AUTH_SESSION_TTL_MS,
+    },
+    chat: {
+      agentModule: path.resolve(CORE_ROOT, e.CHAT_AGENT_MODULE),
+      maxTextChars: e.CHAT_MAX_TEXT_CHARS,
+      runTimeoutMs: e.CHAT_RUN_TIMEOUT_MS,
+      maxRunsPerUser: e.CHAT_MAX_RUNS_PER_USER,
+      maxPendingFirewall: e.CHAT_MAX_PENDING_FIREWALL,
+    },
     log: { level: e.LOG_LEVEL, pretty: e.LOG_PRETTY, fd: e.LOG_DESTINATION === 'stdout' ? (1 as const) : (2 as const) },
     appDb: {
       path: e.APP_DB_PATH,

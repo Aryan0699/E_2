@@ -70,6 +70,12 @@ export interface WaitingRun extends WaitState {
   completedSteps: Record<string, StepResult>;
 }
 
+/** How the run's prompt got past the input firewall (set when the host ran one). */
+export interface RunMeta {
+  firewallVerdict: "ALLOW" | "SUSPICIOUS";
+  firewallTraceId: string;
+}
+
 export interface StateStore {
   ensureSession(sessionId: string): void;
   /** Only user prompts, final answers, and the agent's questions. Never raw tool output. */
@@ -77,7 +83,7 @@ export interface StateStore {
   /** Last `limit` messages, oldest first. */
   loadRecentMessages(sessionId: string, limit: number): ChatMessage[];
 
-  createRun(sessionId: string, userMessage: string): string; // returns runId
+  createRun(sessionId: string, userMessage: string, meta?: RunMeta): string; // returns runId
   savePlan(runId: string, plan: Plan): void;
   saveStepResult(runId: string, stepId: string, result: StepResult, startedAt: number, finishedAt: number): void;
   finishRun(runId: string, status: RunStatus, finalAnswer: string | null, error: string | null): void;

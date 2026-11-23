@@ -20,6 +20,7 @@ import type {
   MappingRow,
   ResolutionFilter,
   ResolutionRow,
+  NewResolution,
   ResolutionScope,
   ResolvedMapping,
 } from './vault.types.js';
@@ -254,6 +255,68 @@ export class VaultRepository {
        ORDER BY id`,
       [scope.userId, scope.sessionId, scope.source, ...unique],
     ) as unknown as ResolutionRow[];
+  }
+
+  /** Firewall mappings of one user/session/source, looked up by placeholder name (<Public_address1>). */
+  findMappingsByName(scope: ResolutionScope, names: readonly string[]): MappingRow[] {
+    const unique = [...new Set(names)];
+    if (unique.length === 0) return [];
+    if (unique.length > 512) throw new VaultError('VAULT_QUERY_FAILED');
+    const rows: MappingRow[] = [];
+    for (const table of MAPPING_TABLES) {
+      const found = this.#query(
+        `SELECT id, user_id, session_id, prompt_id, source, placeholder_name, placeholder_value, tag, created_at
+         FROM ${table}
+         WHERE user_id=? AND session_id=? AND source=?
+           AND placeholder_name IN (${unique.map(() => '?').join(',')})
+         ORDER BY id`,
+        [scope.userId, scope.sessionId, scope.source, ...unique],
+      ) as Omit<MappingRow, 'table'>[];
+      rows.push(...found.map((row) => ({ table, ...row })));
+    }
+    return rows;
+  }
+
+  /**
+   * Records resolutions in tool_resolutions, in one IMMEDIATE transaction. Idempotent: a
+   * placeholder that was already resolved in this scope keeps its row and <ResolvedN>; new
+   * ones get the next N for (user, session, source). Returns one row per entry, in input order.
+   */
+  recordResolutions(scope: ResolutionScope, entries: readonly NewResolution[]): ResolutionRow[] {
+    if (entries.length === 0) return [];
+    if (entries.length > 512) throw new VaultError('RESOLUTION_STORAGE_FAILED');
+    const select = `SELECT id, user_id, session_id, source, source_placeholder, resolved_placeholder,
+                           resolved_value, tag, resolver, created_at
+                    FROM ${RESOLUTION_TABLE} WHERE user_id=? AND session_id=? AND source=? AND source_placeholder=?`;
+    try {
+      return this.#db
+        .transaction((items: readonly NewResolution[]) => {
+          const max = this.#db
+            .prepare(
+              `SELECT COALESCE(MAX(CAST(substr(resolved_placeholder, 10, length(resolved_placeholder) - 10) AS INTEGER)), 0) AS n
+               FROM ${RESOLUTION_TABLE} WHERE user_id=? AND session_id=? AND source=?`,
+            )
+            .get(scope.userId, scope.sessionId, scope.source) as { n: number };
+          let next = Number(max.n) + 1;
+          const find = this.#db.prepare(select);
+          const insert = this.#db.prepare(
+            `INSERT INTO ${RESOLUTION_TABLE}
+             (user_id, session_id, source, source_placeholder, resolved_placeholder, resolved_value, tag, resolver, created_at)
+             VALUES (?,?,?,?,?,?,?,?,?)`,
+          );
+          return items.map((entry) => {
+            const key = [scope.userId, scope.sessionId, scope.source, entry.sourcePlaceholder];
+            const existing = find.get(...key) as ResolutionRow | undefined;
+            if (existing) return existing;
+            insert.run(...key, `<Resolved${next++}>`, entry.resolvedValue, entry.tag, entry.resolver, Date.now() / 1000);
+            return find.get(...key) as ResolutionRow;
+          });
+        })
+        .immediate(entries);
+    } catch (error) {
+      this.#logger.error({ err: error }, 'resolution write failed; transaction rolled back');
+      throw new VaultError('RESOLUTION_STORAGE_FAILED', { cause: error });
+    }
   }
 
   countRows(): Record<VaultTable, number> {

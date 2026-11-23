@@ -18,6 +18,12 @@ import type { Planner } from "./agent/planner.js";
 import type { Executor } from "./agent/executor.js";
 import type { Answerer } from "./agent/answerer.js";
 
+/** Options every agent call accepts: cancellation, and the trusted host (becomes the SDK run context). */
+export interface AgentCallOptions {
+  signal?: AbortSignal;
+  host?: TurnHost;
+}
+
 /** Typed by the user to abandon a pending question. Handled in code, no LLM call. */
 export const CANCEL_COMMAND = "/cancel";
 
@@ -43,6 +49,30 @@ export interface TurnResult {
   plan: Plan | null;
 }
 
+/** Trusted identity of the caller, from the host (never from the model). Also the SDK run context. */
+export interface TurnHost {
+  readonly userId: string;
+  readonly chatSessionId: string;
+  readonly turnId?: string;
+  readonly firewall?: { readonly verdict: "ALLOW" | "SUSPICIOUS"; readonly traceId: string };
+}
+
+/** Per-call options. A server handling many users passes these on every call. */
+export interface TurnOptions {
+  /** Events of THIS call only. Falls back to the constructor's onEvent (the CLI's printer). */
+  onEvent?: (e: OrchestratorEvent) => void;
+  /** Aborting stops the turn at the next boundary and cancels in-flight LLM/tool calls. */
+  signal?: AbortSignal;
+  host?: TurnHost;
+}
+
+/** What one call carries through every phase, so concurrent turns never share state. */
+interface Turn {
+  emit(e: OrchestratorEvent): void;
+  readonly signal: AbortSignal | undefined;
+  readonly host: TurnHost | undefined;
+}
+
 export interface ClarifyOptions {
   /** A waiting run older than this is expired when the next message arrives. */
   ttlMs: number;
@@ -52,6 +82,7 @@ export interface ClarifyOptions {
 
 /** What a run carries between phases (rebuilt from the store on resume). */
 interface RunCtx {
+  turn: Turn;
   runId: string;
   sessionId: string;
   request: string; // the run's original request, not the latest reply
@@ -81,16 +112,18 @@ export class Orchestrator {
     }
   ) {}
 
-  private emit(e: OrchestratorEvent): void {
-    this.deps.onEvent?.(e);
+  private makeTurn(opts: TurnOptions): Turn {
+    const sink = opts.onEvent ?? this.deps.onEvent;
+    return { emit: (e) => sink?.(e), signal: opts.signal, host: opts.host };
   }
   private now(): number {
     return this.deps.now?.() ?? Date.now();
   }
 
   /** Single entry point: a new request, a reply to a pending question, or /cancel. */
-  async handle(sessionId: string, message: string): Promise<TurnResult> {
+  async handle(sessionId: string, message: string, opts: TurnOptions = {}): Promise<TurnResult> {
     const { store } = this.deps;
+    const turn = this.makeTurn(opts);
     const text = message.trim();
     store.ensureSession(sessionId);
 
@@ -100,33 +133,35 @@ export class Orchestrator {
       const waitedMs = this.now() - waiting.waitingSince;
       if (waitedMs > this.deps.clarify.ttlMs && store.claimWaitingRun(waiting.runId)) {
         store.finishRun(waiting.runId, "expired", null, `no reply within ${Math.round(this.deps.clarify.ttlMs / 1000)}s`);
-        this.emit({ type: "expired", runId: waiting.runId, waitedMs });
+        turn.emit({ type: "expired", runId: waiting.runId, waitedMs });
         waiting = null;
       }
     }
 
     // 2. /cancel is handled in code.
-    if (text.toLowerCase() === CANCEL_COMMAND) return this.cancelCommand(sessionId, text, waiting);
+    if (text.toLowerCase() === CANCEL_COMMAND) return this.cancelCommand(sessionId, text, waiting, turn);
 
     // 3. A waiting run means this message is the reply; otherwise it's a new request.
-    return waiting ? this.resume(waiting, text) : this.start(sessionId, text);
+    return waiting ? this.resume(waiting, text, turn) : this.start(sessionId, text, turn);
   }
 
   // ---------------------------------------------------------------- entry paths
 
-  private async start(sessionId: string, request: string): Promise<TurnResult> {
+  private async start(sessionId: string, request: string, turn: Turn): Promise<TurnResult> {
     const { store, historyLimit } = this.deps;
     // History is loaded BEFORE the new message is written, so it isn't duplicated.
     const history = store.loadRecentMessages(sessionId, historyLimit);
     store.appendMessage(sessionId, "user", request);
-    const runId = store.createRun(sessionId, request);
+    const fw = turn.host?.firewall;
+    const runId = store.createRun(sessionId, request, fw ? { firewallVerdict: fw.verdict, firewallTraceId: fw.traceId } : undefined);
     const ctx: RunCtx = {
+      turn,
       runId, sessionId, request, plan: null, results: new Map(), clarifications: [], questionsAsked: 0,
     };
     return this.planPhase(ctx, history, null);
   }
 
-  private async resume(wait: WaitingRun, reply: string): Promise<TurnResult> {
+  private async resume(wait: WaitingRun, reply: string, turn: Turn): Promise<TurnResult> {
     const { store, historyLimit } = this.deps;
     // Atomic waiting → running: a second submit of the same reply loses here.
     if (!store.claimWaitingRun(wait.runId)) {
@@ -134,9 +169,10 @@ export class Orchestrator {
     }
     const history = store.loadRecentMessages(wait.sessionId, historyLimit);
     store.appendMessage(wait.sessionId, "user", reply, wait.runId);
-    this.emit({ type: "resumed", kind: wait.kind, stepId: wait.stepId });
+    turn.emit({ type: "resumed", kind: wait.kind, stepId: wait.stepId });
 
     const ctx: RunCtx = {
+      turn,
       runId: wait.runId,
       sessionId: wait.sessionId,
       request: wait.userMessage,
@@ -157,7 +193,7 @@ export class Orchestrator {
     return this.stepsPhase(ctx, index, resumeInfo);
   }
 
-  private cancelCommand(sessionId: string, text: string, waiting: WaitingRun | null): TurnResult {
+  private cancelCommand(sessionId: string, text: string, waiting: WaitingRun | null, turn: Turn): TurnResult {
     const { store } = this.deps;
     if (!waiting || !store.claimWaitingRun(waiting.runId)) {
       const answer = "There is nothing to cancel.";
@@ -167,7 +203,7 @@ export class Orchestrator {
     }
     store.appendMessage(sessionId, "user", text, waiting.runId);
     const answer = "OK, I've cancelled that request. Send a new message to start again.";
-    this.emit({ type: "cancelled", runId: waiting.runId, reason: "user" });
+    turn.emit({ type: "cancelled", runId: waiting.runId, reason: "user" });
     store.finishRun(waiting.runId, "cancelled", answer, "cancelled by user");
     store.appendMessage(sessionId, "assistant", answer, waiting.runId);
     return { runId: waiting.runId, status: "cancelled", answer, plan: waiting.plan };
@@ -176,7 +212,8 @@ export class Orchestrator {
   // ---------------------------------------------------------------- phases
 
   private async planPhase(ctx: RunCtx, history: Parameters<Planner["plan"]>[0]["history"], resume: Resume | null): Promise<TurnResult> {
-    this.emit({ type: "planning" });
+    if (ctx.turn.signal?.aborted) return this.aborted(ctx);
+    ctx.turn.emit({ type: "planning" });
     let plan: Plan;
     try {
       plan = await this.deps.planner.plan({
@@ -184,10 +221,13 @@ export class Orchestrator {
         history,
         clarifications: ctx.clarifications,
         pending: resume?.pending ?? null,
+        ...this.callOpts(ctx),
       });
     } catch (e) {
+      if (ctx.turn.signal?.aborted) return this.aborted(ctx);
       const msg = errMsg(e);
-      return this.finish(ctx, "failed", `Sorry, I couldn't plan that request (${msg}).`, `planner: ${msg}`);
+      // The user sees a plain message; the provider's error text stays in the run's error column and the logs.
+      return this.finish(ctx, "failed", "Sorry, I couldn't work out how to answer that. Please try again, or rephrase it.", `planner: ${msg}`);
     }
 
     if (resume) {
@@ -200,7 +240,7 @@ export class Orchestrator {
 
     ctx.plan = plan;
     this.deps.store.savePlan(ctx.runId, plan);
-    this.emit({ type: "plan", plan });
+    ctx.turn.emit({ type: "plan", plan });
 
     if (plan.clarifying_question) return this.askUser(ctx, "planner_question", null, plan.clarifying_question);
     if (plan.direct_answer !== null) return this.finish(ctx, "completed", plan.direct_answer, null);
@@ -212,9 +252,10 @@ export class Orchestrator {
     const plan = ctx.plan!;
 
     for (let i = from; i < plan.steps.length; i++) {
+      if (ctx.turn.signal?.aborted) return this.aborted(ctx);
       const step = plan.steps[i]!;
       const resumingThisStep = resume !== null && i === from;
-      this.emit({ type: "step_start", step, index: i, total: plan.steps.length });
+      ctx.turn.emit({ type: "step_start", step, index: i, total: plan.steps.length });
 
       // Each step sees only the results of its depends_on steps.
       const context = step.depends_on.length
@@ -227,8 +268,15 @@ export class Orchestrator {
         context,
         clarifications: ctx.clarifications,
         pending: resumingThisStep ? resume.pending : null,
+        ...this.callOpts(ctx),
       }); // LLM + MCP first...
       const finishedAt = Date.now();
+
+      if (ctx.turn.signal?.aborted) {
+        // Whatever the executor returned, the step was cut short.
+        store.saveStepResult(ctx.runId, step.id, { status: "failed", output: null, error: "aborted" }, startedAt, finishedAt);
+        return this.aborted(ctx);
+      }
 
       if (resumingThisStep) {
         if (r.reply_verdict === "unclear" || r.reply_verdict === "unrelated") {
@@ -243,7 +291,7 @@ export class Orchestrator {
       const result: StepResult = { status: r.status, output: r.output, error: r.error };
       store.saveStepResult(ctx.runId, step.id, result, startedAt, finishedAt); // ...then write, per step
       ctx.results.set(step.id, result);
-      this.emit({ type: "step_end", step, result, ms: finishedAt - startedAt });
+      ctx.turn.emit({ type: "step_end", step, result, ms: finishedAt - startedAt });
 
       if (result.status !== "success") {
         // Stop on the first failure.
@@ -252,15 +300,31 @@ export class Orchestrator {
       }
     }
 
-    this.emit({ type: "answering" });
+    if (ctx.turn.signal?.aborted) return this.aborted(ctx);
+    ctx.turn.emit({ type: "answering" });
     const summary = plan.steps.map((s) => `[${s.id}] ${s.task}\n→ ${ctx.results.get(s.id)?.output}`).join("\n\n");
     try {
-      const answer = await this.deps.answerer.answer(ctx.request, summary, ctx.clarifications);
+      const answer = await this.deps.answerer.answer(ctx.request, summary, ctx.clarifications, this.callOpts(ctx));
       return this.finish(ctx, "completed", answer || summary, null);
     } catch (e) {
+      if (ctx.turn.signal?.aborted) return this.aborted(ctx);
       // Steps succeeded; fall back to the raw results rather than losing them.
       return this.finish(ctx, "completed", summary, `answerer: ${errMsg(e)}`);
     }
+  }
+
+  /** signal + trusted host for one agent call; only keys that are set (exactOptionalPropertyTypes-safe). */
+  private callOpts(ctx: RunCtx): AgentCallOptions {
+    return {
+      ...(ctx.turn.signal ? { signal: ctx.turn.signal } : {}),
+      ...(ctx.turn.host ? { host: ctx.turn.host } : {}),
+    };
+  }
+
+  /** The turn was stopped (user, timeout or shutdown). */
+  private aborted(ctx: RunCtx): TurnResult {
+    ctx.turn.emit({ type: "cancelled", runId: ctx.runId, reason: "aborted" });
+    return this.finish(ctx, "cancelled", "Stopped.", "aborted");
   }
 
   // ---------------------------------------------------------------- pausing
@@ -269,7 +333,7 @@ export class Orchestrator {
   private askUser(ctx: RunCtx, kind: PendingKind, stepId: string | null, question: string): TurnResult {
     const questionsAsked = ctx.questionsAsked + 1;
     if (questionsAsked > this.deps.clarify.maxQuestions) {
-      this.emit({ type: "cancelled", runId: ctx.runId, reason: "too many questions" });
+      ctx.turn.emit({ type: "cancelled", runId: ctx.runId, reason: "too many questions" });
       return this.finish(
         ctx,
         "cancelled",
@@ -282,17 +346,17 @@ export class Orchestrator {
       kind, stepId, question, questionsAsked, reaskCount: 0, clarifications: ctx.clarifications,
     });
     this.deps.store.appendMessage(ctx.sessionId, "assistant", question, ctx.runId);
-    this.emit({ type: "waiting", kind, question, questionsAsked });
+    ctx.turn.emit({ type: "waiting", kind, question, questionsAsked });
     return { runId: ctx.runId, status: "waiting", answer: question, plan: ctx.plan };
   }
 
   /** The reply didn't answer. Messages are written in code so they can't be skipped or reworded. */
   private reask(ctx: RunCtx, wait: WaitingRun, verdict: ReplyVerdict): TurnResult {
     const count = wait.reaskCount + 1;
-    this.emit({ type: "reask", verdict, count });
+    ctx.turn.emit({ type: "reask", verdict, count });
 
     if (count >= MAX_REASKS) {
-      this.emit({ type: "cancelled", runId: ctx.runId, reason: "no usable answer" });
+      ctx.turn.emit({ type: "cancelled", runId: ctx.runId, reason: "no usable answer" });
       return this.finish(
         ctx,
         "cancelled",

@@ -6,6 +6,8 @@ import { configureModelProvider } from "./adapters/model-provider.js";
 import type { StateStore } from "./ports/state-store.js";
 import type { ToolProvider } from "./ports/tool-provider.js";
 import { StdioToolProvider } from "./adapters/stdio-tool-provider.js";
+import { withReferenceGate } from "./adapters/resolving-mcp-server.js";
+import type { ReferenceGate } from "../../../core/src/chat/agent-runtime.js";
 import { InMemoryStateStore } from "./adapters/in-memory-store.js";
 import { LocalSqliteStore } from "./adapters/local-sqlite-store.js";
 import { CoreDbStateStore } from "./adapters/core-db-store.js";
@@ -25,6 +27,12 @@ export function createStore(config: AppConfig): StateStore {
   }
 }
 
+/** The Executor's tool servers, behind the reference gate when one is given. */
+function executorServers(tools: ToolProvider, references: ReferenceGate | undefined) {
+  const servers = tools.servers();
+  return references ? servers.map((s) => withReferenceGate(s, references)) : servers;
+}
+
 export interface App {
   orchestrator: Orchestrator;
   store: StateStore;
@@ -34,7 +42,13 @@ export interface App {
 
 export async function createApp(
   config: AppConfig,
-  hooks: { onEvent?: (e: OrchestratorEvent) => void; tools?: ToolEvents; store?: StateStore } = {}
+  hooks: {
+    onEvent?: (e: OrchestratorEvent) => void;
+    tools?: ToolEvents;
+    store?: StateStore;
+    /** Server mode: resolve placeholders in tool calls through core's vault (see resolving-mcp-server.ts). */
+    references?: ReferenceGate;
+  } = {}
 ): Promise<App> {
   configureModelProvider(config);
   const store = hooks.store ?? createStore(config);
@@ -45,7 +59,7 @@ export async function createApp(
   const orchestrator = new Orchestrator({
     store,
     planner: createPlanner({ model, tools: await tools.listTools(), maxSteps: config.planner.maxSteps }),
-    executor: createExecutor({ model, mcpServers: tools.servers(), maxTurns: config.executor.maxTurns, ...(hooks.tools ? { events: hooks.tools } : {}) }),
+    executor: createExecutor({ model, mcpServers: executorServers(tools, hooks.references), maxTurns: config.executor.maxTurns, ...(hooks.tools ? { events: hooks.tools } : {}) }),
     answerer: createAnswerer({ model }),
     historyLimit: config.store.historyLimit,
     clarify: config.clarify,

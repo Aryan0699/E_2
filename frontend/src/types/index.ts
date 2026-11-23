@@ -80,6 +80,8 @@ export interface Conversation {
   id: string;
   title: string;
   messages: Message[];
+  /** Set by the live backend, whose list does not include the messages (loaded when the chat is opened). */
+  messageCount?: number;
 }
 export interface ChatRequest {
   conversationId: string;
