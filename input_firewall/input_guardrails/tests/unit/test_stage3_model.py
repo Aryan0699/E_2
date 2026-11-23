@@ -17,7 +17,7 @@ class HorizonRuntimeValidationTests(unittest.TestCase):
         verify_runtime_versions()
         import torch
         from transformers import AutoModelForSequenceClassification
-        settings = Settings()
+        settings = Settings.from_env()
         torch.set_num_threads(settings.cpu_threads)
         verify_manifest(settings.model_path, settings.model_repository)
         cls.serialized = json.loads((settings.model_path / 'config.json').read_text())

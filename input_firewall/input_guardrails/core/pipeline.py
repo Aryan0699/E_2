@@ -1,8 +1,8 @@
-"""Exactly four stages: canonicalize, secrets, injection, then entity replacement."""
-from collections import Counter
+"""Canonicalize, scan secrets, prepare entities, classify, then commit mappings."""
 from dataclasses import replace
 import hashlib
 import hmac
+import logging
 import re
 import secrets
 from threading import RLock
@@ -10,6 +10,7 @@ from time import monotonic
 from uuid import uuid4
 
 from input_guardrails.config.settings import Settings
+from input_guardrails.config.thresholds import THRESHOLDS
 from input_guardrails.core.enums import Verdict
 from input_guardrails.core.exceptions import GuardrailError
 from input_guardrails.core.interfaces import AuditLogger, EntityDetector, InjectionClassifier, Vault
@@ -18,7 +19,10 @@ from input_guardrails.output.response_builder import ResponseBuilder
 from input_guardrails.stages.stage1_canonicalization import CanonicalizationStage
 from input_guardrails.stages.stage2_secret_detection import SecretDetectionStage
 from input_guardrails.stages.stage3_injection_detection import InjectionDetectionStage
-from input_guardrails.stages.stage4_entity_replacement import EntityReplacementStage
+from input_guardrails.stages.stage4_entity_replacement import EntityPlan, EntityReplacementStage
+
+
+logger = logging.getLogger('input_guardrails.pipeline')
 
 
 class GuardrailPipeline:
@@ -61,7 +65,7 @@ class GuardrailPipeline:
 
     def _process(self, request: Request):
         trace_id, started = uuid4().hex, monotonic()
-        stage, flags, prepared, score = 'API', set(), None, None
+        stage, flags, prepared, plan, score = 'API', set(), None, None, None
         verdict, reason = Verdict.BLOCK, 'PIPELINE_CLOSED'
 
         def check_deadline() -> None:
@@ -83,17 +87,21 @@ class GuardrailPipeline:
                 raise GuardrailError(secret.reason_code)
             check_deadline()
 
+            stage = 'STAGE_4_PREPARE'
+            plan = self.stage4.prepare(request, canonical)
+            check_deadline()
+
             stage = 'STAGE_3'
-            injection = self.stage3.run(canonical, request.source)
+            injection = self.stage3.run(canonical, request.source, views=plan.classifier_views)
             score, verdict = injection.score, injection.verdict
             if verdict == Verdict.BLOCK:
                 raise GuardrailError('INJECTION_BLOCK')
             check_deadline()
 
-            # SUSPICIOUS deliberately continues. Downstream callers retain the
-            # requires_review marker after Stage 4 has protected entities.
-            stage = 'STAGE_4'
-            prepared = self.stage4.run(request, canonical)
+            # The vault is touched only after the classifier accepts the prompt.
+            # SUSPICIOUS still commits, with review required in the response.
+            stage = 'STAGE_4_COMMIT'
+            prepared = self.stage4.commit(plan)
             flags.update(prepared.flags)
             check_deadline()
             reason = 'INJECTION_REVIEW' if verdict == Verdict.SUSPICIOUS else 'SCAN_COMPLETE'
@@ -103,19 +111,32 @@ class GuardrailPipeline:
         except Exception:
             verdict, reason = Verdict.BLOCK, 'PIPELINE_FAILED'
         return self._finish(
-            request, trace_id, started, stage, verdict, reason, flags, prepared, score,
+            request, trace_id, started, stage, verdict, reason, flags, prepared, score, plan=plan,
         )
 
     def _reference(self, value: str) -> str:
         return hmac.new(self._audit_key, value.encode('utf-8'), hashlib.sha256).hexdigest()
 
-    def _finish(self, request, trace_id, started, stage, verdict, reason, flags, prepared, score):
+    def _finish(self, request, trace_id, started, stage, verdict, reason, flags, prepared, score,
+                *, plan: EntityPlan | None = None):
         response = self._responses.build(
             request, trace_id, verdict, flags, reason_code=reason,
             blocking_stage=stage, score=score, prepared=prepared,
         )
         metadata = prepared.placeholders if prepared is not None else ()
-        counts = Counter(item['tag'] for item in metadata)
+        counts = plan.entity_counts if plan is not None else {}
+        logger.log(logging.WARNING if verdict == Verdict.BLOCK else logging.INFO,
+                   'firewall decision', extra={'fields': {
+                       'trace_id': trace_id, 'source': request.source.value,
+                       'stage_reached': stage, 'verdict': verdict.value,
+                       'reason_code': reason, 'injection_score': score,
+                       'suspicious_threshold': THRESHOLDS[request.source][0],
+                       'block_threshold': THRESHOLDS[request.source][1],
+                       'entity_tags': sorted(counts), 'entity_counts': counts,
+                       'placeholder_count': len(metadata),
+                       'vault_committed': prepared is not None,
+                       'duration_ms': round((monotonic() - started) * 1000, 3),
+                   }})
         event = AuditEvent(
             trace_id=trace_id,
             user_ref=self._reference(request.user_id),
@@ -129,7 +150,7 @@ class GuardrailPipeline:
             injection_score=score,
             risk=response.risk,
             flags=response.flags,
-            entity_counts=dict(counts),
+            entity_counts=counts,
             placeholder_count=len(metadata),
             duration_ms=round((monotonic() - started) * 1000, 3),
             model_identifier=self.settings.model_repository,

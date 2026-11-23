@@ -1,6 +1,7 @@
 import { Configuration, PlaywrightCrawler, log, LogLevel } from "crawlee";
 import { ToolError, cancelled, throwIfAborted } from "../../mcp/utils/errors.js";
 import { createRouter, type ExtractedPage } from "./routes.js";
+import { fetchDirect } from "./direct.js";
 
 export type { ExtractedPage };
 
@@ -80,45 +81,74 @@ export async function extractContent(
     const failures: { field?: string; issue: string }[] = [];
     const failureReasons: string[] = [];
 
-    const crawler = new PlaywrightCrawler(
-        {
-            requestHandler: createRouter(pages, MAX_CHARS_PER_PAGE),
-            failedRequestHandler: async ({ request }, error) => {
-                failures.push({ field: "urls", issue: `${request.url} could not be loaded` });
-                failureReasons.push(`${request.url}: ${error instanceof Error ? error.message : String(error)}`);
-            },
-            maxRequestsPerCrawl: maxPages,
-            maxRequestRetries: 1,
-            navigationTimeoutSecs: NAVIGATION_TIMEOUT_SECS,
-            requestHandlerTimeoutSecs: REQUEST_TIMEOUT_SECS,
-            headless: true,
-        },
-        // In-memory storage, new per call: nothing written to disk, no data shared between calls
-        new Configuration({ persistStorage: false })
-    );
-
-    let timedOut = false;
-    const timer = setTimeout(() => {
-        timedOut = true;
-        void crawler.teardown();
-    }, TOTAL_TIMEOUT_MS);
-
-    // Cancelled by the client: stop crawling and close the browser right away
-    const onAbort = () => void crawler.teardown();
-    signal?.addEventListener("abort", onAbort, { once: true });
-
-    try {
-        await crawler.run(urls);
-    } catch (e) {
-        if (signal?.aborted) throw cancelled(e);
-        const msg = e instanceof Error ? e.message : String(e);
-        if (/executable doesn't exist|playwright install/i.test(msg)) {
-            throw new ToolError("INTERNAL_ERROR", "Web extraction is not configured on the server.", { cause: e });
+    // ── Plain HTTP first: Google Docs/Sheets/Slides exports and non-HTML files need no browser ──
+    const browserUrls: string[] = [];
+    for (const url of urls) {
+        throwIfAborted(signal);
+        let result;
+        try {
+            result = await fetchDirect(url, MAX_CHARS_PER_PAGE, signal);
+        } catch (e) {
+            if (signal?.aborted) throw cancelled(e);
+            throw e;
         }
-        throw new ToolError("UPSTREAM_ERROR", "The page crawler failed.", { cause: e });
-    } finally {
-        clearTimeout(timer);
-        signal?.removeEventListener("abort", onAbort);
+        if (result.kind === "page") pages.push(result.page);
+        else if (result.kind === "browser") browserUrls.push(url);
+        else {
+            failures.push({ field: "urls", issue: result.issue });
+            failureReasons.push(result.reason);
+        }
+    }
+
+    // ── Browser crawl for HTML pages (follows same-host links up to the remaining page budget) ──
+    const crawlBudget = maxPages - pages.length;
+    let timedOut = false;
+    if (browserUrls.length > 0 && crawlBudget > 0) {
+        const crawler = new PlaywrightCrawler(
+            {
+                requestHandler: createRouter(pages, MAX_CHARS_PER_PAGE),
+                failedRequestHandler: async ({ request }, error) => {
+                    failures.push({ field: "urls", issue: `${request.url} could not be loaded` });
+                    failureReasons.push(`${request.url}: ${error instanceof Error ? error.message : String(error)}`);
+                },
+                maxRequestsPerCrawl: crawlBudget,
+                maxRequestRetries: 1,
+                navigationTimeoutSecs: NAVIGATION_TIMEOUT_SECS,
+                requestHandlerTimeoutSecs: REQUEST_TIMEOUT_SECS,
+                headless: true,
+                // Many sites (SPAs, docs editors) never fire "load"; the router waits for content instead
+                preNavigationHooks: [
+                    async (_ctx, gotoOptions) => {
+                        if (gotoOptions) gotoOptions.waitUntil = "domcontentloaded";
+                    },
+                ],
+            },
+            // In-memory storage, new per call: nothing written to disk, no data shared between calls
+            new Configuration({ persistStorage: false })
+        );
+
+        const timer = setTimeout(() => {
+            timedOut = true;
+            void crawler.teardown();
+        }, TOTAL_TIMEOUT_MS);
+
+        // Cancelled by the client: stop crawling and close the browser right away
+        const onAbort = () => void crawler.teardown();
+        signal?.addEventListener("abort", onAbort, { once: true });
+
+        try {
+            await crawler.run(browserUrls);
+        } catch (e) {
+            if (signal?.aborted) throw cancelled(e);
+            const msg = e instanceof Error ? e.message : String(e);
+            if (/executable doesn't exist|playwright install/i.test(msg)) {
+                throw new ToolError("INTERNAL_ERROR", "Web extraction is not configured on the server.", { cause: e });
+            }
+            throw new ToolError("UPSTREAM_ERROR", "The page crawler failed.", { cause: e });
+        } finally {
+            clearTimeout(timer);
+            signal?.removeEventListener("abort", onAbort);
+        }
     }
 
     // run() resolves normally after a teardown, so check again: partial pages are discarded

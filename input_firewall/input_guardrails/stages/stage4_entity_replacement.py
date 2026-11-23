@@ -1,5 +1,6 @@
-"""Detect entities, allocate session-scoped placeholders, and persist atomically."""
+"""Prepare masked classifier views, then persist mappings after classification."""
 from dataclasses import dataclass
+from collections import Counter
 
 from input_guardrails.config.settings import Settings
 from input_guardrails.core.enums import Category
@@ -30,11 +31,31 @@ class PreparedEntities:
         self.mappings = ()
 
 
+@dataclass(repr=False)
+class EntityPlan:
+    canonical: Canonicalized
+    clean_spans: list[EntitySpan]
+    decoded_spans: list[tuple[DecodedSegment, list[EntitySpan]]]
+    source_regions: list[tuple[int, int]]
+    identities: list[MappingIdentity]
+    classifier_views: tuple[str, ...]
+
+    @property
+    def entity_counts(self) -> dict[str, int]:
+        return dict(Counter(item.category.value for item in self.identities))
+
+
+def replace_spans(text: str, replacements: list[tuple[int, int, str]]) -> str:
+    for start, end, value in sorted(replacements, reverse=True):
+        text = text[:start] + value + text[end:]
+    return text
+
+
 class EntityReplacementStage:
     def __init__(self, settings: Settings, detector: EntityDetector, vault: Vault):
         self.settings, self.detector, self.vault = settings, detector, vault
 
-    def run(self, request: Request, canonical: Canonicalized) -> PreparedEntities:
+    def prepare(self, request: Request, canonical: Canonicalized) -> EntityPlan:
         total = 0
 
         def detect(text: str) -> list[EntitySpan]:
@@ -54,11 +75,6 @@ class EntityReplacementStage:
                 span.category,
                 span.normalized_value,
             )
-
-        def replace(text: str, replacements: list[tuple[int, int, str]]) -> str:
-            for start, end, value in sorted(replacements, reverse=True):
-                text = text[:start] + value + text[end:]
-            return text
 
         try:
             clean_spans = detect(canonical.clean_text)
@@ -105,27 +121,58 @@ class EntityReplacementStage:
                     else:
                         merged.append((start, end))
 
-            resolved = self.vault.resolve(ordered_identities)
-            if set(resolved) != set(ordered_identities):
-                raise GuardrailError('VAULT_CONTRACT_VIOLATION')
-
+            # These category markers are classification-only. No vault lookup or
+            # counter allocation occurs until Stage 3 accepts the masked views.
             replacements = [(start, end, '<REDACTED_ENCODED>') for start, end in merged]
             for span in clean_spans:
                 if any(span.start < end and start < span.end for start, end in merged):
                     continue
-                replacements.append((span.start, span.end, resolved[identity(span)].placeholder_name))
-            sanitized = replace(canonical.clean_text, replacements)
+                replacements.append((span.start, span.end, f'<{span.category.value.upper()}>'))
+            classifier_visible = replace_spans(canonical.clean_text, replacements)
+            classifier_decoded = []
+            for segment, spans in decoded_spans:
+                classifier_decoded.append(replace_spans(
+                    segment.text,
+                    [(span.start, span.end, f'<{span.category.value.upper()}>') for span in spans],
+                ))
+            return EntityPlan(canonical, clean_spans, decoded_spans, merged,
+                              ordered_identities, (classifier_visible, *classifier_decoded))
+        except GuardrailError:
+            raise
+        except Exception:
+            raise GuardrailError('ENTITY_STAGE_FAILED') from None
+
+    def commit(self, plan: EntityPlan) -> PreparedEntities:
+        try:
+            resolved = self.vault.resolve(plan.identities)
+            if set(resolved) != set(plan.identities):
+                raise GuardrailError('VAULT_CONTRACT_VIOLATION')
+
+            replacements = [(start, end, '<REDACTED_ENCODED>') for start, end in plan.source_regions]
+            for span in plan.clean_spans:
+                if any(span.start < end and start < span.end for start, end in plan.source_regions):
+                    continue
+                identity = next(item for item in plan.identities
+                                if item.category == span.category and item.normalized_value == span.normalized_value)
+                replacements.append((span.start, span.end, resolved[identity].placeholder_name))
+            sanitized = replace_spans(plan.canonical.clean_text, replacements)
 
             sanitized_decoded = []
-            for segment, spans in decoded_spans:
-                sanitized_decoded.append(replace(
-                    segment.text,
-                    [(span.start, span.end, resolved[identity(span)].placeholder_name) for span in spans],
-                ))
-            flags = canonical.flags | ({'encoded_entity_redacted'} if merged else set())
-            mappings = tuple(resolved[item] for item in ordered_identities)
+            for segment, spans in plan.decoded_spans:
+                decoded_replacements = []
+                for span in spans:
+                    identity = next(item for item in plan.identities
+                                    if item.category == span.category and item.normalized_value == span.normalized_value)
+                    decoded_replacements.append((span.start, span.end, resolved[identity].placeholder_name))
+                sanitized_decoded.append(replace_spans(segment.text, decoded_replacements))
+            flags = plan.canonical.flags | ({'encoded_entity_redacted'} if plan.source_regions else set())
+            mappings = tuple(resolved[item] for item in plan.identities)
             return PreparedEntities(sanitized, tuple(sanitized_decoded), mappings, frozenset(flags))
         except GuardrailError:
             raise
         except Exception:
             raise GuardrailError('ENTITY_STAGE_FAILED') from None
+
+    def run(self, request: Request, canonical: Canonicalized) -> PreparedEntities:
+        """Standalone Stage 4 entry point; the pipeline uses prepare/commit."""
+        return self.commit(self.prepare(request, canonical))

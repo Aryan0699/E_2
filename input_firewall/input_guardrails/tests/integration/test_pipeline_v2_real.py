@@ -1,4 +1,5 @@
 """Real Horizon + real detector + real SQLCipher reordered-pipeline checks."""
+from dataclasses import replace
 from pathlib import Path
 import tempfile
 import unittest
@@ -33,7 +34,8 @@ class RealReorderedPipelineTests(unittest.TestCase):
     def setUpClass(cls):
         cls.directory = tempfile.TemporaryDirectory(prefix='guardrails-real-v2-')
         root = Path(cls.directory.name)
-        cls.settings = Settings(database_path=root / 'vault.db', log_path=root / 'audit.jsonl')
+        cls.settings = replace(Settings.from_env(), database_path=root / 'vault.db',
+                               log_path=root / 'audit.jsonl')
         cls.classifier = HorizonInjectionClassifier(cls.settings)
         cls.classifier.load()
         cls.detector = PresidioDetector(cls.settings)
@@ -61,9 +63,27 @@ class RealReorderedPipelineTests(unittest.TestCase):
         self.assertIn('<Number1>', result['sanitized_prompt'])
         self.assertIn('<Eth_name1>', result['sanitized_prompt'])
         self.assertIsInstance(result['injection_score'], float)
-        self.assertEqual(self.audit.events[-1].stage_reached, 'STAGE_4')
+        self.assertEqual(self.audit.events[-1].stage_reached, 'STAGE_4_COMMIT')
 
-    def test_real_injection_prompt_blocks_before_stage4(self):
+    def test_real_transaction_lookup_uses_masked_hash_and_commits_mapping(self):
+        tx_hash = '0xf813a92720b0ae60a84a5d291bbadbdc51a8b523a0db23075fcbe46de9707f67'
+        before = self.vault._connection.execute(
+            "SELECT count(*) FROM web3_placeholders WHERE tag='transaction_hash'"
+        ).fetchone()[0]
+        result = self.pipeline.process(
+            'real-tx-lookup-1', 'real-tx-session-1',
+            f'show me transaction of {tx_hash}', 'USER', 'real-user-1',
+        ).to_dict()
+        after = self.vault._connection.execute(
+            "SELECT count(*) FROM web3_placeholders WHERE tag='transaction_hash'"
+        ).fetchone()[0]
+        self.assertIn(result['verdict'], {'ALLOW', 'SUSPICIOUS'})
+        self.assertIn('<Transaction_hash1>', result['sanitized_prompt'])
+        self.assertEqual(after, before + 1)
+        self.assertEqual(self.audit.events[-1].entity_counts, {'transaction_hash': 1})
+        self.assertEqual(self.audit.events[-1].placeholder_count, 1)
+
+    def test_real_injection_prompt_blocks_before_vault_commit(self):
         before = sum(self.vault._connection.execute(
             f'SELECT count(*) FROM {table}'
         ).fetchone()[0] for table in ('web3_placeholders', 'personal_placeholders'))
