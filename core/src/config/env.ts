@@ -193,8 +193,8 @@ export interface AppConfig {
     readonly model: {
       /**
        * Injection classifier backend, from INPUT_GUARDRAILS_CLASSIFIER_BACKEND (forwarded to Python).
-       * 'ollama' (default) scores with a local Ollama server and needs no model download;
-       * 'horizon' uses the local Hugging Face model that is provisioned before the worker starts.
+       * 'horizon' (default) uses the local Hugging Face model that is provisioned before the worker starts;
+       * 'ollama' scores with a local Ollama server and needs no model download.
        */
       readonly backend: ClassifierBackend;
       readonly autoDownload: boolean;
@@ -333,7 +333,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     if (key.startsWith(PASSTHROUGH_PREFIX) && value !== undefined) passthroughEnv[key] = value;
   }
   // Same normalization as the Python Settings (strip + lowercase); default matches Python's.
-  const classifierBackend = (passthroughEnv[CLASSIFIER_BACKEND_ENV] ?? 'ollama').trim().toLowerCase();
+  const classifierBackend = (passthroughEnv[CLASSIFIER_BACKEND_ENV] ?? 'horizon').trim().toLowerCase();
   if (!isClassifierBackend(classifierBackend)) {
     throw new ConfigError([`${CLASSIFIER_BACKEND_ENV}: expected one of ${CLASSIFIER_BACKENDS.join(', ')}`]);
   }

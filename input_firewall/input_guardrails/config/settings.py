@@ -9,8 +9,8 @@ ROOT = Path(__file__).resolve().parents[1]
 
 @dataclass(frozen=True)
 class Settings:
-    # Injection classifier backend: "ollama" (local Ollama server) or "horizon" (local HF model).
-    classifier_backend: str = "ollama"
+    # Injection classifier backend: "horizon" (local HF model, default) or "ollama" (local Ollama server).
+    classifier_backend: str = "horizon"
     ollama_url: str = "http://localhost:11434"
     ollama_model: str = "gemma2:9b"
     ollama_context_tokens: int = 8192

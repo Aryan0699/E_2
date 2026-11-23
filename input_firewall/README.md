@@ -6,7 +6,7 @@ A local input-security pipeline with four checks and a deferred vault commit:
 2. deterministic secret detection;
 3. Presidio/entity detection and temporary masking without storage;
 4. local prompt-injection classification of the masked visible and decoded views
-   (a local Ollama model by default, or the Horizon Hugging Face model).
+   (the Horizon Hugging Face model by default, or a local Ollama model).
 
 Only ALLOW and SUSPICIOUS results commit indexed placeholders to the encrypted vault.
 
@@ -46,11 +46,12 @@ Stage 3 scoring is selected by environment variables (core forwards every
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `INPUT_GUARDRAILS_CLASSIFIER_BACKEND` | `ollama` | `ollama` or `horizon` |
+| `INPUT_GUARDRAILS_CLASSIFIER_BACKEND` | `horizon` | `horizon` or `ollama` |
 | `INPUT_GUARDRAILS_OLLAMA_URL` | `http://localhost:11434` | Ollama API base URL |
 | `INPUT_GUARDRAILS_OLLAMA_MODEL` | `gemma2:9b` | Ollama model used as the judge |
 
-With `ollama` (default) no Hugging Face packages or checkpoint are needed: keep
+`horizon` (the default) uses the Hugging Face checkpoint below. With `ollama` no Hugging Face packages or
+checkpoint are needed: keep
 `ollama serve` running and `ollama pull gemma2:9b` once. The worker checks at startup
 that the server answers and the model is installed (`LOCAL_MODEL_UNAVAILABLE`
 otherwise), and core skips the model download. The torch/transformers pins in

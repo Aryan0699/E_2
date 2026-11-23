@@ -196,9 +196,10 @@ class OllamaClassifierTests(unittest.TestCase):
 
 
 class OllamaSettingsTests(unittest.TestCase):
-    def test_defaults_select_ollama(self):
+    def test_defaults_select_horizon_with_ollama_settings_ready(self):
         settings = Settings()
-        self.assertEqual(settings.classifier_backend, 'ollama')
+        self.assertEqual(settings.classifier_backend, 'horizon')
+        self.assertEqual(Settings(classifier_backend='ollama').classifier_backend, 'ollama')
         self.assertEqual(settings.ollama_url, 'http://localhost:11434')
         self.assertEqual(settings.ollama_model, 'gemma2:9b')
 

@@ -61,9 +61,9 @@ test('skips the Hugging Face model entirely for the ollama backend', async (t) =
   assert.equal(fs.existsSync(modelDir), false);
 });
 
-test('defaults to the ollama backend and rejects unknown backends', (t) => {
+test('defaults to the horizon backend, accepts ollama, and rejects unknown backends', (t) => {
   const { opts } = options(t, { INPUT_GUARDRAILS_CLASSIFIER_BACKEND: ' Ollama ' });
   assert.equal(opts.model.backend, 'ollama');
-  assert.equal(testConfig({}).firewall.model.backend, 'ollama');
+  assert.equal(testConfig({}).firewall.model.backend, 'horizon');
   assert.throws(() => testConfig({ INPUT_GUARDRAILS_CLASSIFIER_BACKEND: 'remote' }), /INPUT_GUARDRAILS_CLASSIFIER_BACKEND/);
 });
