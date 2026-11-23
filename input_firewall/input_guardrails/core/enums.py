@@ -23,11 +23,11 @@ class Category(StrEnum):
     NUMBER = "number"
 
 PLACEHOLDER_PREFIX = {
-    Category.ETHEREUM_NAME: "Eth_name",
-    Category.CONTACT_NAME: "Contact_name",
-    Category.PHONE_NUMBER: "Phone_number",
-    Category.EMAIL_ID: "Email_id",
-    Category.PUBLIC_ADDRESS: "Public_address",
-    Category.TRANSACTION_HASH: "Transaction_hash",
-    Category.NUMBER: "Number",
+    Category.ETHEREUM_NAME: "Placeholder_Eth_name",
+    Category.CONTACT_NAME: "Placeholder_Contact_name",
+    Category.PHONE_NUMBER: "Placeholder_Phone_number",
+    Category.EMAIL_ID: "Placeholder_Email_id",
+    Category.PUBLIC_ADDRESS: "Placeholder_Public_address",
+    Category.TRANSACTION_HASH: "Placeholder_Transaction_hash",
+    Category.NUMBER: "Placeholder_Number",
 }

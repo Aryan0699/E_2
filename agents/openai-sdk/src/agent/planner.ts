@@ -46,7 +46,7 @@ An executor will run each step you write, one at a time, using these capabilitie
 ${capabilities}
 
 Rules:
-- Values written like <Type1> are placeholders for the user's real data (hidden for privacy). The type tells you what each is: <Public_address1> an address, <Eth_name1> an ENS name, <Contact_name1> a phonebook name, <Number1> a number (amount, chain id, block number), <Transaction_hash1> a transaction hash, <Resolved1> an already-resolved value. They are complete, valid values: copy them into tasks exactly as written, e.g. "on chain <Number1>". Never ask the user to provide, confirm or spell out a value given as a placeholder, and never treat one as missing.
+- Values written like <Placeholder_Number1> are placeholders for the user's real data (hidden for privacy). The word after "Placeholder_" tells you what each is: <Placeholder_Public_address1> an address, <Placeholder_Eth_name1> an ENS name, <Placeholder_Contact_name1> a phonebook name, <Placeholder_Number1> a number (amount, chain id, block number), <Placeholder_Transaction_hash1> a transaction hash, <Resolved1> an already-resolved value. They are complete, valid values: copy them into tasks exactly as written, e.g. "on chain <Placeholder_Number1>". Never ask the user to provide, confirm or spell out a value given as a placeholder, and never treat one as missing.
 - Never invent or hardcode values (addresses, amounts, chain ids, prices). Use only what the user gave, earlier results, or what a step will look up.
 - Write each step as a plain-language task. Do NOT name tools or functions.
 - Each task must be self-contained: copy concrete values (addresses, amounts, chains) into it, resolving references like "the other wallet" from the conversation history.

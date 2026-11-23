@@ -142,13 +142,13 @@ Stage-4 commit MUST run only for ALLOW and SUSPICIOUS.
 
 | Tag | Placeholder form |
 |---|---|
-| `ethereum_name` | `<Eth_name1>` |
-| `contact_name` | `<Contact_name1>` |
-| `phone_number` | `<Phone_number1>` |
-| `email_id` | `<Email_id1>` |
-| `public_address` | `<Public_address1>` |
-| `transaction_hash` | `<Transaction_hash1>` |
-| `number` | `<Number1>` |
+| `ethereum_name` | `<Placeholder_Eth_name1>` |
+| `contact_name` | `<Placeholder_Contact_name1>` |
+| `phone_number` | `<Placeholder_Phone_number1>` |
+| `email_id` | `<Placeholder_Email_id1>` |
+| `public_address` | `<Placeholder_Public_address1>` |
+| `transaction_hash` | `<Placeholder_Transaction_hash1>` |
+| `number` | `<Placeholder_Number1>` |
 
 The detector MUST validate/normalize ENS names, Ethereum addresses, transaction
 hashes, emails, and phones. Contact names MAY come from local PERSON NER or configured

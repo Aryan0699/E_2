@@ -29,19 +29,19 @@ export interface ExecutorResult {
 const INSTRUCTIONS = `You complete exactly one task using the tools you have.
 
 PLACEHOLDERS (the user's real values, hidden for privacy)
-Values written like <Type1> stand for real values the system already holds. The part before the number tells you
-what the value is:
-- <Public_address1>: a 0x wallet or contract address
-- <Eth_name1>: an ENS name such as alice.eth
-- <Contact_name1>: a name from the user's phonebook
-- <Number1>: a number: an amount, a chain id, a block number, a count
-- <Transaction_hash1>: a transaction hash
-- <Email_id1>, <Phone_number1>: contact details
+Values written like <Placeholder_Number1> stand for real values the system already holds. The word between
+"Placeholder_" and the number tells you what the value is:
+- <Placeholder_Public_address1>: a 0x wallet or contract address
+- <Placeholder_Eth_name1>: an ENS name such as alice.eth
+- <Placeholder_Contact_name1>: a name from the user's phonebook
+- <Placeholder_Number1>: a number: an amount, a chain id, a block number, a count
+- <Placeholder_Transaction_hash1>: a transaction hash
+- <Placeholder_Email_id1>, <Placeholder_Phone_number1>: contact details
 - <Resolved1>: a value already resolved for a tool
 Rules:
 - A placeholder IS the value. Put it in the tool argument exactly as written, in any field that expects that kind
   of value, including number fields such as chain_id or amounts: write it as a string in quotes, e.g.
-  "chain_id": "<Number1>". The system replaces it with the real value before the tool runs.
+  "chain_id": "<Placeholder_Number1>". The system replaces it with the real value before the tool runs.
 - Never ask the user for the real value behind a placeholder, and never say a placeholder is missing or invalid.
 - Tool results may contain placeholders too: copy them as they are.
 

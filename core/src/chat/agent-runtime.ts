@@ -64,7 +64,7 @@ export interface ChatScope {
 
 /**
  * Host-side reference handling for tool calls. The model only ever sees placeholders
- * (<Public_address1>, <Resolved1>); the gate swaps in real values on the way into a tool
+ * (<Placeholder_Public_address1>, <Resolved1>); the gate swaps in real values on the way into a tool
  * and masks them again on the way out.
  */
 export interface ReferenceGate {

@@ -38,7 +38,7 @@ function setup(t: Parameters<typeof tempDir>[0]) {
 test('placeholders in tool args become real values; tool_resolutions gets one row each', async (t) => {
   const { vault, gate, ensCalls } = setup(t);
   const res = await gate.resolveArgs(
-    { operation: 'account_read', address: '<Public_address1>', note: 'compare with <Eth_name1>', chain_id: 1 },
+    { operation: 'account_read', address: '<Placeholder_Public_address1>', note: 'compare with <Placeholder_Eth_name1>', chain_id: 1 },
     ALICE,
   );
   assert.deepEqual(res, {
@@ -48,20 +48,20 @@ test('placeholders in tool args become real values; tool_resolutions gets one ro
   assert.deepEqual(ensCalls, ['alice.eth']);
   const rows = vault.listResolutions({ userId: 'alice', sessionId: 'chat-a', limit: 10 });
   assert.deepEqual(rows.map((r) => [r.source_placeholder, r.resolved_placeholder, r.resolver]), [
-    ['<Public_address1>', '<Resolved1>', 'vault_direct'],
-    ['<Eth_name1>', '<Resolved2>', 'ens'],
+    ['<Placeholder_Public_address1>', '<Resolved1>', 'vault_direct'],
+    ['<Placeholder_Eth_name1>', '<Resolved2>', 'ens'],
   ]);
 
   // Idempotent: resolving again reuses the rows; <ResolvedN> refs work too.
-  const again = await gate.resolveArgs({ a: '<Public_address1>', b: '<Resolved2>' }, ALICE);
+  const again = await gate.resolveArgs({ a: '<Placeholder_Public_address1>', b: '<Resolved2>' }, ALICE);
   assert.deepEqual(again, { ok: true, args: { a: ADDR, b: ENS_ADDR.toLowerCase() } });
   assert.equal(vault.listResolutions({ limit: 10 }).length, 2);
 });
 
 test("another user's placeholders and references don't resolve", async (t) => {
   const { gate } = setup(t);
-  await gate.resolveArgs({ address: '<Public_address1>' }, ALICE); // creates <Resolved1> for Alice
-  const viaPlaceholder = await gate.resolveArgs({ address: '<Public_address1>' }, BOB);
+  await gate.resolveArgs({ address: '<Placeholder_Public_address1>' }, ALICE); // creates <Resolved1> for Alice
+  const viaPlaceholder = await gate.resolveArgs({ address: '<Placeholder_Public_address1>' }, BOB);
   assert.equal(viaPlaceholder.ok, false);
   const viaResolved = await gate.resolveArgs({ address: '<Resolved1>' }, BOB);
   assert.deepEqual(viaResolved, { ok: false, code: 'REFERENCE_NOT_FOUND', message: '<Resolved1> is not a known reference in this chat.' });
@@ -69,10 +69,10 @@ test("another user's placeholders and references don't resolve", async (t) => {
 
 test('unresolvable values stop the tool call with an error for the model', async (t) => {
   const { gate } = setup(t);
-  const contact = await gate.resolveArgs({ to: '<Contact_name1>' }, ALICE); // no address book yet
+  const contact = await gate.resolveArgs({ to: '<Placeholder_Contact_name1>' }, ALICE); // no address book yet
   assert.equal(contact.ok, false);
   assert.match(!contact.ok ? contact.message : '', /NO_TRUSTED_RESOLUTION/);
-  const unknown = await gate.resolveArgs({ to: '<Public_address9>' }, ALICE);
+  const unknown = await gate.resolveArgs({ to: '<Placeholder_Public_address9>' }, ALICE);
   assert.match(!unknown.ok ? unknown.message : '', /PLACEHOLDER_NOT_FOUND/);
 });
 
@@ -84,19 +84,19 @@ test('args without placeholders pass through untouched', async (t) => {
 
 test('tool output is masked: real values back to the placeholders the model knows', async (t) => {
   const { gate } = setup(t);
-  await gate.resolveArgs({ a: '<Eth_name1>' }, ALICE);
+  await gate.resolveArgs({ a: '<Placeholder_Eth_name1>' }, ALICE);
   const output = JSON.stringify({ address: ADDR.toLowerCase(), owner: ENS_ADDR, balance: '5000000000000000000', n: 5 });
   const masked = await gate.maskOutput(output, ALICE);
-  assert.equal(masked, JSON.stringify({ address: '<Public_address1>', owner: '<Eth_name1>', balance: '5000000000000000000', n: 5 }));
+  assert.equal(masked, JSON.stringify({ address: '<Placeholder_Public_address1>', owner: '<Placeholder_Eth_name1>', balance: '5000000000000000000', n: 5 }));
   // Bob's chat knows none of these values.
   assert.equal(await gate.maskOutput(output, BOB), output);
 });
 
 test('rehydrate (owner only) restores placeholders and resolved refs', async (t) => {
   const { vault, gate } = setup(t);
-  await gate.resolveArgs({ a: '<Eth_name1>' }, ALICE);
+  await gate.resolveArgs({ a: '<Placeholder_Eth_name1>' }, ALICE);
   const forAlice = createRehydrator(vault, ALICE);
-  assert.equal(forAlice('send <Number1> ETH to <Eth_name1> (<Resolved1>), not <Public_address7>'),
-    `send 5 ETH to alice.eth (${ENS_ADDR.toLowerCase()}), not <Public_address7>`);
-  assert.equal(createRehydrator(vault, BOB)('to <Eth_name1>'), 'to <Eth_name1>');
+  assert.equal(forAlice('send <Placeholder_Number1> ETH to <Placeholder_Eth_name1> (<Resolved1>), not <Placeholder_Public_address7>'),
+    `send 5 ETH to alice.eth (${ENS_ADDR.toLowerCase()}), not <Placeholder_Public_address7>`);
+  assert.equal(createRehydrator(vault, BOB)('to <Placeholder_Eth_name1>'), 'to <Placeholder_Eth_name1>');
 });

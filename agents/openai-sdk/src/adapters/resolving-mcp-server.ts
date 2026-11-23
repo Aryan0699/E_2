@@ -1,6 +1,6 @@
 // resolving-mcp-server.ts
 // Wraps an MCP server so every tool call goes through core's ReferenceGate:
-//   - arguments: placeholders (<Public_address1>, <Resolved1>) → real values, scoped to the
+//   - arguments: placeholders (<Placeholder_Public_address1>, <Resolved1>) → real values, scoped to the
 //     calling user + chat (taken from the SDK run context = the trusted host, never the model);
 //   - output: real values → placeholders again, so the model never reads raw addresses/emails.
 // The host identity travels inside this process under a private _meta key. withHostMeta turns it into the one
@@ -63,11 +63,11 @@ export function withHostMeta(inner: MCPServer): MCPServer {
   };
 }
 
-const PLACEHOLDER_NOTE = 'A placeholder such as "<Public_address1>" may be passed instead of a literal value.';
+const PLACEHOLDER_NOTE = 'A placeholder such as "<Placeholder_Public_address1>" may be passed instead of a literal value.';
 
 /** Lets string fields accept placeholders: drop `pattern`/`format` and say so in the description. */
 const NUMBER_PLACEHOLDER_NOTE =
-  'A placeholder such as "<Number1>" may be passed instead, as a string in quotes; it is replaced with the real number.';
+  'A placeholder such as "<Placeholder_Number1>" may be passed instead, as a string in quotes; it is replaced with the real number.';
 
 function relaxSchema(schema: unknown): unknown {
   if (Array.isArray(schema)) return schema.map(relaxSchema);
@@ -79,7 +79,7 @@ function relaxSchema(schema: unknown): unknown {
     delete out["format"];
     out["description"] = [out["description"], PLACEHOLDER_NOTE].filter(Boolean).join(" ");
   }
-  // Numbers (amounts, chain ids) reach the model as placeholders like <Number1>: let it pass them as strings.
+  // Numbers (amounts, chain ids) reach the model as placeholders like <Placeholder_Number1>: let it pass them as strings.
   if (out["type"] === "integer" || out["type"] === "number") {
     out["type"] = [out["type"], "string"];
     for (const bound of ["minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "multipleOf"]) delete out[bound];
@@ -93,7 +93,7 @@ const DECIMAL = /^-?\d+(\.\d+)?$/;
 
 /**
  * After the gate put real values in: a field the tool declares as a number but that now holds a numeric string
- * (a resolved <Number1>) becomes a number again. Anything else is left for the tool to validate.
+ * (a resolved <Placeholder_Number1>) becomes a number again. Anything else is left for the tool to validate.
  */
 export function coerceNumbers(value: unknown, schema: unknown): unknown {
   if (!schema || typeof schema !== "object") return value;

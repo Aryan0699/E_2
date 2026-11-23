@@ -227,13 +227,13 @@ the session counter. The vault does not store prompts, decoded segments, injecti
 scores, Stage-2 history, or audit events.
 
 ```text
-ethereum_name     <Eth_name1>
-contact_name      <Contact_name1>
-phone_number      <Phone_number1>
-email_id          <Email_id1>
-public_address    <Public_address1>
-transaction_hash  <Transaction_hash1>
-number            <Number1>
+ethereum_name     <Placeholder_Eth_name1>
+contact_name      <Placeholder_Contact_name1>
+phone_number      <Placeholder_Phone_number1>
+email_id          <Placeholder_Email_id1>
+public_address    <Placeholder_Public_address1>
+transaction_hash  <Placeholder_Transaction_hash1>
+number            <Placeholder_Number1>
 ```
 
 Repeated normalized values reuse a placeholder inside

@@ -257,7 +257,7 @@ export class VaultRepository {
     ) as unknown as ResolutionRow[];
   }
 
-  /** Firewall mappings of one user/session/source, looked up by placeholder name (<Public_address1>). */
+  /** Firewall mappings of one user/session/source, looked up by placeholder name (<Placeholder_Public_address1>). */
   findMappingsByName(scope: ResolutionScope, names: readonly string[]): MappingRow[] {
     const unique = [...new Set(names)];
     if (unique.length === 0) return [];

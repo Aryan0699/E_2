@@ -1,9 +1,9 @@
 // reference-gate.ts
-// The model only ever sees placeholders: <Public_address1> from the input firewall, or
+// The model only ever sees placeholders: <Placeholder_Public_address1> from the input firewall, or
 // <Resolved1> from the resolve step. Tools need real values. This gate sits on every tool
 // call the agent makes:
 //
-//   args in:   <Public_address1> → resolve (records a row in tool_resolutions) → real value
+//   args in:   <Placeholder_Public_address1> → resolve (records a row in tool_resolutions) → real value
 //   output:    real values this chat knows → their placeholders again, before the model reads it
 //
 // Scope is always the chat's owner and chat session, from the verified host, never the model.
@@ -106,7 +106,7 @@ export function createReferenceGate(deps: { vault: ReferenceVault; resolver: Res
         if (row.source === 'USER' && row.tag !== 'number') placeholderOf.set(row.placeholder_value.toLowerCase(), row.placeholder_name);
       }
       for (const row of vault.listResolutions(filter)) {
-        // e.g. alice.eth's address → <Eth_name1>, so the model can keep referring to it.
+        // e.g. alice.eth's address → <Placeholder_Eth_name1>, so the model can keep referring to it.
         if (row.source === 'USER' && row.tag !== 'number') placeholderOf.set(row.resolved_value.toLowerCase(), row.source_placeholder);
       }
       const values = [...placeholderOf.keys()].filter((v) => v.length >= MIN_MASK_LENGTH).sort((a, b) => b.length - a.length);

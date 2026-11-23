@@ -1,5 +1,5 @@
 // rehydrate.ts
-// The agent and its database only ever hold sanitized text ("send to <Public_address1>").
+// The agent and its database only ever hold sanitized text ("send to <Placeholder_Public_address1>").
 // Just before text goes to the chat owner's socket, put the real values back, using the
 // mappings the firewall (and the resolve step) stored for THIS user and chat. Nothing else
 // calls this: logs, the DB and the model keep the placeholders.
@@ -19,7 +19,7 @@ export interface RehydrateScope {
 
 /** Upper bound on rows read per call; a chat would need thousands of entities to reach it. */
 const MAX_ROWS = 10_000;
-/** Firewall placeholders (<Eth_name1>) and resolve-step references (<Resolved1>). */
+/** Firewall placeholders (<Placeholder_Eth_name1>) and resolve-step references (<Resolved1>). */
 const PLACEHOLDER = /<[A-Za-z_]+[1-9]\d*>/g;
 
 /**

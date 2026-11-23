@@ -212,13 +212,13 @@ number
 
 | Category tag | Placeholder format | Vault table |
 |---|---|---|
-| `ethereum_name` | `<Eth_name1>` | `web3_placeholders` |
-| `public_address` | `<Public_address1>` | `web3_placeholders` |
-| `transaction_hash` | `<Transaction_hash1>` | `web3_placeholders` |
-| `contact_name` | `<Contact_name1>` | `personal_placeholders` |
-| `phone_number` | `<Phone_number1>` | `personal_placeholders` |
-| `email_id` | `<Email_id1>` | `personal_placeholders` |
-| `number` | `<Number1>` | `personal_placeholders` |
+| `ethereum_name` | `<Placeholder_Eth_name1>` | `web3_placeholders` |
+| `public_address` | `<Placeholder_Public_address1>` | `web3_placeholders` |
+| `transaction_hash` | `<Placeholder_Transaction_hash1>` | `web3_placeholders` |
+| `contact_name` | `<Placeholder_Contact_name1>` | `personal_placeholders` |
+| `phone_number` | `<Placeholder_Phone_number1>` | `personal_placeholders` |
+| `email_id` | `<Placeholder_Email_id1>` | `personal_placeholders` |
+| `number` | `<Placeholder_Number1>` | `personal_placeholders` |
 
 ENS uses ENSIP-15 and allowed suffixes. Mixed-case addresses require checksum.
 Phones normalize to E.164. Emails normalize without DNS. Contact names use local
@@ -242,7 +242,7 @@ Example:
 ```text
 Send 5 ETH to alice.eth and 10 USDC to bob.eth
 
-Send <Number1> ETH to <Eth_name1> and <Number2> USDC to <Eth_name2>
+Send <Placeholder_Number1> ETH to <Placeholder_Eth_name1> and <Placeholder_Number2> USDC to <Placeholder_Eth_name2>
 ```
 
 Every category has an independent counter. Repeated normalized values share one
@@ -331,10 +331,10 @@ Abbreviated ALLOW response:
   "blocked": false,
   "requires_review": false,
   "reason_code": "SCAN_COMPLETE",
-  "sanitized_prompt": "Send <Number1> ETH to <Eth_name1>",
+  "sanitized_prompt": "Send <Placeholder_Number1> ETH to <Placeholder_Eth_name1>",
   "placeholders": [
-    {"placeholder": "<Number1>", "tag": "number"},
-    {"placeholder": "<Eth_name1>", "tag": "ethereum_name"}
+    {"placeholder": "<Placeholder_Number1>", "tag": "number"},
+    {"placeholder": "<Placeholder_Eth_name1>", "tag": "ethereum_name"}
   ]
 }
 ```
