@@ -1,10 +1,6 @@
 import type { ApiRequestOptions } from "../types";
-import { mockRequest } from "../mocks/adapter";
 import { appConfig } from "../config/env";
 import { sessionStore } from "../features/auth/session";
-
-export const apiMode =
-  import.meta.env.VITE_API_MODE === "http" ? "http" : "mock";
 
 export class ApiError extends Error {
   constructor(
@@ -24,20 +20,10 @@ export async function request<T>(
   body?: unknown,
   options: ApiRequestOptions = {},
 ): Promise<T> {
-  if (apiMode === "mock") return mockRequest<T>(path, method, body, options);
-
   const session = sessionStore.load();
-  const envBase = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/+$/, "");
-  const base = envBase || appConfig.apiUrl;
-
-  let targetUrl: string;
-  if (envBase) {
-    targetUrl = `${envBase}${path.startsWith("/") ? path : `/${path}`}`;
-  } else {
-    const normalizedPath = path.replace(/^\/?api(?=\/|$)/, "");
-    const cleanPath = normalizedPath.startsWith("/") ? normalizedPath : `/${normalizedPath}`;
-    targetUrl = `${base}${cleanPath}`;
-  }
+  // Paths are written as "/api/..." or "/..."; the API host lives at appConfig.apiUrl (VITE_API_URL).
+  const normalizedPath = path.replace(/^\/?api(?=\/|$)/, "");
+  const targetUrl = `${appConfig.apiUrl}${normalizedPath.startsWith("/") ? normalizedPath : `/${normalizedPath}`}`;
 
   const response = await fetch(targetUrl, {
     method,

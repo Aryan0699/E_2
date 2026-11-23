@@ -1,26 +1,12 @@
-import {
-  Activity,
-  BookUser,
-  ChevronLeft,
-  FlaskConical,
-  Layers,
-  MessageCircle,
-  Settings,
-  ShieldCheck,
-  X,
-} from "lucide-react";
+import { Activity, BookUser, ChevronLeft, Layers, MessageCircle, X } from "lucide-react";
 import type { Page } from "../../types";
 import { EthMark } from "../common/UI";
 import { useApp } from "../../app/AppContext";
-import { apiMode } from "../../services/apiClient";
 const links = [
   { name: "Chat", icon: MessageCircle },
   { name: "Activity", icon: Activity },
   { name: "Permissions", icon: Layers },
   { name: "Phonebook", icon: BookUser },
-  { name: "Privacy", icon: ShieldCheck },
-  { name: "Settings", icon: Settings },
-  { name: "Attack Lab", icon: FlaskConical },
 ] as const;
 export function Sidebar({
   open,
@@ -68,7 +54,7 @@ export function Sidebar({
           {links.map(({ name, icon: Icon }) => (
             <button
               key={name}
-              className={`nav-item ${page === name ? "active" : ""} ${name === "Attack Lab" ? "lab-link" : ""}`}
+              className={`nav-item ${page === name ? "active" : ""}`}
               aria-current={page === name ? "page" : undefined}
               onClick={() => {
                 setPage(name as Page);
@@ -84,13 +70,9 @@ export function Sidebar({
         <div className="sidebar-bottom">
           <div className="workspace-label">
             <span className="tiny-dot" />
-            {apiMode === "mock" ? "Demo workspace" : "Connected workspace"}
+            Connected workspace
           </div>
-          <p>
-            {apiMode === "mock"
-              ? "Explore safely with sample data"
-              : "Your approvals stay in your wallet"}
-          </p>
+          <p>Your approvals stay in your wallet</p>
           <button className="text-button" onClick={onClose}>
             <ChevronLeft size={15} />
             Ethereum AI · v1.0

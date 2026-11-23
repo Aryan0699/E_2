@@ -1,12 +1,11 @@
-import { chatService } from "../../services/chatService";
 import type { Conversation, Message, MessageContent } from "../../types";
 import { ChatRequestError, type ChatSocket, type ServerMessage } from "./chatSocket";
 
-/** What the chat page needs from a backend. The mock (demo data) and the live API host both provide it. */
+/** What the chat page needs from a backend (the API host over its WebSocket; stubs in tests). */
 export interface ChatBackend {
   list(): Promise<Conversation[]>;
   create(): Promise<Conversation>;
-  /** Loads one chat's messages. Absent when list() already returns them (mock). */
+  /** Loads one chat's messages. Absent when list() already returns them. */
   history?(conversationId: string): Promise<Message[]>;
   /** Sends one message; resolves with the new messages (the user's, then the reply). Abort = stop the reply. */
   send(
@@ -15,14 +14,6 @@ export interface ChatBackend {
     options: { signal: AbortSignal; idempotencyKey: string; onProgress?: (label: string) => void },
   ): Promise<Message[]>;
 }
-
-/** Demo data, unchanged behaviour (VITE_CHAT_MODE=mock). */
-export const mockChatBackend: ChatBackend = {
-  list: () => chatService.list(),
-  create: () => chatService.create(),
-  send: async (conversationId, text, { signal, idempotencyKey }) =>
-    (await chatService.send({ conversationId, message: text }, { signal, idempotencyKey })).messages,
-};
 
 const NEW_TITLE = "New conversation";
 /** A chat.send ends with exactly one of these. */

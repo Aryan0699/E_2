@@ -1,0 +1,34 @@
+import { request } from "./apiClient";
+import type { TicketStatus } from "../features/execution/types";
+
+/** One step the user's wallet sent (core: transaction-history.repository TransactionStep). */
+export interface TransactionStep {
+  readonly stepIndex: number;
+  readonly txHash: string;
+  readonly status: "submitted" | "confirmed" | "reverted" | "mismatch";
+  readonly blockNumber: string | null;
+  readonly reasonCode: string | null;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+}
+
+/** One execution ticket and its transactions, newest first (GET /chat/transactions). */
+export interface TransactionRecord {
+  readonly ticketId: string;
+  readonly sessionId: string;
+  readonly status: TicketStatus;
+  readonly chainId: number;
+  readonly account: { readonly type: string; readonly address: string };
+  readonly stepCount: number;
+  readonly executedSteps: number;
+  readonly reasonCode: string | null;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly expiresAt: number;
+  readonly steps: readonly TransactionStep[];
+}
+
+export const transactionsService = {
+  list: async (limit = 50): Promise<TransactionRecord[]> =>
+    (await request<{ transactions: TransactionRecord[] }>(`/chat/transactions?limit=${limit}`)).transactions,
+};

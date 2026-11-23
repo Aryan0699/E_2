@@ -121,7 +121,7 @@ strong {
 }
 .app-shell {
   display: grid;
-  grid-template-columns: 238px minmax(450px, 1fr) 382px;
+  grid-template-columns: 238px minmax(450px, 1fr);
   height: 100dvh;
   overflow: hidden;
   background: radial-gradient(
@@ -1789,7 +1789,7 @@ strong {
     font-size: 16px;
   }
   .app-shell {
-    grid-template-columns: 16.6% minmax(500px, 1fr) 27.7%;
+    grid-template-columns: 16.6% minmax(500px, 1fr);
   }
   .sidebar {
     padding-top: 20px;
@@ -1993,7 +1993,7 @@ strong {
 }
 @media (max-width: 1230px) {
   .app-shell {
-    grid-template-columns: 200px minmax(400px, 1fr) 310px;
+    grid-template-columns: 200px minmax(400px, 1fr);
   }
   .brand {
     font-size: 15px;
@@ -2201,6 +2201,11 @@ strong {
     font-size: 12px;
     font-weight: 500;
     color: #61728e;
+    /* Centred on its own: the bar has only the menu button beside it. */
+    position: absolute;
+    left: 50%;
+    transform: translateX(-50%);
+    white-space: nowrap;
   }
   .mobile-topbar > .icon-button:first-child {
     visibility: hidden;

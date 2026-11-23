@@ -1,4 +1,4 @@
-import { apiMode, request } from "./apiClient";
+import { request } from "./apiClient";
 import type { BlockedContact, Contact } from "../types";
 
 type ContactInput = Omit<Contact, "id">;
@@ -60,31 +60,4 @@ const http = {
     request<void>("/phonebook/blocked", "DELETE", { blockedAddress: blockedAddress.trim() }),
 };
 
-// In-memory store for mock mode
-let mockBlocked: BlockedContact[] = [
-  {
-    blockedAddress: "0x000000000000000000000000000000000000dead",
-    name: "Phishing Contract",
-  },
-];
-
-const mock = {
-  list: () => request<Contact[]>("/api/contacts"),
-  create: (body: ContactInput) => request<Contact>("/api/contacts", "POST", body),
-  update: (id: string, body: ContactInput) =>
-    request<Contact>(`/api/contacts/${encodeURIComponent(id)}`, "PATCH", body),
-  remove: (id: string) => request<void>(`/api/contacts/${encodeURIComponent(id)}`, "DELETE"),
-
-  listBlocked: async (): Promise<BlockedContact[]> => [...mockBlocked],
-  block: async (blockedAddress: string, name?: string): Promise<BlockedContact> => {
-    const entry: BlockedContact = { blockedAddress: blockedAddress.toLowerCase(), name: name ?? "" };
-    mockBlocked = mockBlocked.filter((b) => b.blockedAddress !== entry.blockedAddress);
-    mockBlocked.push(entry);
-    return entry;
-  },
-  unblock: async (blockedAddress: string): Promise<void> => {
-    mockBlocked = mockBlocked.filter((b) => b.blockedAddress.toLowerCase() !== blockedAddress.toLowerCase());
-  },
-};
-
-export const phonebookService = apiMode === "http" ? http : mock;
+export const phonebookService = http;

@@ -10,22 +10,21 @@ import {
   MessageSquare,
   SquarePen,
 } from "lucide-react";
-import type { Conversation, Message, Proposal } from "../types";
+import type { Conversation } from "../types";
 import { useApp } from "../app/AppContext";
 import { EthMark, ErrorState, Loading, Modal } from "../components/common/UI";
 import { StructuredMessage } from "../components/chat/StructuredMessage";
-import { mockChatBackend, type ChatBackend } from "../features/chat/backend";
-import { chatMode } from "../features/chat/config";
+import type { ChatBackend } from "../features/chat/backend";
 import { LiveChat } from "../features/chat/LiveChat";
 
-/** Demo data by default; VITE_CHAT_MODE=live talks to the API host (sign-in, WebSocket). */
+/** The chat talks to the API host: wallet sign-in, then the WebSocket. */
 export function ChatPage() {
-  return chatMode === "live" ? <LiveChat /> : <ChatView backend={mockChatBackend} />;
+  return <LiveChat />;
 }
 
-/** The chat UI. `account` is shown in the header (live mode: who is signed in, sign out). */
+/** The chat UI. `account` is shown in the header (who is signed in, sign out). */
 export function ChatView({ backend, account }: { backend: ChatBackend; account?: ReactNode }) {
-  const { recipient, setRecipient, setPending, security } = useApp();
+  const { recipient, setRecipient } = useApp();
   const [conversations, setConversations] = useState<Conversation[]>([]),
     [current, setCurrent] = useState(""),
     [input, setInput] = useState(""),
@@ -80,19 +79,9 @@ export function ChatView({ backend, account }: { backend: ChatBackend; account?:
     };
   }, [backend, current, loaded]);
   useEffect(() => {
-    const messages = conversation?.messages || [];
-    let p: Proposal | null = null;
-    for (const m of messages)
-      for (const c of m.content)
-        if (
-          c.kind === "proposal" &&
-          (c.proposal.status === "pending" || c.proposal.status === "reviewed")
-        )
-          p = c.proposal;
-    setPending(p);
     if (conversation && initialScroll.current) initialScroll.current = false;
     else end.current?.scrollIntoView({ behavior: "smooth", block: "end" });
-  }, [conversation, setPending]);
+  }, [conversation]);
   useEffect(() => {
     if (recipient) {
       setInput(`Send 0.1 ETH to ${recipient}`);
@@ -100,14 +89,6 @@ export function ChatView({ backend, account }: { backend: ChatBackend; account?:
       composer.current?.focus();
     }
   }, [recipient, setRecipient]);
-  useEffect(() => {
-    const handle = (e: Event) => {
-      setInput((e as CustomEvent<string>).detail);
-      composer.current?.focus();
-    };
-    window.addEventListener("edit-proposal", handle);
-    return () => window.removeEventListener("edit-proposal", handle);
-  }, []);
   async function newChat() {
     if (busy) return;
     setBusy(true);
@@ -127,12 +108,6 @@ export function ChatView({ backend, account }: { backend: ChatBackend; account?:
   }
   async function send(text = input, retry = false) {
     if (!text.trim() || inFlight.current || !current) return;
-    if (security.data?.paused) {
-      setError(
-        "The agent is paused. Resume in Settings before sending requests.",
-      );
-      return;
-    }
     inFlight.current = true;
     setBusy(true);
     setError("");
@@ -171,25 +146,6 @@ export function ChatView({ backend, account }: { backend: ChatBackend; account?:
       inFlight.current = false;
     }
   }
-  function updateProposal(p: Proposal) {
-    setConversations((list) =>
-      list.map((c) =>
-        c.id === current
-          ? {
-              ...c,
-              messages: c.messages.map((m: Message) => ({
-                ...m,
-                content: m.content.map((part) =>
-                  part.kind === "proposal" && part.proposal.id === p.id
-                    ? { kind: "proposal" as const, proposal: p }
-                    : part,
-                ),
-              })),
-            }
-          : c,
-      ),
-    );
-  }
   return (
     <div className="chat-page">
       <header className="chat-header">
@@ -197,7 +153,6 @@ export function ChatView({ backend, account }: { backend: ChatBackend; account?:
           <h1>Wallet assistant</h1>
         </div>
         <div className="header-actions">
-          {security.data?.paused && <span className="badge amber">Paused</span>}
           {account}
           <button
             className="icon-button"
@@ -239,7 +194,6 @@ export function ChatView({ backend, account }: { backend: ChatBackend; account?:
                     <StructuredMessage
                       key={`${message.id}-${i}`}
                       content={part}
-                      onProposalUpdate={updateProposal}
                       onReply={(s) => void send(s)}
                     />
                   ))}
@@ -318,9 +272,7 @@ export function ChatView({ backend, account }: { backend: ChatBackend; account?:
           ) : (
             <button
               className="send-button"
-              disabled={
-                busy || !input.trim() || loading || !!security.data?.paused
-              }
+              disabled={busy || !input.trim() || loading}
               aria-label="Send message"
               type="submit"
             >
