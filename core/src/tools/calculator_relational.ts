@@ -1,4 +1,5 @@
 import { ToolError } from "../mcp/utils/errors.js";
+import { PLACEHOLDER_PREFIX } from "../repositories/vault/vault.constants.js";
 
 export interface DatabaseClient {
     // Implementations may throw ToolError themselves (e.g. REFERENCE_NOT_FOUND
@@ -28,8 +29,34 @@ function badExpression(issue: string, hint?: string): ToolError {
     });
 }
 
-export function tokenizeExpression(expr: string, refValues: Map<string, number>): Token[] {
-    const tokens: Token[] = [];
+// Input-firewall number placeholder, e.g. <Placeholder_Number1>. The prefix comes from the
+// vault, so a rename there is picked up here. Exact form only: no spaces inside, index
+// starts at 1. Checked BEFORE the relational operators, so "<Placeholder_Number1>" is one
+// reference while "a < b", "a <= b" and "<Placeholder_Number1> < <Placeholder_Number2>"
+// still read '<' as less-than (a real less-than is never directly followed by
+// "<prefix><digits>>").
+const NUMBER_PREFIX = PLACEHOLDER_PREFIX.number;
+const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const PLACEHOLDER_BODY = `<${escapeRegex(NUMBER_PREFIX)}[1-9][0-9]*>`;
+const PLACEHOLDER = new RegExp(`^${PLACEHOLDER_BODY}`);
+const PLACEHOLDER_EXACT = new RegExp(`^${PLACEHOLDER_BODY}$`);
+// Anything that starts like a number placeholder (any case, stray spaces, old "<Number1>" form).
+const PLACEHOLDER_LIKE = /^<\s*(?:placeholder_\s*)?number/i;
+
+// Result references saved by this calculator, e.g. calc_51cf8ee3f4281260.
+const IDENTIFIER = /^[a-zA-Z_][a-zA-Z0-9_]*/;
+
+/** True when `ref` is an input-firewall placeholder rather than a calculator result name. */
+export function isFirewallPlaceholder(ref: string): boolean {
+    return PLACEHOLDER_EXACT.test(ref);
+}
+
+type LexToken = Token | { type: "REF"; name: string };
+
+// Single scanner shared by reference collection and evaluation, so both always
+// agree on what counts as a reference.
+function lex(expr: string): LexToken[] {
+    const tokens: LexToken[] = [];
     let i = 0;
     const n = expr.length;
 
@@ -53,6 +80,24 @@ export function tokenizeExpression(expr: string, refValues: Map<string, number>)
             continue;
         }
 
+        // Placeholder must be tried before '<' is taken as an operator.
+        if (ch === "<") {
+            const placeholder = expr.slice(i).match(PLACEHOLDER);
+            if (placeholder) {
+                tokens.push({ type: "REF", name: placeholder[0] });
+                i += placeholder[0].length;
+                continue;
+            }
+            // Looks like a placeholder but is malformed (index 0, spaces, wrong case, old
+            // <Number1> form): reject instead of silently reading it as '<' + a name.
+            if (PLACEHOLDER_LIKE.test(expr.slice(i))) {
+                throw badExpression(
+                    `malformed placeholder near "${expr.slice(i, i + NUMBER_PREFIX.length + 6)}"`,
+                    `Placeholders look exactly like <${NUMBER_PREFIX}1>: same spelling and case, no spaces, index from 1.`
+                );
+            }
+        }
+
         // Relational operators (two-character ones must be checked first)
         const two = expr.slice(i, i + 2);
         if (two === ">=" || two === "<=" || two === "==" || two === "!=") {
@@ -72,30 +117,20 @@ export function tokenizeExpression(expr: string, refValues: Map<string, number>)
             continue;
         }
 
-        // Numbers, including scientific notation: 1e-5, 2.5e+3, 10, 3.14
+        // Raw numbers are banned: every value must come from a reference, so the
+        // model can never invent or alter a number.
         const numMatch = expr.slice(i).match(/^[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?/);
         if (numMatch) {
-            const raw = numMatch[0]!;
-            const num = Number(raw);
-            if (!Number.isFinite(num)) {
-                throw badExpression(`invalid numeric literal "${raw}"`);
-            }
-            tokens.push({ type: "NUMBER", value: num });
-            i += raw.length;
-            continue;
+            throw badExpression(
+                `raw number "${numMatch[0]}" is not allowed; only references are accepted`,
+                `Use the <${NUMBER_PREFIX}N> placeholder for this value, or a calc_ reference returned by an earlier call.`
+            );
         }
 
-        // Identifier / reference name: [a-zA-Z_][a-zA-Z0-9_]*
-        const idMatch = expr.slice(i).match(/^[a-zA-Z_][a-zA-Z0-9_]*/);
+        const idMatch = expr.slice(i).match(IDENTIFIER);
         if (idMatch) {
-            const refName = idMatch[0]!;
-            if (!refValues.has(refName)) {
-                throw new ToolError("REFERENCE_NOT_FOUND", `Reference "${refName}" could not be resolved.`, {
-                    details: [{ field: "expression", issue: `unresolved reference "${refName}"` }],
-                });
-            }
-            tokens.push({ type: "NUMBER", value: refValues.get(refName)! });
-            i += refName.length;
+            tokens.push({ type: "REF", name: idMatch[0] });
+            i += idMatch[0].length;
             continue;
         }
 
@@ -103,6 +138,28 @@ export function tokenizeExpression(expr: string, refValues: Map<string, number>)
     }
 
     return tokens;
+}
+
+/** Unique reference names in order of first appearance (placeholders and calc_ names). */
+export function collectReferences(expr: string): string[] {
+    const seen = new Set<string>();
+    for (const t of lex(expr)) {
+        if (t.type === "REF") seen.add(t.name);
+    }
+    return [...seen];
+}
+
+export function tokenizeExpression(expr: string, refValues: Map<string, number>): Token[] {
+    return lex(expr).map((t): Token => {
+        if (t.type !== "REF") return t;
+        const value = refValues.get(t.name);
+        if (value === undefined) {
+            throw new ToolError("REFERENCE_NOT_FOUND", `Reference "${t.name}" could not be resolved.`, {
+                details: [{ field: "expression", issue: `unresolved reference "${t.name}"` }],
+            });
+        }
+        return { type: "NUMBER", value };
+    });
 }
 
 export function evaluateTokens(tokens: Token[]): number {
@@ -267,18 +324,9 @@ export async function processReferenceExpression(
         throw badExpression("expression cannot be empty");
     }
 
-    // Extract unique reference names (numbers, incl. scientific notation, are skipped)
-    const tokensPattern = /[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?|[a-zA-Z_][a-zA-Z0-9_]*/g;
-    const matches = expression.match(tokensPattern) || [];
-    const uniqueRefs: string[] = [];
-    const seen = new Set<string>();
-
-    for (const m of matches) {
-        if (/^[a-zA-Z_]/.test(m) && !seen.has(m)) {
-            seen.add(m);
-            uniqueRefs.push(m);
-        }
-    }
+    // Same scanner as evaluation: also rejects raw numbers and bad characters
+    // before any database lookup happens.
+    const uniqueRefs = collectReferences(expression);
 
     // Fetch all references in parallel and validate each value
     const refEntries = await Promise.all(

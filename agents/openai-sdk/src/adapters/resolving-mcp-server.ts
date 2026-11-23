@@ -19,6 +19,13 @@ const HOST_KEY = "__wallet_agent_host";
 /** The _meta key core's tool server reads (core/src/mcp/host_context.ts). Keep the two in sync. */
 export const HOST_META_KEY = "wallet-agent/host";
 
+/**
+ * Tools that resolve placeholders themselves by calling core's reference gate inside the tool
+ * (reference_calculator only accepts references, never raw values). The gate must NOT rewrite their
+ * arguments here; they still get the caller through withHostMeta, and their output is still masked.
+ */
+export const SELF_RESOLVING_TOOLS: ReadonlySet<string> = new Set(["reference_calculator"]);
+
 /** What travels with a call: who is calling, and which turn (the trace id). */
 interface CallHost {
   readonly userId: string;
@@ -151,14 +158,21 @@ export function withReferenceGate(inner: MCPServer, gate: ReferenceGate): MCPSer
       // Not called from a chat turn (e.g. the CLI): no references to resolve.
       if (!scope) return inner.callTool(toolName, args, meta, options);
 
-      const resolved = await gate.resolveArgs(args, scope);
-      if (!resolved.ok) {
-        // Same shape as core's tool errors, so the model reads it like any other tool failure.
-        return [{ type: "text", text: JSON.stringify({ error: { code: resolved.code, message: resolved.message } }) }] as ToolContent;
+      let content: ToolContent;
+      if (SELF_RESOLVING_TOOLS.has(toolName)) {
+        // Placeholders stay as-is: the tool resolves them through the same gate itself, for the caller that
+        // withHostMeta sends in _meta.
+        content = await inner.callTool(toolName, args, meta, options);
+      } else {
+        const resolved = await gate.resolveArgs(args, scope);
+        if (!resolved.ok) {
+          // Same shape as core's tool errors, so the model reads it like any other tool failure.
+          return [{ type: "text", text: JSON.stringify({ error: { code: resolved.code, message: resolved.message } }) }] as ToolContent;
+        }
+        // The private host meta goes on to the inner server (withHostMeta), which sends only the caller's identity.
+        const args_ = coerceNumbers(resolved.args, await schemaOf(toolName)) as typeof resolved.args;
+        content = await inner.callTool(toolName, args_, meta, options);
       }
-      // The private host meta goes on to the inner server (withHostMeta), which sends only the caller's identity.
-      const args_ = coerceNumbers(resolved.args, await schemaOf(toolName)) as typeof resolved.args;
-      const content = await inner.callTool(toolName, args_, meta, options);
       return Promise.all(
         content.map(async (item) =>
           item.type === "text" && typeof item.text === "string" ? { ...item, text: await gate.maskOutput(item.text, scope) } : item,

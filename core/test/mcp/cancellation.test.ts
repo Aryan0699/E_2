@@ -14,7 +14,11 @@ import { loadConfig, setConfig } from "../../src/config/env.js";
 import { closeDatabase, execute, initDatabase, queryOne } from "../../src/db/index.js";
 import { createLogger } from "../../src/logger/logger.js";
 import { defineTool, type ToolDef } from "../../src/mcp/define_tool.js";
-import { referenceCalculator } from "../../src/mcp/mcp_tools/reference_calculator.js";
+import {
+  configureReferenceCalculatorRuntime,
+  referenceCalculator,
+  resetReferenceCalculatorRuntimeForTests,
+} from "../../src/mcp/mcp_tools/reference_calculator.js";
 import {
   configureResolveMcpRuntime,
   resetResolveMcpRuntimeForTests,
@@ -287,19 +291,29 @@ test("extract does not launch a browser for an already-cancelled call", async ()
 
 // ─── Tools: stop before writing ──────────────────────────────────────────────
 
-test("reference_calculator writes no row when cancelled before saving", async () => {
+test("reference_calculator writes no row when cancelled before saving", async (t) => {
+  // Raw numbers are not accepted: a stub gate resolves two firewall placeholders.
+  const values: Record<string, string> = { "<Placeholder_Number1>": "1", "<Placeholder_Number2>": "2" };
+  configureReferenceCalculatorRuntime({
+    gate: {
+      resolveArgs: async (args) => ({ ok: true as const, args: { value: values[String(args?.["value"])] ?? null } }),
+    },
+    getHostScope: () => ({ userId: "u1", chatSessionId: "s1" }),
+  });
+  t.after(() => resetReferenceCalculatorRuntimeForTests());
+
   const count = () => queryOne<{ n: number }>("SELECT count(*) AS n FROM calculator_references")!.n;
   const before = count();
   const controller = new AbortController();
   controller.abort("stop");
   await assert.rejects(
-    referenceCalculator({ expression: "1 + 2" }, { signal: controller.signal }),
+    referenceCalculator({ expression: "<Placeholder_Number1> + <Placeholder_Number2>" }, { signal: controller.signal }),
     (e: unknown) => e instanceof ToolError && e.code === "CANCELLED",
   );
   assert.equal(count(), before);
 
   // Not cancelled: the row is written as before.
-  await referenceCalculator({ expression: "1 + 2" }, { signal: new AbortController().signal });
+  await referenceCalculator({ expression: "<Placeholder_Number1> + <Placeholder_Number2>" }, { signal: new AbortController().signal });
   assert.equal(count(), before + 1);
 });
 

@@ -452,6 +452,16 @@ import type { MCPServer } from "@openai/agents";
   }), { chain_id: 31337, nested: { n: 5 }, list: [1] });
   assert.deepEqual(coerceNumbers({ chain_id: "<Placeholder_Number1>", to: "123" }, { type: "object", properties: { chain_id: { type: "integer" }, to: { type: "string" } } }),
     { chain_id: "<Placeholder_Number1>", to: "123" }); // unresolved / string fields untouched
+
+  // reference_calculator resolves placeholders itself through the gate: its arguments pass through UNCHANGED
+  // (even for a chat whose gate would refuse them), and the host meta still goes on for withHostMeta.
+  for (const host of [{ userId: "alice", chatSessionId: "c1" }, { userId: "bob", chatSessionId: "c2" }]) {
+    const before = seen.length;
+    const calcMeta = await metaFor(host);
+    await wrapped.callTool("reference_calculator", { expression: "<Placeholder_Number1> + <Placeholder_Number2>" }, calcMeta);
+    assert.equal(seen.length, before + 1);
+    assert.deepEqual(seen.at(-1), { args: { expression: "<Placeholder_Number1> + <Placeholder_Number2>" }, meta: calcMeta });
+  }
   console.error("[offline] reference gate MCP wrapper OK");
 }
 

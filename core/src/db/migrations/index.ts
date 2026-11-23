@@ -618,4 +618,16 @@ export const APP_MIGRATIONS: readonly Migration[] = [
       DROP TABLE IF EXISTS execution_tickets;
     `),
   },
+  {
+    // Owned by reference_calculator. Scopes each calc_ result to the user and chat session
+    // that created it, so a calc_ name from one session cannot be read from another.
+    // Rows saved before this migration keep NULL and are no longer readable by the tool.
+    version: 25,
+    name: 'scope_calculator_references',
+    up: (db) => db.exec(`
+      ALTER TABLE calculator_references ADD COLUMN user_id TEXT;
+      ALTER TABLE calculator_references ADD COLUMN session_id TEXT;
+      CREATE INDEX calculator_references_scope ON calculator_references(user_id, session_id);
+    `),
+  },
 ];

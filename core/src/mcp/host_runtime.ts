@@ -24,7 +24,11 @@
 //   access    allows every step
 // approve/sign/send are never reachable here: these tools only call prepare(), which stops at the handoff.
 
-import { ConfigError, loadConfig, setConfig, type AppConfig } from "../config/env.js";
+import { ConfigError, getConfig, loadConfig, setConfig, type AppConfig } from "../config/env.js";
+import type { ChatScope, ReferenceGate } from "../chat/agent-runtime.js";
+import { createReferenceGate } from "../chat/reference-gate.js";
+import { createVaultResolver } from "../chat/vault-resolver.js";
+import { createVaultContainer, type VaultContainer } from "../container.js";
 import { closeDatabase, getDb } from "../db/index.js";
 import {
   createConfiguredExecutionVerifier,
@@ -49,6 +53,7 @@ import { configureExecutionTransactionsRuntime } from "./mcp_tools/execution_tra
 import { configureProposeTransactionRuntime, createProposeTransactionRuntime } from "./mcp_tools/propose_transaction.js";
 import { configureSimulateTransactionRuntime, createSimulateTransactionRuntime } from "./mcp_tools/simulate_transaction.js";
 import { configureSimulationResultRuntime } from "./mcp_tools/simulation_result.js";
+import { configureReferenceCalculatorRuntime } from "./mcp_tools/reference_calculator.js";
 import { ToolError } from "./utils/errors.js";
 import { currentCallHost } from "./host_context.js";
 
@@ -133,13 +138,27 @@ export function configureHostRuntimes(options: HostRuntimeOptions = {}): HostRun
   const fromEnv = readHostIdentity(env);
   const fallback = "missing" in fromEnv ? undefined : fromEnv;
 
+  // reference_calculator resolves its placeholders by calling the reference gate itself. The caller comes
+  // per call from `_meta` (currentCallHost, read in the tool); MCP_HOST_* is only the fallback for direct
+  // callers (MCP Inspector, mcp:check). Configured in every case, independent of the transaction tools.
+  const calculatorGate = lazyCalculatorGate();
+  const hostScope: ChatScope | undefined = fallback
+    ? { userId: fallback.context.userId, chatSessionId: fallback.context.sessionId }
+    : undefined;
+  configureReferenceCalculatorRuntime({ gate: calculatorGate, getHostScope: () => hostScope });
+
   let config: AppConfig;
   try {
     config = loadConfig(env);
   } catch (error) {
     // Keep the read-only tools running; the transaction tools then fail closed.
     const detail = error instanceof ConfigError ? error.message : "configuration could not be loaded";
-    return { enabled: false, reason: `invalid configuration: ${detail}`, fallbackIdentity: false, close: async () => undefined };
+    return {
+      enabled: false,
+      reason: `invalid configuration: ${detail}`,
+      fallbackIdentity: false,
+      close: async () => calculatorGate.close(),
+    };
   }
   setConfig(config);
   // stdout carries the MCP protocol: every log line goes to stderr.
@@ -185,8 +204,41 @@ export function configureHostRuntimes(options: HostRuntimeOptions = {}): HostRun
       try {
         await lazy?.close();
       } finally {
-        closeDatabase();
+        try {
+          calculatorGate.close();
+        } finally {
+          closeDatabase();
+        }
       }
+    },
+  };
+}
+
+/**
+ * The reference gate reference_calculator calls for its placeholders: the same gate the web chat server
+ * builds (core/src/http/server.ts), over the firewall vault. Built on the first placeholder lookup, so
+ * servers that never use it start fast and other tools never depend on it. The vault opens writable:
+ * the gate's resolve step records tool_resolutions rows.
+ */
+function lazyCalculatorGate(): Pick<ReferenceGate, "resolveArgs"> & { close(): void } {
+  let built: { container: VaultContainer; gate: ReferenceGate } | undefined;
+  const build = () => {
+    const config = getConfig();
+    // stdout carries the MCP protocol: vault logs go to stderr.
+    const logger = createLogger(config.log, { service: "mcp", fd: 2 });
+    const container = createVaultContainer(config, logger);
+    // Numbers resolve directly from the vault; no ENS lookup is needed (null).
+    const gate = createReferenceGate({ vault: container.vault, resolver: createVaultResolver(container.vault, null) });
+    return { container, gate };
+  };
+  return {
+    resolveArgs: async (args, scope) => {
+      built ??= build(); // a failure here surfaces as REFERENCE_LOOKUP_FAILED in the calculator
+      return built.gate.resolveArgs(args, scope);
+    },
+    close: () => {
+      built?.container.close();
+      built = undefined;
     },
   };
 }
