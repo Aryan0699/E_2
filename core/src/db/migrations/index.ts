@@ -488,4 +488,27 @@ export const APP_MIGRATIONS: readonly Migration[] = [
       CREATE INDEX user_wallets_user ON user_wallets(user_id);
     `),
   },
+  {
+    version: 22,
+    name: 'agent_chat_ownership',
+    up: (db) => db.exec(`
+      ALTER TABLE agent_runs ADD COLUMN firewall_verdict TEXT
+        CHECK (firewall_verdict IS NULL OR firewall_verdict IN ('ALLOW', 'SUSPICIOUS'));
+      ALTER TABLE agent_runs ADD COLUMN firewall_trace_id TEXT;
+    `),
+  },
+  {
+    version: 23,
+    name: 'create_phonebook_blocked',
+    up: (db) => db.exec(`
+      CREATE TABLE phonebook_blocked (
+        user_id         TEXT NOT NULL,
+        wallet_id       TEXT NOT NULL,
+        blocked_address TEXT NOT NULL,
+        name            TEXT NOT NULL DEFAULT '',
+        PRIMARY KEY (user_id, wallet_id, blocked_address)
+      );
+      CREATE INDEX phonebook_blocked_lookup ON phonebook_blocked(user_id, wallet_id);
+    `),
+  },
 ];

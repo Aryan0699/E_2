@@ -31,7 +31,9 @@ export interface PolicyEngineAdapterOptions {
   readonly getAcrossWalletLimits?: (userId: string) => AcrossWalletLimits | null;
   /** Fixed user-wide limits for CLI/tests. */
   readonly acrossWallets?: AcrossWalletLimits;
-  readonly phoneBook: PhoneBook;
+  readonly phoneBook?: PhoneBook;
+  /** Dynamic phonebook lookup for authenticated requests (e.g. from database). */
+  readonly getPhoneBook?: (userId: string, walletId: string) => PhoneBook;
   /** Required when rolling 24-hour limits are configured. */
   readonly history?: TransactionHistoryReader;
   readonly nowNs?: () => bigint;
@@ -94,7 +96,11 @@ export function createPolicyEngineAdapter(options: PolicyEngineAdapterOptions): 
       const user = userFor(resolvedIntent, context);
       if (!user) return missingPolicy('pre_policy', stepIndex, resolvedIntent.requestId);
       const request = toPolicyRequest(resolvedIntent, context, [stepIndex]);
-      return decide('pre_policy', stepIndex, resolvedIntent.requestId, evaluatePrePolicy(request, user, options.phoneBook));
+      const phoneBook =
+        options.getPhoneBook?.(context.userId, context.walletId) ??
+        options.phoneBook ??
+        { version: '1', blocked: [] };
+      return decide('pre_policy', stepIndex, resolvedIntent.requestId, evaluatePrePolicy(request, user, phoneBook));
     },
     async evaluatePostSimulation({ stepIndex, resolvedIntent, cumulativeIntent, report }, context: HostContext) {
       const user = userFor(resolvedIntent, context);

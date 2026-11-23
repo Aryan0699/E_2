@@ -10,11 +10,13 @@
 import { parseArgs } from 'node:util';
 import { loadConfig } from '../src/config/env.js';
 import { createVaultContainer } from '../src/container.js';
+import { closeDatabase, initDatabase, query } from '../src/db/index.js';
 import { createLogger } from '../src/logger/logger.js';
 import { MAPPING_TABLES, type MappingTable } from '../src/repositories/vault/index.js';
 
 const { values } = parseArgs({
   options: {
+    app: { type: 'boolean', default: false },
     user: { type: 'string', short: 'u' },
     session: { type: 'string', short: 's' },
     prompt: { type: 'string' },
@@ -51,6 +53,24 @@ function main(): number {
   if (values.table && !isMappingTable(values.table)) {
     logger.error({ allowed: MAPPING_TABLES }, '--table must be a mapping table');
     return 2;
+  }
+
+  if (values.app) {
+    if (!values.sql) {
+      logger.error('--app requires --sql "<query>"');
+      return 2;
+    }
+    initDatabase({ config, logger, readonly: true });
+    try {
+      print('query', query(values.sql));
+      return 0;
+    } catch (error) {
+      logger.error({ err: error }, 'app db query failed');
+      return 1;
+    } finally {
+      closeDatabase();
+      logger.flush();
+    }
   }
 
   const container = createVaultContainer(config, logger, { readonly: true });

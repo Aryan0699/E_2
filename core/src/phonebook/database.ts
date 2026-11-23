@@ -72,3 +72,87 @@ export function updateContact(userId: string, input: ContactInput, now = Date.no
 export function deleteContact(userId: string, name: string): boolean {
   return execute('DELETE FROM phonebook_contacts WHERE user_id = ? AND name = ?', [userId, name]).changes === 1;
 }
+
+export interface BlockedContactEntry {
+  readonly userId: string;
+  readonly walletId: string;
+  readonly blockedAddress: string;
+  readonly name: string;
+}
+
+export interface BlockContactInput {
+  readonly blockedAddress: string;
+  readonly name?: string | undefined;
+}
+
+interface BlockedRow {
+  user_id: string;
+  wallet_id: string;
+  blocked_address: string;
+  name: string;
+}
+
+const toBlockedEntry = (row: BlockedRow): BlockedContactEntry => ({
+  userId: row.user_id,
+  walletId: row.wallet_id,
+  blockedAddress: row.blocked_address,
+  name: row.name,
+});
+
+/** List all blocked contacts for a user and wallet (including global '*' blocks) */
+export function listBlockedContacts(userId: string, walletId: string): BlockedContactEntry[] {
+  return query<BlockedRow>(
+    `SELECT user_id, wallet_id, blocked_address, name 
+     FROM phonebook_blocked 
+     WHERE user_id = ? AND wallet_id IN (?, '*')
+     ORDER BY name, blocked_address`,
+    [userId, walletId.toLowerCase()],
+  ).map(toBlockedEntry);
+}
+
+/** Add or update a blocked contact entry */
+export function blockContact(
+  userId: string,
+  walletId: string,
+  input: BlockContactInput,
+): BlockedContactEntry {
+  const normAddress = input.blockedAddress.toLowerCase();
+  const normWallet = walletId.toLowerCase();
+  const name = (input.name ?? '').trim();
+
+  execute(
+    `INSERT INTO phonebook_blocked (user_id, wallet_id, blocked_address, name)
+     VALUES (?, ?, ?, ?)
+     ON CONFLICT (user_id, wallet_id, blocked_address) DO UPDATE SET
+       name = excluded.name`,
+    [userId, normWallet, normAddress, name],
+  );
+
+  return {
+    userId,
+    walletId: normWallet,
+    blockedAddress: normAddress,
+    name,
+  };
+}
+
+/** Unblock a contact for this wallet */
+export function unblockContact(userId: string, walletId: string, blockedAddress: string): boolean {
+  return (
+    execute(
+      'DELETE FROM phonebook_blocked WHERE user_id = ? AND wallet_id = ? AND blocked_address = ?',
+      [userId, walletId.toLowerCase(), blockedAddress.toLowerCase()],
+    ).changes > 0
+  );
+}
+
+/** Check if an address is blocked for this user and wallet */
+export function isContactBlocked(userId: string, walletId: string, blockedAddress: string): boolean {
+  const row = queryOne<{ count: number }>(
+    `SELECT count(*) as count FROM phonebook_blocked 
+     WHERE user_id = ? AND wallet_id IN (?, '*') AND blocked_address = ?`,
+    [userId, walletId.toLowerCase(), blockedAddress.toLowerCase()],
+  );
+  return (row?.count ?? 0) > 0;
+}
+

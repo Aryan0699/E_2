@@ -18,7 +18,12 @@
     "test:execution-e2e": "RUN_EXECUTION_E2E=1 node --env-file-if-exists=.env --import tsx --test \"test/integration/execution/*.test.ts\"",
     "db:seed": "node --env-file-if-exists=.env --import tsx scripts/seed-dev-data.ts",
     "http": "node --env-file-if-exists=.env --import tsx src/http/server.ts",
+    "chat:client": "node --env-file-if-exists=.env --import tsx scripts/chat-client.ts",
+    "propose": "node --env-file-if-exists=.env --import tsx scripts/propose.ts",
+    "policy": "node --env-file-if-exists=.env --import tsx scripts/policy.ts",
     "mcp:check": "node --env-file-if-exists=.env --import tsx scripts/check-mcp.ts",
+    "test:blocked-manual": "node --env-file-if-exists=.env --import tsx scripts/test-blocked-contacts.ts",
+    "auth:token": "node --import tsx scripts/get-session-token.ts",
     "aborts:list": "node --env-file-if-exists=.env --import tsx scripts/list-aborts.ts"
   },
   "dependencies": {
