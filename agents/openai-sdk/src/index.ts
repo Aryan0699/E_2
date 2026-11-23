@@ -6,7 +6,7 @@ import { configureModelProvider } from "./adapters/model-provider.js";
 import type { StateStore } from "./ports/state-store.js";
 import type { ToolProvider } from "./ports/tool-provider.js";
 import { StdioToolProvider } from "./adapters/stdio-tool-provider.js";
-import { withReferenceGate } from "./adapters/resolving-mcp-server.js";
+import { withHostMeta, withReferenceGate } from "./adapters/resolving-mcp-server.js";
 import type { ReferenceGate } from "../../../core/src/chat/agent-runtime.js";
 import { InMemoryStateStore } from "./adapters/in-memory-store.js";
 import { LocalSqliteStore } from "./adapters/local-sqlite-store.js";
@@ -27,10 +27,15 @@ export function createStore(config: AppConfig): StateStore {
   }
 }
 
-/** The Executor's tool servers, behind the reference gate when one is given. */
+/**
+ * The Executor's tool servers. Every call carries the turn's signed-in user to the tool server (withHostMeta), and
+ * goes through the reference gate when one is given.
+ */
 function executorServers(tools: ToolProvider, references: ReferenceGate | undefined) {
-  const servers = tools.servers();
-  return references ? servers.map((s) => withReferenceGate(s, references)) : servers;
+  return tools.servers().map((s) => {
+    const withHost = withHostMeta(s);
+    return references ? withReferenceGate(withHost, references) : withHost;
+  });
 }
 
 export interface App {

@@ -38,7 +38,8 @@ const EnvSchema = z.object({
   MCP_COMMAND: z.string().min(1).default("node"),
   MCP_ARGS: jsonStringArray.default(["--env-file-if-exists=.env", "--import", "tsx", "src/mcp/server.ts"]),
   MCP_CWD: z.string().default("../../core"),
-  MCP_ALLOWED_TOOLS: csv.default(["read_chain", "get_abi", "get_sol_code", "fiat_fetch"]),
+  MCP_ALLOWED_TOOLS: csv.default(["read_chain", "get_abi", "get_sol_code", "fiat_fetch","build_txn","build_smart_txn","get_sol_code","resolve","reference_calculator","extract","propose_transaction","execution_status","simulate_transaction","simulation_result","execution_transactions"]),
+
   // Trusted identity for the transaction tools (propose/simulate_transaction, simulation_result, execution_status,
   // execution_transactions). Forwarded to the MCP server's environment, never shown to the model. Without a user id
   // those tools stay disabled on the server. The CLI fills MCP_HOST_SESSION_ID with its own session when unset.

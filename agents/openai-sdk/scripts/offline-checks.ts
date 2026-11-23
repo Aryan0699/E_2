@@ -395,7 +395,7 @@ import type { OrchestratorEvent } from "../src/orchestrator.js";
 }
 
 // ---- Reference gate wrapper around the MCP server -------------------------------------------
-import { withReferenceGate } from "../src/adapters/resolving-mcp-server.js";
+import { coerceNumbers, withReferenceGate } from "../src/adapters/resolving-mcp-server.js";
 import type { MCPServer } from "@openai/agents";
 {
   const seen: { args: unknown; meta: unknown }[] = [];
@@ -428,7 +428,9 @@ import type { MCPServer } from "@openai/agents";
   const metaFor = (context: unknown) => wrapped.toolMetaResolver!({ runContext: { context } as any, serverName: "fake", toolName: "read_chain", arguments: null });
   const meta = await metaFor({ userId: "alice", chatSessionId: "c1", firewall: { verdict: "ALLOW", traceId: "t" } });
   const out = await wrapped.callTool("read_chain", { address: "<Public_address1>" }, meta);
-  assert.deepEqual(seen.at(-1), { args: { address: "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045" }, meta: null });
+  // The host goes on to the inner server (withHostMeta turns it into the tool server's _meta).
+  assert.deepEqual(seen.at(-1)?.args, { address: "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045" });
+  assert.deepEqual(seen.at(-1)?.meta, meta);
   assert.equal(String(out[0]?.["text"]), '{"address":"<Public_address1>","balance":"1"}');
 
   // Unresolvable → error result to the model; the tool is not called.
@@ -441,6 +443,15 @@ import type { MCPServer } from "@openai/agents";
   assert.equal(await metaFor(undefined), null);
   await wrapped.callTool("read_chain", { address: "0xabc" }, undefined);
   assert.deepEqual(seen.at(-1), { args: { address: "0xabc" }, meta: undefined });
+  // Number fields take placeholders as strings, and get the real number back after resolution.
+  const relaxed = (tool!.inputSchema as any);
+  assert.ok(relaxed);
+  assert.deepEqual(coerceNumbers({ chain_id: "31337", nested: { n: "5" }, list: ["1"] }, {
+    type: "object",
+    properties: { chain_id: { type: "integer" }, nested: { type: "object", properties: { n: { type: "number" } } }, list: { type: "array", items: { type: "integer" } } },
+  }), { chain_id: 31337, nested: { n: 5 }, list: [1] });
+  assert.deepEqual(coerceNumbers({ chain_id: "<Number1>", to: "123" }, { type: "object", properties: { chain_id: { type: "integer" }, to: { type: "string" } } }),
+    { chain_id: "<Number1>", to: "123" }); // unresolved / string fields untouched
   console.error("[offline] reference gate MCP wrapper OK");
 }
 

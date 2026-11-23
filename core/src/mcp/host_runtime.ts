@@ -1,13 +1,17 @@
 // host_runtime.ts
 // Trusted composition for the transaction tools: propose_transaction, simulate_transaction, simulation_result,
-// execution_status and execution_transactions. Each needs a HostContext that the model can never supply, so it comes
-// from the process that spawns this MCP server (environment), never from tool arguments.
+// execution_status and execution_transactions. Each needs a HostContext that the model can never supply.
 //
-// Fails closed: without a host user and session these tools stay unconfigured and answer INTERNAL_ERROR, as before.
+// Who the caller is, per tool call, in this order:
+//   1. the signed-in chat user the agent host put in the request's `_meta` (host_context.ts): one server process
+//      serves every chat user, so this is the normal case;
+//   2. otherwise MCP_HOST_* from the environment: a single-user host such as the CLI;
+//   3. otherwise the call fails closed (INTERNAL_ERROR). Never from tool arguments.
 // The simulator forks are started lazily, on the first propose/simulate call, so the read-only tools start fast.
 //
-//   MCP_HOST_USER_ID          required  the authenticated user (a signed-in wallet's lowercase address)
-//   MCP_HOST_SESSION_ID       required  the chat session
+// Environment fallback (CLI only):
+//   MCP_HOST_USER_ID          the authenticated user id
+//   MCP_HOST_SESSION_ID       the chat session (needed with MCP_HOST_USER_ID)
 //   MCP_HOST_WALLET_ID        optional  wallet whose policy applies (default: the user id)
 //   MCP_HOST_SOURCE           optional  origin of the request (default: USER)
 //   MCP_HOST_ACCOUNT_ADDRESS  optional  the connected wallet; wins over any account the model passes
@@ -46,6 +50,7 @@ import { configureProposeTransactionRuntime, createProposeTransactionRuntime } f
 import { configureSimulateTransactionRuntime, createSimulateTransactionRuntime } from "./mcp_tools/simulate_transaction.js";
 import { configureSimulationResultRuntime } from "./mcp_tools/simulation_result.js";
 import { ToolError } from "./utils/errors.js";
+import { currentCallHost } from "./host_context.js";
 
 export const TRANSACTION_TOOLS = [
   "propose_transaction",
@@ -88,6 +93,8 @@ export interface HostRuntime {
   readonly enabled: boolean;
   /** Why the transaction tools stay unconfigured; set when enabled is false. */
   readonly reason?: string;
+  /** Set when MCP_HOST_* gives a fallback identity (the CLI); chat calls bring their own. */
+  readonly fallbackIdentity: boolean;
   /** Stops simulator forks and closes the app database. Idempotent. */
   close(): Promise<void>;
 }
@@ -100,13 +107,31 @@ export interface HostRuntimeOptions {
   readonly execution?: ExecutionService;
 }
 
-/** Configures every transaction tool, or none. Never throws for missing identity: the tools then fail closed. */
+/** The HostContext and account for one call: the call's signed-in user, else the environment's. */
+export function resolveCallIdentity(fallback: HostIdentity | undefined): HostIdentity {
+  const host = currentCallHost();
+  if (host) {
+    const walletId = host.walletAddress?.toLowerCase() ?? host.userId;
+    const context: HostContext = Object.freeze({ userId: host.userId, sessionId: host.chatSessionId, walletId, source: "USER" });
+    const account = host.walletAddress
+      ? ExecutionAccountSchema.parse({ type: "eoa", address: host.walletAddress.toLowerCase() })
+      : undefined;
+    return account ? { context, account } : { context };
+  }
+  if (fallback) return fallback;
+  throw new ToolError("INTERNAL_ERROR", "No signed-in user for this call.", {
+    cause: new Error("no host in _meta and no MCP_HOST_* identity"),
+  });
+}
+
+/**
+ * Configures every transaction tool, or none. Never throws: with an invalid configuration the tools stay
+ * unconfigured, and a call without a caller fails closed.
+ */
 export function configureHostRuntimes(options: HostRuntimeOptions = {}): HostRuntime {
   const env = options.env ?? process.env;
-  const identity = readHostIdentity(env);
-  if ("missing" in identity) {
-    return { enabled: false, reason: identity.missing, close: async () => undefined };
-  }
+  const fromEnv = readHostIdentity(env);
+  const fallback = "missing" in fromEnv ? undefined : fromEnv;
 
   let config: AppConfig;
   try {
@@ -114,7 +139,7 @@ export function configureHostRuntimes(options: HostRuntimeOptions = {}): HostRun
   } catch (error) {
     // Keep the read-only tools running; the transaction tools then fail closed.
     const detail = error instanceof ConfigError ? error.message : "configuration could not be loaded";
-    return { enabled: false, reason: `invalid configuration: ${detail}`, close: async () => undefined };
+    return { enabled: false, reason: `invalid configuration: ${detail}`, fallbackIdentity: false, close: async () => undefined };
   }
   setConfig(config);
   // stdout carries the MCP protocol: every log line goes to stderr.
@@ -130,8 +155,8 @@ export function configureHostRuntimes(options: HostRuntimeOptions = {}): HostRun
   const lazy = options.prepare ? undefined : lazyOrchestrator(config, logger, env);
   const prepare = options.prepare ?? lazy!.prepare;
   const orchestrator = { prepare };
-  const getContext = () => identity.context;
-  const getAccount = () => identity.account;
+  const getContext = () => resolveCallIdentity(fallback).context;
+  const getAccount = () => resolveCallIdentity(fallback).account;
 
   configureProposeTransactionRuntime(createProposeTransactionRuntime({
     orchestrator,
@@ -153,6 +178,7 @@ export function configureHostRuntimes(options: HostRuntimeOptions = {}): HostRun
   let closed = false;
   return {
     enabled: true,
+    fallbackIdentity: fallback !== undefined,
     async close() {
       if (closed) return;
       closed = true;

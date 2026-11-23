@@ -170,8 +170,15 @@ user's ticket answers `TICKET_NOT_FOUND`, and another user's simulation `SIMULAT
 ### Configuring the tools
 
 The MCP server (`core/src/mcp/server.ts`) configures all five at startup through
-[`host_runtime.ts`](../core/src/mcp/host_runtime.ts), from the environment of the process that spawns it. Without a
-user and session they stay unconfigured and fail closed (`INTERNAL_ERROR`); the read-only tools are unaffected.
+[`host_runtime.ts`](../core/src/mcp/host_runtime.ts). **Who the caller is comes with each call**: the agent host
+puts the signed-in chat user (`userId`, `chatSessionId`, `walletAddress`, `turnId`) in the MCP request's `_meta` under
+`wallet-agent/host` ([`host_context.ts`](../core/src/mcp/host_context.ts); written by `withHostMeta` in
+`agents/openai-sdk/src/adapters/resolving-mcp-server.ts`). The model controls only tool arguments, never `_meta`, so
+it cannot pick whose identity a call runs under. The signed-in wallet is the account a proposal is made for. A call
+with no host falls back to `MCP_HOST_*` (single-user hosts such as the CLI); with neither it fails closed
+(`INTERNAL_ERROR`), and a malformed host is refused rather than ignored.
+
+Environment fallback (CLI only):
 
 | Variable | | |
 |---|---|---|
@@ -181,8 +188,8 @@ user and session they stay unconfigured and fail closed (`INTERNAL_ERROR`); the 
 | `MCP_HOST_ACCOUNT_ADDRESS`, `MCP_HOST_ACCOUNT_TYPE` | optional | the connected wallet (`eoa` default); wins over the model's `account` |
 | `MCP_POLICY_FILE`, `MCP_PHONE_BOOK_FILE` | optional | policy files (default `config/user-configurables.json`, `config/phone-book.json`) |
 
-The agent (`agents/openai-sdk`) forwards these `MCP_HOST_*` variables from its own environment to the server; its
-CLI fills `MCP_HOST_SESSION_ID` with the chat session. Add the tools to `MCP_ALLOWED_TOOLS` to offer them to the
+The agent's CLI forwards these `MCP_HOST_*` variables to the server and fills `MCP_HOST_SESSION_ID` with its
+session; the chat (`npm run http`) needs none of them. Add the tools to `MCP_ALLOWED_TOOLS` to offer them to the
 model. The simulator forks start on the first propose/simulate call and need `SIMULATOR_ENABLED`,
 `SIMULATOR_FORK_URL` and `SIMULATOR_CHAIN_ID`. As in `npm run orchestrate`, the resolver and access layer are
 development stand-ins: steps must hold real `0x` addresses and wei values until the real resolver is wired.

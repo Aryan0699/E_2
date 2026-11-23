@@ -19,6 +19,8 @@ export interface ChatHost {
   /** One per chat.send (RunRegistry id). Also the firewall promptId. */
   readonly turnId: string;
   readonly firewall: { readonly verdict: PassedVerdict; readonly traceId: string };
+  /** The wallet the user signed in with (SIWE); the account transaction tools act for. */
+  readonly walletAddress?: string;
 }
 
 /** Progress of a turn. Stages only: never prompt text, tool arguments or tool output. */

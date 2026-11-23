@@ -6,7 +6,8 @@ import { randomUUID } from "node:crypto";
 import type { z, ZodRawShape } from "zod";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { recordToolAbort } from "../repositories/tool-aborts.repository.js";
-import { cancelled, throwIfAborted, toToolError } from "./utils/errors.js";
+import { ToolError, cancelled, throwIfAborted, toToolError } from "./utils/errors.js";
+import { HOST_META_KEY, callHostScope, parseCallHost } from "./host_context.js";
 
 /** Per-call context the server hands every handler. */
 export interface ToolContext {
@@ -18,6 +19,8 @@ export interface ToolContext {
 export interface ToolCallExtra {
   signal?: AbortSignal;
   requestId?: string | number;
+  /** The request's `_meta`: carries the signed-in caller (host_context.ts), written by the agent host. */
+  _meta?: Record<string, unknown>;
 }
 
 export interface ToolDef {
@@ -48,7 +51,13 @@ export function defineTool<S extends ZodRawShape, R>(def: {
       const started = performance.now();
       try {
         throwIfAborted(signal);
-        const result = await def.handler(args, signal ? { signal } : {});
+        const host = parseCallHost(extra?._meta);
+        if (host === null) {
+          throw new ToolError("INTERNAL_ERROR", "This call's user context is invalid.", {
+            cause: new Error(`malformed ${HOST_META_KEY} in _meta`),
+          });
+        }
+        const result = await callHostScope(host, () => def.handler(args, signal ? { signal } : {}));
         // Finished after the client cancelled: the SDK drops this result, so the
         // client never sees it. Treat it as aborted so it is printed and recorded.
         throwIfAborted(signal);

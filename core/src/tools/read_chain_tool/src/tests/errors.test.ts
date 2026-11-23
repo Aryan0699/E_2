@@ -66,7 +66,8 @@ check("reader: invalid address", await accountRead({ chain_id: 1, address: "0x12
 check("reader: null input", await accountRead(null as never), "INVALID_INPUT");
 check("reader: unsupported chain", await accountRead({ chain_id: 999, address: `0x${"1".repeat(40)}` }), "UNSUPPORTED_CHAIN");
 delete process.env.RPC_URL_137;
-check("reader: missing RPC URL (config)", await accountRead({ chain_id: 137, address: `0x${"1".repeat(40)}` }), "INTERNAL_ERROR");
+// A chain without an RPC URL is unsupported here (the hint lists the configured ones), not an internal error.
+check("reader: missing RPC URL (config)", await accountRead({ chain_id: 137, address: `0x${"1".repeat(40)}` }), "UNSUPPORTED_CHAIN");
 check("reader: to_block < from_block",
   await eventLogs({ chain_id: 1, contract_address: `0x${"1".repeat(40)}`, from_block: 10, to_block: 5 }), "INVALID_BLOCK_RANGE");
 

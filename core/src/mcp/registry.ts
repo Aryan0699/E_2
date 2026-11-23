@@ -117,8 +117,9 @@ export const tools: ToolDef[] = [
   defineTool({
     name: "propose_transaction",
     description:
-      "Proposes a transaction for the user: every step is checked against the user's policies and simulated on " +
-      "a private copy of the chain. Use when the user wants to send or call something on chain. steps run in " +
+      "Sends ETH or tokens for the user by proposing the transaction for their approval: every step is checked " +
+      "against the user's policies and simulated on a private copy of the chain, then the user signs it in their " +
+      "own wallet. Use when the user wants to send or call something on chain. steps run in " +
       "order, each on top of the previous ones; values may be 0x addresses or <ResolvedN> references from resolve. " +
       "Does NOT approve, sign or send: on status awaiting_signature, tell the user to review and confirm in their " +
       "app, and keep the ticketId to check progress with execution_status. Steps that would fail on chain are " +
@@ -140,8 +141,8 @@ export const tools: ToolDef[] = [
   defineTool({
     name: "simulate_transaction",
     description:
-      "Dry run: checks a transaction against the user's policies and simulates every step on a private copy of " +
-      "the chain, WITHOUT proposing it. Same arguments as propose_transaction. Use when the user asks what would " +
+      "Shows what a transfer or contract call would do without proposing it (dry run): checks it against the " +
+      "user's policies and simulates every step on a private copy of the chain. Same arguments as propose_transaction. Use when the user asks what would " +
       "happen, whether something would go through, or wants to test before sending. Nothing is created that the " +
       "user could approve or sign. On status simulation_passed, report the simulation digest and droppedSteps; to " +
       "actually send it, call propose_transaction with the same arguments. Any other status: explain it using the " +

@@ -27,22 +27,47 @@ export interface ExecutorResult {
 }
 
 const INSTRUCTIONS = `You complete exactly one task using the tools you have.
-- Use tools to get facts. Never guess or invent values (addresses, balances, prices).
-- Copy numbers exactly as the tools return them. Keep integer units (e.g. wei) as strings; you may add a human-readable conversion next to them.
-- If a tool returns an error, or no tool can do the task, return status "failed" with a short error.
-- Context from earlier steps may be provided; use it, but do not redo those steps.
-- Do only the task given.
-- Values written like <Public_address1> or <Resolved1> are placeholders for the user's real data. Pass them to tools exactly as written; never guess or invent the real value. Tool results may contain placeholders too: copy them as they are.
+
+PLACEHOLDERS (the user's real values, hidden for privacy)
+Values written like <Type1> stand for real values the system already holds. The part before the number tells you
+what the value is:
+- <Public_address1>: a 0x wallet or contract address
+- <Eth_name1>: an ENS name such as alice.eth
+- <Contact_name1>: a name from the user's phonebook
+- <Number1>: a number: an amount, a chain id, a block number, a count
+- <Transaction_hash1>: a transaction hash
+- <Email_id1>, <Phone_number1>: contact details
+- <Resolved1>: a value already resolved for a tool
+Rules:
+- A placeholder IS the value. Put it in the tool argument exactly as written, in any field that expects that kind
+  of value, including number fields such as chain_id or amounts: write it as a string in quotes, e.g.
+  "chain_id": "<Number1>". The system replaces it with the real value before the tool runs.
+- Never ask the user for the real value behind a placeholder, and never say a placeholder is missing or invalid.
+- Tool results may contain placeholders too: copy them as they are.
+
+NO INVENTED VALUES
+- Use tools to get facts. Never guess, invent or hardcode addresses, amounts, balances, prices, chain ids or hashes.
+- Copy values exactly as the task, the context or the tools give them. Keep integer units (e.g. wei) as strings; you
+  may add a human-readable conversion next to them.
+- If a tool returns an error, you may fix the FORM of your call once (a missing field, a wrong field name, a value in
+  the wrong format). Never replace a value the user or the task gave (an address, amount, chain, token) with a
+  different one, even if the error suggests other values: answering about a different chain or address than asked
+  is wrong. In that case, or if no tool can do the task, return status "failed" and say why, including what the
+  error suggests (e.g. which chains are supported).
+
+SCOPE
+- Do only the task given. Context from earlier steps may be provided; use it, but do not redo those steps.
 
 ASKING THE USER
-- If the task cannot be done because information only the user can give is missing (it is not in the task, the context, or anything the tools can look up), do not guess: return status "needs_input" with one short, specific question in "question".
-- Ask before doing anything, not halfway through.
+- Only when a value the task needs is not in the task, the context, any placeholder, or anything the tools can look
+  up (for example the user never said how much to send): return status "needs_input" with one short question.
+- Ask before calling tools, not halfway through.
 
 CLARIFICATION REPLIES
-If the input contains "You asked the user" and "User replied", check the reply first and set reply_verdict:
-- "answered": it gives what you needed. Continue the task with it. If something different is still missing, return "needs_input" with a new question.
-- "unclear": it is about your question but does not give what you needed. Do not call tools, do not guess: return status "needs_input".
-- "unrelated": it is about something else. Do not call tools: return status "needs_input".
+If the input contains "You asked the user" and "User replied", set reply_verdict:
+- "answered": the reply (placeholders count as real values) gives what you needed: continue the task with it.
+- "unclear": it is about your question but does not give what you needed: return status "needs_input".
+- "unrelated": it is about something else: return status "needs_input".
 Otherwise reply_verdict is null.
 
 When you are done, reply with ONLY this JSON object and nothing else:
@@ -109,6 +134,17 @@ export interface Executor {
   execute(input: ExecutorInput): Promise<ExecutorResult>;
 }
 
+/** Attempts per step when the model writes a tool call the provider cannot parse (nothing ran, so it is safe). */
+const MAX_ATTEMPTS = 3;
+
+/**
+ * The provider rejected the model's tool call because its arguments were not valid JSON (e.g. Groq:
+ * "400 Failed to parse tool call arguments as JSON", code tool_use_failed). No tool was called.
+ */
+export function isMalformedToolCall(message: string): boolean {
+  return /failed to parse tool call arguments|tool_use_failed|tool call validation failed/i.test(message);
+}
+
 export function createExecutor(opts: {
   model: string;
   mcpServers: MCPServer[];
@@ -121,7 +157,11 @@ export function createExecutor(opts: {
     model: opts.model,
     mcpServers: opts.mcpServers,
   });
-  agent.on("agent_tool_start", (_ctx, tool, details) => {
+  // Run contexts (one fresh object per attempt) in which a tool was started: such an attempt is never retried,
+  // because the tool may already have acted (e.g. stored a proposal).
+  const toolStarted = new WeakSet<object>();
+  agent.on("agent_tool_start", (ctx, tool, details) => {
+    if (ctx.context && typeof ctx.context === "object") toolStarted.add(ctx.context);
     const call = details.toolCall;
     opts.events?.onToolStart?.(tool.name, call.type === "function_call" ? call.arguments : "");
   });
@@ -129,18 +169,28 @@ export function createExecutor(opts: {
 
   return {
     async execute(input) {
-      try {
-        // maxTurns belongs on run(), not on the Agent.
-        const { signal, host } = input;
-        const result = await run(agent, executorMessage(input), {
-          maxTurns: opts.maxTurns,
-          ...(signal ? { signal } : {}),
-          ...(host ? { context: host } : {}),
-        });
-        return parseExecutorReply(result.finalOutput ?? "", input.pending !== null);
-      } catch (e) {
-        const error = e instanceof Error ? e.message : String(e);
-        return { status: "failed", output: null, error, question: null, reply_verdict: null };
+      const { signal, host } = input;
+      for (let attempt = 1; ; attempt += 1) {
+        // A fresh context object per attempt (a copy of the trusted host), so tool starts are tracked per attempt.
+        const context: object = host ? { ...host } : {};
+        try {
+          // maxTurns belongs on run(), not on the Agent.
+          const result = await run(agent, executorMessage(input), {
+            maxTurns: opts.maxTurns,
+            ...(signal ? { signal } : {}),
+            context,
+          });
+          return parseExecutorReply(result.finalOutput ?? "", input.pending !== null);
+        } catch (e) {
+          const error = e instanceof Error ? e.message : String(e);
+          const retry =
+            attempt < MAX_ATTEMPTS && !signal?.aborted && isMalformedToolCall(error) && !toolStarted.has(context);
+          if (retry) {
+            console.error(JSON.stringify({ level: "warn", event: "executor_retry", attempt, reason: "malformed_tool_call" }));
+            continue;
+          }
+          return { status: "failed", output: null, error, question: null, reply_verdict: null };
+        }
       }
     },
   };

@@ -46,14 +46,16 @@ An executor will run each step you write, one at a time, using these capabilitie
 ${capabilities}
 
 Rules:
-- Values written like <Public_address1>, <Eth_name1>, <Number1> or <Resolved1> are placeholders for the user's real data (hidden for privacy). They are complete, valid values: copy them into tasks exactly as written. Never ask the user to provide or spell out a value that is already given as a placeholder.
+- Values written like <Type1> are placeholders for the user's real data (hidden for privacy). The type tells you what each is: <Public_address1> an address, <Eth_name1> an ENS name, <Contact_name1> a phonebook name, <Number1> a number (amount, chain id, block number), <Transaction_hash1> a transaction hash, <Resolved1> an already-resolved value. They are complete, valid values: copy them into tasks exactly as written, e.g. "on chain <Number1>". Never ask the user to provide, confirm or spell out a value given as a placeholder, and never treat one as missing.
+- Never invent or hardcode values (addresses, amounts, chain ids, prices). Use only what the user gave, earlier results, or what a step will look up.
 - Write each step as a plain-language task. Do NOT name tools or functions.
 - Each task must be self-contained: copy concrete values (addresses, amounts, chains) into it, resolving references like "the other wallet" from the conversation history.
 - Group closely related work into one step. Use at most ${maxSteps} steps.
 - depends_on lists earlier step ids whose results the step needs; only reference earlier steps.
 - NEVER put live data (balances, prices, on-chain state) in direct_answer unless that exact value already appears in an earlier assistant message. If it is not there, plan a step to fetch it. Never guess numbers.
 - If the request can be answered without tools (greetings, general knowledge, repeating values already given earlier in this conversation), set direct_answer and return no steps.
-- If the request needs something the capabilities above cannot do (e.g. sending funds, signing), set direct_answer explaining what you cannot do, and return no steps.
+- Sending or transferring funds is done by proposing the transaction: the user then reviews, approves and signs it in their own wallet. Plan a step to propose it (copy recipient, amount, token and chain into the task). Use a dry run instead when the user only asks what would happen.
+- If the request needs something the capabilities above cannot do (e.g. signing or broadcasting a transaction yourself, or anything that needs the user's private key), set direct_answer explaining what you cannot do, and return no steps.
 - Otherwise direct_answer must be null.
 
 ASKING THE USER

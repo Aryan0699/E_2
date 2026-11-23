@@ -94,7 +94,14 @@ export class ChatService {
    * outcome, including failures, is reported through `emit`, ending with exactly one of
    * chat.answer / chat.question / chat.blocked / chat.error.
    */
-  async send(userId: string, chatSessionId: string, text: string, emit: (msg: ChatOutbound) => void): Promise<void> {
+  async send(
+    userId: string,
+    chatSessionId: string,
+    text: string,
+    emit: (msg: ChatOutbound) => void,
+    /** The signed-in wallet (from the verified session), so tools act for that account. */
+    walletAddress?: string,
+  ): Promise<void> {
     const { runs, limits } = this.#d;
     this.#d.sessions.assertOwner(chatSessionId, userId);
     if (text.length > limits.maxTextChars) throw new HttpError(413, 'CHAT_TEXT_TOO_LONG', 'Message is too long');
@@ -145,7 +152,7 @@ export class ChatService {
 
       const turn = await this.#d.runtime.handle(
         check.sanitizedPrompt,
-        { userId, chatSessionId, turnId, firewall: { verdict, traceId: check.traceId } },
+        { userId, chatSessionId, turnId, firewall: { verdict, traceId: check.traceId }, ...(walletAddress ? { walletAddress } : {}) },
         { signal, onEvent: (event) => emit({ type: 'chat.status', turnId, event }) },
       );
 

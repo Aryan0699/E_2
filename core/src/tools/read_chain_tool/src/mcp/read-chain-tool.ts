@@ -49,8 +49,8 @@ export const ReadChainInputShape = {
   operation: z.enum(OPERATION_NAMES).describe(
     "Which read to perform. See the tool description for the fields each operation uses."),
   chain_id: z.number().int().positive().describe(
-    "EVM chain id. Supported: 1 (Ethereum), 11155111 (Sepolia), 137 (Polygon), 10 (Optimism), " +
-    "42161 (Arbitrum), 8453 (Base)."),
+    "EVM chain id, e.g. 1 (Ethereum), 11155111 (Sepolia), 31337 (local). Any chain this server has an RPC " +
+    "URL for; an unconfigured chain answers with the list of configured ones."),
 
   // shared by several operations
   contract_address: AddressSchema.optional().describe(

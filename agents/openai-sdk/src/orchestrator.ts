@@ -55,6 +55,8 @@ export interface TurnHost {
   readonly chatSessionId: string;
   readonly turnId?: string;
   readonly firewall?: { readonly verdict: "ALLOW" | "SUSPICIOUS"; readonly traceId: string };
+  /** The wallet the user signed in with; transaction tools act for this account. */
+  readonly walletAddress?: string;
 }
 
 /** Per-call options. A server handling many users passes these on every call. */

@@ -82,6 +82,7 @@ export const createChatAgentRuntime: CreateChatAgentRuntime = async ({ logger, r
           chatSessionId: host.chatSessionId,
           turnId: host.turnId,
           firewall: host.firewall,
+          ...(host.walletAddress ? { walletAddress: host.walletAddress } : {}),
         },
       });
       return toChatTurn(result);
