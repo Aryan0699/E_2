@@ -11,6 +11,8 @@ from input_guardrails.config.settings import Settings
 from input_guardrails.core.exceptions import GuardrailError
 
 
+@unittest.skipUnless(Settings.from_env().classifier_backend == 'horizon',
+                     'Horizon runtime checks run only with INPUT_GUARDRAILS_CLASSIFIER_BACKEND=horizon')
 class HorizonRuntimeValidationTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

@@ -191,6 +191,12 @@ export interface AppConfig {
     readonly vaultRpcTimeoutMs: number;
     readonly maxMessageBytes: number;
     readonly model: {
+      /**
+       * Injection classifier backend, from INPUT_GUARDRAILS_CLASSIFIER_BACKEND (forwarded to Python).
+       * 'ollama' (default) scores with a local Ollama server and needs no model download;
+       * 'horizon' uses the local Hugging Face model that is provisioned before the worker starts.
+       */
+      readonly backend: ClassifierBackend;
       readonly autoDownload: boolean;
       readonly downloadModule: string;
       readonly revision: string | undefined;
@@ -291,6 +297,13 @@ function isHttpUrl(value: string): boolean {
   }
 }
 const MODEL_PATH_ENV = 'INPUT_GUARDRAILS_MODEL_PATH';
+const CLASSIFIER_BACKEND_ENV = 'INPUT_GUARDRAILS_CLASSIFIER_BACKEND';
+const CLASSIFIER_BACKENDS = ['ollama', 'horizon'] as const;
+export type ClassifierBackend = (typeof CLASSIFIER_BACKENDS)[number];
+
+function isClassifierBackend(value: string): value is ClassifierBackend {
+  return (CLASSIFIER_BACKENDS as readonly string[]).includes(value);
+}
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const parsed = EnvSchema.safeParse(env);
@@ -318,6 +331,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const passthroughEnv: Record<string, string> = {};
   for (const [key, value] of Object.entries(env)) {
     if (key.startsWith(PASSTHROUGH_PREFIX) && value !== undefined) passthroughEnv[key] = value;
+  }
+  // Same normalization as the Python Settings (strip + lowercase); default matches Python's.
+  const classifierBackend = (passthroughEnv[CLASSIFIER_BACKEND_ENV] ?? 'ollama').trim().toLowerCase();
+  if (!isClassifierBackend(classifierBackend)) {
+    throw new ConfigError([`${CLASSIFIER_BACKEND_ENV}: expected one of ${CLASSIFIER_BACKENDS.join(', ')}`]);
   }
 
   return Object.freeze({
@@ -373,6 +391,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       vaultRpcTimeoutMs: e.FIREWALL_VAULT_RPC_TIMEOUT_MS,
       maxMessageBytes: e.FIREWALL_MAX_MESSAGE_BYTES,
       model: {
+        backend: classifierBackend,
         autoDownload: e.FIREWALL_AUTO_DOWNLOAD_MODEL,
         downloadModule: e.FIREWALL_MODEL_DOWNLOAD_MODULE,
         revision: e.FIREWALL_MODEL_REVISION,

@@ -17,6 +17,7 @@ function options(t: Parameters<typeof tempDir>[0], extra: Record<string, string>
     FIREWALL_MODEL_DOWNLOAD_MODULE: 'fake_download_models',
     FIREWALL_MODEL_REVISION: REVISION,
     INPUT_GUARDRAILS_MODEL_PATH: modelDir,
+    INPUT_GUARDRAILS_CLASSIFIER_BACKEND: 'horizon',
     ...extra,
   });
   const env: Record<string, string> = { PATH: process.env['PATH'] ?? '', ...config.firewall.passthroughEnv };
@@ -52,4 +53,17 @@ test('reports a failed download with its reason code', async (t) => {
 test('does nothing when auto-download is disabled', async (t) => {
   const { opts, logger } = options(t, { FIREWALL_AUTO_DOWNLOAD_MODEL: 'false' });
   assert.deepEqual(await ensureInjectionModel(opts, logger), { status: 'skipped' });
+});
+
+test('skips the Hugging Face model entirely for the ollama backend', async (t) => {
+  const { modelDir, opts, logger } = options(t, { INPUT_GUARDRAILS_CLASSIFIER_BACKEND: 'ollama' });
+  assert.deepEqual(await ensureInjectionModel(opts, logger), { status: 'skipped' });
+  assert.equal(fs.existsSync(modelDir), false);
+});
+
+test('defaults to the ollama backend and rejects unknown backends', (t) => {
+  const { opts } = options(t, { INPUT_GUARDRAILS_CLASSIFIER_BACKEND: ' Ollama ' });
+  assert.equal(opts.model.backend, 'ollama');
+  assert.equal(testConfig({}).firewall.model.backend, 'ollama');
+  assert.throws(() => testConfig({ INPUT_GUARDRAILS_CLASSIFIER_BACKEND: 'remote' }), /INPUT_GUARDRAILS_CLASSIFIER_BACKEND/);
 });
