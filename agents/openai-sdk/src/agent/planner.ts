@@ -97,13 +97,43 @@ export function plannerMessage(input: PlannerInput): string {
   return parts.join("\n\n");
 }
 
+/** For the last-resort attempt without the provider's JSON mode: the shape, spelled out. */
+const JSON_REPLY_NOTE = `
+
+Reply with ONLY one JSON object, no other text, with exactly these keys:
+{"goal": string, "direct_answer": string | null, "clarifying_question": string | null,
+ "reply_verdict": "answered" | "unclear" | "unrelated" | null,
+ "steps": [{"id": string, "task": string, "depends_on": string[], "expected_output": string}]}`;
+
+/**
+ * Parses a plan the model wrote as text (the last-resort attempt). Takes the outermost {...} and validates it with
+ * the same schema as the structured attempts, so a plan that gets through is held to exactly the same rules.
+ */
+export function parsePlanText(text: string): Plan {
+  const start = text.indexOf("{");
+  const end = text.lastIndexOf("}");
+  if (start < 0 || end <= start) throw new Error("Planner reply contained no JSON object");
+  let value: unknown;
+  try {
+    value = JSON.parse(text.slice(start, end + 1));
+  } catch {
+    throw new Error("Planner reply was not valid JSON");
+  }
+  const parsed = PlanSchema.safeParse(value);
+  if (!parsed.success) throw new Error(`Planner reply did not match the plan schema: ${parsed.error.issues[0]?.message}`);
+  return parsed.data;
+}
+
 export function createPlanner(opts: { model: string; tools: ToolInfo[]; maxSteps: number }): Planner {
+  const baseInstructions = instructions(capabilitySummary(opts.tools), opts.maxSteps);
   const agent = new Agent({
     name: "Planner",
-    instructions: instructions(capabilitySummary(opts.tools), opts.maxSteps),
+    instructions: baseInstructions,
     model: opts.model,
     outputType: PlanSchema,
   });
+  // Same planner without the provider's JSON mode, for when that mode keeps rejecting the model's output.
+  const textAgent = new Agent({ name: "PlannerText", instructions: baseInstructions + JSON_REPLY_NOTE, model: opts.model });
 
   return {
     async plan(planInput) {
@@ -112,18 +142,22 @@ export function createPlanner(opts: { model: string; tools: ToolInfo[]; maxSteps
         ...planInput.history.map((m) => (m.role === "user" ? user(m.content) : assistant(m.content))),
         user(plannerMessage(planInput)),
       ];
-      // Small models sometimes emit JSON that misses the schema; retry once.
+      // Small models sometimes emit JSON that misses the schema. Two attempts in the provider's JSON mode, then
+      // one in plain text that we validate ourselves (the provider rejects a bad generation outright; this way a
+      // near-miss can still be checked against the same schema).
+      const { signal, host } = planInput;
+      const runOptions = { maxTurns: 1, ...(signal ? { signal } : {}), ...(host ? { context: host } : {}) };
+      const hasPending = planInput.pending !== null;
       let lastError: unknown;
-      for (let attempt = 1; attempt <= 2; attempt++) {
+      for (let attempt = 1; attempt <= 3; attempt++) {
         try {
-          const { signal, host } = planInput;
-          const result = await run(agent, input, {
-            maxTurns: 1,
-            ...(signal ? { signal } : {}),
-            ...(host ? { context: host } : {}),
-          });
-          if (!result.finalOutput) throw new Error("Planner returned no plan");
-          return validatePlan(result.finalOutput, opts.maxSteps, planInput.pending !== null);
+          if (attempt < 3) {
+            const result = await run(agent, input, runOptions);
+            if (!result.finalOutput) throw new Error("Planner returned no plan");
+            return validatePlan(result.finalOutput, opts.maxSteps, hasPending);
+          }
+          const result = await run(textAgent, input, runOptions);
+          return validatePlan(parsePlanText(result.finalOutput ?? ""), opts.maxSteps, hasPending);
         } catch (e) {
           lastError = e;
           if (planInput.signal?.aborted) break; // stopped: don't retry

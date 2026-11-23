@@ -443,3 +443,27 @@ import type { MCPServer } from "@openai/agents";
   assert.deepEqual(seen.at(-1), { args: { address: "0xabc" }, meta: undefined });
   console.error("[offline] reference gate MCP wrapper OK");
 }
+
+// ---- Planner last-resort parsing + no provider errors shown to the user ------------------------
+import { parsePlanText } from "../src/agent/planner.js";
+{
+  const good = '{"goal":"g","direct_answer":"hi","clarifying_question":null,"reply_verdict":null,"steps":[]}';
+  assert.equal(parsePlanText(`Sure! Here is the plan:\n${good}\nDone.`).direct_answer, "hi"); // extra text tolerated
+  assert.throws(() => parsePlanText("no json here"), /no JSON object/);
+  assert.throws(() => parsePlanText("{not json}"), /not valid JSON/);
+  assert.throws(() => parsePlanText('{"goal":"g"}'), /did not match the plan schema/); // same schema as JSON mode
+
+  const store = new InMemoryStateStore();
+  const o = new Orchestrator({
+    store, historyLimit: 10, clarify: { ttlMs: 180_000, maxQuestions: 2 },
+    planner: { plan: async () => { throw new Error("400 Generated JSON does not match the expected schema. failed_generation ..."); } },
+    executor: { execute: async () => ok("x") },
+    answerer: { answer: async () => "x" },
+  });
+  const t = await o.handle("pf", "check my balance");
+  assert.equal(t.status, "failed");
+  assert.doesNotMatch(t.answer, /400|schema|failed_generation/); // user sees a plain message
+  assert.match(store.runs.get(t.runId!)!.error!, /^planner: 400 Generated JSON/); // details kept for debugging
+  assert.doesNotMatch(store.loadRecentMessages("pf", 5).at(-1)!.content, /400/); // not in chat memory either
+  console.error("[offline] planner fallback parsing + clean failure message OK");
+}

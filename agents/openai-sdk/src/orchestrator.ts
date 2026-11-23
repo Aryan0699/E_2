@@ -226,7 +226,8 @@ export class Orchestrator {
     } catch (e) {
       if (ctx.turn.signal?.aborted) return this.aborted(ctx);
       const msg = errMsg(e);
-      return this.finish(ctx, "failed", `Sorry, I couldn't plan that request (${msg}).`, `planner: ${msg}`);
+      // The user sees a plain message; the provider's error text stays in the run's error column and the logs.
+      return this.finish(ctx, "failed", "Sorry, I couldn't work out how to answer that. Please try again, or rephrase it.", `planner: ${msg}`);
     }
 
     if (resume) {
