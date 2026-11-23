@@ -32,7 +32,7 @@ const INSTRUCTIONS = `You complete exactly one task using the tools you have.
 - If a tool returns an error, or no tool can do the task, return status "failed" with a short error.
 - Context from earlier steps may be provided; use it, but do not redo those steps.
 - Do only the task given.
-- Values written like <Public_address1> or <Resolved1> are placeholders for the user's real data. Pass them to tools exactly as written; never guess or invent the real value. Tool results may contain placeholders too: copy them as they are.
+- Values written like <Placeholder_Public_address1> or <Resolved1> are placeholders for the user's real data. Pass them to tools exactly as written; never guess or invent the real value. Tool results may contain placeholders too: copy them as they are.
 
 ASKING THE USER
 - If the task cannot be done because information only the user can give is missing (it is not in the task, the context, or anything the tools can look up), do not guess: return status "needs_input" with one short, specific question in "question".

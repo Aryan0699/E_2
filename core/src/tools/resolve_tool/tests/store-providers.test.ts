@@ -44,21 +44,21 @@ function storeFixture() {
 test("session counter continues across resolution calls", async (t) => {
   const f = storeFixture();
   t.after(() => f.close());
-  f.seed("<Number1>", "5", Category.NUMBER);
-  f.seed("<Number2>", "8", Category.NUMBER);
-  const first = await f.store.persistResolutions([f.candidate("<Number1>", Category.NUMBER, "5")]);
-  const second = await f.store.persistResolutions([f.candidate("<Number2>", Category.NUMBER, "8")]);
-  assert.equal(first.get("<Number1>")?.resolvedPlaceholder, "<Resolved1>");
-  assert.equal(second.get("<Number2>")?.resolvedPlaceholder, "<Resolved2>");
+  f.seed("<Placeholder_Number1>", "5", Category.NUMBER);
+  f.seed("<Placeholder_Number2>", "8", Category.NUMBER);
+  const first = await f.store.persistResolutions([f.candidate("<Placeholder_Number1>", Category.NUMBER, "5")]);
+  const second = await f.store.persistResolutions([f.candidate("<Placeholder_Number2>", Category.NUMBER, "8")]);
+  assert.equal(first.get("<Placeholder_Number1>")?.resolvedPlaceholder, "<Resolved1>");
+  assert.equal(second.get("<Placeholder_Number2>")?.resolvedPlaceholder, "<Resolved2>");
 });
 
 test("resolution batch rolls back atomically", async (t) => {
   const f = storeFixture();
   t.after(() => f.close());
-  f.seed("<Number1>", "5", Category.NUMBER);
+  f.seed("<Placeholder_Number1>", "5", Category.NUMBER);
   await assert.rejects(() => f.store.persistResolutions([
-    f.candidate("<Number1>", Category.NUMBER, "5"),
-    f.candidate("<Number2>", Category.NUMBER, "8"),
+    f.candidate("<Placeholder_Number1>", Category.NUMBER, "5"),
+    f.candidate("<Placeholder_Number2>", Category.NUMBER, "8"),
   ]), (error: unknown) => error instanceof ResolveError && error.code === "PLACEHOLDER_NOT_FOUND");
   assert.equal((await f.store.lookupResolved({
     userId: "u", sessionId: "s", source: Source.USER,
@@ -69,9 +69,9 @@ test("resolution batch rolls back atomically", async (t) => {
 test("category mismatch fails closed", async (t) => {
   const f = storeFixture();
   t.after(() => f.close());
-  f.seed("<Number1>", "5", Category.NUMBER);
+  f.seed("<Placeholder_Number1>", "5", Category.NUMBER);
   await assert.rejects(
-    () => f.store.persistResolutions([f.candidate("<Number1>", Category.EMAIL_ID, "5")]),
+    () => f.store.persistResolutions([f.candidate("<Placeholder_Number1>", Category.EMAIL_ID, "5")]),
     (error: unknown) => error instanceof ResolveError
       && error.code === "PLACEHOLDER_CATEGORY_MISMATCH",
   );
@@ -90,9 +90,9 @@ test("rejects invalid resolved placeholder lookups", async (t) => {
 test("enforces placeholder uniqueness inside a session", async (t) => {
   const f = storeFixture();
   t.after(() => f.close());
-  f.seed("<Number1>", "5", Category.NUMBER);
+  f.seed("<Placeholder_Number1>", "5", Category.NUMBER);
   assert.throws(
-    () => f.seed("<Number2>", "5", Category.NUMBER),
+    () => f.seed("<Placeholder_Number2>", "5", Category.NUMBER),
     (error: unknown) => error instanceof ResolveError && error.code === "PLACEHOLDER_CONFLICT",
   );
 });
@@ -100,10 +100,10 @@ test("enforces placeholder uniqueness inside a session", async (t) => {
 test("allows the same placeholder name in a different session", async (t) => {
   const f = storeFixture();
   t.after(() => f.close());
-  f.seed("<Number1>", "5", Category.NUMBER);
+  f.seed("<Placeholder_Number1>", "5", Category.NUMBER);
   f.store.seedPlaceholder({
     userId: "u", sessionId: "other", source: Source.USER,
-    placeholderName: "<Number1>", placeholderValue: "8",
+    placeholderName: "<Placeholder_Number1>", placeholderValue: "8",
     category: Category.NUMBER, createdAt: new Date(),
   });
 });

@@ -413,7 +413,7 @@ import type { MCPServer } from "@openai/agents";
       if (scope.userId !== "alice") return { ok: false as const, code: "REFERENCE_NOT_FOUND", message: "nope" };
       return { ok: true as const, args: { ...args, address: "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045" } };
     },
-    maskOutput: async (text: string) => text.replace(/0xd8da6bf26964af9d7eed9e03e53415d37aa96045/gi, "<Public_address1>"),
+    maskOutput: async (text: string) => text.replace(/0xd8da6bf26964af9d7eed9e03e53415d37aa96045/gi, "<Placeholder_Public_address1>"),
   };
   const wrapped = withReferenceGate(inner, gate);
   assert.deepEqual(wrapped.toolFilter, { allowedToolNames: ["read_chain"] }); // allowlist preserved
@@ -427,13 +427,13 @@ import type { MCPServer } from "@openai/agents";
   // A chat turn: host from the run context → meta → gate; the child never sees the host.
   const metaFor = (context: unknown) => wrapped.toolMetaResolver!({ runContext: { context } as any, serverName: "fake", toolName: "read_chain", arguments: null });
   const meta = await metaFor({ userId: "alice", chatSessionId: "c1", firewall: { verdict: "ALLOW", traceId: "t" } });
-  const out = await wrapped.callTool("read_chain", { address: "<Public_address1>" }, meta);
+  const out = await wrapped.callTool("read_chain", { address: "<Placeholder_Public_address1>" }, meta);
   assert.deepEqual(seen.at(-1), { args: { address: "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045" }, meta: null });
-  assert.equal(String(out[0]?.["text"]), '{"address":"<Public_address1>","balance":"1"}');
+  assert.equal(String(out[0]?.["text"]), '{"address":"<Placeholder_Public_address1>","balance":"1"}');
 
   // Unresolvable → error result to the model; the tool is not called.
   const calls = seen.length;
-  const denied = await wrapped.callTool("read_chain", { address: "<Public_address1>" }, await metaFor({ userId: "bob", chatSessionId: "c2" }));
+  const denied = await wrapped.callTool("read_chain", { address: "<Placeholder_Public_address1>" }, await metaFor({ userId: "bob", chatSessionId: "c2" }));
   assert.match(String(denied[0]?.["text"]), /REFERENCE_NOT_FOUND/);
   assert.equal(seen.length, calls);
 

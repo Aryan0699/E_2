@@ -51,7 +51,7 @@ test('allocates per-category indexes and isolates values across prompts', (t) =>
     id('number', '10'),
     id('ethereum_name', 'bob.eth'),
   ]);
-  assert.deepEqual(first.map((m) => m.placeholderName), ['<Number1>', '<Eth_name1>', '<Number2>', '<Eth_name2>']);
+  assert.deepEqual(first.map((m) => m.placeholderName), ['<Placeholder_Number1>', '<Placeholder_Eth_name1>', '<Placeholder_Number2>', '<Placeholder_Eth_name2>']);
   assert.ok(first.every((m) => !m.reused));
 
   // Next prompt in the same session: does NOT reuse alice.eth; allocates new reference from counter.
@@ -59,21 +59,21 @@ test('allocates per-category indexes and isolates values across prompts', (t) =>
     id('ethereum_name', 'alice.eth', { promptId: 'prompt-b' }),
     id('ethereum_name', 'carol.eth', { promptId: 'prompt-b' }),
   ]);
-  assert.deepEqual(second.map((m) => [m.placeholderName, m.reused]), [['<Eth_name3>', false], ['<Eth_name4>', false]]);
+  assert.deepEqual(second.map((m) => [m.placeholderName, m.reused]), [['<Placeholder_Eth_name3>', false], ['<Placeholder_Eth_name4>', false]]);
 
   // New session starts at 1 again.
   const other = vault.resolveMappings([id('ethereum_name', 'carol.eth', { sessionId: 'session-b' })]);
-  assert.equal(other[0]?.placeholderName, '<Eth_name1>');
+  assert.equal(other[0]?.placeholderName, '<Placeholder_Eth_name1>');
 
   const rows = vault.listMappings({ sessionId: 'session-a', limit: 100 });
   assert.equal(rows.length, 6);
   assert.deepEqual(
     rows.filter((r) => r.table === 'web3_placeholders').map((r) => [r.placeholder_name, r.placeholder_value, r.prompt_id]),
     [
-      ['<Eth_name1>', 'alice.eth', 'prompt-a'],
-      ['<Eth_name2>', 'bob.eth', 'prompt-a'],
-      ['<Eth_name3>', 'alice.eth', 'prompt-b'],
-      ['<Eth_name4>', 'carol.eth', 'prompt-b'],
+      ['<Placeholder_Eth_name1>', 'alice.eth', 'prompt-a'],
+      ['<Placeholder_Eth_name2>', 'bob.eth', 'prompt-a'],
+      ['<Placeholder_Eth_name3>', 'alice.eth', 'prompt-b'],
+      ['<Placeholder_Eth_name4>', 'carol.eth', 'prompt-b'],
     ],
   );
   assert.deepEqual(vault.countRows(), {
@@ -94,9 +94,9 @@ test('same prompt retry reuses its mapping', (t) => {
   const { vault } = setup(t);
   const first = vault.resolveMappings([id('contact_name', 'Aryan', { promptId: 'p1' })]);
   const retry = vault.resolveMappings([id('contact_name', 'Aryan', { promptId: 'p1' })]);
-  assert.equal(first[0]?.placeholderName, '<Contact_name1>');
+  assert.equal(first[0]?.placeholderName, '<Placeholder_Contact_name1>');
   assert.equal(first[0]?.reused, false);
-  assert.equal(retry[0]?.placeholderName, '<Contact_name1>');
+  assert.equal(retry[0]?.placeholderName, '<Placeholder_Contact_name1>');
   assert.equal(retry[0]?.reused, true);
 });
 
@@ -128,7 +128,7 @@ test('reopens an existing vault without creating a new key', (t) => {
   const reopened = createVaultContainer(config, testLogger(config), { keyProvider: keys });
   t.after(() => reopened.close());
   assert.deepEqual(keys.calls.at(-1), { allowCreate: false });
-  assert.equal(reopened.vault.listMappings({ limit: 10 })[0]?.placeholder_name, '<Email_id1>');
+  assert.equal(reopened.vault.listMappings({ limit: 10 })[0]?.placeholder_name, '<Placeholder_Email_id1>');
 });
 
 test('wrong key is rejected', (t) => {

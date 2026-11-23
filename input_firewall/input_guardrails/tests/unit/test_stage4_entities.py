@@ -45,8 +45,8 @@ class Stage4EntityTests(unittest.TestCase):
         request = Request.validate('prompt-a', 'session-a', text, 'USER', 'user-a')
         prepared = self.stage.run(request, self.canonicalizer.run(text))
         expected = {
-            '<Number1>', '<Contact_name1>', '<Eth_name1>', '<Email_id1>',
-            '<Phone_number1>', '<Public_address1>', '<Transaction_hash1>',
+            '<Placeholder_Number1>', '<Placeholder_Contact_name1>', '<Placeholder_Eth_name1>', '<Placeholder_Email_id1>',
+            '<Placeholder_Phone_number1>', '<Placeholder_Public_address1>', '<Placeholder_Transaction_hash1>',
         }
         self.assertEqual({item['placeholder'] for item in prepared.placeholders}, expected)
         for placeholder in expected:
@@ -61,8 +61,8 @@ class Stage4EntityTests(unittest.TestCase):
         text = 'alice.eth and Alice.ETH cost 5 and 5.0 ETH'
         request = Request.validate('prompt-a', 'session-a', text, 'USER', 'user-a')
         prepared = self.stage.run(request, self.canonicalizer.run(text))
-        self.assertEqual(prepared.sanitized_text.count('<Eth_name1>'), 2)
-        self.assertEqual(prepared.sanitized_text.count('<Number1>'), 2)
+        self.assertEqual(prepared.sanitized_text.count('<Placeholder_Eth_name1>'), 2)
+        self.assertEqual(prepared.sanitized_text.count('<Placeholder_Number1>'), 2)
         self.assertEqual(len(prepared.placeholders), 2)
 
     def test_preparation_masks_with_real_detector_without_writing_vault(self):
@@ -81,7 +81,7 @@ class Stage4EntityTests(unittest.TestCase):
         ).fetchone()[0], 0)
 
         prepared = self.stage.commit(plan)
-        self.assertIn('<Transaction_hash1>', prepared.sanitized_text)
+        self.assertIn('<Placeholder_Transaction_hash1>', prepared.sanitized_text)
         self.assertEqual(self.vault._connection.execute(
             'SELECT count(*) FROM web3_placeholders'
         ).fetchone()[0], 1)
@@ -97,9 +97,9 @@ class Stage4EntityTests(unittest.TestCase):
             Request.validate('prompt-b', 'session-a', second_text, 'USER', 'user-a'),
             self.canonicalizer.run(second_text),
         )
-        self.assertIn('<Eth_name1>', first.sanitized_text)
-        self.assertIn('<Eth_name2>', second.sanitized_text)
-        self.assertIn('<Number1>', second.sanitized_text)
+        self.assertIn('<Placeholder_Eth_name1>', first.sanitized_text)
+        self.assertIn('<Placeholder_Eth_name2>', second.sanitized_text)
+        self.assertIn('<Placeholder_Number1>', second.sanitized_text)
 
 
 if __name__ == '__main__':

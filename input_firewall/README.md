@@ -112,7 +112,7 @@ from resolve_tool import ResolveContext, ResolveTool
 resolver = ResolveTool(guardrail.vault, providers=trusted_providers)
 resolved = resolver.call(
     {
-        "prompt": "Send <Number1> ETH to <Contact_name1>",
+        "prompt": "Send <Placeholder_Number1> ETH to <Placeholder_Contact_name1>",
         "other_info": None,
     },
     context=ResolveContext.validate(user_id, session_id, "USER"),
@@ -179,7 +179,7 @@ later prompts in the same session reuse their placeholder:
 ```text
 Send 5 ETH to alice.eth and 10 USDC to bob.eth
 ->
-Send <Number1> ETH to <Eth_name1> and <Number2> USDC to <Eth_name2>
+Send <Placeholder_Number1> ETH to <Placeholder_Eth_name1> and <Placeholder_Number2> USDC to <Placeholder_Eth_name2>
 ```
 
 Another `prompt_id` continues the session counter. A new `(user_id, session_id,

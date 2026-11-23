@@ -65,9 +65,9 @@ class SessionScopedVaultTests(unittest.TestCase):
         first = identity(Category.ETHEREUM_NAME, 'alice.eth', prompt='p1')
         second = identity(Category.ETHEREUM_NAME, 'bob.eth', prompt='p2')
         repeated = identity(Category.ETHEREUM_NAME, 'alice.eth', prompt='p3')
-        self.assertEqual(vault.resolve([first])[first].placeholder_name, '<Eth_name1>')
-        self.assertEqual(vault.resolve([second])[second].placeholder_name, '<Eth_name2>')
-        self.assertEqual(vault.resolve([repeated])[repeated].placeholder_name, '<Eth_name3>')
+        self.assertEqual(vault.resolve([first])[first].placeholder_name, '<Placeholder_Eth_name1>')
+        self.assertEqual(vault.resolve([second])[second].placeholder_name, '<Placeholder_Eth_name2>')
+        self.assertEqual(vault.resolve([repeated])[repeated].placeholder_name, '<Placeholder_Eth_name3>')
         self.assertEqual(vault._connection.execute(
             '''SELECT next_index FROM session_placeholder_counters
                WHERE user_id=? AND session_id=? AND source=? AND tag=?''',
@@ -78,8 +78,8 @@ class SessionScopedVaultTests(unittest.TestCase):
         vault = self.vault()
         first = identity(Category.CONTACT_NAME, 'Aryan', prompt='p1')
         retry = identity(Category.CONTACT_NAME, 'Aryan', prompt='p1')
-        self.assertEqual(vault.resolve([first])[first].placeholder_name, '<Contact_name1>')
-        self.assertEqual(vault.resolve([retry])[retry].placeholder_name, '<Contact_name1>')
+        self.assertEqual(vault.resolve([first])[first].placeholder_name, '<Placeholder_Contact_name1>')
+        self.assertEqual(vault.resolve([retry])[retry].placeholder_name, '<Placeholder_Contact_name1>')
 
     def test_user_session_source_and_category_are_isolated(self):
         vault = self.vault()
@@ -105,7 +105,7 @@ class SessionScopedVaultTests(unittest.TestCase):
 
         with ThreadPoolExecutor(2) as pool:
             names = list(pool.map(resolve, (first, second), (left, right)))
-        self.assertEqual(set(names), {'<Eth_name1>', '<Eth_name2>'})
+        self.assertEqual(set(names), {'<Placeholder_Eth_name1>', '<Placeholder_Eth_name2>'})
         self.assertEqual(first._connection.execute(
             'SELECT count(*) FROM web3_placeholders'
         ).fetchone()[0], 2)

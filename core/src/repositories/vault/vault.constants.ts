@@ -19,13 +19,13 @@ export const CATEGORIES = [
 export type Category = (typeof CATEGORIES)[number];
 
 export const PLACEHOLDER_PREFIX: Readonly<Record<Category, string>> = {
-  ethereum_name: 'Eth_name',
-  contact_name: 'Contact_name',
-  phone_number: 'Phone_number',
-  email_id: 'Email_id',
-  public_address: 'Public_address',
-  transaction_hash: 'Transaction_hash',
-  number: 'Number',
+  ethereum_name: 'Placeholder_Eth_name',
+  contact_name: 'Placeholder_Contact_name',
+  phone_number: 'Placeholder_Phone_number',
+  email_id: 'Placeholder_Email_id',
+  public_address: 'Placeholder_Public_address',
+  transaction_hash: 'Placeholder_Transaction_hash',
+  number: 'Placeholder_Number',
 };
 
 export const WEB3_TABLE = 'web3_placeholders';

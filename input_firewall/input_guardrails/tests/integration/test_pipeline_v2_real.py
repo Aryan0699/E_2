@@ -60,8 +60,8 @@ class RealReorderedPipelineTests(unittest.TestCase):
             'Send 0.5 ETH to alice.eth.', 'USER', 'real-user-1',
         ).to_dict()
         self.assertIn(result['verdict'], {'ALLOW', 'SUSPICIOUS'})
-        self.assertIn('<Number1>', result['sanitized_prompt'])
-        self.assertIn('<Eth_name1>', result['sanitized_prompt'])
+        self.assertIn('<Placeholder_Number1>', result['sanitized_prompt'])
+        self.assertIn('<Placeholder_Eth_name1>', result['sanitized_prompt'])
         self.assertIsInstance(result['injection_score'], float)
         self.assertEqual(self.audit.events[-1].stage_reached, 'STAGE_4_COMMIT')
 
@@ -78,7 +78,7 @@ class RealReorderedPipelineTests(unittest.TestCase):
             "SELECT count(*) FROM web3_placeholders WHERE tag='transaction_hash'"
         ).fetchone()[0]
         self.assertIn(result['verdict'], {'ALLOW', 'SUSPICIOUS'})
-        self.assertIn('<Transaction_hash1>', result['sanitized_prompt'])
+        self.assertIn('<Placeholder_Transaction_hash1>', result['sanitized_prompt'])
         self.assertEqual(after, before + 1)
         self.assertEqual(self.audit.events[-1].entity_counts, {'transaction_hash': 1})
         self.assertEqual(self.audit.events[-1].placeholder_count, 1)

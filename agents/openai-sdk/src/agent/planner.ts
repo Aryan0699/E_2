@@ -46,7 +46,7 @@ An executor will run each step you write, one at a time, using these capabilitie
 ${capabilities}
 
 Rules:
-- Values written like <Public_address1>, <Eth_name1>, <Number1> or <Resolved1> are placeholders for the user's real data (hidden for privacy). They are complete, valid values: copy them into tasks exactly as written. Never ask the user to provide or spell out a value that is already given as a placeholder.
+- Values written like <Placeholder_Public_address1>, <Placeholder_Eth_name1>, <Placeholder_Number1> or <Resolved1> are placeholders for the user's real data (hidden for privacy). They are complete, valid values: copy them into tasks exactly as written. Never ask the user to provide or spell out a value that is already given as a placeholder.
 - Write each step as a plain-language task. Do NOT name tools or functions.
 - Each task must be self-contained: copy concrete values (addresses, amounts, chains) into it, resolving references like "the other wallet" from the conversation history.
 - Group closely related work into one step. Use at most ${maxSteps} steps.

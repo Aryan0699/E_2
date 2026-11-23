@@ -25,7 +25,7 @@ test("resolve injects trusted host context and returns only the opaque result", 
   const response: ResolveResponse = {
     requestId: "request-1",
     status: "SUCCESS",
-    placeholder: "<Contact_name1>",
+    placeholder: "<Placeholder_Contact_name1>",
     tag: Category.CONTACT_NAME,
     resolvedPlaceholder: "<Resolved1>",
     resolver: "phonebook",
@@ -52,12 +52,12 @@ test("resolve injects trusted host context and returns only the opaque result", 
   const tool = tools.find((candidate) => candidate.name === "resolve");
   assert.ok(tool);
   const result = await tool.run({
-    placeholder: "<Contact_name1>",
+    placeholder: "<Placeholder_Contact_name1>",
     tag: Category.CONTACT_NAME,
   });
 
   assert.deepEqual(receivedArguments, {
-    placeholder: "<Contact_name1>",
+    placeholder: "<Placeholder_Contact_name1>",
     tag: Category.CONTACT_NAME,
   });
   assert.deepEqual(receivedContext, {
@@ -90,7 +90,7 @@ test("model-supplied context fields are rejected before the resolver is called",
   const tool = tools.find((candidate) => candidate.name === "resolve");
   assert.ok(tool);
   const result = await tool.run({
-    placeholder: "<Contact_name1>",
+    placeholder: "<Placeholder_Contact_name1>",
     tag: Category.CONTACT_NAME,
     userId: "attacker-selected-user",
   });

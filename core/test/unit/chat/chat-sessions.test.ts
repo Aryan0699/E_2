@@ -37,9 +37,9 @@ test("listChatSessions: only the user's chats, newest first, with first message 
   const older = createChatSession(ALICE, 100);
   const newer = createChatSession(ALICE, 200);
   createChatSession(BOB, 300);
-  execute("INSERT INTO agent_messages (session_id, role, content, created_at) VALUES (?, 'user', 'first <Number1>', 1), (?, 'assistant', 'reply', 2), (?, 'user', 'second', 3)", [older, older, older]);
+  execute("INSERT INTO agent_messages (session_id, role, content, created_at) VALUES (?, 'user', 'first <Placeholder_Number1>', 1), (?, 'assistant', 'reply', 2), (?, 'user', 'second', 3)", [older, older, older]);
   const rows = listChatSessions(ALICE, 10);
-  assert.deepEqual(rows.map((r) => [r.id, r.firstMessage, r.messageCount]), [[newer, null, 0], [older, 'first <Number1>', 3]]);
+  assert.deepEqual(rows.map((r) => [r.id, r.firstMessage, r.messageCount]), [[newer, null, 0], [older, 'first <Placeholder_Number1>', 3]]);
   assert.equal(listChatSessions(ALICE, 1).length, 1);
 });
 

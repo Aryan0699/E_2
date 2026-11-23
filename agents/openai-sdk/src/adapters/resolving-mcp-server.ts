@@ -1,6 +1,6 @@
 // resolving-mcp-server.ts
 // Wraps an MCP server so every tool call goes through core's ReferenceGate:
-//   - arguments: placeholders (<Public_address1>, <Resolved1>) → real values, scoped to the
+//   - arguments: placeholders (<Placeholder_Public_address1>, <Resolved1>) → real values, scoped to the
 //     calling user + chat (taken from the SDK run context = the trusted host, never the model);
 //   - output: real values → placeholders again, so the model never reads raw addresses/emails.
 // The host identity travels only inside this process: it is stripped before the MCP child.
@@ -15,7 +15,7 @@ type ToolContent = Awaited<ReturnType<MCPServer["callTool"]>>;
 /** Private _meta key carrying the host from toolMetaResolver to callTool. Never forwarded. */
 const HOST_KEY = "__wallet_agent_host";
 
-const PLACEHOLDER_NOTE = 'A placeholder such as "<Public_address1>" may be passed instead of a literal value.';
+const PLACEHOLDER_NOTE = 'A placeholder such as "<Placeholder_Public_address1>" may be passed instead of a literal value.';
 
 /** Lets string fields accept placeholders: drop `pattern`/`format` and say so in the description. */
 function relaxSchema(schema: unknown): unknown {

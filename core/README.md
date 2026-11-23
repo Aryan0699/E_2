@@ -56,7 +56,7 @@ import { createFirewallContainer } from './src/container.js';
 const config = loadConfig();
 const { firewall, vault, close } = createFirewallContainer(config, createLogger(config.log));
 const result = await firewall.run({ userId: 'u1', sessionId: 's1', prompt: 'Send 5 ETH to alice.eth' });
-// result.sanitizedPrompt -> "Send <Number1> ETH to <Eth_name1>"
+// result.sanitizedPrompt -> "Send <Placeholder_Number1> ETH to <Placeholder_Eth_name1>"
 await close();
 ```
 

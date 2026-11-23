@@ -1,7 +1,7 @@
 # Session Resolve Tool
 
 A framework-free TypeScript package that converts session-scoped placeholders such as
-`<Contact_name1>` and `<Number1>` into opaque `<ResolvedN>` placeholders. Raw values
+`<Placeholder_Contact_name1>` and `<Placeholder_Number1>` into opaque `<ResolvedN>` placeholders. Raw values
 remain available only through the trusted execution API.
 
 The package has no Input Guardrails, MCP, or agent-framework dependency. Integration
@@ -34,7 +34,7 @@ store.seedPlaceholder({
   userId: "u1",
   sessionId: "s1",
   source: Source.USER,
-  placeholderName: "<Contact_name1>",
+  placeholderName: "<Placeholder_Contact_name1>",
   placeholderValue: "Aryan",
   category: Category.CONTACT_NAME,
   createdAt: new Date(),
@@ -47,7 +47,7 @@ const resolver = new ResolveTool(store, {
 });
 
 const response = await resolver.call({
-  placeholder: "<Contact_name1>",
+  placeholder: "<Placeholder_Contact_name1>",
   tag: Category.CONTACT_NAME,
 }, {
   userId: "u1",
