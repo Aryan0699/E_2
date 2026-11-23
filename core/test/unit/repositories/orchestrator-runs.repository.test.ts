@@ -122,7 +122,7 @@ test('a denied run is stored without an intent hash, and its error without a mes
   assert.equal(stored?.report, null, 'nothing simulated, no report');
   assert.deepEqual(stored?.intent, RESOLVED, 'the resolved request is still stored');
   assert.deepEqual(stored?.final.error, { name: 'SimulatorError', code: 'SIMULATION_TIMEOUT', stage: 'execution' });
-  const row = queryOne<{ final_json: string }>('SELECT final_json FROM orchestrator_runs WHERE id = ?', [id]);
+  const row = queryOne<{ final_json: string }>('SELECT final_json FROM simulation_results WHERE id = ?', [id]);
   assert.ok(!row?.final_json.includes('SECRET'));
 });
 
@@ -210,14 +210,14 @@ test('runs are listed per user, newest first', async () => {
 
 test('the database rejects JSON columns that are not valid JSON', () => {
   assert.throws(() => queryOne(
-    `INSERT INTO orchestrator_runs (id, user_id, session_id, request_id, status, intent_hash, raw_json, final_json,
+    `INSERT INTO simulation_results (id, user_id, session_id, request_id, status, intent_hash, raw_json, final_json,
        created_at) VALUES ('bad', 'u', 's', 'r', 'x', NULL, '{not json', '{}', 0) RETURNING id`,
   ));
 });
 
 test('the run table has exactly raw_json and final_json as JSON columns', () => {
   const columns = queryOne<{ names: string }>(
-    "SELECT group_concat(name, ',') AS names FROM pragma_table_info('orchestrator_runs') WHERE name LIKE '%_json'",
+    "SELECT group_concat(name, ',') AS names FROM pragma_table_info('simulation_results') WHERE name LIKE '%_json'",
   );
   assert.deepEqual(columns?.names?.split(',').sort(), ['final_json', 'raw_json']);
 });

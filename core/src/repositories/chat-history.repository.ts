@@ -1,4 +1,4 @@
-import { execute, queryOne, transaction } from '../db/index.js';
+import { execute, query, queryOne, transaction } from '../db/index.js';
 
 /**
  * Deletes one chat's history, and optionally its transaction records, in a single
@@ -47,7 +47,7 @@ export interface ChatHistoryRepository {
 }
 
 /** Tickets of this chat that belong to this user; used by the child-table deletes. */
-const USER_TICKETS = 'SELECT id FROM execution_tickets WHERE session_id = @sessionId AND user_id = @userId';
+const USER_TICKETS = 'SELECT DISTINCT execution_id FROM execution_trxn_reference WHERE session_id = @sessionId AND user_id = @userId';
 
 export const chatHistoryRepository: ChatHistoryRepository = {
   deleteSession({ sessionId, userId, includeTransactions }) {
@@ -73,20 +73,25 @@ export const chatHistoryRepository: ChatHistoryRepository = {
       // ── Transaction records, only when asked; always scoped to this user ──
       let transactions: DeletedCounts['transactions'] = null;
       if (includeTransactions) {
-        const results = execute(`DELETE FROM execution_results WHERE ticket_id IN (${USER_TICKETS})`, p).changes;
-        const ticketSteps = execute(
-          `DELETE FROM execution_ticket_steps WHERE ticket_id IN (${USER_TICKETS})`,
+        const trxnRows = query<{ trxn_id: string }>(
+          `SELECT trxn_id FROM execution_trxn_reference WHERE session_id = @sessionId AND user_id = @userId`,
           p,
-        ).changes;
+        );
         const tickets = execute(
-          'DELETE FROM execution_tickets WHERE session_id = @sessionId AND user_id = @userId',
+          'DELETE FROM execution_trxn_reference WHERE session_id = @sessionId AND user_id = @userId',
           p,
         ).changes;
+        const ticketSteps = trxnRows.length > 0
+          ? execute(
+              `DELETE FROM trxn_status WHERE id IN (SELECT value FROM json_each(@trxnIds))`,
+              { trxnIds: JSON.stringify(trxnRows.map((r) => r.trxn_id)) },
+            ).changes
+          : 0;
         const orchestratorRuns = execute(
-          'DELETE FROM orchestrator_runs WHERE session_id = @sessionId AND user_id = @userId',
+          'DELETE FROM simulation_results WHERE session_id = @sessionId AND user_id = @userId',
           p,
         ).changes;
-        transactions = { tickets, ticketSteps, results, orchestratorRuns };
+        transactions = { tickets, ticketSteps, results: 0, orchestratorRuns };
       }
 
       return { kind: 'deleted', deleted: { messages, runs, steps, transactions } };

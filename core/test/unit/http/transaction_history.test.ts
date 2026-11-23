@@ -49,7 +49,7 @@ after(() => {
 });
 
 beforeEach(() => {
-  for (const table of ['execution_results', 'execution_ticket_steps', 'execution_tickets']) execute(`DELETE FROM ${table}`);
+  for (const table of ['execution_trxn_reference', 'trxn_status', 'simulation_results']) execute(`DELETE FROM ${table}`);
 });
 
 // ─── Seed data ───────────────────────────────────────────────────────────────
@@ -61,17 +61,30 @@ let seq = 0;
 function seedTicket(userId: string, sessionId: string, createdAt: number, steps = 1): string {
   seq += 1;
   const id = `ticket-${seq}`;
+  const finalJson = JSON.stringify({
+    handoff: {
+      chainId: 1,
+      account: { type: 'eoa', address: '0x0000000000000000000000000000000000000001' },
+      plan: [],
+      simulation: { simulatedAtBlock: '100' },
+    },
+  });
   execute(
-    `INSERT INTO execution_tickets (id, user_id, session_id, request_id, status, intent_hash, chain_id,
-       account_type, account_address, step_count, executed_steps, created_at, updated_at, expires_at)
-     VALUES (?, ?, ?, ?, 'succeeded', '0xhash', 1, 'eoa', '0x0000000000000000000000000000000000000001', ?, ?, ?, ?, ?)`,
-    [id, userId, sessionId, `req-${seq}`, steps, steps, createdAt, createdAt, createdAt + 60_000],
+    `INSERT INTO simulation_results (id, user_id, session_id, request_id, status, intent_hash, raw_json, final_json, created_at)
+     VALUES (?, ?, ?, ?, 'succeeded', '0xhash', '{}', ?, ?)`,
+    [id, userId, sessionId, `req-${seq}`, finalJson, createdAt],
   );
   for (let s = 1; s <= steps; s += 1) {
+    const trxnId = `${id}-s${s}`;
     execute(
-      `INSERT INTO execution_ticket_steps (ticket_id, step_index, tx_hash, status, block_number, nonce, created_at, updated_at)
-       VALUES (?, ?, ?, 'confirmed', '100', ?, ?, ?)`,
-      [id, s, `0x${String(seq * 10 + s).padStart(64, '0')}`, s, createdAt, createdAt],
+      `INSERT INTO trxn_status (id, chain_id, to_address, value, data, status, tx_hash, block_number, nonce, created_at, updated_at)
+       VALUES (?, 1, '0x0000000000000000000000000000000000000002', '0', '0x', 'confirmed', ?, '100', ?, ?, ?)`,
+      [trxnId, `0x${String(seq * 10 + s).padStart(64, '0')}`, s, createdAt, createdAt],
+    );
+    execute(
+      `INSERT INTO execution_trxn_reference (execution_id, trxn_id, step_index, user_id, session_id, execution_status, step_count, executed_steps, created_at, updated_at, expires_at)
+       VALUES (?, ?, ?, ?, ?, 'succeeded', ?, ?, ?, ?, ?)`,
+      [id, trxnId, s, userId, sessionId, steps, steps, createdAt, createdAt, createdAt + 60_000],
     );
   }
   return id;
@@ -131,7 +144,7 @@ describe('transactionHistoryRepository.listForUser', () => {
 
   test('a ticket with no sent transaction yet has an empty steps list', () => {
     seedTicket('alice', 'chat-a', T0);
-    execute('DELETE FROM execution_ticket_steps'); // as if the wallet has not sent anything yet
+    execute(`UPDATE trxn_status SET tx_hash = NULL WHERE id IN (SELECT trxn_id FROM execution_trxn_reference WHERE user_id = 'alice')`);
     assert.deepEqual(list({ userId: 'alice' })[0]!.steps, []);
   });
 });

@@ -89,21 +89,48 @@ interface StepRow {
 // A filter left as NULL matches everything, so one statement covers every combination.
 // id breaks ties between tickets created in the same millisecond, so the order is stable.
 const LIST_TICKETS = `
-  SELECT id, session_id, request_id, status, chain_id, account_type, account_address, intent_hash,
-         step_count, executed_steps, reason_code, created_at, updated_at, expires_at
-    FROM execution_tickets
-   WHERE user_id = @userId
-     AND (@sessionId IS NULL OR session_id = @sessionId)
-     AND (@timestamp IS NULL OR created_at = @timestamp)
-   ORDER BY created_at DESC, id DESC
+  SELECT ref.execution_id AS id,
+         ref.session_id,
+         r.request_id,
+         ref.execution_status AS status,
+         CAST(json_extract(r.final_json, '$.handoff.chainId') AS INTEGER) AS chain_id,
+         json_extract(r.final_json, '$.handoff.account.type') AS account_type,
+         json_extract(r.final_json, '$.handoff.account.address') AS account_address,
+         r.intent_hash,
+         ref.step_count,
+         ref.executed_steps,
+         ref.reason_code,
+         ref.created_at,
+         ref.updated_at,
+         ref.expires_at
+    FROM (
+      SELECT execution_id, session_id, user_id, execution_status, step_count, executed_steps, reason_code, created_at, updated_at, expires_at
+        FROM execution_trxn_reference
+       GROUP BY execution_id
+    ) ref
+    JOIN simulation_results r ON r.id = ref.execution_id
+   WHERE ref.user_id = @userId
+     AND (@sessionId IS NULL OR ref.session_id = @sessionId)
+     AND (@timestamp IS NULL OR ref.created_at = @timestamp)
+   ORDER BY ref.created_at DESC, ref.execution_id DESC
    LIMIT @limit`;
 
 // Ticket ids are passed as one JSON array, so the statement does not change with the page size.
 const LIST_STEPS = `
-  SELECT ticket_id, step_index, tx_hash, status, block_number, nonce, reason_code, created_at, updated_at
-    FROM execution_ticket_steps
-   WHERE ticket_id IN (SELECT value FROM json_each(@ticketIds))
-   ORDER BY ticket_id, step_index`;
+  SELECT ref.execution_id AS ticket_id,
+         ref.step_index,
+         s.tx_hash,
+         s.status,
+         s.block_number,
+         s.nonce,
+         s.reason_code,
+         s.created_at,
+         s.updated_at
+    FROM execution_trxn_reference ref
+    JOIN trxn_status s ON s.id = ref.trxn_id
+   WHERE ref.execution_id IN (SELECT value FROM json_each(@ticketIds))
+     AND s.tx_hash IS NOT NULL
+   ORDER BY ref.execution_id, ref.step_index`;
 
 export const transactionHistoryRepository: TransactionHistoryRepository = {
   listForUser({ userId, sessionId, timestamp, limit }) {

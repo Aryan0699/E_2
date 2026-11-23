@@ -11,6 +11,8 @@ export {
   releaseTicketStep,
   settleTicketStep,
   transitionExecutionTicket,
+  getTrxnStatus,
+  listTrxnForExecution,
 } from './execution-tickets.repository.js';
 export type {
   ClaimStepResult,
@@ -20,4 +22,5 @@ export type {
   ExecutionResultStatus,
   ExecutionResultStep,
   TicketTransition,
+  TrxnStatusRecord,
 } from './execution-tickets.repository.js';

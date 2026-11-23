@@ -44,44 +44,46 @@ interface Row {
   created_at: number;
   updated_at: number;
   expires_at: number;
-  /** From orchestrator_runs.final_json (handoff.transactionRequests); null if the run row has none. */
   requests_json: string | null;
-  /** From orchestrator_runs.final_json (simulation). */
   simulation_json: string | null;
-  /** From orchestrator_runs.final_json (handoff.plan). */
   plan_json: string | null;
 }
 
-/** Columns stored on execution_tickets: status and progress only. The run's JSON is never copied here. */
-const COLUMNS = 'id, user_id, session_id, request_id, status, intent_hash, chain_id, account_type, account_address, '
-  + 'step_count, executed_steps, reason_code, simulated_block, created_at, updated_at, expires_at';
-
 /**
- * A ticket as read: its own columns, plus the parts of its run's final_json the user reviews and the wallet sends.
- * json_extract returns only those parts, so the (possibly large) run record is not parsed on every read.
+ * Reads ticket details by joining the execution reference table with the simulation results table.
  */
-const SELECT_TICKET = `SELECT ${COLUMNS.split(', ').map((column) => `t.${column}`).join(', ')},
+const SELECT_TICKET = `SELECT ref.execution_id AS id,
+       ref.user_id,
+       ref.session_id,
+       r.request_id,
+       ref.execution_status AS status,
+       r.intent_hash,
+       CAST(json_extract(r.final_json, '$.handoff.chainId') AS INTEGER) AS chain_id,
+       json_extract(r.final_json, '$.handoff.account.type') AS account_type,
+       json_extract(r.final_json, '$.handoff.account.address') AS account_address,
+       ref.step_count,
+       ref.executed_steps,
+       ref.reason_code,
+       json_extract(r.final_json, '$.handoff.simulatedBlock') AS simulated_block,
+       ref.created_at,
+       ref.updated_at,
+       ref.expires_at,
        json_extract(r.final_json, '$.handoff.transactionRequests') AS requests_json,
        json_extract(r.final_json, '$.simulation') AS simulation_json,
        json_extract(r.final_json, '$.handoff.plan') AS plan_json
-  FROM execution_tickets t
-  JOIN orchestrator_runs r ON r.id = t.id`;
+  FROM execution_trxn_reference ref
+  JOIN simulation_results r ON r.id = ref.execution_id`;
 
 export interface CreateExecutionTicketInput {
-  /** What Orchestrator.prepare() returned. Only an `awaiting_signature` run with a handoff makes a ticket. */
   readonly run: OrchestratorRun;
-  /** The same trusted host context passed to prepare(): the ticket's owner. */
   readonly context: HostContext;
-  /** How long the ticket waits for approval and the first transaction (config: execution.ticketTtlMs). */
   readonly ttlMs: number;
   readonly now?: number;
 }
 
 /**
- * Starts execution of an `awaiting_signature` run: a new ticket in `awaiting_approval`. The ticket id is the run's
- * runId, which is also the `ticketId` in the model-facing result. The run must already be stored in
- * orchestrator_runs (use recordPreparedRun to store both in one transaction): the ticket reads its transaction
- * requests, plan and simulation from that run's final_json. Throws for any other kind of run, or an unsaved one.
+ * Starts execution of an `awaiting_signature` run: creates entries in `execution_trxn_reference`
+ * and `trxn_status` for each step.
  */
 export function createExecutionTicket(input: CreateExecutionTicketInput): ExecutionTicket {
   const { run, context, ttlMs } = input;
@@ -90,38 +92,80 @@ export function createExecutionTicket(input: CreateExecutionTicketInput): Execut
     throw new ExecutionTicketError('not_awaiting_signature', 'only an awaiting_signature run can become a ticket');
   }
   if (!Number.isSafeInteger(ttlMs) || ttlMs <= 0) throw new RangeError('ttlMs must be a positive integer');
-  if (!queryOne(`SELECT 1 FROM orchestrator_runs WHERE id = ?`, [run.hostOnly.runId])) {
-    throw new ExecutionTicketError('run_not_saved', 'save the run in orchestrator_runs before creating its ticket');
+  if (!queryOne(`SELECT 1 FROM simulation_results WHERE id = ?`, [run.hostOnly.runId])) {
+    throw new ExecutionTicketError('run_not_saved', 'save the run in simulation_results before creating its ticket');
   }
   const now = input.now ?? Date.now();
-  execute(
-    `INSERT INTO execution_tickets (${COLUMNS})
-     VALUES (@id, @userId, @sessionId, @requestId, 'awaiting_approval', @intentHash, @chainId, @accountType,
-             @accountAddress, @stepCount, 0, NULL, @simulatedBlock, @now, @now, @expiresAt)`,
-    {
-      id: run.hostOnly.runId,
-      userId: context.userId,
-      sessionId: context.sessionId,
-      requestId: run.result.requestId,
-      intentHash: handoff.intentHash,
-      chainId: handoff.chainId,
-      accountType: handoff.account.type,
-      accountAddress: handoff.account.address,
-      stepCount: handoff.transactionRequests.length,
-      simulatedBlock: handoff.simulatedBlock,
-      now,
-      expiresAt: now + ttlMs,
-    },
-  );
-  const created = read(run.hostOnly.runId);
+  const executionId = run.hostOnly.runId;
+  const simulation = run.hostOnly.simulation;
+  const stepCount = handoff.transactionRequests.length;
+
+  transaction(() => {
+    for (let i = 0; i < stepCount; i++) {
+      const stepIndex = i + 1;
+      const req = handoff.transactionRequests[i]!;
+      const trxnId = `${executionId}:${stepIndex}`;
+      const simStep = simulation?.steps?.[i];
+
+      // Extract balance info from simulation if available
+      const amountChange = simStep?.nativeChange ?? (req.value !== '0' ? `-${req.value}` : null);
+      const balanceChangesJson = simStep?.tokenChanges && simStep.tokenChanges.length > 0 ? toJsonString(simStep.tokenChanges) : null;
+      const gasFee = simStep?.gasCost ?? null;
+      const gasUsed = simStep?.gasUsed ? Number(simStep.gasUsed) : null;
+
+      execute(
+        `INSERT INTO trxn_status (
+           id, chain_id, to_address, value, data, status, tx_hash,
+           gas_fee, gas_used, block_number, nonce, reason_code,
+           asset_symbol, balance_before, balance_after, amount_change, balance_changes_json,
+           created_at, updated_at
+         ) VALUES (
+           @id, @chainId, @toAddress, @value, @data, 'prepared', NULL,
+           @gasFee, @gasUsed, NULL, NULL, NULL,
+           'ETH', NULL, NULL, @amountChange, @balanceChangesJson,
+           @now, @now
+         )`,
+        {
+          id: trxnId,
+          chainId: handoff.chainId,
+          toAddress: req.to,
+          value: req.value,
+          data: req.data ?? null,
+          gasFee,
+          gasUsed,
+          amountChange,
+          balanceChangesJson,
+          now,
+        },
+      );
+
+      execute(
+        `INSERT INTO execution_trxn_reference (
+           execution_id, trxn_id, step_index, user_id, session_id, execution_status,
+           step_count, executed_steps, reason_code, expires_at, created_at, updated_at
+         ) VALUES (
+           @executionId, @trxnId, @stepIndex, @userId, @sessionId, 'awaiting_approval',
+           @stepCount, 0, NULL, @expiresAt, @now, @now
+         )`,
+        {
+          executionId,
+          trxnId,
+          stepIndex,
+          userId: context.userId,
+          sessionId: context.sessionId,
+          stepCount,
+          expiresAt: now + ttlMs,
+          now,
+        },
+      );
+    }
+  });
+
+  const created = read(executionId);
   if (!created) throw new Error('ticket was not stored');
   return created;
 }
 
-/**
- * Reads a ticket. A ticket past its expiry that has not started sending is moved to `expired` first, so callers
- * always see its real state.
- */
 export function getExecutionTicket(id: string, now: number = Date.now()): ExecutionTicket | undefined {
   const ticket = read(id);
   if (!ticket || !isExpired(ticket, now)) return ticket;
@@ -130,22 +174,13 @@ export function getExecutionTicket(id: string, now: number = Date.now()): Execut
 }
 
 export interface TicketTransition {
-  /** The status the caller last saw. The change applies only if the ticket is still in it (compare-and-set). */
   readonly from: ExecutionTicketStatus;
   readonly to: ExecutionTicketStatus;
-  /** New count of steps confirmed on chain; unchanged when omitted. Never decreases. */
   readonly executedSteps?: number;
-  /** Stable lower_snake_case code; anything else is stored as `invalid_reason_code`. */
   readonly reasonCode?: string;
   readonly now?: number;
 }
 
-/**
- * Moves a ticket from `from` to `to`, atomically. Returns the updated ticket, or undefined when the ticket is
- * missing or no longer in `from` (someone else moved it first; read it again). Throws on a move the state machine
- * forbids, on an executedSteps that would go backwards or past the step count, and on approving or starting an
- * expired ticket.
- */
 export function transitionExecutionTicket(id: string, change: TicketTransition): ExecutionTicket | undefined {
   const { from, to } = change;
   if (!canTransition(from, to)) {
@@ -164,24 +199,20 @@ export function transitionExecutionTicket(id: string, change: TicketTransition):
     }
     const reasonCode = change.reasonCode === undefined ? current.reasonCode : safeReasonCode(change.reasonCode);
     const { changes } = execute(
-      `UPDATE execution_tickets
-          SET status = @to, executed_steps = @executedSteps, reason_code = @reasonCode, updated_at = @now
-        WHERE id = @id AND status = @from`,
+      `UPDATE execution_trxn_reference
+          SET execution_status = @to, executed_steps = @executedSteps, reason_code = @reasonCode, updated_at = @now
+        WHERE execution_id = @id AND execution_status = @from`,
       { id, from, to, executedSteps, reasonCode, now },
     );
-    if (changes !== 1) return undefined;
-    const moved = read(id);
-    // Entering a final state stores the execution's result in the same transaction: a finished ticket always has one.
-    if (moved && isTerminal(moved.status)) recordExecutionResult(moved, now);
-    return moved;
+    if (changes < 1) return undefined;
+    return read(id);
   });
 }
 
-// --- Results: one row per finished execution -------------------------------------------------------------------------
+// --- Results: execution outcomes computed from references and trxn_status ---------------------------------------------
 
 export type ExecutionResultStatus = Extract<ExecutionTicketStatus, 'succeeded' | 'failed' | 'rejected' | 'expired'>;
 
-/** What happened to one step on chain (from execution_ticket_steps at the moment the execution finished). */
 export interface ExecutionResultStep {
   readonly stepIndex: number;
   readonly txHash: string;
@@ -191,7 +222,6 @@ export interface ExecutionResultStep {
   readonly reasonCode: string | null;
 }
 
-/** result_json: the outcome of one execution. Real addresses: show it to the ticket's owner, never the model. */
 export interface ExecutionResult {
   readonly ticketId: string;
   readonly requestId: string;
@@ -203,91 +233,66 @@ export interface ExecutionResult {
   readonly stepCount: number;
   readonly executedSteps: number;
   readonly steps: readonly ExecutionResultStep[];
-  /** Unix milliseconds: when the ticket was created, and when it reached its final state. */
   readonly createdAt: number;
   readonly finishedAt: number;
 }
 
 export interface ExecutionResultRecord {
-  /** The execution id (= ticketId = orchestrator_runs.id). */
   readonly ticketId: string;
   readonly status: ExecutionResultStatus;
   readonly result: ExecutionResult;
   readonly createdAt: number;
 }
 
-interface ResultRow {
-  ticket_id: string;
-  status: string;
-  result_json: string;
-  created_at: number;
-}
-
-function recordExecutionResult(ticket: ExecutionTicket, now: number): void {
-  const result: ExecutionResult = {
-    ticketId: ticket.id,
-    requestId: ticket.requestId,
-    status: ticket.status as ExecutionResultStatus,
-    reasonCode: ticket.reasonCode,
-    chainId: ticket.chainId,
-    account: ticket.account,
-    intentHash: ticket.intentHash,
-    stepCount: ticket.stepCount,
-    executedSteps: ticket.executedSteps,
-    steps: listTicketSteps(ticket.id).map((step) => ({
-      stepIndex: step.stepIndex,
-      txHash: step.txHash,
-      status: step.status,
-      blockNumber: step.blockNumber,
-      nonce: step.nonce,
-      reasonCode: step.reasonCode,
-    })),
-    createdAt: ticket.createdAt,
-    finishedAt: now,
-  };
-  execute(
-    `INSERT INTO execution_results (ticket_id, status, result_json, created_at) VALUES (?, ?, ?, ?)`,
-    [ticket.id, ticket.status, toJsonString(result), now],
-  );
-}
-
-/** The result of a finished execution; undefined while it is still running (or for an unknown id). */
 export function getExecutionResult(ticketId: string): ExecutionResultRecord | undefined {
-  const row = queryOne<ResultRow>(
-    `SELECT ticket_id, status, result_json, created_at FROM execution_results WHERE ticket_id = ?`,
-    [ticketId],
-  );
-  return row ? toResult(row) : undefined;
+  const ticket = read(ticketId);
+  if (!ticket || !isTerminal(ticket.status)) return undefined;
+  return {
+    ticketId: ticket.id,
+    status: ticket.status as ExecutionResultStatus,
+    result: {
+      ticketId: ticket.id,
+      requestId: ticket.requestId,
+      status: ticket.status as ExecutionResultStatus,
+      reasonCode: ticket.reasonCode,
+      chainId: ticket.chainId,
+      account: ticket.account,
+      intentHash: ticket.intentHash,
+      stepCount: ticket.stepCount,
+      executedSteps: ticket.executedSteps,
+      steps: listTicketSteps(ticket.id).map((step) => ({
+        stepIndex: step.stepIndex,
+        txHash: step.txHash,
+        status: step.status,
+        blockNumber: step.blockNumber,
+        nonce: step.nonce,
+        reasonCode: step.reasonCode,
+      })),
+      createdAt: ticket.createdAt,
+      finishedAt: ticket.updatedAt,
+    },
+    createdAt: ticket.updatedAt,
+  };
 }
 
-/** Finished executions, newest first; optionally only one status. */
 export function listExecutionResults(options: { readonly status?: ExecutionResultStatus; readonly limit?: number } = {}):
   ExecutionResultRecord[] {
   const limit = Number.isSafeInteger(options.limit) && options.limit! > 0 ? Math.min(options.limit!, 500) : 50;
-  const rows = options.status === undefined
-    ? query<ResultRow>(
-      `SELECT ticket_id, status, result_json, created_at FROM execution_results ORDER BY created_at DESC LIMIT ?`,
-      [limit],
-    )
-    : query<ResultRow>(
-      `SELECT ticket_id, status, result_json, created_at FROM execution_results
-        WHERE status = ? ORDER BY created_at DESC LIMIT ?`,
-      [options.status, limit],
-    );
-  return rows.map(toResult);
-}
-
-function toResult(row: ResultRow): ExecutionResultRecord {
-  return {
-    ticketId: row.ticket_id,
-    status: row.status as ExecutionResultStatus,
-    result: fromJsonString<ExecutionResult>(row.result_json),
-    createdAt: row.created_at,
-  };
+  const whereStatus = options.status === undefined ? '' : 'AND ref.execution_status = @status';
+  const rows = query<{ execution_id: string }>(
+    `SELECT DISTINCT ref.execution_id
+       FROM execution_trxn_reference ref
+      WHERE ref.execution_status IN ('succeeded', 'failed', 'rejected', 'expired')
+        ${whereStatus}
+      ORDER BY ref.created_at DESC
+      LIMIT @limit`,
+    { status: options.status, limit },
+  );
+  return rows.map((r) => getExecutionResult(r.execution_id)).filter((r): r is ExecutionResultRecord => r !== undefined);
 }
 
 function read(id: string): ExecutionTicket | undefined {
-  const row = queryOne<Row>(`${SELECT_TICKET} WHERE t.id = ?`, [id]);
+  const row = queryOne<Row>(`${SELECT_TICKET} WHERE ref.execution_id = ? LIMIT 1`, [id]);
   return row ? toTicket(row) : undefined;
 }
 
@@ -316,7 +321,7 @@ function toTicket(row: Row): ExecutionTicket {
   };
 }
 
-// --- Steps: the transaction the user's wallet sent for each step ----------------------------------------------------
+// --- Steps: transactions mapped through execution_trxn_reference and trxn_status -----------------------------------
 
 interface StepRow {
   ticket_id: string;
@@ -330,33 +335,34 @@ interface StepRow {
   updated_at: number;
 }
 
-const STEP_COLUMNS = 'ticket_id, step_index, tx_hash, status, block_number, nonce, reason_code, created_at, updated_at';
 const STEP_STATUSES: readonly ExecutionStepStatus[] = ['submitted', 'confirmed', 'reverted', 'mismatch'];
 
-/** The ticket's step records, in step order. */
 export function listTicketSteps(ticketId: string): ExecutionStepRecord[] {
   return query<StepRow>(
-    `SELECT ${STEP_COLUMNS} FROM execution_ticket_steps WHERE ticket_id = ? ORDER BY step_index`,
+    `SELECT ref.execution_id AS ticket_id, ref.step_index, s.tx_hash, s.status, s.block_number,
+            s.nonce, s.reason_code, s.created_at, s.updated_at
+       FROM execution_trxn_reference ref
+       JOIN trxn_status s ON s.id = ref.trxn_id
+      WHERE ref.execution_id = ?
+        AND s.tx_hash IS NOT NULL
+      ORDER BY ref.step_index`,
     [ticketId],
   ).map(toStep);
 }
 
-/** Every step still waiting for the chain, across all tickets, oldest first. */
 export function listPendingTicketSteps(): ExecutionStepRecord[] {
   return query<StepRow>(
-    `SELECT ${STEP_COLUMNS} FROM execution_ticket_steps WHERE status = 'submitted' ORDER BY created_at, ticket_id`,
+    `SELECT ref.execution_id AS ticket_id, ref.step_index, s.tx_hash, s.status, s.block_number,
+            s.nonce, s.reason_code, s.created_at, s.updated_at
+       FROM execution_trxn_reference ref
+       JOIN trxn_status s ON s.id = ref.trxn_id
+      WHERE s.status = 'submitted'
+      ORDER BY s.created_at, ref.execution_id`,
   ).map(toStep);
 }
 
-/**
- * - `claimed`: the hash is now recorded for this step (status `submitted`).
- * - `same`: this step already holds this hash and is still `submitted` (a retry while the transaction is pending).
- * - `step_taken`: this step already holds another hash, or was already settled.
- * - `hash_used`: the hash is recorded for another step or ticket.
- */
 export type ClaimStepResult = 'claimed' | 'same' | 'step_taken' | 'hash_used';
 
-/** Records `txHash` (lowercased) as the transaction sent for one step, atomically. */
 export function claimTicketStep(input: {
   readonly ticketId: string;
   readonly stepIndex: number;
@@ -366,22 +372,28 @@ export function claimTicketStep(input: {
   const txHash = input.txHash.toLowerCase();
   const now = input.now ?? Date.now();
   return transaction(() => {
-    const existing = queryOne<StepRow>(
-      `SELECT ${STEP_COLUMNS} FROM execution_ticket_steps WHERE ticket_id = ? AND step_index = ?`,
+    const existing = queryOne<{ tx_hash: string | null; status: string }>(
+      `SELECT s.tx_hash, s.status
+         FROM execution_trxn_reference ref
+         JOIN trxn_status s ON s.id = ref.trxn_id
+        WHERE ref.execution_id = ? AND ref.step_index = ?`,
       [input.ticketId, input.stepIndex],
     );
-    if (existing) return existing.tx_hash === txHash && existing.status === 'submitted' ? 'same' : 'step_taken';
-    if (queryOne(`SELECT 1 FROM execution_ticket_steps WHERE tx_hash = ?`, [txHash])) return 'hash_used';
-    execute(
-      `INSERT INTO execution_ticket_steps (${STEP_COLUMNS})
-       VALUES (?, ?, ?, 'submitted', NULL, NULL, NULL, ?, ?)`,
-      [input.ticketId, input.stepIndex, txHash, now, now],
+    if (!existing) return 'step_taken';
+    if (existing.tx_hash) {
+      return existing.tx_hash === txHash && existing.status === 'submitted' ? 'same' : 'step_taken';
+    }
+    if (queryOne(`SELECT 1 FROM trxn_status WHERE tx_hash = ?`, [txHash])) return 'hash_used';
+    const { changes } = execute(
+      `UPDATE trxn_status
+          SET status = 'submitted', tx_hash = @txHash, updated_at = @now
+        WHERE id = (SELECT trxn_id FROM execution_trxn_reference WHERE execution_id = @ticketId AND step_index = @stepIndex)`,
+      { ticketId: input.ticketId, stepIndex: input.stepIndex, txHash, now },
     );
-    return 'claimed';
+    return changes === 1 ? 'claimed' : 'step_taken';
   });
 }
 
-/** Records what the chain says about a submitted step. `txHash` replaces the stored hash (a replacement). */
 export function settleTicketStep(input: {
   readonly ticketId: string;
   readonly stepIndex: number;
@@ -392,29 +404,34 @@ export function settleTicketStep(input: {
   readonly reasonCode?: string;
   readonly now?: number;
 }): void {
+  const now = input.now ?? Date.now();
   const { changes } = execute(
-    `UPDATE execution_ticket_steps
-        SET status = ?, tx_hash = ?, block_number = ?, nonce = ?, reason_code = ?, updated_at = ?
-      WHERE ticket_id = ? AND step_index = ? AND status = 'submitted'`,
-    [
-      input.status,
-      input.txHash.toLowerCase(),
-      input.blockNumber,
-      input.nonce,
-      input.reasonCode === undefined ? null : safeReasonCode(input.reasonCode),
-      input.now ?? Date.now(),
-      input.ticketId,
-      input.stepIndex,
-    ],
+    `UPDATE trxn_status
+        SET status = @status, tx_hash = @txHash, block_number = @blockNumber, nonce = @nonce,
+            reason_code = @reasonCode, updated_at = @now
+      WHERE id = (SELECT trxn_id FROM execution_trxn_reference WHERE execution_id = @ticketId AND step_index = @stepIndex)
+        AND status = 'submitted'`,
+    {
+      ticketId: input.ticketId,
+      stepIndex: input.stepIndex,
+      status: input.status,
+      txHash: input.txHash.toLowerCase(),
+      blockNumber: input.blockNumber,
+      nonce: input.nonce,
+      reasonCode: input.reasonCode === undefined ? null : safeReasonCode(input.reasonCode),
+      now,
+    },
   );
   if (changes !== 1) throw new ExecutionTicketError('invalid_transition', 'step is not waiting for verification');
 }
 
-/** Forgets a submitted step whose hash turned out not to belong to this ticket, so the right one can be sent. */
 export function releaseTicketStep(ticketId: string, stepIndex: number): void {
   execute(
-    `DELETE FROM execution_ticket_steps WHERE ticket_id = ? AND step_index = ? AND status = 'submitted'`,
-    [ticketId, stepIndex],
+    `UPDATE trxn_status
+        SET status = 'prepared', tx_hash = NULL, block_number = NULL, nonce = NULL, updated_at = ?
+      WHERE id = (SELECT trxn_id FROM execution_trxn_reference WHERE execution_id = ? AND step_index = ?)
+        AND status = 'submitted'`,
+    [Date.now(), ticketId, stepIndex],
   );
 }
 
@@ -432,6 +449,57 @@ function toStep(row: StepRow): ExecutionStepRecord {
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
+}
+
+// --- Direct TrxnStatus query utilities -------------------------------------------------------------------------------
+
+export interface TrxnStatusRecord {
+  readonly id: string;
+  readonly chainId: number;
+  readonly toAddress: string;
+  readonly value: string;
+  readonly data: string | null;
+  readonly status: string;
+  readonly txHash: string | null;
+  readonly gasFee: string | null;
+  readonly gasUsed: number | null;
+  readonly blockNumber: string | null;
+  readonly nonce: number | null;
+  readonly reasonCode: string | null;
+  readonly assetSymbol: string;
+  readonly balanceBefore: string | null;
+  readonly balanceAfter: string | null;
+  readonly amountChange: string | null;
+  readonly balanceChangesJson: string | null;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+}
+
+export function getTrxnStatus(id: string): TrxnStatusRecord | undefined {
+  return queryOne<TrxnStatusRecord>(
+    `SELECT id, chain_id AS chainId, to_address AS toAddress, value, data, status, tx_hash AS txHash,
+            gas_fee AS gasFee, gas_used AS gasUsed, block_number AS blockNumber, nonce, reason_code AS reasonCode,
+            asset_symbol AS assetSymbol, balance_before AS balanceBefore, balance_after AS balanceAfter,
+            amount_change AS amountChange, balance_changes_json AS balanceChangesJson, created_at AS createdAt,
+            updated_at AS updatedAt
+       FROM trxn_status WHERE id = ?`,
+    [id],
+  );
+}
+
+export function listTrxnForExecution(executionId: string): TrxnStatusRecord[] {
+  return query<TrxnStatusRecord>(
+    `SELECT s.id, s.chain_id AS chainId, s.to_address AS toAddress, s.value, s.data, s.status, s.tx_hash AS txHash,
+            s.gas_fee AS gasFee, s.gas_used AS gasUsed, s.block_number AS blockNumber, s.nonce, s.reason_code AS reasonCode,
+            s.asset_symbol AS assetSymbol, s.balance_before AS balanceBefore, s.balance_after AS balanceAfter,
+            s.amount_change AS amountChange, s.balance_changes_json AS balanceChangesJson, s.created_at AS createdAt,
+            s.updated_at AS updatedAt
+       FROM execution_trxn_reference ref
+       JOIN trxn_status s ON s.id = ref.trxn_id
+      WHERE ref.execution_id = ?
+      ORDER BY ref.step_index`,
+    [executionId],
+  );
 }
 
 /** The SQLite store as the execution service's ExecutionTicketStore. */

@@ -111,3 +111,59 @@ test('migration 14 creates execution_results and backfills tickets that were alr
   assert.equal(result.finishedAt, 1500);
   assert.deepEqual(result.steps.map((step: { stepIndex: number; txHash: string }) => [step.stepIndex, step.txHash]), [[1, '0xaa'], [2, '0xbb']]);
 });
+
+test('migration 24 refactors execution tables and renames orchestrator_runs to simulation_results', (t) => {
+  const db = new Database(':memory:');
+  t.after(() => db.close());
+  const logger = testLogger(testConfig({}));
+  runMigrations(db, APP_MIGRATIONS.slice(0, 23), logger);
+
+  // Seed old tables
+  db.prepare(`INSERT INTO orchestrator_runs (id, user_id, session_id, request_id, status, intent_hash, raw_json, final_json, created_at)
+    VALUES ('run-1', 'user-1', 'session-1', 'req-1', 'succeeded', '0xhash', '{}', '{"handoff":{}}', 1000)`).run();
+
+  db.prepare(`INSERT INTO execution_tickets (id, user_id, session_id, request_id, status, intent_hash, chain_id,
+      account_type, account_address, step_count, executed_steps, reason_code, simulated_block, created_at, updated_at, expires_at)
+    VALUES ('run-1', 'user-1', 'session-1', 'req-1', 'succeeded', '0xhash', 1, 'eoa', '0x01', 1, 1, NULL, '100', 1000, 1500, 2000)`).run();
+
+  db.prepare(`INSERT INTO execution_ticket_steps (ticket_id, step_index, tx_hash, status, block_number, nonce, reason_code, created_at, updated_at)
+    VALUES ('run-1', 1, '0xbeef', 'confirmed', '101', 0, NULL, 1100, 1200)`).run();
+
+  db.prepare(`INSERT INTO execution_results (ticket_id, status, result_json, created_at)
+    VALUES ('run-1', 'succeeded', '{}', 1500)`).run();
+
+  // Run migration 24
+  assert.deepEqual(runMigrations(db, APP_MIGRATIONS.slice(0, 24), logger), [24]);
+
+  // Check orchestrator_runs was renamed to simulation_results
+  const simRow = db.prepare('SELECT id, status FROM simulation_results WHERE id = ?').get('run-1') as { id: string; status: string };
+  assert.ok(simRow);
+  assert.equal(simRow.status, 'succeeded');
+
+  // Check trxn_status table
+  const trxnRow = db.prepare('SELECT id, chain_id, status, tx_hash, asset_symbol FROM trxn_status WHERE tx_hash = ?').get('0xbeef') as {
+    id: string; chain_id: number; status: string; tx_hash: string; asset_symbol: string;
+  };
+  assert.ok(trxnRow);
+  assert.equal(trxnRow.chain_id, 1);
+  assert.equal(trxnRow.status, 'confirmed');
+  assert.equal(trxnRow.asset_symbol, 'ETH');
+
+  // Check execution_trxn_reference table
+  const refRow = db.prepare('SELECT execution_id, trxn_id, step_index, user_id, execution_status FROM execution_trxn_reference WHERE execution_id = ?').get('run-1') as {
+    execution_id: string; trxn_id: string; step_index: number; user_id: string; execution_status: string;
+  };
+  assert.ok(refRow);
+  assert.equal(refRow.execution_id, 'run-1');
+  assert.equal(refRow.trxn_id, trxnRow.id);
+  assert.equal(refRow.step_index, 1);
+  assert.equal(refRow.user_id, 'user-1');
+  assert.equal(refRow.execution_status, 'succeeded');
+
+  // Check old tables are dropped
+  const tables = (db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all() as Array<{ name: string }>).map((t) => t.name);
+  assert.ok(!tables.includes('orchestrator_runs'), 'orchestrator_runs is gone');
+  assert.ok(!tables.includes('execution_tickets'), 'execution_tickets is gone');
+  assert.ok(!tables.includes('execution_ticket_steps'), 'execution_ticket_steps is gone');
+  assert.ok(!tables.includes('execution_results'), 'execution_results is gone');
+});

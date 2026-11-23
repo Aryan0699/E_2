@@ -60,7 +60,7 @@ after(() => {
 
 const TABLES = [
   'agent_steps', 'agent_messages', 'agent_runs', 'agent_sessions',
-  'execution_results', 'execution_ticket_steps', 'execution_tickets', 'orchestrator_runs',
+  'execution_trxn_reference', 'trxn_status', 'simulation_results',
 ] as const;
 
 beforeEach(() => {
@@ -100,23 +100,23 @@ function seedChat(sessionId: string, owner: string | null, runs = 2): void {
 function seedTransaction(sessionId: string, userId: string): string {
   seq += 1;
   const id = `ticket-${seq}`;
+  const trxnId = `trx-${seq}`;
   execute(
-    `INSERT INTO orchestrator_runs (id, user_id, session_id, request_id, status, raw_json, final_json, created_at)
+    `INSERT INTO simulation_results (id, user_id, session_id, request_id, status, raw_json, final_json, created_at)
      VALUES (?, ?, ?, ?, 'execution_succeeded', '{}', '{}', ?)`,
     [id, userId, sessionId, `req-${seq}`, NOW],
   );
   execute(
-    `INSERT INTO execution_tickets (id, user_id, session_id, request_id, status, intent_hash, chain_id,
-       account_type, account_address, step_count, created_at, updated_at, expires_at)
-     VALUES (?, ?, ?, ?, 'succeeded', '0xhash', 1, 'eoa', '0x0000000000000000000000000000000000000001', 1, ?, ?, ?)`,
-    [id, userId, sessionId, `req-${seq}`, NOW, NOW, NOW],
+    `INSERT INTO trxn_status (id, chain_id, to_address, value, status, tx_hash, created_at, updated_at)
+     VALUES (?, 1, '0x0000000000000000000000000000000000000001', '0', 'confirmed', ?, ?, ?)`,
+    [trxnId, `0x${String(seq).padStart(64, '0')}`, NOW, NOW],
   );
   execute(
-    `INSERT INTO execution_ticket_steps (ticket_id, step_index, tx_hash, status, created_at, updated_at)
-     VALUES (?, 1, ?, 'confirmed', ?, ?)`,
-    [id, `0x${String(seq).padStart(64, '0')}`, NOW, NOW],
+    `INSERT INTO execution_trxn_reference (execution_id, trxn_id, step_index, user_id, session_id, execution_status,
+       step_count, executed_steps, expires_at, created_at, updated_at)
+     VALUES (?, ?, 1, ?, ?, 'succeeded', 1, 1, ?, ?, ?)`,
+    [id, trxnId, userId, sessionId, NOW, NOW, NOW],
   );
-  execute(`INSERT INTO execution_results (ticket_id, status, result_json, created_at) VALUES (?, 'succeeded', '{}', ?)`, [id, NOW]);
   return id;
 }
 
@@ -130,7 +130,7 @@ function snapshot(sessionId: string) {
     messages: count('agent_messages', 'session_id = ?', [sessionId]),
     runs: count('agent_runs', 'session_id = ?', [sessionId]),
     steps: count('agent_steps', 'run_id IN (SELECT id FROM agent_runs WHERE session_id = ?)', [sessionId]),
-    tickets: count('execution_tickets', 'session_id = ?', [sessionId]),
+    tickets: count('execution_trxn_reference', 'session_id = ?', [sessionId]),
   };
 }
 
@@ -168,7 +168,7 @@ describe('chatHistoryRepository.deleteSession', () => {
 
     assert.equal(result.kind, 'deleted');
     assert.deepEqual(result.kind === 'deleted' && result.deleted.transactions, {
-      tickets: 2, ticketSteps: 2, results: 2, orchestratorRuns: 2,
+      tickets: 2, ticketSteps: 2, results: 0, orchestratorRuns: 2,
     });
     for (const table of TABLES) assert.equal(count(table), 0, `${table} is empty`);
   });
@@ -205,10 +205,9 @@ describe('chatHistoryRepository.deleteSession', () => {
     seedTransaction('chat-a', 'alice');
     const bobs = seedTransaction('chat-a', 'bob');
     chatHistoryRepository.deleteSession({ sessionId: 'chat-a', userId: 'alice', includeTransactions: true });
-    const left = count('execution_tickets', 'id = ?', [bobs]);
+    const left = count('execution_trxn_reference', 'execution_id = ?', [bobs]);
     show(`${C.cyan}bob's ticket in chat-a after alice deletes${C.reset} → ${left === 1 ? 'kept' : 'DELETED'}`);
     assert.equal(left, 1);
-    assert.equal(count('execution_results', 'ticket_id = ?', [bobs]), 1);
   });
 
   test('all-or-nothing: if any delete fails, nothing is removed', () => {
@@ -216,7 +215,7 @@ describe('chatHistoryRepository.deleteSession', () => {
     seedTransaction('chat-a', 'alice');
     const before = snapshot('chat-a');
     // Make the very last delete fail, after the chat rows were already deleted inside the transaction.
-    execute(`CREATE TEMP TRIGGER fail_last BEFORE DELETE ON orchestrator_runs BEGIN SELECT RAISE(ABORT, 'boom'); END`);
+    execute(`CREATE TEMP TRIGGER fail_last BEFORE DELETE ON simulation_results BEGIN SELECT RAISE(ABORT, 'boom'); END`);
     try {
       assert.throws(() =>
         chatHistoryRepository.deleteSession({ sessionId: 'chat-a', userId: 'alice', includeTransactions: true }),
@@ -309,7 +308,7 @@ describe('DELETE /chat/sessions/:sessionId', () => {
     const res = await del('/chat/sessions/chat-a?transactions=true', 'alice');
     assert.equal(res.status, 200);
     assert.equal(res.json.includeTransactions, true);
-    assert.deepEqual(res.json.deleted.transactions, { tickets: 1, ticketSteps: 1, results: 1, orchestratorRuns: 1 });
+    assert.deepEqual(res.json.deleted.transactions, { tickets: 1, ticketSteps: 1, results: 0, orchestratorRuns: 1 });
     assert.equal(snapshot('chat-a').tickets, 0);
   });
 

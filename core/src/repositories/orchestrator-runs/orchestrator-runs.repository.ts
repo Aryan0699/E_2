@@ -65,14 +65,14 @@ export interface SaveOrchestratorRunInput {
 }
 
 /**
- * Stores one finished run in orchestrator_runs. Call it after Orchestrator.run() returns; a run is written once and
+ * Stores one finished run in simulation_results (formerly orchestrator_runs). Call it after Orchestrator.run() returns; a run is written once and
  * never updated. Returns the row id (the run's runId).
  */
 export function saveOrchestratorRun(input: SaveOrchestratorRunInput): string {
   const { run, raw, context } = input;
   const id = run.hostOnly.runId;
   execute(
-    `INSERT INTO orchestrator_runs (${COLUMNS})
+    `INSERT INTO simulation_results (${COLUMNS})
      VALUES (@id, @userId, @sessionId, @requestId, @status, @intentHash, @raw, @final, @createdAt)`,
     {
       id,
@@ -89,19 +89,25 @@ export function saveOrchestratorRun(input: SaveOrchestratorRunInput): string {
   return id;
 }
 
+export const saveSimulationResult = saveOrchestratorRun;
+
 export function getOrchestratorRun(id: string): OrchestratorRunRecord | undefined {
-  const row = queryOne<Row>(`SELECT ${COLUMNS} FROM orchestrator_runs WHERE id = ?`, [id]);
+  const row = queryOne<Row>(`SELECT ${COLUMNS} FROM simulation_results WHERE id = ?`, [id]);
   return row ? toRecord(row) : undefined;
 }
+
+export const getSimulationResult = getOrchestratorRun;
 
 /** A user's runs, newest first. */
 export function listOrchestratorRunsForUser(userId: string, limit = 50): OrchestratorRunRecord[] {
   const safeLimit = Number.isSafeInteger(limit) && limit > 0 ? Math.min(limit, 500) : 50;
   return query<Row>(
-    `SELECT ${COLUMNS} FROM orchestrator_runs WHERE user_id = ? ORDER BY created_at DESC, id LIMIT ?`,
+    `SELECT ${COLUMNS} FROM simulation_results WHERE user_id = ? ORDER BY created_at DESC, id LIMIT ?`,
     [userId, safeLimit],
   ).map(toRecord);
 }
+
+export const listSimulationResultsForUser = listOrchestratorRunsForUser;
 
 function toRecord(row: Row): OrchestratorRunRecord {
   const final = fromJsonString<StoredHostRecord>(row.final_json);

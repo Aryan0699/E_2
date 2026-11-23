@@ -511,4 +511,111 @@ export const APP_MIGRATIONS: readonly Migration[] = [
       CREATE INDEX phonebook_blocked_lookup ON phonebook_blocked(user_id, wallet_id);
     `),
   },
+  {
+    version: 24,
+    name: 'refactor_execution_tables_and_simulation_results',
+    up: (db) => db.exec(`
+      -- 1. Rename orchestrator_runs to simulation_results
+      ALTER TABLE orchestrator_runs RENAME TO simulation_results;
+
+      -- 2. Create trxn_status table
+      CREATE TABLE trxn_status (
+        id                    TEXT    PRIMARY KEY,
+        chain_id              INTEGER NOT NULL,
+        to_address            TEXT    NOT NULL,
+        value                 TEXT    NOT NULL,
+        data                  TEXT,
+        status                TEXT    NOT NULL CHECK (status IN ('prepared', 'submitted', 'confirmed', 'reverted', 'mismatch', 'failed')),
+        tx_hash               TEXT    UNIQUE,
+        gas_fee               TEXT,
+        gas_used              INTEGER,
+        block_number          TEXT,
+        nonce                 INTEGER,
+        reason_code           TEXT,
+        asset_symbol          TEXT    DEFAULT 'ETH',
+        balance_before        TEXT,
+        balance_after         TEXT,
+        amount_change         TEXT,
+        balance_changes_json  TEXT    CHECK (balance_changes_json IS NULL OR json_valid(balance_changes_json)),
+        created_at            INTEGER NOT NULL,
+        updated_at            INTEGER NOT NULL
+      );
+      CREATE INDEX trxn_status_hash ON trxn_status(tx_hash);
+      CREATE INDEX trxn_status_state ON trxn_status(status);
+
+      -- 3. Create execution_trxn_reference table
+      CREATE TABLE execution_trxn_reference (
+        execution_id          TEXT    NOT NULL REFERENCES simulation_results(id) ON DELETE CASCADE,
+        trxn_id               TEXT    NOT NULL REFERENCES trxn_status(id) ON DELETE CASCADE,
+        step_index            INTEGER NOT NULL CHECK (step_index BETWEEN 1 AND 10),
+        user_id               TEXT    NOT NULL,
+        session_id            TEXT    NOT NULL,
+        execution_status      TEXT    NOT NULL CHECK (execution_status IN ('awaiting_approval', 'approved', 'executing', 'succeeded', 'failed', 'rejected', 'expired')),
+        step_count            INTEGER NOT NULL DEFAULT 1,
+        executed_steps        INTEGER NOT NULL DEFAULT 0,
+        reason_code           TEXT,
+        expires_at            INTEGER NOT NULL,
+        created_at            INTEGER NOT NULL,
+        updated_at            INTEGER NOT NULL,
+        PRIMARY KEY (execution_id, step_index)
+      );
+      CREATE INDEX execution_trxn_ref_user ON execution_trxn_reference(user_id, created_at DESC);
+      CREATE INDEX execution_trxn_ref_exec ON execution_trxn_reference(execution_id);
+
+      -- 4. Migrate any existing data from execution_ticket_steps & execution_tickets if they exist
+      INSERT OR IGNORE INTO trxn_status (
+        id, chain_id, to_address, value, data, status, tx_hash,
+        gas_fee, gas_used, block_number, nonce, reason_code,
+        asset_symbol, balance_before, balance_after, amount_change, balance_changes_json,
+        created_at, updated_at
+      )
+      SELECT
+        s.ticket_id || ':' || s.step_index,
+        t.chain_id,
+        t.account_address,
+        '0',
+        NULL,
+        s.status,
+        s.tx_hash,
+        NULL,
+        NULL,
+        s.block_number,
+        s.nonce,
+        s.reason_code,
+        'ETH',
+        NULL,
+        NULL,
+        NULL,
+        NULL,
+        s.created_at,
+        s.updated_at
+      FROM execution_ticket_steps s
+      JOIN execution_tickets t ON t.id = s.ticket_id;
+
+      INSERT OR IGNORE INTO execution_trxn_reference (
+        execution_id, trxn_id, step_index, user_id, session_id, execution_status,
+        step_count, executed_steps, reason_code, expires_at, created_at, updated_at
+      )
+      SELECT
+        s.ticket_id,
+        s.ticket_id || ':' || s.step_index,
+        s.step_index,
+        t.user_id,
+        t.session_id,
+        t.status,
+        t.step_count,
+        t.executed_steps,
+        t.reason_code,
+        t.expires_at,
+        s.created_at,
+        s.updated_at
+      FROM execution_ticket_steps s
+      JOIN execution_tickets t ON t.id = s.ticket_id;
+
+      -- 5. Drop the 3 replaced tables
+      DROP TABLE IF EXISTS execution_results;
+      DROP TABLE IF EXISTS execution_ticket_steps;
+      DROP TABLE IF EXISTS execution_tickets;
+    `),
+  },
 ];
