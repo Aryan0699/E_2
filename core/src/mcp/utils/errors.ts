@@ -132,6 +132,13 @@ export const ERROR_CATALOG = {
       "Use the ticketId returned by propose_transaction in this conversation. Do not guess or reuse ids; " +
       "if you no longer have it, propose the transaction again.",
   },
+  SIMULATION_NOT_FOUND: {
+    category: "not_found",
+    retryable: false,
+    hint:
+      "Use a simulationId (or ticketId) returned in this conversation, or call simulation_result without an id " +
+      "to list this user's recent simulations. Do not guess ids.",
+  },
   RUN_NOT_SAVED: {
     category: "upstream_error",
     retryable: true,

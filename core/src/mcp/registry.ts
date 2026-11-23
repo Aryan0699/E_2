@@ -13,6 +13,9 @@ import { readChain, ReadChainSchema, READ_CHAIN_DESCRIPTION } from "./mcp_tools/
 import { extract, ExtractSchema } from "./mcp_tools/extract.js";
 import { proposeTransaction, ProposeTransactionSchema } from "./mcp_tools/propose_transaction.js";
 import { executionStatus, ExecutionStatusSchema } from "./mcp_tools/execution_status.js";
+import { simulateTransaction, SimulateTransactionSchema } from "./mcp_tools/simulate_transaction.js";
+import { simulationResult, SimulationResultSchema } from "./mcp_tools/simulation_result.js";
+import { executionTransactions, ExecutionTransactionsSchema } from "./mcp_tools/execution_transactions.js";
 
 export const tools: ToolDef[] = [
   defineTool({
@@ -133,5 +136,38 @@ export const tools: ToolDef[] = [
       "Pass the ticketId from propose_transaction. Read-only; you cannot approve or send through it.",
     inputSchema: ExecutionStatusSchema.shape,
     handler: executionStatus,
+  }),
+  defineTool({
+    name: "simulate_transaction",
+    description:
+      "Dry run: checks a transaction against the user's policies and simulates every step on a private copy of " +
+      "the chain, WITHOUT proposing it. Same arguments as propose_transaction. Use when the user asks what would " +
+      "happen, whether something would go through, or wants to test before sending. Nothing is created that the " +
+      "user could approve or sign. On status simulation_passed, report the simulation digest and droppedSteps; to " +
+      "actually send it, call propose_transaction with the same arguments. Any other status: explain it using the " +
+      "stage and reasonCode; never retry with different values to get around a deny. Keep the simulationId to " +
+      "look the result up again with simulation_result.",
+    inputSchema: SimulateTransactionSchema.shape,
+    handler: simulateTransaction,
+  }),
+  defineTool({
+    name: "simulation_result",
+    description:
+      "Looks up a stored simulation for this user: pass a simulationId from simulate_transaction or a ticketId " +
+      "from propose_transaction. kind is dry_run (never signable) or proposal (has a ticket: follow it with " +
+      "execution_status). Omit simulationId to list the user's most recent simulations (limit, default 5). " +
+      "Statuses and codes only. Read-only.",
+    inputSchema: SimulationResultSchema.shape,
+    handler: simulationResult,
+  }),
+  defineTool({
+    name: "execution_transactions",
+    description:
+      "Shows each transaction of a proposed execution, in order: stepIndex, status (not_sent, submitted, " +
+      "confirmed, reverted, mismatch) and reasonCode, plus the overall status like execution_status. Pass the " +
+      "ticketId from propose_transaction. Use when the user asks which steps went through or which one failed. " +
+      "Read-only; you cannot approve or send through it.",
+    inputSchema: ExecutionTransactionsSchema.shape,
+    handler: executionTransactions,
   }),
 ];

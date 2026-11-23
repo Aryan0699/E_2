@@ -39,6 +39,15 @@ const EnvSchema = z.object({
   MCP_ARGS: jsonStringArray.default(["--env-file-if-exists=.env", "--import", "tsx", "src/mcp/server.ts"]),
   MCP_CWD: z.string().default("../../core"),
   MCP_ALLOWED_TOOLS: csv.default(["read_chain", "get_abi", "get_sol_code", "fiat_fetch"]),
+  // Trusted identity for the transaction tools (propose/simulate_transaction, simulation_result, execution_status,
+  // execution_transactions). Forwarded to the MCP server's environment, never shown to the model. Without a user id
+  // those tools stay disabled on the server. The CLI fills MCP_HOST_SESSION_ID with its own session when unset.
+  MCP_HOST_USER_ID: z.string().max(1024).optional(),
+  MCP_HOST_SESSION_ID: z.string().max(1024).optional(),
+  MCP_HOST_WALLET_ID: z.string().max(1024).optional(),
+  MCP_HOST_SOURCE: z.string().max(64).optional(),
+  MCP_HOST_ACCOUNT_ADDRESS: z.string().regex(/^0x[0-9a-fA-F]{40}$/).optional(),
+  MCP_HOST_ACCOUNT_TYPE: z.enum(["eoa", "simple", "kernel"]).optional(),
 
   STORE: z.enum(["memory", "sqlite", "core-db"]).default("core-db"),
   SQLITE_PATH: z.string().min(1).default("./data/agent.db"),
@@ -57,7 +66,8 @@ const EnvSchema = z.object({
 
 export interface AppConfig {
   openai: { apiKey: string; model: string; baseURL: string | null; api: "responses" | "chat_completions" };
-  mcp: { command: string; args: string[]; cwd: string; allowedTools: string[] };
+  /** env: host identity for the MCP server process (MCP_HOST_*); empty when not configured. */
+  mcp: { command: string; args: string[]; cwd: string; allowedTools: string[]; env: Record<string, string> };
   store: { kind: "memory" | "sqlite" | "core-db"; sqlitePath: string; coreRoot: string; historyLimit: number };
   executor: { maxTurns: number };
   planner: { maxSteps: number };
@@ -79,12 +89,42 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       baseURL: e.OPENAI_BASE_URL ?? null,
       api: e.OPENAI_API ?? (e.OPENAI_BASE_URL ? "chat_completions" : "responses"),
     },
-    mcp: { command: e.MCP_COMMAND, args: e.MCP_ARGS, cwd: path.resolve(PACKAGE_ROOT, e.MCP_CWD), allowedTools: e.MCP_ALLOWED_TOOLS },
+    mcp: {
+      command: e.MCP_COMMAND,
+      args: e.MCP_ARGS,
+      cwd: path.resolve(PACKAGE_ROOT, e.MCP_CWD),
+      allowedTools: e.MCP_ALLOWED_TOOLS,
+      env: hostEnv(e),
+    },
     store: { kind: e.STORE, sqlitePath: path.resolve(PACKAGE_ROOT, e.SQLITE_PATH), coreRoot: path.resolve(PACKAGE_ROOT, e.CORE_ROOT), historyLimit: e.HISTORY_LIMIT },
     executor: { maxTurns: e.EXECUTOR_MAX_TURNS },
     planner: { maxSteps: e.PLANNER_MAX_STEPS },
     clarify: { ttlMs: e.CLARIFY_TTL_MS, maxQuestions: e.CLARIFY_MAX_QUESTIONS },
   };
+}
+
+const HOST_KEYS = [
+  "MCP_HOST_USER_ID",
+  "MCP_HOST_SESSION_ID",
+  "MCP_HOST_WALLET_ID",
+  "MCP_HOST_SOURCE",
+  "MCP_HOST_ACCOUNT_ADDRESS",
+  "MCP_HOST_ACCOUNT_TYPE",
+] as const;
+
+function hostEnv(e: z.infer<typeof EnvSchema>): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const key of HOST_KEYS) {
+    const value = e[key];
+    if (value !== undefined) out[key] = value;
+  }
+  return out;
+}
+
+/** The config for one chat session: the MCP server is told which session its transaction tools act for. */
+export function withHostSession(config: AppConfig, sessionId: string): AppConfig {
+  if (!config.mcp.env["MCP_HOST_USER_ID"] || config.mcp.env["MCP_HOST_SESSION_ID"]) return config;
+  return { ...config, mcp: { ...config.mcp, env: { ...config.mcp.env, MCP_HOST_SESSION_ID: sessionId } } };
 }
 
 export function requireApiKey(config: AppConfig): void {

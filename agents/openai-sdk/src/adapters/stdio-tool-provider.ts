@@ -12,6 +12,11 @@ export interface StdioToolProviderOptions {
   args: string[];
   cwd: string;
   allowedTools: string[];
+  /**
+   * Extra environment for the server process (e.g. the trusted MCP_HOST_* identity). The SDK merges it over its
+   * minimal default environment; the server also loads its own .env.
+   */
+  env?: Record<string, string>;
   name?: string;
 }
 
@@ -29,6 +34,7 @@ export class StdioToolProvider implements ToolProvider {
       args: opts.args,
       cwd: path.resolve(opts.cwd),
       cacheToolsList: true,
+      ...(opts.env && Object.keys(opts.env).length > 0 ? { env: opts.env } : {}),
       ...(toolFilter ? { toolFilter } : {}),
     });
   }

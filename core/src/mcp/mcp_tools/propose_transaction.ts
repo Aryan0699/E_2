@@ -102,6 +102,30 @@ export function createProposeTransactionRuntime(options: {
 }
 
 /**
+ * Turns validated model arguments into the intent the orchestrator checks. The host's account wins over the model's
+ * and the host makes the request id. Shared with simulate_transaction so both tools check exactly the same intent.
+ */
+export async function buildProposedIntent(
+  input: ProposeTransactionInput,
+  host: Pick<ProposeTransactionRuntime, "getAccount" | "newRequestId">,
+): Promise<UnresolvedExecutionIntent> {
+  const account = (await host.getAccount?.()) ?? input.account;
+  if (!account) {
+    throw new ToolError("INVALID_INPUT", "No account to send from.", {
+      details: [{ field: "account", issue: "required when the app has no connected wallet" }],
+      hint: "Ask the user which of their accounts to use, or to connect their wallet. Do not guess an address.",
+    });
+  }
+  return {
+    version: "1",
+    requestId: host.newRequestId?.() ?? `req-${randomUUID()}`,
+    chainId: input.chainId,
+    account,
+    steps: input.steps.map((step) => ({ ...step, data: step.data ?? "0x" })),
+  };
+}
+
+/**
  * Returns the orchestrator's model-facing result as is: statuses, codes and counts only. On `awaiting_signature` it
  * holds the ticketId; approval and signing then happen in the user's app, never through a tool.
  */
@@ -120,21 +144,7 @@ export async function proposeTransaction(
   const current = runtime;
 
   const context = await current.getContext();
-  const account = (await current.getAccount?.()) ?? parsed.data.account;
-  if (!account) {
-    throw new ToolError("INVALID_INPUT", "No account to send from.", {
-      details: [{ field: "account", issue: "required when the app has no connected wallet" }],
-      hint: "Ask the user which of their accounts to use, or to connect their wallet. Do not guess an address.",
-    });
-  }
-
-  const intent: UnresolvedExecutionIntent = {
-    version: "1",
-    requestId: current.newRequestId?.() ?? `req-${randomUUID()}`,
-    chainId: parsed.data.chainId,
-    account,
-    steps: parsed.data.steps.map((step) => ({ ...step, data: step.data ?? "0x" })),
-  };
+  const intent = await buildProposedIntent(parsed.data, current);
 
   const run = await current.orchestrator.prepare(intent, context);
   // Last point to stop: a stop during the checks saves nothing. Once saving starts it runs to the end

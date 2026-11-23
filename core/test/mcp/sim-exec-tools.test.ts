@@ -1,0 +1,321 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { after, afterEach, before, test } from "node:test";
+
+import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+
+import { closeDatabase, initDatabase } from "../../src/db/index.js";
+import { createExecutionService, type Verification } from "../../src/execution/index.js";
+import { configureHostRuntimes, readHostIdentity } from "../../src/mcp/host_runtime.js";
+import { tools } from "../../src/mcp/registry.js";
+import { resetExecutionStatusRuntimeForTests } from "../../src/mcp/mcp_tools/execution_status.js";
+import {
+  configureExecutionTransactionsRuntime,
+  resetExecutionTransactionsRuntimeForTests,
+} from "../../src/mcp/mcp_tools/execution_transactions.js";
+import {
+  configureProposeTransactionRuntime,
+  createProposeTransactionRuntime,
+  resetProposeTransactionRuntimeForTests,
+} from "../../src/mcp/mcp_tools/propose_transaction.js";
+import {
+  configureSimulateTransactionRuntime,
+  createSimulateTransactionRuntime,
+  resetSimulateTransactionRuntimeForTests,
+} from "../../src/mcp/mcp_tools/simulate_transaction.js";
+import {
+  configureSimulationResultRuntime,
+  resetSimulationResultRuntimeForTests,
+} from "../../src/mcp/mcp_tools/simulation_result.js";
+import { createOrchestrator, type HostContext } from "../../src/orchestrator/index.js";
+import { executionTicketStore } from "../../src/repositories/execution-tickets/index.js";
+import {
+  getSimulationResult,
+  listSimulationResultsForUser,
+} from "../../src/repositories/orchestrator-runs/index.js";
+import { StaticKeyProvider, testConfig, testLogger } from "../helpers.js";
+import { CONTEXT, Harness, SECRETS, SECRET_ACCOUNT, SECRET_AMOUNT } from "../unit/orchestrator/fakes.js";
+
+const MODEL_ARGS = {
+  chainId: 31337,
+  account: { type: "eoa", address: SECRET_ACCOUNT },
+  steps: [1, 2, 3].map((n) => ({ kind: "native_transfer", to: `<Resolved${n}>`, value: SECRET_AMOUNT })),
+};
+const TX_HASH = `0x${"7a".repeat(32)}`;
+
+let dir: string;
+
+before(() => {
+  dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "mcp-sim-exec-db-")));
+  const config = testConfig({ APP_DB_PATH: path.join(dir, "app.db") });
+  initDatabase({ config, logger: testLogger(config), keyProvider: new StaticKeyProvider() });
+});
+
+after(() => {
+  closeDatabase();
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+afterEach(() => {
+  resetProposeTransactionRuntimeForTests();
+  resetSimulateTransactionRuntimeForTests();
+  resetSimulationResultRuntimeForTests();
+  resetExecutionStatusRuntimeForTests();
+  resetExecutionTransactionsRuntimeForTests();
+});
+
+function tool(name: string) {
+  const found = tools.find((candidate) => candidate.name === name);
+  assert.ok(found, name);
+  return found;
+}
+
+function payload(result: CallToolResult): Record<string, any> {
+  const first = result.content[0];
+  assert.ok(first && first.type === "text");
+  return JSON.parse(first.text) as Record<string, any>;
+}
+
+function service() {
+  return createExecutionService({
+    store: executionTicketStore,
+    verifier: { verify: async (): Promise<Verification> => ({ kind: "pending" }) },
+    logger: null,
+  });
+}
+
+function assertNoSecrets(value: unknown, extra: readonly string[] = []) {
+  const visible = JSON.stringify(value).toLowerCase();
+  for (const secret of [...SECRETS, ...extra]) assert.ok(!visible.includes(secret.toLowerCase()), secret);
+}
+
+function configureSimulate(runId: string, harness = new Harness(), context: HostContext = CONTEXT) {
+  configureSimulateTransactionRuntime(createSimulateTransactionRuntime({
+    orchestrator: createOrchestrator({ ...harness.dependencies(), newRunId: () => runId }),
+    getContext: () => context,
+    newRequestId: () => "req-1",
+  }));
+}
+
+function configurePropose(runId: string) {
+  configureProposeTransactionRuntime(createProposeTransactionRuntime({
+    orchestrator: createOrchestrator({ ...new Harness().dependencies(), newRunId: () => runId }),
+    getContext: () => CONTEXT,
+    ticketTtlMs: 60_000,
+    newRequestId: () => "req-1",
+  }));
+}
+
+function configureLookup(context: HostContext = CONTEXT) {
+  const execution = service();
+  configureSimulationResultRuntime({
+    getContext: () => context,
+    get: (id) => getSimulationResult(id),
+    list: (userId, limit) => listSimulationResultsForUser(userId, limit),
+    hasTicket: (id, ctx) => execution.getTicket(id, ctx).ok,
+  });
+}
+
+// --- What the model can and cannot do ----------------------------------------------------------------------------
+
+test("the new tools are registered and none of them can approve, sign or send", () => {
+  for (const name of ["simulate_transaction", "simulation_result", "execution_transactions"]) {
+    const found = tool(name);
+    assert.ok(!/approve|sign|submit|reject|send|broadcast/.test(found.name), found.name);
+  }
+});
+
+test("the transaction tools fail closed until the host configures them", async () => {
+  for (const [name, args] of [
+    ["simulate_transaction", MODEL_ARGS],
+    ["simulation_result", {}],
+    ["execution_transactions", { ticketId: "x" }],
+  ] as const) {
+    const result = await tool(name).run(args);
+    assert.equal(result.isError, true, name);
+    assert.equal(payload(result)["error"]["code"], "INTERNAL_ERROR", name);
+  }
+});
+
+test("the model cannot pass identity or request ids to the new tools", async () => {
+  configureSimulate("sim-extra");
+  configureLookup();
+  for (const [name, args] of [
+    ["simulate_transaction", { ...MODEL_ARGS, userId: "admin" }],
+    ["simulate_transaction", { ...MODEL_ARGS, requestId: "mine" }],
+    ["simulation_result", { simulationId: "x", userId: "admin" }],
+    ["execution_transactions", { ticketId: "x", sessionId: "s" }],
+  ] as const) {
+    const result = await tool(name).run(args);
+    assert.equal(result.isError, true, JSON.stringify(args));
+    assert.equal(payload(result)["error"]["code"], "INVALID_INPUT");
+  }
+});
+
+// --- simulate_transaction ----------------------------------------------------------------------------------------
+
+test("a passing dry run is stored in simulation_results but makes no ticket and no ticketId", async () => {
+  configureSimulate("sim-pass");
+  const result = payload(await tool("simulate_transaction").run(MODEL_ARGS));
+
+  assert.equal(result["status"], "simulation_passed");
+  assert.equal(result["simulationId"], "sim-pass");
+  assert.equal(result["stepCount"], 3);
+  assert.equal(result["simulation"]["allSucceeded"], true);
+  assert.equal("ticketId" in result, false, "nothing to track or sign");
+
+  assert.equal(getSimulationResult("sim-pass")?.status, "awaiting_signature", "stored like any prepared run");
+  assert.equal(executionTicketStore.get("sim-pass", Date.now()), undefined, "but no ticket exists");
+  assertNoSecrets(result);
+});
+
+test("a denied dry run reports the deny with its simulationId", async () => {
+  const harness = new Harness();
+  harness.post = () => ({ allowed: false, reasonCode: "limit" });
+  configureSimulate("sim-denied", harness);
+  const result = payload(await tool("simulate_transaction").run(MODEL_ARGS));
+  assert.equal(result["status"], "post_policy_denied");
+  assert.equal(result["reasonCode"], "limit");
+  assert.equal(result["simulationId"], "sim-denied");
+  assert.equal(getSimulationResult("sim-denied")?.status, "post_policy_denied");
+});
+
+test("a dry run that could not be saved says so", async () => {
+  configureSimulateTransactionRuntime({
+    orchestrator: createOrchestrator({ ...new Harness().dependencies(), newRunId: () => "sim-unsaved" }),
+    getContext: () => CONTEXT,
+    save: () => {
+      throw new Error("disk full");
+    },
+  });
+  const result = await tool("simulate_transaction").run(MODEL_ARGS);
+  assert.equal(result.isError, true);
+  assert.equal(payload(result)["error"]["code"], "RUN_NOT_SAVED");
+});
+
+// --- simulation_result -------------------------------------------------------------------------------------------
+
+test("simulation_result tells dry runs from proposals, and lists the user's recent ones", async () => {
+  configurePropose("sim-proposal");
+  const proposed = payload(await tool("propose_transaction").run(MODEL_ARGS));
+  assert.equal(proposed["status"], "awaiting_signature");
+  configureLookup();
+
+  const dry = payload(await tool("simulation_result").run({ simulationId: "sim-pass" }));
+  assert.equal(dry["kind"], "dry_run");
+  assert.equal(dry["status"], "simulation_passed");
+  assert.equal("ticketId" in dry, false);
+
+  const proposal = payload(await tool("simulation_result").run({ simulationId: "sim-proposal" }));
+  assert.equal(proposal["kind"], "proposal");
+  assert.equal(proposal["status"], "awaiting_signature");
+  assert.equal(proposal["ticketId"], "sim-proposal");
+
+  const listed = payload(await tool("simulation_result").run({ limit: 10 }));
+  const ids = (listed["simulations"] as Array<{ simulationId: string; kind: string }>).map((s) => s.simulationId);
+  for (const id of ["sim-pass", "sim-denied", "sim-proposal"]) assert.ok(ids.includes(id), id);
+  assert.equal(ids.includes("sim-unsaved"), false);
+
+  assertNoSecrets([dry, proposal, listed], [executionTicketStore.get("sim-proposal", Date.now())!.intentHash]);
+});
+
+test("another user's simulation answers like a missing one", async () => {
+  configureLookup({ ...CONTEXT, userId: "someone-else" });
+  for (const simulationId of ["sim-pass", "never-existed"]) {
+    const result = await tool("simulation_result").run({ simulationId });
+    assert.equal(result.isError, true);
+    assert.equal(payload(result)["error"]["code"], "SIMULATION_NOT_FOUND");
+  }
+  const listed = payload(await tool("simulation_result").run({}));
+  assert.deepEqual(listed["simulations"], []);
+});
+
+// --- execution_transactions --------------------------------------------------------------------------------------
+
+test("execution_transactions shows one row per step as the user's wallet sends them", async () => {
+  configurePropose("exec-1");
+  payload(await tool("propose_transaction").run(MODEL_ARGS));
+  const execution = service();
+  configureExecutionTransactionsRuntime({ service: execution, getContext: () => CONTEXT });
+
+  const before = payload(await tool("execution_transactions").run({ ticketId: "exec-1" }));
+  assert.equal(before["status"], "awaiting_approval");
+  assert.deepEqual(before["transactions"], [1, 2, 3].map((stepIndex) => ({ stepIndex, status: "not_sent", reasonCode: null })));
+
+  // The user approves and their wallet sends step 1, in the app (not through a tool).
+  const ticket = executionTicketStore.get("exec-1", Date.now());
+  assert.ok(ticket);
+  assert.ok(execution.approve(ticket.id, { intentHash: ticket.intentHash }, CONTEXT).ok);
+  const submitted = execution.submitStep(ticket.id, { stepIndex: 1, txHash: TX_HASH }, CONTEXT);
+  assert.ok(submitted.ok, JSON.stringify(submitted));
+
+  const after = payload(await tool("execution_transactions").run({ ticketId: "exec-1" }));
+  assert.equal(after["status"], "executing");
+  assert.deepEqual(after["transactions"].map((t: { status: string }) => t.status), ["submitted", "not_sent", "not_sent"]);
+  assertNoSecrets([before, after], [TX_HASH, ticket.intentHash]);
+});
+
+test("execution_transactions for an unknown ticket, or another user's, is not found", async () => {
+  configureExecutionTransactionsRuntime({ service: service(), getContext: () => ({ ...CONTEXT, userId: "someone-else" }) });
+  for (const ticketId of ["exec-1", "never-existed"]) {
+    const result = await tool("execution_transactions").run({ ticketId });
+    assert.equal(result.isError, true);
+    assert.equal(payload(result)["error"]["code"], "TICKET_NOT_FOUND");
+  }
+});
+
+// --- Host composition --------------------------------------------------------------------------------------------
+
+test("host identity comes only from the environment, and is required", () => {
+  assert.ok("missing" in readHostIdentity({}));
+  assert.ok("missing" in readHostIdentity({ MCP_HOST_USER_ID: "u" }));
+  assert.ok("missing" in readHostIdentity({ MCP_HOST_USER_ID: "u", MCP_HOST_SESSION_ID: "s", MCP_HOST_ACCOUNT_ADDRESS: "nope" }));
+
+  const identity = readHostIdentity({
+    MCP_HOST_USER_ID: "u",
+    MCP_HOST_SESSION_ID: "s",
+    MCP_HOST_ACCOUNT_ADDRESS: "0x1111111111111111111111111111111111111111",
+  });
+  assert.ok(!("missing" in identity));
+  assert.deepEqual(identity.context, { userId: "u", sessionId: "s", walletId: "u", source: "USER" });
+  assert.equal(identity.account?.type, "eoa");
+});
+
+test("without host identity the transaction tools stay unconfigured", async () => {
+  const host = configureHostRuntimes({ env: {} });
+  assert.equal(host.enabled, false);
+  const result = await tool("execution_transactions").run({ ticketId: "exec-1" });
+  assert.equal(payload(result)["error"]["code"], "INTERNAL_ERROR");
+});
+
+test("with host identity every transaction tool is configured with the host's context", async () => {
+  const execution = service();
+  const orchestrator = createOrchestrator({ ...new Harness().dependencies(), newRunId: () => "host-sim" });
+  const prepared: string[] = [];
+  const host = configureHostRuntimes({
+    env: {
+      ...process.env,
+      APP_DB_PATH: path.join(dir, "app.db"),
+      MCP_HOST_USER_ID: CONTEXT.userId,
+      MCP_HOST_SESSION_ID: CONTEXT.sessionId,
+      MCP_HOST_WALLET_ID: CONTEXT.walletId,
+    },
+    // The host makes a fresh request id per call; the harness's fixed reports are bound to "req-1".
+    prepare: (intent, context) => {
+      prepared.push(intent.requestId);
+      return orchestrator.prepare({ ...intent, requestId: "req-1" }, context);
+    },
+    execution,
+  });
+  assert.equal(host.enabled, true, String(host.reason));
+
+  const simulated = payload(await tool("simulate_transaction").run(MODEL_ARGS));
+  assert.equal(simulated["status"], "simulation_passed");
+  assert.match(String(prepared[0]), /^req-/, "the request id is made by the host");
+  assert.equal(getSimulationResult("host-sim")?.userId, CONTEXT.userId);
+  assert.equal(payload(await tool("simulation_result").run({ simulationId: "host-sim" }))["kind"], "dry_run");
+  assert.equal(payload(await tool("execution_status").run({ ticketId: "exec-1" }))["status"], "executing");
+  assert.equal(payload(await tool("execution_transactions").run({ ticketId: "exec-1" }))["transactions"].length, 3);
+});

@@ -2,7 +2,7 @@
 
 import readline from "node:readline/promises";
 import { randomUUID } from "node:crypto";
-import type { AppConfig } from "./config.js";
+import { withHostSession, type AppConfig } from "./config.js";
 import type { OrchestratorEvent } from "./orchestrator.js";
 import type { ToolEvents } from "./agent/executor.js";
 import type { App } from "./index.js";
@@ -58,7 +58,7 @@ type CreateApp = (
 
 export async function runCli(config: AppConfig, argv: string[], createApp: CreateApp): Promise<void> {
   const sessionId = parseSession(argv);
-  const app = await createApp(config, { onEvent: printEvent, tools: printToolEvents });
+  const app = await createApp(withHostSession(config, sessionId), { onEvent: printEvent, tools: printToolEvents });
   const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
 
   const history = app.store.loadRecentMessages(sessionId, config.store.historyLimit);

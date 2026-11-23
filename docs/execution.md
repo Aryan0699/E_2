@@ -22,7 +22,7 @@ Tests: [`core/test/unit/execution/`](../core/test/unit/execution/),
 | Execution service: approve, submit step, reject | Done |
 | On-chain verification of each sent transaction (EOA) | Done (viem, read-only), in the background (StepWatcher) |
 | Smart-account (`simple`, `kernel`) verification | Not built yet: needs its own verifier |
-| MCP tools for the agent: `propose_transaction`, `execution_status` | Done (registered; the host must configure them, see below) |
+| MCP tools for the agent: `propose_transaction`, `simulate_transaction`, `simulation_result`, `execution_status`, `execution_transactions` | Done; configured by the MCP server from the host's `MCP_HOST_*` identity (see below) |
 | HTTP routes for the client | Done: mounted in the API host (`npm run http`) under `/execution` |
 | Live updates | Done: the API host's WebSocket (`ticket.subscribe`), shared with the rest of the app |
 | Sign-in | Done: Sign-In with Ethereum on the API host; the Bearer token authorizes REST and the WebSocket |
@@ -147,34 +147,49 @@ listExecutionResults({ status: 'failed', limit: 20 }); // newest first
 
 ## Agent tools (MCP)
 
-The model can **propose** and **read status**. No tool approves, signs, submits or rejects: those happen in the
-user's app, so the model can never approve its own proposal (a test checks the registry for this).
+The model can **propose**, **dry-run** and **read status**. No tool approves, signs, submits or rejects: those happen
+in the user's app, so the model can never approve its own proposal (a test checks the registry for this).
 
 | Tool | Model sends | Model gets |
 |---|---|---|
 | `propose_transaction` | `chainId`, `steps[]` (`kind`, `to`, `value`, optional `data`, `gas`, `nonce`, `fees`), optional `account`; values may be `<ResolvedN>` references | the orchestrator's result as is; on `awaiting_signature` the `ticketId` and the simulation digest (codes only) |
+| `simulate_transaction` | the same arguments as `propose_transaction` | the same checks and simulation, stored in `simulation_results` with **no ticket**: `simulation_passed` + `simulationId`, `stepCount`, `droppedSteps`, digest; or the deny/failure as is, plus `simulationId` |
+| `simulation_result` | `simulationId` (or a `ticketId`), or nothing to list the latest (`limit` ≤ 10) | the stored model-facing result, with `kind`: `proposal` (has a ticket) or `dry_run` (never signable) |
 | `execution_status` | `ticketId` | `{ticketId, status, stepCount, executedSteps, reasonCode}` |
+| `execution_transactions` | `ticketId` | `execution_status` plus `transactions[]`: `{stepIndex, status, reasonCode}` per step, `status` one of `not_sent`, `submitted`, `confirmed`, `reverted`, `mismatch` |
+
+What the model never gets from these tools: addresses, amounts, balances, gas fees, calldata, intent hashes or
+transaction hashes. The full rows (`trxn_status`: hash, gas fee, balance before/after) are for the owner's app.
 
 The host, never the model, supplies the user context, the request id and, when it knows it, the connected
 account (which wins over the model's). Extra arguments such as `requestId` or `userId` are rejected.
 `propose_transaction` stores the run and its ticket in one database transaction (`recordPreparedRun`); if that
 fails the model gets `RUN_NOT_SAVED` and no `ticketId`, so a `ticketId` always refers to a stored ticket. Another
-user's ticket answers `TICKET_NOT_FOUND`, like a missing one.
+user's ticket answers `TICKET_NOT_FOUND`, and another user's simulation `SIMULATION_NOT_FOUND`, like missing ones.
 
-Both tools fail closed (`INTERNAL_ERROR`) until the composition layer configures them:
+### Configuring the tools
 
-```ts
-import { configureProposeTransactionRuntime, createProposeTransactionRuntime } from './mcp/mcp_tools/propose_transaction.js';
-import { configureExecutionStatusRuntime } from './mcp/mcp_tools/execution_status.js';
+The MCP server (`core/src/mcp/server.ts`) configures all five at startup through
+[`host_runtime.ts`](../core/src/mcp/host_runtime.ts), from the environment of the process that spawns it. Without a
+user and session they stay unconfigured and fail closed (`INTERNAL_ERROR`); the read-only tools are unaffected.
 
-configureProposeTransactionRuntime(createProposeTransactionRuntime({
-  orchestrator,                                   // createOrchestrator({ resolver, accessLayer, policyEngine, simulator, ... })
-  getContext: () => hostContextOfThisSession,     // authenticated, never from the model
-  getAccount: () => connectedWalletOrUndefined,   // optional
-  ticketTtlMs: config.execution.ticketTtlMs,
-}));
-configureExecutionStatusRuntime({ service: executionService, getContext: () => hostContextOfThisSession });
-```
+| Variable | | |
+|---|---|---|
+| `MCP_HOST_USER_ID`, `MCP_HOST_SESSION_ID` | required | the authenticated user and chat session |
+| `MCP_HOST_WALLET_ID` | optional | wallet whose policy applies (default: the user id) |
+| `MCP_HOST_SOURCE` | optional | default `USER` |
+| `MCP_HOST_ACCOUNT_ADDRESS`, `MCP_HOST_ACCOUNT_TYPE` | optional | the connected wallet (`eoa` default); wins over the model's `account` |
+| `MCP_POLICY_FILE`, `MCP_PHONE_BOOK_FILE` | optional | policy files (default `config/user-configurables.json`, `config/phone-book.json`) |
+
+The agent (`agents/openai-sdk`) forwards these `MCP_HOST_*` variables from its own environment to the server; its
+CLI fills `MCP_HOST_SESSION_ID` with the chat session. Add the tools to `MCP_ALLOWED_TOOLS` to offer them to the
+model. The simulator forks start on the first propose/simulate call and need `SIMULATOR_ENABLED`,
+`SIMULATOR_FORK_URL` and `SIMULATOR_CHAIN_ID`. As in `npm run orchestrate`, the resolver and access layer are
+development stand-ins: steps must hold real `0x` addresses and wei values until the real resolver is wired.
+
+Another host can configure the runtimes itself with the same functions (`configureProposeTransactionRuntime`,
+`configureSimulateTransactionRuntime`, `configureSimulationResultRuntime`, `configureExecutionStatusRuntime`,
+`configureExecutionTransactionsRuntime`).
 
 ## Execution service
 

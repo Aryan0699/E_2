@@ -1,7 +1,10 @@
 export {
   getOrchestratorRun,
+  getSimulationResult,
   listOrchestratorRunsForUser,
+  listSimulationResultsForUser,
   saveOrchestratorRun,
+  saveSimulationResult,
 } from './orchestrator-runs.repository.js';
 export type {
   OrchestratorRunRecord,
