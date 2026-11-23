@@ -1,11 +1,11 @@
-"""Real configured classifier (Ollama or Horizon) + real detector + real SQLCipher reordered-pipeline checks."""
+"""Real Horizon + real detector + real SQLCipher reordered-pipeline checks."""
 from dataclasses import replace
 from pathlib import Path
 import tempfile
 import unittest
 
 from input_guardrails.adapters.entity_detector.presidio_detector import PresidioDetector
-from input_guardrails.adapters.injection_classifier import create_injection_classifier
+from input_guardrails.adapters.injection_classifier.horizon_classifier import HorizonInjectionClassifier
 from input_guardrails.adapters.storage.sqlite_vault import SQLiteVault
 from input_guardrails.config.settings import Settings
 from input_guardrails.core.pipeline import GuardrailPipeline
@@ -33,10 +33,12 @@ class RealReorderedPipelineTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.directory = tempfile.TemporaryDirectory(prefix='guardrails-real-v2-')
-        root = Path(cls.directory.name)
+        root = Path(cls.directory.name).resolve()
         cls.settings = replace(Settings.from_env(), database_path=root / 'vault.db',
                                log_path=root / 'audit.jsonl')
-        cls.classifier = create_injection_classifier(cls.settings)
+        if not (cls.settings.model_path / 'guardrails-model.json').exists():
+            raise unittest.SkipTest(f"Horizon model not downloaded at {cls.settings.model_path}")
+        cls.classifier = HorizonInjectionClassifier(cls.settings)
         cls.classifier.load()
         cls.detector = PresidioDetector(cls.settings)
         cls.vault = SQLiteVault(cls.settings.database_path, StaticTestKeyStore())

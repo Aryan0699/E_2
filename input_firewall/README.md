@@ -5,8 +5,7 @@ A local input-security pipeline with four checks and a deferred vault commit:
 1. Unicode canonicalization and bounded decoding;
 2. deterministic secret detection;
 3. Presidio/entity detection and temporary masking without storage;
-4. local prompt-injection classification of the masked visible and decoded views
-   (the Horizon Hugging Face model by default, or a local Ollama model).
+4. local Horizon prompt-injection classification of the masked visible and decoded views.
 
 Only ALLOW and SUSPICIOUS results commit indexed placeholders to the encrypted vault.
 
@@ -39,25 +38,7 @@ uses `requirements.txt` through `pyproject.toml`, so there is one dependency sou
 instead of a separate package-install step. That includes the spaCy
 `en_core_web_sm` model, which is pinned as a wheel URL in `requirements.txt`.
 
-### Injection classifier backend
-
-Stage 3 scoring is selected by environment variables (core forwards every
-`INPUT_GUARDRAILS_*` variable to the worker):
-
-| Variable | Default | Meaning |
-|---|---|---|
-| `INPUT_GUARDRAILS_CLASSIFIER_BACKEND` | `horizon` | `horizon` or `ollama` |
-| `INPUT_GUARDRAILS_OLLAMA_URL` | `http://localhost:11434` | Ollama API base URL |
-| `INPUT_GUARDRAILS_OLLAMA_MODEL` | `gemma2:9b` | Ollama model used as the judge |
-
-`horizon` (the default) uses the Hugging Face checkpoint below. With `ollama` no Hugging Face packages or
-checkpoint are needed: keep
-`ollama serve` running and `ollama pull gemma2:9b` once. The worker checks at startup
-that the server answers and the model is installed (`LOCAL_MODEL_UNAVAILABLE`
-otherwise), and core skips the model download. The torch/transformers pins in
-`requirements.txt` are only used by the `horizon` backend.
-
-The Horizon checkpoint (~1.2 GB, `horizon` backend only) is not a Python package. It is installed to
+The Horizon checkpoint (~1.2 GB) is not a Python package. It is installed to
 `input_guardrails/data/models/horizon/` with a SHA-256 manifest. When the pipeline
 is started through `core`, a missing checkpoint is downloaded automatically at the
 revision pinned by `FIREWALL_MODEL_REVISION` (see `core/.env.example`).
@@ -158,18 +139,9 @@ session_id)` and retained only in bounded process RAM; EXTERNAL text never enter
 
 ### Stage 3 — injection classification
 
-The configured local classifier scores temporarily masked visible and decoded views
-after entity detection and uses the maximum injection probability over all views.
-
-- `ollama`: the text is sent to the local Ollama model as untrusted data inside a
-  random per-request boundary, with temperature 0 and a JSON schema answer
-  `{"injection_probability": 0..1}`. Long views are split into overlapping
-  3000-character windows (`max_model_windows` still applies). Malformed or
-  out-of-range answers, HTTP errors, connection errors, a full context window and
-  timeouts (`inference_timeout_seconds`, shared across all windows of a request) all
-  raise a reason code, so Stage 3 fails closed (BLOCK). Prompt text is never logged.
-- `horizon`: the verified local Horizon model with overlapping token windows and the
-  maximum INJECTION probability.
+The verified local Horizon model classifies temporarily masked visible and decoded
+views after entity detection. It uses overlapping token windows and the maximum INJECTION
+probability.
 
 | Source | SUSPICIOUS | BLOCK |
 |---|---:|---:|
@@ -251,7 +223,7 @@ of user/session/prompt IDs, source, stage, verdict, reason, score, flags, catego
 counts, duration, and model revision. It never stores prompt text, decoded text,
 entity values, spans, credentials, or encryption keys.
 
-## Verified model runtime (horizon backend)
+## Verified model runtime
 
 - PyTorch 2.15.0;
 - Transformers 5.17.0;
@@ -271,10 +243,8 @@ Run all implemented tests:
 .venv/bin/python -m unittest discover -s input_guardrails/tests -t . -v
 ```
 
-This includes end-to-end tests with the configured classifier (real Ollama model or
-real Horizon model), real Presidio detector, and real SQLCipher. The Ollama adapter's
-unit tests (`tests/unit/test_ollama_classifier.py`) use a local fake HTTP server; the
-Horizon runtime checks are skipped unless `INPUT_GUARDRAILS_CLASSIFIER_BACKEND=horizon`.
+Current implemented result: **18 passed**. This includes two end-to-end tests with the
+real Horizon model, real Presidio detector, and real SQLCipher.
 
 Run the supplied 71-case suite:
 

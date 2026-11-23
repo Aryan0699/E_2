@@ -54,16 +54,3 @@ test('does nothing when auto-download is disabled', async (t) => {
   const { opts, logger } = options(t, { FIREWALL_AUTO_DOWNLOAD_MODEL: 'false' });
   assert.deepEqual(await ensureInjectionModel(opts, logger), { status: 'skipped' });
 });
-
-test('skips the Hugging Face model entirely for the ollama backend', async (t) => {
-  const { modelDir, opts, logger } = options(t, { INPUT_GUARDRAILS_CLASSIFIER_BACKEND: 'ollama' });
-  assert.deepEqual(await ensureInjectionModel(opts, logger), { status: 'skipped' });
-  assert.equal(fs.existsSync(modelDir), false);
-});
-
-test('defaults to the horizon backend, accepts ollama, and rejects unknown backends', (t) => {
-  const { opts } = options(t, { INPUT_GUARDRAILS_CLASSIFIER_BACKEND: ' Ollama ' });
-  assert.equal(opts.model.backend, 'ollama');
-  assert.equal(testConfig({}).firewall.model.backend, 'horizon');
-  assert.throws(() => testConfig({ INPUT_GUARDRAILS_CLASSIFIER_BACKEND: 'remote' }), /INPUT_GUARDRAILS_CLASSIFIER_BACKEND/);
-});

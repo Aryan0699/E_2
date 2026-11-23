@@ -23,7 +23,6 @@ export interface ModelProvisionerOptions {
 
 /**
  * Make sure the Horizon injection model is installed before the worker starts.
- * Only applies to the 'horizon' classifier backend; the 'ollama' backend is skipped.
  *
  * Present: read the manifest only (cheap) and enforce the pinned revision; the
  * worker still verifies every SHA-256 when it loads the model.
@@ -37,11 +36,6 @@ export async function ensureInjectionModel(
 ): Promise<ModelProvisionResult> {
   const log = logger.child({ module: 'firewall.model' });
   const { model } = options;
-
-  if (model.backend !== 'horizon') {
-    log.info({ backend: model.backend }, 'injection classifier does not use a downloaded model; skipping model check');
-    return { status: 'skipped' };
-  }
 
   if (!model.autoDownload) {
     log.info('automatic model download disabled; skipping model check');

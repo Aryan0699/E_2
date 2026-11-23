@@ -21,10 +21,8 @@ def main() -> int:
         with create_guardrail() as guardrail:
             guardrail.classifier.load()
             result = {'initialization': 'PASSED', 'model_revision': guardrail.classifier.version,
-                      'classifier_backend': guardrail.settings.classifier_backend,
+                      'transformers_version': importlib.metadata.version('transformers'),
                       'runtime_configuration_verified': True}
-            if guardrail.settings.classifier_backend == 'horizon':
-                result['transformers_version'] = importlib.metadata.version('transformers')
             if args.stdin:
                 # Bounded read; oversized input is rejected rather than truncated and scanned.
                 raw = sys.stdin.buffer.read(guardrail.settings.max_input_bytes + 1)

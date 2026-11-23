@@ -11,15 +11,15 @@ from input_guardrails.config.settings import Settings
 from input_guardrails.core.exceptions import GuardrailError
 
 
-@unittest.skipUnless(Settings.from_env().classifier_backend == 'horizon',
-                     'Horizon runtime checks run only with INPUT_GUARDRAILS_CLASSIFIER_BACKEND=horizon')
 class HorizonRuntimeValidationTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        settings = Settings.from_env()
+        if not (settings.model_path / 'guardrails-model.json').exists():
+            raise unittest.SkipTest(f"Horizon model not downloaded at {settings.model_path}")
         verify_runtime_versions()
         import torch
         from transformers import AutoModelForSequenceClassification
-        settings = Settings.from_env()
         torch.set_num_threads(settings.cpu_threads)
         verify_manifest(settings.model_path, settings.model_repository)
         cls.serialized = json.loads((settings.model_path / 'config.json').read_text())

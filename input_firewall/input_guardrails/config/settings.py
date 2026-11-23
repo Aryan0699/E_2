@@ -2,21 +2,12 @@ from dataclasses import dataclass, field, fields
 from pathlib import Path
 import math
 import os
-from urllib.parse import urlsplit
 from typing import Mapping
 
 ROOT = Path(__file__).resolve().parents[1]
 
 @dataclass(frozen=True)
 class Settings:
-    # Injection classifier backend: "horizon" (local HF model, default) or "ollama" (local Ollama server).
-    classifier_backend: str = "horizon"
-    ollama_url: str = "http://localhost:11434"
-    ollama_model: str = "gemma2:9b"
-    ollama_context_tokens: int = 8192
-    ollama_window_chars: int = 3000
-    ollama_overlap_chars: int = 300
-    ollama_keep_alive: str = "30m"
     model_repository: str = "Horizon-Labs/prompt-injection-guard-base"
     model_path: Path = ROOT / "data/models/horizon"
     device: str = "cpu"
@@ -71,13 +62,6 @@ class Settings:
                 raise ValueError("INVALID_CONFIGURATION")
         for name in ("model_path", "database_path", "log_path"):
             object.__setattr__(self, name, Path(getattr(self, name)))
-        if self.classifier_backend not in {"ollama", "horizon"}:
-            raise ValueError("INVALID_CLASSIFIER_BACKEND")
-        url = urlsplit(self.ollama_url)
-        if url.scheme not in {"http", "https"} or not url.hostname or url.username or url.password or url.query or url.fragment:
-            raise ValueError("INVALID_OLLAMA_URL")
-        if self.ollama_overlap_chars >= self.ollama_window_chars:
-            raise ValueError("INVALID_WINDOW_OVERLAP")
         if self.device not in {"cpu", "cuda", "mps"}:
             raise ValueError("INVALID_MODEL_DEVICE")
         if self.model_overlap_tokens >= self.model_window_tokens - 2:
@@ -103,8 +87,4 @@ class Settings:
             value = os.environ.get("INPUT_GUARDRAILS_" + name.upper())
             if value is not None:
                 overrides[name] = Path(value) if name.endswith("_path") else value
-        for name in ("classifier_backend", "ollama_url", "ollama_model"):
-            value = os.environ.get("INPUT_GUARDRAILS_" + name.upper())
-            if value is not None:
-                overrides[name] = value.strip().lower() if name == "classifier_backend" else value.strip()
         return cls(**overrides)

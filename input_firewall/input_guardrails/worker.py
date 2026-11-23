@@ -140,7 +140,9 @@ def _instrument_stages(pipeline) -> None:
 def _build_pipeline(settings: Settings, worker: WorkerSettings, channel: StdioChannel):
     """Construct components one by one so a failure names the exact component."""
     from input_guardrails.adapters.entity_detector.presidio_detector import PresidioDetector
-    from input_guardrails.adapters.injection_classifier import create_injection_classifier
+    from input_guardrails.adapters.injection_classifier.horizon_classifier import (
+        HorizonInjectionClassifier,
+    )
     from input_guardrails.audit.audit_logger import AuditLogger
     from input_guardrails.core.pipeline import GuardrailPipeline
 
@@ -166,10 +168,7 @@ def _build_pipeline(settings: Settings, worker: WorkerSettings, channel: StdioCh
         return value
 
     try:
-        _log(logging.INFO, 'injection classifier backend', backend=settings.classifier_backend,
-             model=(settings.ollama_model if settings.classifier_backend == 'ollama'
-                    else settings.model_repository))
-        classifier = step('injection_classifier', lambda: create_injection_classifier(settings))
+        classifier = step('injection_classifier', lambda: HorizonInjectionClassifier(settings))
         detector = step('entity_detector', lambda: PresidioDetector(settings))
         audit = step('audit_logger', lambda: AuditLogger(settings))
         vault = step('vault', lambda: IpcVault(
@@ -186,11 +185,7 @@ def _build_pipeline(settings: Settings, worker: WorkerSettings, channel: StdioCh
                     pass
         raise
 
-    if settings.classifier_backend == 'ollama':
-        # Construction already verified the server and model; nothing to preload.
-        components['injection_classifier'] = {
-            'status': 'ready', 'backend': 'ollama', 'model_version': classifier.version}
-    elif worker.preload_model:
+    if worker.preload_model:
         started = monotonic()
         _log(logging.INFO, 'injection model loading')
         try:
