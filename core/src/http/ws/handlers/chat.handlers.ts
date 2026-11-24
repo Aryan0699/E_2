@@ -45,6 +45,7 @@ export function chatHandlers(chat: ChatService, limits: { readonly maxTextChars:
           payload.text,
           (msg) => conn.send({ ...msg, replyTo: messageId }),
           session.address,
+          session.chainId,
         );
       },
     }),

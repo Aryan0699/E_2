@@ -38,6 +38,8 @@ export interface SimulateTransactionRuntime {
   getContext(): Promise<HostContext> | HostContext;
   /** The user's own account when the host knows it. It wins over the model's. */
   getAccount?(): Promise<ExecutionAccount | undefined> | ExecutionAccount | undefined;
+  /** The SIWE-verified chain when the host knows it. It wins over the model's. */
+  getChainId?(): Promise<number | undefined> | number | undefined;
   /** Stores the run in simulation_results only. Returns the simulationId. */
   save(input: { readonly run: OrchestratorRun; readonly raw: UnresolvedExecutionIntent; readonly context: HostContext }): Promise<string> | string;
   newRequestId?(): string;
@@ -60,12 +62,14 @@ export function createSimulateTransactionRuntime(options: {
   readonly orchestrator: SimulateTransactionRuntime["orchestrator"];
   readonly getContext: SimulateTransactionRuntime["getContext"];
   readonly getAccount?: SimulateTransactionRuntime["getAccount"];
+  readonly getChainId?: SimulateTransactionRuntime["getChainId"];
   readonly newRequestId?: () => string;
 }): SimulateTransactionRuntime {
   return {
     orchestrator: options.orchestrator,
     getContext: options.getContext,
     ...(options.getAccount ? { getAccount: options.getAccount } : {}),
+    ...(options.getChainId ? { getChainId: options.getChainId } : {}),
     ...(options.newRequestId ? { newRequestId: options.newRequestId } : {}),
     save: ({ run, raw, context }) => saveSimulationResult({ run, raw, context }),
   };

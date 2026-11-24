@@ -1,4 +1,4 @@
-import type { UserRecord, UserStore } from '../auth.js';
+import type { AccountType, Actor, Session, SessionStore, UserRecord, UserStore } from '../auth.js';
 import { execute, query, queryOne } from '../db/index.js';
 import type { Address } from '../reference-resolver.js';
 
@@ -51,5 +51,66 @@ export class DbUserStore implements UserStore {
     // address is the primary key, so a wallet can never join a second account.
     execute('INSERT OR IGNORE INTO user_wallets (address, user_id, created_at) VALUES (?, ?, ?)', [address, userId, Date.now()]);
     return queryOne<{ user_id: string }>('SELECT user_id FROM user_wallets WHERE address = ?', [address])?.user_id === userId;
+  }
+}
+
+interface SessionRow {
+  session_id: string;
+  user_id: string;
+  address: string;
+  account_type: AccountType;
+  chain_id: number;
+  actor: Actor;
+  expires_at: number;
+}
+
+export class DbSessionStore implements SessionStore {
+  save(token: string, session: Session): void {
+    execute(
+      `INSERT OR REPLACE INTO auth_sessions
+       (token, session_id, user_id, address, account_type, chain_id, actor, expires_at, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        token,
+        session.sessionId,
+        session.userId,
+        session.address,
+        session.accountType,
+        session.chainId,
+        session.actor,
+        session.expiresAt,
+        Date.now(),
+      ],
+    );
+  }
+
+  get(token: string): Session | undefined {
+    const row = queryOne<SessionRow>(
+      `SELECT session_id, user_id, address, account_type, chain_id, actor, expires_at
+       FROM auth_sessions WHERE token = ?`,
+      [token],
+    );
+    if (!row) return undefined;
+    return {
+      sessionId: row.session_id,
+      userId: row.user_id,
+      address: row.address as Address,
+      accountType: row.account_type,
+      chainId: row.chain_id,
+      actor: row.actor,
+      expiresAt: row.expires_at,
+    };
+  }
+
+  delete(token: string): void {
+    execute('DELETE FROM auth_sessions WHERE token = ?', [token]);
+  }
+
+  deleteBySessionId(sessionId: string): void {
+    execute('DELETE FROM auth_sessions WHERE session_id = ?', [sessionId]);
+  }
+
+  sweep(now: number, graceMs: number): void {
+    execute('DELETE FROM auth_sessions WHERE expires_at + ? <= ?', [graceMs, now]);
   }
 }

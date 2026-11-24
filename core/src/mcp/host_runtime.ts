@@ -16,6 +16,7 @@
 //   MCP_HOST_SOURCE           optional  origin of the request (default: USER)
 //   MCP_HOST_ACCOUNT_ADDRESS  optional  the connected wallet; wins over any account the model passes
 //   MCP_HOST_ACCOUNT_TYPE     optional  eoa | simple | kernel (default: eoa)
+//   MCP_HOST_CHAIN_ID         optional  the connected chain; wins over any chain the model passes
 //   MCP_POLICY_FILE           optional  user configurables (default: config/user-configurables.json)
 //   MCP_PHONE_BOOK_FILE       optional  phone book (default: config/phone-book.json)
 //
@@ -39,9 +40,12 @@ import {
 import { createLogger, setLogger, type Logger } from "../logger/logger.js";
 import { createPolicyEngineAdapter } from "../orchestrator/adapters/policy-engine.adapter.js";
 import { createOrchestrator, type HostContext, type OrchestratorRun, type UnresolvedExecutionIntent } from "../orchestrator/index.js";
-import { loadPolicyConfiguration } from "../policy/index.js";
+import { listBlockedContacts } from "../phonebook/database.js";
+import { acrossWalletPolicyStore } from "../repositories/across-wallet-policy.repository.js";
 import { executionTicketStore } from "../repositories/execution-tickets/index.js";
 import { getSimulationResult, listSimulationResultsForUser } from "../repositories/orchestrator-runs/index.js";
+import { transactionSpendingRepository } from "../repositories/transaction-spending.repository.js";
+import { userPolicyStore } from "../repositories/user-policy.repository.js";
 import {
   ExecutionAccountSchema,
   ForkSessionPool,
@@ -70,6 +74,7 @@ export const TRANSACTION_TOOLS = [
 export interface HostIdentity {
   readonly context: HostContext;
   readonly account?: ExecutionAccount;
+  readonly chainId?: number;
 }
 
 /** Reads the trusted identity from the environment. Returns a reason instead when it is missing or malformed. */
@@ -90,10 +95,15 @@ export function readHostIdentity(env: NodeJS.ProcessEnv = process.env): HostIden
     source: value("MCP_HOST_SOURCE") ?? "USER",
   });
   const address = value("MCP_HOST_ACCOUNT_ADDRESS");
-  if (!address) return { context };
+  const chainIdRaw = value("MCP_HOST_CHAIN_ID");
+  const chainId = chainIdRaw === undefined ? undefined : Number(chainIdRaw);
+  if (chainId !== undefined && (!Number.isSafeInteger(chainId) || chainId <= 0)) {
+    return { missing: "MCP_HOST_CHAIN_ID is invalid" };
+  }
+  if (!address) return { context, ...(chainId !== undefined ? { chainId } : {}) };
   const account = ExecutionAccountSchema.safeParse({ type: value("MCP_HOST_ACCOUNT_TYPE") ?? "eoa", address });
   if (!account.success) return { missing: "MCP_HOST_ACCOUNT_ADDRESS or MCP_HOST_ACCOUNT_TYPE is invalid" };
-  return { context, account: account.data };
+  return { context, account: account.data, ...(chainId !== undefined ? { chainId } : {}) };
 }
 
 export interface HostRuntime {
@@ -128,7 +138,8 @@ export function resolveCallIdentity(fallback: HostIdentity | undefined): HostIde
     const account = host.walletAddress
       ? ExecutionAccountSchema.parse({ type: "eoa", address: host.walletAddress.toLowerCase() })
       : undefined;
-    return account ? { context, account } : { context };
+    const chain = host.walletChainId !== undefined ? { chainId: host.walletChainId } : {};
+    return account ? { context, account, ...chain } : { context, ...chain };
   }
   if (fallback) return fallback;
   throw new ToolError("INTERNAL_ERROR", "No signed-in user for this call.", {
@@ -201,20 +212,22 @@ export function configureHostRuntimes(options: HostRuntimeOptions = {}): HostRun
     logger,
   });
 
-  const lazy = options.prepare ? undefined : lazyOrchestrator(config, logger, env);
+  const lazy = options.prepare ? undefined : lazyOrchestrator(config, logger);
   const prepare = options.prepare ?? lazy!.prepare;
   const orchestrator = { prepare };
   const getContext = () => resolveCallIdentity(fallback).context;
   const getAccount = () => resolveCallIdentity(fallback).account;
+  const getChainId = () => resolveCallIdentity(fallback).chainId;
 
   configureProposeTransactionRuntime(createProposeTransactionRuntime({
     orchestrator,
     getContext,
     getAccount,
+    getChainId,
     ticketTtlMs: config.execution.ticketTtlMs,
     execution,
   }));
-  configureSimulateTransactionRuntime(createSimulateTransactionRuntime({ orchestrator, getContext, getAccount }));
+  configureSimulateTransactionRuntime(createSimulateTransactionRuntime({ orchestrator, getContext, getAccount, getChainId }));
   configureSimulationResultRuntime({
     getContext,
     get: (id) => getSimulationResult(id),
@@ -332,7 +345,7 @@ function lazyExtractFirewall(): {
 }
 
 /** Builds the orchestrator and its simulator fork pool on the first call, once. */
-function lazyOrchestrator(config: AppConfig, logger: Logger, env: NodeJS.ProcessEnv) {
+function lazyOrchestrator(config: AppConfig, logger: Logger) {
   let built: { prepare: (intent: UnresolvedExecutionIntent, context: HostContext) => Promise<OrchestratorRun>; sessions: ForkSessionPool } | undefined;
 
   const build = () => {
@@ -342,16 +355,6 @@ function lazyOrchestrator(config: AppConfig, logger: Logger, env: NodeJS.Process
         cause: new Error("SIMULATOR_ENABLED, SIMULATOR_FORK_URL and SIMULATOR_CHAIN_ID must be set"),
       });
     }
-    let policy;
-    try {
-      policy = loadPolicyConfiguration({
-        userConfigurables: env["MCP_POLICY_FILE"]?.trim() || "config/user-configurables.json",
-        phoneBook: env["MCP_PHONE_BOOK_FILE"]?.trim() || "config/phone-book.json",
-      });
-    } catch (cause) {
-      throw new ToolError("INTERNAL_ERROR", "Transaction checks are not available on this server.", { cause });
-    }
-
     getDb(); // open (and migrate) the app database before the first run is stored
     const log = logger.child({ module: "mcp.simulator" });
     const sessions = new ForkSessionPool(
@@ -407,7 +410,15 @@ function lazyOrchestrator(config: AppConfig, logger: Logger, env: NodeJS.Process
       resolver: { materializeExecutionIntent: async (intent) => parseExecutionIntent(normalizeSteps(intent)) },
       accessLayer: { checkStep: async () => ({ allowed: true }) },
       policyEngine: createPolicyEngineAdapter({
-        ...policy,
+        getUserPolicy: userPolicyStore.get,
+        getAcrossWalletLimits: acrossWalletPolicyStore.get,
+        getPhoneBook: (userId, walletId) => ({
+          version: '1',
+          blocked: listBlockedContacts(userId, walletId).map((entry) => ({
+            address: entry.blockedAddress, reason: entry.name || 'Blocked address',
+          })),
+        }),
+        history: transactionSpendingRepository,
         // Raw policy reasons can hold private phone-book notes: codes only, host side.
         onDecision: ({ stage, stepIndex, result }) => {
           if (!result.success) log.info({ stage, stepIndex }, "policy denied a step");

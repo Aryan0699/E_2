@@ -69,10 +69,16 @@ export interface GasLimit {
   readonly amount: string;
 }
 
+export interface CustomChain {
+  readonly name: string;
+  readonly chainId: number;
+}
+
 export interface UserConfigurables {
   readonly version: '1';
   readonly supportedOperations: readonly OperationKind[];
   readonly allowedChains: readonly number[];
+  readonly customChains?: readonly CustomChain[] | undefined;
   readonly maximumTransactionAmounts: readonly AssetLimit[];
   readonly maximumPromptAmounts?: readonly AssetLimit[];
   readonly maximumGasCosts: readonly GasLimit[];

@@ -97,7 +97,7 @@ function main(): number {
         const row = rows.find((r) => r.walletId === address);
         out(`  wallet ${address}`);
         if (!row) {
-          out('    no policy → every transaction is refused (POLICY_NOT_CONFIGURED)');
+          out('    no policy → no user-configured restrictions');
           continue;
         }
         const { version: _v, autopay: _a, ...policy } = JSON.parse(row.json) as Record<string, unknown>;

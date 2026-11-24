@@ -93,6 +93,9 @@ export function createPolicyService(store: UserPolicyStore, acrossStore: AcrossW
             candidate = parseUserConfigurables({
               ...current,
               ...changes,
+              customChains: changes.customChains ??
+                (changes.allowedChains === undefined ? current?.customChains :
+                  current?.customChains?.filter((chain) => changes.allowedChains?.includes(chain.chainId))),
               version: '1',
               // Autopay is paused until the permission flow is implemented.
               autopay: { enabled: false, maximumTransactionAmount: '0' },

@@ -31,6 +31,7 @@ interface CallHost {
   readonly userId: string;
   readonly chatSessionId: string;
   readonly walletAddress?: string;
+  readonly walletChainId?: number;
   readonly turnId?: string;
 }
 
@@ -42,6 +43,7 @@ function hostMeta(ctx: MCPToolMetaContext): Record<string, unknown> | null {
     userId: host.userId,
     chatSessionId: host.chatSessionId,
     ...(host.walletAddress ? { walletAddress: host.walletAddress } : {}),
+    ...(host.walletChainId !== undefined ? { walletChainId: host.walletChainId } : {}),
     ...(host.turnId ? { turnId: host.turnId } : {}),
   };
   return { [HOST_KEY]: call };

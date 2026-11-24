@@ -57,21 +57,22 @@ export function createPolicyEngineAdapter(options: PolicyEngineAdapterOptions): 
   if (!options.user && !options.getUserPolicy) throw new Error('A policy source is required');
   if (options.getUserPolicy && !options.getAcrossWalletLimits) throw new Error('A user-wide policy source is required');
   // Keep one policy snapshot per resolved intent and trusted identity pair.
-  const snapshots = new WeakMap<ExecutionIntent, Map<string, UserConfigurables | null>>();
-  const userFor = (intent: ExecutionIntent, context: HostContext): UserConfigurables | null => {
+  const snapshots = new WeakMap<ExecutionIntent, Map<string, UserConfigurables>>();
+  const unrestricted: UserConfigurables = {
+    version: '1', supportedOperations: [], allowedChains: [], maximumTransactionAmounts: [],
+    maximumPromptAmounts: [], maximumGasCosts: [], dailySpendingLimits: [], monthlySpendingLimits: [],
+    autopay: { enabled: false, maximumTransactionAmount: '0' },
+  };
+  const userFor = (intent: ExecutionIntent, context: HostContext): UserConfigurables => {
     if (options.user) return options.user;
     const key = JSON.stringify([context.userId, context.walletId.toLowerCase()]);
     const byIdentity = snapshots.get(intent);
-    if (byIdentity?.has(key)) return byIdentity.get(key) ?? null;
-    const policy = options.getUserPolicy!(context.userId, context.walletId);
+    if (byIdentity?.has(key)) return byIdentity.get(key)!;
+    const policy = options.getUserPolicy!(context.userId, context.walletId) ?? unrestricted;
     if (byIdentity) byIdentity.set(key, policy);
     else snapshots.set(intent, new Map([[key, policy]]));
     return policy;
   };
-  const missingPolicy = (stage: PolicyDecisionRecord['stage'], stepIndex: number | null, requestId: string) =>
-    decide(stage, stepIndex, requestId, {
-      success: false, reason: 'POLICY_NOT_CONFIGURED: Set up your policy before making a transaction.', policyId: 0,
-    });
   const decide = (
     stage: PolicyDecisionRecord['stage'],
     stepIndex: number | null,
@@ -87,14 +88,12 @@ export function createPolicyEngineAdapter(options: PolicyEngineAdapterOptions): 
   return {
     async evaluatePreBatch(resolvedIntent, context: HostContext) {
       const user = userFor(resolvedIntent, context);
-      if (!user) return missingPolicy('pre_policy', null, resolvedIntent.requestId);
       const request = toPolicyRequest(resolvedIntent, context, resolvedIntent.steps.map((_, offset) => offset + 1));
       const acrossWallets = options.acrossWallets ?? options.getAcrossWalletLimits?.(context.userId) ?? null;
       return decide('pre_policy', null, resolvedIntent.requestId, evaluateBatchLimits(request, user, options.history, options.nowNs?.(), acrossWallets));
     },
     async evaluatePreSimulation({ stepIndex, resolvedIntent }, context: HostContext) {
       const user = userFor(resolvedIntent, context);
-      if (!user) return missingPolicy('pre_policy', stepIndex, resolvedIntent.requestId);
       const request = toPolicyRequest(resolvedIntent, context, [stepIndex]);
       const phoneBook =
         options.getPhoneBook?.(context.userId, context.walletId) ??
@@ -104,7 +103,6 @@ export function createPolicyEngineAdapter(options: PolicyEngineAdapterOptions): 
     },
     async evaluatePostSimulation({ stepIndex, resolvedIntent, cumulativeIntent, report }, context: HostContext) {
       const user = userFor(resolvedIntent, context);
-      if (!user) return missingPolicy('post_policy', stepIndex, cumulativeIntent.requestId);
       const request = toPolicyRequest(cumulativeIntent, context, cumulativeIntent.steps.map((_, offset) => offset + 1));
       return decide('post_policy', stepIndex, cumulativeIntent.requestId, evaluatePostPolicy(request, toPolicyReport(report), user));
     },
@@ -193,7 +191,6 @@ const POLICY_MESSAGES: Readonly<Record<string, string>> = {
   gas_limit_exceeded: 'The simulated maximum gas cost exceeds your configured limit.',
   invalid_gas_report: 'The simulation contains an invalid gas value.',
   invalid_daily_spending_data: 'Daily spending could not be evaluated safely.',
-  policy_not_configured: 'Set up your policy before making a transaction.',
 };
 
 export function policyReasonMessage(reasonCode: string): string {

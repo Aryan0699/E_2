@@ -95,7 +95,7 @@ test("the model can propose and read status, but no tool approves, signs, submit
   }
 });
 
-test("the host supplies context, request id and (when known) the account; the model cannot", async () => {
+test("the host supplies context, request id, account and chain; the model cannot", async () => {
   const fake = fakeOrchestrator();
   const records: unknown[] = [];
   const hostAccount = { type: "eoa" as const, address: "0x1111111111111111111111111111111111111111" };
@@ -103,6 +103,7 @@ test("the host supplies context, request id and (when known) the account; the mo
     orchestrator: fake.orchestrator,
     getContext: () => CONTEXT,
     getAccount: () => hostAccount,
+    getChainId: () => 11155111,
     record: (input) => void records.push(input),
     newRequestId: () => "host-request-1",
   });
@@ -116,6 +117,7 @@ test("the host supplies context, request id and (when known) the account; the mo
   assert.deepEqual(call.context, CONTEXT);
   assert.equal(call.intent.requestId, "host-request-1");
   assert.deepEqual(call.intent["account"], hostAccount, "the connected account wins over the model's");
+  assert.equal(call.intent.chainId, 11155111, "the connected chain wins over the model's");
   assert.equal((call.intent["steps"] as Array<{ data: string }>)[0]?.data, "0x", "a native transfer gets empty calldata");
   assert.equal(records.length, 1);
 

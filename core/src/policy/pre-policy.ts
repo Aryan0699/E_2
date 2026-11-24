@@ -27,10 +27,10 @@ export function evaluatePrePolicy(
     }
     ids.add(task.taskId);
 
-    if (!user.supportedOperations.includes(task.kind)) {
+    if (user.supportedOperations.length > 0 && !user.supportedOperations.includes(task.kind)) {
       return fail(finding('DENY', 'UNSUPPORTED_OPERATION', `Operation ${task.kind} is not enabled.`, task.taskId));
     }
-    if (!user.allowedChains.includes(task.chainId)) {
+    if (user.allowedChains.length > 0 && !user.allowedChains.includes(task.chainId)) {
       return fail(finding('DENY', 'UNSUPPORTED_CHAIN', `Chain ${task.chainId} is not enabled.`, task.taskId));
     }
     if (!['eoa', 'simple', 'kernel'].includes(task.account.type)) {

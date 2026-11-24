@@ -333,22 +333,30 @@ test("each call acts for the signed-in user in its _meta, never another", async 
   assert.equal(payload(broken)["error"]["code"], "INTERNAL_ERROR");
 });
 
-test("the signed-in wallet in _meta is the account a proposal is made for", async () => {
-  const seen: Array<{ account: unknown; context: HostContext }> = [];
+test("the signed-in wallet and chain in _meta override the model's proposal", async () => {
+  const seen: Array<{ account: unknown; chainId: unknown; context: HostContext }> = [];
   configureHostRuntimes({
     env: { ...process.env, APP_DB_PATH: path.join(dir, "app.db") },
     prepare: async (intent, context) => {
-      seen.push({ account: intent["account"], context });
+      seen.push({ account: intent["account"], chainId: intent.chainId, context });
       throw new Error("stop after recording");
     },
     execution: service(),
   });
   const wallet = "0x2222222222222222222222222222222222222222";
   await tool("simulate_transaction").run(MODEL_ARGS, {
-    _meta: { [HOST_META_KEY]: { userId: "user-9", chatSessionId: "chat-9", walletAddress: wallet } },
+    _meta: {
+      [HOST_META_KEY]: {
+        userId: "user-9",
+        chatSessionId: "chat-9",
+        walletAddress: wallet,
+        walletChainId: 11155111,
+      },
+    },
   } as never);
   assert.equal(seen.length, 1);
   assert.deepEqual(seen[0]!.account, { type: "eoa", address: wallet }, "the signed-in wallet wins over the model's");
+  assert.equal(seen[0]!.chainId, 11155111, "the signed-in chain wins over the model's");
   assert.deepEqual(seen[0]!.context, { userId: "user-9", sessionId: "chat-9", walletId: wallet, source: "USER" });
 });
 
