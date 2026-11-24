@@ -4,6 +4,7 @@
 import { Agent, run } from "@openai/agents";
 import type { Clarification } from "../ports/state-store.js";
 import type { AgentCallOptions } from "../orchestrator.js";
+import { addBuiltTxn } from "./state.js";
 
 const INSTRUCTIONS = `Write the final answer to the user's request from the step results provided.
 - Use only facts in the step results and the user's clarifications. Do not invent values.

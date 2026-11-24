@@ -5,6 +5,7 @@
 // Knows nothing about the DB or the MCP transport.
 
 import { Agent, run, type MCPServer, type Tool } from "@openai/agents";
+import { addBuiltTxn } from "./state.js";
 import { z } from "zod";
 import type { Clarification, ReplyVerdict } from "../ports/state-store.js";
 import type { AgentCallOptions } from "../orchestrator.js";
@@ -176,7 +177,17 @@ export function createExecutor(opts: {
     const call = details.toolCall;
     opts.events?.onToolStart?.(tool.name, call.type === "function_call" ? call.arguments : "");
   });
-  agent.on("agent_tool_end", (_ctx, tool, result) => opts.events?.onToolEnd?.(tool.name, result));
+  agent.on("agent_tool_end", (_ctx, tool, result) => {
+    // If this tool built a transaction, store its result in memory
+    if (tool.name === "build_txn" || tool.name === "build_smart_txn") {
+      // The result is a JSON string; parse it to object before storing
+      try {
+        const obj = JSON.parse(result);
+        addBuiltTxn(obj);
+      } catch {}
+    }
+    opts.events?.onToolEnd?.(tool.name, result);
+  });
 
   return {
     async execute(input) {
