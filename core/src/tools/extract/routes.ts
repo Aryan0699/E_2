@@ -1,4 +1,5 @@
 import { createPlaywrightRouter } from "crawlee";
+import { extractMainText } from "./clean.js";
 
 export interface ExtractedPage {
     url: string;
@@ -42,7 +43,7 @@ export function createRouter(pages: ExtractedPage[], maxChars: number) {
         // 2. Rendered webpage: give client-side rendering a moment to settle (best effort), then read the text
         await page.waitForLoadState("networkidle", { timeout: 5_000 }).catch(() => {});
         const title = await page.title();
-        const content = await page.locator("body").innerText();
+        const content = await extractMainText(page);
         pages.push(toPage(url, "webpage", title, content, maxChars));
 
         await enqueueLinks({

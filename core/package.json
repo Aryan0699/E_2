@@ -19,7 +19,7 @@
     "db:seed": "node --env-file-if-exists=.env --import tsx scripts/seed-dev-data.ts",
     "vault:seed-test": "node --env-file-if-exists=.env --import tsx scripts/seed-test-placeholders.ts",
     "http": "node --env-file-if-exists=.env --import tsx src/http/server.ts",
-     "chat:client": "node --env-file-if-exists=.env --import tsx scripts/chat-client.ts",
+    "chat:client": "node --env-file-if-exists=.env --import tsx scripts/chat-client.ts",
     "propose": "node --env-file-if-exists=.env --import tsx scripts/propose.ts",
     "policy": "node --env-file-if-exists=.env --import tsx scripts/policy.ts",
     "mcp:check": "node --env-file-if-exists=.env --import tsx scripts/check-mcp.ts",
@@ -29,6 +29,7 @@
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.2",
+    "@mozilla/readability": "^0.6.0",
     "@napi-rs/keyring": "^2.1.2",
     "better-sqlite3-multiple-ciphers": "^13.1.1",
     "cors": "^2.8.6",
