@@ -14,6 +14,7 @@ import { CoreDbStateStore } from "./adapters/core-db-store.js";
 import { createPlanner } from "./agent/planner.js";
 import { createExecutor, type ToolEvents } from "./agent/executor.js";
 import { createAnswerer } from "./agent/answerer.js";
+import { lookupTokenTool, TOKEN_REGISTRY_INFO } from "./registry/tokens.js";
 import { Orchestrator, type OrchestratorEvent } from "./orchestrator.js";
 
 export function createStore(config: AppConfig): StateStore {
@@ -63,8 +64,8 @@ export async function createApp(
 
   const orchestrator = new Orchestrator({
     store,
-    planner: createPlanner({ model, tools: await tools.listTools(), maxSteps: config.planner.maxSteps }),
-    executor: createExecutor({ model, mcpServers: executorServers(tools, hooks.references), maxTurns: config.executor.maxTurns, ...(hooks.tools ? { events: hooks.tools } : {}) }),
+    planner: createPlanner({ model, tools: [...(await tools.listTools()), TOKEN_REGISTRY_INFO], maxSteps: config.planner.maxSteps }),
+    executor: createExecutor({ model, mcpServers: executorServers(tools, hooks.references), tools: [lookupTokenTool], maxTurns: config.executor.maxTurns, ...(hooks.tools ? { events: hooks.tools } : {}) }),
     answerer: createAnswerer({ model }),
     historyLimit: config.store.historyLimit,
     clarify: config.clarify,

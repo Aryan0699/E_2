@@ -488,3 +488,24 @@ import { parsePlanText } from "../src/agent/planner.js";
   assert.doesNotMatch(store.loadRecentMessages("pf", 5).at(-1)!.content, /400/); // not in chat memory either
   console.error("[offline] planner fallback parsing + clean failure message OK");
 }
+
+// ---- Token registry: the model looks addresses up instead of writing them from memory ----------
+import { lookupToken, TOKENS } from "../src/registry/tokens.js";
+{
+  // Every address is valid EIP-55 (a typo in the registry fails here, not in a tool call).
+  const viemPath = "../../../core/node_modules/viem/_esm/index.js"; // core's copy; the agent package has no viem
+  const { getAddress } = (await import(viemPath)) as { getAddress: (a: string) => string };
+  for (const t of TOKENS) assert.equal(getAddress(t.address), t.address, `${t.symbol}@${t.chainId} checksum`);
+  const keys = TOKENS.map((t) => `${t.symbol}@${t.chainId}`);
+  assert.equal(new Set(keys).size, keys.length, "no duplicate symbol per chain");
+
+  const usdc = lookupToken(" usdc ", 1);
+  assert.ok("found" in usdc && usdc.address === "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48" && usdc.decimals === 6);
+  const sep = lookupToken("USDC", 11155111);
+  assert.ok("found" in sep && sep.address !== ("found" in usdc ? usdc.address : "")); // per chain, not per symbol
+  const unknown = lookupToken("PEPE", 1);
+  assert.ok("error" in unknown && unknown.error.code === "TOKEN_NOT_IN_REGISTRY" && /ask the user/.test(unknown.error.message));
+  const chain = lookupToken("USDC", 137);
+  assert.ok("error" in chain && chain.error.code === "CHAIN_NOT_IN_REGISTRY");
+  console.error("[offline] token registry OK");
+}
