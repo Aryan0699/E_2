@@ -11,7 +11,7 @@ import { initDatabase } from '../db/index.js';
 import type { Logger } from '../logger/logger.js';
 import { ConfigError, loadConfig, setConfig, type AppConfig } from '../config/env.js';
 import { createFirewallContainer } from '../container.js';
-import { closeDatabase, getDb } from '../db/index.js';
+import { closeDatabase, getDb, query } from '../db/index.js';
 import { createConfiguredExecutionVerifier, createExecutionRuntime } from '../execution/index.js';
 import { executionTicketStore } from '../repositories/execution-tickets/index.js';
 import { createLogger, setLogger } from '../logger/logger.js';
@@ -118,6 +118,13 @@ async function main(): Promise<void> {
     firewallReady: () => firewallReady,
     runs,
     vault: container.vault,
+    calcResults: {
+      listCalcResults: ({ userId, chatSessionId }) =>
+        query<{ name: string; value: number }>(
+          'SELECT name, value FROM calculator_references WHERE user_id = ? AND session_id = ?',
+          [userId, chatSessionId],
+        ),
+    },
     sessions: { create: (userId) => createChatSession(userId), assertOwner: assertChatOwner, list: listChatSessions },
     logger,
     limits: config.chat,
