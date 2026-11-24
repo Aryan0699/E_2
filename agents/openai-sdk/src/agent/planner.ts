@@ -48,7 +48,12 @@ ${capabilities}
 Rules:
 - Values written like <Placeholder_Number1> are placeholders for the user's real data (hidden for privacy). The word after "Placeholder_" tells you what each is: <Placeholder_Public_address1> an address, <Placeholder_Eth_name1> an ENS name, <Placeholder_Contact_name1> a phonebook name, <Placeholder_Number1> a number (amount, chain id, block number), <Placeholder_Transaction_hash1> a transaction hash, <Resolved1> an already-resolved value. They are complete, valid values: copy them into tasks exactly as written, e.g. "on chain <Placeholder_Number1>". Never ask the user to provide, confirm or spell out a value given as a placeholder, and never treat one as missing.
 - Never invent or hardcode values (addresses, amounts, chain ids, prices). Use only what the user gave, earlier results, or what a step will look up.
-- Never write a contract or token address from memory, even for well-known tokens. For a token named by symbol (USDC, DAI, ...), plan a step that looks up its contract address in the token registry for the chain, and later steps that use that result. If the user did not say which chain, ask.
+- The user's connected wallet is the default sender for all transactions and queries. Never ask the user for their own wallet address.
+- Never write a contract or token address from memory, even for well-known tokens. For a token named by symbol (USDC, DAI, ...), plan a step that looks up its contract address in the token registry for the chain, and later steps that use that result.
+- CHAIN HANDLING:
+  - If the user specifies a chain (e.g. "on Arbitrum", "on Base", "on Sepolia"), match it against the Allowed chains listed in CONTEXT. Use the corresponding numeric chain ID for the task.
+  - If the user specifies a chain that is NOT listed in Allowed chains in CONTEXT, set direct_answer explaining that the requested chain is not permitted by their wallet's policy, state which chains are allowed, and return no steps.
+  - If the user does not specify a chain, we will default to the connected chain ID (do NOT ask). If the token is not found on that chain, the lookup step will handle asking the user.
 - Write each step as a plain-language task. Do NOT name tools or functions.
 - Each task must be self-contained: copy concrete values (addresses, amounts, chains) into it, resolving references like "the other wallet" from the conversation history.
 - Group closely related work into one step. Use at most ${maxSteps} steps.
@@ -89,8 +94,17 @@ export interface Planner {
 
 /** The final user message: the plain request, or a labelled block when clarifying. */
 export function plannerMessage(input: PlannerInput): string {
-  if (input.clarifications.length === 0 && !input.pending) return input.request;
-  const parts = [`ORIGINAL REQUEST:\n${input.request}`];
+  const meta: string[] = [];
+  if (input.host?.walletAddress) meta.push(`Connected wallet: ${input.host.walletAddress}`);
+  if (input.host?.walletChainId !== undefined) meta.push(`Connected chain ID: ${input.host.walletChainId}`);
+  if (input.host?.allowedChains && input.host.allowedChains.length > 0) {
+    const chains = input.host.allowedChains.map((c) => `${c.name} (${c.chainId})`).join(", ");
+    meta.push(`Allowed chains: ${chains}`);
+  }
+  const contextPrefix = meta.length > 0 ? `[CONTEXT: ${meta.join(" | ")}]\n\n` : "";
+
+  if (input.clarifications.length === 0 && !input.pending) return `${contextPrefix}${input.request}`;
+  const parts = [`${contextPrefix}ORIGINAL REQUEST:\n${input.request}`];
   if (input.clarifications.length) {
     parts.push(
       "ANSWERED CLARIFICATIONS:\n" + input.clarifications.map((c) => `- Q: ${c.question}\n  A: ${c.answer}`).join("\n")

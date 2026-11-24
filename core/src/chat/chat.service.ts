@@ -10,7 +10,8 @@ import type { FirewallInput, FirewallResult } from '../firewall/index.js';
 import { HttpError, toErrorResponse } from '../http/errors.js';
 import type { RunRegistry, FinalRunStatus } from '../http/services/cancel_prompt.registry.js';
 import type { Logger } from '../logger/logger.js';
-import type { ChatAgentRuntime, ChatEvent, ChatHistoryMessage, ChatScope, ChatTurnStatus } from './agent-runtime.js';
+import type { AllowedChainInfo, ChatAgentRuntime, ChatEvent, ChatHistoryMessage, ChatScope, ChatTurnStatus } from './agent-runtime.js';
+import type { UserConfigurables } from '../policy/policy.types.js';
 import { createRehydrator, type CalcResultSource, type PlaceholderSource, type RehydrateScope } from './rehydrate.js';
 import type { ChatSummaryRow } from './chat-sessions.js';
 
@@ -68,6 +69,43 @@ export interface ChatServiceDeps {
   readonly sessions: ChatSessionStore;
   readonly logger: Logger;
   readonly limits: ChatLimits;
+  readonly policy?: { get(userId: string, walletId: string): UserConfigurables | null };
+}
+
+export const KNOWN_CHAIN_NAMES: Readonly<Record<number, string>> = {
+  1: 'Ethereum Mainnet',
+  11155111: 'Sepolia Testnet',
+  42161: 'Arbitrum One',
+  421614: 'Arbitrum Sepolia',
+  10: 'Optimism',
+  11155420: 'Optimism Sepolia',
+  8453: 'Base',
+  84532: 'Base Sepolia',
+  137: 'Polygon Mainnet',
+  80002: 'Polygon Amoy',
+  43114: 'Avalanche C-Chain',
+  56: 'BNB Smart Chain',
+  31337: 'Local Anvil',
+};
+
+export function resolveAllowedChains(
+  allowedIds: readonly number[] | undefined,
+  customChains?: readonly { readonly name: string; readonly chainId: number }[],
+  defaultChainId?: number,
+): readonly AllowedChainInfo[] {
+  const ids = new Set<number>(allowedIds ?? []);
+  if (defaultChainId !== undefined) ids.add(defaultChainId);
+  if (ids.size === 0) return [];
+
+  const customMap = new Map<number, string>();
+  for (const c of customChains ?? []) {
+    customMap.set(c.chainId, c.name);
+  }
+
+  return Array.from(ids).map((chainId) => ({
+    chainId,
+    name: customMap.get(chainId) ?? KNOWN_CHAIN_NAMES[chainId] ?? `Chain ${chainId}`,
+  }));
 }
 
 const SUSPICIOUS_MESSAGE =
@@ -154,6 +192,21 @@ export class ChatService {
       const verdict = check.verdict; // 'ALLOW' | 'SUSPICIOUS'
       if (verdict === 'SUSPICIOUS') emit({ type: 'chat.warning', turnId, code: 'INPUT_SUSPICIOUS', message: SUSPICIOUS_MESSAGE });
 
+      let allowedChains: readonly AllowedChainInfo[] | undefined;
+      if (walletAddress && this.#d.policy) {
+        try {
+          const userPolicy = this.#d.policy.get(userId, walletAddress);
+          if (userPolicy) {
+            allowedChains = resolveAllowedChains(userPolicy.allowedChains, userPolicy.customChains, walletChainId);
+          }
+        } catch {
+          // Ignore policy read errors; fallback to default chain
+        }
+      }
+      if (!allowedChains && walletChainId !== undefined) {
+        allowedChains = resolveAllowedChains([], undefined, walletChainId);
+      }
+
       const turn = await this.#d.runtime.handle(
         check.sanitizedPrompt,
         {
@@ -163,6 +216,7 @@ export class ChatService {
           firewall: { verdict, traceId: check.traceId },
           ...(walletAddress ? { walletAddress } : {}),
           ...(walletChainId !== undefined ? { walletChainId } : {}),
+          ...(allowedChains ? { allowedChains } : {}),
         },
         { signal, onEvent: (event) => emit({ type: 'chat.status', turnId, event }) },
       );

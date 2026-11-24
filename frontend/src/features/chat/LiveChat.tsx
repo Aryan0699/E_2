@@ -44,25 +44,25 @@ function LiveChatWithWallet() {
   const switchChain = useSwitchChain();
   const switchConnection = useSwitchConnection();
   const { signMessageAsync } = useSignMessage();
-  const [stored, setStored] = useState<AuthSession | undefined>(() => sessionStore.load(address));
+  const [stored, setStored] = useState<AuthSession | undefined>(() => sessionStore.load(address, chainId));
 
-  // Sync stored session whenever address changes (e.g. user switched account in MetaMask)
+  // Sync stored session whenever address or chainId changes (e.g. user switched account or network in MetaMask)
   useEffect(() => {
     if (address) {
-      setStored(sessionStore.activate(address));
+      setStored(sessionStore.activate(address, chainId));
     } else if (status === "disconnected") {
       setStored(undefined);
     }
-  }, [address, status]);
+  }, [address, chainId, status]);
 
-  const session = sessionFits(stored, address) ? stored : undefined;
+  const session = sessionFits(stored, address, chainId) ? stored : undefined;
   const token = session?.token;
 
   const signOut = useCallback(() => {
-    if (address) sessionStore.clear(address);
+    if (address) sessionStore.clear(address, chainId);
     else sessionStore.clear();
     setStored(undefined);
-  }, [address]);
+  }, [address, chainId]);
 
   // One chat socket per session token; signing in again (or out) replaces it.
   const socket = useMemo(

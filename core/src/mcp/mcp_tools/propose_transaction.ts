@@ -33,7 +33,8 @@ const ProposedStepSchema = z.object({
 }).strict();
 
 export const ProposeTransactionSchema = z.object({
-  chainId: z.number().int().positive().safe(),
+  chainId: z.number().int().positive().safe().optional()
+    .describe("The chain id. Omit when the app already knows the connected chain."),
   account: z.object({ type: z.enum(ACCOUNT_TYPES), address: Value }).strict().optional()
     .describe("The user's account. Omit when the app already knows the connected wallet."),
   steps: z.array(ProposedStepSchema).min(1).max(10)
@@ -115,11 +116,17 @@ export async function buildProposedIntent(
   host: Pick<ProposeTransactionRuntime, "getAccount" | "getChainId" | "newRequestId">,
 ): Promise<UnresolvedExecutionIntent> {
   const account = (await host.getAccount?.()) ?? input.account;
-  const chainId = (await host.getChainId?.()) ?? input.chainId;
+  const chainId = input.chainId ?? (await host.getChainId?.());
   if (!account) {
     throw new ToolError("INVALID_INPUT", "No account to send from.", {
       details: [{ field: "account", issue: "required when the app has no connected wallet" }],
       hint: "Ask the user which of their accounts to use, or to connect their wallet. Do not guess an address.",
+    });
+  }
+  if (!chainId) {
+    throw new ToolError("INVALID_INPUT", "No chain id specified.", {
+      details: [{ field: "chainId", issue: "required when the app has no connected chain" }],
+      hint: "Ask the user which chain to use, or connect your wallet. Do not guess a chain.",
     });
   }
   return {

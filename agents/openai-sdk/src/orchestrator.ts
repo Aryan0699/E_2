@@ -59,6 +59,8 @@ export interface TurnHost {
   readonly walletAddress?: string;
   /** The SIWE-verified chain; transaction tools act on this chain. */
   readonly walletChainId?: number;
+  /** Allowed chains from policy with human-readable names. */
+  readonly allowedChains?: readonly { readonly chainId: number; readonly name: string }[];
 }
 
 /** Per-call options. A server handling many users passes these on every call. */

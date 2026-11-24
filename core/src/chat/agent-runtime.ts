@@ -9,6 +9,11 @@ import type { Logger } from '../logger/logger.js';
 /** Firewall verdicts that let a prompt reach the agent (BLOCK never does). */
 export type PassedVerdict = 'ALLOW' | 'SUSPICIOUS';
 
+export interface AllowedChainInfo {
+  readonly chainId: number;
+  readonly name: string;
+}
+
 /**
  * Who is asking, from the verified session and the firewall. Never from the client
  * payload or the model. Passed to the agent per turn so tool calls can be scoped to it.
@@ -23,6 +28,8 @@ export interface ChatHost {
   readonly walletAddress?: string;
   /** The chain verified by SIWE; transaction tools use it instead of a model-supplied chain. */
   readonly walletChainId?: number;
+  /** Chains permitted by user policy with their human-readable names. */
+  readonly allowedChains?: readonly AllowedChainInfo[];
 }
 
 /** Progress of a turn. Stages only: never prompt text, tool arguments or tool output. */

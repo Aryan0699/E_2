@@ -80,12 +80,18 @@ export async function signIn(options: SignInOptions): Promise<AuthSession> {
   };
 }
 
-/** True while the session is usable for this wallet (same address, not expired). */
-export function sessionFits(session: AuthSession | undefined, address: string | undefined, now = Date.now()): boolean {
+/** True while the session is usable for this wallet (same address, matching chainId if specified, not expired). */
+export function sessionFits(
+  session: AuthSession | undefined,
+  address: string | undefined,
+  chainId?: number | undefined,
+  now = Date.now(),
+): boolean {
   return (
     session !== undefined &&
     address !== undefined &&
     session.address.toLowerCase() === address.toLowerCase() &&
+    (chainId === undefined || session.chainId === chainId) &&
     session.expiresAt > now + 5_000
   );
 }
@@ -93,6 +99,12 @@ export function sessionFits(session: AuthSession | undefined, address: string | 
 const STORAGE_KEY = "wallet-agent.session";
 const MULTI_STORAGE_KEY = "wallet-agent.sessions";
 const ACTIVE_ADDRESS_KEY = "wallet-agent.active-address";
+const ACTIVE_KEY = "wallet-agent.active-key";
+
+function sessionKey(address: string, chainId?: number): string {
+  const addr = address.toLowerCase();
+  return chainId !== undefined ? `${addr}:${chainId}` : addr;
+}
 
 function getStorage(type: "local" | "session"): Storage | undefined {
   try {
@@ -106,12 +118,12 @@ function getStorage(type: "local" | "session"): Storage | undefined {
   }
 }
 
-/** The session store supporting multiple wallets across tabs (localStorage + sessionStorage). */
+/** The session store supporting multiple wallets and chains across tabs (localStorage + sessionStorage). */
 export const sessionStore = {
-  load(address?: string): AuthSession | undefined {
+  load(address?: string, chainId?: number): AuthSession | undefined {
     const now = Date.now();
     const storages = [getStorage("local"), getStorage("session")];
-    const tryRead = (storage: Storage | undefined, requestedAddress?: string): AuthSession | undefined => {
+    const tryRead = (storage: Storage | undefined, requestedAddress?: string, requestedChainId?: number): AuthSession | undefined => {
       if (!storage) return undefined;
       // 1. Try multi-session map
       try {
@@ -119,9 +131,23 @@ export const sessionStore = {
         if (rawMap) {
           const map = JSON.parse(rawMap) as Record<string, AuthSession>;
           if (requestedAddress) {
-            const found = map[requestedAddress.toLowerCase()];
-            if (found && typeof found.token === "string" && Number(found.expiresAt) > now) {
-              return found;
+            const addr = requestedAddress.toLowerCase();
+            // Try specific address:chainId first if chainId provided
+            if (requestedChainId !== undefined) {
+              const exact = map[`${addr}:${requestedChainId}`];
+              if (exact && typeof exact.token === "string" && Number(exact.expiresAt) > now) {
+                return exact;
+              }
+            }
+            // Fallback to plain address key if chain matches or wasn't specified
+            const byAddr = map[addr];
+            if (
+              byAddr &&
+              typeof byAddr.token === "string" &&
+              Number(byAddr.expiresAt) > now &&
+              (requestedChainId === undefined || byAddr.chainId === requestedChainId)
+            ) {
+              return byAddr;
             }
           }
         }
@@ -135,7 +161,9 @@ export const sessionStore = {
         if (raw) {
           const value = JSON.parse(raw) as AuthSession;
           if (typeof value.token === "string" && Number(value.expiresAt) > now) {
-            if (!requestedAddress || value.address.toLowerCase() === requestedAddress.toLowerCase()) {
+            const matchesAddr = !requestedAddress || value.address.toLowerCase() === requestedAddress.toLowerCase();
+            const matchesChain = requestedChainId === undefined || value.chainId === requestedChainId;
+            if (matchesAddr && matchesChain) {
               return value;
             }
           }
@@ -147,14 +175,16 @@ export const sessionStore = {
       return undefined;
     };
 
-    if (address) return storages.map((storage) => tryRead(storage, address)).find(Boolean);
+    if (address) return storages.map((storage) => tryRead(storage, address, chainId)).find(Boolean);
 
     // Shared API clients do not know the connected wagmi address. Keep an explicit
-    // active address so they cannot accidentally use the first wallet in the map.
+    // active address / session key so they cannot accidentally use the wrong wallet.
     for (const storage of storages) {
-      const activeAddress = storage?.getItem(ACTIVE_ADDRESS_KEY) ?? undefined;
-      if (!activeAddress) continue;
-      const active = storages.map((candidate) => tryRead(candidate, activeAddress)).find(Boolean);
+      const activeKey = storage?.getItem(ACTIVE_KEY) ?? storage?.getItem(ACTIVE_ADDRESS_KEY) ?? undefined;
+      if (!activeKey) continue;
+      const [actAddr, actChainStr] = activeKey.split(":");
+      const actChain = actChainStr ? Number(actChainStr) : undefined;
+      const active = storages.map((candidate) => tryRead(candidate, actAddr, actChain)).find(Boolean);
       if (active) return active;
     }
 
@@ -165,18 +195,21 @@ export const sessionStore = {
     return undefined;
   },
 
-  /** Select the connected wallet for REST calls that do not receive a wallet address. */
-  activate(address: string): AuthSession | undefined {
-    const session = this.load(address);
+  /** Select the connected wallet and chain for REST calls that do not receive a wallet address. */
+  activate(address: string, chainId?: number): AuthSession | undefined {
+    const session = this.load(address, chainId);
     const update = (storage: Storage | undefined) => {
       if (!storage) return;
       try {
         if (session) {
+          const key = sessionKey(session.address, session.chainId);
+          storage.setItem(ACTIVE_KEY, key);
           storage.setItem(ACTIVE_ADDRESS_KEY, session.address.toLowerCase());
           storage.setItem(STORAGE_KEY, JSON.stringify(session));
         } else {
-          // The user connected a wallet that has no session yet. Do not let
+          // The user connected a wallet or chain that has no session yet. Do not let
           // address-less API clients continue under the previously active wallet.
+          storage.removeItem(ACTIVE_KEY);
           storage.removeItem(ACTIVE_ADDRESS_KEY);
           storage.removeItem(STORAGE_KEY);
         }
@@ -190,7 +223,8 @@ export const sessionStore = {
   },
 
   save(session: AuthSession): void {
-    const key = session.address.toLowerCase();
+    const compositeKey = sessionKey(session.address, session.chainId);
+    const addressKey = session.address.toLowerCase();
     const update = (storage: Storage | undefined) => {
       if (!storage) return;
       try {
@@ -203,9 +237,11 @@ export const sessionStore = {
             /* Replace a malformed map with a fresh one. */
           }
         }
-        map[key] = session;
+        map[compositeKey] = session;
+        map[addressKey] = session;
         storage.setItem(MULTI_STORAGE_KEY, JSON.stringify(map));
-        storage.setItem(ACTIVE_ADDRESS_KEY, key);
+        storage.setItem(ACTIVE_KEY, compositeKey);
+        storage.setItem(ACTIVE_ADDRESS_KEY, addressKey);
         storage.setItem(STORAGE_KEY, JSON.stringify(session));
       } catch {
         /* Storage can be unavailable in private browsing modes. */
@@ -216,31 +252,44 @@ export const sessionStore = {
     update(getStorage("session"));
   },
 
-  clear(address?: string): void {
+  clear(address?: string, chainId?: number): void {
     const clearStorage = (storage: Storage | undefined) => {
       if (!storage) return;
       try {
         if (address) {
-          const key = address.toLowerCase();
+          const addr = address.toLowerCase();
+          const compositeKey = chainId !== undefined ? sessionKey(addr, chainId) : undefined;
           const rawMap = storage.getItem(MULTI_STORAGE_KEY);
           if (rawMap) {
             const map = JSON.parse(rawMap) as Record<string, AuthSession>;
-            delete map[key];
+            if (compositeKey) {
+              delete map[compositeKey];
+              if (map[addr]?.chainId === chainId) {
+                delete map[addr];
+              }
+            } else {
+              delete map[addr];
+              for (const k of Object.keys(map)) {
+                if (k.startsWith(`${addr}:`)) delete map[k];
+              }
+            }
             storage.setItem(MULTI_STORAGE_KEY, JSON.stringify(map));
           }
           const raw = storage.getItem(STORAGE_KEY);
           if (raw) {
             const val = JSON.parse(raw) as AuthSession;
-            if (val.address.toLowerCase() === key) {
+            if (val.address.toLowerCase() === addr && (chainId === undefined || val.chainId === chainId)) {
               storage.removeItem(STORAGE_KEY);
             }
           }
-          if (storage.getItem(ACTIVE_ADDRESS_KEY)?.toLowerCase() === key) {
+          if (storage.getItem(ACTIVE_ADDRESS_KEY)?.toLowerCase() === addr) {
             storage.removeItem(ACTIVE_ADDRESS_KEY);
+            storage.removeItem(ACTIVE_KEY);
           }
         } else {
           storage.removeItem(MULTI_STORAGE_KEY);
           storage.removeItem(STORAGE_KEY);
+          storage.removeItem(ACTIVE_KEY);
           storage.removeItem(ACTIVE_ADDRESS_KEY);
         }
       } catch {

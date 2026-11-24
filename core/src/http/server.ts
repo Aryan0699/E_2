@@ -142,6 +142,7 @@ async function main(): Promise<void> {
     sessions: { create: (userId) => createChatSession(userId), assertOwner: assertChatOwner, list: listChatSessions },
     logger,
     limits: config.chat,
+    policy: userPolicyStore,
   });
   // Execution tickets: the service (review, approve, report a step, reject), the event bus every change is published
   // on (pushed to clients over the WebSocket), and the watcher that verifies sent steps on chain in the background.
