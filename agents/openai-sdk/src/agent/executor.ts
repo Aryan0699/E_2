@@ -4,7 +4,7 @@
 // run so the orchestrator can ask the user; on resume it judges the user's reply.
 // Knows nothing about the DB or the MCP transport.
 
-import { Agent, run, type MCPServer } from "@openai/agents";
+import { Agent, run, type MCPServer, type Tool } from "@openai/agents";
 import { z } from "zod";
 import type { Clarification, ReplyVerdict } from "../ports/state-store.js";
 import type { AgentCallOptions } from "../orchestrator.js";
@@ -52,6 +52,9 @@ Rules:
 
 NO INVENTED VALUES
 - Use tools to get facts. Never guess, invent or hardcode addresses, amounts, balances, prices, chain ids or hashes.
+- Never write a contract or token address from memory, even for well-known tokens. For a token named by symbol
+  (USDC, DAI, ...), get its address and decimals with lookup_token. If lookup_token does not know it, return status
+  "needs_input" asking the user for the token's contract address.
 - Copy values exactly as the task, the context or the tools give them. Keep integer units (e.g. wei) as strings; you
   may add a human-readable conversion next to them.
 - If a tool returns an error, you may fix the FORM of your call once (a missing field, a wrong field name, a value in
@@ -153,6 +156,8 @@ export function isMalformedToolCall(message: string): boolean {
 export function createExecutor(opts: {
   model: string;
   mcpServers: MCPServer[];
+  /** Local function tools (the token registry), next to the MCP tools. */
+  tools?: Tool[];
   maxTurns: number;
   events?: ToolEvents;
 }): Executor {
@@ -161,6 +166,7 @@ export function createExecutor(opts: {
     instructions: INSTRUCTIONS,
     model: opts.model,
     mcpServers: opts.mcpServers,
+    tools: opts.tools ?? [],
   });
   // Run contexts (one fresh object per attempt) in which a tool was started: such an attempt is never retried,
   // because the tool may already have acted (e.g. stored a proposal).
