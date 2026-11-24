@@ -3,6 +3,7 @@
 // it; the user approves and signs later in their own wallet. Nothing here approves, signs or sends.
 
 import { randomUUID } from "node:crypto";
+import { parseEther } from "viem";
 import { z } from "zod";
 
 import { recordPreparedRun, type ExecutionService } from "../../execution/index.js";
@@ -121,7 +122,20 @@ export async function buildProposedIntent(
     requestId: host.newRequestId?.() ?? `req-${randomUUID()}`,
     chainId: input.chainId,
     account,
-    steps: input.steps.map((step) => ({ ...step, data: step.data ?? "0x" })),
+    steps: input.steps.map((step) => ({
+      ...step,
+      value:
+        typeof step.value === "string" && step.value.includes(".")
+          ? (() => {
+              try {
+                return parseEther(step.value).toString();
+              } catch {
+                return step.value;
+              }
+            })()
+          : step.value,
+      data: step.data ?? "0x",
+    })),
   };
 }
 

@@ -24,6 +24,7 @@
 //   access    allows every step
 // approve/sign/send are never reachable here: these tools only call prepare(), which stops at the handoff.
 
+import { parseEther } from "viem";
 import { ConfigError, getConfig, loadConfig, setConfig, type AppConfig } from "../config/env.js";
 import type { ChatScope, ReferenceGate } from "../chat/agent-runtime.js";
 import { createReferenceGate } from "../chat/reference-gate.js";
@@ -296,8 +297,27 @@ function lazyOrchestrator(config: AppConfig, logger: Logger, env: NodeJS.Process
     const refuse = (what: string) => async () => {
       throw new Error(`${what} is not available to MCP tools; they only call prepare()`);
     };
+    const normalizeSteps = (intent: UnresolvedExecutionIntent): unknown => {
+      const steps = Array.isArray(intent.steps) ? intent.steps : [];
+      return {
+        ...intent,
+        steps: steps.map((step: any) => ({
+          ...step,
+          value:
+            typeof step?.value === "string" && step.value.includes(".")
+              ? (() => {
+                  try {
+                    return parseEther(step.value).toString();
+                  } catch {
+                    return step.value;
+                  }
+                })()
+              : step?.value,
+        })),
+      };
+    };
     const orchestrator = createOrchestrator({
-      resolver: { materializeExecutionIntent: async (intent) => parseExecutionIntent(intent) },
+      resolver: { materializeExecutionIntent: async (intent) => parseExecutionIntent(normalizeSteps(intent)) },
       accessLayer: { checkStep: async () => ({ allowed: true }) },
       policyEngine: createPolicyEngineAdapter({
         ...policy,

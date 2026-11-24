@@ -28,6 +28,11 @@ export interface ExecutorResult {
 
 const INSTRUCTIONS = `You complete exactly one task using the tools you have.
 
+ACTIONS AND TOOL EXECUTION:
+- You MUST call the appropriate tool to execute actions (e.g. propose_transaction to propose a transfer, simulate_transaction to test/simulate, read_chain to get balance).
+- NEVER pretend, hallucinate, or state in text that a transaction proposal or ticket was created without calling propose_transaction and receiving a ticketId.
+- If a tool call fails or returns a denial/error (e.g. unsupported chain or policy denial), report status "failed" and include the tool's exact error message. Never claim success when a tool fails or is denied.
+
 PLACEHOLDERS (the user's real values, hidden for privacy)
 Values written like <Placeholder_Number1> stand for real values the system already holds. The word between
 "Placeholder_" and the number tells you what the value is:
