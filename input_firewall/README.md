@@ -33,10 +33,13 @@ python3 -m venv .venv
 .venv/bin/python -m input_guardrails.scripts.check_runtime
 ```
 
-Run these commands from `input_firewall/`. Installing the project in editable mode
-uses `requirements.txt` through `pyproject.toml`, so there is one dependency source
-instead of a separate package-install step. That includes the spaCy
-`en_core_web_sm` model, which is pinned as a wheel URL in `requirements.txt`.
+Run these commands from `input_firewall/`. Install CPU-only PyTorch first: it is
+required by Horizon but is intentionally absent from `requirements.txt`, because a
+generic PyTorch requirement can download CUDA-related packages. Installing only
+`requirements.txt` or running only `pip install -e .` does not install PyTorch and
+is not a complete firewall setup. The project uses `requirements.txt` through
+`pyproject.toml` for its remaining dependencies, including the pinned spaCy
+`en_core_web_sm` wheel.
 
 The Horizon checkpoint (~1.2 GB) is not a Python package. It is installed to
 `input_guardrails/data/models/horizon/` with a SHA-256 manifest. When the pipeline

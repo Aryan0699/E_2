@@ -17,8 +17,9 @@ en_core_web_sm @ https://github.com/explosion/spacy-models/releases/download/en_
 sqlcipher3>=0.6.2,<0.7
 keyring>=25,<26
 
-# Horizon runtime: exact versions are verified before model use.
-torch==2.15.0
+# Install CPU-only PyTorch separately using the README command before installing
+# these packages. A generic torch pin here may select CUDA-related wheels.
+# The runtime still verifies torch 2.15.0 (including its +cpu build suffix).
 transformers==5.17.0
 huggingface-hub==1.33.0
 safetensors==0.8.0
