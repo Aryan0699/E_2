@@ -1,29 +1,22 @@
 import { useEffect, useState } from "react";
 import { Menu, X } from "lucide-react";
 import { useApp } from "./AppContext";
+import { closeTicketToChat } from "./router";
 import { Sidebar } from "../components/layout/Sidebar";
 import { ChatPage } from "../pages/ChatPage";
 import { ActivityPage } from "../pages/ActivityPage";
 import { PermissionsPage } from "../pages/PermissionsPage";
 import { PhonebookPage } from "../pages/PhonebookPage";
-import { ExecutionView, ticketIdFromUrl } from "../features/execution/ExecutionView";
+import { ExecutionView } from "../features/execution/ExecutionView";
 
 export default function App() {
-  const { page, notice, setNotice } = useApp();
+  const { route, page, notice, setNotice } = useApp();
   const [nav, setNav] = useState(false);
-  // An execution ticket link (?ticket=<id>) opens the review-and-send screen in place of the current page.
-  const [ticketOpen, setTicketOpen] = useState(() => ticketIdFromUrl() !== "");
-  const closeTicket = () => setTicketOpen(false);
-  // Choosing a page in the sidebar leaves the ticket screen.
-  const [shownPage, setShownPage] = useState(page);
-  if (page !== shownPage) {
-    setShownPage(page);
-    setTicketOpen(false);
-  }
-  // Once the ticket screen is closed, drop ?ticket= so a reload does not reopen it.
-  useEffect(() => {
-    if (!ticketOpen && ticketIdFromUrl()) window.history.replaceState(null, "", window.location.pathname);
-  }, [ticketOpen]);
+  const ticketOpen = route.view === "ticket";
+  const closeTicket = () => {
+    closeTicketToChat(route.view === "ticket" ? route.fromChatId : undefined);
+  };
+
   useEffect(() => {
     if (!notice) return;
     const timer = setTimeout(() => setNotice(""), 5000);

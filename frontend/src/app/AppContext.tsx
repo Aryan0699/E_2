@@ -1,16 +1,29 @@
-import { createContext, useContext, useState } from "react";
+import { createContext, useContext, useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import type { Page } from "../types";
+import { type AppRoute, parseCurrentRoute, navigateToPage } from "./router";
 
 function useAppState() {
-  const [page, setPage] = useState<Page>("Chat");
+  const [route, setRoute] = useState<AppRoute>(() => parseCurrentRoute());
+  const page: Page = route.view === "page" ? route.page : "Chat";
+
+  useEffect(() => {
+    const onPop = () => setRoute(parseCurrentRoute());
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
+
+  const setPage = (next: Page) => {
+    navigateToPage(next);
+  };
+
   /** Set by the phonebook's "send" action; the chat prefills its input with it. */
   const [recipient, setRecipient] = useState("");
   const [notice, setNotice] = useState("");
   const notify = (text: string) => {
     setNotice(text);
   };
-  return { page, setPage, recipient, setRecipient, notice, setNotice, notify };
+  return { route, page, setPage, recipient, setRecipient, notice, setNotice, notify };
 }
 
 type AppState = ReturnType<typeof useAppState>;

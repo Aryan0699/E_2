@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import type { Conversation } from "../types";
 import { useApp } from "../app/AppContext";
+import { parseCurrentRoute, navigateToChat } from "../app/router";
 import { EthMark, ErrorState, Loading, Modal } from "../components/common/UI";
 import { StructuredMessage } from "../components/chat/StructuredMessage";
 import type { ChatBackend } from "../features/chat/backend";
@@ -26,7 +27,10 @@ export function ChatPage() {
 export function ChatView({ backend, account }: { backend: ChatBackend; account?: ReactNode }) {
   const { recipient, setRecipient } = useApp();
   const [conversations, setConversations] = useState<Conversation[]>([]),
-    [current, setCurrent] = useState(""),
+    [current, setCurrent] = useState<string>(() => {
+      const route = parseCurrentRoute();
+      return route.view === "chat" && route.chatId ? route.chatId : "";
+    }),
     [input, setInput] = useState(""),
     [loading, setLoading] = useState(true),
     [busy, setBusy] = useState(false),
@@ -50,7 +54,14 @@ export function ChatView({ backend, account }: { backend: ChatBackend; account?:
       let list = await backend.list();
       if (!list.length) list = [await backend.create()];
       setConversations(list);
-      setCurrent((prev) => (list.some((c) => c.id === prev) ? prev : list[0].id));
+      const route = parseCurrentRoute();
+      const routeChatId = route.view === "chat" ? route.chatId : undefined;
+      const targetId =
+        (routeChatId && list.some((c) => c.id === routeChatId) ? routeChatId : undefined) ??
+        (current && list.some((c) => c.id === current) ? current : undefined) ??
+        list[0].id;
+      setCurrent(targetId);
+      navigateToChat(targetId, true);
       setError("");
       setLoading(false);
     } catch (e) {
@@ -74,6 +85,19 @@ export function ChatView({ backend, account }: { backend: ChatBackend; account?:
     return () => controller.current?.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- load once per backend (the page is keyed by session)
   }, [backend]);
+  // Synchronize current chat with browser history navigation (Back/Forward)
+  useEffect(() => {
+    const onPop = () => {
+      const route = parseCurrentRoute();
+      if (route.view === "chat" && route.chatId && route.chatId !== current) {
+        setCurrent(route.chatId);
+        setError("");
+        setFailed("");
+      }
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, [current]);
   // Live: fetch a chat's messages the first time it is opened.
   useEffect(() => {
     if (!backend.history || !current || loaded.has(current)) return;
@@ -126,6 +150,7 @@ export function ChatView({ backend, account }: { backend: ChatBackend; account?:
       setLoaded((set) => new Set(set).add(c.id)); // a new chat is empty: nothing to fetch
       setConversations((list) => [c, ...list]);
       setCurrent(c.id);
+      navigateToChat(c.id, false);
       setInput("");
       setFailed("");
     } catch (e) {
@@ -378,6 +403,7 @@ export function ChatView({ backend, account }: { backend: ChatBackend; account?:
                 className={current === c.id ? "active" : ""}
                 onClick={() => {
                   setCurrent(c.id);
+                  navigateToChat(c.id, false);
                   setHistory(false);
                   setError("");
                   setFailed("");
