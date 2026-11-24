@@ -16,8 +16,6 @@
 //   MCP_HOST_SOURCE           optional  origin of the request (default: USER)
 //   MCP_HOST_ACCOUNT_ADDRESS  optional  the connected wallet; wins over any account the model passes
 //   MCP_HOST_ACCOUNT_TYPE     optional  eoa | simple | kernel (default: eoa)
-//   MCP_POLICY_FILE           optional  user configurables (default: config/user-configurables.json)
-//   MCP_PHONE_BOOK_FILE       optional  phone book (default: config/phone-book.json)
 //
 // Development stand-ins, the same as `npm run orchestrate` (see docs/orchestrator.md, Status):
 //   resolver  passes the intent through: steps must hold real 0x addresses and wei values
@@ -39,9 +37,12 @@ import {
 import { createLogger, setLogger, type Logger } from "../logger/logger.js";
 import { createPolicyEngineAdapter } from "../orchestrator/adapters/policy-engine.adapter.js";
 import { createOrchestrator, type HostContext, type OrchestratorRun, type UnresolvedExecutionIntent } from "../orchestrator/index.js";
-import { loadPolicyConfiguration } from "../policy/index.js";
+import { listBlockedContacts } from "../phonebook/database.js";
+import { acrossWalletPolicyStore } from "../repositories/across-wallet-policy.repository.js";
 import { executionTicketStore } from "../repositories/execution-tickets/index.js";
 import { getSimulationResult, listSimulationResultsForUser } from "../repositories/orchestrator-runs/index.js";
+import { transactionSpendingRepository } from "../repositories/transaction-spending.repository.js";
+import { userPolicyStore } from "../repositories/user-policy.repository.js";
 import {
   ExecutionAccountSchema,
   ForkSessionPool,
@@ -172,7 +173,7 @@ export function configureHostRuntimes(options: HostRuntimeOptions = {}): HostRun
     logger,
   });
 
-  const lazy = options.prepare ? undefined : lazyOrchestrator(config, logger, env);
+  const lazy = options.prepare ? undefined : lazyOrchestrator(config, logger);
   const prepare = options.prepare ?? lazy!.prepare;
   const orchestrator = { prepare };
   const getContext = () => resolveCallIdentity(fallback).context;
@@ -245,7 +246,7 @@ function lazyCalculatorGate(): Pick<ReferenceGate, "resolveArgs"> & { close(): v
 }
 
 /** Builds the orchestrator and its simulator fork pool on the first call, once. */
-function lazyOrchestrator(config: AppConfig, logger: Logger, env: NodeJS.ProcessEnv) {
+function lazyOrchestrator(config: AppConfig, logger: Logger) {
   let built: { prepare: (intent: UnresolvedExecutionIntent, context: HostContext) => Promise<OrchestratorRun>; sessions: ForkSessionPool } | undefined;
 
   const build = () => {
@@ -255,16 +256,6 @@ function lazyOrchestrator(config: AppConfig, logger: Logger, env: NodeJS.Process
         cause: new Error("SIMULATOR_ENABLED, SIMULATOR_FORK_URL and SIMULATOR_CHAIN_ID must be set"),
       });
     }
-    let policy;
-    try {
-      policy = loadPolicyConfiguration({
-        userConfigurables: env["MCP_POLICY_FILE"]?.trim() || "config/user-configurables.json",
-        phoneBook: env["MCP_PHONE_BOOK_FILE"]?.trim() || "config/phone-book.json",
-      });
-    } catch (cause) {
-      throw new ToolError("INTERNAL_ERROR", "Transaction checks are not available on this server.", { cause });
-    }
-
     getDb(); // open (and migrate) the app database before the first run is stored
     const log = logger.child({ module: "mcp.simulator" });
     const sessions = new ForkSessionPool(
@@ -320,7 +311,15 @@ function lazyOrchestrator(config: AppConfig, logger: Logger, env: NodeJS.Process
       resolver: { materializeExecutionIntent: async (intent) => parseExecutionIntent(normalizeSteps(intent)) },
       accessLayer: { checkStep: async () => ({ allowed: true }) },
       policyEngine: createPolicyEngineAdapter({
-        ...policy,
+        getUserPolicy: userPolicyStore.get,
+        getAcrossWalletLimits: acrossWalletPolicyStore.get,
+        getPhoneBook: (userId, walletId) => ({
+          version: '1',
+          blocked: listBlockedContacts(userId, walletId).map((entry) => ({
+            address: entry.blockedAddress, reason: entry.name || 'Blocked address',
+          })),
+        }),
+        history: transactionSpendingRepository,
         // Raw policy reasons can hold private phone-book notes: codes only, host side.
         onDecision: ({ stage, stepIndex, result }) => {
           if (!result.success) log.info({ stage, stepIndex }, "policy denied a step");

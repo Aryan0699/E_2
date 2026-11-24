@@ -23,11 +23,6 @@ export type AcrossWalletSaveResult =
   | { readonly success: true; readonly limits: AcrossWalletLimits }
   | { readonly success: false; readonly reason: string; readonly policyId: number };
 
-const INITIAL_FIELDS = [
-  'supportedOperations', 'allowedChains', 'maximumTransactionAmounts', 'maximumPromptAmounts',
-  'maximumGasCosts', 'dailySpendingLimits', 'monthlySpendingLimits',
-] as const;
-
 class PolicyRejected extends Error {
   constructor(readonly reason: string, readonly policyId: number) {
     super(reason);
@@ -81,18 +76,14 @@ export function createPolicyService(store: UserPolicyStore, acrossStore: AcrossW
       const changes = PolicyUpdateSchema.parse(input);
       try {
         const saved = store.update(userId, walletId, (current) => {
-          if (!current) {
-            const missing = INITIAL_FIELDS.filter((field) => changes[field] === undefined);
-            if (missing.length > 0) {
-              throw new PolicyRejected(`Initial policy is missing: ${missing.join(', ')}.`, 19);
-            }
-          }
-
           let candidate: UserConfigurables;
           try {
             candidate = parseUserConfigurables({
               ...current,
               ...changes,
+              customChains: changes.customChains ??
+                (changes.allowedChains === undefined ? current?.customChains :
+                  current?.customChains?.filter((chain) => changes.allowedChains?.includes(chain.chainId))),
               version: '1',
               // Autopay is paused until the permission flow is implemented.
               autopay: { enabled: false, maximumTransactionAmount: '0' },

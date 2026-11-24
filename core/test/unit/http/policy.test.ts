@@ -137,12 +137,14 @@ test('partial across-wallet updates cannot put monthly below daily', async () =>
   }
 });
 
-test('first PUT requires a complete policy and saves it only after validation', async () => {
+test('first PUT accepts one optional permission and later accepts the full policy', async () => {
   assert.deepEqual(await (await get('alice')).json(), { policy: null });
-  const incomplete = await put('alice', { allowedChains: [31337] });
-  assert.equal(incomplete.status, 422);
-  assert.equal((await incomplete.json() as { success: boolean }).success, false);
-  assert.deepEqual(await (await get('alice')).json(), { policy: null });
+  const initial = await put('alice', { allowedChains: [31337] });
+  assert.equal(initial.status, 200);
+  assert.deepEqual(await (await get('alice')).json(), { policy: {
+    version: '1', supportedOperations: [], allowedChains: [31337], maximumTransactionAmounts: [],
+    maximumPromptAmounts: [], maximumGasCosts: [], dailySpendingLimits: [], monthlySpendingLimits: [],
+  } });
 
   const saved = await put('alice', fullPolicy);
   assert.equal(saved.status, 200);
@@ -213,7 +215,7 @@ test('valid partial PUT changes only supplied fields; autopay cannot be enabled'
   assert.equal((await put('alice', { autopay: { enabled: true, maximumTransactionAmount: '1' } })).status, 400);
 });
 
-test('the adapter reads the saved user policy and denies users without one', async () => {
+test('the adapter reads saved permissions and allows users without a policy', async () => {
   const engine = createPolicyEngineAdapter({
     getUserPolicy: userPolicyStore.get,
     getAcrossWalletLimits: acrossWalletPolicyStore.get,
@@ -228,14 +230,17 @@ test('the adapter reads the saved user policy and denies users without one', asy
   const context = (userId: string, walletId = FIRST_WALLET) => ({ userId, walletId, sessionId: 's', source: 'USER' });
   assert.deepEqual(await engine.evaluatePreBatch!(intent(), context('alice')), { allowed: true });
   assert.deepEqual(await engine.evaluatePreBatch!(intent(), context('alice', SECOND_WALLET)), { allowed: true });
-  assert.deepEqual(await engine.evaluatePreBatch!(intent(), context('alice', '0x4444444444444444444444444444444444444444')), {
-    allowed: false, reasonCode: 'policy_not_configured',
-    message: 'Set up your policy before making a transaction.', policyId: 0,
+  assert.deepEqual(await engine.evaluatePreBatch!(intent(), context('alice', '0x4444444444444444444444444444444444444444')), { allowed: true });
+  assert.deepEqual(await engine.evaluatePreBatch!(intent(), context('bob')), { allowed: true });
+  assert.deepEqual(await engine.evaluatePreSimulation({ stepIndex: 1, resolvedIntent: intent() }, context('bob')), { allowed: true });
+  const blockedWithoutPolicy = createPolicyEngineAdapter({
+    getUserPolicy: userPolicyStore.get,
+    getAcrossWalletLimits: acrossWalletPolicyStore.get,
+    getPhoneBook: () => ({ version: '1', blocked: [{ address: '0x2222222222222222222222222222222222222222', reason: 'blocked' }] }),
   });
-  assert.deepEqual(await engine.evaluatePreBatch!(intent(), context('bob')), {
-    allowed: false, reasonCode: 'policy_not_configured',
-    message: 'Set up your policy before making a transaction.', policyId: 0,
-  });
+  const blocked = await blockedWithoutPolicy.evaluatePreSimulation({ stepIndex: 1, resolvedIntent: intent() }, context('bob'));
+  assert.equal(blocked.allowed, false);
+  if (!blocked.allowed) assert.equal(blocked.reasonCode, 'recipient_blocked');
   assert.equal((await put('alice', {
     maximumTransactionAmounts: [{ chainId: 31337, asset: 'native', amount: '8' }],
     maximumPromptAmounts: [{ chainId: 31337, asset: 'native', amount: '8' }],
@@ -256,4 +261,35 @@ test('the adapter reads the saved user policy and denies users without one', asy
   const acrossDecision = await globalDeny.evaluatePreBatch!(intent(), context('alice', SECOND_WALLET));
   assert.equal(acrossDecision.allowed, false);
   if (!acrossDecision.allowed) assert.equal(acrossDecision.policyId, 24);
+});
+
+test('a single limit can be saved, validated against a later limit, and cleared', async () => {
+  assert.deepEqual(await (await get('bob')).json(), { policy: null });
+  const prompt = [{ chainId: 31337, asset: 'native', amount: '10000000000000000' }];
+  assert.equal((await put('bob', { maximumPromptAmounts: prompt })).status, 200);
+  assert.deepEqual((await (await get('bob')).json() as { policy: { maximumPromptAmounts: unknown } }).policy.maximumPromptAmounts, prompt);
+  const invalid = await put('bob', { dailySpendingLimits: [{ chainId: 31337, asset: 'native', amount: '1' }] });
+  assert.equal(invalid.status, 422);
+  assert.equal((await invalid.json() as { policyId: number }).policyId, 16);
+  assert.deepEqual((await (await get('bob')).json() as { policy: { dailySpendingLimits: unknown } }).policy.dailySpendingLimits, []);
+  assert.equal((await put('bob', { maximumPromptAmounts: [] })).status, 200);
+  assert.deepEqual((await (await get('bob')).json() as { policy: { maximumPromptAmounts: unknown } }).policy.maximumPromptAmounts, []);
+});
+
+test('custom chain names and IDs are stored together and invalid metadata is rejected', async () => {
+  const saved = await put('bob', {
+    allowedChains: [1, 31337], customChains: [{ name: 'Local chain', chainId: 31337 }],
+  });
+  assert.equal(saved.status, 200);
+  const expected = (await (await get('bob')).json() as { policy: { allowedChains: number[]; customChains: unknown } }).policy;
+  assert.deepEqual(expected.allowedChains, [1, 31337]);
+  assert.deepEqual(expected.customChains, [{ name: 'Local chain', chainId: 31337 }]);
+
+  const invalid = await put('bob', { customChains: [{ name: 'Wrong ID', chainId: 42161 }] });
+  assert.equal(invalid.status, 422);
+  assert.equal((await invalid.json() as { policyId: number }).policyId, 19);
+  assert.deepEqual((await (await get('bob')).json() as { policy: { customChains: unknown } }).policy.customChains, expected.customChains);
+
+  assert.equal((await put('bob', { allowedChains: [1] })).status, 200);
+  assert.deepEqual((await (await get('bob')).json() as { policy: { customChains: unknown } }).policy.customChains, []);
 });

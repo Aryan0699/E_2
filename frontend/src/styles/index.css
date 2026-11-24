@@ -1686,6 +1686,138 @@ strong {
   line-height: 1.7;
   margin: 14px 0;
 }
+.permissions-page {
+  color: var(--navy);
+  font-family: var(--font-sans);
+}
+.permission-card {
+  padding: 22px;
+  margin-bottom: 20px;
+}
+.permission-card-heading {
+  padding-bottom: 16px;
+}
+.permission-card-heading p {
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.permission-setting {
+  display: grid;
+  grid-template-columns: minmax(160px, 210px) minmax(0, 1fr);
+  gap: 10px 20px;
+  padding: 18px 0;
+  border-top: 1px solid var(--line);
+}
+.permission-setting-title h3 {
+  margin-bottom: 5px;
+  font-size: 14px;
+}
+.permission-setting-title small {
+  display: block;
+  max-width: 205px;
+  line-height: 1.5;
+}
+.permission-controls {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+}
+.permission-controls > .primary {
+  padding: 8px 13px;
+  font-size: 12px;
+}
+.permission-choice {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--navy);
+}
+.permission-choice input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--blue);
+}
+.permission-saved-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  width: 100%;
+}
+.permission-saved-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  max-width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #e7edfa80;
+  padding: 6px 7px 6px 11px;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.permission-saved-item button {
+  padding: 4px 8px;
+  font-size: 11px;
+  border-radius: 7px;
+}
+.permission-empty,
+.permission-hint {
+  color: var(--muted);
+  font-size: 12px;
+}
+.permission-form-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 10px;
+  width: 100%;
+}
+.permission-form-row .field {
+  flex: 1 1 135px;
+  min-width: 130px;
+  margin: 0;
+  font-size: 12px;
+}
+.permission-form-row .field input,
+.permission-form-row .field select {
+  min-height: 39px;
+  font-size: 12px;
+}
+.permission-form-row > button {
+  min-height: 39px;
+  padding: 8px 13px;
+  font-size: 12px;
+}
+.permission-feedback {
+  grid-column: 2;
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.permission-feedback.success {
+  color: #347554;
+}
+.permission-feedback.error {
+  color: #a63f49;
+}
+@media (max-width: 680px) {
+  .permission-card {
+    padding: 17px;
+  }
+  .permission-setting {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+  .permission-feedback {
+    grid-column: 1;
+  }
+}
 .button-row {
   display: flex;
   gap: 10px;

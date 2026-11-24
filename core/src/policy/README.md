@@ -177,10 +177,14 @@ sign-in supplies the account's stable user ID and the linked wallet address.
 - `GET /policy` requires a user session and returns `{ "policy": null }` until
   that user has saved a policy for the authenticated wallet. Afterwards it returns
   that wallet's saved policy, excluding the inactive autopay field.
-- The first `PUT /policy` requires `supportedOperations`, `allowedChains`,
-  `maximumTransactionAmounts`, `maximumPromptAmounts`, `maximumGasCosts`,
-  `dailySpendingLimits`, and `monthlySpendingLimits`. Amounts are decimal strings
-  in atomic units; an empty limit array means no cap of that kind.
+- Every policy is optional. The first `PUT /policy` may set just one field;
+  missing fields default to empty arrays. Empty `supportedOperations` and
+  `allowedChains` impose no user-configured restriction, and an empty limit
+  array means no cap of that kind. Amounts are decimal strings in atomic units.
+- `allowedChains` stores numeric chain IDs used by pre-policy checks. Optional
+  `customChains` entries store a display name and its matching `chainId` in the
+  same `policy_json` row. Each custom chain ID must also be in `allowedChains`.
+  Removing an allowed chain removes its saved custom name. No new table is used.
 - Later `PUT /policy` requests may contain only changed fields. The server merges
   them with the stored policy and validates the complete candidate, including the
   cap relationships listed below. A valid update returns HTTP 200 with
@@ -205,14 +209,21 @@ sign-in supplies the account's stable user ID and the linked wallet address.
   A matching monthly limit below the daily limit also returns HTTP 422 with
   policy ID `27`; the previous row stays unchanged.
 
-The orchestrator policy adapter can read the saved policy with
+The orchestrator policy adapter reads the saved policy with
 `getUserPolicy: userPolicyStore.get`. The trusted host context supplies both
 `userId` and `walletId`; the adapter reads that pair once per resolved intent and
-denies a transaction if it has no policy. Rolling spending queries also include
+uses unrestricted user settings if it has no policy. Rolling spending queries also include
 both IDs. Database-backed adapters must also receive
 `getAcrossWalletLimits: acrossWalletPolicyStore.get` so user-wide caps are checked.
-The HTTP server does not currently create the transaction proposal
-runtime; its startup path only serves the policy API.
+The transaction proposal runtime reads these same saved settings from the
+application database. The Permissions page accepts native amounts in ETH and
+converts them to wei before calling the policy API. Token limits use base units.
+Rolling spending checks read confirmed transfers from `trxn_status`, joined to
+the trusted execution reference and account in `simulation_results`. Those
+tables store millisecond timestamps; the repository converts the policy's
+nanosecond window bounds to milliseconds before querying.
+For confirmed rows migrated from older execution tables, the spending reader
+recovers the original transfer value from the stored handoff request.
 
 The legacy local files remain available for CLI runs and test fixtures:
 

@@ -17,12 +17,13 @@ const AssetLimitSchema = z
 export const UserConfigurablesSchema = z
   .object({
     version: z.literal('1'),
-    supportedOperations: z.array(z.enum(OPERATION_KINDS)).min(1),
-    allowedChains: z.array(ChainId).min(1),
-    maximumTransactionAmounts: z.array(AssetLimitSchema),
+    supportedOperations: z.array(z.enum(OPERATION_KINDS)).default([]),
+    allowedChains: z.array(ChainId).default([]),
+    customChains: z.array(z.object({ name: z.string().trim().min(1).max(80), chainId: ChainId }).strict()).optional(),
+    maximumTransactionAmounts: z.array(AssetLimitSchema).default([]),
     maximumPromptAmounts: z.array(AssetLimitSchema).default([]),
-    maximumGasCosts: z.array(z.object({ chainId: ChainId, amount: Uint }).strict()),
-    dailySpendingLimits: z.array(AssetLimitSchema),
+    maximumGasCosts: z.array(z.object({ chainId: ChainId, amount: Uint }).strict()).default([]),
+    dailySpendingLimits: z.array(AssetLimitSchema).default([]),
     monthlySpendingLimits: z.array(AssetLimitSchema).default([]),
     autopay: z.object({ enabled: z.boolean(), maximumTransactionAmount: Uint }).strict(),
   })
@@ -33,7 +34,12 @@ export const PolicyUpdateSchema = UserConfigurablesSchema.omit({ version: true, 
   .partial()
   .extend({
     // The stored policy supplies these defaults. An omitted PUT field must stay omitted.
+    supportedOperations: UserConfigurablesSchema.shape.supportedOperations.unwrap().optional(),
+    allowedChains: UserConfigurablesSchema.shape.allowedChains.unwrap().optional(),
+    maximumTransactionAmounts: UserConfigurablesSchema.shape.maximumTransactionAmounts.unwrap().optional(),
     maximumPromptAmounts: UserConfigurablesSchema.shape.maximumPromptAmounts.unwrap().optional(),
+    maximumGasCosts: UserConfigurablesSchema.shape.maximumGasCosts.unwrap().optional(),
+    dailySpendingLimits: UserConfigurablesSchema.shape.dailySpendingLimits.unwrap().optional(),
     monthlySpendingLimits: UserConfigurablesSchema.shape.monthlySpendingLimits.unwrap().optional(),
   });
 
@@ -84,6 +90,14 @@ export function parseUserConfigurables(value: unknown, file = '<memory>'): UserC
   const parsed = UserConfigurablesSchema.safeParse(value);
   if (!parsed.success) throw new PolicyConfigError(file, issues(parsed.error));
   ensureUnique(file, parsed.data.allowedChains.map(String), 'allowed chain');
+  const customChains = parsed.data.customChains ?? [];
+  ensureUnique(file, customChains.map((chain) => String(chain.chainId)), 'custom chain ID');
+  ensureUnique(file, customChains.map((chain) => chain.name), 'custom chain name');
+  for (const chain of customChains) {
+    if (!parsed.data.allowedChains.includes(chain.chainId)) {
+      throw new PolicyConfigError(file, [`custom chain ${chain.name} must be in allowedChains`]);
+    }
+  }
   ensureUnique(
     file,
     parsed.data.maximumTransactionAmounts.map((limit) => `${limit.chainId}:${limit.asset}`),
