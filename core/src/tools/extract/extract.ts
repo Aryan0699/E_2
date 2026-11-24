@@ -15,7 +15,7 @@ export interface ExtractOptions {
 export const DEFAULT_MAX_PAGES = 3;
 export const MAX_PAGES_CAP = 10;
 export const MAX_START_URLS = 5;
-export const MAX_CHARS_PER_PAGE = 10_000;
+export const MAX_CHARS_PER_PAGE = 100_000;
 const NAVIGATION_TIMEOUT_SECS = 20;
 const REQUEST_TIMEOUT_SECS = 30;
 const TOTAL_TIMEOUT_MS = 60_000;

@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>System Architecture & Technical Specification</title>
+  <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+  <script>
+    mermaid.initialize({ startOnLoad: true, theme: 'default' });
+  </script>
+  <style>
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      line-height: 1.6;
+      color: #24292f;
+      max-width: 1100px;
+      margin: 0 auto;
+      padding: 32px 24px;
+      background-color: #f6f8fa;
+    }
+    .container {
+      background: #ffffff;
+      border: 1px solid #d0d7de;
+      border-radius: 8px;
+      padding: 40px;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.05);
+    }
+    h1, h2, h3 {
+      border-bottom: 1px solid #eaecef;
+      padding-bottom: 0.3em;
+      color: #1f2328;
+    }
+    .diagram-card {
+      background: #fafbfc;
+      border: 1px solid #e1e4e8;
+      border-radius: 6px;
+      padding: 20px;
+      margin: 25px 0;
+      text-align: center;
+      overflow-x: auto;
+    }
+    table {
+      border-collapse: collapse;
+      width: 100%;
+      margin: 20px 0;
+    }
+    th, td {
+      border: 1px solid #d0d7de;
+      padding: 10px 14px;
+      text-align: left;
+    }
+    th {
+      background-color: #f6f8fa;
+    }
+    code {
+      background-color: #eff1f3;
+      padding: 2px 6px;
+      border-radius: 4px;
+      font-size: 88%;
+      font-family: Consolas, monospace;
+    }
+    .badge {
+      display: inline-block;
+      padding: 3px 8px;
+      font-size: 12px;
+      font-weight: 600;
+      border-radius: 12px;
+    }
+    .badge-stdio { background: #ffebe9; color: #cf222e; }
+    .badge-http { background: #dafbe1; color: #1a7f37; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>System Architecture & Technical Specification</h1>
+    <p><strong>Target System:</strong> <code>mcp_tools</code> (Web3 Agentic Wallet, Input Firewall, Policy Engine, Anvil Simulator, and Execution Engine)</p>
+
+    <h2>1. System Architecture Overview</h2>
+    <p>Below is the complete low-level architecture showing communication boundaries, subprocesses, and component layers:</p>
+    
+    <div class="diagram-card">
+      <div class="mermaid">
+flowchart TD
+    subgraph ClientLayer["1. Client & User Interface"]
+        UI["Frontend (React + Vite + Wagmi)\n(/frontend)"]
+    end
+
+    subgraph CoreDaemon["2. Core Backend (TypeScript Daemon)"]
+        HTTP["HTTP API & WebSocket Server\n(src/http)"]
+        ChatSvc["Chat Service & Reference Gate\n(src/chat)"]
+        PolicyEngine["Deterministic Policy Engine\n(src/policy)"]
+        Simulator["Anvil Simulator Service\n(src/simulator)"]
+        ExecSvc["Execution Service & Runtime\n(src/execution)"]
+        VaultRepo["Vault & Phonebook Repositories\n(src/repositories)"]
+        SQLCipher["SQLCipher Encrypted DB (app.db)\n(src/connectors/sqlcipher)"]
+        FWSupervisor["Firewall Supervisor (PythonWorker)\n(src/firewall)"]
+    end
+
+    subgraph PythonFirewall["3. Input Guardrails Subprocess (Python 3.11-3.14)"]
+        Worker["input_guardrails.worker (stdio)"]
+        Stage1["Stage 1: Decoding & Canonicalization"]
+        Stage2["Stage 2: Secret & Key Detection (BLOCK)"]
+        Stage4P["Stage 4 Pre: Entity Detection (Presidio NER)"]
+        Stage3["Stage 3: Horizon Injection Classification (PyTorch)"]
+        Stage4C["Stage 4 Commit: Placeholders Allocation"]
+    end
+
+    subgraph AgentRuntime["4. Agent Subsystem (OpenAI SDK / LangGraph)"]
+        Orchestrator["Agent Orchestrator\n(src/orchestrator.ts)"]
+        Planner["Planner Agent (LLM, No tools)"]
+        Executor["Executor Agent (LLM + MCP tools)"]
+        Answerer["Answerer Agent (LLM, No tools)"]
+        StdioAdapter["StdioToolProvider (@openai/agents)"]
+    end
+
+    subgraph MCPServerProcess["5. MCP Tools Server Process (Node.js)"]
+        MCPServer["MCP Server (server.ts)\nStdio Transport"]
+        ChainTools["read_chain, get_abi, get_sol_code, fiat_fetch"]
+        TxTools["build_txn, build_smart_txn"]
+    end
+
+    subgraph SimulationEnv["6. Isolated Fork Simulation"]
+        AnvilFork["Private Anvil Node\n(Local Port Fork per Request)"]
+    end
+
+    subgraph ExternalWeb3["7. External Web3 Infrastructure"]
+        EVM["Live EVM RPC Nodes\n(Alchemy / Infura)"]
+        Etherscan["Block Explorers / Etherscan API"]
+    end
+
+    UI <-->|HTTP REST & WebSocket (JSON)| HTTP
+    HTTP --> ChatSvc
+    HTTP --> ExecSvc
+    ChatSvc --> FWSupervisor
+    
+    FWSupervisor <-->|stdio NDJSON IPC\n(Bidirectional RPC)| Worker
+    Worker --> Stage1 --> Stage2 --> Stage4P --> Stage3 --> Stage4C
+    Stage4C -.->|RPC request: vault.resolve| FWSupervisor
+    FWSupervisor <--> VaultRepo
+    VaultRepo <--> SQLCipher
+
+    ChatSvc --> Orchestrator
+    Orchestrator --> Planner --> Executor --> Answerer
+    Executor --> StdioAdapter
+
+    StdioAdapter <-->|stdio JSON-RPC (MCP)| MCPServer
+    MCPServer --> ChainTools & TxTools
+
+    Orchestrator -->|Proposed Intent| PolicyEngine
+    PolicyEngine -->|Pre-policy checks OK| Simulator
+    Simulator <-->|HTTP JSON-RPC\n(Fork RPC)| AnvilFork
+    AnvilFork -.->|Fork state from| EVM
+    Simulator -->|SimulationReport (Gas, Asset Diff)| PolicyEngine
+    PolicyEngine -->|Post-policy validation OK| ExecSvc
+
+    ChainTools <-->|HTTP JSON-RPC| EVM
+    ChainTools <-->|HTTPS REST| Etherscan
+      </div>
+    </div>
+
+    <h2>2. Communication Boundaries: HTTP / WebSocket vs. Stdio IPC</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>Link / Interface</th>
+          <th>Transport Type</th>
+          <th>Protocol</th>
+          <th>Reason for Transport Choice</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>Frontend &harr; Core Backend</strong></td>
+          <td><span class="badge badge-http">HTTP / TCP</span></td>
+          <td>REST & WebSocket (WSS)</td>
+          <td>Standard browser-to-backend communication. WebSockets stream live chat chunks and update execution ticket states.</td>
+        </tr>
+        <tr>
+          <td><strong>Core Daemon &harr; Python Firewall</strong></td>
+          <td><span class="badge badge-stdio">stdio IPC</span></td>
+          <td>Bidirectional NDJSON RPC</td>
+          <td>Strong subprocess isolation. Python runs without network or DB permissions, strictly communicating via stdin/stdout.</td>
+        </tr>
+        <tr>
+          <td><strong>Agent &harr; MCP Tools Server</strong></td>
+          <td><span class="badge badge-stdio">stdio IPC</span></td>
+          <td>MCP JSON-RPC 2.0</td>
+          <td>Subprocess isolation. The MCP server runs in a separate Node.js process without inheriting parent LLM API keys.</td>
+        </tr>
+        <tr>
+          <td><strong>Simulator &harr; Anvil Node</strong></td>
+          <td><span class="badge badge-http">HTTP (Localhost TCP)</span></td>
+          <td>JSON-RPC 2.0</td>
+          <td>Communicates with an ephemeral, locally spawned Anvil process fork (<code>anvil --fork-url &lt;RPC&gt; -p &lt;port&gt;</code>).</td>
+        </tr>
+        <tr>
+          <td><strong>MCP Tools &harr; EVM Blockchains</strong></td>
+          <td><span class="badge badge-http">HTTP / HTTPS</span></td>
+          <td>JSON-RPC 2.0 (eth_call)</td>
+          <td>Connecting to blockchain RPC providers (Infura, Alchemy, Anvil) via Viem client.</td>
+        </tr>
+        <tr>
+          <td><strong>MCP Tools &harr; Etherscan / Fiat</strong></td>
+          <td><span class="badge badge-http">HTTPS</span></td>
+          <td>REST JSON</td>
+          <td>Fetching smart contract ABIs and token fiat spot prices.</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <h2>3. Request Lifecycle & Sequence Flow</h2>
+    <div class="diagram-card">
+      <div class="mermaid">
+sequenceDiagram
+    autonumber
+    actor User as User (Frontend)
+    participant CoreHTTP as Core HTTP / WS Server
+    participant Chat as ChatService & Gate
+    participant PyWorker as Python Worker (stdio)
+    participant Vault as Vault Repo (SQLCipher)
+    participant Agent as Agent Orchestrator
+    participant MCP as MCP Server (stdio)
+    participant Policy as Policy Engine
+    participant Sim as Anvil Simulator
+    participant Chain as EVM Blockchain
+
+    User->>CoreHTTP: Submit Prompt (WS: chat:send)
+    CoreHTTP->>Chat: processUserMessage(rawPrompt)
+    Chat->>PyWorker: NDJSON: process(prompt, session_id)
+    Note over PyWorker: Stage 1: Canonicalize<br/>Stage 2: Secret Check<br/>Stage 4: Detect Entities
+    PyWorker->>Chat: RPC: vault.resolve(detectedEntities)
+    Chat->>Vault: Atomic BEGIN IMMEDIATE & Insert
+    Vault-->>Chat: Placeholders allocated
+    Chat-->>PyWorker: RPC Response: {placeholders}
+    Note over PyWorker: Stage 3: Horizon Injection Model<br/>Stage 4: Build Sanitized Prompt
+    PyWorker-->>Chat: FirewallResult (ALLOW, sanitizedPrompt)
+    
+    Chat->>Agent: Orchestrator.run(sanitizedPrompt)
+    Agent->>Agent: Planner builds steps
+    Agent->>MCP: Call tool (read_chain, fiat_fetch) via stdio
+    MCP->>Chain: JSON-RPC (eth_call / getBalance) via HTTP
+    Chain-->>MCP: Raw balance / storage
+    MCP-->>Agent: Tool result
+    Agent->>Agent: Answerer builds proposal
+    Agent-->>Chat: ExecutionIntent proposed
+    
+    Chat->>Vault: Rehydrate placeholders -> real values
+    Chat->>Policy: evaluatePrePolicy(intent)
+    Policy-->>Chat: Pre-policy PASS
+    
+    Chat->>Sim: simulate(intent)
+    Note over Sim: Spawns ephemeral Anvil fork on free port
+    Sim->>Sim: Dry run tx & record asset diffs + gas
+    Sim-->>Chat: SimulationReport
+    
+    Chat->>Policy: evaluatePostPolicy(intent, SimulationReport)
+    Policy-->>Chat: Post-policy PASS
+    
+    Chat-->>CoreHTTP: ExecutionTicket prepared
+    CoreHTTP-->>User: WS: ticket:proposed (Review & Sign in Wallet)
+      </div>
+    </div>
+  </div>
+</body>
+</html>

@@ -62,6 +62,13 @@ export function tidyText(text: string): string {
     return out.join("\n").trim();
 }
 
+export function isCleaningSafe(cleaned: string, raw: string): boolean {
+    // Tiny pages (e.g. example.com) can't reach MIN_CHARS; require half the raw text instead.
+    if (raw.length < MIN_CHARS) return cleaned.length >= raw.length * 0.5;
+    // Normal/large pages must satisfy BOTH the absolute floor and the ratio.
+    return cleaned.length >= MIN_CHARS && cleaned.length >= raw.length * MIN_RATIO;
+}
+
 export async function extractMainText(page: Page): Promise<string> {
     const raw = await page.locator("body").innerText().catch(() => "");
     let cleaned = "";
@@ -70,6 +77,5 @@ export async function extractMainText(page: Page): Promise<string> {
     } catch {
         // fall through to raw
     }
-    if (cleaned.length >= MIN_CHARS && cleaned.length >= raw.length * MIN_RATIO) return cleaned;
-    return tidyText(raw);
+    return isCleaningSafe(cleaned, raw) ? cleaned : tidyText(raw);
 }

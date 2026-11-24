@@ -11,7 +11,7 @@ import { HttpError, toErrorResponse } from '../http/errors.js';
 import type { RunRegistry, FinalRunStatus } from '../http/services/cancel_prompt.registry.js';
 import type { Logger } from '../logger/logger.js';
 import type { ChatAgentRuntime, ChatEvent, ChatHistoryMessage, ChatScope, ChatTurnStatus } from './agent-runtime.js';
-import { createRehydrator, type PlaceholderSource } from './rehydrate.js';
+import { createRehydrator, type CalcResultSource, type PlaceholderSource, type RehydrateScope } from './rehydrate.js';
 import type { ChatSummaryRow } from './chat-sessions.js';
 
 /** What a turn reports, in order. The WebSocket handler adds `replyTo` and sends each one. */
@@ -63,6 +63,8 @@ export interface ChatServiceDeps {
   readonly firewallReady: () => boolean;
   readonly runs: RunRegistry;
   readonly vault: PlaceholderSource;
+  /** calc_ results of reference_calculator; without it calc_ names reach the user unchanged. */
+  readonly calcResults?: CalcResultSource;
   readonly sessions: ChatSessionStore;
   readonly logger: Logger;
   readonly limits: ChatLimits;
@@ -160,7 +162,7 @@ export class ChatService {
         final = this.#emitAborted(emit, turnId, turn.runId, timeout.aborted);
         return;
       }
-      const rehydrate = createRehydrator(this.#d.vault, { userId, chatSessionId });
+      const rehydrate = this.#rehydrator({ userId, chatSessionId });
       if (turn.status === 'waiting') {
         emit({ type: 'chat.question', turnId, runId: turn.runId, text: rehydrate(turn.text) });
         final = 'completed';
@@ -199,7 +201,7 @@ export class ChatService {
       const turn = await this.#d.runtime.cancelWaiting(scope);
       final = 'completed';
       if (!turn) return { cancelled: 'nothing' };
-      return { cancelled: 'question', text: createRehydrator(this.#d.vault, scope)(turn.text) };
+      return { cancelled: 'question', text: this.#rehydrator(scope)(turn.text) };
     } finally {
       runs.finish(turnId, final);
     }
@@ -210,7 +212,7 @@ export class ChatService {
     return this.#d.sessions.list(userId, limit).map((row) => {
       let title: string | null = null;
       if (row.firstMessage) {
-        const text = createRehydrator(this.#d.vault, { userId, chatSessionId: row.id })(row.firstMessage).replace(/\s+/g, ' ').trim();
+        const text = this.#rehydrator({ userId, chatSessionId: row.id })(row.firstMessage).replace(/\s+/g, ' ').trim();
         title = text.length > TITLE_CHARS ? `${text.slice(0, TITLE_CHARS - 1)}…` : text;
       }
       return { chatSessionId: row.id, title, messageCount: row.messageCount, createdAt: row.createdAt, updatedAt: row.updatedAt };
@@ -220,10 +222,15 @@ export class ChatService {
   /** The chat's last messages, with real values restored for its owner. */
   history(userId: string, chatSessionId: string, limit: number): ChatHistoryMessage[] {
     this.#d.sessions.assertOwner(chatSessionId, userId);
-    const rehydrate = createRehydrator(this.#d.vault, { userId, chatSessionId });
+    const rehydrate = this.#rehydrator({ userId, chatSessionId });
     return this.#d.runtime
       .history(chatSessionId, limit)
       .map((m) => ({ role: m.role, content: rehydrate(m.content), createdAt: m.createdAt }));
+  }
+
+  /** Real values back for the chat owner: vault placeholders and calc_ results. */
+  #rehydrator(scope: RehydrateScope): (text: string) => string {
+    return createRehydrator(this.#d.vault, scope, this.#d.calcResults);
   }
 
   #emitAborted(emit: (msg: ChatOutbound) => void, turnId: string, runId: string | null, timedOut: boolean): FinalRunStatus {
