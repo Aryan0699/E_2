@@ -11,6 +11,7 @@ import {
 } from "wagmi";
 
 import { appConfig } from "../../config/env";
+import { Loading } from "../../components/common/UI";
 import { ChatView } from "../../pages/ChatPage";
 import { sessionFits, sessionStore, SignInError, type AuthSession } from "../auth/session";
 import { wagmiConfig } from "../wallet/wagmi";
@@ -36,7 +37,7 @@ export function LiveChat() {
 }
 
 function LiveChatWithWallet() {
-  const { address, chainId, connector: activeConnector, isConnected } = useConnection();
+  const { address, chainId, connector: activeConnector, isConnected, status } = useConnection();
   const connections = useConnections();
   const connectors = useConnectors();
   const connect = useConnect();
@@ -49,10 +50,10 @@ function LiveChatWithWallet() {
   useEffect(() => {
     if (address) {
       setStored(sessionStore.activate(address));
-    } else {
+    } else if (status === "disconnected") {
       setStored(undefined);
     }
-  }, [address]);
+  }, [address, status]);
 
   const session = sessionFits(stored, address) ? stored : undefined;
   const token = session?.token;
@@ -70,6 +71,22 @@ function LiveChatWithWallet() {
   );
   useEffect(() => () => socket?.close(), [socket]);
   const backend = useMemo(() => (socket ? createLiveChatBackend(socket) : undefined), [socket]);
+
+  // While Wagmi is reconnecting to the injected wallet on page reload, keep the chat frame with loading spinner
+  if (status === "reconnecting" || status === "connecting") {
+    return (
+      <div className="chat-page">
+        <header className="chat-header">
+          <div>
+            <h1>Wallet assistant</h1>
+          </div>
+        </header>
+        <div className="chat-scroll">
+          <Loading />
+        </div>
+      </div>
+    );
+  }
 
   if (!isConnected || !address) {
     return (

@@ -294,10 +294,12 @@ test("extract does not launch a browser for an already-cancelled call", async ()
 test("reference_calculator writes no row when cancelled before saving", async (t) => {
   // Raw numbers are not accepted: a stub gate resolves two firewall placeholders.
   const values: Record<string, string> = { "<Placeholder_Number1>": "1", "<Placeholder_Number2>": "2" };
+  let reserved = 0; // stands in for the vault's number counter
   configureReferenceCalculatorRuntime({
     gate: {
       resolveArgs: async (args) => ({ ok: true as const, args: { value: values[String(args?.["value"])] ?? null } }),
     },
+    reserveNumberName: () => `<Placeholder_Number${100 + ++reserved}>`,
     getHostScope: () => ({ userId: "u1", chatSessionId: "s1" }),
   });
   t.after(() => resetReferenceCalculatorRuntimeForTests());
@@ -311,10 +313,12 @@ test("reference_calculator writes no row when cancelled before saving", async (t
     (e: unknown) => e instanceof ToolError && e.code === "CANCELLED",
   );
   assert.equal(count(), before);
+  assert.equal(reserved, 0, "a cancelled call does not use up a placeholder index");
 
   // Not cancelled: the row is written as before.
   await referenceCalculator({ expression: "<Placeholder_Number1> + <Placeholder_Number2>" }, { signal: new AbortController().signal });
   assert.equal(count(), before + 1);
+  assert.equal(reserved, 1);
 });
 
 test("resolve does not start the resolver for a cancelled call", async () => {

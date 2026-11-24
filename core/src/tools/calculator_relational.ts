@@ -43,10 +43,14 @@ const PLACEHOLDER_EXACT = new RegExp(`^${PLACEHOLDER_BODY}$`);
 // Anything that starts like a number placeholder (any case, stray spaces, old "<Number1>" form).
 const PLACEHOLDER_LIKE = /^<\s*(?:placeholder_\s*)?number/i;
 
-// Result references saved by this calculator, e.g. calc_51cf8ee3f4281260.
+// A bare name (letters, digits, underscores). Not a valid reference: every reference, including this
+// calculator's own results, is a <Placeholder_NumberN>. Matched only to give a clear error.
 const IDENTIFIER = /^[a-zA-Z_][a-zA-Z0-9_]*/;
 
-/** True when `ref` is an input-firewall placeholder rather than a calculator result name. */
+/**
+ * True when `ref` has the number placeholder form <Placeholder_NumberN>. Both firewall numbers and
+ * calculator results use it (names come from one vault counter); the wrapper decides where to look.
+ */
 export function isFirewallPlaceholder(ref: string): boolean {
     return PLACEHOLDER_EXACT.test(ref);
 }
@@ -123,15 +127,17 @@ function lex(expr: string): LexToken[] {
         if (numMatch) {
             throw badExpression(
                 `raw number "${numMatch[0]}" is not allowed; only references are accepted`,
-                `Use the <${NUMBER_PREFIX}N> placeholder for this value, or a calc_ reference returned by an earlier call.`
+                `Use the <${NUMBER_PREFIX}N> placeholder for this value, or one returned by an earlier call.`
             );
         }
 
+        // Bare names (e.g. the old calc_51cf8ee3f4281260 result names) are not references.
         const idMatch = expr.slice(i).match(IDENTIFIER);
         if (idMatch) {
-            tokens.push({ type: "REF", name: idMatch[0] });
-            i += idMatch[0].length;
-            continue;
+            throw badExpression(
+                `"${idMatch[0]}" is not a reference`,
+                `References look exactly like <${NUMBER_PREFIX}1>: placeholders from the user's message or results of earlier calls.`
+            );
         }
 
         throw badExpression(`unsupported character '${ch}'`);
@@ -140,7 +146,7 @@ function lex(expr: string): LexToken[] {
     return tokens;
 }
 
-/** Unique reference names in order of first appearance (placeholders and calc_ names). */
+/** Unique reference names (<Placeholder_NumberN>) in order of first appearance. */
 export function collectReferences(expr: string): string[] {
     const seen = new Set<string>();
     for (const t of lex(expr)) {

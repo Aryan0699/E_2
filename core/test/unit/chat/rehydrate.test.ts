@@ -18,17 +18,32 @@ function calcSource(rows: { name: string; value: number }[], seen: unknown[] = [
   return { listCalcResults: (scope) => (seen.push(scope), rows) };
 }
 
-test('calc_ results are replaced by their value alongside vault placeholders', () => {
-  const r = createRehydrator(vault, SCOPE, calcSource([{ name: 'calc_51cf8ee3f4281260', value: 3800 }]));
+test('calculator results (<Placeholder_NumberN>) are replaced by their value alongside vault placeholders', () => {
+  const r = createRehydrator(vault, SCOPE, calcSource([{ name: '<Placeholder_Number3>', value: 3800 }]));
   assert.equal(
-    r('You have <Placeholder_Number1> and <Placeholder_Number2> USDC. Your total is calc_51cf8ee3f4281260 USDC.'),
+    r('You have <Placeholder_Number1> and <Placeholder_Number2> USDC. Your total is <Placeholder_Number3> USDC.'),
     'You have 1500 and 2300 USDC. Your total is 3800 USDC.',
   );
 });
 
-test('works when the chat has calc_ results but no vault mappings', () => {
-  const r = createRehydrator(emptyVault, SCOPE, calcSource([{ name: 'calc_0123456789abcdef', value: 42 }]));
-  assert.equal(r('= calc_0123456789abcdef'), '= 42');
+test('works when the chat has calculator results but no vault mappings', () => {
+  const r = createRehydrator(emptyVault, SCOPE, calcSource([{ name: '<Placeholder_Number1>', value: 42 }]));
+  assert.equal(r('= <Placeholder_Number1>'), '= 42');
+});
+
+test('calculator results are shown formatted (float noise removed)', () => {
+  const r = createRehydrator(emptyVault, SCOPE, calcSource([{ name: '<Placeholder_Number4>', value: 0.1 + 0.2 }]));
+  assert.equal(r('<Placeholder_Number4>'), '0.3');
+});
+
+test('if a name were ever in both, the vault value wins', () => {
+  const r = createRehydrator(vault, SCOPE, calcSource([{ name: '<Placeholder_Number1>', value: 9 }]));
+  assert.equal(r('<Placeholder_Number1>'), '1500');
+});
+
+test('old calc_ names are no longer rehydrated', () => {
+  const r = createRehydrator(vault, SCOPE, calcSource([{ name: 'calc_51cf8ee3f4281260', value: 1 }]));
+  assert.equal(r('total calc_51cf8ee3f4281260'), 'total calc_51cf8ee3f4281260');
 });
 
 test('lookup is scoped to the chat being rehydrated', () => {
@@ -37,14 +52,17 @@ test('lookup is scoped to the chat being rehydrated', () => {
   assert.deepEqual(seen, [SCOPE]);
 });
 
-test('unknown or malformed calc_ names stay as they are', () => {
-  const r = createRehydrator(vault, SCOPE, calcSource([{ name: 'calc_51cf8ee3f4281260', value: 1 }]));
-  assert.equal(r('calc_ffffffffffffffff calc_123 xcalc_51cf8ee3f4281260'), 'calc_ffffffffffffffff calc_123 xcalc_51cf8ee3f4281260');
+test('unknown or malformed placeholders stay as they are', () => {
+  const r = createRehydrator(vault, SCOPE, calcSource([{ name: '<Placeholder_Number3>', value: 1 }]));
+  assert.equal(
+    r('<Placeholder_Number9> <Placeholder_Number0> <placeholder_number3> Placeholder_Number3'),
+    '<Placeholder_Number9> <Placeholder_Number0> <placeholder_number3> Placeholder_Number3',
+  );
 });
 
 test('without a calc source, behaviour is unchanged', () => {
   const r = createRehydrator(vault, SCOPE);
-  assert.equal(r('<Placeholder_Number1> calc_51cf8ee3f4281260'), '1500 calc_51cf8ee3f4281260');
+  assert.equal(r('<Placeholder_Number1> <Placeholder_Number3>'), '1500 <Placeholder_Number3>');
 });
 
 test('formatCalcValue hides float noise but keeps real precision', () => {

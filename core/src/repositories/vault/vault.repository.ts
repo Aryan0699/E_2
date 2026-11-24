@@ -141,37 +141,7 @@ export class VaultRepository {
       };
     }
 
-    const counterRow = this.#getCounter.get(
-      identity.userId,
-      identity.sessionId,
-      identity.source,
-      identity.category,
-    ) as { next_index: number } | undefined;
-
-    let index: number;
-    if (counterRow === undefined) {
-      index = 1;
-      this.#insertCounter.run(
-        identity.userId,
-        identity.sessionId,
-        identity.source,
-        identity.category,
-        2,
-      );
-    } else {
-      index = Number(counterRow.next_index);
-      if (index < 1) {
-        throw new VaultError('PLACEHOLDER_COUNTER_INVALID');
-      }
-      this.#updateCounter.run(
-        index + 1,
-        identity.userId,
-        identity.sessionId,
-        identity.source,
-        identity.category,
-      );
-    }
-
+    const index = this.#nextIndex(identity, identity.category);
     const prefix = PLACEHOLDER_PREFIX[identity.category];
     const placeholderName = `<${prefix}${index}>`;
     statements.insert.run(
@@ -185,6 +155,67 @@ export class VaultRepository {
       now,
     );
     return { placeholderName, placeholderValue: identity.normalizedValue, createdAt: now, reused: false };
+  }
+
+  /**
+   * Takes the next index from the durable (user, session, source, category) counter and advances it.
+   * Must run inside an IMMEDIATE transaction so no other writer can take the same index.
+   */
+  #nextIndex(scope: ResolutionScope, category: Category): number {
+    if (!this.#getCounter || !this.#insertCounter || !this.#updateCounter) {
+      throw new VaultError('PLACEHOLDER_STORAGE_FAILED');
+    }
+    const counterRow = this.#getCounter.get(scope.userId, scope.sessionId, scope.source, category) as
+      | { next_index: number }
+      | undefined;
+
+    if (counterRow === undefined) {
+      this.#insertCounter.run(scope.userId, scope.sessionId, scope.source, category, 2);
+      return 1;
+    }
+    const index = Number(counterRow.next_index);
+    if (index < 1) {
+      throw new VaultError('PLACEHOLDER_COUNTER_INVALID');
+    }
+    this.#updateCounter.run(index + 1, scope.userId, scope.sessionId, scope.source, category);
+    return index;
+  }
+
+  /**
+   * Reserves the next placeholder name of a category (e.g. <Placeholder_Number7>) from the same durable
+   * session counter the firewall allocates from, without storing a mapping. Used by reference_calculator,
+   * which keeps the value in its own table: sharing the counter guarantees its names never collide with
+   * firewall placeholders. Read and advance happen in one IMMEDIATE transaction. An index reserved but
+   * never stored (the caller failed afterwards) is only a gap in the numbering.
+   */
+  reserveIndex(scope: ResolutionScope, category: Category): { index: number; placeholderName: string } {
+    if (
+      !scope.userId?.trim() ||
+      !scope.sessionId?.trim() ||
+      !SOURCES.includes(scope.source) ||
+      !CATEGORIES.includes(category)
+    ) {
+      throw new VaultError('PLACEHOLDER_FORMAT_INVALID');
+    }
+
+    let index: number;
+    try {
+      index = this.#db.transaction(() => this.#nextIndex(scope, category)).immediate();
+    } catch (error) {
+      if (error instanceof VaultError) {
+        this.#logger.warn({ code: error.code, category }, 'placeholder index reservation rejected');
+        throw error;
+      }
+      this.#logger.error(
+        { code: 'PLACEHOLDER_STORAGE_FAILED', err: error, category },
+        'placeholder index reservation failed; transaction rolled back',
+      );
+      throw new VaultError('PLACEHOLDER_STORAGE_FAILED', { cause: error });
+    }
+
+    const placeholderName = `<${PLACEHOLDER_PREFIX[category]}${index}>`;
+    this.#logger.info({ category, placeholderName }, 'placeholder index reserved');
+    return { index, placeholderName };
   }
 
   #validateIdentities(identities: readonly MappingIdentity[]): void {

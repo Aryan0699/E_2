@@ -83,7 +83,8 @@ try { ref = JSON.parse(first).reference; } catch { /* first call failed */ }
 if (ref) await call('db', 'reference_calculator', { expression: `${ref} - <Placeholder_Number2>` }, 'OK');
 await call('db', 'reference_calculator', { expression: '<Placeholder_Number1> > <Placeholder_Number2>' }, 'OK');
 await call('db', 'reference_calculator', { expression: '<Placeholder_Number999> + <Placeholder_Number1>' }, 'REFERENCE_NOT_FOUND');
-await call('db', 'reference_calculator', { expression: 'calc_0000000000000000 + <Placeholder_Number1>' }, 'REFERENCE_NOT_FOUND');
+// Old calc_ result names are no longer references: rejected before any lookup.
+await call('db', 'reference_calculator', { expression: 'calc_0000000000000000 + <Placeholder_Number1>' }, 'INVALID_INPUT');
 await call('db', 'reference_calculator', { expression: '10 + 5' }, 'INVALID_INPUT');
 
 console.log('\n5. Logic only (no DB, no network)');

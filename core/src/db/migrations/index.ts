@@ -650,4 +650,28 @@ export const APP_MIGRATIONS: readonly Migration[] = [
       CREATE INDEX auth_sessions_expiry ON auth_sessions(expires_at);
     `),
   },
+  {
+    // reference_calculator results are now named <Placeholder_NumberN> from the vault's per-chat
+    // number counter, so the same name exists in many chats. A name is unique per (user, chat)
+    // only, like the vault's own placeholders: the global PRIMARY KEY on name becomes
+    // UNIQUE (user_id, session_id, name). SQLite cannot change a key in place, so the table is
+    // rebuilt; every row is kept (old calc_ rows and pre-v25 rows with NULL scope included).
+    version: 27,
+    name: 'calculator_references_unique_per_chat',
+    up: (db) => db.exec(`
+      CREATE TABLE calculator_references_new (
+        name       TEXT    NOT NULL,
+        value      REAL    NOT NULL,
+        created_at INTEGER NOT NULL,
+        user_id    TEXT,
+        session_id TEXT,
+        UNIQUE (user_id, session_id, name)
+      );
+      INSERT INTO calculator_references_new (name, value, created_at, user_id, session_id)
+        SELECT name, value, created_at, user_id, session_id FROM calculator_references;
+      DROP TABLE calculator_references;
+      ALTER TABLE calculator_references_new RENAME TO calculator_references;
+      CREATE INDEX calculator_references_scope ON calculator_references(user_id, session_id);
+    `),
+  },
 ];

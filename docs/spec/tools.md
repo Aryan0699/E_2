@@ -185,7 +185,7 @@ Lexer (left to right, whitespace skipped):
   ">=" "<=" "==" "!="  then  ">" "<"         → REL
   "+" "-" "*" "/" "^"                        → OP
   [0-9]+(\.[0-9]+)?([eE][+-]?[0-9]+)?        → INVALID_INPUT "raw number … not allowed"
-  [a-zA-Z_][a-zA-Z0-9_]*                     → REF(identifier)   (e.g. calc_51cf8ee3f4281260)
+  [a-zA-Z_][a-zA-Z0-9_]*                     → INVALID_INPUT ('is not a reference'; e.g. old calc_51cf8ee3f4281260 names)
   anything else                              → INVALID_INPUT "unsupported character"
 
 Parser:
@@ -201,7 +201,7 @@ Parser:
 Operator precedence, lowest to highest: relational, then `+ -`, then `* /`, then unary `+ -`, then `^`.
 
 **Reference semantics**
-- Any `<Placeholder_NumberN>` token is a firewall placeholder. Any bare identifier is a reference name too: the calculator accepts any identifier, but the wrapper treats every non-placeholder as a `calc_` row (see §6).
+- `<Placeholder_NumberN>` is the only reference form: a firewall number from the user's message or a result of an earlier call (both named from one vault counter). Bare identifiers are rejected with INVALID_INPUT before any lookup (see §6).
 - References are de-duplicated in first-appearance order, and each is fetched exactly once.
 - A placeholder is matched on its exact form only: exact case, no inner spaces, index starting at 1. A real less-than is never followed directly by `Placeholder_NumberN>`, so `a < b` still lexes as an operator.
 
@@ -625,7 +625,7 @@ There is no caching anywhere except the per-chain viem client cache in `viem-cli
 | Table | DB | Accessed by | Columns |
 |---|---|---|---|
 | `contract_references` | app DB (`core/src/db`) | contract_reference.ts (read) | `name TEXT PK` (lowercase), `address TEXT NOT NULL`, `created_at INTEGER NOT NULL` |
-| `calculator_references` | app DB | not this module; the `reference_calculator` wrapper's `DatabaseClient` | `name PK`, `value REAL`, `created_at`, `user_id`, `session_id` (migration "scope_calculator_references") |
+| `calculator_references` | app DB | not this module; the `reference_calculator` wrapper's `DatabaseClient` | `name` (`<Placeholder_NumberN>`), `value REAL`, `created_at`, `user_id`, `session_id`; `UNIQUE (user_id, session_id, name)` (migrations "scope_calculator_references", "calculator_references_unique_per_chat") |
 | `resolve_entries` | resolve_tool's own SQLite file (reference store; unused by core) | sqlite-store.ts | see below |
 
 `resolve_entries`:
@@ -664,15 +664,15 @@ There is no caching anywhere except the per-chain viem client cache in `viem-cli
 - **get_abi**: `ParsedFunction[]`.
 - **extract**: `ExtractedPage[]`.
 - **read_chain**: `{operation, chain_id, data, provenance?}`. bigints are serialised as decimal strings. Balances are raw wei strings.
-- **calculator**: `{reference: "calc_…", expression}`.
+- **calculator**: `{reference: "<Placeholder_NumberN>", expression}`.
 - **resolve**: `ResolveResponse`.
 
 ## 6. Interactions with other modules
 
 1. **Contract-reference resolution.** `mcp_tools/build_txn`, `build_smart_txn` and `get_sol_code` call `getContractAddress(name)` when `to`/`contract_address` is not a 0x address. It does a synchronous `queryOne` against the app DB's `contract_references`.
 2. **reference_calculator.** `mcp_tools/reference_calculator.referenceCalculator` resolves the chat scope: the `_meta` host first, falling back to `MCP_HOST_USER_ID`/`MCP_HOST_SESSION_ID`. It builds a `DatabaseClient` and calls `processReferenceExpression`:
-   - `fetch(ref)`: if `isFirewallPlaceholder(ref)`, the value comes from `ReferenceGate.resolveArgs({value: ref}, scope)` (`chat/reference-gate.ts`, which writes `tool_resolutions` audit rows) and is parsed with `parseVaultNumber`, which accepts `1,000` thousands separators. Otherwise it comes from `SELECT value FROM calculator_references WHERE name=? AND user_id=? AND session_id=?`.
-   - `save(value)`: generates the name `calc_` + 16 hex chars from `randomBytes(8)` and INSERTs into `calculator_references` with the scope. It checks `throwIfAborted` before the INSERT.
+   - `fetch(ref)`: first `findCalcResult(scope, ref)` (`SELECT value FROM calculator_references WHERE name=? AND user_id=? AND session_id=?`), an earlier result in this chat. Otherwise, if `isFirewallPlaceholder(ref)`, the value comes from `ReferenceGate.resolveArgs({value: ref}, scope)` (`chat/reference-gate.ts`, which writes `tool_resolutions` audit rows) and is parsed with `parseVaultNumber`, which accepts `1,000` thousands separators. Anything else is REFERENCE_NOT_FOUND.
+   - `save(value)`: checks `throwIfAborted`, reserves the name `<Placeholder_NumberN>` with `reserveNumberName(scope)` (the vault's USER number counter via `VaultRepository.reserveIndex`, in one IMMEDIATE transaction), checks `throwIfAborted` again and INSERTs into `calculator_references` with the scope. A reserved-but-unsaved index is only a gap.
    - The runtime is wired in `mcp/host_runtime.ts` via `configureReferenceCalculatorRuntime`.
 3. **fiat_fetch.** `mcp_tools/fiat_fetch.fiatFetch({base_asset, target_asset}, ctx)` calls `fetchExchangeRate(base, target, undefined, ctx.signal)`.
 4. **get_abi.** `mcp_tools/get_abi.getAbi({contract_address, tag: 0|1, chain_id?}, ctx)` calls `extractContractAbi(address, tag, {chainId?, signal?})`. Proxy resolution is always on.
@@ -710,7 +710,7 @@ There is no caching anywhere except the per-chain viem client cache in `viem-cli
 | read_chain_tool/src/tests/{account,block,contract,storage,transaction}-read.smoke.ts, event-logs.smoke.ts | Live Sepolia call per reader (WETH `0xfff9…6b14`). transaction-read needs `TEST_TX_HASH` |
 | resolve_tool/tests/resolve-tool.test.ts | Sequential `<Resolved1>`/`<Resolved2>`; direct categories → `vault_direct`; no provider → `NO_TRUSTED_RESOLUTION`; failing provider falls back; all fail → `PROVIDER_ERROR`; absent placeholder; idempotence; user/session/source isolation; tag mismatch; extra args rejected; `lookupForExecution` scope |
 | resolve_tool/tests/store-providers.test.ts | Counter continuity; atomic rollback; category mismatch; `<Resolved0>` rejected; unique value per session; same name in another session; address normalisation; phonebook case and user scope; wallet aliases; ENS stub lookup; **live** mainnet ENS `vitalik.eth` and non-existent/invalid names; context validation |
-| core/test/mcp/reference-calculator.test.ts (outside module) | Lexer placeholder vs `<`; `collectReferences`; rejected input never touches the store; `parseVaultNumber`; gate-backed resolution, per-chat scoping, `calc_` reuse, MCP_HOST fallback, failure codes |
+| core/test/mcp/reference-calculator.test.ts (outside module) | Lexer placeholder vs `<`; `collectReferences`; rejected input never touches the store; `parseVaultNumber`; gate-backed resolution, per-chat scoping, result reuse and shared counter, same name in two chats, gate lookup for other tools, MCP_HOST fallback, failure codes |
 | core/test/mcp/cancellation.test.ts (outside module) | get_abi, get_sol_code, fiat, read_chain, extract and calculator honour cancellation; fiat TIMEOUT vs CANCELLED |
 
 Running them: read_chain_tool tests use `npx tsx src/tests/<file>.ts` per their headers (the package.json has no scripts). resolve_tool uses `npm test` → `tsx --test tests/*.test.ts`. Core's `npm test` covers `core/test/**` only. It does not run the nested tests.
@@ -739,7 +739,7 @@ Running them: read_chain_tool tests use `npx tsx src/tests/<file>.ts` per their 
 6. **Calculator edge cases.**
    - `a < number_x` is rejected as a "malformed placeholder", because `PLACEHOLDER_LIKE` matches `<` followed by `number` in any case.
    - Only one unary sign is allowed (`--a` errors), and a negative exponent needs parentheses (`a ^ -b` errors).
-   - Any identifier is accepted as a reference at lexer level. Restricting references to `calc_` rows is the wrapper's job.
+   - Only `<Placeholder_NumberN>` is a reference at lexer level; bare identifiers are rejected. Where a name's value lives (calculator_references or the vault) is the wrapper's job.
    - Non-finite results are always reported as "(overflow)", including NaN.
 7. **Extract.**
    - `assertUrlAllowed` is explicitly a placeholder: there is no SSRF/private-IP filtering.

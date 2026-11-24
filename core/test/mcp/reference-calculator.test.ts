@@ -1,5 +1,7 @@
 // reference_calculator: references-only parsing, placeholders resolved by calling the
-// reference gate from inside the calculator, and per-chat scoping of calc_ results.
+// reference gate from inside the calculator, and per-chat scoping of its results. Results are
+// named <Placeholder_NumberN> from the vault's number counter (VaultRepository.reserveIndex),
+// the same schema and counter as firewall placeholders, and stored in calculator_references.
 //
 // No network and no Python: the app database and the firewall vault are real SQLCipher
 // files in a temp directory with a static test key. Placeholders are written through
@@ -22,6 +24,7 @@ import { HOST_META_KEY, callHostScope } from "../../src/mcp/host_context.js";
 import { tools } from "../../src/mcp/registry.js";
 import {
   configureReferenceCalculatorRuntime,
+  findCalcResult,
   parseVaultNumber,
   referenceCalculator,
   resetReferenceCalculatorRuntimeForTests,
@@ -45,13 +48,14 @@ function fakeDb(values: Record<string, number>) {
     },
     save: async (v) => {
       saved.push(v);
-      return "calc_test";
+      return "<Placeholder_Number99>";
     },
   };
   return { db, fetched, saved };
 }
 
-const VALUES = { "<Placeholder_Number1>": 10, "<Placeholder_Number2>": 5, "<Placeholder_Number12>": 3, calc_ab12: 30 };
+// <Placeholder_Number4> stands for an earlier calculator result: same form as the others.
+const VALUES = { "<Placeholder_Number1>": 10, "<Placeholder_Number2>": 5, "<Placeholder_Number12>": 3, "<Placeholder_Number4>": 30 };
 
 async function evaluate(expr: string): Promise<number> {
   const f = fakeDb(VALUES);
@@ -70,7 +74,7 @@ describe("parser: placeholders vs relational operators", () => {
     ["<Placeholder_Number1> >= <Placeholder_Number1>", 1],
     ["<Placeholder_Number1> != <Placeholder_Number2>", 1],
     ["<Placeholder_Number12> * <Placeholder_Number1>", 30],
-    ["calc_ab12 - <Placeholder_Number2>", 25],
+    ["<Placeholder_Number4> - <Placeholder_Number2>", 25],
     ["-<Placeholder_Number1> ^ <Placeholder_Number12>", -1000],
   ];
   for (const [expr, expected] of cases) {
@@ -80,7 +84,16 @@ describe("parser: placeholders vs relational operators", () => {
   }
 
   test("collectReferences returns each reference once, in order", () => {
-    assert.deepEqual(collectReferences("<Placeholder_Number2> + <Placeholder_Number1> * <Placeholder_Number2> - calc_ab12"), ["<Placeholder_Number2>", "<Placeholder_Number1>", "calc_ab12"]);
+    assert.deepEqual(
+      collectReferences("<Placeholder_Number2> + <Placeholder_Number1> * <Placeholder_Number2> - <Placeholder_Number4>"),
+      ["<Placeholder_Number2>", "<Placeholder_Number1>", "<Placeholder_Number4>"],
+    );
+  });
+
+  test("a result reference is returned as <Placeholder_NumberN>", async () => {
+    const f = fakeDb(VALUES);
+    const r = await processReferenceExpression("<Placeholder_Number1> + <Placeholder_Number2>", f.db);
+    assert.equal(r.reference, "<Placeholder_Number99>");
   });
 });
 
@@ -97,6 +110,9 @@ describe("parser: rejected input never touches the store", () => {
     ["<placeholder_number1>", "malformed placeholder"],
     ["< Placeholder_Number1>", "malformed placeholder"],
     ["<Placeholder_Number1> + $", "unsupported character"],
+    // Bare names, including the old calc_ result names, are not references.
+    ["calc_51cf8ee3f4281260 + <Placeholder_Number1>", "is not a reference"],
+    ["<Placeholder_Number1> * total", "is not a reference"],
     ["", "cannot be empty"],
   ];
   for (const [expr, issue] of rejected) {
@@ -145,10 +161,11 @@ describe("reference_calculator resolving placeholders through the reference gate
     vault.vault.resolveMappings(
       values.map((normalizedValue) => ({ userId, sessionId, promptId: "p1", source: "USER" as const, category: "number" as const, normalizedValue })),
     );
-  const row = (name: string) =>
+  // Names are unique per chat only (the same <Placeholder_NumberN> exists in many chats), so look up by scope.
+  const row = (name: string, scope: ChatScope = A) =>
     queryOne<{ value: number; user_id: string; session_id: string }>(
-      "SELECT value, user_id, session_id FROM calculator_references WHERE name = ?",
-      [name],
+      "SELECT value, user_id, session_id FROM calculator_references WHERE name = ? AND user_id = ? AND session_id = ?",
+      [name, scope.userId, scope.chatSessionId],
     );
 
   before(() => {
@@ -170,9 +187,14 @@ describe("reference_calculator resolving placeholders through the reference gate
     seed("u2", "s2", ["99"]); // <Placeholder_Number1> in chat B
   });
 
+  // Production wiring (host_runtime.ts lazyCalculatorGate): the vault's USER number counter.
+  const reserveNumberName = (scope: ChatScope) =>
+    vault.vault.reserveIndex({ userId: scope.userId, sessionId: scope.chatSessionId, source: "USER" }, "number").placeholderName;
+  const indexOf = (name: string) => Number(/^<Placeholder_Number(\d+)>$/.exec(name)?.[1]);
+
   beforeEach(() => {
     hostScope = undefined;
-    configureReferenceCalculatorRuntime({ gate, getHostScope: () => hostScope });
+    configureReferenceCalculatorRuntime({ gate, reserveNumberName, getHostScope: () => hostScope });
   });
 
   after(() => {
@@ -185,8 +207,62 @@ describe("reference_calculator resolving placeholders through the reference gate
 
   test("evaluates placeholders for the call's caller and saves the result in that chat", async () => {
     const r = await run("(<Placeholder_Number1> + <Placeholder_Number2>) * <Placeholder_Number1>", A);
-    assert.match(r.reference, /^calc_[0-9a-f]{16}$/);
+    assert.match(r.reference, /^<Placeholder_Number[1-9]\d*>$/);
     assert.deepEqual({ ...row(r.reference) }, { value: 150, user_id: "u1", session_id: "s1" });
+  });
+
+  test("result names continue the chat's number counter and never collide with firewall placeholders", async () => {
+    // Chat A was seeded with <Placeholder_Number1..3>: results come after them.
+    const first = await run("<Placeholder_Number1> + <Placeholder_Number2>", A);
+    assert.ok(indexOf(first.reference) > 3, `${first.reference} must not reuse a seeded index`);
+
+    // A firewall placeholder allocated after the result takes the next index, not the result's.
+    const [next] = vault.vault.resolveMappings([
+      { userId: "u1", sessionId: "s1", promptId: "p-later", source: "USER", category: "number", normalizedValue: "7" },
+    ]);
+    assert.equal(indexOf(next!.placeholderName), indexOf(first.reference) + 1);
+
+    // And the following result continues after that.
+    const second = await run("<Placeholder_Number1> + <Placeholder_Number1>", A);
+    assert.equal(indexOf(second.reference), indexOf(next!.placeholderName) + 1);
+  });
+
+  test("a result name is not a vault mapping: the value lives only in calculator_references", async () => {
+    const r = await run("<Placeholder_Number1> + <Placeholder_Number2>", A);
+    const mappings = vault.vault.findMappingsByName({ userId: "u1", sessionId: "s1", source: "USER" }, [r.reference]);
+    assert.deepEqual(mappings, []);
+    assert.equal(row(r.reference)!.value, 15);
+  });
+
+  test("a result can be passed to another tool: the gate swaps in its value", async () => {
+    const r = await run("<Placeholder_Number1> * <Placeholder_Number2>", A);
+    // The same gate the web chat server builds, with the calculator-result lookup.
+    const toolGate = createReferenceGate({
+      vault: vault.vault,
+      resolver: createVaultResolver(vault.vault, null),
+      calcResults: { find: findCalcResult },
+    });
+    const resolved = await toolGate.resolveArgs({ amount: r.reference, note: `send ${r.reference} USDC` }, A);
+    assert.deepEqual(resolved, { ok: true, args: { amount: "50", note: "send 50 USDC" } });
+
+    // Another chat cannot use it.
+    const other = await toolGate.resolveArgs({ amount: r.reference }, B);
+    assert.equal(other.ok, false);
+  });
+
+  test("a vault failure while reserving the result name is INTERNAL_ERROR and nothing is saved", async () => {
+    const count = () => queryOne<{ n: number }>("SELECT count(*) AS n FROM calculator_references")!.n;
+    const before = count();
+    configureReferenceCalculatorRuntime({
+      gate,
+      reserveNumberName: () => {
+        throw new Error("vault locked");
+      },
+    });
+    await assert.rejects(run("<Placeholder_Number1> + <Placeholder_Number2>", A), (e: unknown) => {
+      return isCode("INTERNAL_ERROR")(e) && (e as ToolError).cause instanceof Error;
+    });
+    assert.equal(count(), before);
   });
 
   test("the gate records each resolution in tool_resolutions, as for every other tool", async () => {
@@ -195,7 +271,7 @@ describe("reference_calculator resolving placeholders through the reference gate
     assert.ok(audit.some((r) => r.source_placeholder === "<Placeholder_Number2>" && r.resolved_value === "5" && r.resolver === "vault_direct"));
   });
 
-  test("a calc_ result can be used in a later call in the same chat", async () => {
+  test("a result can be used in a later call in the same chat", async () => {
     const a = await run("<Placeholder_Number1> * <Placeholder_Number2>", A);
     const b = await run(`${a.reference} - <Placeholder_Number2>`, A);
     assert.equal(row(b.reference)!.value, 45);
@@ -208,15 +284,34 @@ describe("reference_calculator resolving placeholders through the reference gate
 
   test("the same placeholder name resolves per chat", async () => {
     const r = await run("<Placeholder_Number1> + <Placeholder_Number1>", B);
-    assert.equal(row(r.reference)!.value, 198);
+    assert.equal(row(r.reference, B)!.value, 198);
   });
 
   test("placeholders from another chat are not found", async () => {
-    await assert.rejects(run("<Placeholder_Number2> + <Placeholder_Number1>", B), isCode("REFERENCE_NOT_FOUND"));
+    // Chat B only knows its seeded <Placeholder_Number1> and results it saved itself; A's 1,000 is not visible.
+    const name = "<Placeholder_Number40>";
+    assert.equal(findCalcResult(B, name), undefined);
+    await assert.rejects(run(`${name} + <Placeholder_Number1>`, B), isCode("REFERENCE_NOT_FOUND"));
   });
 
-  test("calc_ results from another chat are not found", async () => {
+  test("two chats can hold the same result name with different values", async () => {
+    const a = await run("<Placeholder_Number1> + <Placeholder_Number2>", A); // 15 in chat A
+    // Advance chat B's counter to A's index, then save a result in B under the same name.
+    while (indexOf(reserveNumberName(B)) < indexOf(a.reference) - 1) {
+      /* gaps are harmless */
+    }
+    const b = await run("<Placeholder_Number1> + <Placeholder_Number1>", B); // 198 in chat B
+    assert.equal(b.reference, a.reference, "same name in both chats");
+    assert.equal(row(a.reference, A)!.value, 15);
+    assert.equal(row(b.reference, B)!.value, 198);
+    assert.equal(findCalcResult(A, a.reference), 15);
+    assert.equal(findCalcResult(B, b.reference), 198);
+  });
+
+  test("results from another chat are not found", async () => {
     const mine = await run("<Placeholder_Number1> + <Placeholder_Number2>", A);
+    // Precondition: B has no value of its own under the same name.
+    assert.equal(findCalcResult(B, mine.reference), undefined);
     await assert.rejects(run(`${mine.reference} + <Placeholder_Number1>`, B), isCode("REFERENCE_NOT_FOUND"));
   });
 
@@ -229,7 +324,8 @@ describe("reference_calculator resolving placeholders through the reference gate
   test("the caller from _meta wins over the MCP_HOST_* identity", async () => {
     hostScope = A;
     const r = await run("<Placeholder_Number1> + <Placeholder_Number1>", B);
-    assert.deepEqual({ ...row(r.reference) }, { value: 198, user_id: "u2", session_id: "s2" });
+    assert.deepEqual({ ...row(r.reference, B) }, { value: 198, user_id: "u2", session_id: "s2" });
+    assert.equal(row(r.reference, A)?.value === 198, false, "not saved in the MCP_HOST_* chat");
   });
 
   test("with neither a chat scope nor a host identity the calculator fails closed", async () => {
@@ -244,16 +340,17 @@ describe("reference_calculator resolving placeholders through the reference gate
   });
 
   test("a gate system failure is REFERENCE_LOOKUP_FAILED, not a missing reference", async () => {
-    configureReferenceCalculatorRuntime({ gate: { resolveArgs: async () => { throw new Error("vault locked"); } } });
+    configureReferenceCalculatorRuntime({ gate: { resolveArgs: async () => { throw new Error("vault locked"); } }, reserveNumberName });
     await assert.rejects(run("<Placeholder_Number1> + <Placeholder_Number2>", A), isCode("REFERENCE_LOOKUP_FAILED"));
     configureReferenceCalculatorRuntime({
       gate: { resolveArgs: async () => ({ ok: false as const, code: "RESOLVE_FAILED", message: "x" }) },
+      reserveNumberName,
     });
     await assert.rejects(run("<Placeholder_Number1> + <Placeholder_Number2>", A), isCode("REFERENCE_LOOKUP_FAILED"));
   });
 
   test("a gate that leaves the placeholder unresolved is never treated as a value", async () => {
-    configureReferenceCalculatorRuntime({ gate: { resolveArgs: async (args) => ({ ok: true as const, args }) } });
+    configureReferenceCalculatorRuntime({ gate: { resolveArgs: async (args) => ({ ok: true as const, args }) }, reserveNumberName });
     await assert.rejects(run("<Placeholder_Number1> + <Placeholder_Number2>", A), isCode("REFERENCE_LOOKUP_FAILED"));
   });
 
@@ -269,7 +366,7 @@ describe("reference_calculator resolving placeholders through the reference gate
     const ok = await tool.run({ expression }, { _meta: { [HOST_META_KEY]: B } });
     assert.equal(ok.isError, undefined);
     const ref = JSON.parse((ok.content[0] as { text: string }).text).reference as string;
-    assert.deepEqual({ ...row(ref) }, { value: 198, user_id: "u2", session_id: "s2" });
+    assert.deepEqual({ ...row(ref, B) }, { value: 198, user_id: "u2", session_id: "s2" });
 
     // Malformed host meta is rejected; foreign _meta is no identity (fails closed): never half-trusted.
     for (const _meta of [{ [HOST_META_KEY]: { userId: "" } }, { [HOST_META_KEY]: "u2" }, { other: B }]) {

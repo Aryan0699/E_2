@@ -8,7 +8,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 
 import { createRehydrator } from '../../../src/chat/rehydrate.js';
-import { createReferenceGate } from '../../../src/chat/reference-gate.js';
+import { createReferenceGate, formatCalcArg } from '../../../src/chat/reference-gate.js';
 import { createVaultResolver } from '../../../src/chat/vault-resolver.js';
 import { createVaultContainer } from '../../../src/container.js';
 import { StaticKeyProvider, tempDir, testConfig, testLogger } from '../../helpers.js';
@@ -99,4 +99,51 @@ test('rehydrate (owner only) restores placeholders and resolved refs', async (t)
   assert.equal(forAlice('send <Placeholder_Number1> ETH to <Placeholder_Eth_name1> (<Resolved1>), not <Placeholder_Public_address7>'),
     `send 5 ETH to alice.eth (${ENS_ADDR.toLowerCase()}), not <Placeholder_Public_address7>`);
   assert.equal(createRehydrator(vault, BOB)('to <Placeholder_Eth_name1>'), 'to <Placeholder_Eth_name1>');
+});
+
+// ─── reference_calculator results as tool arguments ──────────────────────────
+
+test('formatCalcArg: plain decimals, float noise removed, integers exact, never an exponent', () => {
+  const cases: Array<[number, string | null]> = [
+    [0.1 + 0.2, '0.3'],
+    [1.005 * 1000, '1005'],
+    [150, '150'],
+    [-1000, '-1000'],
+    [1234567.5, '1234567.5'],
+    [-0, '0'],
+    [2 ** 53, '9007199254740992'], // integers are never rounded
+    [2 ** 53 + 2, '9007199254740994'],
+    [1e21, '1000000000000000000000'], // String() would give "1e+21"
+    [1e-7, '0.0000001'], // String() would give "1e-7"
+    [0.000001234, '0.000001234'],
+    [Infinity, null],
+    [-Infinity, null],
+    [NaN, null],
+  ];
+  for (const [value, expected] of cases) assert.equal(formatCalcArg(value), expected, `formatCalcArg(${value})`);
+});
+
+test('a calculator result in tool args is replaced by its plain-decimal value', async (t) => {
+  const { vault } = setup(t);
+  const results: Record<string, number> = { '<Placeholder_Number7>': 0.1 + 0.2, '<Placeholder_Number8>': 1e21 };
+  const gate = createReferenceGate({
+    vault,
+    resolver: createVaultResolver(vault, null),
+    calcResults: { find: (scope, name) => (scope.userId === 'alice' ? results[name] : undefined) },
+  });
+  const res = await gate.resolveArgs({ amount: '<Placeholder_Number7>', wei: '<Placeholder_Number8>', fee: '<Placeholder_Number1>' }, ALICE);
+  // <Placeholder_Number1> is the firewall's "5": calculator results and vault values side by side.
+  assert.deepEqual(res, { ok: true, args: { amount: '0.3', wei: '1000000000000000000000', fee: '5' } });
+});
+
+test('a calculator result that is not a finite number stops the tool call', async (t) => {
+  const { vault } = setup(t);
+  const gate = createReferenceGate({
+    vault,
+    resolver: createVaultResolver(vault, null),
+    calcResults: { find: () => Infinity },
+  });
+  const res = await gate.resolveArgs({ amount: '<Placeholder_Number7>' }, ALICE);
+  assert.equal(res.ok, false);
+  assert.equal((res as { code: string }).code, 'REFERENCE_DATA_INVALID');
 });

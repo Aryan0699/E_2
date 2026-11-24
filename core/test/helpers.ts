@@ -23,8 +23,31 @@ export class StaticKeyProvider implements KeyProvider {
 export function tempDir(t: { after: (fn: () => void) => void }): string {
   // realpath: the connector rejects symlinked parents (e.g. macOS /var -> /private/var).
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'core-test-')));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  t.after(() => removeTempDir(dir));
   return dir;
+}
+
+/**
+ * node:test runs `after` hooks in registration order, so this cleanup (registered by tempDir, usually
+ * first) runs before a test's own `container.close()`. Linux/macOS can delete open files; Windows
+ * locks them (EPERM/EBUSY). There, retry once the current hooks have finished (the database is then
+ * closed); rmSync's own retries cover a lock released a moment later.
+ */
+function removeTempDir(dir: string): void {
+  try {
+    fs.rmSync(dir, { recursive: true, force: true });
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (process.platform !== 'win32' || (code !== 'EPERM' && code !== 'EBUSY')) throw error;
+    // Not awaited on purpose: the remaining after hooks (container.close) must run first.
+    setImmediate(() => {
+      try {
+        fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
+      } catch (retryError) {
+        console.warn(`test cleanup: could not remove ${dir}: ${(retryError as Error).message}`);
+      }
+    });
+  }
 }
 
 let pythonPath: string | undefined;
