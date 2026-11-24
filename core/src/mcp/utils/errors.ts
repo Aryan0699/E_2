@@ -199,6 +199,9 @@ export interface ToolErrorPayload {
 
   // details: optional list of specific problems, usually one per bad argument.
   details?: ErrorDetail[];
+
+  // requestId: correlation id matching the server log
+  requestId?: string;
 }
 
 // The error class tools throw
@@ -304,3 +307,67 @@ export function toToolError(e: unknown): ToolError {
   if (e instanceof ZodError) return invalidInput(e);
   return new ToolError("INTERNAL_ERROR", "Internal tool failure.", { cause: e });
 }
+
+export interface CauseChainEntry {
+  name: string;
+  code?: string;
+  message: string;
+  stack?: string;
+}
+
+/**
+ * Recursively walks `err.cause` to build the full chain of causes.
+ * Guards against cycles and non-Error objects.
+ */
+export function causeChain(err: unknown, maxDepth = 8): CauseChainEntry[] {
+  const chain: CauseChainEntry[] = [];
+  const seen = new Set<unknown>();
+  let current: unknown = err;
+  let depth = 0;
+
+  while (current != null && depth < maxDepth) {
+    if (typeof current === "object" || typeof current === "function") {
+      if (seen.has(current)) break;
+      seen.add(current);
+    }
+
+    if (current instanceof Error) {
+      const entry: CauseChainEntry = {
+        name: current.name || "Error",
+        message: current.message,
+      };
+      if ("code" in current && typeof (current as { code?: unknown }).code === "string") {
+        entry.code = (current as { code: string }).code;
+      }
+      if (current.stack) {
+        entry.stack = current.stack;
+      }
+      chain.push(entry);
+      current = current.cause;
+    } else if (typeof current === "object") {
+      const obj = current as Record<string, unknown>;
+      const name = typeof obj.name === "string" ? obj.name : "Object";
+      const message = typeof obj.message === "string" ? obj.message : String(current);
+      const entry: CauseChainEntry = { name, message };
+      if (typeof obj.code === "string") {
+        entry.code = obj.code;
+      }
+      if (typeof obj.stack === "string") {
+        entry.stack = obj.stack;
+      }
+      chain.push(entry);
+      current = "cause" in obj ? obj.cause : undefined;
+    } else {
+      chain.push({
+        name: typeof current,
+        message: String(current),
+      });
+      break;
+    }
+
+    depth++;
+  }
+
+  return chain;
+}
+

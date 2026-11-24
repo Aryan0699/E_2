@@ -95,10 +95,10 @@ export class VaultRepository {
         .immediate(identities);
     } catch (error) {
       if (error instanceof VaultError) {
-        this.#logger.error({ code: error.code }, 'placeholder allocation rejected');
+        this.#logger.warn({ code: error.code, message: error.message }, 'placeholder allocation rejected');
         throw error;
       }
-      this.#logger.error({ err: error }, 'placeholder allocation failed; transaction rolled back');
+      this.#logger.error({ code: 'PLACEHOLDER_STORAGE_FAILED', err: error }, 'placeholder allocation failed; transaction rolled back');
       throw new VaultError('PLACEHOLDER_STORAGE_FAILED', { cause: error });
     }
 
@@ -314,7 +314,7 @@ export class VaultRepository {
         })
         .immediate(entries);
     } catch (error) {
-      this.#logger.error({ err: error }, 'resolution write failed; transaction rolled back');
+      this.#logger.error({ code: 'RESOLUTION_STORAGE_FAILED', err: error }, 'resolution write failed; transaction rolled back');
       throw new VaultError('RESOLUTION_STORAGE_FAILED', { cause: error });
     }
   }

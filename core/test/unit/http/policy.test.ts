@@ -114,7 +114,7 @@ test('an invalid user-wide update returns a reason and leaves saved limits intac
     ] }),
   });
   assert.equal(failed.status, 422);
-  assert.equal((await failed.json() as { success: boolean; policyId: number }).policyId, 19);
+  assert.equal((await failed.json() as { success: boolean; policyId: number }).policyId, 0);
   assert.deepEqual(await (await fetch(`${base}/across-wallets`, { headers: headers('alice') })).json(), before);
 });
 

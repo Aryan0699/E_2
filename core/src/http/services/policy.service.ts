@@ -62,7 +62,7 @@ export function createPolicyService(store: UserPolicyStore, acrossStore: AcrossW
             return candidate;
           } catch (error) {
             if (!(error instanceof PolicyConfigError)) throw error;
-            throw new PolicyRejected(error.issues.join('; '), 19);
+            throw new PolicyRejected(error.issues.join('; '), 0);
           }
         });
         return { success: true, limits };
@@ -84,7 +84,7 @@ export function createPolicyService(store: UserPolicyStore, acrossStore: AcrossW
           if (!current) {
             const missing = INITIAL_FIELDS.filter((field) => changes[field] === undefined);
             if (missing.length > 0) {
-              throw new PolicyRejected(`Initial policy is missing: ${missing.join(', ')}.`, 19);
+              throw new PolicyRejected(`Initial policy is missing: ${missing.join(', ')}.`, 0);
             }
           }
 
@@ -100,7 +100,7 @@ export function createPolicyService(store: UserPolicyStore, acrossStore: AcrossW
             }, '<policy update>');
           } catch (error) {
             if (!(error instanceof PolicyConfigError)) throw error;
-            throw new PolicyRejected(error.issues.join('; '), 19);
+            throw new PolicyRejected(error.issues.join('; '), 0);
           }
 
           const validation = validatePolicyLimits(candidate);

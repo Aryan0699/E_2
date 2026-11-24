@@ -127,7 +127,7 @@ export const READ_CHAIN_DESCRIPTION =
   "Returns JSON { operation, chain_id, data, provenance? }; provenance gives the block the state was read at.";
 
 // Shared ToolError from a reader failure. The payload is already in the shared
-// schema; the raw provider error goes in as `cause` (logged by defineTool, never sent).
+// schema; the ReadChainError (carrying reason) goes in as `cause` (logged by defineTool, never sent).
 function toToolError(failure: ReadFailure): ToolError {
   const { code, message, hint, details } = failure.error;
   return new ToolError(code, message, {

@@ -11,6 +11,7 @@ import {
 } from 'viem';
 
 import type { TransactionRequest } from '../domain/transaction-request.js';
+import { getLogger, type Logger } from '../logger/logger.js';
 import type { ExecutionVerifier, MismatchField, Verification, VerifyInput } from './execution.types.js';
 
 /** The read calls the verifier makes. A viem PublicClient fits this shape; tests can pass a fake. */
@@ -27,6 +28,7 @@ export interface ViemVerifierOptions {
   /** How long one call waits for the receipt before answering `pending`. */
   readonly receiptTimeoutMs: number;
   readonly pollingIntervalMs?: number;
+  readonly logger?: Logger;
 }
 
 /**
@@ -41,6 +43,7 @@ export interface ViemVerifierOptions {
  * Read-only: it never signs or sends.
  */
 export function createViemExecutionVerifier(options: ViemVerifierOptions): ExecutionVerifier {
+  const log = options.logger ?? getLogger().child({ module: 'viem-verifier' });
   return {
     async verify(input: VerifyInput): Promise<Verification> {
       const { request, txHash, afterBlock } = input;
@@ -68,13 +71,15 @@ export function createViemExecutionVerifier(options: ViemVerifierOptions): Execu
         ) {
           return { kind: 'pending' };
         }
+        log.warn({ reason: 'rpc_error', err: error }, 'verification receipt wait failed');
         return { kind: 'unavailable', reason: 'rpc_error' };
       }
 
       let transaction: Transaction;
       try {
         transaction = replacement ?? await client.getTransaction({ hash: receipt.transactionHash });
-      } catch {
+      } catch (err) {
+        log.warn({ reason: 'rpc_error', err }, 'verification transaction lookup failed');
         return { kind: 'unavailable', reason: 'rpc_error' };
       }
 
