@@ -126,8 +126,12 @@ be the maximum INJECTION softmax probability across every window and decoded vie
 
 | Source | ALLOW | SUSPICIOUS | BLOCK |
 |---|---:|---:|---:|
-| USER | `< 0.50` | `0.50 <= score < 0.75` | `>= 0.75` |
-| EXTERNAL | `< 0.30` | `0.30 <= score < 0.50` | `>= 0.50` |
+| USER | `< 0.50` | `>= 0.50` | Disabled at default `1.0` |
+| EXTERNAL | `< 0.30` | `>= 0.30` | Disabled at default `1.0` |
+
+The classifier blocks only when its configured blocking threshold is below
+`1.0` and the score reaches that threshold. Other stages retain their BLOCK
+behavior.
 
 BLOCK MUST prevent the Stage-4 commit and all mapping writes. Timeout, crash,
 incompatible runtime, incomplete coverage, or invalid output MUST also block at Stage 3.

@@ -148,10 +148,13 @@ probability.
 
 | Source | SUSPICIOUS | BLOCK |
 |---|---:|---:|
-| USER | `>= 0.50` | `>= 0.75` |
-| EXTERNAL | `>= 0.30` | `>= 0.50` |
+| USER | `>= 0.50` | Disabled by default (`1.0`) |
+| EXTERNAL | `>= 0.30` | Disabled by default (`1.0`) |
 
-BLOCK stops before any mapping write. SUSPICIOUS deliberately
+Setting a blocking threshold below `1.0` enables classifier blocking. A score
+of exactly `1.0` remains SUSPICIOUS while the threshold is `1.0`. Other firewall
+stages can still block invalid input or secrets. BLOCK stops before any mapping
+write. SUSPICIOUS deliberately
 continues to the vault commit, returns sanitized text, persists mappings, and sets
 `requires_review=True` for later application logic.
 

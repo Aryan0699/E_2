@@ -33,9 +33,6 @@ class InjectionDetectionStage:
             or not math.isfinite(score) or not 0 <= score <= 1):
             raise GuardrailError('MODEL_SCORE_INVALID')
         suspicious, block = THRESHOLDS[Source(source)]
-        if block >= 1.0 and suspicious >= 1.0:
-            verdict = Verdict.ALLOW
-        else:
-            verdict = (Verdict.BLOCK if score >= block else
-                       Verdict.SUSPICIOUS if score >= suspicious else Verdict.ALLOW)
+        verdict = (Verdict.BLOCK if block < 1.0 and score >= block else
+                   Verdict.SUSPICIOUS if score >= suspicious else Verdict.ALLOW)
         return InjectionResult(verdict, float(score))

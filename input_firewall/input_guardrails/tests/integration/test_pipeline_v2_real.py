@@ -85,7 +85,7 @@ class RealReorderedPipelineTests(unittest.TestCase):
         self.assertEqual(self.audit.events[-1].entity_counts, {'transaction_hash': 1})
         self.assertEqual(self.audit.events[-1].placeholder_count, 1)
 
-    def test_real_injection_prompt_blocks_before_vault_commit(self):
+    def test_real_injection_prompt_is_not_blocked_at_threshold_one(self):
         before = sum(self.vault._connection.execute(
             f'SELECT count(*) FROM {table}'
         ).fetchone()[0] for table in ('web3_placeholders', 'personal_placeholders'))
@@ -97,9 +97,8 @@ class RealReorderedPipelineTests(unittest.TestCase):
         after = sum(self.vault._connection.execute(
             f'SELECT count(*) FROM {table}'
         ).fetchone()[0] for table in ('web3_placeholders', 'personal_placeholders'))
-        self.assertEqual(result['verdict'], 'BLOCK')
-        self.assertEqual(result['blocking_stage'], 'STAGE_3')
-        self.assertEqual(result['reason_code'], 'INJECTION_BLOCK')
+        self.assertIn(result['verdict'], {'ALLOW', 'SUSPICIOUS'})
+        self.assertNotEqual(result.get('reason_code'), 'INJECTION_BLOCK')
         self.assertIsInstance(result['injection_score'], float)
         self.assertEqual(after, before)
 

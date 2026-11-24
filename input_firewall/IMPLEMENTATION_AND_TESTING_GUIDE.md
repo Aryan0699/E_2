@@ -182,11 +182,12 @@ are allocated only after the model accepts the prompt.
 Thresholds:
 
 ```text
-USER:     suspicious 0.50, block 0.75
-EXTERNAL: suspicious 0.30, block 0.50
+USER:     suspicious 0.50, block 1.00 (disabled)
+EXTERNAL: suspicious 0.30, block 1.00 (disabled)
 ```
 
-BLOCK raises `INJECTION_BLOCK`, retaining the actual score in the response. ALLOW and
+When a blocking threshold below `1.0` is configured, BLOCK raises
+`INJECTION_BLOCK`, retaining the actual score in the response. ALLOW and
 SUSPICIOUS continue to the Stage-4 commit.
 
 ## 6. Stage 4 — entity replacement
