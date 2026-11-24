@@ -91,31 +91,164 @@ export function sessionFits(session: AuthSession | undefined, address: string | 
 }
 
 const STORAGE_KEY = "wallet-agent.session";
+const MULTI_STORAGE_KEY = "wallet-agent.sessions";
+const ACTIVE_ADDRESS_KEY = "wallet-agent.active-address";
 
-/** The session for this tab (sessionStorage), so a reload does not ask for another signature. */
+function getStorage(type: "local" | "session"): Storage | undefined {
+  try {
+    const s = type === "local" ? window.localStorage : window.sessionStorage;
+    const testKey = "__storage_test__";
+    s.setItem(testKey, "1");
+    s.removeItem(testKey);
+    return s;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The session store supporting multiple wallets across tabs (localStorage + sessionStorage). */
 export const sessionStore = {
-  load(): AuthSession | undefined {
-    try {
-      const raw = window.sessionStorage.getItem(STORAGE_KEY);
-      if (!raw) return undefined;
-      const value = JSON.parse(raw) as AuthSession;
-      return typeof value.token === "string" && value.expiresAt > Date.now() ? value : undefined;
-    } catch {
+  load(address?: string): AuthSession | undefined {
+    const now = Date.now();
+    const storages = [getStorage("local"), getStorage("session")];
+    const tryRead = (storage: Storage | undefined, requestedAddress?: string): AuthSession | undefined => {
+      if (!storage) return undefined;
+      // 1. Try multi-session map
+      try {
+        const rawMap = storage.getItem(MULTI_STORAGE_KEY);
+        if (rawMap) {
+          const map = JSON.parse(rawMap) as Record<string, AuthSession>;
+          if (requestedAddress) {
+            const found = map[requestedAddress.toLowerCase()];
+            if (found && typeof found.token === "string" && Number(found.expiresAt) > now) {
+              return found;
+            }
+          }
+        }
+      } catch {
+        /* Ignore malformed or unavailable browser storage. */
+      }
+
+      // 2. Fallback to legacy single session key
+      try {
+        const raw = storage.getItem(STORAGE_KEY);
+        if (raw) {
+          const value = JSON.parse(raw) as AuthSession;
+          if (typeof value.token === "string" && Number(value.expiresAt) > now) {
+            if (!requestedAddress || value.address.toLowerCase() === requestedAddress.toLowerCase()) {
+              return value;
+            }
+          }
+        }
+      } catch {
+        /* Ignore malformed legacy storage. */
+      }
+
       return undefined;
+    };
+
+    if (address) return storages.map((storage) => tryRead(storage, address)).find(Boolean);
+
+    // Shared API clients do not know the connected wagmi address. Keep an explicit
+    // active address so they cannot accidentally use the first wallet in the map.
+    for (const storage of storages) {
+      const activeAddress = storage?.getItem(ACTIVE_ADDRESS_KEY) ?? undefined;
+      if (!activeAddress) continue;
+      const active = storages.map((candidate) => tryRead(candidate, activeAddress)).find(Boolean);
+      if (active) return active;
     }
+
+    // Migrate the old single-session value. If there is no explicit active wallet,
+    // do not silently choose another linked wallet for authenticated API calls.
+    const legacy = storages.map((storage) => tryRead(storage)).find(Boolean);
+    if (legacy) return legacy;
+    return undefined;
   },
+
+  /** Select the connected wallet for REST calls that do not receive a wallet address. */
+  activate(address: string): AuthSession | undefined {
+    const session = this.load(address);
+    const update = (storage: Storage | undefined) => {
+      if (!storage) return;
+      try {
+        if (session) {
+          storage.setItem(ACTIVE_ADDRESS_KEY, session.address.toLowerCase());
+          storage.setItem(STORAGE_KEY, JSON.stringify(session));
+        } else {
+          // The user connected a wallet that has no session yet. Do not let
+          // address-less API clients continue under the previously active wallet.
+          storage.removeItem(ACTIVE_ADDRESS_KEY);
+          storage.removeItem(STORAGE_KEY);
+        }
+      } catch {
+        /* Storage can be unavailable in private browsing modes. */
+      }
+    };
+    update(getStorage("local"));
+    update(getStorage("session"));
+    return session;
+  },
+
   save(session: AuthSession): void {
-    try {
-      window.sessionStorage.setItem(STORAGE_KEY, JSON.stringify(session));
-    } catch {
-      /* storage unavailable (private mode): the session lives in memory only */
-    }
+    const key = session.address.toLowerCase();
+    const update = (storage: Storage | undefined) => {
+      if (!storage) return;
+      try {
+        let map: Record<string, AuthSession> = {};
+        const rawMap = storage.getItem(MULTI_STORAGE_KEY);
+        if (rawMap) {
+          try {
+            map = JSON.parse(rawMap) as Record<string, AuthSession>;
+          } catch {
+            /* Replace a malformed map with a fresh one. */
+          }
+        }
+        map[key] = session;
+        storage.setItem(MULTI_STORAGE_KEY, JSON.stringify(map));
+        storage.setItem(ACTIVE_ADDRESS_KEY, key);
+        storage.setItem(STORAGE_KEY, JSON.stringify(session));
+      } catch {
+        /* Storage can be unavailable in private browsing modes. */
+      }
+    };
+
+    update(getStorage("local"));
+    update(getStorage("session"));
   },
-  clear(): void {
-    try {
-      window.sessionStorage.removeItem(STORAGE_KEY);
-    } catch {
-      /* ignore */
-    }
+
+  clear(address?: string): void {
+    const clearStorage = (storage: Storage | undefined) => {
+      if (!storage) return;
+      try {
+        if (address) {
+          const key = address.toLowerCase();
+          const rawMap = storage.getItem(MULTI_STORAGE_KEY);
+          if (rawMap) {
+            const map = JSON.parse(rawMap) as Record<string, AuthSession>;
+            delete map[key];
+            storage.setItem(MULTI_STORAGE_KEY, JSON.stringify(map));
+          }
+          const raw = storage.getItem(STORAGE_KEY);
+          if (raw) {
+            const val = JSON.parse(raw) as AuthSession;
+            if (val.address.toLowerCase() === key) {
+              storage.removeItem(STORAGE_KEY);
+            }
+          }
+          if (storage.getItem(ACTIVE_ADDRESS_KEY)?.toLowerCase() === key) {
+            storage.removeItem(ACTIVE_ADDRESS_KEY);
+          }
+        } else {
+          storage.removeItem(MULTI_STORAGE_KEY);
+          storage.removeItem(STORAGE_KEY);
+          storage.removeItem(ACTIVE_ADDRESS_KEY);
+        }
+      } catch {
+        /* Clearing an unavailable or malformed store is best effort. */
+      }
+    };
+
+    clearStorage(getStorage("local"));
+    clearStorage(getStorage("session"));
   },
 };

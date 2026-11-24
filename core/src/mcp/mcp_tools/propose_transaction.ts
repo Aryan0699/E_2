@@ -48,6 +48,8 @@ export interface ProposeTransactionRuntime {
   getContext(): Promise<HostContext> | HostContext;
   /** The user's own account when the host knows it (e.g. the connected wallet). It wins over the model's. */
   getAccount?(): Promise<ExecutionAccount | undefined> | ExecutionAccount | undefined;
+  /** The SIWE-verified chain when the host knows it. It wins over the model's. */
+  getChainId?(): Promise<number | undefined> | number | undefined;
   /** Stores the run and, for awaiting_signature, its ticket. Must store both or throw. */
   record(input: { readonly run: OrchestratorRun; readonly raw: UnresolvedExecutionIntent; readonly context: HostContext }): Promise<void> | void;
   /** Request ids are made by the host so the model cannot reuse or collide them. */
@@ -76,6 +78,7 @@ export function createProposeTransactionRuntime(options: {
   readonly orchestrator: ProposeTransactionRuntime["orchestrator"];
   readonly getContext: ProposeTransactionRuntime["getContext"];
   readonly getAccount?: ProposeTransactionRuntime["getAccount"];
+  readonly getChainId?: ProposeTransactionRuntime["getChainId"];
   /** config.execution.ticketTtlMs */
   readonly ticketTtlMs: number;
   readonly newRequestId?: () => string;
@@ -87,6 +90,7 @@ export function createProposeTransactionRuntime(options: {
     orchestrator: options.orchestrator,
     getContext: options.getContext,
     ...(options.getAccount ? { getAccount: options.getAccount } : {}),
+    ...(options.getChainId ? { getChainId: options.getChainId } : {}),
     ...(options.newRequestId ? { newRequestId: options.newRequestId } : {}),
     record: ({ run, raw, context }) => {
       recordPreparedRun({ run, raw, context, ttlMs: options.ticketTtlMs });
@@ -103,14 +107,15 @@ export function createProposeTransactionRuntime(options: {
 }
 
 /**
- * Turns validated model arguments into the intent the orchestrator checks. The host's account wins over the model's
- * and the host makes the request id. Shared with simulate_transaction so both tools check exactly the same intent.
+ * Turns validated model arguments into the intent the orchestrator checks. The host's account and chain win over
+ * the model's, and the host makes the request id. Shared with simulate_transaction so both tools check the same intent.
  */
 export async function buildProposedIntent(
   input: ProposeTransactionInput,
-  host: Pick<ProposeTransactionRuntime, "getAccount" | "newRequestId">,
+  host: Pick<ProposeTransactionRuntime, "getAccount" | "getChainId" | "newRequestId">,
 ): Promise<UnresolvedExecutionIntent> {
   const account = (await host.getAccount?.()) ?? input.account;
+  const chainId = (await host.getChainId?.()) ?? input.chainId;
   if (!account) {
     throw new ToolError("INVALID_INPUT", "No account to send from.", {
       details: [{ field: "account", issue: "required when the app has no connected wallet" }],
@@ -120,7 +125,7 @@ export async function buildProposedIntent(
   return {
     version: "1",
     requestId: host.newRequestId?.() ?? `req-${randomUUID()}`,
-    chainId: input.chainId,
+    chainId,
     account,
     steps: input.steps.map((step) => ({
       ...step,

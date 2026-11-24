@@ -14,7 +14,8 @@ import type { Address, ResolutionContext } from './reference-resolver.js';
  * A user can have many wallets; a wallet belongs to one user. After `maxFailedLogins`
  * wrong passwords in a row the username is locked for `lockoutMs`.
  * Then session tokens + the `authenticate` guard that every step calls first.
- * Sessions live in memory for now (lost on restart); accounts live in the UserStore.
+ * The HTTP server persists sessions in the encrypted app database; tests and
+ * standalone callers can use the in-memory default.
  */
 
 export type AuthErrorCode =
@@ -70,6 +71,43 @@ export interface UserStore {
   linkWallet(userId: string, address: Address): boolean;
 }
 
+/** Where session tokens live. The server uses the database (users/database.ts); tests use the in-memory default. */
+export interface SessionStore {
+  save(token: string, session: Session): void;
+  get(token: string): Session | undefined;
+  delete(token: string): void;
+  deleteBySessionId(sessionId: string): void;
+  sweep(now: number, graceMs: number): void;
+}
+
+export class InMemorySessionStore implements SessionStore {
+  readonly #tokens = new Map<string, Session>();
+
+  save(token: string, session: Session): void {
+    this.#tokens.set(token, session);
+  }
+
+  get(token: string): Session | undefined {
+    return this.#tokens.get(token);
+  }
+
+  delete(token: string): void {
+    this.#tokens.delete(token);
+  }
+
+  deleteBySessionId(sessionId: string): void {
+    for (const [token, session] of this.#tokens) {
+      if (session.sessionId === sessionId) this.#tokens.delete(token);
+    }
+  }
+
+  sweep(now: number, graceMs: number): void {
+    for (const [token, session] of this.#tokens) {
+      if (session.expiresAt + graceMs <= now) this.#tokens.delete(token);
+    }
+  }
+}
+
 /** Result of the password step; `loginToken` is required by the wallet step. */
 export interface LoginResult {
   readonly userId: string;
@@ -86,6 +124,7 @@ export interface AuthOptions {
   /** Used to verify smart-account (EIP-1271/6492) signatures; EOAs verify offline. */
   readonly client: PublicClient;
   readonly users?: UserStore;
+  readonly sessions?: SessionStore;
   readonly sessionTtlMs?: number;
   readonly agentTtlMs?: number;
   readonly nonceTtlMs?: number;
@@ -106,12 +145,13 @@ const EXPIRED_TOKEN_GRACE_MS = 60 * 60_000;
 export class Auth {
   readonly #nonces = new Map<string, number>(); // nonce -> expiresAt
   readonly #logins = new Map<string, { userId: string; expiresAt: number }>(); // loginToken -> password step
-  readonly #tokens = new Map<string, Session>(); // token -> session
+  readonly #sessions: SessionStore;
   readonly #failures = new Map<string, { count: number; lockedUntil: number }>(); // username -> wrong passwords
-  readonly #opts: Required<AuthOptions>;
+  readonly #opts: Required<Omit<AuthOptions, 'sessions'>> & { sessions?: SessionStore };
   #nextSweepAt = 0;
 
   constructor(options: AuthOptions) {
+    this.#sessions = options.sessions ?? new InMemorySessionStore();
     this.#opts = {
       users: new InMemoryUserStore(),
       sessionTtlMs: 15 * 60_000,
@@ -243,10 +283,10 @@ export class Auth {
    */
   authenticate(token: string, allowed: readonly Actor[]): Session {
     this.#sweep();
-    const session = this.#tokens.get(token);
+    const session = this.#sessions.get(token);
     if (!session) throw new AuthError('TOKEN_INVALID');
     if (session.expiresAt <= this.#opts.now()) {
-      this.#tokens.delete(token);
+      this.#sessions.delete(token);
       throw new AuthError('TOKEN_EXPIRED');
     }
     if (!allowed.includes(session.actor)) throw new AuthError('ACTOR_NOT_ALLOWED');
@@ -270,10 +310,7 @@ export class Auth {
    */
   revoke(userToken: string): void {
     const { sessionId } = this.authenticate(userToken, ['user']);
-    // Delete the session's tokens instead of remembering revoked ids, so nothing is kept forever.
-    for (const [value, session] of this.#tokens) {
-      if (session.sessionId === sessionId) this.#tokens.delete(value);
-    }
+    this.#sessions.deleteBySessionId(sessionId);
   }
 
   /**
@@ -288,14 +325,12 @@ export class Auth {
     for (const [nonce, expiresAt] of this.#nonces) if (expiresAt < now) this.#nonces.delete(nonce);
     for (const [value, login] of this.#logins) if (login.expiresAt < now) this.#logins.delete(value);
     for (const [name, f] of this.#failures) if (f.lockedUntil > 0 && f.lockedUntil < now) this.#failures.delete(name);
-    for (const [value, session] of this.#tokens) {
-      if (session.expiresAt + EXPIRED_TOKEN_GRACE_MS <= now) this.#tokens.delete(value);
-    }
+    this.#sessions.sweep(now, EXPIRED_TOKEN_GRACE_MS);
   }
 
   #issue(session: Session): string {
     const value = token();
-    this.#tokens.set(value, session);
+    this.#sessions.save(value, session);
     return value;
   }
 }

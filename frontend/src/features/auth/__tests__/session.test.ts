@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
-import { test } from "vitest";
+import { test, vi } from "vitest";
 import { parseSiweMessage } from "viem/siwe";
 
-import { sessionFits, signIn, SignInError } from "../session";
+import { sessionFits, sessionStore, signIn, SignInError, type AuthSession } from "../session";
 
 const ADDRESS = "0xC2a3B81CBe2A94Fc61fe6aeD0DD49c0aaD31B9Cf" as const;
 
@@ -73,4 +73,52 @@ test("a session counts only for the same wallet and while it has not expired", (
   assert.equal(sessionFits(session, "0x0000000000000000000000000000000000000001", 1_000), false);
   assert.equal(sessionFits(session, ADDRESS, 10_000_000), false);
   assert.equal(sessionFits(undefined, ADDRESS, 1_000), false);
+});
+
+function memoryStorage(): Storage {
+  const values = new Map<string, string>();
+  return {
+    get length() {
+      return values.size;
+    },
+    clear: () => values.clear(),
+    getItem: (key) => values.get(key) ?? null,
+    key: (index) => [...values.keys()][index] ?? null,
+    removeItem: (key) => values.delete(key),
+    setItem: (key, value) => values.set(key, value),
+  };
+}
+
+test("the connected wallet becomes the active session for shared API calls", () => {
+  vi.stubGlobal("window", {
+    localStorage: memoryStorage(),
+    sessionStorage: memoryStorage(),
+  });
+  try {
+    const first: AuthSession = {
+      token: "first",
+      expiresAt: Date.now() + 60_000,
+      address: ADDRESS,
+      chainId: 31337,
+    };
+    const second: AuthSession = {
+      token: "second",
+      expiresAt: Date.now() + 60_000,
+      address: "0x0000000000000000000000000000000000000002",
+      chainId: 31337,
+    };
+
+    sessionStore.save(first);
+    sessionStore.save(second);
+    assert.equal(sessionStore.load()?.token, "second");
+
+    assert.equal(sessionStore.activate(first.address)?.token, "first");
+    assert.equal(sessionStore.load()?.token, "first");
+
+    sessionStore.clear(first.address);
+    assert.equal(sessionStore.load(), undefined);
+    assert.equal(sessionStore.load(second.address)?.token, "second");
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

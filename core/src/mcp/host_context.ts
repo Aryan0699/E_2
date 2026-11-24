@@ -18,6 +18,8 @@ const CallHostSchema = z.object({
   chatSessionId: Id,
   /** The wallet the user signed in with (SIWE). */
   walletAddress: z.string().regex(/^0x[0-9a-fA-F]{40}$/).optional(),
+  /** The chain the wallet signed in on (SIWE). */
+  walletChainId: z.number().int().positive().safe().optional(),
   /** The chat turn this call belongs to: the trace id from the chat screen to the transaction. */
   turnId: Id.optional(),
 });

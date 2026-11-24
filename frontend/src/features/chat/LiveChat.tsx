@@ -1,6 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { LogOut } from "lucide-react";
-import { useConnect, useConnection, useConnectors, useSignMessage } from "wagmi";
+import { Check, ChevronDown, LogOut, Wallet } from "lucide-react";
+import {
+  useConnect,
+  useConnection,
+  useConnections,
+  useConnectors,
+  useSignMessage,
+  useSwitchChain,
+  useSwitchConnection,
+} from "wagmi";
 
 import { appConfig } from "../../config/env";
 import { ChatView } from "../../pages/ChatPage";
@@ -28,18 +36,32 @@ export function LiveChat() {
 }
 
 function LiveChatWithWallet() {
-  const { address, chainId, isConnected } = useConnection();
+  const { address, chainId, connector: activeConnector, isConnected } = useConnection();
+  const connections = useConnections();
   const connectors = useConnectors();
   const connect = useConnect();
+  const switchChain = useSwitchChain();
+  const switchConnection = useSwitchConnection();
   const { signMessageAsync } = useSignMessage();
-  const [stored, setStored] = useState<AuthSession | undefined>(() => sessionStore.load());
+  const [stored, setStored] = useState<AuthSession | undefined>(() => sessionStore.load(address));
+
+  // Sync stored session whenever address changes (e.g. user switched account in MetaMask)
+  useEffect(() => {
+    if (address) {
+      setStored(sessionStore.activate(address));
+    } else {
+      setStored(undefined);
+    }
+  }, [address]);
+
   const session = sessionFits(stored, address) ? stored : undefined;
   const token = session?.token;
 
   const signOut = useCallback(() => {
-    sessionStore.clear();
+    if (address) sessionStore.clear(address);
+    else sessionStore.clear();
     setStored(undefined);
-  }, []);
+  }, [address]);
 
   // One chat socket per session token; signing in again (or out) replaces it.
   const socket = useMemo(
@@ -63,6 +85,32 @@ function LiveChatWithWallet() {
               onClick={() => connect.mutate({ connector })}
             >
               Connect {connector.name}
+            </button>
+          ))}
+        </div>
+      </Gate>
+    );
+  }
+
+  const chainSupported = chainId !== undefined && appConfig.chains.some((chain) => chain.id === chainId);
+  if (!chainSupported) {
+    return (
+      <Gate title="Switch network">
+        <p className="muted">
+          Your wallet is connected, but this network is not supported for sign-in. Choose one of the configured
+          networks below.
+        </p>
+        {switchChain.error && <p className="notice warn">Your wallet could not switch networks. Try again in the wallet.</p>}
+        <div className="row">
+          {appConfig.chains.map((chain) => (
+            <button
+              key={chain.id}
+              type="button"
+              className="primary"
+              disabled={switchChain.isPending}
+              onClick={() => switchChain.mutate({ chainId: chain.id })}
+            >
+              {switchChain.isPending ? "Waiting for your wallet…" : `Switch to ${chain.name}`}
             </button>
           ))}
         </div>
@@ -97,11 +145,111 @@ function LiveChatWithWallet() {
       key={session.token}
       backend={backend}
       account={
-        <button className="icon-button" title={`Signed in as ${session.address}. Sign out`} aria-label="Sign out" onClick={signOut}>
-          <LogOut size={19} />
-        </button>
+        <WalletMenu
+          address={session.address}
+          connectorUid={activeConnector?.uid}
+          connectorName={activeConnector?.name}
+          connectors={connectors}
+          connections={connections}
+          connecting={connect.isPending || switchConnection.isPending}
+          onConnect={(connector) => {
+            const alreadyConnected = connections.some((connection) => connection.connector.uid === connector.uid);
+            if (alreadyConnected) switchConnection.mutate({ connector });
+            else connect.mutate({ connector });
+          }}
+          onSignOut={signOut}
+        />
       }
     />
+  );
+}
+
+function WalletMenu({
+  address,
+  connectorUid,
+  connectorName,
+  connectors,
+  connections,
+  connecting,
+  onConnect,
+  onSignOut,
+}: {
+  address: string;
+  connectorUid?: string;
+  connectorName?: string;
+  connectors: ReturnType<typeof useConnectors>;
+  connections: ReturnType<typeof useConnections>;
+  connecting: boolean;
+  onConnect: (connector: ReturnType<typeof useConnectors>[number]) => void;
+  onSignOut: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const shortAddress = `${address.slice(0, 6)}…${address.slice(-4)}`;
+
+  return (
+    <div className="wallet-menu">
+      <button
+        type="button"
+        className="wallet-menu-trigger"
+        aria-expanded={open}
+        aria-haspopup="menu"
+        onClick={() => setOpen((value) => !value)}
+      >
+        <Wallet size={16} />
+        <span>{shortAddress}</span>
+        {connectorName && <small>{connectorName}</small>}
+        <ChevronDown size={14} />
+      </button>
+      {open && (
+        <div className="wallet-menu-popover" role="menu">
+          <div className="wallet-menu-current">
+            <span>Active wallet</span>
+            <strong>{shortAddress}</strong>
+          </div>
+          <div className="wallet-menu-label">Switch wallet provider</div>
+          {connectors.map((connector) => {
+            const current = connector.uid === connectorUid;
+            const connection = connections.find((candidate) => candidate.connector.uid === connector.uid);
+            const connectedAddress = connection?.accounts[0];
+            const status = current
+              ? "Active"
+              : connectedAddress
+                ? `Connected · ${connectedAddress.slice(0, 6)}…${connectedAddress.slice(-4)}`
+                : "Available";
+            return (
+              <button
+                key={connector.uid}
+                type="button"
+                role="menuitem"
+                disabled={connecting || current}
+                onClick={() => {
+                  onConnect(connector);
+                  setOpen(false);
+                }}
+              >
+                <span className="wallet-menu-provider">
+                  <strong>{connector.name}</strong>
+                  <small>{status}</small>
+                </span>
+                {current && <Check size={15} aria-label="Active" />}
+              </button>
+            );
+          })}
+          <button
+            type="button"
+            className="wallet-menu-signout"
+            role="menuitem"
+            onClick={() => {
+              onSignOut();
+              setOpen(false);
+            }}
+          >
+            <LogOut size={15} />
+            <span>Sign out this wallet</span>
+          </button>
+        </div>
+      )}
+    </div>
   );
 }
 

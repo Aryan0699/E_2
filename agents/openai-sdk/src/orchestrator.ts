@@ -57,6 +57,8 @@ export interface TurnHost {
   readonly firewall?: { readonly verdict: "ALLOW" | "SUSPICIOUS"; readonly traceId: string };
   /** The wallet the user signed in with; transaction tools act for this account. */
   readonly walletAddress?: string;
+  /** The SIWE-verified chain; transaction tools act on this chain. */
+  readonly walletChainId?: number;
 }
 
 /** Per-call options. A server handling many users passes these on every call. */
