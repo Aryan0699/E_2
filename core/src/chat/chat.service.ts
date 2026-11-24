@@ -63,7 +63,7 @@ export interface ChatServiceDeps {
   readonly firewallReady: () => boolean;
   readonly runs: RunRegistry;
   readonly vault: PlaceholderSource;
-  /** calc_ results of reference_calculator; without it calc_ names reach the user unchanged. */
+  /** reference_calculator results (<Placeholder_NumberN>); without it they reach the user unchanged. */
   readonly calcResults?: CalcResultSource;
   readonly sessions: ChatSessionStore;
   readonly logger: Logger;
@@ -228,7 +228,7 @@ export class ChatService {
       .map((m) => ({ role: m.role, content: rehydrate(m.content), createdAt: m.createdAt }));
   }
 
-  /** Real values back for the chat owner: vault placeholders and calc_ results. */
+  /** Real values back for the chat owner: vault placeholders and calculator results. */
   #rehydrator(scope: RehydrateScope): (text: string) => string {
     return createRehydrator(this.#d.vault, scope, this.#d.calcResults);
   }

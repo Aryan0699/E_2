@@ -19,16 +19,19 @@ export interface RehydrateScope {
 
 /** Upper bound on rows read per call; a chat would need thousands of entities to reach it. */
 const MAX_ROWS = 10_000;
-/** Firewall placeholders (<Placeholder_Eth_name1>) and resolve-step references (<Resolved1>). */
+/**
+ * Firewall placeholders (<Placeholder_Eth_name1>), resolve-step references (<Resolved1>) and
+ * reference_calculator results (<Placeholder_Number7>): one schema, one pattern.
+ */
 const PLACEHOLDER = /<[A-Za-z_]+[1-9]\d*>/g;
 
-/** Results reference_calculator saved for one chat (calculator_references in app.db). */
+/**
+ * Results reference_calculator saved for one chat (calculator_references in app.db). Their names are
+ * number placeholders taken from the vault's counter, so they never collide with firewall placeholders.
+ */
 export interface CalcResultSource {
   listCalcResults(scope: RehydrateScope): { name: string; value: number }[];
 }
-
-/** reference_calculator result names: "calc_" + 16 hex characters. */
-const CALC_REF = /\bcalc_[0-9a-f]{16}\b/g;
 
 /** Display form of a calculator result: rounds float noise (0.1 + 0.2 → 0.3), no exponent for normal sizes. */
 export function formatCalcValue(value: number): string {
@@ -39,7 +42,7 @@ export function formatCalcValue(value: number): string {
 /**
  * Returns a function that rehydrates text for one chat. Build it once per reply (it reads
  * the vault once) and apply it to every string of that reply. `calc`, when given, also turns
- * calc_ result names back into their numbers.
+ * calculator results (<Placeholder_NumberN> in calculator_references) back into their numbers.
  */
 export function createRehydrator(
   vault: PlaceholderSource,
@@ -55,12 +58,11 @@ export function createRehydrator(
   for (const row of vault.listResolutions(filter)) {
     if (row.source === 'USER') values.set(row.resolved_placeholder, row.resolved_value);
   }
-  const calcValues = new Map<string, string>();
-  for (const row of calc?.listCalcResults(scope) ?? []) calcValues.set(row.name, formatCalcValue(Number(row.value)));
-  if (values.size === 0 && calcValues.size === 0) return (text) => text;
-  // Unknown placeholders and calc_ names (e.g. ones the model invented) stay as they are.
-  return (text) =>
-    text
-      .replace(PLACEHOLDER, (name) => values.get(name) ?? name)
-      .replace(CALC_REF, (name) => calcValues.get(name) ?? name);
+  // Calculator results share the placeholder namespace (unique via the vault counter): same map.
+  for (const row of calc?.listCalcResults(scope) ?? []) {
+    if (!values.has(row.name)) values.set(row.name, formatCalcValue(Number(row.value)));
+  }
+  if (values.size === 0) return (text) => text;
+  // Unknown placeholders (e.g. ones the model invented) stay as they are.
+  return (text) => text.replace(PLACEHOLDER, (name) => values.get(name) ?? name);
 }

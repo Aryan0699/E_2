@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { randomBytes } from "node:crypto";
 import {
   isFirewallPlaceholder,
   processReferenceExpression,
@@ -15,7 +14,7 @@ export const ReferenceCalculatorSchema = z.object({
   expression: z
     .string()
     .describe(
-      "Expression over references only, e.g. (<Placeholder_Number1> + <Placeholder_Number2>) * calc_ab12 or <Placeholder_Number1> >= <Placeholder_Number2>. " +
+      "Expression over references only, e.g. (<Placeholder_Number1> + <Placeholder_Number2>) * <Placeholder_Number3> or <Placeholder_Number1> >= <Placeholder_Number2>. " +
         "Raw numbers are not allowed."
     ),
 });
@@ -29,6 +28,12 @@ export const ReferenceCalculatorSchema = z.object({
  */
 export interface ReferenceCalculatorRuntime {
   readonly gate: Pick<ReferenceGate, "resolveArgs">;
+  /**
+   * Reserves the next number placeholder name (<Placeholder_NumberN>) for this chat from the vault's
+   * durable counter (VaultRepository.reserveIndex), so results follow the same schema as firewall
+   * placeholders and never collide with them. The value itself is stored in calculator_references.
+   */
+  reserveNumberName(scope: ChatScope): string;
   /**
    * Identity for calls that carry no chat scope in `_meta` (MCP Inspector, CLI, mcp:check):
    * MCP_HOST_USER_ID / MCP_HOST_SESSION_ID. Undefined when not set.
@@ -101,24 +106,42 @@ async function fetchPlaceholder(current: ReferenceCalculatorRuntime, scope: Chat
   return value;
 }
 
-// calc_xxx → calculator_references in app.db, only rows saved in this chat.
-function fetchCalcResult(scope: ChatScope, ref: string): number {
+/**
+ * A calculator result saved in this chat (calculator_references in app.db), or undefined.
+ * Results are named like firewall placeholders (<Placeholder_Number7>), so this is checked first:
+ * the shared vault counter guarantees a name is either a calculator result or a firewall value, never both.
+ */
+export function findCalcResult(scope: ChatScope, name: string): number | undefined {
   const row = queryOne<{ value: number }>(
     "SELECT value FROM calculator_references WHERE name = ? AND user_id = ? AND session_id = ?",
-    [ref, scope.userId, scope.chatSessionId]
+    [name, scope.userId, scope.chatSessionId]
   );
-  if (!row) {
-    throw notFound(ref, "Use only calc_ references returned by earlier reference_calculator calls in this session. Do not guess.");
-  }
-  return Number(row.value);
+  return row ? Number(row.value) : undefined;
 }
 
-// A cancelled call stops before the INSERT, so it never leaves an orphan row.
+// Reserves the result's name from the vault's number counter: <Placeholder_NumberN>.
+function reserveResultName(current: ReferenceCalculatorRuntime, scope: ChatScope): string {
+  try {
+    return current.reserveNumberName(scope);
+  } catch (cause) {
+    throw new ToolError("INTERNAL_ERROR", "Could not save the calculation result.", { cause });
+  }
+}
+
+// A cancelled call stops before reserving a name and before the INSERT, so it never leaves an orphan row.
 const createDb = (current: ReferenceCalculatorRuntime, scope: ChatScope, signal?: AbortSignal): DatabaseClient => ({
-  fetch: async (ref) => (isFirewallPlaceholder(ref) ? fetchPlaceholder(current, scope, ref) : fetchCalcResult(scope, ref)),
+  fetch: async (ref) => {
+    // 1. An earlier calculator result in this chat.
+    const saved = findCalcResult(scope, ref);
+    if (saved !== undefined) return saved;
+    // 2. A firewall number placeholder from the user's message (vault, via the reference gate).
+    if (isFirewallPlaceholder(ref)) return fetchPlaceholder(current, scope, ref);
+    throw notFound(ref, "Use only <Placeholder_NumberN> placeholders from this chat. Do not guess.");
+  },
   save: async (value) => {
-    // Letters, digits and underscores only, so the calculator can parse it back.
-    const name = "calc_" + randomBytes(8).toString("hex");
+    throwIfAborted(signal);
+    const name = reserveResultName(current, scope);
+    // An index reserved here but not stored (cancelled now) is only a gap in the numbering.
     throwIfAborted(signal);
     execute(
       "INSERT INTO calculator_references (name, value, created_at, user_id, session_id) VALUES (?, ?, ?, ?, ?)",

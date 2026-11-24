@@ -9,6 +9,12 @@ export interface ExtractOptions {
     maxPages?: number;
     /** Aborting it tears the crawler down (closes the browser) and throws CANCELLED. */
     signal?: AbortSignal;
+    /**
+     * Input Firewall hook: receives the concatenated `content` of every extracted page.
+     * The MCP wrapper (mcp/mcp_tools/extract.ts, configureExtractRuntime) wires this to
+     * InputFirewall.run() with source 'EXTERNAL' for the prompt-injection check.
+     */
+    scan?: (content: string) => Promise<void>;
 }
 
 // ─── Limits (change here) ────────────────────────────────────────────────────
@@ -164,5 +170,10 @@ export async function extractContent(
         });
     }
 
-    return pages.slice(0, maxPages);
+    const result = pages.slice(0, maxPages);
+
+    // ── Send the extracted content to the Input Firewall (source 'EXTERNAL') ──
+    if (options.scan) await options.scan(result.map((p) => p.content).join("\n\n"));
+
+    return result;
 }

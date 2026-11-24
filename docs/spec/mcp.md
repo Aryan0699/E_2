@@ -17,7 +17,7 @@
 | [mcp_tools/get_sol_code.ts](../../core/src/mcp/mcp_tools/get_sol_code.ts) | 311 | Etherscan verified source fetch plus function extraction (implemented entirely in this file). |
 | [mcp_tools/resolve.ts](../../core/src/mcp/mcp_tools/resolve.ts) | 71 | Adapter for the session-scoped Resolve Tool (runtime injected). |
 | [mcp_tools/fiat_fetch.ts](../../core/src/mcp/mcp_tools/fiat_fetch.ts) | 11 | Adapter → `fetchExchangeRate`. |
-| [mcp_tools/reference_calculator.ts](../../core/src/mcp/mcp_tools/reference_calculator.ts) | 149 | References-only calculator; resolves placeholders via the reference gate; stores `calc_` results. |
+| [mcp_tools/reference_calculator.ts](../../core/src/mcp/mcp_tools/reference_calculator.ts) | 149 | References-only calculator; resolves placeholders via the reference gate; stores results as `<Placeholder_NumberN>` (name from the vault's number counter). |
 | [mcp_tools/get_abi.ts](../../core/src/mcp/mcp_tools/get_abi.ts) | 26 | Adapter → `extractContractAbi`. |
 | [mcp_tools/read_chain.ts](../../core/src/mcp/mcp_tools/read_chain.ts) | 5 | Re-export of the read_chain tool from `tools/read_chain_tool`. |
 | [mcp_tools/extract.ts](../../core/src/mcp/mcp_tools/extract.ts) | 25 | Adapter → `extractContent` (headless browser crawl). |
@@ -65,7 +65,7 @@
   resolve ──► runtime.resolver.call (configureResolveMcpRuntime; NOT wired by host_runtime)
   reference_calculator ──► tools/calculator_relational.processReferenceExpression
         ├─ <Placeholder_NumberN> → ReferenceGate.resolveArgs (lazy vault container)
-        └─ calc_xxx → calculator_references (app DB, user+session scoped)
+        └─ <Placeholder_NumberN> saved by the calculator → calculator_references (app DB, user+session scoped), checked first
   propose_transaction ─┐                     ┌─► lazyOrchestrator.prepare ─► createOrchestrator
   simulate_transaction ┴─ buildProposedIntent ┤     (pass-through resolver, allow-all access layer,
                                              │      policy adapter, ForkSessionPool simulator,
@@ -393,7 +393,7 @@ Notation: "req" = required, "opt" = optional. Every tool goes through `defineToo
 
 - **usesDb**: true. **Host identity**: yes, a chat scope. `currentCallHost()` gives `{userId, chatSessionId}`; otherwise `runtime.getHostScope()` (MCP_HOST_USER_ID/SESSION_ID); otherwise INTERNAL_ERROR.
 - **Schema `ReferenceCalculatorSchema`**: `expression: string` (req; the description says references only and raw numbers are not allowed).
-- **Output** `CalculationResult`: `{ "reference": "calc_<16 hex>", "expression": "<input>" }`. The numeric value is never returned.
+- **Output** `CalculationResult`: `{ "reference": "<Placeholder_NumberN>", "expression": "<input>" }`. The numeric value is never returned. N comes from the vault's USER number counter for the chat (`VaultRepository.reserveIndex`), the same counter the firewall allocates from, so a result name never collides with a firewall placeholder.
 - **Types**: `ReferenceCalculatorRuntime { gate: Pick<ReferenceGate,"resolveArgs">; getHostScope?(): ChatScope | undefined }`.
 - **Functions**:
   - `configureReferenceCalculatorRuntime(rt)` and `resetReferenceCalculatorRuntimeForTests()`.
@@ -406,10 +406,10 @@ Notation: "req" = required, "opt" = optional. Every tool goes through `defineToo
     - other `!ok` → `REFERENCE_LOOKUP_FAILED`
     - value missing, or unchanged (`=== ref`) → `REFERENCE_LOOKUP_FAILED`
     - `parseVaultNumber` returns null → `REFERENCE_DATA_INVALID`
-  - `fetchCalcResult(scope, ref)` (internal) runs `SELECT value FROM calculator_references WHERE name=? AND user_id=? AND session_id=?`. A missing row gives REFERENCE_NOT_FOUND.
+  - `findCalcResult(scope, name)` (exported; also used by the reference gate) runs `SELECT value FROM calculator_references WHERE name=? AND user_id=? AND session_id=?` and returns the value or undefined. `fetch` checks it first, then sends a `<Placeholder_NumberN>` to the gate; anything else gives REFERENCE_NOT_FOUND.
   - `createDb(rt, scope, signal): DatabaseClient` (internal):
     - `fetch`: routes on `isFirewallPlaceholder(ref)`.
-    - `save`: name is `"calc_" + randomBytes(8).hex`. It calls `throwIfAborted(signal)` and then runs `INSERT INTO calculator_references (name,value,created_at,user_id,session_id)`.
+    - `save`: calls `throwIfAborted(signal)`, reserves the name with the runtime's `reserveNumberName(scope)` (host_runtime: `vault.reserveIndex({userId, sessionId, source:'USER'}, 'number')`), calls `throwIfAborted(signal)` again and then runs `INSERT INTO calculator_references (name,value,created_at,user_id,session_id)`. An index reserved but not stored is only a gap in the numbering. Names are unique per (user, chat): migration 26 `calculator_references_unique_per_chat` replaced the global `name` primary key with `UNIQUE (user_id, session_id, name)`.
   - `referenceCalculator(args, ctx)`: checks the runtime, then the scope, then calls `processReferenceExpression(expression, createDb(...))` ([tools/calculator_relational.ts](../../core/src/tools/calculator_relational.ts)). The callee rejects raw numbers and bad syntax before any lookup, fetches references in parallel, evaluates `+ - * / ^` and `> >= < <= == !=` (comparisons give 1 or 0), and saves.
 - **Errors**:
   - `INTERNAL_ERROR`: no runtime, or no scope.
@@ -690,10 +690,10 @@ Notation: "req" = required, "opt" = optional. Every tool goes through `defineToo
 
 **Flow D: reference calculator**
 
-1. The model sends `reference_calculator {expression:"<Placeholder_Number1> * calc_ab…"}`. `withReferenceGate` skips argument resolution for this tool, but `withHostMeta` still sends the caller.
+1. The model sends `reference_calculator {expression:"<Placeholder_Number1> * <Placeholder_Number4>"}` (`<Placeholder_Number4>` being an earlier result). `withReferenceGate` skips argument resolution for this tool, but `withHostMeta` still sends the caller.
 2. Scope is `currentCallHost()`, or the MCP_HOST_* scope.
-3. `processReferenceExpression` calls `fetch`. A placeholder goes to `lazyCalculatorGate.resolveArgs({value}, scope)`, which opens the vault and writes `tool_resolutions` audit rows. A `calc_` reference goes to `calculator_references` (scoped).
-4. `save` inserts into `calculator_references` and returns `{reference, expression}`. The agent side masks the output.
+3. `processReferenceExpression` calls `fetch`. A name saved by the calculator in this chat comes from `calculator_references` (scoped). Any other placeholder goes to `lazyCalculatorGate.resolveArgs({value}, scope)`, which opens the vault and writes `tool_resolutions` audit rows.
+4. `save` reserves `<Placeholder_NumberN>` from the vault counter, inserts into `calculator_references` and returns `{reference, expression}`. The agent side masks the output. When a later tool call takes the result as an argument, the reference gate's `calcResults` lookup swaps in the value as a plain decimal via `formatCalcArg` (float noise rounded at 15 significant digits, integers exact, never exponent notation; NaN/Infinity stop the call with REFERENCE_DATA_INVALID; no `tool_resolutions` row); `rehydrate` shows it to the user formatted with `formatCalcValue`.
 
 **Flow E: reference-backed builders**: `build_txn` / `build_smart_txn` / `get_sol_code` with a non-address `to` read `contract_references` through `getContractAddress`. This is a global table, not scoped by user.
 
@@ -733,7 +733,7 @@ Notation: "req" = required, "opt" = optional. Every tool goes through `defineToo
 |---|---|
 | [cancellation.test.ts](../../core/test/mcp/cancellation.test.ts) | `throwIfAborted`/`abortable`/`withTimeout` semantics. defineTool: a pre-cancelled call skips the handler, errors after a cancel become CANCELLED, a late success becomes CANCELLED, and uncancelled calls keep their own codes. The fetch-based tools (get_abi, get_sol_code, fiat_fetch) abort their request; fiat_fetch TIMEOUT comes from `HTTP_TIMEOUT_MS`; read_chain returns CANCELLED at once; extract does not launch a browser when already cancelled; calculator writes no row when cancelled; resolve does not call the resolver when cancelled. Exactly five tools have `usesDb`. `tool_aborts` rows and `tool_aborted` lines are written for DB tools and only logged for read-only tools; a record failure is logged and does not change the result; `recordToolAbort` sanitizes reasons; `listToolAborts` orders and filters. |
 | [execution-tools.test.ts](../../core/test/mcp/execution-tools.test.ts) | No tool name contains approve/sign/submit/reject/send/broadcast. The host's context, request id and account win over the model's, and extra args are rejected as INVALID_INPUT. The model's account is used when the host has none, and a missing account gives INVALID_INPUT. A save failure gives RUN_NOT_SAVED with no ticketId or secrets. Unconfigured tools give INTERNAL_ERROR. Real storage: propose → ticket → status → approve in app → status. A denied proposal stores a run but no ticket. Foreign or unknown tickets give TICKET_NOT_FOUND. A stop during the checks saves nothing; a stop while saving rejects the ticket (`run_cancelled`, cannot be approved); without an execution service the ticket stays `awaiting_approval`. |
-| [reference-calculator.test.ts](../../core/test/mcp/reference-calculator.test.ts) | Parser results, including relational operators and adjacency (`<P1><<P2>`). Raw numbers and malformed placeholders are rejected before any lookup. `parseVaultNumber` accepts or rejects thousands-separator forms. With a real vault and gate: per-caller evaluation and storage, `tool_resolutions` audit rows, `calc_` reuse, `1,000` read as 1000, per-chat isolation of placeholders and `calc_`, the MCP_HOST_* fallback, `_meta` winning over the fallback, failing closed without a scope or runtime, gate system errors giving REFERENCE_LOOKUP_FAILED, an unchanged gate value being rejected, and a malformed or foreign `_meta` through defineTool giving INTERNAL_ERROR. |
+| [reference-calculator.test.ts](../../core/test/mcp/reference-calculator.test.ts) | Parser results, including relational operators and adjacency (`<P1><<P2>`). Raw numbers and malformed placeholders are rejected before any lookup. `parseVaultNumber` accepts or rejects thousands-separator forms. With a real vault and gate: per-caller evaluation and storage, `tool_resolutions` audit rows, result reuse, result names continuing the shared counter, the gate swapping in a result for another tool, two chats holding the same result name, `1,000` read as 1000, per-chat isolation of placeholders and results, the MCP_HOST_* fallback, `_meta` winning over the fallback, failing closed without a scope or runtime, gate system errors giving REFERENCE_LOOKUP_FAILED, an unchanged gate value being rejected, and a malformed or foreign `_meta` through defineTool giving INTERNAL_ERROR. |
 | [resolve.test.ts](../../core/test/mcp/resolve.test.ts) | resolve is registered and `lookupForExecution` is not. The trusted context is injected and only the opaque `<Resolved1>` is returned. A model-supplied `userId` is rejected (strict schema) before the resolver runs. |
 | [sim-exec-tools.test.ts](../../core/test/mcp/sim-exec-tools.test.ts) | The new tools are registered and none can approve or sign. Unconfigured tools fail closed. Identity fields in args are rejected. A passing dry run is stored with no ticket or ticketId. A denied dry run carries its simulationId. A save failure gives RUN_NOT_SAVED. simulation_result tells dry runs from proposals and lists them; a foreign id looks like a missing one. execution_transactions rows go from not_sent to submitted with no tx hash leaked; foreign tickets give TICKET_NOT_FOUND. `readHostIdentity` validation. `configureHostRuntimes`: with no caller, calls fail closed; `_meta` user scoping and a malformed host give INTERNAL_ERROR; the `_meta` wallet becomes the account and walletId; with MCP_HOST_* every tool works and the request id is made by the host. |
 

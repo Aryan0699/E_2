@@ -32,8 +32,11 @@ test('creates the v5 schema, encrypted, with restrictive permissions', (t) => {
   assert.equal(diag.cipher, 'sqlcipher');
   assert.equal(diag.schemaVersion, 5);
   assert.deepEqual(diag.tables, ['personal_placeholders', 'session_placeholder_counters', 'tool_resolutions', 'web3_placeholders']);
-  assert.equal(diag.databaseMode, '0o600');
-  assert.equal(diag.directoryMode, '0o700');
+  // POSIX permission modes do not exist on Windows (always reported as 0o666); checked everywhere else.
+  if (process.platform !== 'win32') {
+    assert.equal(diag.databaseMode, '0o600');
+    assert.equal(diag.directoryMode, '0o700');
+  }
   assert.deepEqual(keys.calls, [{ allowCreate: true }]);
 
   // Without the key the file is unreadable (not a plain SQLite database).
@@ -151,4 +154,67 @@ test('read-only container serves queries and refuses writes', (t) => {
     { tag: 'phone_number', n: 1 },
   ]);
   assert.throws(() => ro.vault.queryReadOnly('DELETE FROM personal_placeholders'), /VAULT_QUERY_NOT_READONLY/);
+});
+
+// ─── reserveIndex: reference_calculator result names from the shared counter ───
+
+const SCOPE_A = { userId: 'user-a', sessionId: 'session-a', source: 'USER' as const };
+
+test('reserveIndex takes the next number from the same counter the firewall allocates from', (t) => {
+  const { vault } = setup(t);
+  vault.resolveMappings([id('number', '5'), id('number', '10')]); // <Placeholder_Number1>, <Placeholder_Number2>
+
+  assert.deepEqual(vault.reserveIndex(SCOPE_A, 'number'), { index: 3, placeholderName: '<Placeholder_Number3>' });
+
+  // The firewall's next allocation skips the reserved index.
+  const [next] = vault.resolveMappings([id('number', '20', { promptId: 'prompt-b' })]);
+  assert.equal(next!.placeholderName, '<Placeholder_Number4>');
+  assert.equal(vault.reserveIndex(SCOPE_A, 'number').placeholderName, '<Placeholder_Number5>');
+});
+
+test('reserveIndex starts at 1 in a new session and stores no mapping', (t) => {
+  const { vault } = setup(t);
+  assert.equal(vault.reserveIndex(SCOPE_A, 'number').placeholderName, '<Placeholder_Number1>');
+  assert.deepEqual(vault.findMappingsByName(SCOPE_A, ['<Placeholder_Number1>']), []);
+  // A later firewall value does not take index 1.
+  const [m] = vault.resolveMappings([id('number', '5')]);
+  assert.equal(m!.placeholderName, '<Placeholder_Number2>');
+});
+
+test('reserveIndex counters are per user, session, source and category', (t) => {
+  const { vault } = setup(t);
+  assert.equal(vault.reserveIndex(SCOPE_A, 'number').index, 1);
+  assert.equal(vault.reserveIndex(SCOPE_A, 'number').index, 2);
+  assert.equal(vault.reserveIndex({ ...SCOPE_A, sessionId: 'session-b' }, 'number').index, 1);
+  assert.equal(vault.reserveIndex({ ...SCOPE_A, userId: 'user-b' }, 'number').index, 1);
+  assert.equal(vault.reserveIndex({ ...SCOPE_A, source: 'EXTERNAL' }, 'number').index, 1);
+  assert.deepEqual(vault.reserveIndex(SCOPE_A, 'ethereum_name'), { index: 1, placeholderName: '<Placeholder_Eth_name1>' });
+});
+
+test('reserveIndex rejects an invalid scope or category without touching the counter', (t) => {
+  const { vault } = setup(t);
+  const bad = [
+    [{ ...SCOPE_A, userId: ' ' }, 'number'],
+    [{ ...SCOPE_A, sessionId: '' }, 'number'],
+    [{ ...SCOPE_A, source: 'TOOL' }, 'number'],
+    [SCOPE_A, 'not_a_category'],
+  ] as const;
+  for (const [scope, category] of bad) {
+    assert.throws(
+      () => vault.reserveIndex(scope as never, category as never),
+      (e: unknown) => e instanceof VaultError && e.code === 'PLACEHOLDER_FORMAT_INVALID',
+    );
+  }
+  assert.equal(vault.reserveIndex(SCOPE_A, 'number').index, 1);
+});
+
+test('reserveIndex fails closed on a read-only vault', (t) => {
+  const { config, keys, vault } = setup(t);
+  vault.resolveMappings([id('number', '5')]); // creates the database
+  const ro = createVaultContainer(config, testLogger(config), { keyProvider: keys, readonly: true });
+  t.after(() => ro.close());
+  assert.throws(
+    () => ro.vault.reserveIndex(SCOPE_A, 'number'),
+    (e: unknown) => e instanceof VaultError && e.code === 'PLACEHOLDER_STORAGE_FAILED',
+  );
 });

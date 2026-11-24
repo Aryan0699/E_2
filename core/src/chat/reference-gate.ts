@@ -1,6 +1,7 @@
 // reference-gate.ts
-// The model only ever sees placeholders: <Placeholder_Public_address1> from the input firewall, or
-// <Resolved1> from the resolve step. Tools need real values. This gate sits on every tool
+// The model only ever sees placeholders: <Placeholder_Public_address1> from the input firewall,
+// <Resolved1> from the resolve step, or <Placeholder_NumberN> results of reference_calculator
+// (looked up in calculator_references). Tools need real values. This gate sits on every tool
 // call the agent makes:
 //
 //   args in:   <Placeholder_Public_address1> → resolve (records a row in tool_resolutions) → real value
@@ -11,7 +12,7 @@
 import type { MappingFilter, MappingRow, ResolutionFilter, ResolutionRow, ResolutionScope } from '../repositories/vault/index.js';
 import type { ResolveResponse } from '../tools/resolve_tool/src/types.js';
 import { PLACEHOLDER_PREFIX, type Category } from '../tools/resolve_tool/src/types.js';
-import type { ReferenceGate } from './agent-runtime.js';
+import type { ChatScope, ReferenceGate } from './agent-runtime.js';
 
 /** Vault reads the gate needs; VaultRepository satisfies it. */
 export interface ReferenceVault {
@@ -52,8 +53,37 @@ function replaceStrings(value: unknown, fn: (s: string) => string): unknown {
 
 const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-export function createReferenceGate(deps: { vault: ReferenceVault; resolver: Resolver }): ReferenceGate {
-  const { vault, resolver } = deps;
+/**
+ * reference_calculator results (calculator_references in app.db). They are named like firewall number
+ * placeholders (<Placeholder_Number7>) from the same vault counter, so a name is never both; the gate
+ * checks here first so tools can take a calculator result as an argument.
+ */
+export interface CalcResultLookup {
+  find(scope: ChatScope, name: string): number | undefined;
+}
+
+/**
+ * A calculator result as a tool argument: a plain decimal string that amount parsers
+ * (parseEther, parseUnits, Number) all read the same way.
+ * - Float noise from binary arithmetic is rounded off at 15 significant digits, the most a
+ *   double holds exactly: 0.1 + 0.2 → "0.3", not "0.30000000000000004". Integers carry no
+ *   noise and are never rounded (2^53 stays 9007199254740992).
+ * - Never exponent notation: 1e21 → "1000000000000000000000", 1e-7 → "0.0000001".
+ * - -0 → "0". Returns null for NaN/Infinity, which is never a usable value.
+ */
+export function formatCalcArg(value: number): string | null {
+  if (!Number.isFinite(value)) return null;
+  const rounded = Number.isInteger(value) ? value : Number(value.toPrecision(15));
+  if (rounded === 0) return '0';
+  return rounded.toLocaleString('en-US', { useGrouping: false, maximumFractionDigits: 100 });
+}
+
+export function createReferenceGate(deps: {
+  vault: ReferenceVault;
+  resolver: Resolver;
+  calcResults?: CalcResultLookup;
+}): ReferenceGate {
+  const { vault, resolver, calcResults } = deps;
 
   return {
     async resolveArgs(args, scope) {
@@ -66,6 +96,8 @@ export function createReferenceGate(deps: { vault: ReferenceVault; resolver: Res
       const context = { userId: scope.userId, sessionId: scope.chatSessionId, source: 'USER' as const };
       // Firewall placeholder → <ResolvedN>, via the resolve step (idempotent; writes tool_resolutions).
       const resolvedName = new Map<string, string>();
+      // Calculator result → its value directly (app.db; no resolve step, no tool_resolutions row).
+      const calcValue = new Map<string, string>();
       for (const token of tokens) {
         const [, prefix] = /^<([A-Za-z_]+?)[1-9]\d*>$/.exec(token)!;
         if (prefix === 'Resolved') {
@@ -74,6 +106,15 @@ export function createReferenceGate(deps: { vault: ReferenceVault; resolver: Res
         }
         const tag = CATEGORY_BY_PREFIX.get(prefix!);
         if (!tag) continue; // not a placeholder we know; leave the text alone
+        if (tag === 'number' && calcResults) {
+          const saved = calcResults.find(scope, token);
+          if (saved !== undefined) {
+            const arg = formatCalcArg(saved);
+            if (arg === null) return fail('REFERENCE_DATA_INVALID', `${token} does not hold a usable number.`);
+            calcValue.set(token, arg);
+            continue;
+          }
+        }
         const res = await resolver.call({ placeholder: token, tag }, context);
         if (res.status !== 'SUCCESS' || !res.resolvedPlaceholder) {
           const reason = res.unresolvedReason ?? res.errorCode ?? 'UNRESOLVED';
@@ -81,16 +122,18 @@ export function createReferenceGate(deps: { vault: ReferenceVault; resolver: Res
         }
         resolvedName.set(token, res.resolvedPlaceholder);
       }
-      if (resolvedName.size === 0) return { ok: true, args };
+      if (resolvedName.size === 0 && calcValue.size === 0) return { ok: true, args };
 
       // <ResolvedN> → real value, scoped to this user + chat.
-      const rows = vault.findResolutions(context, [...new Set(resolvedName.values())]);
+      const rows = resolvedName.size > 0 ? vault.findResolutions(context, [...new Set(resolvedName.values())]) : [];
       const valueOf = new Map(rows.map((row) => [row.resolved_placeholder, row.resolved_value]));
       for (const [token, name] of resolvedName) {
         if (!valueOf.has(name)) return fail('REFERENCE_NOT_FOUND', `${token} is not a known reference in this chat.`);
       }
       const realArgs = replaceStrings(args, (s) =>
         s.replace(TOKEN, (token) => {
+          const saved = calcValue.get(token);
+          if (saved !== undefined) return saved;
           const name = resolvedName.get(token);
           return name ? valueOf.get(name)! : token;
         }),

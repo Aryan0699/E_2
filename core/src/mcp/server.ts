@@ -16,7 +16,7 @@ for (const tool of tools) {
 }
 
 // Orchestrator, simulation and execution tools: the caller comes with each call (stderr only: stdout is the protocol).
-const host = configureHostRuntimes();
+const host = configureHostRuntimes({ warmUpFirewall: true });
 if (host.enabled) {
   const who = host.fallbackIdentity ? "per-call user, else MCP_HOST_*" : "per-call signed-in user only";
   console.error(`wallet-tools: transaction tools enabled (${TRANSACTION_TOOLS.join(", ")}; identity: ${who})`);

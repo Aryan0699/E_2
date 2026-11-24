@@ -29,7 +29,7 @@ import { ConfigError, getConfig, loadConfig, setConfig, type AppConfig } from ".
 import type { ChatScope, ReferenceGate } from "../chat/agent-runtime.js";
 import { createReferenceGate } from "../chat/reference-gate.js";
 import { createVaultResolver } from "../chat/vault-resolver.js";
-import { createVaultContainer, type VaultContainer } from "../container.js";
+import { createFirewallContainer, createVaultContainer, type FirewallContainer, type VaultContainer } from "../container.js";
 import { closeDatabase, getDb } from "../db/index.js";
 import {
   createConfiguredExecutionVerifier,
@@ -54,7 +54,8 @@ import { configureExecutionTransactionsRuntime } from "./mcp_tools/execution_tra
 import { configureProposeTransactionRuntime, createProposeTransactionRuntime } from "./mcp_tools/propose_transaction.js";
 import { configureSimulateTransactionRuntime, createSimulateTransactionRuntime } from "./mcp_tools/simulate_transaction.js";
 import { configureSimulationResultRuntime } from "./mcp_tools/simulation_result.js";
-import { configureReferenceCalculatorRuntime } from "./mcp_tools/reference_calculator.js";
+import { configureReferenceCalculatorRuntime, findCalcResult } from "./mcp_tools/reference_calculator.js";
+import { configureExtractRuntime, firewallFailureLevel, logExtractFirewallEvent } from "./mcp_tools/extract.js";
 import { ToolError } from "./utils/errors.js";
 import { currentCallHost } from "./host_context.js";
 
@@ -111,6 +112,11 @@ export interface HostRuntimeOptions {
   readonly prepare?: (intent: UnresolvedExecutionIntent, context: HostContext) => Promise<OrchestratorRun>;
   /** Override for tests; production uses the SQLite store and the configured chain verifier. */
   readonly execution?: ExecutionService;
+  /**
+   * Start the Input Firewall worker in the background once config loads, so extract's first call does not
+   * wait for Python (and a first-time model download). Off by default so tests never start Python.
+   */
+  readonly warmUpFirewall?: boolean;
 }
 
 /** The HostContext and account for one call: the call's signed-in user, else the environment's. */
@@ -146,7 +152,22 @@ export function configureHostRuntimes(options: HostRuntimeOptions = {}): HostRun
   const hostScope: ChatScope | undefined = fallback
     ? { userId: fallback.context.userId, chatSessionId: fallback.context.sessionId }
     : undefined;
-  configureReferenceCalculatorRuntime({ gate: calculatorGate, getHostScope: () => hostScope });
+  configureReferenceCalculatorRuntime({
+    gate: calculatorGate,
+    reserveNumberName: calculatorGate.reserveNumberName,
+    getHostScope: () => hostScope,
+  });
+
+  // extract sends its content to the Input Firewall (prompt-injection check, source 'EXTERNAL').
+  // The firewall worker is built on the first extract call; the caller comes per call, like the tools below.
+  const extractFirewall = lazyExtractFirewall();
+  configureExtractRuntime({
+    getFirewall: extractFirewall.get,
+    getScope: () => {
+      const { userId, sessionId } = resolveCallIdentity(fallback).context;
+      return { userId, sessionId };
+    },
+  });
 
   let config: AppConfig;
   try {
@@ -158,13 +179,21 @@ export function configureHostRuntimes(options: HostRuntimeOptions = {}): HostRun
       enabled: false,
       reason: `invalid configuration: ${detail}`,
       fallbackIdentity: false,
-      close: async () => calculatorGate.close(),
+      close: async () => {
+        try {
+          await extractFirewall.close();
+        } finally {
+          calculatorGate.close();
+        }
+      },
     };
   }
   setConfig(config);
   // stdout carries the MCP protocol: every log line goes to stderr.
   const logger = createLogger(config.log, { service: "mcp", fd: 2 });
   setLogger(logger);
+  // Not awaited: the server starts at once; extract's first run() waits on this same start if needed.
+  if (options.warmUpFirewall) void extractFirewall.warmUp();
 
   const execution = options.execution ?? createExecutionService({
     store: executionTicketStore,
@@ -206,9 +235,13 @@ export function configureHostRuntimes(options: HostRuntimeOptions = {}): HostRun
         await lazy?.close();
       } finally {
         try {
-          calculatorGate.close();
+          await extractFirewall.close();
         } finally {
-          closeDatabase();
+          try {
+            calculatorGate.close();
+          } finally {
+            closeDatabase();
+          }
         }
       }
     },
@@ -219,9 +252,13 @@ export function configureHostRuntimes(options: HostRuntimeOptions = {}): HostRun
  * The reference gate reference_calculator calls for its placeholders: the same gate the web chat server
  * builds (core/src/http/server.ts), over the firewall vault. Built on the first placeholder lookup, so
  * servers that never use it start fast and other tools never depend on it. The vault opens writable:
- * the gate's resolve step records tool_resolutions rows.
+ * the gate's resolve step records tool_resolutions rows, and reserveNumberName advances the vault's
+ * number counter so calculator results are named <Placeholder_NumberN> without colliding with the firewall's.
  */
-function lazyCalculatorGate(): Pick<ReferenceGate, "resolveArgs"> & { close(): void } {
+function lazyCalculatorGate(): Pick<ReferenceGate, "resolveArgs"> & {
+  reserveNumberName(scope: ChatScope): string;
+  close(): void;
+} {
   let built: { container: VaultContainer; gate: ReferenceGate } | undefined;
   const build = () => {
     const config = getConfig();
@@ -229,7 +266,13 @@ function lazyCalculatorGate(): Pick<ReferenceGate, "resolveArgs"> & { close(): v
     const logger = createLogger(config.log, { service: "mcp", fd: 2 });
     const container = createVaultContainer(config, logger);
     // Numbers resolve directly from the vault; no ENS lookup is needed (null).
-    const gate = createReferenceGate({ vault: container.vault, resolver: createVaultResolver(container.vault, null) });
+    // The calculator checks calculator_references itself before calling the gate; passing the lookup
+    // keeps this gate's behaviour identical to the web server's.
+    const gate = createReferenceGate({
+      vault: container.vault,
+      resolver: createVaultResolver(container.vault, null),
+      calcResults: { find: findCalcResult },
+    });
     return { container, gate };
   };
   return {
@@ -237,9 +280,53 @@ function lazyCalculatorGate(): Pick<ReferenceGate, "resolveArgs"> & { close(): v
       built ??= build(); // a failure here surfaces as REFERENCE_LOOKUP_FAILED in the calculator
       return built.gate.resolveArgs(args, scope);
     },
+    reserveNumberName: (scope) => {
+      built ??= build(); // a failure here surfaces as INTERNAL_ERROR ("Could not save the calculation result.")
+      // Chat calculations come from the user's turn: the USER counter, the same one the firewall uses for the chat.
+      return built.container.vault.reserveIndex(
+        { userId: scope.userId, sessionId: scope.chatSessionId, source: "USER" },
+        "number",
+      ).placeholderName;
+    },
     close: () => {
       built?.container.close();
       built = undefined;
+    },
+  };
+}
+
+/**
+ * The Input Firewall extract sends its content to: the same firewall container the web chat server builds
+ * (vault + Python worker). Built on the first extract call, so servers that never extract start fast and
+ * other tools never depend on Python. A build failure surfaces in extract's scan hook, which logs it.
+ */
+function lazyExtractFirewall(): {
+  get: () => FirewallContainer["firewall"];
+  warmUp(): Promise<void>;
+  close(): Promise<void>;
+} {
+  let built: FirewallContainer | undefined;
+  const get = () => {
+    // stdout carries the MCP protocol: firewall logs go to stderr.
+    built ??= createFirewallContainer(getConfig(), createLogger(getConfig().log, { service: "mcp", fd: 2 }));
+    return built.firewall;
+  };
+  return {
+    get,
+    /** Starts the worker ahead of the first extract call. Never throws: a failure is logged and retried on use. */
+    warmUp: async () => {
+      try {
+        await get().start();
+        logExtractFirewallEvent("info", "firewall_warmup_ready");
+      } catch (error) {
+        // extract retries the start on its first call
+        logExtractFirewallEvent(firewallFailureLevel(error), "firewall_warmup_failed", { error });
+      }
+    },
+    close: async () => {
+      const current = built;
+      built = undefined;
+      await current?.close();
     },
   };
 }

@@ -11,7 +11,7 @@ import { initDatabase } from '../db/index.js';
 import type { Logger } from '../logger/logger.js';
 import { ConfigError, loadConfig, setConfig, type AppConfig } from '../config/env.js';
 import { createFirewallContainer } from '../container.js';
-import { closeDatabase, getDb, query } from '../db/index.js';
+import { closeDatabase, getDb, query, queryOne } from '../db/index.js';
 import { createConfiguredExecutionVerifier, createExecutionRuntime } from '../execution/index.js';
 import { executionTicketStore } from '../repositories/execution-tickets/index.js';
 import { createLogger, setLogger } from '../logger/logger.js';
@@ -107,7 +107,20 @@ async function main(): Promise<void> {
   // Tool calls see real values only through this gate: placeholder → resolve step (writes the
   // vault's tool_resolutions; ENS names via mainnet RPC) → value; tool output is masked again.
   const resolver = createVaultResolver(container.vault, ensLookup(config.execution.rpcUrls[1]));
-  const references = createReferenceGate({ vault: container.vault, resolver });
+  // reference_calculator results (<Placeholder_NumberN> in calculator_references) resolve straight from app.db.
+  const references = createReferenceGate({
+    vault: container.vault,
+    resolver,
+    calcResults: {
+      find: ({ userId, chatSessionId }, name) => {
+        const row = queryOne<{ value: number }>(
+          'SELECT value FROM calculator_references WHERE name = ? AND user_id = ? AND session_id = ?',
+          [name, userId, chatSessionId],
+        );
+        return row ? Number(row.value) : undefined;
+      },
+    },
+  });
 
   // Starts the agent (and its MCP tool server child) before accepting connections.
   const runtime = await loadChatRuntime(config.chat.agentModule, logger, references);
