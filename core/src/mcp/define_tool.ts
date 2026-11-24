@@ -6,7 +6,7 @@ import { randomUUID } from "node:crypto";
 import type { z, ZodRawShape } from "zod";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { recordToolAbort } from "../repositories/tool-aborts.repository.js";
-import { ToolError, cancelled, throwIfAborted, toToolError } from "./utils/errors.js";
+import { ToolError, cancelled, causeChain, throwIfAborted, toToolError } from "./utils/errors.js";
 import { HOST_META_KEY, callHostScope, parseCallHost } from "./host_context.js";
 
 /** Per-call context the server hands every handler. */
@@ -66,25 +66,41 @@ export function defineTool<S extends ZodRawShape, R>(def: {
       } catch (e) {
         // Whatever a cancelled call threw (a network error, a teardown failure),
         // report it as CANCELLED so it is never mistaken for an upstream failure.
-        const err = signal?.aborted ? cancelled(e) : toToolError(e);
-        const error = err.toPayload();
+        const isAborted = Boolean(signal?.aborted);
+        const err = isAborted ? cancelled(e) : toToolError(e);
+        const requestId = randomUUID();
+        const error = { ...err.toPayload(), requestId };
 
         if (err.code === "CANCELLED") {
           reportAbort(def.name, usesDb, extra, Math.round(performance.now() - started));
         }
 
+        // When aborted turns the error into CANCELLED, if the original error was not itself
+        // a ToolError or AbortError, log at level "warn" instead of "info".
+        const isExpectedAbort =
+          err.code === "CANCELLED" &&
+          (e instanceof ToolError || (e instanceof Error && e.name === "AbortError") || e === undefined);
+        const level =
+          err.code === "INTERNAL_ERROR"
+            ? "error"
+            : err.code === "CANCELLED"
+              ? isExpectedAbort
+                ? "info"
+                : "warn"
+              : "warn";
+
         // Full detail goes to the server log (stderr only: stdout carries the protocol)
         console.error(
           JSON.stringify({
-            level: err.code === "INTERNAL_ERROR" ? "error" : err.code === "CANCELLED" ? "info" : "warn",
+            level,
             tool: def.name,
-            requestId: randomUUID(),
             ...error,
-            cause: err.cause instanceof Error ? (err.cause.stack ?? err.cause.message) : err.cause,
+            causes: causeChain(err.cause),
+            ...(isAborted ? { originalError: causeChain(e) } : {}),
           })
         );
 
-        // Only the safe payload goes to the client
+        // Safe payload with matching requestId goes to the client
         return {
           isError: true,
           content: [{ type: "text", text: JSON.stringify({ error }, null, 2) }],

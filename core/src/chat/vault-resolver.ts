@@ -10,6 +10,7 @@
 import { createPublicClient, http, type PublicClient } from 'viem';
 import { mainnet } from 'viem/chains';
 import { normalize } from 'viem/ens';
+import { getLogger, type Logger } from '../logger/logger.js';
 import type { Category } from '../repositories/vault/index.js';
 import type { VaultRepository } from '../repositories/vault/index.js';
 import type { ResolveResponse } from '../tools/resolve_tool/src/types.js';
@@ -40,10 +41,16 @@ function response(partial: Partial<ResolveResponse>): ResolveResponse {
   };
 }
 
+export interface VaultResolverOptions {
+  readonly logger?: Logger;
+}
+
 export function createVaultResolver(
   vault: Pick<VaultRepository, 'findMappingsByName' | 'recordResolutions'>,
   ens: EnsLookup | null,
+  options: VaultResolverOptions = {},
 ): Resolver {
+  const log = options.logger ?? getLogger().child({ module: 'vault-resolver' });
   return {
     async call({ placeholder, tag }, context) {
       const base = { placeholder, tag };
@@ -65,7 +72,8 @@ export function createVaultResolver(
 
         const [row] = vault.recordResolutions(context, [{ sourcePlaceholder: placeholder, tag: mapping.tag, resolvedValue: value, resolver }]);
         return response({ ...base, status: 'SUCCESS', resolvedPlaceholder: row!.resolved_placeholder, resolver: row!.resolver });
-      } catch {
+      } catch (err) {
+        log.warn({ errorCode: 'RESOLVE_FAILED', err }, 'vault resolution failed');
         return response({ ...base, errorCode: 'RESOLVE_FAILED' });
       }
     },

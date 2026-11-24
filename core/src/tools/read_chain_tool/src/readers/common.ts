@@ -51,7 +51,7 @@ export function failure(operation: string, chain_id: number | null, error: unkno
   const result: ReadFailure = {
     success: false, operation, chain_id, data: null, reason: err.reason, error: toolError.toPayload(),
   };
-  Object.defineProperty(result, "cause", { value: toolError.cause, enumerable: false });
+  Object.defineProperty(result, "cause", { value: err, enumerable: false });
   return result;
 }
 

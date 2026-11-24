@@ -145,6 +145,7 @@ export class Orchestrator {
       result = checked.status === 'checked' ? await finish(scope, checked) : checked;
     } catch (error) {
       // Defensive: every stage handles its own errors, so this is a bug in the orchestrator itself.
+      this.#log?.error({ ...trace.ids, err: error }, 'orchestrator unhandled crash');
       hostOnly.error = error;
       result = { status: 'internal_error', requestId, stage: 'resolve', stepIndex: null };
     }
@@ -343,8 +344,14 @@ export class Orchestrator {
         } catch (error) {
           if (!(error instanceof SimulatorError)) return internal(simulateSpan, 'simulate', stepIndex, error);
           hostOnly.error = error;
-          const errorCode = SIMULATOR_ERROR_CODES.includes(error.code) ? error.code : 'INTERNAL_ERROR';
-          simulateSpan.finish({ decision: 'error', errorCode });
+          const isStandard = SIMULATOR_ERROR_CODES.includes(error.code);
+          const errorCode = isStandard ? error.code : 'INTERNAL_ERROR';
+          simulateSpan.finish({
+            decision: 'error',
+            errorCode,
+            ...(!isStandard ? { originalErrorCode: error.code } : {}),
+            error,
+          });
           return {
             status: 'simulation_failed',
             requestId,
@@ -604,7 +611,7 @@ function createScope(requestId: string, hostOnly: HostOnlyRecord, trace: RunTrac
     trace,
     internal: (span, stage, stepIndex, error) => {
       hostOnly.error = error;
-      span.finish({ decision: 'error' });
+      span.finish({ decision: 'error', status: 'internal_error', error });
       return { status: 'internal_error', requestId, stage, stepIndex };
     },
     integrity: (span, stage, stepIndex, check) => {

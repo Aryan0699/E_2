@@ -1,7 +1,8 @@
 # core
 
-TypeScript backend daemon. Currently contains the input-firewall integration and
-the encrypted placeholder vault.
+TypeScript API and tool host. It owns authentication, encrypted application/vault storage, WebSocket chat,
+the input-firewall worker, policy/phonebook APIs, MCP tools, private-fork simulation, transaction preparation,
+execution tickets, and on-chain verification.
 
 ## Layout
 
@@ -10,10 +11,15 @@ src/
   config/env.ts            Validated configuration (zod); the only reader of process.env
   logger/logger.ts         pino logger with redaction of prompt/value/key fields
   connectors/sqlcipher/    The only place a database connection is opened
-  repositories/vault/      Vault schema (v4) and data access
+  repositories/vault/      Vault schema (v5) and data access
   firewall/                Python worker supervisor, wire protocol, vault bridge, service
-  container.ts             Composition root (wires connector -> repository -> firewall)
-scripts/                   CLI entry points (run firewall, query vault)
+  chat/                    Firewall-first chat service, runtime contract and reference gate
+  http/                    REST + authenticated WebSocket API host
+  mcp/                     Tool registry, per-call host context and transaction runtime
+  orchestrator/            Deterministic policy/simulation/preparation pipeline
+  execution/               Browser-wallet handoff, state machine and receipt verification
+  container.ts             Vault/firewall composition root
+scripts/                   API clients and development/diagnostic entry points
 test/                      node:test suites + Python stub worker fixture
 ```
 
@@ -77,3 +83,7 @@ npm run db:query -- --sql "SELECT tag, count(*) n FROM web3_placeholders GROUP B
 npm run typecheck
 npm test
 ```
+
+At revision `0785cfe`, typecheck/build pass but the complete `npm test` command does not terminate reliably; see
+the [current architecture audit](../docs/repository-architecture-audit.md#verification-evidence) before treating the
+suite as a release gate.

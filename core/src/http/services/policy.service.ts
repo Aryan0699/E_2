@@ -23,6 +23,11 @@ export type AcrossWalletSaveResult =
   | { readonly success: true; readonly limits: AcrossWalletLimits }
   | { readonly success: false; readonly reason: string; readonly policyId: number };
 
+const INITIAL_FIELDS = [
+  'supportedOperations', 'allowedChains', 'maximumTransactionAmounts', 'maximumPromptAmounts',
+  'maximumGasCosts', 'dailySpendingLimits', 'monthlySpendingLimits',
+] as const;
+
 class PolicyRejected extends Error {
   constructor(readonly reason: string, readonly policyId: number) {
     super(reason);
@@ -57,7 +62,7 @@ export function createPolicyService(store: UserPolicyStore, acrossStore: AcrossW
             return candidate;
           } catch (error) {
             if (!(error instanceof PolicyConfigError)) throw error;
-            throw new PolicyRejected(error.issues.join('; '), 19);
+            throw new PolicyRejected(error.issues.join('; '), 0);
           }
         });
         return { success: true, limits };
@@ -76,6 +81,13 @@ export function createPolicyService(store: UserPolicyStore, acrossStore: AcrossW
       const changes = PolicyUpdateSchema.parse(input);
       try {
         const saved = store.update(userId, walletId, (current) => {
+          if (!current) {
+            const missing = INITIAL_FIELDS.filter((field) => changes[field] === undefined);
+            if (missing.length > 0) {
+              throw new PolicyRejected(`Initial policy is missing: ${missing.join(', ')}.`, 0);
+            }
+          }
+
           let candidate: UserConfigurables;
           try {
             candidate = parseUserConfigurables({
@@ -91,7 +103,7 @@ export function createPolicyService(store: UserPolicyStore, acrossStore: AcrossW
             }, '<policy update>');
           } catch (error) {
             if (!(error instanceof PolicyConfigError)) throw error;
-            throw new PolicyRejected(error.issues.join('; '), 19);
+            throw new PolicyRejected(error.issues.join('; '), 0);
           }
 
           const validation = validatePolicyLimits(candidate);

@@ -125,7 +125,7 @@ export class ReadChainError extends Error {
     return new ToolError(entry.code, entry.message, {
       ...((this.hint ?? entry.hint) === undefined ? {} : { hint: this.hint ?? entry.hint }),
       ...(this.details === undefined ? {} : { details: this.details }),
-      cause: this.cause ?? this,
+      cause: this,
     });
   }
 }

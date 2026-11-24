@@ -1,6 +1,8 @@
+import { randomUUID } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 
 import { getLogger, type Logger } from '../../logger/logger.js';
+import { causeChain } from '../../mcp/utils/errors.js';
 import type { HostContext } from '../../orchestrator/index.js';
 import type { ExecutionErrorCode, ExecutionResponse, ExecutionService } from '../execution.service.js';
 
@@ -67,16 +69,21 @@ export function createExecutionRequestHandler(options: ExecutionHttpOptions): Ex
   const log = logger?.child({ module: 'execution.http' });
 
   const handler = ((request: IncomingMessage, response: ServerResponse) => {
-    void handle(request, response).catch((error: unknown) => {
+    const requestId = randomUUID();
+    void handle(request, response, requestId).catch((error: unknown) => {
       const status = error instanceof HttpError ? error.status : 500;
       const code = error instanceof HttpError ? error.code : 'internal_error';
-      if (status === 500) log?.error({ errorName: error instanceof Error ? error.name : typeof error }, 'request failed');
-      if (!response.headersSent) sendJson(response, status, { ok: false, code, retryable: status >= 500 });
+      if (status >= 500) {
+        log?.error({ requestId, code, err: error, causes: causeChain(error) }, 'request failed');
+      } else {
+        log?.warn({ requestId, status, code }, 'request rejected');
+      }
+      if (!response.headersSent) sendJson(response, status, { ok: false, code, retryable: status >= 500, requestId });
       else response.end();
     });
   }) as ExecutionRequestHandler;
 
-  async function handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
+  async function handle(request: IncomingMessage, response: ServerResponse, _requestId: string): Promise<void> {
     const url = new URL(request.url ?? '/', 'http://localhost');
     applyCors(request, response);
     if (!url.pathname.startsWith(`${base}/`)) throw new HttpError(404, 'not_found');

@@ -25,8 +25,8 @@ npm run build
 Opening `/?ticket=<id>` shows the review-and-send screen, connected to the real backend (core: `npm run http`):
 
 1. **Connect** a browser wallet (wagmi, injected: MetaMask, Rabby, …).
-2. **Sign in** with it (Sign-In with Ethereum): the wallet signs a short message; the API host returns a session
-   token. Nothing is sent and no gas is spent. The token authorizes the REST calls and the WebSocket.
+2. **Sign in** to an account with username/password, then prove wallet ownership with Sign-In with Ethereum. Nothing
+   is sent and no gas is spent. The returned token authorizes REST calls and the WebSocket.
 3. **Review** what the simulation found, **approve**, then confirm each step in the wallet. Progress is pushed live
    over the API host's WebSocket (`ticket.subscribe`); approving, reporting a step and rejecting are HTTP POSTs.
 
@@ -36,7 +36,9 @@ Settings: `VITE_API_URL` (default `/api`, proxied in dev to `API_PROXY_TARGET`, 
 `VITE_CHAIN_IDS` + `VITE_RPC_URL_<id>`. The API host must allow this origin (`HTTP_ALLOWED_ORIGINS`) and sign-in
 domain (`AUTH_SIWE_DOMAIN=localhost:5173`) and list the chain in `AUTH_CHAIN_IDS`.
 
-A ticket belongs to the wallet it was made for: sign in with that wallet to see it.
+A ticket belongs to the account and wallet it was made for. Current limitation: opening a ticket in a fresh browser
+still displays the obsolete wallet-only sign-in client, which the backend no longer accepts because it requires the
+password-login token. Sign in through Chat first until the execution screen is migrated to the shared account flow.
 
 ## Pages and the routes they use
 
@@ -48,7 +50,7 @@ session.
 |---|---|
 | Chat | WebSocket `chat.*` messages at `<VITE_API_URL>/ws` (sign-in, then chat with the agent) |
 | Activity | `GET /chat/transactions`: your execution tickets and their transactions; a row opens `/?ticket=<id>` |
-| Permissions | `GET /policy` and `GET /policy/across-wallets`: the limits every proposal is checked against (read only for now) |
+| Permissions | `GET /policy` and `GET /policy/across-wallets`: persisted limits shown by the UI. The current MCP proposal runtime still reads file policy, so these rows are not yet the authoritative live enforcement source |
 | Phonebook | `/phonebook` (contacts) and `/phonebook/blocked` (blocked addresses) |
 | Review screen (`/?ticket=<id>`) | `/execution/*` REST + `ticket.subscribe` on the WebSocket |
 
@@ -57,8 +59,9 @@ Copy `.env.example` to `.env` and restart Vite after changing environment variab
 (`VITE_CHAIN_IDS`, `VITE_RPC_URL_<id>`). Vite variables are public; do not put secrets in them.
 
 `src/services/apiClient.ts` sends REST calls with the session token (`Authorization: Bearer …`), JSON bodies,
-optional AbortController signals and an `Idempotency-Key` on mutations. Components call services, never `fetch`
-directly. Responses are rendered as text, never as HTML.
+optional AbortController signals and an `Idempotency-Key` on REST mutations. Components call services, never `fetch`
+directly. Responses are rendered as text, never as HTML. The WebSocket chat backend currently discards the
+idempotency key produced by `ChatView`; chat retry deduplication remains to be implemented server-side.
 
 Not built yet (no backend routes): wallet balances, privacy controls, app settings and the security test lab. Those
 pages were demo-only and have been removed.
