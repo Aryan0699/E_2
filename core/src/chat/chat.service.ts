@@ -103,6 +103,8 @@ export class ChatService {
     emit: (msg: ChatOutbound) => void,
     /** The signed-in wallet (from the verified session), so tools act for that account. */
     walletAddress?: string,
+    /** The SIWE-verified chain, so tools cannot act on a model-selected chain. */
+    walletChainId?: number,
   ): Promise<void> {
     const { runs, limits } = this.#d;
     this.#d.sessions.assertOwner(chatSessionId, userId);
@@ -154,7 +156,14 @@ export class ChatService {
 
       const turn = await this.#d.runtime.handle(
         check.sanitizedPrompt,
-        { userId, chatSessionId, turnId, firewall: { verdict, traceId: check.traceId }, ...(walletAddress ? { walletAddress } : {}) },
+        {
+          userId,
+          chatSessionId,
+          turnId,
+          firewall: { verdict, traceId: check.traceId },
+          ...(walletAddress ? { walletAddress } : {}),
+          ...(walletChainId !== undefined ? { walletChainId } : {}),
+        },
         { signal, onEvent: (event) => emit({ type: 'chat.status', turnId, event }) },
       );
 

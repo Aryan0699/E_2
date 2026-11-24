@@ -630,4 +630,24 @@ export const APP_MIGRATIONS: readonly Migration[] = [
       CREATE INDEX calculator_references_scope ON calculator_references(user_id, session_id);
     `),
   },
+  {
+    version: 26,
+    name: 'create_auth_sessions',
+    up: (db) => db.exec(`
+      CREATE TABLE auth_sessions (
+        token        TEXT    PRIMARY KEY,
+        session_id   TEXT    NOT NULL,
+        user_id      TEXT    NOT NULL REFERENCES users(user_id),
+        address      TEXT    NOT NULL,
+        account_type TEXT    NOT NULL,
+        chain_id     INTEGER NOT NULL,
+        actor        TEXT    NOT NULL,
+        expires_at   INTEGER NOT NULL,
+        created_at   INTEGER NOT NULL
+      );
+      CREATE INDEX auth_sessions_user ON auth_sessions(user_id);
+      CREATE INDEX auth_sessions_session_id ON auth_sessions(session_id);
+      CREATE INDEX auth_sessions_expiry ON auth_sessions(expires_at);
+    `),
+  },
 ];

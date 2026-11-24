@@ -49,6 +49,7 @@ const EnvSchema = z.object({
   MCP_HOST_SOURCE: z.string().max(64).optional(),
   MCP_HOST_ACCOUNT_ADDRESS: z.string().regex(/^0x[0-9a-fA-F]{40}$/).optional(),
   MCP_HOST_ACCOUNT_TYPE: z.enum(["eoa", "simple", "kernel"]).optional(),
+  MCP_HOST_CHAIN_ID: z.coerce.number().int().positive().safe().optional(),
 
   STORE: z.enum(["memory", "sqlite", "core-db"]).default("core-db"),
   SQLITE_PATH: z.string().min(1).default("./data/agent.db"),
@@ -111,13 +112,14 @@ const HOST_KEYS = [
   "MCP_HOST_SOURCE",
   "MCP_HOST_ACCOUNT_ADDRESS",
   "MCP_HOST_ACCOUNT_TYPE",
+  "MCP_HOST_CHAIN_ID",
 ] as const;
 
 function hostEnv(e: z.infer<typeof EnvSchema>): Record<string, string> {
   const out: Record<string, string> = {};
   for (const key of HOST_KEYS) {
     const value = e[key];
-    if (value !== undefined) out[key] = value;
+    if (value !== undefined) out[key] = String(value);
   }
   return out;
 }

@@ -43,7 +43,7 @@ export function ChatView({ backend, account }: { backend: ChatBackend; account?:
   const composer = useRef<HTMLTextAreaElement>(null);
   const conversation = conversations.find((c) => c.id === current);
   const requestKey = useRef(crypto.randomUUID());
-  async function load() {
+  async function load(attempt = 1) {
     setLoading(true);
     setError("");
     try {
@@ -51,8 +51,16 @@ export function ChatView({ backend, account }: { backend: ChatBackend; account?:
       if (!list.length) list = [await backend.create()];
       setConversations(list);
       setCurrent(list[0].id);
+      setError("");
     } catch (e) {
-      setError((e as Error).message);
+      const msg = (e as Error).message;
+      if (attempt < 3 && msg.includes("connection")) {
+        setTimeout(() => {
+          void load(attempt + 1);
+        }, 500);
+        return;
+      }
+      setError(msg);
     } finally {
       setLoading(false);
     }
@@ -72,8 +80,13 @@ export function ChatView({ backend, account }: { backend: ChatBackend; account?:
         if (cancelled) return;
         setConversations((list) => list.map((c) => (c.id === current ? { ...c, messages } : c)));
         setLoaded((set) => new Set(set).add(current));
+        setError("");
       })
-      .catch((e) => !cancelled && setError((e as Error).message));
+      .catch((e) => {
+        if (!cancelled) {
+          console.warn("Could not load chat history:", e);
+        }
+      });
     return () => {
       cancelled = true;
     };
@@ -107,7 +120,8 @@ export function ChatView({ backend, account }: { backend: ChatBackend; account?:
     }
   }
   async function send(text = input, retry = false) {
-    if (!text.trim() || inFlight.current || !current) return;
+    const trimmed = text.trim();
+    if (!trimmed || inFlight.current || !current) return;
     inFlight.current = true;
     setBusy(true);
     setError("");
@@ -116,25 +130,50 @@ export function ChatView({ backend, account }: { backend: ChatBackend; account?:
     setInput("");
     setProgress("");
     controller.current = new AbortController();
-    try {
-      const messages = await backend.send(current, text.trim(), {
-        signal: controller.current.signal,
-        idempotencyKey: requestKey.current,
-        onProgress: setProgress,
-      });
+
+    if (!retry) {
+      const userMsg = {
+        id: crypto.randomUUID(),
+        role: "user" as const,
+        content: [{ kind: "text" as const, text: trimmed }],
+        timestamp: new Date().toISOString(),
+      };
       setConversations((list) =>
         list.map((c) =>
           c.id === current
             ? {
                 ...c,
                 title:
-                  c.title === "New conversation" ? text.slice(0, 32) : c.title,
-                messages: [...c.messages, ...messages],
+                  c.title === "New conversation" ? trimmed.slice(0, 32) : c.title,
+                messages: [...c.messages, userMsg],
                 messageCount: undefined,
               }
             : c,
         ),
       );
+    }
+
+    try {
+      const messages = await backend.send(current, trimmed, {
+        signal: controller.current.signal,
+        idempotencyKey: requestKey.current,
+        onProgress: setProgress,
+      });
+      const assistantMessages = messages.filter((m) => m.role !== "user");
+      setConversations((list) =>
+        list.map((c) =>
+          c.id === current
+            ? {
+                ...c,
+                title:
+                  c.title === "New conversation" ? trimmed.slice(0, 32) : c.title,
+                messages: [...c.messages, ...assistantMessages],
+                messageCount: undefined,
+              }
+            : c,
+        ),
+      );
+      setError("");
     } catch (e) {
       if ((e as Error).name !== "AbortError") {
         setError((e as Error).message);
@@ -216,7 +255,11 @@ export function ChatView({ backend, account }: { backend: ChatBackend; account?:
             {error && (
               <ErrorState
                 error={error}
-                retry={() => (failed ? void send(failed, true) : void load())}
+                retry={() => {
+                  setError("");
+                  if (failed) void send(failed, true);
+                  else void load();
+                }}
               />
             )}
             <div ref={end} />

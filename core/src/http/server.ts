@@ -17,7 +17,7 @@ import { executionTicketStore } from '../repositories/execution-tickets/index.js
 import { createLogger, setLogger } from '../logger/logger.js';
 import { userPolicyStore } from '../repositories/user-policy.repository.js';
 import { acrossWalletPolicyStore } from '../repositories/across-wallet-policy.repository.js';
-import { DbUserStore } from '../users/database.js';
+import { DbSessionStore, DbUserStore } from '../users/database.js';
 import { createApp } from './app.js';
 import { RunRegistry } from './services/cancel_prompt.registry.js';
 import { UploadStore } from './services/upload-store.js';
@@ -97,6 +97,7 @@ async function main(): Promise<void> {
     client: createPublicClient({ transport: http(rpcUrl) }),
     sessionTtlMs: config.auth.sessionTtlMs,
     users: new DbUserStore(),
+    sessions: new DbSessionStore(),
     ...loginLimits(),
   });
   const sockets = new SessionSockets();

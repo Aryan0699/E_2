@@ -133,6 +133,16 @@ describe('ChatService.send', () => {
     assert.equal(h.runs.listActive(ALICE).length, 0); // lock released
   });
 
+  test('the verified wallet address and chain reach the agent host', async () => {
+    const h = harness();
+    const out: ChatOutbound[] = [];
+    const wallet = '0x1111111111111111111111111111111111111111';
+    await h.service.send(ALICE, CHAT_A, 'send one ETH', (message) => out.push(message), wallet, 31337);
+    assert.equal(last(out).type, 'chat.answer');
+    assert.equal(h.agentCalls[0]?.host.walletAddress, wallet);
+    assert.equal(h.agentCalls[0]?.host.walletChainId, 31337);
+  });
+
   test('SUSPICIOUS: warns and continues; the agent sees the verdict', async () => {
     const h = harness();
     h.setFirewall(async (input) => verdict('SUSPICIOUS', input));
