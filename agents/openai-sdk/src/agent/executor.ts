@@ -4,7 +4,7 @@
 // run so the orchestrator can ask the user; on resume it judges the user's reply.
 // Knows nothing about the DB or the MCP transport.
 
-import { Agent, run, type MCPServer, type Tool } from "@openai/agents";
+import { Agent, run, type MCPServer } from "@openai/agents";
 import { z } from "zod";
 import type { Clarification, ReplyVerdict } from "../ports/state-store.js";
 import type { AgentCallOptions } from "../orchestrator.js";
@@ -156,8 +156,6 @@ export function isMalformedToolCall(message: string): boolean {
 export function createExecutor(opts: {
   model: string;
   mcpServers: MCPServer[];
-  /** Local function tools (the token registry), next to the MCP tools. */
-  tools?: Tool[];
   maxTurns: number;
   events?: ToolEvents;
 }): Executor {
@@ -166,7 +164,6 @@ export function createExecutor(opts: {
     instructions: INSTRUCTIONS,
     model: opts.model,
     mcpServers: opts.mcpServers,
-    tools: opts.tools ?? [],
   });
   // Run contexts (one fresh object per attempt) in which a tool was started: such an attempt is never retried,
   // because the tool may already have acted (e.g. stored a proposal).

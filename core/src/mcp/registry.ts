@@ -7,6 +7,7 @@ import { buildSmartTxn, BuildSmartTxnSchema } from "./mcp_tools/build_smart_txn.
 import { getSolCode, GetSolCodeSchema } from "./mcp_tools/get_sol_code.js";
 import { resolveMcp, ResolveMcpSchema } from "./mcp_tools/resolve.js";
 import { fiatFetch, FiatFetchSchema } from "./mcp_tools/fiat_fetch.js";
+import { lookupTokenMcp, LookupTokenSchema } from "./mcp_tools/lookup_token.js";
 import { referenceCalculator, ReferenceCalculatorSchema } from "./mcp_tools/reference_calculator.js";
 import { getAbi, GetAbiSchema } from "./mcp_tools/get_abi.js";
 import { readChain, ReadChainSchema, READ_CHAIN_DESCRIPTION } from "./mcp_tools/read_chain.js";
@@ -70,6 +71,15 @@ export const tools: ToolDef[] = [
       "e.g. ETH to USD or USD to EUR. Read-only.",
     inputSchema: FiatFetchSchema.shape,
     handler: fiatFetch,
+  }),
+  defineTool({
+    name: "lookup_token",
+    description:
+      "Looks up the verified contract address and decimals of a well-known token by symbol and chain id " +
+      "(e.g. USDC on 1 or 11155111). Use it for every token named by symbol instead of writing an address " +
+      "yourself. Returns JSON with 'address', 'decimals', 'chain_id'. Unknown tokens return ASSET_NOT_FOUND. Read-only.",
+    inputSchema: LookupTokenSchema.shape,
+    handler: lookupTokenMcp,
   }),
   defineTool({
     name: "reference_calculator",
