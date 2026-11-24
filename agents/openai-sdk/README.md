@@ -42,9 +42,9 @@ cd ../../core && npm ci && cp .env.example .env
 
 ```bash
 npm run typecheck
-npm run test:offline     # no LLM key needed: real MCP + allowlist, orchestrator, SQLite, restart
+npm run test:offline     # no LLM key needed: MCP filter, orchestrator, SQLite, restart
 npm run test:step1       # one plain Agent call
-npm run test:step2       # Executor alone reads a balance via read_chain; "send ETH" must fail
+npm run test:step2       # Executor diagnostic against the configured MCP allowlist
 npm run test:step3       # Planner on 6 prompt shapes
 npm run test:step4       # full flow, in-memory store
 npm run test:step5       # SQLite + "what about the other wallet?" follow-up
@@ -64,15 +64,21 @@ restart — no code changes.
 defaults run `core/src/mcp/server.ts` with `core/.env`. The child process does not
 inherit this app's environment, so the LLM key never reaches the MCP server.
 
-Allowlisted (read-only): `read_chain`, `get_abi`, `get_sol_code`, `fiat_fetch`.
-Deliberately excluded: `build_txn`, `build_smart_txn` (build transactions), `resolve`,
-`reference_calculator` (write to the DB), `extract` (untrusted web text into the model).
+The reviewed `.env.example` list includes public reads plus the context-bound proposal/status tools:
+`read_chain`, `get_abi`, `get_sol_code`, `fiat_fetch`, `propose_transaction`, `simulate_transaction`,
+`simulation_result`, `execution_status`, and `execution_transactions`. Proposal tools can prepare and store a
+ticket but cannot approve, sign, or broadcast.
+
+Keep `build_txn`, `build_smart_txn`, `resolve`, `reference_calculator`, and `extract` out of the model-facing list
+unless their separate risks are deliberately accepted. In particular, `extract` does not yet block private/internal
+network destinations. At revision `0785cfe`, the source-code default list is broader than `.env.example`, so
+`npm run test:offline` fails its allowlist assertion. Fix that default rather than weakening the assertion.
 
 ## Storage (`STORE`)
 
 - `core-db` (default): core's encrypted `core/data/app.db` via the `core/src/db` helpers
   (`query`/`queryOne`/`execute`/`transaction`, never `getDb()`). Tables `agent_sessions`,
-  `agent_messages`, `agent_runs`, `agent_steps` come from core migration 3
+  `agent_messages`, `agent_runs`, `agent_steps` come from core migration 5
   (`create_agent_tables`). Key from the OS keyring; DB path/keyring read from `core/.env`,
   so it is the same DB the MCP server uses.
 - `sqlite`: plain local file `data/agent.db` (unencrypted; for quick tests only).
@@ -106,7 +112,7 @@ A run can pause with a question and resume on the user's next message in the sam
 - `/cancel` (code, no LLM) cancels a waiting run.
 - A waiting run expires after `CLARIFY_TTL_MS` (default 3 min); the next message is then a new request.
 - At most `CLARIFY_MAX_QUESTIONS` (default 2) distinct questions per run, then it is cancelled.
-- State lives in `agent_runs` (core migration 6): `status` (`running | waiting | completed |
+- State lives in `agent_runs` (core migration 12): `status` (`running | waiting | completed |
   failed | cancelled | expired`), `pending_kind`, `pending_step_id`, `pending_question`,
   `waiting_since`, `questions_asked`, `reask_count`, `clarifications_json`. A pause survives restarts.
 - The Answerer receives the run's clarifications (it has no chat history).
