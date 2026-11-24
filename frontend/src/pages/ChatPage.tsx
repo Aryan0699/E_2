@@ -50,18 +50,22 @@ export function ChatView({ backend, account }: { backend: ChatBackend; account?:
       let list = await backend.list();
       if (!list.length) list = [await backend.create()];
       setConversations(list);
-      setCurrent(list[0].id);
+      setCurrent((prev) => (list.some((c) => c.id === prev) ? prev : list[0].id));
       setError("");
+      setLoading(false);
     } catch (e) {
       const msg = (e as Error).message;
-      if (attempt < 3 && msg.includes("connection")) {
-        setTimeout(() => {
-          void load(attempt + 1);
-        }, 500);
-        return;
+      if (
+        attempt < 4 &&
+        (msg.includes("connection") ||
+          msg.includes("Not connected") ||
+          msg.includes("DISCONNECTED") ||
+          msg.includes("WebSocket"))
+      ) {
+        await new Promise((resolve) => setTimeout(resolve, 600));
+        return load(attempt + 1);
       }
       setError(msg);
-    } finally {
       setLoading(false);
     }
   }
@@ -74,19 +78,30 @@ export function ChatView({ backend, account }: { backend: ChatBackend; account?:
   useEffect(() => {
     if (!backend.history || !current || loaded.has(current)) return;
     let cancelled = false;
-    backend
-      .history(current)
-      .then((messages) => {
-        if (cancelled) return;
-        setConversations((list) => list.map((c) => (c.id === current ? { ...c, messages } : c)));
-        setLoaded((set) => new Set(set).add(current));
-        setError("");
-      })
-      .catch((e) => {
-        if (!cancelled) {
-          console.warn("Could not load chat history:", e);
+    let attempts = 0;
+    const fetchHistory = async () => {
+      while (attempts < 3 && !cancelled) {
+        try {
+          attempts++;
+          const messages = await backend.history!(current);
+          if (cancelled) return;
+          setConversations((list) => list.map((c) => (c.id === current ? { ...c, messages } : c)));
+          setLoaded((set) => new Set(set).add(current));
+          setError("");
+          return;
+        } catch (e) {
+          if (cancelled) return;
+          if (attempts < 3) {
+            await new Promise((r) => setTimeout(r, 600));
+          } else {
+            console.warn("Could not load chat history:", e);
+            setLoaded((set) => new Set(set).add(current));
+            setError("Unable to load chat history. Please try again.");
+          }
         }
-      });
+      }
+    };
+    void fetchHistory();
     return () => {
       cancelled = true;
     };
@@ -213,32 +228,46 @@ export function ChatView({ backend, account }: { backend: ChatBackend; account?:
         ) : !conversation ? (
           <ErrorState
             error={error || "Unable to load conversation"}
-            retry={load}
+            retry={() => void load()}
           />
+        ) : !loaded.has(current) && conversation.messages.length === 0 ? (
+          <Loading />
         ) : (
           <div className="messages">
-            {conversation.messages.map((message) => (
-              <div key={message.id} className={`message-row ${message.role}`}>
-                <div
-                  className={`avatar ${message.role === "assistant" ? "agent-avatar" : ""}`}
-                >
-                  {message.role === "assistant" ? (
-                    <EthMark />
-                  ) : (
-                    <User size={22} />
-                  )}
+            {conversation.messages.length === 0 ? (
+              <div className="empty-chat-state">
+                <div className="empty-chat-icon">
+                  <EthMark />
                 </div>
-                <div className="message-content">
-                  {message.content.map((part, i) => (
-                    <StructuredMessage
-                      key={`${message.id}-${i}`}
-                      content={part}
-                      onReply={(s) => void send(s)}
-                    />
-                  ))}
-                </div>
+                <h2>How can I help you today?</h2>
+                <p className="muted">
+                  Ask questions about your wallet, check balances, or compose on-chain transactions.
+                </p>
               </div>
-            ))}
+            ) : (
+              conversation.messages.map((message) => (
+                <div key={message.id} className={`message-row ${message.role}`}>
+                  <div
+                    className={`avatar ${message.role === "assistant" ? "agent-avatar" : ""}`}
+                  >
+                    {message.role === "assistant" ? (
+                      <EthMark />
+                    ) : (
+                      <User size={22} />
+                    )}
+                  </div>
+                  <div className="message-content">
+                    {message.content.map((part, i) => (
+                      <StructuredMessage
+                        key={`${message.id}-${i}`}
+                        content={part}
+                        onReply={(s) => void send(s)}
+                      />
+                    ))}
+                  </div>
+                </div>
+              ))
+            )}
             {busy && (
               <div className="message-row assistant">
                 <div className="avatar agent-avatar">
