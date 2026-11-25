@@ -76,6 +76,13 @@ describe("parser: placeholders vs relational operators", () => {
     ["<Placeholder_Number12> * <Placeholder_Number1>", 30],
     ["<Placeholder_Number4> - <Placeholder_Number2>", 25],
     ["-<Placeholder_Number1> ^ <Placeholder_Number12>", -1000],
+    // Raw numbers mix with references; the result is still saved as a placeholder.
+    ["10 + 5", 15],
+    ["<Placeholder_Number1> * 2", 20],
+    ["<Placeholder_Number1> + 0.5", 10.5],
+    ["<Placeholder_Number1> * .5", 5],
+    ["2 * 10^18", 2e18],
+    ["<Placeholder_Number1> * 1e-3", 0.01],
   ];
   for (const [expr, expected] of cases) {
     test(`${expr} = ${expected}`, async () => {
@@ -99,9 +106,7 @@ describe("parser: placeholders vs relational operators", () => {
 
 describe("parser: rejected input never touches the store", () => {
   const rejected: Array<[string, string]> = [
-    ["10 + 5", "raw number"],
-    ["<Placeholder_Number1> * 2", "raw number"],
-    ["<Placeholder_Number1> + 0.5", "raw number"],
+    ["1e999 + 1", "out of range"],
     ["<Placeholder_Number0>", "malformed placeholder"],
     ["< Number1>", "malformed placeholder"],
     ["<number1>", "malformed placeholder"],
@@ -332,10 +337,16 @@ describe("reference_calculator resolving placeholders through the reference gate
     await assert.rejects(run("<Placeholder_Number1> + <Placeholder_Number2>"), isCode("INTERNAL_ERROR"));
   });
 
-  test("raw numbers are rejected before any lookup and nothing is saved", async () => {
+  test("raw numbers are accepted and the result is saved as a placeholder", async () => {
+    const r = await run("<Placeholder_Number1> * 2", A);
+    assert.match(r.reference, /^<Placeholder_Number[1-9][0-9]*>$/);
+    assert.equal(findCalcResult(A, r.reference), row(r.reference, A)!.value);
+  });
+
+  test("invalid expressions are rejected before any lookup and nothing is saved", async () => {
     const count = () => queryOne<{ n: number }>("SELECT count(*) AS n FROM calculator_references")!.n;
     const before = count();
-    await assert.rejects(run("<Placeholder_Number1> * 2", A), isCode("INVALID_INPUT"));
+    await assert.rejects(run("<Placeholder_Number1> * total", A), isCode("INVALID_INPUT"));
     assert.equal(count(), before);
   });
 

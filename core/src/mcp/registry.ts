@@ -85,10 +85,11 @@ export const tools: ToolDef[] = [
     name: "reference_calculator",
     usesDb: true, // looks up or writes app data; aborts are recorded in tool_aborts
     description:
-      "Evaluates an arithmetic or comparison expression over references only, " +
-      "e.g. (<Placeholder_Number1> + <Placeholder_Number2>) * <Placeholder_Number3> or <Placeholder_Number1> >= <Placeholder_Number2>. " +
-      "Operands must be <Placeholder_NumberN> placeholders: from the user's message or returned by earlier calls " +
-      "in this session. Raw numbers (10, 2, 0.5) and bare names are rejected: never type a value yourself. " +
+      "Evaluates an arithmetic or comparison expression over references and raw numbers, " +
+      "e.g. <Placeholder_Number1> * 0.02808826, (<Placeholder_Number1> + <Placeholder_Number2>) * 10^18 or <Placeholder_Number1> >= <Placeholder_Number2>. " +
+      "Operands are <Placeholder_NumberN> placeholders (from the user's message or returned by earlier calls in this session) " +
+      "or raw numbers copied exactly from tool results (e.g. an exchange rate) or fixed constants. " +
+      "Always use the placeholder when the user's value is a placeholder; never invent numbers. Bare names are rejected. " +
       "Supports + - * / ^ and > >= < <= == != (comparisons give 1 or 0). " +
       "The result is saved, not returned as a number: returns JSON with 'reference' " +
       "(a new <Placeholder_NumberN> for the result) and 'expression' (the expression that was evaluated). " +

@@ -123,7 +123,7 @@ export async function fetchExchangeRate(
     const unitTarget = targetAsset.trim().toUpperCase();
     const ETH_UNIT_EXP: Record<string, number> = { ETH: 18, GWEI: 9, WEI: 0 };
     if (unitBase in ETH_UNIT_EXP && unitTarget in ETH_UNIT_EXP && unitBase !== unitTarget) {
-        const diff = ETH_UNIT_EXP[unitBase] - ETH_UNIT_EXP[unitTarget];
+        const diff = ETH_UNIT_EXP[unitBase]! - ETH_UNIT_EXP[unitTarget]!;
         const rateStr = diff >= 0 ? "1" + "0".repeat(diff) : "0." + "0".repeat(-diff - 1) + "1";
         let out = `\n ETH UNIT CONVERSION (fixed constant)\n`;
         out += `  Mode:          ETH UNIT CONVERSION\n`;

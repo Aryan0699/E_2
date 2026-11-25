@@ -121,14 +121,17 @@ function lex(expr: string): LexToken[] {
             continue;
         }
 
-        // Raw numbers are banned: every value must come from a reference, so the
-        // model can never invent or alter a number.
-        const numMatch = expr.slice(i).match(/^[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?/);
+        // Raw numeric literals (e.g. a rate returned by fiat_fetch, or a constant like 10^18).
+        // The result is still saved and returned only as a placeholder.
+        const numMatch = expr.slice(i).match(/^(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?/);
         if (numMatch) {
-            throw badExpression(
-                `raw number "${numMatch[0]}" is not allowed; only references are accepted`,
-                `Use the <${NUMBER_PREFIX}N> placeholder for this value, or one returned by an earlier call.`
-            );
+            const value = Number(numMatch[0]);
+            if (!Number.isFinite(value)) {
+                throw badExpression(`number "${numMatch[0]}" is out of range`);
+            }
+            tokens.push({ type: "NUMBER", value });
+            i += numMatch[0].length;
+            continue;
         }
 
         // Bare names (e.g. the old calc_51cf8ee3f4281260 result names) are not references.

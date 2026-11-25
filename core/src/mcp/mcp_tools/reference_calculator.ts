@@ -14,8 +14,8 @@ export const ReferenceCalculatorSchema = z.object({
   expression: z
     .string()
     .describe(
-      "Expression over references only, e.g. (<Placeholder_Number1> + <Placeholder_Number2>) * <Placeholder_Number3> or <Placeholder_Number1> >= <Placeholder_Number2>. " +
-        "Raw numbers are not allowed."
+      "Expression over references and/or raw numbers, e.g. <Placeholder_Number1> * 0.02808826, " +
+        "(<Placeholder_Number1> + <Placeholder_Number2>) * 10^18 or <Placeholder_Number1> >= <Placeholder_Number2>."
     ),
 });
 
