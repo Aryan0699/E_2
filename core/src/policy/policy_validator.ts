@@ -60,6 +60,20 @@ export function validatePolicyLimits(user: UserConfigurables): PolicyCheckResult
           `The monthly limit for ${key(daily)} is less than the daily limit.`);
       }
     }
+    for (const prompt of promptLimits) {
+      const monthly = matching(user.monthlySpendingLimits ?? [], prompt);
+      if (monthly && parseAmount(monthly.amount) < parseAmount(prompt.amount)) {
+        return deny('MONTHLY_LIMIT_BELOW_PROMPT_LIMIT',
+          `The monthly limit for ${key(prompt)} is less than the per-prompt limit.`);
+      }
+    }
+    for (const transaction of transactionLimits) {
+      const monthly = matching(user.monthlySpendingLimits ?? [], transaction);
+      if (monthly && parseAmount(monthly.amount) < parseAmount(transaction.amount)) {
+        return deny('MONTHLY_LIMIT_BELOW_TRANSACTION_LIMIT',
+          `The monthly limit for ${key(transaction)} is less than the per-transaction limit.`);
+      }
+    }
   } catch {
     return deny('INVALID_POLICY_LIMIT', 'The configured amount limits must be unsigned decimal strings.');
   }
@@ -68,13 +82,32 @@ export function validatePolicyLimits(user: UserConfigurables): PolicyCheckResult
 }
 
 /** Validates shared spending caps for matching chains and assets. */
-export function validateAcrossWalletLimits(limits: AcrossWalletLimits): PolicyCheckResult {
+export function validateAcrossWalletLimits(
+  limits: AcrossWalletLimits,
+  wallets: readonly { walletAddress: string; policy: UserConfigurables }[] = [],
+): PolicyCheckResult {
   try {
     for (const daily of limits.dailyTransLimitAcrossWallets) {
       const monthly = matching(limits.monthlyTransLimitAcrossWallets, daily);
       if (monthly && parseAmount(monthly.amount) < parseAmount(daily.amount)) {
         return deny('MONTHLY_ACROSS_WALLETS_LIMIT_BELOW_DAILY_LIMIT',
           `The monthly across-wallet limit for ${key(daily)} is less than the daily across-wallet limit.`);
+      }
+    }
+    for (const { walletAddress, policy } of wallets) {
+      const checks = [
+        { limits: policy.dailySpendingLimits, code: 'MONTHLY_ACROSS_WALLETS_LIMIT_BELOW_WALLET_DAILY_LIMIT', label: 'daily' },
+        { limits: policy.maximumPromptAmounts ?? [], code: 'MONTHLY_ACROSS_WALLETS_LIMIT_BELOW_WALLET_PROMPT_LIMIT', label: 'per-prompt' },
+        { limits: policy.maximumTransactionAmounts, code: 'MONTHLY_ACROSS_WALLETS_LIMIT_BELOW_WALLET_TRANSACTION_LIMIT', label: 'per-transaction' },
+      ];
+      for (const check of checks) {
+        for (const walletLimit of check.limits) {
+          const monthly = matching(limits.monthlyTransLimitAcrossWallets, walletLimit);
+          if (monthly && parseAmount(monthly.amount) < parseAmount(walletLimit.amount)) {
+            return deny(check.code,
+              `The monthly across-wallet limit for ${key(walletLimit)} is less than the ${check.label} limit for wallet ${walletAddress}.`);
+          }
+        }
       }
     }
   } catch {

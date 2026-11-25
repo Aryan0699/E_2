@@ -36,10 +36,11 @@ export function evaluatePostPolicy(
 }
 
 function checkGas(simulation: SimulationReport, user: UserConfigurables): PolicyReason | undefined {
+  const limit = user.maximumGasCosts.find((candidate) => candidate.chainId === simulation.chain.chainId);
+  if (!limit) return undefined;
   try {
     const reportedMaximum = parseUint(simulation.gas.maximum, 'maximum gas cost');
-    const limit = user.maximumGasCosts.find((candidate) => candidate.chainId === simulation.chain.chainId);
-    if (limit && reportedMaximum > parseUint(limit.amount, 'configured maximum gas cost')) {
+    if (reportedMaximum > parseUint(limit.amount, 'configured maximum gas cost')) {
       return finding(
         'USER_APPROVAL',
         'GAS_LIMIT_EXCEEDED',
@@ -84,7 +85,7 @@ function checkDailySpending(
         ...(item.asset === 'native' ? {} : { token: item.asset }),
       });
       if (!limit) continue;
-      const committed = usage.getCommitted({ userId: request.userId, walletId: request.walletId, chainId: item.chainId, asset: item.asset, date });
+      const committed = usage.getCommitted({ userId: request.userId, walletAddress: request.walletAddress, chainId: item.chainId, asset: item.asset, date });
       if (committed + item.amount > parseUint(limit.amount, 'configured daily spending limit')) {
         return finding(
           'USER_APPROVAL',
@@ -108,7 +109,7 @@ export function recordCommittedSpending(
   const date = now.toISOString().slice(0, 10);
   for (const task of request.tasks) {
     usage.addCommitted(
-      { userId: request.userId, walletId: request.walletId, chainId: task.chainId, asset: assetKey(task.asset), date },
+      { userId: request.userId, walletAddress: request.walletAddress, chainId: task.chainId, asset: assetKey(task.asset), date },
       parseUint(task.amount, 'committed task amount'),
     );
   }

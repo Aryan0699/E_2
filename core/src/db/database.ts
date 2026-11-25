@@ -22,6 +22,7 @@ import {
 } from '../connectors/sqlcipher/index.js';
 import { getLogger, type Logger } from '../logger/logger.js';
 import { APP_MIGRATIONS } from './migrations/index.js';
+import { reconcileLegacyPolicyMigration28 } from './migrations/reconcile-legacy-policy.js';
 import { runMigrations, type Migration } from './migrations.js';
 
 /** Positional (`?`) parameters as an array, or named (`@name`) parameters as an object. */
@@ -75,7 +76,12 @@ export function initDatabase(options: InitDatabaseOptions = {}): SqliteDatabase 
   );
   const db = connector.open();
   try {
-    if (!readonly) runMigrations(db, options.migrations ?? APP_MIGRATIONS, logger);
+    if (!readonly) {
+      if (options.migrations === undefined && reconcileLegacyPolicyMigration28(db)) {
+        logger.warn({ module: 'db.migrations' }, 'reconciled legacy policy migration 28 with wallet-handoff schema');
+      }
+      runMigrations(db, options.migrations ?? APP_MIGRATIONS, logger);
+    }
   } catch (error) {
     connector.close();
     throw error;

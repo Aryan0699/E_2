@@ -261,7 +261,7 @@ Options: `--username`, `--wallet`, `--set`, `--eth` (default `'1'`), `--gas` (de
 - Listing: for each user and wallet, reads `user_policy_configs` rows.
   - No row prints `no policy → every transaction is refused (POLICY_NOT_CONFIGURED)`.
   - Otherwise prints the fields without `version`/`autopay`, with native amounts shown in ETH via `readable()`. Gas rows (no `asset`) get the suffix `(gas)`.
-  - The `wallet_id='*'` row is printed as "across all wallets".
+  - The `wallet_address='*'` row is printed as "across all wallets".
 - A top-level catch prints `Not saved: <zod issues | message>` and exits 1.
 - `closeDatabase()` in `finally`. The DB is encrypted (SQLCipher).
 
@@ -333,7 +333,7 @@ Severity is never surfaced. `PolicyCheckResult` has no severity field, and the a
 Amounts are unsigned decimal strings in atomic units (wei or token base units). An empty array means no cap of that kind.
 
 **DB tables** (through repositories, not the engine):
-- `user_policy_configs(user_id, wallet_id, policy_json, updated_at)`. A real wallet row holds `UserConfigurables`. `wallet_id='*'` holds `AcrossWalletLimits`.
+- `user_policy_configs(user_id, wallet_address, policy_json, updated_at)`. A real wallet row holds `UserConfigurables`. `wallet_address='*'` holds `AcrossWalletLimits`.
   Rows are re-validated on read with `parse*`.
 - `phonebook_blocked` (migration 23) is read only by `test-blocked-contacts.ts` and the phonebook HTTP service, not by the engine adapter.
 - `TransactionHistoryReader` has no production implementation. The test fixture's `transaction_history` table is in-memory only.
@@ -381,7 +381,7 @@ Amounts are unsigned decimal strings in atomic units (wei or token base units). 
 | `across-wallet-limits.test.ts` (3) | The daily total sums all of the user's wallets plus the prompt once (id 24), and a limit of 12 passes. Monthly 30 d (id 25). Configured limits without history fail closed. Empty or non-matching limits pass |
 | `config-loader.test.ts` (3) | A valid config loads with `monthlySpendingLimits` defaulting to `[]`. A negative gas amount is rejected. Monthly amounts and duplicates. Duplicate blocked addresses are rejected |
 | `policy-validator.test.ts` (9) | Codes 15/16/17. Equal caps pass and comparisons are scoped by chain and asset. Token case-insensitivity, and missing caps are not invented. Monthly < daily (26) and across-wallet (27), both case-insensitive |
-| `transaction-history.fixture.ts` | In-memory `better-sqlite3-multiple-ciphers` table `transaction_history(id, user_id, wallet_id, chain_id, asset, amount, timestamp_ns)`. Timestamps are stored as 20-digit zero-padded text so text comparison orders them correctly. Implements `sumSince` (per wallet) and `sumAcrossWalletsSince` (summed per wallet, then totalled). Wallet and asset are lowercased |
+| `transaction-history.fixture.ts` | In-memory `better-sqlite3-multiple-ciphers` table `transaction_history(id, user_id, wallet_address, chain_id, asset, amount, timestamp_ns)`. Timestamps are stored as 20-digit zero-padded text so text comparison orders them correctly. Implements `sumSince` (per wallet) and `sumAcrossWalletsSince` (summed per wallet, then totalled). Wallet and asset are lowercased |
 | `TEST_RESULTS.md` | A prose checklist of the covered cases and commands. "Latest output" claims PASS for the validator tests, 6/6 flow cases and the suite, and FAIL for the type-check (an unrelated `reference-resolver.ts` import) |
 
 ## 9. Notes & observations

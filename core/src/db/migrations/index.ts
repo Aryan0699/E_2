@@ -684,4 +684,13 @@ export const APP_MIGRATIONS: readonly Migration[] = [
       );
     `),
   },
+  {
+    version: 29,
+    name: 'name_policy_wallet_address',
+    // wallet_id has always stored the lowercase wallet address. Preserve all
+    // wallet policies and the '*' user-wide policy row while naming it accurately.
+    up: (db) => db.exec(`
+      ALTER TABLE user_policy_configs RENAME COLUMN wallet_id TO wallet_address;
+    `),
+  },
 ];

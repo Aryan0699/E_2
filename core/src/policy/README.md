@@ -167,10 +167,13 @@ post-policy does not revalidate that grouping.
 
 The HTTP server stores policies in `user_policy_configs` in the existing encrypted
 application database (`APP_DB_PATH`, default `core/data/app.db`). Each row is keyed
-by `(user_id, wallet_id)`. The API takes both from the authenticated session; callers
+by `(user_id, wallet_address)`. The API takes both from the authenticated session; callers
 cannot choose either ID in a policy request. Migration 16 creates the table, and
-migration 17 adds the wallet key. Existing rows are assigned a wallet ID from their
-old user ID, which was the wallet address. A reserved `wallet_id = '*'` row stores
+migration 17 adds the wallet key; migration 29 names the column `wallet_address`
+without changing saved rows. A local build previously used version 28 for this
+rename; startup reconciles that exact schema with the wallet-handoff version 28
+before running the normal migrations. Older rows retain the wallet address derived from their
+old user ID. A reserved `wallet_address = '*'` row stores
 the user-wide limits; real wallet policy rows use wallet addresses. Current
 sign-in supplies the account's stable user ID and the linked wallet address.
 
@@ -189,7 +192,7 @@ sign-in supplies the account's stable user ID and the linked wallet address.
   them with the stored policy and validates the complete candidate, including the
   cap relationships listed below. A valid update returns HTTP 200 with
   `{ "success": true, "policy": ... }`.
-- A missing initial field or cap relationship violation returns HTTP 422 with
+- A cap relationship violation returns HTTP 422 with
   `{ "success": false, "reason": "...", "policyId": 19 }` (or the relevant
   relationship policy ID). The previous row remains unchanged. Invalid JSON
   shapes return HTTP 400 through the shared HTTP error handler.
@@ -202,7 +205,7 @@ sign-in supplies the account's stable user ID and the linked wallet address.
   `{ "chainId": 1, "asset": "native", "amount": "100" }` entries. The first
   update defaults omitted arrays to empty; later updates preserve them.
   These settings are shared by all wallets under the authenticated `userId`
-  and stored in `user_policy_configs` with reserved `wallet_id = '*'`.
+  and stored in `user_policy_configs` with reserved `wallet_address = '*'`.
   Migration 19 moves any earlier user-wide rows from the separate limits table
   into this table and removes that table. Duplicate limits
   for a chain and asset return HTTP 422 without changing the saved row.
@@ -211,7 +214,7 @@ sign-in supplies the account's stable user ID and the linked wallet address.
 
 The orchestrator policy adapter reads the saved policy with
 `getUserPolicy: userPolicyStore.get`. The trusted host context supplies both
-`userId` and `walletId`; the adapter reads that pair once per resolved intent and
+`userId` and the resolved transaction account address; the adapter reads that pair once per resolved intent and
 uses unrestricted user settings if it has no policy. Rolling spending queries also include
 both IDs. Database-backed adapters must also receive
 `getAcrossWalletLimits: acrossWalletPolicyStore.get` so user-wide caps are checked.
@@ -256,6 +259,12 @@ returns `{ success: false, reason: 'CODE: explanation' }` on the first violation
    when both are configured for the same chain and asset (policy ID `26`).
 5. Across wallets, `monthlyTransLimitAcrossWallets` must be at least
    `dailyTransLimitAcrossWallets` for the same chain and asset (policy ID `27`).
+6. A wallet's monthly limit must also be at least its per-prompt limit (policy ID `28`)
+   and its per-transaction limit (policy ID `29`) when matching limits are configured.
+7. The across-wallet monthly limit must be at least each wallet's matching daily
+   (policy ID `30`), per-prompt (policy ID `31`), and per-transaction limit
+   (policy ID `32`). Both policy PUT routes check these relationships against all
+   saved wallets for the authenticated user before committing an update.
 
 Equal caps pass. A missing cap is not treated as zero. Token addresses match
 case-insensitively. The HTTP policy service calls these validators on the merged

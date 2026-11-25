@@ -86,7 +86,7 @@ function main(): number {
     const request: PolicyRequest = {
       requestId: 'req-manual-1',
       userId: TEST_USER,
-      walletId: TEST_WALLET,
+      walletAddress: TEST_WALLET,
       tasks: [
         {
           taskId: 'step-1',

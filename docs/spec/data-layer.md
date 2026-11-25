@@ -26,8 +26,8 @@ This module is the base the `core` daemon and its sibling processes are built on
 | [db/database.ts](../../core/src/db/database.ts) | 153 | Process-wide app-DB singleton + `query`/`queryOne`/`execute`/`transaction` + LRU statement cache |
 | [db/index.ts](../../core/src/db/index.ts) | 15 | Barrel |
 | [db/migrations.ts](../../core/src/db/migrations.ts) | 100 | Migration runner (`schema_migrations`), `MigrationError` |
-| [db/migrations/index.ts](../../core/src/db/migrations/index.ts) | 633 | `APP_MIGRATIONS` v1–v25 |
-| [across-wallet-policy.repository.ts](../../core/src/repositories/across-wallet-policy.repository.ts) | 33 | User-wide (`wallet_id='*'`) limits in `user_policy_configs` |
+| [db/migrations/index.ts](../../core/src/db/migrations/index.ts) | 633 | `APP_MIGRATIONS` v1–v29 |
+| [across-wallet-policy.repository.ts](../../core/src/repositories/across-wallet-policy.repository.ts) | 33 | User-wide (`wallet_address='*'`) limits in `user_policy_configs` |
 | [chat-history.repository.ts](../../core/src/repositories/chat-history.repository.ts) | 100 | Delete one chat's history (+ optionally its transaction rows) |
 | [execution-tickets/execution-tickets.repository.ts](../../core/src/repositories/execution-tickets/execution-tickets.repository.ts) | 514 | Execution tickets / steps over `execution_trxn_reference` + `trxn_status` + `simulation_results` |
 | [execution-tickets/index.ts](../../core/src/repositories/execution-tickets/index.ts) | 26 | Barrel |
@@ -387,6 +387,15 @@ A barrel. It re-exports the `database.ts` API, `MigrationError`, `runMigrations`
 | 23 | `create_phonebook_blocked` | `phonebook_blocked(PK(user_id, wallet_id, blocked_address), name default '')` + index `phonebook_blocked_lookup` |
 | 24 | `refactor_execution_tables_and_simulation_results` | Renames `orchestrator_runs` to `simulation_results`; creates `trxn_status` and `execution_trxn_reference`; copies `execution_ticket_steps ⨝ execution_tickets` rows into both (`trxn_status.id = ticket_id||':'||step_index`, `to_address = t.account_address`, `value='0'`, `asset_symbol='ETH'`); drops `execution_results`, `execution_ticket_steps`, `execution_tickets` |
 | 25 | `scope_calculator_references` | `calculator_references.user_id`, `.session_id` + index `calculator_references_scope`. Older rows keep NULL and become unreadable by the tool |
+| 26 | `create_auth_sessions` | Stores authenticated sessions |
+| 27 | `calculator_references_unique_per_chat` | Scopes calculator placeholder names to user and chat |
+| 28 | `execution_ticket_snapshots` | Stores the wallet handoff snapshot for a prepared execution |
+| 29 | `name_policy_wallet_address` | Renames `user_policy_configs.wallet_id` to `wallet_address`, preserving existing rows |
+
+Databases that recorded `name_policy_wallet_address` as version 28 in an earlier
+local build are reconciled at startup after checking their schema. The reconciliation
+creates the missing ticket snapshot table and records the canonical 28/29 names in
+one transaction.
 
 The resulting schema is in §5.1.
 
@@ -394,7 +403,7 @@ The resulting schema is in §5.1.
 
 - `ALL_WALLETS_KEY = '*'`.
 - `interface AcrossWalletPolicyStore { get(userId); update(userId, change) }`.
-- **`get(userId): AcrossWalletLimits|null`** (internal, also exposed): `SELECT policy_json FROM user_policy_configs WHERE user_id=? AND wallet_id='*'`, then `parseAcrossWalletLimits(JSON.parse(...), '<stored across-wallet limits>')`. It throws whatever the parser throws for invalid stored JSON.
+- **`get(userId): AcrossWalletLimits|null`** (internal, also exposed): `SELECT policy_json FROM user_policy_configs WHERE user_id=? AND wallet_address='*'`, then `parseAcrossWalletLimits(JSON.parse(...), '<stored across-wallet limits>')`. It throws whatever the parser throws for invalid stored JSON.
 - **`acrossWalletPolicyStore.update(userId, change)`**: inside `transaction()` it reads the current value, calls `change(current)` (which validates and may throw, causing a rollback), upserts the JSON with `updated_at=Date.now()`, and returns the new limits.
 
 ### 4.13 `repositories/chat-history.repository.ts`
@@ -531,9 +540,9 @@ A barrel: the six run functions, their types, `MAX_RUN_JSON_LENGTH`, `RunJsonErr
 
 ### 4.22 `repositories/user-policy.repository.ts`
 
-- `interface UserPolicyStore { get(userId, walletId); update(userId, walletId, change) }`.
-- **`get`**: `SELECT policy_json FROM user_policy_configs WHERE user_id=? AND wallet_id=lower(walletId)`, then `parseUserConfigurables(JSON.parse(...), '<stored policy>')`, or null.
-- **`userPolicyStore.update`**: in a transaction, reads, calls `change(current)` and upserts `(userId, lower(walletId), JSON, now)`. Returns the policy.
+- `interface UserPolicyStore { get(userId, walletAddress); update(userId, walletAddress, change) }`.
+- **`get`**: `SELECT policy_json FROM user_policy_configs WHERE user_id=? AND wallet_address=lower(walletAddress)`, then `parseUserConfigurables(JSON.parse(...), '<stored policy>')`, or null.
+- **`userPolicyStore.update`**: in a transaction, reads, calls `change(current)` and upserts `(userId, lower(walletAddress), JSON, now)`. Returns the policy.
 
 ### 4.23 `repositories/vault/vault.constants.ts`
 
@@ -796,7 +805,7 @@ All timestamps are unix **milliseconds** unless noted. ✓ marks a `CHECK(json_v
 | `tool_aborts` | `id INTEGER PK`, `tool NN`, `request_id`, `reason CHECK(NULL or length≤200)`, `duration_ms INT NN CHECK(≥0)`, `aborted_at INT NN` | `tool_aborts_tool(tool, aborted_at DESC)`, `tool_aborts_aborted_at(aborted_at DESC)` | `mcp/define_tool.ts` → `list-aborts` |
 | `trxn_status` | `id TEXT PK` (`<executionId>:<step>`), `chain_id INT NN`, `to_address NN`, `value NN`, `data`, `status NN CHECK(prepared/submitted/confirmed/reverted/mismatch/failed)`, `tx_hash UNIQUE`, `gas_fee`, `gas_used INT`, `block_number`, `nonce INT`, `reason_code`, `asset_symbol DEFAULT 'ETH'`, `balance_before`, `balance_after`, `amount_change`, `balance_changes_json ✓(nullable)`, `created_at NN`, `updated_at NN` | `trxn_status_hash(tx_hash)`, `trxn_status_state(status)` | execution-tickets repo |
 | `execution_trxn_reference` | `execution_id NN FK simulation_results ON DELETE CASCADE`, `trxn_id NN FK trxn_status ON DELETE CASCADE`, `step_index INT NN CHECK(1..10)`, `user_id NN`, `session_id NN`, `execution_status NN CHECK(awaiting_approval/approved/executing/succeeded/failed/rejected/expired)`, `step_count INT NN DEFAULT 1`, `executed_steps INT NN DEFAULT 0`, `reason_code`, `expires_at NN`, `created_at NN`, `updated_at NN` | PK(execution_id, step_index); `execution_trxn_ref_user(user_id, created_at DESC)`, `execution_trxn_ref_exec(execution_id)` | execution-tickets → transaction-history, chat-history |
-| `user_policy_configs` | `user_id NN`, `wallet_id NN` (lowercase address, or `'*'` = across-wallet), `policy_json NN ✓`, `updated_at NN` | PK(user_id, wallet_id) | user-policy, across-wallet-policy |
+| `user_policy_configs` | `user_id NN`, `wallet_address NN` (lowercase address, or `'*'` = across-wallet), `policy_json NN ✓`, `updated_at NN` | PK(user_id, wallet_address) | user-policy, across-wallet-policy |
 | `phonebook_contacts` | `user_id NN`, `name NN`, `address NN`, `created_at NN`, `updated_at NN` | PK(user_id, name) | phonebook |
 | `phonebook_blocked` | `user_id NN`, `wallet_id NN` (lowercase or `'*'`), `blocked_address NN` (lowercase), `name NN DEFAULT ''` | PK(user_id, wallet_id, blocked_address); `phonebook_blocked_lookup(user_id, wallet_id)` | phonebook |
 | `users` | `user_id TEXT PK` (UUID), `username NN UNIQUE` (normalized lowercase by auth), `password_hash NN` (`scrypt$salt$hash`), `created_at NN` | PK, UNIQUE | `DbUserStore` |
