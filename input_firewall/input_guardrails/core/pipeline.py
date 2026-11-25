@@ -134,6 +134,7 @@ class GuardrailPipeline:
                        'block_threshold': THRESHOLDS[request.source][1],
                        'entity_tags': sorted(counts), 'entity_counts': counts,
                        'placeholder_count': len(metadata),
+                       'placeholder_types': sorted({item['tag'] for item in metadata}),
                        'vault_committed': prepared is not None,
                        'duration_ms': round((monotonic() - started) * 1000, 3),
                    }})

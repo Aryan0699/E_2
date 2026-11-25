@@ -6,4 +6,4 @@ if _env_thresh is not None:
     _val = float(_env_thresh)
     THRESHOLDS = {Source.USER: (_val, _val), Source.EXTERNAL: (_val, _val)}
 else:
-    THRESHOLDS = {Source.USER: (0.50, 1.0), Source.EXTERNAL: (0.30, 1.0)}
+    THRESHOLDS = {Source.USER: (0.50, 0.70), Source.EXTERNAL: (0.30, 0.50)}

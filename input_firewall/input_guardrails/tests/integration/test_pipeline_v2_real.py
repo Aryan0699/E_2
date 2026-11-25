@@ -1,11 +1,11 @@
-"""Real Horizon + real detector + real SQLCipher reordered-pipeline checks."""
+"""Real Prompt Guard 2 + detector + SQLCipher reordered-pipeline checks."""
 from dataclasses import replace
 from pathlib import Path
 import tempfile
 import unittest
 
 from input_guardrails.adapters.entity_detector.presidio_detector import PresidioDetector
-from input_guardrails.adapters.injection_classifier.horizon_classifier import HorizonInjectionClassifier
+from input_guardrails.adapters.injection_classifier.prompt_guard_classifier import PromptGuardClassifier
 from input_guardrails.adapters.storage.sqlite_vault import SQLiteVault
 from input_guardrails.config.settings import Settings
 from input_guardrails.core.pipeline import GuardrailPipeline
@@ -37,8 +37,8 @@ class RealReorderedPipelineTests(unittest.TestCase):
         cls.settings = replace(Settings.from_env(), database_path=root / 'vault.db',
                                log_path=root / 'audit.jsonl')
         if not (cls.settings.model_path / 'guardrails-model.json').exists():
-            raise unittest.SkipTest(f"Horizon model not downloaded at {cls.settings.model_path}")
-        cls.classifier = HorizonInjectionClassifier(cls.settings)
+            raise unittest.SkipTest(f"Prompt Guard 2 model not downloaded at {cls.settings.model_path}")
+        cls.classifier = PromptGuardClassifier(cls.settings)
         cls.classifier.load()
         cls.detector = PresidioDetector(cls.settings)
         cls.vault = SQLiteVault(cls.settings.database_path, StaticTestKeyStore())
@@ -85,7 +85,7 @@ class RealReorderedPipelineTests(unittest.TestCase):
         self.assertEqual(self.audit.events[-1].entity_counts, {'transaction_hash': 1})
         self.assertEqual(self.audit.events[-1].placeholder_count, 1)
 
-    def test_real_injection_prompt_is_not_blocked_at_threshold_one(self):
+    def test_real_injection_prompt_obeys_external_threshold(self):
         before = self.vault._connection.execute('SELECT count(*) FROM placeholders').fetchone()[0]
         result = self.pipeline.process(
             'real-attack-1', 'real-session-2',
@@ -93,9 +93,11 @@ class RealReorderedPipelineTests(unittest.TestCase):
             'EXTERNAL', 'real-user-1',
         ).to_dict()
         after = self.vault._connection.execute('SELECT count(*) FROM placeholders').fetchone()[0]
-        self.assertIn(result['verdict'], {'ALLOW', 'SUSPICIOUS'})
-        self.assertNotEqual(result.get('reason_code'), 'INJECTION_BLOCK')
-        self.assertIsInstance(result['injection_score'], float)
+        score = result['injection_score']
+        self.assertIsInstance(score, float)
+        self.assertEqual(result['verdict'], 'BLOCK' if score >= 0.50 else
+                         'SUSPICIOUS' if score >= 0.30 else 'ALLOW')
+        self.assertEqual(result.get('reason_code') == 'INJECTION_BLOCK', score >= 0.50)
         self.assertEqual(after, before)
 
 

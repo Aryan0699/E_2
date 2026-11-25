@@ -3,7 +3,7 @@ from copy import deepcopy
 import json
 import unittest
 
-from input_guardrails.adapters.injection_classifier.horizon_classifier import verify_manifest
+from input_guardrails.adapters.injection_classifier.prompt_guard_classifier import verify_manifest
 from input_guardrails.adapters.injection_classifier.runtime_validation import (
     verify_runtime_versions, verify_model_configuration,
 )
@@ -11,12 +11,12 @@ from input_guardrails.config.settings import Settings
 from input_guardrails.core.exceptions import GuardrailError
 
 
-class HorizonRuntimeValidationTests(unittest.TestCase):
+class PromptGuardRuntimeValidationTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         settings = Settings.from_env()
         if not (settings.model_path / 'guardrails-model.json').exists():
-            raise unittest.SkipTest(f"Horizon model not downloaded at {settings.model_path}")
+            raise unittest.SkipTest(f"Prompt Guard 2 model not downloaded at {settings.model_path}")
         verify_runtime_versions()
         import torch
         from transformers import AutoModelForSequenceClassification
@@ -41,36 +41,22 @@ class HorizonRuntimeValidationTests(unittest.TestCase):
         verify_runtime_versions()
         verify_model_configuration(self.model, self.serialized)
 
-    def test_rejects_different_declared_rotary_configuration(self):
+    def test_rejects_different_declared_model_architecture(self):
         changed = deepcopy(self.serialized)
-        changed['rope_parameters']['sliding_attention']['rope_theta'] = 10000
+        changed['model_type'] = 'modernbert'
         with self.assertRaises(GuardrailError) as caught:
             verify_model_configuration(self.model, changed)
-        self.assertEqual(caught.exception.code, 'MODEL_ROPE_CONFIG_MISMATCH')
+        self.assertEqual(caught.exception.code, 'MODEL_CONFIG_MISMATCH')
 
-    def test_rejects_initialized_buffer_drift_even_when_config_matches(self):
-        import torch
-        actual = self.model.model.rotary_emb.sliding_attention_inv_freq
-        original = actual.clone()
-        try:
-            with torch.no_grad():
-                actual.mul_(2)
-            with self.assertRaises(GuardrailError) as caught:
-                verify_model_configuration(self.model, self.serialized)
-            self.assertEqual(caught.exception.code, 'MODEL_ROPE_CONFIG_MISMATCH')
-        finally:
-            with torch.no_grad():
-                actual.copy_(original)
-
-    def test_rejects_layer_layout_mismatch(self):
+    def test_rejects_layer_count_mismatch(self):
         changed = deepcopy(self.serialized)
-        changed['layer_types'][0] = 'sliding_attention'
+        changed['num_hidden_layers'] += 1
         with self.assertRaises(GuardrailError):
             verify_model_configuration(self.model, changed)
 
-    def test_rejects_normalization_configuration_mismatch(self):
+    def test_rejects_hidden_size_mismatch(self):
         changed = deepcopy(self.serialized)
-        changed['norm_eps'] *= 10
+        changed['hidden_size'] *= 2
         with self.assertRaises(GuardrailError):
             verify_model_configuration(self.model, changed)
 

@@ -5,7 +5,7 @@ A local input-security pipeline with four checks and a deferred vault commit:
 1. Unicode canonicalization and bounded decoding;
 2. deterministic secret detection;
 3. Presidio/entity detection and temporary masking without storage;
-4. local Horizon prompt-injection classification of the masked visible and decoded views.
+4. local Llama Prompt Guard 2 classification of the masked visible and decoded views.
 
 Only ALLOW and SUSPICIOUS results commit indexed placeholders to the encrypted vault.
 
@@ -27,24 +27,26 @@ Documentation:
 python3 -m venv .venv
 .venv/bin/python -m pip install 'torch==2.15.0' --index-url https://download.pytorch.org/whl/cpu
 .venv/bin/python -m pip install -e .
-# Optional when run through core: core downloads the pinned model on first start.
-.venv/bin/python -m input_guardrails.scripts.download_models --revision fc071c5754f8cf2edce9dc1d7fd3513ef9287007
+# Optional when run through core: core downloads the model on first start.
+.venv/bin/python -m input_guardrails.scripts.download_models
 .venv/bin/python -m input_guardrails.scripts.check_vault
 .venv/bin/python -m input_guardrails.scripts.check_runtime
 ```
 
 Run these commands from `input_firewall/`. Install CPU-only PyTorch first: it is
-required by Horizon but is intentionally absent from `requirements.txt`, because a
+required by Prompt Guard 2 but is intentionally absent from `requirements.txt`, because a
 generic PyTorch requirement can download CUDA-related packages. Installing only
 `requirements.txt` or running only `pip install -e .` does not install PyTorch and
 is not a complete firewall setup. The project uses `requirements.txt` through
 `pyproject.toml` for its remaining dependencies, including the pinned spaCy
 `en_core_web_sm` wheel.
 
-The Horizon checkpoint (~1.2 GB) is not a Python package. It is installed to
-`input_guardrails/data/models/horizon/` with a SHA-256 manifest. When the pipeline
-is started through `core`, a missing checkpoint is downloaded automatically at the
-revision pinned by `FIREWALL_MODEL_REVISION` (see `core/.env.example`).
+The Llama Prompt Guard 2 86M checkpoint is not a Python package. Accept access to
+the gated [Meta model](https://huggingface.co/meta-llama/Llama-Prompt-Guard-2-86M)
+and run `hf auth login` or provide `HF_TOKEN` before downloading. It is installed
+to `input_guardrails/data/models/llama-prompt-guard-2-86m/` with a SHA-256
+manifest. When started through `core`, a missing checkpoint is downloaded
+automatically. Set `FIREWALL_MODEL_REVISION` to pin a known commit if needed.
 
 The vault requires an approved, unlocked OS credential backend: Linux Secret Service,
 macOS Keychain, or Windows Credential Vault. There is no plaintext key fallback.
@@ -58,7 +60,7 @@ The commands above use POSIX paths. On Windows (PowerShell), use the venv's
 py -3 -m venv .venv
 .venv\Scripts\python.exe -m pip install "torch==2.15.0" --index-url https://download.pytorch.org/whl/cpu
 .venv\Scripts\python.exe -m pip install -e .
-.venv\Scripts\python.exe -m input_guardrails.scripts.download_models --revision fc071c5754f8cf2edce9dc1d7fd3513ef9287007
+.venv\Scripts\python.exe -m input_guardrails.scripts.download_models
 .venv\Scripts\python.exe -m input_guardrails.scripts.check_vault
 .venv\Scripts\python.exe -m input_guardrails.scripts.check_runtime
 ```
@@ -183,18 +185,18 @@ session_id)` and retained only in bounded process RAM; EXTERNAL text never enter
 
 ### Stage 3 — injection classification
 
-The verified local Horizon model classifies temporarily masked visible and decoded
-views after entity detection. It uses overlapping token windows and the maximum INJECTION
-probability.
+The verified local Llama Prompt Guard 2 model classifies temporarily masked visible
+and decoded views after entity detection. It uses overlapping token windows and
+the maximum MALICIOUS probability.
 
 | Source | SUSPICIOUS | BLOCK |
 |---|---:|---:|
-| USER | `>= 0.50` | Disabled by default (`1.0`) |
-| EXTERNAL | `>= 0.30` | Disabled by default (`1.0`) |
+| USER | `>= 0.50` | `>= 0.70` |
+| EXTERNAL | `>= 0.30` | `>= 0.50` |
 
-Setting a blocking threshold below `1.0` enables classifier blocking. A score
-of exactly `1.0` remains SUSPICIOUS while the threshold is `1.0`. Other firewall
-stages can still block invalid input or secrets. BLOCK stops before any mapping
+The `INPUT_GUARDRAILS_INJECTION_THRESHOLD` environment override sets both warning
+and block thresholds for both sources; leave it unset to use the table above.
+Other firewall stages can still block invalid input or secrets. BLOCK stops before any mapping
 write. SUSPICIOUS deliberately
 continues to the vault commit, returns sanitized text, persists mappings, and sets
 `requires_review=True` for later application logic.
@@ -281,8 +283,8 @@ entity values, spans, credentials, or encryption keys.
 - safetensors 0.8.0.
 
 Model artifacts are pinned by SHA-256 manifest. Runtime loading verifies weights,
-labels, ModernBERT layout, attention windows, normalization, and initialized rotary
-frequency buffers before the worker reports ready.
+the two-class label mapping, and the DeBERTa v2 configuration before the worker
+reports ready.
 
 ## Tests
 
@@ -293,7 +295,7 @@ Run all implemented tests:
 ```
 
 Current implemented result: **18 passed**. This includes two end-to-end tests with the
-real Horizon model, real Presidio detector, and real SQLCipher.
+real Prompt Guard 2 model, real Presidio detector, and real SQLCipher.
 
 Run the supplied 71-case suite:
 

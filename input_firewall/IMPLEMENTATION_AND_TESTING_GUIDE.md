@@ -36,12 +36,12 @@ Request
   -> Stage 1 Canonicalization
   -> Stage 2 Secret detection
   -> Stage 4 Presidio/entity detection + temporary masking (no write)
-  -> Stage 3 Horizon classification of masked views
+  -> Stage 3 Prompt Guard 2 classification of masked views
   -> Stage 4 indexed replacement + encrypted write, only for ALLOW/SUSPICIOUS
   -> GuardrailResponse + audit event
 ```
 
-A Stage-2 secret block never reaches Horizon. A Stage-3 injection block follows
+A Stage-2 secret block never reaches Prompt Guard 2. A Stage-3 injection block follows
 entity detection but never creates a mapping. Both ALLOW and SUSPICIOUS reach the commit;
 SUSPICIOUS retains `requires_review=True`.
 
@@ -49,7 +49,7 @@ SUSPICIOUS retains `requires_review=True`.
 |---|---|---|
 | API validation or busy-instance failure | Return BLOCK with a safe reason | No |
 | Stage 1 failure/limit | Return BLOCK | No |
-| Stage 2 detects a secret or fails | Return BLOCK; Horizon is not called | No |
+| Stage 2 detects a secret or fails | Return BLOCK; Prompt Guard 2 is not called | No |
 | Stage 4 preparation fails | Return BLOCK before classification | No |
 | Stage 3 returns BLOCK or fails | Return BLOCK with score and detected tags in logs | No |
 | Stage 3 returns SUSPICIOUS | Commit mappings and mark the response for review | Yes, if commit succeeds |
@@ -66,7 +66,7 @@ independently serialize allocation when multiple instances share a vault.
 `create_guardrail()` in `main.py` composes:
 
 1. `Settings`, including model/database/log paths and resource limits;
-2. `HorizonInjectionClassifier`, loaded lazily unless warmed explicitly;
+2. `PromptGuardClassifier`, loaded lazily unless warmed explicitly;
 3. `PresidioDetector`, using the local spaCy PERSON model;
 4. `SQLiteVault`, opened through SQLCipher with an OS-keyring key;
 5. `AuditLogger`, writing restricted metadata-only JSONL;
@@ -154,12 +154,12 @@ EXTERNAL inputs never enter history.
 The known narrative-prefix split-mnemonic gap remains and is documented by the one
 current smoke FAIL.
 
-## 5. Stage 3 — Horizon injection classification
+## 5. Stage 3 — Llama Prompt Guard 2 classification
 
 Files:
 
 - `stages/stage3_injection_detection.py`;
-- `adapters/injection_classifier/horizon_classifier.py`;
+- `adapters/injection_classifier/prompt_guard_classifier.py`;
 - `adapters/injection_classifier/runtime_validation.py`.
 
 Stage 3 receives temporary category-masked text, including decoded views:
@@ -169,11 +169,10 @@ Stage 3 receives temporary category-masked text, including decoded views:
 ```
 
 The persistent spawned worker verifies the pinned manifest, runtime versions, full
-weight loading, label mapping, ModernBERT configuration, layer layout, attention
-windows, normalization, and actual rotary-frequency buffers.
+weight loading, label mapping, DeBERTa v2 configuration, and a two-class head.
 
-Each view is tokenized into at most 2,048-token windows with 256-token overlap. The
-maximum INJECTION softmax probability across all windows/views becomes the request
+Each view is tokenized into at most 512-token windows with 64-token overlap. The
+maximum MALICIOUS softmax probability across all windows/views becomes the request
 score. No per-token probability is returned.
 
 The temporary markers contain category names but no entity values or session indexes.
@@ -183,8 +182,8 @@ are allocated only after the model accepts the prompt.
 Thresholds:
 
 ```text
-USER:     suspicious 0.50, block 1.00 (disabled)
-EXTERNAL: suspicious 0.30, block 1.00 (disabled)
+USER:     suspicious 0.50, block 0.70
+EXTERNAL: suspicious 0.30, block 0.50
 ```
 
 When a blocking threshold below `1.0` is configured, BLOCK raises
@@ -359,7 +358,7 @@ security verdict.
 | `config/thresholds.py` | Stage-3 source thresholds |
 | `stages/stage1_canonicalization.py` | Unicode/decoding |
 | `stages/stage2_secret_detection.py` | Secret and session-history checks |
-| `stages/stage3_injection_detection.py` | Horizon score-to-verdict logic |
+| `stages/stage3_injection_detection.py` | Prompt Guard 2 score-to-verdict logic |
 | `stages/stage4_entity_replacement.py` | Entity replacement and immediate persistence |
 | `adapters/injection_classifier/` | Local verified model worker |
 | `adapters/entity_detector/` | Presidio and deterministic validators |
@@ -385,7 +384,7 @@ Coverage includes:
 - Stage-4 detection before Stage 3, with no storage on a Stage-3 block;
 - SUSPICIOUS continuation and persistence;
 - five response identifiers and safe block reason;
-- real Horizon safe/injection end-to-end paths;
+- real Prompt Guard 2 safe/injection end-to-end paths;
 - five real model runtime/configuration drift checks;
 - all seven real detector categories;
 - number overlap prevention;
@@ -397,7 +396,7 @@ Coverage includes:
 
 The deterministic classifier used by three orchestration unit tests is test-only and
 does not claim classifier accuracy. Two integration tests and the smoke runner use the
-real local Horizon model.
+real local Prompt Guard 2 model.
 
 ### Real runtime checks
 
@@ -408,7 +407,7 @@ real local Horizon model.
 
 The completed vault check reported SQLCipher 4.20, zero integrity errors, schema
 version 4, three expected tables, `0600`/`0700` permissions, keyring round trip, and
-ordinary-SQLite rejection. Runtime initialization passed at pinned revision
+ordinary-SQLite rejection. Historical Horizon runtime initialization passed at pinned revision
 `fc071c5754f8cf2edce9dc1d7fd3513ef9287007` with Transformers 5.17.0.
 
 ### Supplied 71-case compatibility run
@@ -453,7 +452,7 @@ export INPUT_GUARDRAILS_LOG_PATH=/tmp/input_guardrails_reproduction/guardrails.j
   --output /tmp/input_guardrails_reproduction/smoke
 ```
 
-The local Horizon directory must already contain the pinned, manifest-checked model;
+The local Prompt Guard 2 directory must already contain the manifest-checked model;
 request handling does not silently download it. The OS keyring must be unlocked and
 use an approved secure backend. A new isolated database path receives a separate
 keyring account label and key.

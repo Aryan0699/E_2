@@ -140,8 +140,8 @@ def _instrument_stages(pipeline) -> None:
 def _build_pipeline(settings: Settings, worker: WorkerSettings, channel: StdioChannel):
     """Construct components one by one so a failure names the exact component."""
     from input_guardrails.adapters.entity_detector.presidio_detector import PresidioDetector
-    from input_guardrails.adapters.injection_classifier.horizon_classifier import (
-        HorizonInjectionClassifier,
+    from input_guardrails.adapters.injection_classifier.prompt_guard_classifier import (
+        PromptGuardClassifier,
     )
     from input_guardrails.audit.audit_logger import AuditLogger
     from input_guardrails.core.pipeline import GuardrailPipeline
@@ -168,7 +168,7 @@ def _build_pipeline(settings: Settings, worker: WorkerSettings, channel: StdioCh
         return value
 
     try:
-        classifier = step('injection_classifier', lambda: HorizonInjectionClassifier(settings))
+        classifier = step('injection_classifier', lambda: PromptGuardClassifier(settings))
         detector = step('entity_detector', lambda: PresidioDetector(settings))
         audit = step('audit_logger', lambda: AuditLogger(settings))
         vault = step('vault', lambda: IpcVault(
