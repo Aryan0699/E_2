@@ -17,7 +17,7 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 
 const EXPECTED_TOOLS = [
   'build_txn', 'build_smart_txn', 'get_sol_code', 'resolve', 'fiat_fetch',
-  'reference_calculator', 'get_abi', 'read_chain', 'extract', 'propose_transaction', 'execution_status',
+  'lookup_token', 'reference_calculator', 'get_abi', 'read_chain', 'extract', 'simulate_transaction',
 ];
 const USDC = '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48';
 

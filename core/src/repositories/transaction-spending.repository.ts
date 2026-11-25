@@ -11,7 +11,7 @@ interface SpendingRow {
 
 function total(input: {
   readonly userId: string;
-  readonly walletId?: string;
+  readonly walletAddress?: string;
   readonly chainId: number;
   readonly asset: string;
   readonly fromNs: bigint;
@@ -28,7 +28,7 @@ function total(input: {
         AND t.updated_at >= ? AND t.updated_at <= ?
         AND (? IS NULL OR lower(json_extract(r.final_json, '$.handoff.account.address')) = ?)`,
     [input.userId, input.chainId, Number(input.fromNs / 1_000_000n), Number(input.toNs / 1_000_000n),
-      input.walletId?.toLowerCase() ?? null, input.walletId?.toLowerCase() ?? null],
+      input.walletAddress?.toLowerCase() ?? null, input.walletAddress?.toLowerCase() ?? null],
   );
   let sum = 0n;
   for (const row of rows) {

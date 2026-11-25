@@ -25,7 +25,7 @@ function request(recipient = bob, amount = '100'): PolicyRequest {
   return {
     requestId: 'r1',
     userId: 'u1',
-    walletId: 'wallet-1',
+    walletAddress: alice,
     tasks: [
       {
         taskId: 't1',

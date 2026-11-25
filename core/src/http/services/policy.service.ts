@@ -8,6 +8,7 @@ import {
 } from '../../policy/config-loader.js';
 import type { AcrossWalletLimits, UserConfigurables } from '../../policy/policy.types.js';
 import { validateAcrossWalletLimits, validatePolicyLimits } from '../../policy/policy_validator.js';
+import { policyIdForCode } from '../../policy/policy.utils.js';
 import type { AcrossWalletPolicyStore } from '../../repositories/across-wallet-policy.repository.js';
 import type { UserPolicyStore } from '../../repositories/user-policy.repository.js';
 
@@ -22,11 +23,6 @@ export type PolicySaveResult =
 export type AcrossWalletSaveResult =
   | { readonly success: true; readonly limits: AcrossWalletLimits }
   | { readonly success: false; readonly reason: string; readonly policyId: number };
-
-const INITIAL_FIELDS = [
-  'supportedOperations', 'allowedChains', 'maximumTransactionAmounts', 'maximumPromptAmounts',
-  'maximumGasCosts', 'dailySpendingLimits', 'monthlySpendingLimits',
-] as const;
 
 class PolicyRejected extends Error {
   constructor(readonly reason: string, readonly policyId: number) {
@@ -57,7 +53,7 @@ export function createPolicyService(store: UserPolicyStore, acrossStore: AcrossW
               ...current,
               ...changes,
             }, '<across-wallet policy update>');
-            const validation = validateAcrossWalletLimits(candidate);
+            const validation = validateAcrossWalletLimits(candidate, store.listForUser(userId));
             if (!validation.success) throw new PolicyRejected(validation.reason, validation.policyId ?? 0);
             return candidate;
           } catch (error) {
@@ -72,22 +68,15 @@ export function createPolicyService(store: UserPolicyStore, acrossStore: AcrossW
       }
     },
 
-    get(userId: string, walletId: string): VisiblePolicy | null {
-      const policy = store.get(userId, walletId);
+    get(userId: string, walletAddress: string): VisiblePolicy | null {
+      const policy = store.get(userId, walletAddress);
       return policy ? visible(policy) : null;
     },
 
-    update(userId: string, walletId: string, input: PolicyUpdate): PolicySaveResult {
+    update(userId: string, walletAddress: string, input: PolicyUpdate): PolicySaveResult {
       const changes = PolicyUpdateSchema.parse(input);
       try {
-        const saved = store.update(userId, walletId, (current) => {
-          if (!current) {
-            const missing = INITIAL_FIELDS.filter((field) => changes[field] === undefined);
-            if (missing.length > 0) {
-              throw new PolicyRejected(`Initial policy is missing: ${missing.join(', ')}.`, 0);
-            }
-          }
-
+        const saved = store.update(userId, walletAddress, (current) => {
           let candidate: UserConfigurables;
           try {
             candidate = parseUserConfigurables({
@@ -103,11 +92,18 @@ export function createPolicyService(store: UserPolicyStore, acrossStore: AcrossW
             }, '<policy update>');
           } catch (error) {
             if (!(error instanceof PolicyConfigError)) throw error;
-            throw new PolicyRejected(error.issues.join('; '), 0);
+            throw new PolicyRejected(error.issues.join('; '), policyIdForCode('INVALID_POLICY_LIMIT'));
           }
 
           const validation = validatePolicyLimits(candidate);
           if (!validation.success) throw new PolicyRejected(validation.reason, validation.policyId ?? 0);
+          const across = acrossStore.get(userId);
+          if (across) {
+            const sharedValidation = validateAcrossWalletLimits(across, [{ walletAddress, policy: candidate }]);
+            if (!sharedValidation.success) {
+              throw new PolicyRejected(sharedValidation.reason, sharedValidation.policyId ?? 0);
+            }
+          }
           return candidate;
         });
         return { success: true, policy: visible(saved) };

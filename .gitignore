@@ -30,3 +30,6 @@ core/data/
 # Local policy settings may contain contacts and user-specific limits.
 core/config/user-configurables.json
 core/config/phone-book.json
+
+# Scratch notes
+.me*

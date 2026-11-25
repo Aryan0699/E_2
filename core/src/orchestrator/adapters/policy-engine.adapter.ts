@@ -26,14 +26,14 @@ export interface PolicyEngineAdapterOptions {
   /** Fixed policy for CLI/tests. */
   readonly user?: UserConfigurables;
   /** Database-backed policy lookup for authenticated requests. */
-  readonly getUserPolicy?: (userId: string, walletId: string) => UserConfigurables | null;
+  readonly getUserPolicy?: (userId: string, walletAddress: string) => UserConfigurables | null;
   /** User-wide limits must be supplied alongside database-backed wallet policies. */
   readonly getAcrossWalletLimits?: (userId: string) => AcrossWalletLimits | null;
   /** Fixed user-wide limits for CLI/tests. */
   readonly acrossWallets?: AcrossWalletLimits;
   readonly phoneBook?: PhoneBook;
   /** Dynamic phonebook lookup for authenticated requests (e.g. from database). */
-  readonly getPhoneBook?: (userId: string, walletId: string) => PhoneBook;
+  readonly getPhoneBook?: (userId: string, walletAddress: string) => PhoneBook;
   /** Required when rolling 24-hour limits are configured. */
   readonly history?: TransactionHistoryReader;
   readonly nowNs?: () => bigint;
@@ -65,10 +65,11 @@ export function createPolicyEngineAdapter(options: PolicyEngineAdapterOptions): 
   };
   const userFor = (intent: ExecutionIntent, context: HostContext): UserConfigurables => {
     if (options.user) return options.user;
-    const key = JSON.stringify([context.userId, context.walletId.toLowerCase()]);
+    const walletAddress = intent.account.address.toLowerCase();
+    const key = JSON.stringify([context.userId, walletAddress]);
     const byIdentity = snapshots.get(intent);
     if (byIdentity?.has(key)) return byIdentity.get(key)!;
-    const policy = options.getUserPolicy!(context.userId, context.walletId) ?? unrestricted;
+    const policy = options.getUserPolicy!(context.userId, walletAddress) ?? unrestricted;
     if (byIdentity) byIdentity.set(key, policy);
     else snapshots.set(intent, new Map([[key, policy]]));
     return policy;
@@ -96,7 +97,7 @@ export function createPolicyEngineAdapter(options: PolicyEngineAdapterOptions): 
       const user = userFor(resolvedIntent, context);
       const request = toPolicyRequest(resolvedIntent, context, [stepIndex]);
       const phoneBook =
-        options.getPhoneBook?.(context.userId, context.walletId) ??
+        options.getPhoneBook?.(context.userId, resolvedIntent.account.address.toLowerCase()) ??
         options.phoneBook ??
         { version: '1', blocked: [] };
       return decide('pre_policy', stepIndex, resolvedIntent.requestId, evaluatePrePolicy(request, user, phoneBook));
@@ -118,7 +119,7 @@ export function toPolicyRequest(
   return {
     requestId: intent.requestId,
     userId: context.userId,
-    walletId: context.walletId,
+    walletAddress: intent.account.address.toLowerCase(),
     tasks: stepIndexes.map((stepIndex) => toPolicyTask(intent, stepIndex)),
   };
 }

@@ -12,11 +12,7 @@ import { referenceCalculator, ReferenceCalculatorSchema } from "./mcp_tools/refe
 import { getAbi, GetAbiSchema } from "./mcp_tools/get_abi.js";
 import { readChain, ReadChainSchema, READ_CHAIN_DESCRIPTION } from "./mcp_tools/read_chain.js";
 import { extract, ExtractSchema } from "./mcp_tools/extract.js";
-import { proposeTransaction, ProposeTransactionSchema } from "./mcp_tools/propose_transaction.js";
-import { executionStatus, ExecutionStatusSchema } from "./mcp_tools/execution_status.js";
 import { simulateTransaction, SimulateTransactionSchema } from "./mcp_tools/simulate_transaction.js";
-import { simulationResult, SimulationResultSchema } from "./mcp_tools/simulation_result.js";
-import { executionTransactions, ExecutionTransactionsSchema } from "./mcp_tools/execution_transactions.js";
 
 export const tools: ToolDef[] = [
   defineTool({
@@ -25,7 +21,8 @@ export const tools: ToolDef[] = [
     description:
       "Builds an unsigned Ethereum transaction object for a native ETH transfer. " +
       "Use when the user wants to send ETH to a recipient. 'to' is a 0x address or a " +
-      "registered reference name. Returns JSON with 'to' and 'value' (hex wei). " +
+      "registered reference name. The amount is a decimal string in ETH. In a signed-in chat turn, returns 'draftId' " +
+      "to pass alone to simulate_transaction. Direct calls outside a chat turn return 'to' and 'value' (hex wei). " +
       "Does not sign or broadcast; the user confirms in their wallet.",
     inputSchema: BuildTxnSchema.shape,
     handler: buildTxn,
@@ -130,62 +127,14 @@ export const tools: ToolDef[] = [
     handler: extract,
   }),
   defineTool({
-    name: "propose_transaction",
-    usesDb: true,
-    description:
-      "Sends ETH or tokens for the user by proposing the transaction for their approval: every step is checked " +
-      "against the user's policies and simulated on a private copy of the chain, then the user signs it in their " +
-      "own wallet. Use when the user wants to send or call something on chain. steps run in " +
-      "order, each on top of the previous ones; values may be 0x addresses or saved placeholders. " +
-      "Does NOT approve, sign or send: on status awaiting_signature, tell the user to review and confirm in their " +
-      "app, and keep the ticketId to check progress with execution_status. Steps that would fail on chain are " +
-      "removed automatically and listed in droppedSteps (stepIndex, reasonCode): tell the user which steps were " +
-      "removed and why; the rest were checked again without them. Any other status is a stop: explain it using " +
-      "the stage and reasonCode, never retry with different values to get around a deny.",
-    inputSchema: ProposeTransactionSchema.shape,
-    handler: proposeTransaction,
-  }),
-  defineTool({
-    name: "execution_status",
-    description:
-      "Shows how far a proposed transaction has got after the user's review: status (awaiting_approval, " +
-      "approved, executing, succeeded, failed, rejected, expired), stepCount, executedSteps and reasonCode. " +
-      "Pass the ticketId from propose_transaction. Read-only; you cannot approve or send through it.",
-    inputSchema: ExecutionStatusSchema.shape,
-    handler: executionStatus,
-  }),
-  defineTool({
     name: "simulate_transaction",
     usesDb: true,
     description:
-      "Shows what a transfer or contract call would do without proposing it (dry run): checks it against the " +
-      "user's policies and simulates every step on a private copy of the chain. Same arguments as propose_transaction. Use when the user asks what would " +
-      "happen, whether something would go through, or wants to test before sending. Nothing is created that the " +
-      "user could approve or sign. On status simulation_passed, report the simulation digest and droppedSteps; to " +
-      "actually send it, call propose_transaction with the same arguments. Any other status: explain it using the " +
-      "stage and reasonCode; never retry with different values to get around a deny. Keep the simulationId to " +
-      "look the result up again with simulation_result.",
+      "Checks a transfer against the user's policies and runs it on a private copy of the chain. Pass draftId alone " +
+      "when build_txn created a draft, or provide inline steps for other supported transfers. Inline steps run in order; values may be 0x " +
+      "addresses or saved placeholders. Core creates a wallet ticket for an eligible send-mode simulation. " +
+      "A dry run only saves the result. Report the verdict and stop after this call.",
     inputSchema: SimulateTransactionSchema.shape,
     handler: simulateTransaction,
-  }),
-  defineTool({
-    name: "simulation_result",
-    description:
-      "Looks up a stored simulation for this user: pass a simulationId from simulate_transaction or a ticketId " +
-      "from propose_transaction. kind is dry_run (never signable) or proposal (has a ticket: follow it with " +
-      "execution_status). Omit simulationId to list the user's most recent simulations (limit, default 5). " +
-      "Statuses and codes only. Read-only.",
-    inputSchema: SimulationResultSchema.shape,
-    handler: simulationResult,
-  }),
-  defineTool({
-    name: "execution_transactions",
-    description:
-      "Shows each transaction of a proposed execution, in order: stepIndex, status (not_sent, submitted, " +
-      "confirmed, reverted, mismatch) and reasonCode, plus the overall status like execution_status. Pass the " +
-      "ticketId from propose_transaction. Use when the user asks which steps went through or which one failed. " +
-      "Read-only; you cannot approve or send through it.",
-    inputSchema: ExecutionTransactionsSchema.shape,
-    handler: executionTransactions,
   }),
 ];

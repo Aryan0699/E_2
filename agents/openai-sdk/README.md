@@ -64,15 +64,10 @@ restart — no code changes.
 defaults run `core/src/mcp/server.ts` with `core/.env`. The child process does not
 inherit this app's environment, so the LLM key never reaches the MCP server.
 
-The reviewed `.env.example` list includes public reads plus the context-bound proposal/status tools:
-`read_chain`, `get_abi`, `get_sol_code`, `fiat_fetch`, `propose_transaction`, `simulate_transaction`,
-`simulation_result`, `execution_status`, and `execution_transactions`. Proposal tools can prepare and store a
-ticket but cannot approve, sign, or broadcast.
-
-Keep `build_txn`, `build_smart_txn`, `resolve`, `reference_calculator`, and `extract` out of the model-facing list
-unless their separate risks are deliberately accepted. In particular, `extract` does not yet block private/internal
-network destinations. At revision `0785cfe`, the source-code default list is broader than `.env.example`, so
-`npm run test:offline` fails its allowlist assertion. Fix that default rather than weakening the assertion.
+The source defaults match `.env.example`: transaction builders, reference and token lookups, public reads,
+and `simulate_transaction`. In chat, a passing simulation can prepare a ticket for the connected wallet
+to sign. Override the allowlist in `.env` if a deployment needs fewer tools.
+In particular, `extract` does not yet block private/internal network destinations.
 
 ## Storage (`STORE`)
 

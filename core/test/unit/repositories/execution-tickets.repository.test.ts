@@ -18,6 +18,8 @@ import {
   transitionExecutionTicket,
 } from '../../../src/repositories/execution-tickets/index.js';
 import { saveOrchestratorRun } from '../../../src/repositories/orchestrator-runs/index.js';
+import { transactionHistoryRepository } from '../../../src/repositories/transaction-history.repository.js';
+import { transactionSpendingRepository } from '../../../src/repositories/transaction-spending.repository.js';
 import { hashExecutionIntent } from '../../../src/simulator/index.js';
 import { StaticKeyProvider, testConfig, testLogger } from '../../helpers.js';
 import { CONTEXT, Harness, RESOLVED, SECRET_ACCOUNT, UNRESOLVED } from '../orchestrator/fakes.js';

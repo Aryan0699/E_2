@@ -211,6 +211,25 @@ test('declining in the wallet rejects the ticket; another wallet error does not'
   assert.ok(!broken.calls.some((call) => call.startsWith('reject')));
 });
 
+test('rejecting a later signature preserves the confirmed step and stops subsequent prompts', async () => {
+  const original = baseTicket();
+  const backend = new FakeBackend({
+    ...original, stepCount: 3,
+    transactionRequests: [...original.transactionRequests, { ...original.transactionRequests[0]!, stepIndex: 3 }],
+  });
+  const wallet = new FakeWallet();
+  const sendTransaction = wallet.sendTransaction;
+  let prompts = 0;
+  wallet.sendTransaction = (parameters) => {
+    if (++prompts === 2) return Promise.reject(Object.assign(new Error('User rejected'), { code: 4001 }));
+    return sendTransaction(parameters);
+  };
+  assert.equal((await runTicket(backend.update, deps(backend, wallet))).outcome, 'rejected_in_wallet');
+  assert.equal(prompts, 2);
+  assert.equal(backend.ticket.executedSteps, 1);
+  assert.equal(backend.steps[0]?.status, 'confirmed');
+});
+
 test('if the hash cannot be reported, it is kept, and running again reports it instead of sending twice', async () => {
   const backend = new FakeBackend();
   const wallet = new FakeWallet();

@@ -345,9 +345,9 @@ test("resolve does not start the resolver for a cancelled call", async () => {
 
 // ─── Abort records ───────────────────────────────────────────────────────────
 
-test("exactly the five database tools are marked usesDb", () => {
+test("tools that use the database are marked usesDb", () => {
   const dbTools = tools.filter((t) => t.usesDb).map((t) => t.name).sort();
-  assert.deepEqual(dbTools, ["build_smart_txn", "build_txn", "get_sol_code", "reference_calculator", "resolve"]);
+  assert.deepEqual(dbTools, ["build_smart_txn", "build_txn", "get_sol_code", "read_chain", "reference_calculator", "resolve"]);
 });
 
 test("an aborted database tool is printed and stored in tool_aborts", async (t) => {

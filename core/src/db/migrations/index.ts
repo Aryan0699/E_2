@@ -674,4 +674,23 @@ export const APP_MIGRATIONS: readonly Migration[] = [
       CREATE INDEX calculator_references_scope ON calculator_references(user_id, session_id);
     `),
   },
+  {
+    version: 28,
+    name: 'execution_ticket_snapshots',
+    up: (db) => db.exec(`
+      CREATE TABLE execution_ticket_snapshots (
+        execution_id TEXT PRIMARY KEY REFERENCES simulation_results(id) ON DELETE CASCADE,
+        snapshot_json TEXT NOT NULL CHECK (json_valid(snapshot_json))
+      );
+    `),
+  },
+  {
+    version: 29,
+    name: 'name_policy_wallet_address',
+    // wallet_id has always stored the lowercase wallet address. Preserve all
+    // wallet policies and the '*' user-wide policy row while naming it accurately.
+    up: (db) => db.exec(`
+      ALTER TABLE user_policy_configs RENAME COLUMN wallet_id TO wallet_address;
+    `),
+  },
 ];
