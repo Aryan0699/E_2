@@ -1,35 +1,21 @@
 // reference-gate.ts
-// The model only ever sees placeholders: <Placeholder_Public_address1> from the input firewall,
-// <Resolved1> from the resolve step, or <Placeholder_NumberN> results of reference_calculator
-// (looked up in calculator_references). Tools need real values. This gate sits on every tool
-// call the agent makes:
-//
-//   args in:   <Placeholder_Public_address1> → resolve (records a row in tool_resolutions) → real value
-//   output:    real values this chat knows → their placeholders again, before the model reads it
+// The model sees placeholders from the firewall, phonebook resolve tool, and calculator.
+// This gate replaces saved placeholders with real values in tool arguments and masks
+// known values in tool output before the model reads it.
 //
 // Scope is always the chat's owner and chat session, from the verified host, never the model.
 
-import type { MappingFilter, MappingRow, ResolutionFilter, ResolutionRow, ResolutionScope } from '../repositories/vault/index.js';
-import type { ResolveResponse } from '../tools/resolve_tool/src/types.js';
-import { PLACEHOLDER_PREFIX, type Category } from '../tools/resolve_tool/src/types.js';
+import type { MappingFilter, MappingRow, ResolutionScope } from '../repositories/vault/index.js';
 import type { ChatScope, ReferenceGate } from './agent-runtime.js';
 
 /** Vault reads the gate needs; VaultRepository satisfies it. */
 export interface ReferenceVault {
-  findResolutions(scope: ResolutionScope, names: readonly string[]): readonly ResolutionRow[];
+  findMappingsByName(scope: ResolutionScope, names: readonly string[]): readonly MappingRow[];
   listMappings(filter: MappingFilter): MappingRow[];
-  listResolutions(filter: ResolutionFilter): ResolutionRow[];
-}
-
-/** The resolve step (ResolveTool over VaultResolveStore in production). */
-export interface Resolver {
-  call(args: { placeholder: string; tag: Category }, context: { userId: string; sessionId: string; source: 'USER' }): Promise<ResolveResponse>;
 }
 
 const TOKEN = /<([A-Za-z_]+?)([1-9]\d{0,8})>/g;
-const CATEGORY_BY_PREFIX = new Map<string, Category>(
-  (Object.entries(PLACEHOLDER_PREFIX) as [Category, string][]).map(([category, prefix]) => [prefix, category]),
-);
+const KNOWN_REFERENCE = /^<(?:Placeholder_(?:Eth_name|Contact_name|Phone_number|Email_id|Public_address|Transaction_hash|Number)|Resolved)[1-9]\d*>$/;
 /** Values this short (or numbers) would mask unrelated text, e.g. every "5" in a tool's output. */
 const MIN_MASK_LENGTH = 6;
 const MAX_ROWS = 10_000;
@@ -80,10 +66,9 @@ export function formatCalcArg(value: number): string | null {
 
 export function createReferenceGate(deps: {
   vault: ReferenceVault;
-  resolver: Resolver;
   calcResults?: CalcResultLookup;
 }): ReferenceGate {
-  const { vault, resolver, calcResults } = deps;
+  const { vault, calcResults } = deps;
 
   return {
     async resolveArgs(args, scope) {
@@ -94,19 +79,11 @@ export function createReferenceGate(deps: {
       if (tokens.size === 0) return { ok: true, args };
 
       const context = { userId: scope.userId, sessionId: scope.chatSessionId, source: 'USER' as const };
-      // Firewall placeholder → <ResolvedN>, via the resolve step (idempotent; writes tool_resolutions).
-      const resolvedName = new Map<string, string>();
-      // Calculator result → its value directly (app.db; no resolve step, no tool_resolutions row).
+      // Calculator results live in app.db; other references live in the vault.
       const calcValue = new Map<string, string>();
       for (const token of tokens) {
-        const [, prefix] = /^<([A-Za-z_]+?)[1-9]\d*>$/.exec(token)!;
-        if (prefix === 'Resolved') {
-          resolvedName.set(token, token);
-          continue;
-        }
-        const tag = CATEGORY_BY_PREFIX.get(prefix!);
-        if (!tag) continue; // not a placeholder we know; leave the text alone
-        if (tag === 'number' && calcResults) {
+        if (!KNOWN_REFERENCE.test(token)) continue;
+        if (token.startsWith('<Placeholder_Number') && calcResults) {
           const saved = calcResults.find(scope, token);
           if (saved !== undefined) {
             const arg = formatCalcArg(saved);
@@ -115,27 +92,21 @@ export function createReferenceGate(deps: {
             continue;
           }
         }
-        const res = await resolver.call({ placeholder: token, tag }, context);
-        if (res.status !== 'SUCCESS' || !res.resolvedPlaceholder) {
-          const reason = res.unresolvedReason ?? res.errorCode ?? 'UNRESOLVED';
-          return fail('REFERENCE_NOT_RESOLVED', `${token} could not be resolved (${reason}).`);
-        }
-        resolvedName.set(token, res.resolvedPlaceholder);
       }
-      if (resolvedName.size === 0 && calcValue.size === 0) return { ok: true, args };
-
-      // <ResolvedN> → real value, scoped to this user + chat.
-      const rows = resolvedName.size > 0 ? vault.findResolutions(context, [...new Set(resolvedName.values())]) : [];
-      const valueOf = new Map(rows.map((row) => [row.resolved_placeholder, row.resolved_value]));
-      for (const [token, name] of resolvedName) {
-        if (!valueOf.has(name)) return fail('REFERENCE_NOT_FOUND', `${token} is not a known reference in this chat.`);
+      const vaultNames = [...tokens].filter((token) => KNOWN_REFERENCE.test(token) && !calcValue.has(token));
+      const rows = vaultNames.length ? vault.findMappingsByName(context, vaultNames) : [];
+      const valueOf = new Map(rows.map((row) => [row.placeholder_name, row.placeholder_value]));
+      for (const token of vaultNames) {
+        if (!valueOf.has(token)) return fail('REFERENCE_NOT_FOUND', `${token} is not a known reference in this chat.`);
+        if (rows.find((row) => row.placeholder_name === token)?.tag === 'contact_name') {
+          return fail('CONTACT_NEEDS_RESOLUTION', `${token} is a contact name. Call resolve to look it up in the phonebook first.`);
+        }
       }
       const realArgs = replaceStrings(args, (s) =>
         s.replace(TOKEN, (token) => {
           const saved = calcValue.get(token);
           if (saved !== undefined) return saved;
-          const name = resolvedName.get(token);
-          return name ? valueOf.get(name)! : token;
+          return valueOf.get(token) ?? token;
         }),
       ) as Record<string, unknown>;
       return { ok: true, args: realArgs };
@@ -147,10 +118,6 @@ export function createReferenceGate(deps: {
       const placeholderOf = new Map<string, string>();
       for (const row of vault.listMappings(filter)) {
         if (row.source === 'USER' && row.tag !== 'number') placeholderOf.set(row.placeholder_value.toLowerCase(), row.placeholder_name);
-      }
-      for (const row of vault.listResolutions(filter)) {
-        // e.g. alice.eth's address → <Placeholder_Eth_name1>, so the model can keep referring to it.
-        if (row.source === 'USER' && row.tag !== 'number') placeholderOf.set(row.resolved_value.toLowerCase(), row.source_placeholder);
       }
       const values = [...placeholderOf.keys()].filter((v) => v.length >= MIN_MASK_LENGTH).sort((a, b) => b.length - a.length);
       if (values.length === 0) return text;

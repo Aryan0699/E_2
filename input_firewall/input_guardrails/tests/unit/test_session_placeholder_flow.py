@@ -54,9 +54,9 @@ class SessionPlaceholderFlowTests(unittest.TestCase):
         self.assertEqual(self.run_stage('p1', 'Send to Aryan'), 'Send to <Placeholder_Contact_name1>')
         self.assertEqual(self.run_stage('p2', 'Send to Aryan'), 'Send to <Placeholder_Contact_name2>')
 
-    def test_retrying_the_same_prompt_reuses_its_placeholder(self):
+    def test_retrying_the_same_prompt_allocates_a_new_placeholder(self):
         self.assertEqual(self.run_stage('p1', 'Send to Aryan'), 'Send to <Placeholder_Contact_name1>')
-        self.assertEqual(self.run_stage('p1', 'Send to Aryan'), 'Send to <Placeholder_Contact_name1>')
+        self.assertEqual(self.run_stage('p1', 'Send to Aryan'), 'Send to <Placeholder_Contact_name2>')
 
     def test_new_session_restarts_counters(self):
         self.assertEqual(self.run_stage('p1', 'Send to Aryan'), 'Send to <Placeholder_Contact_name1>')

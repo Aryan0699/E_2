@@ -15,7 +15,7 @@ import { ToolError, cancelled, invalidInput, throwIfAborted } from "../utils/err
 /** Reason stored on a ticket that was saved after the user had already stopped the run. */
 export const RUN_CANCELLED_REASON = "run_cancelled";
 
-// Values may be real (0x addresses, decimal strings) or references such as <Resolved1>; the trusted resolver
+// Values may be real (0x addresses, decimal strings) or saved placeholders; the trusted resolver
 // replaces references, and the orchestrator validates the result strictly. Kinds and account types come from the
 // intent schema, so a new step kind needs no change here.
 const STEP_KINDS = ExecutionStepSchema.options.map((option) => option.shape.kind.value) as [string, ...string[]];
@@ -24,7 +24,7 @@ const Value = z.string().trim().min(1).max(256);
 
 const ProposedStepSchema = z.object({
   kind: z.enum(STEP_KINDS),
-  to: Value.describe("Recipient (native_transfer) or token/contract address (other kinds): 0x address or a <ResolvedN> reference."),
+  to: Value.describe("Recipient (native_transfer) or token/contract address (other kinds): 0x address or a saved public-address placeholder."),
   value: Value.describe("Wei as a decimal string (\"0\" for token transfers), or a reference."),
   data: z.string().trim().max(20_000).optional().describe("Calldata (0x...). Omit for a plain native transfer."),
   gas: Value.optional(),

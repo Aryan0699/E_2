@@ -172,7 +172,10 @@ export class ChatService {
       let check: FirewallResult;
       this.#pendingFirewall += 1;
       try {
-        check = await this.#d.firewall.run({ userId, sessionId: chatSessionId, prompt: text, source: 'USER', promptId: turnId });
+        check = await this.#d.firewall.run({
+          userId, sessionId: chatSessionId, ...(walletAddress ? { walletAddress } : {}),
+          prompt: text, source: 'USER', promptId: turnId,
+        });
       } finally {
         this.#pendingFirewall -= 1;
       }

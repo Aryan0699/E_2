@@ -324,18 +324,20 @@ test("reference_calculator writes no row when cancelled before saving", async (t
 test("resolve does not start the resolver for a cancelled call", async () => {
   let called = false;
   configureResolveMcpRuntime({
-    resolver: {
-      async call() {
+    getVault: () => ({
+      findMappingsByName: () => [],
+      addPhonebookAddress() {
         called = true;
         throw new Error("must not be called");
       },
-    },
-    getContext: () => ({ userId: "u1", sessionId: "s1", source: "USER" }) as never,
+    }),
+    getContact: () => ({ address: '0x2222222222222222222222222222222222222222' }),
+    getIdentity: () => ({ userId: 'u1', sessionId: 's1', walletAddress: '0x1111111111111111111111111111111111111111' }),
   });
   const controller = new AbortController();
   controller.abort("stop");
   await assert.rejects(
-    resolveMcp({ placeholder: "<Placeholder_Contact_name1>", tag: "contact_name" }, { signal: controller.signal }),
+    resolveMcp({ name: "Aryan" }, { signal: controller.signal }),
     (e: unknown) => e instanceof ToolError && e.code === "CANCELLED",
   );
   assert.equal(called, false);

@@ -58,9 +58,9 @@ export const tools: ToolDef[] = [
     name: "resolve",
     usesDb: true, // looks up or writes app data; aborts are recorded in tool_aborts
     description:
-      "Resolves one typed, session-scoped placeholder into an opaque <ResolvedN> placeholder. " +
-      "The authenticated user, session, and source are supplied by the trusted host. " +
-      "Raw resolved values are never returned to the model.",
+      "If a recipient is a plain contact name or <Placeholder_Contact_nameN>, call resolve first. " +
+      "Pass that exact value in the name field. On SUCCESS, use the returned <Placeholder_Public_addressN> " +
+      "in later tool calls. If the name is not found, ask the user for a wallet address or ENS name.",
     inputSchema: ResolveMcpSchema.shape,
     handler: resolveMcp,
   }),
@@ -134,7 +134,7 @@ export const tools: ToolDef[] = [
       "Sends ETH or tokens for the user by proposing the transaction for their approval: every step is checked " +
       "against the user's policies and simulated on a private copy of the chain, then the user signs it in their " +
       "own wallet. Use when the user wants to send or call something on chain. steps run in " +
-      "order, each on top of the previous ones; values may be 0x addresses or <ResolvedN> references from resolve. " +
+      "order, each on top of the previous ones; values may be 0x addresses or saved placeholders. " +
       "Does NOT approve, sign or send: on status awaiting_signature, tell the user to review and confirm in their " +
       "app, and keep the ticketId to check progress with execution_status. Steps that would fail on chain are " +
       "removed automatically and listed in droppedSteps (stepIndex, reasonCode): tell the user which steps were " +

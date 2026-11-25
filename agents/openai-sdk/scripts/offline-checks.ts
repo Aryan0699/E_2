@@ -462,6 +462,11 @@ import type { MCPServer } from "@openai/agents";
     assert.equal(seen.length, before + 1);
     assert.deepEqual(seen.at(-1), { args: { expression: "<Placeholder_Number1> + <Placeholder_Number2>" }, meta: calcMeta });
   }
+  const resolveMeta = await metaFor({ userId: 'alice', chatSessionId: 'c1' });
+  const beforeResolve = seen.length;
+  await wrapped.callTool('resolve', { name: '<Placeholder_Contact_name1>' }, resolveMeta);
+  assert.equal(seen.length, beforeResolve + 1);
+  assert.deepEqual(seen.at(-1), { args: { name: '<Placeholder_Contact_name1>' }, meta: resolveMeta });
   console.error("[offline] reference gate MCP wrapper OK");
 }
 

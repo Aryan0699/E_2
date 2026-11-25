@@ -1,5 +1,10 @@
 # Session Resolve Tool
 
+This package is a standalone prototype and is not registered in the running MCP
+server. The production `resolve` tool is `core/src/mcp/mcp_tools/resolve.ts`; it
+looks up phonebook names and saves `<Placeholder_Public_addressN>` in the unified
+encrypted vault. The example below describes only this older package.
+
 A framework-free TypeScript package that converts session-scoped placeholders such as
 `<Placeholder_Contact_name1>` and `<Placeholder_Number1>` into opaque `<ResolvedN>` placeholders. Raw values
 remain available only through the trusted execution API.

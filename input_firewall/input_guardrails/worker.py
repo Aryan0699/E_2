@@ -229,6 +229,7 @@ def _handle(pipeline, components: dict, message: dict) -> tuple[dict | None, str
             prompt=params.get('prompt'),
             source=params.get('source'),
             user_id=params.get('user_id'),
+            wallet_address=params.get('wallet_address'),
         )
         _log(logging.INFO, 'process finished', prompt_id=response.prompt_id,
              trace_id=response.trace_id, verdict=response.verdict,

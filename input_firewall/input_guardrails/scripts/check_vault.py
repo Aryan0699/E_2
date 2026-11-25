@@ -21,8 +21,7 @@ def main() -> int:
     try:
         report = vault.diagnostics()
         report['expected_tables'] = report['tables'] == [
-            'personal_placeholders', 'session_placeholder_counters',
-            'tool_resolutions', 'web3_placeholders',
+            'placeholders', 'session_placeholder_counters',
         ]
         report['keyring_roundtrip'] = 'PASSED'
         report['lookup_schema'] = 'session_scoped_direct'
@@ -42,7 +41,7 @@ def main() -> int:
             report['mode_check'] = 'SKIPPED_ON_WINDOWS'
         else:
             modes_ok = report['database_mode'] == '0o600' and report['directory_mode'] == '0o700'
-        passed = (report['expected_tables'] and report['schema_version'] == 5
+        passed = (report['expected_tables'] and report['schema_version'] == 7
                   and report['ordinary_sqlite_rejected']
                   and report['cipher_integrity_errors'] == 0
                   and modes_ok)

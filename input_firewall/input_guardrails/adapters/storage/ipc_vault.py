@@ -49,6 +49,7 @@ class IpcVault:
             'source': i.source.value,
             'category': Category(i.category).value,
             'normalized_value': i.normalized_value,
+            'wallet_address': i.wallet_address,
         } for i in identities]
         started = monotonic()
         logger.info('vault.resolve request', extra={'fields': {'identity_count': len(payload)}})

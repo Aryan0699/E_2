@@ -66,12 +66,10 @@ async function main(): Promise<number> {
       ...(values['prompt-id'] ? { promptId: values['prompt-id'] } : {}),
     });
 
-    const storedMappings = container.vault.listMappings({
-      userId: values.user,
-      sessionId: values.session,
-      promptId: result.promptId,
-      limit: 1000,
-    });
+    const storedMappings = container.vault.findMappingsByName(
+      { userId: values.user, sessionId: values.session, source: values.source },
+      result.placeholders.map((item) => item.placeholder),
+    );
     process.stdout.write(JSON.stringify({ result, storedMappings }, null, 2) + '\n');
     return result.blocked ? 1 : 0;
   } catch (error) {

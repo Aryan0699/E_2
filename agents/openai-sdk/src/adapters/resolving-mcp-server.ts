@@ -1,6 +1,6 @@
 // resolving-mcp-server.ts
 // Wraps an MCP server so every tool call goes through core's ReferenceGate:
-//   - arguments: placeholders (<Placeholder_Public_address1>, <Resolved1>) → real values, scoped to the
+//   - arguments: saved placeholders (<Placeholder_Public_address1>) → real values, scoped to the
 //     calling user + chat (taken from the SDK run context = the trusted host, never the model);
 //   - output: real values → placeholders again, so the model never reads raw addresses/emails.
 // The host identity travels inside this process under a private _meta key. withHostMeta turns it into the one
@@ -20,11 +20,11 @@ const HOST_KEY = "__wallet_agent_host";
 export const HOST_META_KEY = "wallet-agent/host";
 
 /**
- * Tools that resolve placeholders themselves by calling core's reference gate inside the tool
- * (reference_calculator only accepts references, never raw values). The gate must NOT rewrite their
- * arguments here; they still get the caller through withHostMeta, and their output is still masked.
+ * Tools that must receive their placeholder arguments unchanged. The calculator reads
+ * number references itself; resolve reads contact-name references from the vault and phonebook.
+ * Both still receive the trusted caller through withHostMeta.
  */
-export const SELF_RESOLVING_TOOLS: ReadonlySet<string> = new Set(["reference_calculator"]);
+export const SELF_RESOLVING_TOOLS: ReadonlySet<string> = new Set(["reference_calculator", "resolve"]);
 
 /** What travels with a call: who is calling, and which turn (the trace id). */
 interface CallHost {

@@ -70,6 +70,7 @@ export const VaultResolveParams = z.object({
         source: z.enum(SOURCES),
         category: z.enum(CATEGORIES),
         normalized_value: z.string(),
+        wallet_address: z.string().nullable().optional(),
       }),
     )
     .max(4096),

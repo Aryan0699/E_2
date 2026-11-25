@@ -1,15 +1,14 @@
 // rehydrate.ts
 // The agent and its database only ever hold sanitized text ("send to <Placeholder_Public_address1>").
 // Just before text goes to the chat owner's socket, put the real values back, using the
-// mappings the firewall (and the resolve step) stored for THIS user and chat. Nothing else
+// mappings the firewall and phonebook resolver stored for THIS user and chat. Nothing else
 // calls this: logs, the DB and the model keep the placeholders.
 
-import type { MappingFilter, MappingRow, ResolutionFilter, ResolutionRow } from '../repositories/vault/index.js';
+import type { MappingFilter, MappingRow } from '../repositories/vault/index.js';
 
 /** The two vault reads this needs; VaultRepository satisfies it. */
 export interface PlaceholderSource {
   listMappings(filter: MappingFilter): MappingRow[];
-  listResolutions(filter: ResolutionFilter): ResolutionRow[];
 }
 
 export interface RehydrateScope {
@@ -20,7 +19,7 @@ export interface RehydrateScope {
 /** Upper bound on rows read per call; a chat would need thousands of entities to reach it. */
 const MAX_ROWS = 10_000;
 /**
- * Firewall placeholders (<Placeholder_Eth_name1>), resolve-step references (<Resolved1>) and
+ * Firewall placeholders (<Placeholder_Eth_name1>), migrated references (<Resolved1>) and
  * reference_calculator results (<Placeholder_Number7>): one schema, one pattern.
  */
 const PLACEHOLDER = /<[A-Za-z_]+[1-9]\d*>/g;
@@ -54,9 +53,6 @@ export function createRehydrator(
   // Chat prompts come from the user, so only USER-source mappings apply.
   for (const row of vault.listMappings(filter)) {
     if (row.source === 'USER') values.set(row.placeholder_name, row.placeholder_value);
-  }
-  for (const row of vault.listResolutions(filter)) {
-    if (row.source === 'USER') values.set(row.resolved_placeholder, row.resolved_value);
   }
   // Calculator results share the placeholder namespace (unique via the vault counter): same map.
   for (const row of calc?.listCalcResults(scope) ?? []) {

@@ -106,6 +106,7 @@ def main():
             prompt="Send 0.5 ETH to alice.eth",
             source="USER",
             user_id="user-789",
+            wallet_address="0x1111111111111111111111111111111111111111",
         )
         print(result.to_dict())
         guardrail.clear_user_context("user-789", "session-456")
@@ -137,7 +138,7 @@ The intended wrapper flow is:
 
 ```text
 user input
-  -> Python process(prompt_id, session_id, prompt, source, user_id)
+  -> Python process(prompt_id, session_id, prompt, source, user_id, wallet_address)
   -> BLOCK: stop; use safe reason metadata only
   -> SUSPICIOUS: hold sanitized_prompt for review
   -> ALLOW: pass sanitized_prompt to the next core policy/LLM boundary
@@ -219,8 +220,8 @@ Recognizes seven categories:
 Specific entities take priority over generic numbers, so digits inside a phone,
 address, hash, email, ENS name, or contact span are not replaced twice.
 
-Each category starts at index 1 for each session scope. Repeated normalized values in
-later prompts in the same session reuse their placeholder:
+Each category starts at index 1 for each session scope. Repeated normalized values
+within one prompt share a placeholder; later prompts receive new names:
 
 ```text
 Send 5 ETH to alice.eth and 10 USDC to bob.eth
@@ -228,29 +229,31 @@ Send 5 ETH to alice.eth and 10 USDC to bob.eth
 Send <Placeholder_Number1> ETH to <Placeholder_Eth_name1> and <Placeholder_Number2> USDC to <Placeholder_Eth_name2>
 ```
 
-Another `prompt_id` continues the session counter. A new `(user_id, session_id,
-source)` scope starts each category at 1.
+Another `prompt_id` continues the session counter. A new `(user_id, session_id)`
+scope starts each category at 1. Retries allocate new names because prompt IDs are
+not stored in the five-column mapping table.
 
-## Encrypted vault v4
+## Encrypted vault v7
 
 Default database: `input_guardrails/data/vault_v2.db`.
 
-The SQLCipher database has two Stage-4 mapping tables and one tool-resolution table:
+The SQLCipher database has two tables:
 
-- `web3_placeholders`: `ethereum_name`, `public_address`, `transaction_hash`;
-- `personal_placeholders`: `number`, `phone_number`, `contact_name`, `email_id`.
-- `tool_resolutions`: encrypted source-placeholder to `<ResolvedN>` mappings.
+- `placeholders`: every input-firewall category;
+- `session_placeholder_counters`: next number per user, session, and category;
 
-Each row stores `user_id`, `session_id`, origin `prompt_id`, `source`, `placeholder_name`,
-normalized `placeholder_value`, category `tag`, and creation time. Unique indexes
-enforce one name and one normalized value per session scope. Allocation and insertion
-are atomic across concurrent connections. The vault implements the standalone
-resolver's store methods (`lookup_placeholders`, `persist_resolutions`, and
-`lookup_resolved`) without importing the resolver package.
+The `placeholders` table has exactly `user_id`, `session_id`, `wallet_address`,
+`placeholder`, and `value`. Authenticated USER rows store the lowercase wallet
+address; EXTERNAL rows use NULL. Pre-v6 USER rows migrate with an empty wallet
+address because the old schema did not record it. Names are unique per user and
+session, and allocation and insertion are atomic across concurrent connections.
+Phonebook resolution also saves `<Placeholder_Public_addressN>` in `placeholders`
+using the same session counter. Version 6 vaults migrate old `<ResolvedN>` rows
+into `placeholders` before `tool_resolutions` is removed.
 
-Prompt-scoped schemas are intentionally not migrated automatically because two
-different prompts may already assign the same placeholder name to different values.
-Start with a fresh v4 vault after preserving any required legacy data separately.
+Unambiguous v5 vaults migrate atomically. A v5 vault with the same placeholder name
+assigned to different USER and EXTERNAL values cannot fit this schema and fails
+closed without losing its old tables.
 
 ## Response behavior
 

@@ -12,21 +12,22 @@ design in which entity replacement ran before injection classification.
 The calling application supplies:
 
 ```python
-process(prompt_id, session_id, prompt, source, user_id)
+process(prompt_id, session_id, prompt, source, user_id, wallet_address=None)
 ```
 
 | Field | Meaning | Important behavior |
 |---|---|---|
-| `prompt_id` | ID of this logical prompt | Stored as origin/audit metadata; changing it does not reset session placeholder counters |
+| `prompt_id` | ID of this logical prompt | Used in response/audit; the five-column mapping table does not store it |
 | `session_id` | Conversation/session boundary | Separates Stage-2 cross-turn history and vault mappings |
 | `prompt` | Untrusted text to inspect | The only field passed through the four content stages |
 | `source` | Exactly `USER` or `EXTERNAL` | Selects injection thresholds; EXTERNAL text is excluded from split-secret history |
 | `user_id` | Application user boundary | Separates history, aliases, and vault mappings |
+| `wallet_address` | Verified connected wallet | Stored with USER placeholder mappings when supplied |
 
 The caller supplies stable IDs. The pipeline does not authenticate them or establish
 ownership; those checks remain the calling application's responsibility.
 
-`Request.validate()` in `core/types.py` validates the five values and converts source
+`Request.validate()` in `core/types.py` validates these values and converts source
 to `USER` or `EXTERNAL`. `GuardrailPipeline.process()` checks identifier bounds and
 acquires a non-blocking one-request gate.
 
@@ -213,13 +214,13 @@ number
 
 | Category tag | Placeholder format | Vault table |
 |---|---|---|
-| `ethereum_name` | `<Placeholder_Eth_name1>` | `web3_placeholders` |
-| `public_address` | `<Placeholder_Public_address1>` | `web3_placeholders` |
-| `transaction_hash` | `<Placeholder_Transaction_hash1>` | `web3_placeholders` |
-| `contact_name` | `<Placeholder_Contact_name1>` | `personal_placeholders` |
-| `phone_number` | `<Placeholder_Phone_number1>` | `personal_placeholders` |
-| `email_id` | `<Placeholder_Email_id1>` | `personal_placeholders` |
-| `number` | `<Placeholder_Number1>` | `personal_placeholders` |
+| `ethereum_name` | `<Placeholder_Eth_name1>` | `placeholders` |
+| `public_address` | `<Placeholder_Public_address1>` | `placeholders` |
+| `transaction_hash` | `<Placeholder_Transaction_hash1>` | `placeholders` |
+| `contact_name` | `<Placeholder_Contact_name1>` | `placeholders` |
+| `phone_number` | `<Placeholder_Phone_number1>` | `placeholders` |
+| `email_id` | `<Placeholder_Email_id1>` | `placeholders` |
+| `number` | `<Placeholder_Number1>` | `placeholders` |
 
 ENS uses ENSIP-15 and allowed suffixes. Mixed-case addresses require checksum.
 Phones normalize to E.164. Emails normalize without DNS. Contact names use local
@@ -235,7 +236,7 @@ ENS -> email -> address -> hash -> phone -> contact -> number
 Stage-4 preparation builds ordered mapping identities from clean text and decoded
 segments, rejects unsafe nested/source relationships, and masks each detected span
 without storage. After Stage 3 returns ALLOW or SUSPICIOUS, `vault.resolve()` atomically
-reuses or allocates every mapping. The returned names are inserted into visible/decoded
+allocates every mapping. The returned names are inserted into visible/decoded
 views; encoded protected sources become `<REDACTED_ENCODED>`.
 
 Example:
@@ -246,10 +247,9 @@ Send 5 ETH to alice.eth and 10 USDC to bob.eth
 Send <Placeholder_Number1> ETH to <Placeholder_Eth_name1> and <Placeholder_Number2> USDC to <Placeholder_Eth_name2>
 ```
 
-Every category has an independent counter. Repeated normalized values share one
-placeholder within the complete session scope. A new prompt ID continues all counters
-when the user, session, and source are unchanged. Schema v4 intentionally provides
-cross-prompt placeholder reuse and has no TTL-based reuse.
+Every category has an independent counter per user and session. Repeated normalized
+values within a request share a placeholder. Later prompts, including retries,
+receive new names because the five-column table has no prompt ID.
 
 Persistence happens only in the Stage-4 commit, after Stage 3 returns ALLOW or
 SUSPICIOUS. Rejected prompts do not allocate indexes or write mappings.
@@ -259,48 +259,36 @@ does not return partially sanitized output.
 
 ## 7. Vault schema
 
-`SQLiteVault` uses schema version 4. The two Stage-4 mapping tables remain, and a
-third encrypted table stores tool-resolution mappings.
+`SQLiteVault` uses schema version 7. One five-column mapping table stores every
+input-firewall and phonebook-resolved placeholder. The counter remains separate.
 
 ```text
-web3_placeholders:
-  ethereum_name, public_address, transaction_hash
+placeholders:
+  all seven input-firewall categories
 
-personal_placeholders:
-  number, phone_number, contact_name, email_id
+session_placeholder_counters:
+  next index per user, session, category
 
-tool_resolutions:
-  source placeholder -> <ResolvedN> -> trusted resolved value
 ```
 
 Stage-4 mapping table columns:
 
 ```text
-id, user_id, session_id, prompt_id, source,
-placeholder_name, placeholder_value, tag, created_at
+user_id, session_id, wallet_address, placeholder, value
 ```
 
-`tool_resolutions` columns are:
+The mapping table primary key enforces one placeholder name per user and session.
+USER rows store the lowercase authenticated wallet address; EXTERNAL rows store
+NULL. Legacy USER rows migrate with an empty wallet address because v5 did not
+store one. Legacy resolution rows migrate into `placeholders` before the old
+table is removed.
 
-```text
-id, user_id, session_id, source, source_placeholder,
-resolved_placeholder, resolved_value, tag, resolver, created_at
-```
-
-Two unique composite indexes on each Stage-4 mapping table enforce one placeholder
-name and one normalized value inside `(user_id, session_id, source, tag)`.
-The resolution table similarly makes source and resolved placeholders unique inside
-`(user_id, session_id, source)`.
-
-The normalized value is queried directly with bound SQL parameters. Equal values in
-different scopes do not collide, and each table constrains tags to its allowed
-categories. Rows do not expire automatically in schema v4; retention and deletion
-require an explicit application policy.
+The normalized value is stored directly with bound SQL parameters. Rows do not
+expire automatically; retention and deletion require an explicit application policy.
 
 `BEGIN IMMEDIATE` serializes session allocation across independent connections. The
-transaction reads existing values, finds the maximum index for each category, inserts
-missing rows, and returns the canonical mappings. Concurrent retries therefore return
-the same stored name.
+transaction advances category counters, inserts mappings, and returns their names.
+Concurrent retries receive distinct names.
 
 SQLCipher encrypts database/rollback pages. Temporary SQLite storage is in memory,
 WAL is disabled, directory mode is `0700`, and database mode is `0600`.
@@ -402,8 +390,8 @@ Coverage includes:
 - all seven real detector categories;
 - number overlap prevention;
 - repeated normalized value reuse;
-- three-table SQLCipher schema, indexes, encryption, and permissions;
-- per-category indexing, cross-prompt reuse, and user/session/source isolation;
+- two-table SQLCipher schema, indexes, encryption, and permissions;
+- per-category indexing, new names across prompts, and user/session isolation;
 - constraint rejection and concurrent connection consistency;
 - v1 schema rejection without modification.
 

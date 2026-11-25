@@ -29,7 +29,6 @@ import { parseEther } from "viem";
 import { ConfigError, getConfig, loadConfig, setConfig, type AppConfig } from "../config/env.js";
 import type { ChatScope, ReferenceGate } from "../chat/agent-runtime.js";
 import { createReferenceGate } from "../chat/reference-gate.js";
-import { createVaultResolver } from "../chat/vault-resolver.js";
 import { createFirewallContainer, createVaultContainer, type FirewallContainer, type VaultContainer } from "../container.js";
 import { closeDatabase, getDb } from "../db/index.js";
 import {
@@ -59,6 +58,7 @@ import { configureProposeTransactionRuntime, createProposeTransactionRuntime } f
 import { configureSimulateTransactionRuntime, createSimulateTransactionRuntime } from "./mcp_tools/simulate_transaction.js";
 import { configureSimulationResultRuntime } from "./mcp_tools/simulation_result.js";
 import { configureReferenceCalculatorRuntime, findCalcResult } from "./mcp_tools/reference_calculator.js";
+import { configureResolveMcpRuntime, productionContactLookup } from "./mcp_tools/resolve.js";
 import { configureExtractRuntime, firewallFailureLevel, logExtractFirewallEvent } from "./mcp_tools/extract.js";
 import { ToolError } from "./utils/errors.js";
 import { currentCallHost } from "./host_context.js";
@@ -160,6 +160,19 @@ export function configureHostRuntimes(options: HostRuntimeOptions = {}): HostRun
   // per call from `_meta` (currentCallHost, read in the tool); MCP_HOST_* is only the fallback for direct
   // callers (MCP Inspector, mcp:check). Configured in every case, independent of the transaction tools.
   const calculatorGate = lazyCalculatorGate();
+  let resolveVault: VaultContainer | undefined;
+  configureResolveMcpRuntime({
+    getIdentity: () => {
+      const identity = resolveCallIdentity(fallback);
+      if (!identity.account) throw new ToolError('INTERNAL_ERROR', 'A connected wallet is required for contact resolution.');
+      return { userId: identity.context.userId, sessionId: identity.context.sessionId, walletAddress: identity.account.address };
+    },
+    getVault: () => {
+      resolveVault ??= createVaultContainer(getConfig(), createLogger(getConfig().log, { service: 'mcp', fd: 2 }));
+      return resolveVault.vault;
+    },
+    getContact: productionContactLookup,
+  });
   const hostScope: ChatScope | undefined = fallback
     ? { userId: fallback.context.userId, chatSessionId: fallback.context.sessionId }
     : undefined;
@@ -195,6 +208,7 @@ export function configureHostRuntimes(options: HostRuntimeOptions = {}): HostRun
           await extractFirewall.close();
         } finally {
           calculatorGate.close();
+          resolveVault?.close();
         }
       },
     };
@@ -252,6 +266,7 @@ export function configureHostRuntimes(options: HostRuntimeOptions = {}): HostRun
         } finally {
           try {
             calculatorGate.close();
+            resolveVault?.close();
           } finally {
             closeDatabase();
           }
@@ -265,7 +280,7 @@ export function configureHostRuntimes(options: HostRuntimeOptions = {}): HostRun
  * The reference gate reference_calculator calls for its placeholders: the same gate the web chat server
  * builds (core/src/http/server.ts), over the firewall vault. Built on the first placeholder lookup, so
  * servers that never use it start fast and other tools never depend on it. The vault opens writable:
- * the gate's resolve step records tool_resolutions rows, and reserveNumberName advances the vault's
+ * reserveNumberName advances the vault's
  * number counter so calculator results are named <Placeholder_NumberN> without colliding with the firewall's.
  */
 function lazyCalculatorGate(): Pick<ReferenceGate, "resolveArgs"> & {
@@ -283,7 +298,6 @@ function lazyCalculatorGate(): Pick<ReferenceGate, "resolveArgs"> & {
     // keeps this gate's behaviour identical to the web server's.
     const gate = createReferenceGate({
       vault: container.vault,
-      resolver: createVaultResolver(container.vault, null),
       calcResults: { find: findCalcResult },
     });
     return { container, gate };

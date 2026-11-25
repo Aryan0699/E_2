@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
-import { SOURCES, type Category, type ResolutionRow, type ResolutionScope } from './repositories/vault/index.js';
+import { SOURCES, type Category, type MappingRow, type ResolutionScope } from './repositories/vault/index.js';
 
 /**
  * Reference resolver: turns the agent's placeholder-only transfer request into
@@ -35,9 +35,9 @@ export class ReferenceResolverError extends Error {
 /** chainId -> UPPERCASE symbol -> token. Trusted config, never agent input. */
 export type TokenConfig = Readonly<Record<number, Readonly<Record<string, { address: Address; decimals: number }>>>>;
 
-/** Read access to tool_resolutions; VaultRepository satisfies this. */
+/** Read access to the unified placeholder vault; VaultRepository satisfies this. */
 export interface ResolutionLookup {
-  findResolutions(scope: ResolutionScope, names: readonly string[]): readonly ResolutionRow[] | Promise<readonly ResolutionRow[]>;
+  findMappingsByName(scope: ResolutionScope, names: readonly string[]): readonly MappingRow[] | Promise<readonly MappingRow[]>;
 }
 
 export type ExecutionStep =
@@ -54,8 +54,8 @@ export interface ExecutionIntent {
 }
 
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
-// Only resolved placeholders are accepted for values, so the agent can't pass raw addresses or amounts.
-const reference = z.string().regex(/^<Resolved[1-9]\d{0,8}>$/);
+// Only saved references are accepted; raw addresses and amounts cannot bypass lookup.
+const reference = z.string().regex(/^<(?:Placeholder_(?:Public_address|Number)|Resolved)[1-9]\d{0,8}>$/);
 
 const requestSchema = z.strictObject({
   chainId: z.int().min(1).max(Number.MAX_SAFE_INTEGER),
@@ -101,17 +101,17 @@ export class ReferenceResolver {
     if (chainId !== ctx.chainId) throw new ReferenceResolverError('CHAIN_MISMATCH');
 
     const names = [...new Set(steps.flatMap((s) => [s.to, s.amount]))];
-    let rows: readonly ResolutionRow[];
+    let rows: readonly MappingRow[];
     try {
-      rows = await this.lookup.findResolutions({ userId: ctx.userId, sessionId: ctx.sessionId, source: ctx.source }, names);
+      rows = await this.lookup.findMappingsByName({ userId: ctx.userId, sessionId: ctx.sessionId, source: ctx.source }, names);
     } catch (cause) {
       throw new ReferenceResolverError('REFERENCE_LOOKUP_FAILED', { cause });
     }
-    const resolved = new Map<string, ResolutionRow>();
+    const resolved = new Map<string, MappingRow>();
     for (const row of rows) {
       // One placeholder must mean exactly one value; never guess between two.
-      if (resolved.has(row.resolved_placeholder)) throw new ReferenceResolverError('REFERENCE_AMBIGUOUS');
-      resolved.set(row.resolved_placeholder, row);
+      if (resolved.has(row.placeholder_name)) throw new ReferenceResolverError('REFERENCE_AMBIGUOUS');
+      resolved.set(row.placeholder_name, row);
     }
 
     const built = steps.map((step) => this.#buildStep(chainId, step, resolved));
@@ -124,9 +124,9 @@ export class ReferenceResolver {
     };
   }
 
-  #buildStep(chainId: number, step: Step, resolved: ReadonlyMap<string, ResolutionRow>): ExecutionStep {
-    const recipient = toRecipient(pick(resolved, step.to, RECIPIENT_CATEGORIES).resolved_value);
-    const amount = pick(resolved, step.amount, AMOUNT_CATEGORIES).resolved_value;
+  #buildStep(chainId: number, step: Step, resolved: ReadonlyMap<string, MappingRow>): ExecutionStep {
+    const recipient = toRecipient(pick(resolved, step.to, RECIPIENT_CATEGORIES).placeholder_value);
+    const amount = pick(resolved, step.amount, AMOUNT_CATEGORIES).placeholder_value;
 
     if (step.kind === 'native_transfer') {
       return { kind: 'native_transfer', to: recipient, value: toBaseUnits(amount, 18).toString(), data: '0x' };
@@ -171,7 +171,7 @@ function parse<T extends z.ZodType>(schema: T, value: unknown, code: ReferenceRe
 }
 
 /** Not found means never resolved, or it belongs to another user/session/source. */
-function pick(resolved: ReadonlyMap<string, ResolutionRow>, name: string, allowed: ReadonlySet<Category>): ResolutionRow {
+function pick(resolved: ReadonlyMap<string, MappingRow>, name: string, allowed: ReadonlySet<Category>): MappingRow {
   const row = resolved.get(name);
   if (!row) throw new ReferenceResolverError('REFERENCE_NOT_FOUND');
   if (!allowed.has(row.tag)) throw new ReferenceResolverError('REFERENCE_CATEGORY_MISMATCH');

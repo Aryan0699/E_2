@@ -8,64 +8,36 @@ export interface MappingIdentity {
   readonly source: Source;
   readonly category: Category;
   readonly normalizedValue: string;
+  readonly walletAddress?: string | null;
 }
 
 export interface ResolvedMapping {
   readonly placeholderName: string;
   readonly placeholderValue: string;
-  /** Unix seconds (REAL), as stored. */
+  /** Unix seconds when this mapping was committed; not a table column. */
   readonly createdAt: number;
   readonly reused: boolean;
 }
 
-/** Row shape of web3_placeholders / personal_placeholders. */
+/** Public projection of the five-column placeholders table. */
 export interface MappingRow {
   readonly table: MappingTable;
   readonly id: number;
   readonly user_id: string;
   readonly session_id: string;
-  readonly prompt_id: string;
+  readonly wallet_address: string | null;
   readonly source: Source;
   readonly placeholder_name: string;
   readonly placeholder_value: string;
   readonly tag: Category;
-  readonly created_at: number;
-}
-
-/** Row shape of tool_resolutions. */
-export interface ResolutionRow {
-  readonly id: number;
-  readonly user_id: string;
-  readonly session_id: string;
-  readonly source: Source;
-  readonly source_placeholder: string;
-  readonly resolved_placeholder: string;
-  readonly resolved_value: string;
-  readonly tag: Category;
-  readonly resolver: string;
-  readonly created_at: number;
 }
 
 export interface MappingFilter {
   readonly table?: MappingTable;
   readonly userId?: string;
   readonly sessionId?: string;
-  readonly promptId?: string;
+  readonly walletAddress?: string;
   readonly limit: number;
-}
-
-export interface ResolutionFilter {
-  readonly userId?: string;
-  readonly sessionId?: string;
-  readonly limit: number;
-}
-
-/** A value the resolve step found for a firewall placeholder, to record in tool_resolutions. */
-export interface NewResolution {
-  readonly sourcePlaceholder: string;
-  readonly tag: Category;
-  readonly resolvedValue: string;
-  readonly resolver: string;
 }
 
 /** Exact scope for resolving placeholders: one user, one session, one source. */

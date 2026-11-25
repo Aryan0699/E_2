@@ -73,11 +73,10 @@ function harness(limits: Partial<ChatLimits> = {}): Harness {
   };
   const vault: PlaceholderSource = {
     listMappings: (f) => (f.userId === ALICE && f.sessionId === CHAT_A
-      ? [{ table: 'web3_placeholders', id: 1, user_id: ALICE, session_id: CHAT_A, prompt_id: 'p', source: 'USER',
+      ? [{ table: 'placeholders', id: 1, user_id: ALICE, session_id: CHAT_A, wallet_address: '', source: 'USER',
         placeholder_name: '<Placeholder_Public_address1>', placeholder_value: '0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045',
-        tag: 'public_address', created_at: 1 }]
+        tag: 'public_address' }]
       : []),
-    listResolutions: () => [],
   };
   const service = new ChatService({
     runtime,
@@ -133,12 +132,13 @@ describe('ChatService.send', () => {
     assert.equal(h.runs.listActive(ALICE).length, 0); // lock released
   });
 
-  test('the verified wallet address and chain reach the agent host', async () => {
+  test('the verified wallet address reaches the firewall and agent host', async () => {
     const h = harness();
     const out: ChatOutbound[] = [];
     const wallet = '0x1111111111111111111111111111111111111111';
     await h.service.send(ALICE, CHAT_A, 'send one ETH', (message) => out.push(message), wallet, 31337);
     assert.equal(last(out).type, 'chat.answer');
+    assert.equal(h.firewallCalls[0]?.walletAddress, wallet);
     assert.equal(h.agentCalls[0]?.host.walletAddress, wallet);
     assert.equal(h.agentCalls[0]?.host.walletChainId, 31337);
   });

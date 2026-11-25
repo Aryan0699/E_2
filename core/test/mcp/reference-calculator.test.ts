@@ -15,7 +15,6 @@ import { after, before, beforeEach, describe, test } from "node:test";
 
 import type { ChatScope, ReferenceGate } from "../../src/chat/agent-runtime.js";
 import { createReferenceGate } from "../../src/chat/reference-gate.js";
-import { createVaultResolver } from "../../src/chat/vault-resolver.js";
 import { loadConfig, setConfig } from "../../src/config/env.js";
 import { createVaultContainer, type VaultContainer } from "../../src/container.js";
 import { closeDatabase, initDatabase, queryOne } from "../../src/db/index.js";
@@ -186,7 +185,7 @@ describe("reference_calculator resolving placeholders through the reference gate
     initDatabase({ config: cfg, logger, keyProvider: new StaticKeyProvider() });
     vault = createVaultContainer(cfg, logger, { keyProvider: new StaticKeyProvider() });
     // The same gate the web chat server builds (core/src/http/server.ts).
-    gate = createReferenceGate({ vault: vault.vault, resolver: createVaultResolver(vault.vault, null) });
+    gate = createReferenceGate({ vault: vault.vault });
 
     seed("u1", "s1", ["10", "5", "1,000"]); // <Placeholder_Number1..3> in chat A
     seed("u2", "s2", ["99"]); // <Placeholder_Number1> in chat B
@@ -244,7 +243,6 @@ describe("reference_calculator resolving placeholders through the reference gate
     // The same gate the web chat server builds, with the calculator-result lookup.
     const toolGate = createReferenceGate({
       vault: vault.vault,
-      resolver: createVaultResolver(vault.vault, null),
       calcResults: { find: findCalcResult },
     });
     const resolved = await toolGate.resolveArgs({ amount: r.reference, note: `send ${r.reference} USDC` }, A);
@@ -270,10 +268,10 @@ describe("reference_calculator resolving placeholders through the reference gate
     assert.equal(count(), before);
   });
 
-  test("the gate records each resolution in tool_resolutions, as for every other tool", async () => {
+  test("the gate reads saved vault numbers without a resolution table", async () => {
     await run("<Placeholder_Number2> + <Placeholder_Number2>", A);
-    const audit = vault.vault.listResolutions({ userId: "u1", sessionId: "s1", limit: 100 });
-    assert.ok(audit.some((r) => r.source_placeholder === "<Placeholder_Number2>" && r.resolved_value === "5" && r.resolver === "vault_direct"));
+    const saved = vault.vault.findMappingsByName({ userId: 'u1', sessionId: 's1', source: 'USER' }, ['<Placeholder_Number2>']);
+    assert.equal(saved[0]?.placeholder_value, '5');
   });
 
   test("a result can be used in a later call in the same chat", async () => {

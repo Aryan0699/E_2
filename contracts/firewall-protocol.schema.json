@@ -68,7 +68,8 @@
         "session_id": { "type": "string" },
         "prompt": { "type": "string" },
         "source": { "$ref": "#/$defs/source" },
-        "user_id": { "type": "string" }
+        "user_id": { "type": "string" },
+        "wallet_address": { "type": ["string", "null"] }
       }
     },
     "vault.resolve.params": {
@@ -87,7 +88,8 @@
               "prompt_id": { "type": "string" },
               "source": { "$ref": "#/$defs/source" },
               "category": { "$ref": "#/$defs/category" },
-              "normalized_value": { "type": "string" }
+              "normalized_value": { "type": "string" },
+              "wallet_address": { "type": ["string", "null"] }
             }
           }
         }

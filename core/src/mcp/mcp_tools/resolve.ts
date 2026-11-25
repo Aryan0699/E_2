@@ -1,71 +1,64 @@
-// mcp_tools/resolve.ts
-// MCP adapter for the framework-independent, session-scoped Resolve Tool.
+import { z } from 'zod';
+import { getContact } from '../../phonebook/database.js';
+import type { VaultRepository } from '../../repositories/vault/index.js';
+import type { ToolContext } from '../define_tool.js';
+import { ToolError, invalidInput, throwIfAborted } from '../utils/errors.js';
 
-import { z } from "zod";
-
-import { ToolError, invalidInput, throwIfAborted } from "../utils/errors.js";
-import type { ToolContext } from "../define_tool.js";
-import {
-  Category,
-  type ResolveArguments,
-  type ResolveContext,
-  type ResolveResponse,
-} from "../../tools/resolve_tool/src/types.js";
-
-/** Only these two fields are controlled by the model. */
-export const ResolveMcpSchema = z.object({
-  placeholder: z.string().min(1).max(128),
-  tag: z.enum(Object.values(Category) as [string, ...string[]]),
-}).strict();
-
+export const ResolveMcpSchema = z.object({ name: z.string().trim().min(1).max(256) }).strict();
 export type ResolveMcpInput = z.infer<typeof ResolveMcpSchema>;
 
-/** Narrow boundary so the MCP adapter can be tested without constructing storage. */
-export interface ResolveCaller {
-  call(argumentsValue: unknown, contextValue: unknown): Promise<ResolveResponse>;
+export interface ResolveIdentity {
+  userId: string;
+  sessionId: string;
+  walletAddress: string;
 }
 
 export interface ResolveMcpRuntime {
-  resolver: ResolveCaller;
-  /** Authenticated host context; never populated from MCP arguments. */
-  getContext(): Promise<ResolveContext> | ResolveContext;
+  getIdentity(): ResolveIdentity;
+  getVault(): Pick<VaultRepository, 'findMappingsByName' | 'addPhonebookAddress'>;
+  getContact(userId: string, name: string): { address: string } | undefined;
 }
 
 let runtime: ResolveMcpRuntime | undefined;
+export function configureResolveMcpRuntime(value: ResolveMcpRuntime): void { runtime = value; }
+export function resetResolveMcpRuntimeForTests(): void { runtime = undefined; }
 
-/**
- * Called by the trusted composition layer before the MCP tool is used.
- * Keeping this wiring outside the tool prevents userId/sessionId/source from
- * becoming model-controlled arguments.
- */
-export function configureResolveMcpRuntime(configuredRuntime: ResolveMcpRuntime): void {
-  runtime = configuredRuntime;
-}
+const CONTACT_REFERENCE = /^<Placeholder_Contact_name[1-9]\d*>$/;
+const ANY_REFERENCE = /^<[^<>]+>$/;
+const ONLY_NAMES = 'This tool only resolves a user name to its address if it exists in the phonebook.';
+const NOT_FOUND = 'No such name found in phonebook, ask user explicitly the wallet address or ens name';
 
-/** Test-only reset for isolation between node:test cases. */
-export function resetResolveMcpRuntimeForTests(): void {
-  runtime = undefined;
-}
-
-export async function resolveMcp(input: ResolveMcpInput, ctx: ToolContext = {}): Promise<ResolveResponse> {
+export async function resolveMcp(input: ResolveMcpInput, ctx: ToolContext = {}): Promise<{ status: string; placeholder?: string; message?: string }> {
   const parsed = ResolveMcpSchema.safeParse(input);
   if (!parsed.success) throw invalidInput(parsed.error);
-
-  if (!runtime) {
-    throw new ToolError(
-      "INTERNAL_ERROR",
-      "Resolve tool is not configured on this server.",
-      { cause: new Error("configureResolveMcpRuntime() was not called") },
-    );
+  if (!runtime) throw new ToolError('INTERNAL_ERROR', 'Resolve tool is not configured on this server.');
+  const identity = runtime.getIdentity();
+  if (!/^0x[0-9a-fA-F]{40}$/.test(identity.walletAddress)) {
+    throw new ToolError('INTERNAL_ERROR', 'A connected wallet is required for contact resolution.');
   }
-
-  const context = await runtime.getContext();
-  // Last point to stop. Once the resolver starts, it runs to the end: its
-  // write is one atomic, idempotent transaction, so finishing it is safe.
+  const inputName = parsed.data.name;
+  if (ANY_REFERENCE.test(inputName) && !CONTACT_REFERENCE.test(inputName)) {
+    return { status: 'UNSUPPORTED_INPUT', message: ONLY_NAMES };
+  }
+  let name = inputName;
+  if (CONTACT_REFERENCE.test(inputName)) {
+    const row = runtime.getVault().findMappingsByName(
+      { userId: identity.userId, sessionId: identity.sessionId, source: 'USER' }, [inputName],
+    )[0];
+    if (!row || row.tag !== 'contact_name') return { status: 'NOT_FOUND', message: NOT_FOUND };
+    name = row.placeholder_value;
+  }
+  const contact = runtime.getContact(identity.userId, name);
+  if (!contact) return { status: 'NOT_FOUND', message: NOT_FOUND };
   throwIfAborted(ctx.signal);
-  const args: ResolveArguments = {
-    placeholder: parsed.data.placeholder,
-    tag: parsed.data.tag as ResolveArguments["tag"],
+  const placeholder = runtime.getVault().addPhonebookAddress(
+    { userId: identity.userId, sessionId: identity.sessionId, source: 'USER' }, identity.walletAddress, contact.address,
+  );
+  return {
+    status: 'SUCCESS',
+    placeholder,
+    message: `This is the resolved public address for ${inputName}. Use ${placeholder} instead of ${inputName}.`,
   };
-  return runtime.resolver.call(args, context);
 }
+
+export const productionContactLookup = getContact;

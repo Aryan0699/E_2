@@ -1,6 +1,6 @@
 # Input Guardrails: Architecture, Tech Stack, and Storage
 
-**Current implementation:** v0.4.0 / vault schema v4
+**Current implementation:** v0.4.0 / vault schema v7
 
 Entity detection prepares masked classifier views without vault writes. Injection
 classification then blocks unsafe prompts before indexed placeholders are stored.
@@ -62,7 +62,7 @@ placeholder counter and conversation-history scope, and `user_id` isolates users
 
 The Python package owns the SQLCipher connection and encrypted placeholder vault.
 This is a security boundary, not the application's general persistence layer: Stage
-4 allocates/reuses mappings, commits them, and returns the corresponding sanitized
+4 allocates mappings, commits them, and returns the corresponding sanitized
 text as one operation. A TypeScript-side write after Python returns would break that
 atomicity and could leave a prompt containing references that were never committed.
 
@@ -155,7 +155,7 @@ stored in source, `.env`, reports, logs, or the database.
 
 The account label is not an authorization mechanism and the key is not derived from
 the path. OS credential-store permissions decide whether the running account may
-retrieve it. Mapping rows use direct parameterized SQL lookups; schema v4 has no HMAC
+retrieve it. Mapping rows use direct parameterized SQL lookups; schema v7 has no HMAC
 lookup column.
 
 ### Encryption lifecycle
@@ -165,7 +165,7 @@ First open
   -> lock initialization
   -> generate a random 32-byte key in the approved OS keyring
   -> create/open the SQLCipher file with that key
-  -> create and validate schema v4
+  -> create or migrate and validate schema v7
 
 Later open
   -> retrieve the same key under OS keyring access controls
@@ -192,34 +192,30 @@ Default path:
 input_guardrails/data/vault_v2.db
 ```
 
-Three encrypted tables are used:
+Two encrypted tables are used:
 
 | Table | Purpose |
 |---|---|
-| `web3_placeholders` | `ethereum_name`, `public_address`, `transaction_hash` |
-| `personal_placeholders` | `number`, `phone_number`, `contact_name`, `email_id` |
-| `tool_resolutions` | successful `<ResolvedN>` mappings for trusted execution |
+| `placeholders` | all seven input-firewall categories |
+| `session_placeholder_counters` | next category index per user and session |
 
 Each row stores:
 
 ```text
 user_id
 session_id
-prompt_id
-source
-placeholder_name
-placeholder_value (normalized original)
-tag (entity category)
-created_at
+wallet_address
+placeholder
+value (normalized original)
 ```
 
-`tool_resolutions` stores the same user/session/source scope plus the source
-placeholder, `<ResolvedN>`, resolved value, source tag, resolver name, and timestamp.
+Phonebook lookups allocate `<Placeholder_Public_addressN>` using the shared counter
+and save the recipient address in `placeholders`.
 
 The complete isolation scope is:
 
 ```text
-(user_id, session_id, source, tag)
+(user_id, session_id)
 ```
 
 For each tag, values receive `<...1>`, `<...2>`, and so on. A new prompt ID continues
@@ -236,9 +232,9 @@ transaction_hash  <Placeholder_Transaction_hash1>
 number            <Placeholder_Number1>
 ```
 
-Repeated normalized values reuse a placeholder inside
-`(user_id, session_id, source, tag)`. Different prompt IDs in that session share the
-same counter. Schema v4 has no TTL. Stage-4 commit writes atomically for both
+Repeated normalized values share a placeholder within a request. Different prompt
+IDs in that session share the counter but receive new names. Schema v7 has no TTL.
+Stage-4 commit writes atomically for both
 ALLOW and SUSPICIOUS outcomes.
 
 The vault structurally implements the separately packaged resolver's `ResolveStore`

@@ -13,6 +13,7 @@ import { registerVaultBridge } from './vaultBridge.js';
 const InputSchema = z.object({
   userId: z.string().trim().min(1),
   sessionId: z.string().trim().min(1),
+  walletAddress: z.string().regex(/^0x[0-9a-fA-F]{40}$/).optional(),
   prompt: z.string(),
   source: z.enum(SOURCES).default('USER'),
   promptId: z.string().trim().min(1).optional(),
@@ -144,6 +145,7 @@ export class InputFirewall {
           prompt: request.prompt,
           source: request.source,
           user_id: request.userId,
+          wallet_address: request.walletAddress ?? null,
         },
         GuardrailResponse,
         this.#config.requestTimeoutMs,

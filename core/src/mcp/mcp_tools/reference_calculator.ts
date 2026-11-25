@@ -24,7 +24,7 @@ export const ReferenceCalculatorSchema = z.object({
  *
  * Placeholders are resolved by calling the reference gate (core/src/chat/reference-gate.ts)
  * from inside the calculator: the same function the agent wrapper uses for every other tool,
- * so lookup rules, scoping and the tool_resolutions audit rows are identical.
+ * so lookup rules and session scoping are identical.
  */
 export interface ReferenceCalculatorRuntime {
   readonly gate: Pick<ReferenceGate, "resolveArgs">;

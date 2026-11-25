@@ -1,3 +1,16 @@
+Unified five-column vault check (2026-11-25):
+
+- SQLCipher schema v7 has one `placeholders` mapping table with exactly
+  `user_id`, `session_id`, `wallet_address`, `placeholder`, and `value`.
+- Authenticated wallet addresses pass from chat through the firewall worker to
+  the vault; EXTERNAL mappings use NULL. Old v5 USER rows migrate with an empty
+  address because v5 did not record a wallet.
+- All 33 Python firewall tests passed, including real Horizon integration,
+  wallet storage, and v5 migration checks.
+- Core typechecking and the focused vault, firewall bridge, and chat service
+  test files passed. The full core suite has nine pre-existing policy HTTP test
+  failures because initial policy PUTs require fields those tests leave optional.
+
 Reordered pipeline v2 checks actually executed (2026-11-14):
 
 - Public API changed to `prompt_id, session_id, prompt, source, user_id`.

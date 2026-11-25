@@ -4,7 +4,6 @@ import { createPublicClient, http } from 'viem';
 import { Auth } from '../auth.js';
 import type { ChatAgentRuntime, CreateChatAgentRuntime, ReferenceGate } from '../chat/agent-runtime.js';
 import { createReferenceGate } from '../chat/reference-gate.js';
-import { createVaultResolver, ensLookup } from '../chat/vault-resolver.js';
 import { ChatService } from '../chat/chat.service.js';
 import { assertChatOwner, createChatSession, listChatSessions, recoverInterruptedRuns } from '../chat/chat-sessions.js';
 import { initDatabase } from '../db/index.js';
@@ -105,13 +104,10 @@ async function main(): Promise<void> {
   const policy = createPolicyService(userPolicyStore, acrossWalletPolicyStore);
   // One shared instance: the stop routes and (later) the chat handler that starts runs must use the same one.
   const runs = new RunRegistry();
-  // Tool calls see real values only through this gate: placeholder → resolve step (writes the
-  // vault's tool_resolutions; ENS names via mainnet RPC) → value; tool output is masked again.
-  const resolver = createVaultResolver(container.vault, ensLookup(config.execution.rpcUrls[1]));
+  // The gate reads saved placeholders from the vault and masks known tool output values.
   // reference_calculator results (<Placeholder_NumberN> in calculator_references) resolve straight from app.db.
   const references = createReferenceGate({
     vault: container.vault,
-    resolver,
     calcResults: {
       find: ({ userId, chatSessionId }, name) => {
         const row = queryOne<{ value: number }>(

@@ -1,4 +1,4 @@
-"""Real SQLCipher tests for v5 prompt mappings and session counters."""
+"""Real SQLCipher tests for v7 unified mappings and session counters."""
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import sqlite3
@@ -26,7 +26,7 @@ def identity(category, value, *, user='user-a', session='session-a',
 
 class SessionScopedVaultTests(unittest.TestCase):
     def setUp(self):
-        self.directory = tempfile.TemporaryDirectory(prefix='guardrails-v5-')
+        self.directory = tempfile.TemporaryDirectory(prefix='guardrails-v6-')
         self.addCleanup(self.directory.cleanup)
         self.path = Path(self.directory.name).resolve() / 'private' / 'vault.db'
         self.store = StaticTestKeyStore()
@@ -36,23 +36,23 @@ class SessionScopedVaultTests(unittest.TestCase):
         self.addCleanup(vault.close)
         return vault
 
-    def test_encrypted_v5_schema_indexes_and_permissions(self):
+    def test_encrypted_v7_schema_indexes_and_permissions(self):
         vault = self.vault()
         diagnostic = vault.diagnostics()
         self.assertEqual(diagnostic['tables'], sorted(TABLES))
-        self.assertEqual(diagnostic['schema_version'], 5)
+        self.assertEqual(diagnostic['schema_version'], 7)
         self.assertTrue(diagnostic['cipher_version'])
         self.assertEqual(diagnostic['cipher_integrity_errors'], 0)
         self.assertEqual(diagnostic['database_mode'], '0o600')
         self.assertEqual(diagnostic['directory_mode'], '0o700')
-        for table in MAPPING_TABLES:
-            plans = vault._connection.execute(
-                f'''EXPLAIN QUERY PLAN SELECT placeholder_name FROM {table}
-                    WHERE user_id=? AND session_id=? AND prompt_id=?
-                      AND source=? AND tag=? AND placeholder_value=?''',
-                ('u', 's', 'p', 'USER', 'number', '1'),
-            ).fetchall()
-            self.assertTrue(any('INDEX' in row[3] for row in plans))
+        self.assertEqual([row[1] for row in vault._connection.execute('PRAGMA table_info(placeholders)')],
+                         ['user_id', 'session_id', 'wallet_address', 'placeholder', 'value'])
+        plans = vault._connection.execute(
+            '''EXPLAIN QUERY PLAN SELECT value FROM placeholders
+               WHERE user_id=? AND session_id=? AND placeholder=?''',
+            ('u', 's', '<Placeholder_Number1>'),
+        ).fetchall()
+        self.assertTrue(any('INDEX' in row[3] for row in plans))
         ordinary = sqlite3.connect(f'file:{self.path}?mode=ro', uri=True)
         try:
             with self.assertRaises(sqlite3.DatabaseError):
@@ -70,16 +70,51 @@ class SessionScopedVaultTests(unittest.TestCase):
         self.assertEqual(vault.resolve([repeated])[repeated].placeholder_name, '<Placeholder_Eth_name3>')
         self.assertEqual(vault._connection.execute(
             '''SELECT next_index FROM session_placeholder_counters
-               WHERE user_id=? AND session_id=? AND source=? AND tag=?''',
-            ('user-a', 'session-a', 'USER', 'ethereum_name'),
+               WHERE user_id=? AND session_id=? AND tag=?''',
+            ('user-a', 'session-a', 'ethereum_name'),
         ).fetchone()[0], 4)
 
-    def test_same_prompt_retry_reuses_its_mapping(self):
+    def test_same_prompt_retry_allocates_another_mapping(self):
         vault = self.vault()
         first = identity(Category.CONTACT_NAME, 'Aryan', prompt='p1')
         retry = identity(Category.CONTACT_NAME, 'Aryan', prompt='p1')
         self.assertEqual(vault.resolve([first])[first].placeholder_name, '<Placeholder_Contact_name1>')
-        self.assertEqual(vault.resolve([retry])[retry].placeholder_name, '<Placeholder_Contact_name1>')
+        self.assertEqual(vault.resolve([retry])[retry].placeholder_name, '<Placeholder_Contact_name2>')
+
+    def test_wallet_address_is_stored_with_placeholder_and_value(self):
+        vault = self.vault()
+        item = MappingIdentity('user-a', 'session-a', 'p1', Source.USER,
+                               Category.NUMBER, '10.0', '0xABCDEFabcdefABCDEFabcdefABCDEFabcdefABCD')
+        vault.resolve([item])
+        self.assertEqual(vault._connection.execute(
+            'SELECT user_id, session_id, wallet_address, placeholder, value FROM placeholders'
+        ).fetchone(), ('user-a', 'session-a', '0xabcdefabcdefabcdefabcdefabcdefabcdefabcd',
+                       '<Placeholder_Number1>', '10.0'))
+
+    def test_migrates_unambiguous_v5_rows(self):
+        vault = self.vault()
+        db = vault._connection
+        db.execute('DROP TABLE placeholders')
+        db.execute('DROP TABLE session_placeholder_counters')
+        for table in ('web3_placeholders', 'personal_placeholders'):
+            db.execute(f'''CREATE TABLE {table} (id INTEGER PRIMARY KEY, user_id TEXT,
+                session_id TEXT, prompt_id TEXT, source TEXT, placeholder_name TEXT,
+                placeholder_value TEXT, tag TEXT, created_at REAL)''')
+        db.execute('''CREATE TABLE session_placeholder_counters (user_id TEXT, session_id TEXT,
+            source TEXT, tag TEXT, next_index INTEGER)''')
+        db.execute('''CREATE TABLE tool_resolutions (id INTEGER PRIMARY KEY, user_id TEXT,
+            session_id TEXT, source TEXT, source_placeholder TEXT, resolved_placeholder TEXT,
+            resolved_value TEXT, tag TEXT, resolver TEXT, created_at REAL)''')
+        db.execute('''INSERT INTO personal_placeholders VALUES
+            (1,'u','s','p','USER','<Placeholder_Number1>','10.0','number',1)''')
+        db.execute("INSERT INTO session_placeholder_counters VALUES ('u','s','USER','number',2)")
+        db.execute('PRAGMA user_version=5')
+        vault.close()
+        migrated = self.vault()
+        self.assertEqual(migrated.diagnostics()['schema_version'], 7)
+        self.assertEqual(migrated._connection.execute(
+            'SELECT wallet_address, placeholder, value FROM placeholders'
+        ).fetchone(), ('', '<Placeholder_Number1>', '10.0'))
 
     def test_user_session_source_and_category_are_isolated(self):
         vault = self.vault()
@@ -90,8 +125,10 @@ class SessionScopedVaultTests(unittest.TestCase):
             identity(Category.NUMBER, '5', source=Source.EXTERNAL),
             identity(Category.PHONE_NUMBER, '5'),
         ]
-        for item in variants:
-            self.assertTrue(vault.resolve([item])[item].placeholder_name.endswith('1>'))
+        self.assertEqual([vault.resolve([item])[item].placeholder_name for item in variants], [
+            '<Placeholder_Number1>', '<Placeholder_Number1>', '<Placeholder_Number1>',
+            '<Placeholder_Number2>', '<Placeholder_Phone_number1>',
+        ])
 
     def test_concurrent_prompts_allocate_distinct_session_mappings(self):
         first, second = self.vault(), self.vault()
@@ -107,7 +144,7 @@ class SessionScopedVaultTests(unittest.TestCase):
             names = list(pool.map(resolve, (first, second), (left, right)))
         self.assertEqual(set(names), {'<Placeholder_Eth_name1>', '<Placeholder_Eth_name2>'})
         self.assertEqual(first._connection.execute(
-            'SELECT count(*) FROM web3_placeholders'
+            'SELECT count(*) FROM placeholders'
         ).fetchone()[0], 2)
 
     def test_v4_schema_is_rejected_instead_of_ambiguously_migrated(self):

@@ -72,7 +72,7 @@ CLI:
 npm run firewall:run -- --user u1 --session s1 --prompt "Send 5 ETH to alice.eth"
 npm run db:query                                   # counts + all mappings
 npm run db:query -- --user u1 --session s1
-npm run db:query -- --sql "SELECT tag, count(*) n FROM web3_placeholders GROUP BY tag"
+npm run db:query -- --sql "SELECT wallet_address, placeholder, value FROM placeholders"
 ```
 
 `firewall:run` exits 0 on ALLOW/SUSPICIOUS, 1 on BLOCK, 3 on infrastructure failure.

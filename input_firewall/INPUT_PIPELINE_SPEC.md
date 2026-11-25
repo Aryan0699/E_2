@@ -25,7 +25,7 @@ ALLOW verdict as downstream authorization.
 ## 2. Public contract
 
 ```python
-process(prompt_id, session_id, prompt, source, user_id) -> GuardrailResponse
+process(prompt_id, session_id, prompt, source, user_id, wallet_address=None) -> GuardrailResponse
 ```
 
 | Field | Requirement |
@@ -35,6 +35,7 @@ process(prompt_id, session_id, prompt, source, user_id) -> GuardrailResponse
 | `prompt` | String, default maximum 65,536 UTF-8 bytes |
 | `source` | Exactly `USER` or `EXTERNAL` |
 | `user_id` | Authenticated non-empty string, default maximum 1,024 UTF-8 bytes |
+| `wallet_address` | Optional verified EVM address; core supplies it for authenticated chat |
 
 The application MUST assign `source`; prompt text cannot change it. Invalid API types
 MAY raise a safe `GuardrailError`. Security/runtime failures after validation MUST
@@ -173,17 +174,17 @@ Therefore digits inside a higher-priority span MUST NOT also become generic numb
 The mapping identity MUST be:
 
 ```text
-(user_id, session_id, source, category, normalized_value)
+(user_id, session_id, wallet_address, category, normalized_value)
 ```
 
 Requirements:
 
 - every category starts at index 1 for a new session scope;
 - category counters are independent;
-- repeated normalized values across prompts in one session use one placeholder and one row;
-- retrying or continuing a session reuses stored values;
+- repeated normalized values within one request use one placeholder and one row;
+- retries allocate a new placeholder because prompt IDs are not stored;
 - a new prompt ID continues each category counter;
-- different users, sessions, sources, and categories are isolated;
+- different users, sessions, and categories have separate counters;
 - newly introduced values under an existing session continue from the stored maximum.
 
 Encoded segments containing protected entities MUST be sanitized and their visible
@@ -196,7 +197,7 @@ All accepted mappings MUST be resolved and inserted atomically in the Stage-4 co
 A storage, schema, constraint, or source-rewrite failure MUST block without returning
 sanitized text. Rejected prompts MUST NOT write mappings or advance counters.
 
-## 8. Encrypted vault schema v4
+## 8. Encrypted vault schema v7
 
 Default path: `input_guardrails/data/vault_v2.db`.
 
@@ -204,60 +205,41 @@ The vault MUST use SQLCipher with a random 32-byte key stored only in an approve
 credential backend. Plain SQLite/key fallback is forbidden. Missing key material for
 an existing database MUST fail closed.
 
-Exactly two Stage-4 mapping tables and one resolver table are permitted:
+One mapping table and one counter table are used:
 
 ```text
-web3_placeholders
-personal_placeholders
-tool_resolutions
+placeholders
+session_placeholder_counters
 ```
 
-Both Stage-4 mapping tables contain:
+The Stage-4 mapping table contains exactly:
 
 ```text
-id
 user_id
 session_id
-prompt_id
-source
-placeholder_name
-placeholder_value
-tag
-created_at
+wallet_address
+placeholder
+value
 ```
 
-`tool_resolutions` contains:
+Phonebook resolution writes new public-address placeholders to `placeholders`.
+Existing version 6 resolution rows migrate into the same table.
 
-```text
-id
-user_id
-session_id
-source
-source_placeholder
-resolved_placeholder
-resolved_value
-tag
-resolver
-created_at
-```
+The placeholder prefix identifies the category. USER rows carry the authenticated
+wallet address; EXTERNAL rows have a NULL wallet address.
 
-`web3_placeholders` allows `ethereum_name`, `public_address`, and `transaction_hash`.
-`personal_placeholders` allows `number`, `phone_number`, `contact_name`, and
-`email_id`.
+The primary key MUST enforce, within one user and session:
 
-Unique indexes MUST enforce, within the complete scope and tag:
-
-- one row per `placeholder_name`;
-- one row per normalized `placeholder_value`.
+- one row per `placeholder` name. Equal values may receive new names on retries.
 
 Allocation and resolution writes MUST use short `BEGIN IMMEDIATE` transactions so
 concurrent connections return consistent mappings. Database mode MUST be `0600` and
 its directory `0700` on supported POSIX systems. Ordinary SQLite MUST be unable to
 read it.
 
-Older schemas are incompatible and MUST NOT be silently migrated. The historical
-`vault_v2.db` filename is retained for path/keyring compatibility; `PRAGMA
-user_version` is the authoritative schema version and MUST equal 4.
+Unambiguous v5 mappings are migrated atomically; duplicate names across old source
+scopes fail closed. The historical `vault_v2.db` filename is retained for
+path/keyring compatibility; `PRAGMA user_version` MUST equal 6 after opening.
 
 ## 9. Response contract
 
@@ -336,9 +318,9 @@ A conforming implementation MUST verify:
 - injection blocks before Presidio/database writes;
 - SUSPICIOUS continues through Stage 4 and requires review;
 - all seven entity categories and overlap precedence;
-- repeated-value reuse and independent per-category indexes;
-- cross-prompt reuse within a session and user/session/source isolation;
-- three SQLCipher tables, constraints, indexes, permissions, and ordinary-
+- repeated-value deduplication within a request and independent per-category indexes;
+- new names across prompts and user/session isolation;
+- two SQLCipher tables, constraints, indexes, permissions, and ordinary-
   SQLite rejection;
 - consistent concurrent allocation;
 - safe block reasons and BLOCK output omission;

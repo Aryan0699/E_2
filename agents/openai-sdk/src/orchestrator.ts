@@ -228,7 +228,7 @@ export class Orchestrator {
         clarifications: ctx.clarifications,
         pending: resume?.pending ?? null,
         ...this.callOpts(ctx),
-      });
+      });console.log("[planner output]", { runId: ctx.runId, plan });
     } catch (e) {
       if (ctx.turn.signal?.aborted) return this.aborted(ctx);
       const msg = errMsg(e);
@@ -275,7 +275,8 @@ export class Orchestrator {
         clarifications: ctx.clarifications,
         pending: resumingThisStep ? resume.pending : null,
         ...this.callOpts(ctx),
-      }); // LLM + MCP first...
+      }); console.log("[executor output]", { runId: ctx.runId, stepId: step.id, result: r });
+      // LLM + MCP first...
       const finishedAt = Date.now();
 
       if (ctx.turn.signal?.aborted) {
@@ -337,6 +338,7 @@ export class Orchestrator {
 
   /** Pause the run on a NEW question (re-asks of the same question go through reask). */
   private askUser(ctx: RunCtx, kind: PendingKind, stepId: string | null, question: string): TurnResult {
+    console.log("[clarification asked]", { runId: ctx.runId, kind, stepId, question });
     const questionsAsked = ctx.questionsAsked + 1;
     if (questionsAsked > this.deps.clarify.maxQuestions) {
       ctx.turn.emit({ type: "cancelled", runId: ctx.runId, reason: "too many questions" });

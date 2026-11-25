@@ -53,7 +53,7 @@ class Stage4EntityTests(unittest.TestCase):
             self.assertIn(placeholder, prepared.sanitized_text)
         # Address/hash/phone digits must not create extra generic number rows.
         number_count = self.vault._connection.execute(
-            "SELECT count(*) FROM personal_placeholders WHERE tag='number'"
+            "SELECT count(*) FROM placeholders WHERE placeholder LIKE '<Placeholder_Number%'"
         ).fetchone()[0]
         self.assertEqual(number_count, 1)
 
@@ -74,7 +74,7 @@ class Stage4EntityTests(unittest.TestCase):
                          'show me transaction of <TRANSACTION_HASH>')
         self.assertEqual(plan.entity_counts, {'transaction_hash': 1})
         self.assertEqual(self.vault._connection.execute(
-            'SELECT count(*) FROM web3_placeholders'
+            'SELECT count(*) FROM placeholders'
         ).fetchone()[0], 0)
         self.assertEqual(self.vault._connection.execute(
             'SELECT count(*) FROM session_placeholder_counters'
@@ -83,7 +83,7 @@ class Stage4EntityTests(unittest.TestCase):
         prepared = self.stage.commit(plan)
         self.assertIn('<Placeholder_Transaction_hash1>', prepared.sanitized_text)
         self.assertEqual(self.vault._connection.execute(
-            'SELECT count(*) FROM web3_placeholders'
+            'SELECT count(*) FROM placeholders'
         ).fetchone()[0], 1)
 
     def test_sequential_placeholders_continue_across_prompts_in_session(self):

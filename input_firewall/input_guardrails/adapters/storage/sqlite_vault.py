@@ -17,26 +17,10 @@ from input_guardrails.core.types import (
 from input_guardrails.security.file_lock import O_NOFOLLOW, fchmod_if_supported, lock_exclusive, unlock
 
 
-WEB3_CATEGORIES = {
-    Category.ETHEREUM_NAME,
-    Category.PUBLIC_ADDRESS,
-    Category.TRANSACTION_HASH,
-}
-PERSONAL_CATEGORIES = {
-    Category.NUMBER,
-    Category.PHONE_NUMBER,
-    Category.CONTACT_NAME,
-    Category.EMAIL_ID,
-}
-MAPPING_TABLES = ('web3_placeholders', 'personal_placeholders')
+MAPPING_TABLES = ('placeholders',)
 COUNTER_TABLE = 'session_placeholder_counters'
-RESOLUTION_TABLE = 'tool_resolutions'
-TABLES = (*MAPPING_TABLES, COUNTER_TABLE, RESOLUTION_TABLE)
-
-
-def table_for(category: Category) -> str:
-    category = Category(category)
-    return 'web3_placeholders' if category in WEB3_CATEGORIES else 'personal_placeholders'
+LEGACY_RESOLUTION_TABLE = 'tool_resolutions'
+TABLES = (*MAPPING_TABLES, COUNTER_TABLE)
 
 
 class SQLiteVault:
@@ -86,19 +70,14 @@ class SQLiteVault:
     def _allowed(categories: set[Category]) -> str:
         return ','.join("'" + category.value + "'" for category in sorted(categories, key=str))
 
-    def _create_table(self, table: str, categories: set[Category]) -> None:
-        self._connection.execute(f'''CREATE TABLE {table} (
-            id INTEGER PRIMARY KEY,
+    def _create_table(self) -> None:
+        self._connection.execute('''CREATE TABLE placeholders (
             user_id TEXT NOT NULL COLLATE BINARY,
             session_id TEXT NOT NULL COLLATE BINARY,
-            prompt_id TEXT NOT NULL COLLATE BINARY,
-            source TEXT NOT NULL CHECK(source IN ('USER','EXTERNAL')),
-            placeholder_name TEXT NOT NULL COLLATE BINARY,
-            placeholder_value TEXT NOT NULL COLLATE BINARY,
-            tag TEXT NOT NULL CHECK(tag IN ({self._allowed(categories)})),
-            created_at REAL NOT NULL,
-            UNIQUE(user_id, session_id, source, tag, placeholder_name),
-            UNIQUE(user_id, session_id, prompt_id, source, tag, placeholder_value)
+            wallet_address TEXT COLLATE BINARY,
+            placeholder TEXT NOT NULL COLLATE BINARY,
+            value TEXT NOT NULL COLLATE BINARY,
+            PRIMARY KEY(user_id, session_id, placeholder)
         )''')
 
     def _create_counter_table(self) -> None:
@@ -106,27 +85,9 @@ class SQLiteVault:
         self._connection.execute(f'''CREATE TABLE {COUNTER_TABLE} (
             user_id TEXT NOT NULL COLLATE BINARY,
             session_id TEXT NOT NULL COLLATE BINARY,
-            source TEXT NOT NULL CHECK(source IN ('USER','EXTERNAL')),
             tag TEXT NOT NULL CHECK(tag IN ({allowed})),
             next_index INTEGER NOT NULL CHECK(next_index > 0),
-            PRIMARY KEY(user_id, session_id, source, tag)
-        )''')
-
-    def _create_resolution_table(self) -> None:
-        allowed = self._allowed(set(Category))
-        self._connection.execute(f'''CREATE TABLE tool_resolutions (
-            id INTEGER PRIMARY KEY,
-            user_id TEXT NOT NULL COLLATE BINARY,
-            session_id TEXT NOT NULL COLLATE BINARY,
-            source TEXT NOT NULL CHECK(source IN ('USER','EXTERNAL')),
-            source_placeholder TEXT NOT NULL COLLATE BINARY,
-            resolved_placeholder TEXT NOT NULL COLLATE BINARY,
-            resolved_value TEXT NOT NULL COLLATE BINARY,
-            tag TEXT NOT NULL CHECK(tag IN ({allowed})),
-            resolver TEXT NOT NULL COLLATE BINARY,
-            created_at REAL NOT NULL,
-            UNIQUE(user_id, session_id, source, source_placeholder),
-            UNIQUE(user_id, session_id, source, resolved_placeholder)
+            PRIMARY KEY(user_id, session_id, tag)
         )''')
 
     def _initialize_schema(self) -> None:
@@ -137,23 +98,58 @@ class SQLiteVault:
         }
         version = self._connection.execute('PRAGMA user_version').fetchone()[0]
         if not existing:
-            self._create_table('web3_placeholders', WEB3_CATEGORIES)
-            self._create_table('personal_placeholders', PERSONAL_CATEGORIES)
+            self._create_table()
             self._create_counter_table()
-            self._create_resolution_table()
-            self._connection.execute('PRAGMA user_version=5')
+            self._connection.execute('PRAGMA user_version=7')
             existing = set(TABLES)
-            version = 5
-        if existing != set(TABLES) or version != 5:
+            version = 7
+        elif version == 5 and existing == {
+            'web3_placeholders', 'personal_placeholders', COUNTER_TABLE, LEGACY_RESOLUTION_TABLE,
+        }:
+            self._create_table()
+            try:
+                for table in ('web3_placeholders', 'personal_placeholders'):
+                    self._connection.execute(f'''INSERT INTO placeholders
+                        (user_id, session_id, wallet_address, placeholder, value)
+                        SELECT user_id, session_id,
+                               CASE WHEN source='USER' THEN '' ELSE NULL END,
+                               placeholder_name, placeholder_value
+                        FROM {table} ORDER BY created_at, id''')
+            except Exception:
+                raise GuardrailError('VAULT_SCHEMA_UNSUPPORTED') from None
+            self._connection.execute(f'''CREATE TABLE session_placeholder_counters_new (
+                user_id TEXT NOT NULL COLLATE BINARY, session_id TEXT NOT NULL COLLATE BINARY,
+                tag TEXT NOT NULL CHECK(tag IN ({self._allowed(set(Category))})),
+                next_index INTEGER NOT NULL CHECK(next_index > 0),
+                PRIMARY KEY(user_id, session_id, tag))''')
+            self._connection.execute(f'''INSERT INTO session_placeholder_counters_new
+                SELECT user_id, session_id, tag, MAX(next_index) FROM {COUNTER_TABLE}
+                GROUP BY user_id, session_id, tag''')
+            self._connection.execute(f'DROP TABLE {COUNTER_TABLE}')
+            self._connection.execute(f'ALTER TABLE session_placeholder_counters_new RENAME TO {COUNTER_TABLE}')
+            self._connection.execute('DROP TABLE web3_placeholders')
+            self._connection.execute('DROP TABLE personal_placeholders')
+            self._connection.execute('PRAGMA user_version=6')
+            existing, version = {'placeholders', COUNTER_TABLE, LEGACY_RESOLUTION_TABLE}, 6
+        if version == 6 and existing == {'placeholders', COUNTER_TABLE, LEGACY_RESOLUTION_TABLE}:
+            try:
+                self._connection.execute(f'''INSERT INTO placeholders
+                    (user_id, session_id, wallet_address, placeholder, value)
+                    SELECT user_id, session_id, CASE WHEN source='USER' THEN '' ELSE NULL END,
+                           resolved_placeholder, resolved_value FROM {LEGACY_RESOLUTION_TABLE} ORDER BY id''')
+            except Exception:
+                raise GuardrailError('VAULT_SCHEMA_UNSUPPORTED') from None
+            self._connection.execute(f'DROP TABLE {LEGACY_RESOLUTION_TABLE}')
+            self._connection.execute('PRAGMA user_version=7')
+            existing, version = set(TABLES), 7
+        if existing != set(TABLES) or version != 7:
             raise GuardrailError('VAULT_SCHEMA_UNSUPPORTED')
         self._validate_mapping_tables()
         self._validate_counter_table()
-        self._validate_resolution_table()
 
     def _validate_mapping_tables(self) -> None:
         expected = {
-            'id', 'user_id', 'session_id', 'prompt_id', 'source', 'placeholder_name',
-            'placeholder_value', 'tag', 'created_at',
+            'user_id', 'session_id', 'wallet_address', 'placeholder', 'value',
         }
         for table in MAPPING_TABLES:
             columns = {row[1] for row in self._connection.execute(f'PRAGMA table_info({table})')}
@@ -164,14 +160,11 @@ class SQLiteVault:
                 name = row[1].replace('"', '""')
                 columns = tuple(x[2] for x in self._connection.execute(f'PRAGMA index_info("{name}")'))
                 indexes.append((bool(row[2]), columns))
-            prefix = ('user_id', 'session_id', 'source', 'tag')
-            if ((True, prefix + ('placeholder_name',)) not in indexes or
-                (True, ('user_id', 'session_id', 'prompt_id', 'source',
-                        'tag', 'placeholder_value')) not in indexes):
+            if (True, ('user_id', 'session_id', 'placeholder')) not in indexes:
                 raise GuardrailError('VAULT_INDEX_INVALID')
 
     def _validate_counter_table(self) -> None:
-        expected = {'user_id', 'session_id', 'source', 'tag', 'next_index'}
+        expected = {'user_id', 'session_id', 'tag', 'next_index'}
         columns = {
             row[1] for row in self._connection.execute(
                 f'PRAGMA table_info({COUNTER_TABLE})'
@@ -186,32 +179,7 @@ class SQLiteVault:
                 item[2] for item in self._connection.execute(f'PRAGMA index_info("{name}")')
             )
             indexes.append((bool(row[2]), columns))
-        if (True, ('user_id', 'session_id', 'source', 'tag')) not in indexes:
-            raise GuardrailError('VAULT_INDEX_INVALID')
-
-    def _validate_resolution_table(self) -> None:
-        expected = {
-            'id', 'user_id', 'session_id', 'source',
-            'source_placeholder', 'resolved_placeholder', 'resolved_value',
-            'tag', 'resolver', 'created_at',
-        }
-        columns = {
-            row[1] for row in self._connection.execute(
-                f'PRAGMA table_info({RESOLUTION_TABLE})'
-            )
-        }
-        if columns != expected:
-            raise GuardrailError('VAULT_SCHEMA_UNSUPPORTED')
-        indexes = []
-        for row in self._connection.execute(f'PRAGMA index_list({RESOLUTION_TABLE})'):
-            name = row[1].replace('"', '""')
-            columns = tuple(
-                item[2] for item in self._connection.execute(f'PRAGMA index_info("{name}")')
-            )
-            indexes.append((bool(row[2]), columns))
-        prefix = ('user_id', 'session_id', 'source')
-        if ((True, prefix + ('source_placeholder',)) not in indexes or
-            (True, prefix + ('resolved_placeholder',)) not in indexes):
+        if (True, ('user_id', 'session_id', 'tag')) not in indexes:
             raise GuardrailError('VAULT_INDEX_INVALID')
 
     @contextmanager
@@ -227,16 +195,15 @@ class SQLiteVault:
             raise
 
     @staticmethod
-    def _scope(identity: MappingIdentity) -> tuple[str, str, str, str]:
+    def _scope(identity: MappingIdentity) -> tuple[str, str, str]:
         return (
             identity.user_id,
             identity.session_id,
-            identity.source.value,
             identity.category.value,
         )
 
     def resolve(self, identities: list[MappingIdentity]) -> dict[MappingIdentity, Mapping]:
-        """Reuse within one prompt or allocate from durable session counters."""
+        """Allocate placeholders from durable session counters."""
         if len(set(identities)) != len(identities):
             raise GuardrailError('DUPLICATE_MAPPING_IDENTITY')
         if not identities:
@@ -252,36 +219,18 @@ class SQLiteVault:
             try:
                 with self._transaction():
                     for identity in identities:
-                        table = table_for(identity.category)
                         scope = self._scope(identity)
-                        row = self._connection.execute(
-                            f'''SELECT placeholder_name, placeholder_value, created_at
-                                FROM {table}
-                                WHERE user_id=? AND session_id=? AND prompt_id=?
-                                  AND source=? AND tag=? AND placeholder_value=?''',
-                            (
-                                identity.user_id, identity.session_id, identity.prompt_id,
-                                identity.source.value, identity.category.value,
-                                identity.normalized_value,
-                            ),
-                        ).fetchone()
-                        if row is not None:
-                            result[identity] = Mapping(
-                                identity, row[0], row[1],
-                                datetime.fromtimestamp(row[2], timezone.utc),
-                            )
-                            continue
                         counter = self._connection.execute(
                             f'''SELECT next_index FROM {COUNTER_TABLE}
-                                WHERE user_id=? AND session_id=? AND source=? AND tag=?''',
+                                WHERE user_id=? AND session_id=? AND tag=?''',
                             scope,
                         ).fetchone()
                         if counter is None:
                             index = 1
                             self._connection.execute(
                                 f'''INSERT INTO {COUNTER_TABLE}
-                                    (user_id, session_id, source, tag, next_index)
-                                    VALUES (?,?,?,?,?)''',
+                                    (user_id, session_id, tag, next_index)
+                                    VALUES (?,?,?,?)''',
                                 (*scope, 2),
                             )
                         else:
@@ -290,19 +239,18 @@ class SQLiteVault:
                                 raise GuardrailError('PLACEHOLDER_COUNTER_INVALID')
                             self._connection.execute(
                                 f'''UPDATE {COUNTER_TABLE} SET next_index=?
-                                    WHERE user_id=? AND session_id=? AND source=? AND tag=?''',
+                                    WHERE user_id=? AND session_id=? AND tag=?''',
                                 (index + 1, *scope),
                             )
                         placeholder = f'<{PLACEHOLDER_PREFIX[identity.category]}{index}>'
                         self._connection.execute(
-                            f'''INSERT INTO {table}
-                                (user_id, session_id, prompt_id, source,
-                                 placeholder_name, placeholder_value, tag, created_at)
-                                VALUES (?,?,?,?,?,?,?,?)''',
+                            '''INSERT INTO placeholders
+                                (user_id, session_id, wallet_address, placeholder, value)
+                                VALUES (?,?,?,?,?)''',
                             (
-                                identity.user_id, identity.session_id, identity.prompt_id,
-                                identity.source.value, placeholder, identity.normalized_value,
-                                identity.category.value, now.timestamp(),
+                                identity.user_id, identity.session_id,
+                                None if identity.source.value == 'EXTERNAL' else (identity.wallet_address or '').lower(),
+                                placeholder, identity.normalized_value,
                             ),
                         )
                         result[identity] = Mapping(

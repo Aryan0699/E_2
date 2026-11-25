@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 from datetime import datetime
+import re
 from input_guardrails.core.enums import Category, Source
 from input_guardrails.core.exceptions import GuardrailError
 
@@ -10,9 +11,10 @@ class Request:
     prompt: str
     source: Source
     user_id: str
+    wallet_address: str | None = None
 
     @classmethod
-    def validate(cls, prompt_id, session_id, prompt, source, user_id):
+    def validate(cls, prompt_id, session_id, prompt, source, user_id, wallet_address=None):
         identifiers = (prompt_id, session_id, user_id)
         if (not isinstance(prompt, str) or any(
             not isinstance(value, str) or not value.strip() for value in identifiers
@@ -22,7 +24,10 @@ class Request:
             origin = Source(source)
         except (ValueError, TypeError):
             raise GuardrailError("INVALID_SOURCE") from None
-        return cls(prompt_id, session_id, prompt, origin, user_id)
+        if wallet_address is not None and (not isinstance(wallet_address, str)
+                                           or re.fullmatch(r'0x[0-9a-fA-F]{40}', wallet_address) is None):
+            raise GuardrailError('INVALID_ARGUMENT')
+        return cls(prompt_id, session_id, prompt, origin, user_id, wallet_address.lower() if wallet_address else None)
 
 @dataclass(frozen=True, repr=False)
 class DecodedSegment:
@@ -55,6 +60,7 @@ class MappingIdentity:
     source: Source
     category: Category
     normalized_value: str
+    wallet_address: str | None = None
 
 @dataclass(frozen=True, repr=False)
 class Mapping:
