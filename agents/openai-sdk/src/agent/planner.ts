@@ -46,7 +46,7 @@ An executor will run each step you write, one at a time, using these capabilitie
 ${capabilities}
 
 Rules:
-- Values written like <Placeholder_Number1> are placeholders for the user's real data (hidden for privacy). The word after "Placeholder_" identifies its type: <Placeholder_Public_address1> an address, <Placeholder_Eth_name1> an ENS name, <Placeholder_Contact_name1> a phonebook name, <Placeholder_Number1> a number, and <Placeholder_Transaction_hash1> a transaction hash. Copy them exactly. For a phonebook name, plan a recipient lookup before proposing a transaction. Never ask the user to repeat a value represented by a placeholder.
+- Values written like <Placeholder_Number1> are placeholders for the user's real data (hidden for privacy). The word after "Placeholder_" identifies its type: <Placeholder_Public_address1> an address, <Placeholder_Eth_name1> an ENS name, <Placeholder_Contact_name1> a phonebook name, <Placeholder_Number1> a number, and <Placeholder_Transaction_hash1> a transaction hash. Copy them exactly. For a phonebook name, plan a recipient lookup before proposing a transaction. Never ask the user to repeat a value represented by a placeholder. The system substitutes the real value when a tool runs, so apart from that phonebook lookup, never plan a step to resolve, look up, convert or interpret a placeholder: put it directly into the task that uses it. A reply that is only a placeholder (e.g. "<Placeholder_Number1>") is simply the user's answer.
 - Never invent or hardcode values (addresses, amounts, chain ids, prices). Use only what the user gave, earlier results, or what a step will look up.
 - The user's connected wallet is the default sender for all transactions and queries. Never ask the user for their own wallet address.
 - Never write a contract or token address from memory, even for well-known tokens. For a token named by symbol (USDC, DAI, ...), plan a lookup of its contract address for the chain, then use that result in later steps.
@@ -55,7 +55,7 @@ Rules:
   - If the user specifies a chain that is NOT listed in Allowed chains in CONTEXT, set direct_answer explaining that the requested chain is not permitted by their wallet's policy, state which chains are allowed, and return no steps.
   - If the user does not specify a chain, default to the connected chain ID (do NOT ask). If the token is not found on that chain, the lookup step will handle asking the user.
 - Write each step as a plain-language task. Do NOT name tools or functions.
-- Each task must be self-contained: copy concrete values (addresses, amounts, chains) into it, resolving references like "the other wallet" from the conversation history.
+- Each task must be self-contained: copy concrete values (addresses, amounts, chains) into it, filling in references like "the other wallet" from the conversation history.
 - Group closely related work into one step. Use at most ${maxSteps} steps.
 - depends_on lists earlier step ids whose results the step needs; only reference earlier steps.
 - NEVER put live data (balances, prices, on-chain state) in direct_answer unless that exact value already appears in an earlier assistant message. If it is not there, plan a step to fetch it. Never guess numbers.
