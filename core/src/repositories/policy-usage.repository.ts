@@ -1,6 +1,6 @@
 export interface SpendingKey {
   readonly userId: string;
-  readonly walletId: string;
+  readonly walletAddress: string;
   readonly chainId: number;
   readonly asset: string;
   /** UTC date in YYYY-MM-DD form. */
@@ -8,7 +8,7 @@ export interface SpendingKey {
 }
 
 export interface TransactionHistoryReader {
-  sumSince(input: { readonly userId: string; readonly walletId: string; readonly chainId: number; readonly asset: string; readonly fromNs: bigint; readonly toNs: bigint }): bigint;
+  sumSince(input: { readonly userId: string; readonly walletAddress: string; readonly chainId: number; readonly asset: string; readonly fromNs: bigint; readonly toNs: bigint }): bigint;
   sumAcrossWalletsSince(input: { readonly userId: string; readonly chainId: number; readonly asset: string; readonly fromNs: bigint; readonly toNs: bigint }): bigint;
 }
 
@@ -36,5 +36,5 @@ export class InMemoryPolicyUsageRepository implements PolicyUsageRepository {
 }
 
 function serialize(key: SpendingKey): string {
-  return JSON.stringify([key.userId, key.walletId.toLowerCase(), key.chainId, key.asset.toLowerCase(), key.date]);
+  return JSON.stringify([key.userId, key.walletAddress.toLowerCase(), key.chainId, key.asset.toLowerCase(), key.date]);
 }

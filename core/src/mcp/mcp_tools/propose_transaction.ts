@@ -116,7 +116,7 @@ export async function buildProposedIntent(
   host: Pick<ProposeTransactionRuntime, "getAccount" | "getChainId" | "newRequestId">,
 ): Promise<UnresolvedExecutionIntent> {
   const account = (await host.getAccount?.()) ?? input.account;
-  const chainId = input.chainId ?? (await host.getChainId?.());
+  const chainId = (await host.getChainId?.()) ?? input.chainId;
   if (!account) {
     throw new ToolError("INVALID_INPUT", "No account to send from.", {
       details: [{ field: "account", issue: "required when the app has no connected wallet" }],

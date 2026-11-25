@@ -36,7 +36,7 @@ test('migration 27 keeps every existing row, old calc_ names and unscoped rows i
   insert(db, 'calc_fedcba9876543210', 7, null, null); // saved before v25: no scope
   const before = rows(db);
 
-  assert.deepEqual(runMigrations(db, APP_MIGRATIONS, logger), [27]);
+  assert.deepEqual(runMigrations(db, APP_MIGRATIONS.slice(0, V27 + 1), logger), [27]);
   assert.deepEqual(rows(db), before);
 });
 

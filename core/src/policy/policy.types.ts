@@ -53,7 +53,8 @@ export interface PolicyTask {
 export interface PolicyRequest {
   readonly requestId: string;
   readonly userId: string;
-  readonly walletId: string;
+  /** Account address selected for this transaction, normalized for wallet-scoped lookups. */
+  readonly walletAddress: string;
   readonly tasks: readonly PolicyTask[];
 }
 

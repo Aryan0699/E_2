@@ -14,7 +14,7 @@ const token = '0x3333333333333333333333333333333333333333';
 const now = 1_800_000_000_000;
 
 test('confirmed spending is scoped by user, wallet, chain, asset and rolling window', () => {
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'policy-spending-'));
+  const directory = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'policy-spending-')));
   const config = testConfig({ APP_DB_PATH: path.join(directory, 'app.db') });
   initDatabase({ config, logger: testLogger(config), keyProvider: new StaticKeyProvider() });
   try {
@@ -42,9 +42,9 @@ test('confirmed spending is scoped by user, wallet, chain, asset and rolling win
     }), 'g']);
 
     const window = { userId: 'alice', chainId: 1, fromNs: BigInt(now - 86_400_000) * 1_000_000n, toNs: BigInt(now) * 1_000_000n };
-    assert.equal(transactionSpendingRepository.sumSince({ ...window, walletId: walletA, asset: 'native' }), 17n);
+    assert.equal(transactionSpendingRepository.sumSince({ ...window, walletAddress: walletA, asset: 'native' }), 17n);
     assert.equal(transactionSpendingRepository.sumAcrossWalletsSince({ ...window, asset: 'native' }), 37n);
-    assert.equal(transactionSpendingRepository.sumSince({ ...window, walletId: walletA, asset: token }), 5n);
+    assert.equal(transactionSpendingRepository.sumSince({ ...window, walletAddress: walletA, asset: token }), 5n);
   } finally {
     closeDatabase();
     fs.rmSync(directory, { recursive: true, force: true });

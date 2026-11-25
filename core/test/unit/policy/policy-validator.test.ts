@@ -102,6 +102,27 @@ test('single-wallet monthly comparison matches chain and token case-insensitivel
   assert.equal(validatePolicyLimits({ ...base, dailySpendingLimits: [limit('20')] }).success, true);
 });
 
+test('single-wallet monthly cap covers matching prompt and transaction caps', () => {
+  const prompt = validatePolicyLimits({
+    ...base, maximumPromptAmounts: [limit('10')], monthlySpendingLimits: [limit('9')],
+  });
+  assert.equal(prompt.policyId, 28);
+  assert.match(prompt.reason, /^MONTHLY_LIMIT_BELOW_PROMPT_LIMIT:/);
+
+  const transaction = validatePolicyLimits({
+    ...base, maximumTransactionAmounts: [limit('10')], monthlySpendingLimits: [limit('9')],
+  });
+  assert.equal(transaction.policyId, 29);
+  assert.match(transaction.reason, /^MONTHLY_LIMIT_BELOW_TRANSACTION_LIMIT:/);
+  assert.equal(validatePolicyLimits({
+    ...base, maximumTransactionAmounts: [limit('10')], maximumPromptAmounts: [limit('10')],
+    monthlySpendingLimits: [limit('10')],
+  }).success, true);
+  assert.equal(validatePolicyLimits({
+    ...base, maximumPromptAmounts: [limit('100', 2)], monthlySpendingLimits: [limit('1')],
+  }).success, true);
+});
+
 test('across-wallet monthly cap must cover a matching daily cap', () => {
   assert.deepEqual(validateAcrossWalletLimits({
     ...across, dailyTransLimitAcrossWallets: [limit('20')], monthlyTransLimitAcrossWallets: [limit('19')],
@@ -126,4 +147,20 @@ test('across-wallet monthly comparison matches chain and token case-insensitivel
     monthlyTransLimitAcrossWallets: [limit('1', 2, token), limit('1', 1, 'native')],
   }).success, true);
   assert.equal(validateAcrossWalletLimits({ ...across, dailyTransLimitAcrossWallets: [limit('20')] }).success, true);
+});
+
+test('across-wallet monthly cap covers every wallet daily, prompt and transaction cap', () => {
+  const walletAddress = '0x1111111111111111111111111111111111111111';
+  const monthly = { ...across, monthlyTransLimitAcrossWallets: [limit('9')] };
+  for (const [field, policyId] of [
+    ['dailySpendingLimits', 30], ['maximumPromptAmounts', 31], ['maximumTransactionAmounts', 32],
+  ] as const) {
+    const result = validateAcrossWalletLimits(monthly, [{ walletAddress, policy: { ...base, [field]: [limit('10')] } }]);
+    assert.equal(result.policyId, policyId);
+    assert.match(result.reason, new RegExp(walletAddress));
+  }
+  assert.equal(validateAcrossWalletLimits(monthly, [
+    { walletAddress, policy: { ...base, maximumPromptAmounts: [limit('9')] } },
+    { walletAddress: '0x2222222222222222222222222222222222222222', policy: { ...base, dailySpendingLimits: [limit('100', 2)] } },
+  ]).success, true);
 });
