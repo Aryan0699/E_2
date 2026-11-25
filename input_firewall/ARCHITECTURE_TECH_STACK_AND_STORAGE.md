@@ -22,7 +22,7 @@ Stage 2: secret detection --------------------------> BLOCK
 Stage 4 prepare: Presidio/entity detection and temporary masking
   | no vault write
   v
-Stage 3: local Horizon classification of masked views -> BLOCK
+Stage 3: local Llama Prompt Guard 2 classification of masked views -> BLOCK
   |                         |
   | ALLOW or SUSPICIOUS     | SUSPICIOUS retains requires_review=True
   v
@@ -53,7 +53,7 @@ placeholder counter and conversation-history scope, and `user_id` isolates users
 | `main.py` / `bootstrap.py` | Construct model, detector, vault, audit logger, and pipeline |
 | `core/pipeline.py` | Validate, enforce the one-instance gate, order stages, fail closed, build response/audit event |
 | Stages 1-2 | Build canonical request views and maintain bounded session secret history |
-| Horizon worker / Stage 3 | Own model lifecycle, token windows, score, and injection verdict |
+| Prompt Guard worker / Stage 3 | Own model lifecycle, token windows, score, and injection verdict |
 | Presidio detector / Stage 4 | Detect and normalize spans, resolve overlap, replace entities, request atomic mappings |
 | SQLCipher vault | Allocate session-scoped mappings and implement the standalone resolver store contract |
 | Audit logger | Write metadata-only operational records |
@@ -95,7 +95,7 @@ instances share a vault, `BEGIN IMMEDIATE` serializes placeholder allocation.
 |---|---|
 | Language | Python 3.11-3.14 |
 | Injection inference | PyTorch 2.15.0, Transformers 5.17.0 |
-| Model | `Horizon-Labs/prompt-injection-guard-base` |
+| Model | `meta-llama/Llama-Prompt-Guard-2-86M` |
 | Tokenizer/artifacts | tokenizers 0.23.3, safetensors 0.8.0 |
 | Name detection | Presidio Analyzer and local spaCy `en_core_web_sm` |
 | Web3 validation | `ens-normalize`, `eth-utils`, `eth-hash` |
@@ -115,14 +115,14 @@ Only for the active request:
 - all five request fields, including the original prompt;
 - canonical/scan text and decoded segments;
 - detected secret/entity spans and normalized values;
-- Horizon token windows, score, and verdict;
+- Prompt Guard 2 token windows, score, and verdict;
 - sanitized text and mappings returned from the atomic vault operation.
 
 Decoded text, spans, and entity originals are never written to audit logs or public
 response metadata. Python reference cleanup is not physical RAM zeroization.
 
 ```text
-prompt -> clean_text/scan_text/decoded_segments -> Horizon views
+prompt -> clean_text/scan_text/decoded_segments -> Prompt Guard 2 views
        -> entity spans -> normalized mapping identities -> sanitized_prompt
 
 prompt_id + session_id + source + user_id
@@ -142,7 +142,7 @@ pipeline closes.
 
 ### Model-worker memory
 
-The separate spawned worker contains the verified Horizon model, tokenizer, temporary
+The separate spawned worker contains the verified Prompt Guard 2 model, tokenizer, temporary
 token windows, tensors, logits, and scores. It receives temporarily masked visible and
 decoded views at Stage 3, after entity detection. The model stays loaded until close,
 timeout, crash, or termination.
@@ -256,7 +256,7 @@ secrets, keys, and exception tracebacks are excluded.
 
 ### Local model files
 
-`input_guardrails/data/models/horizon/` contains the downloaded tokenizer,
+`input_guardrails/data/models/llama-prompt-guard-2-86m/` contains the downloaded tokenizer,
 configuration, safetensors weights, and SHA-256 manifest. These large reproducible
 artifacts are excluded from Git.
 

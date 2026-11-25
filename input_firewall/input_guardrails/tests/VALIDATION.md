@@ -1,3 +1,8 @@
+# Historical validation record
+
+The results below used the earlier Horizon checkpoint. They do not establish
+detection accuracy or threshold behavior for Llama Prompt Guard 2.
+
 Unified five-column vault check (2026-11-25):
 
 - SQLCipher schema v7 has one `placeholders` mapping table with exactly

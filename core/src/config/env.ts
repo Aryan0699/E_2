@@ -134,7 +134,7 @@ const EnvSchema = z.object({
   /** Longest chat message accepted, in characters. */
   CHAT_MAX_TEXT_CHARS: positiveInt.max(60_000).default(8_000),
   /** A whole turn (firewall + agent) is aborted after this long. */
-  CHAT_RUN_TIMEOUT_MS: positiveInt.default(180_000),
+  CHAT_RUN_TIMEOUT_MS: positiveInt.default(300_000),
   /** Turns one user may have running at once, across all their chats. */
   CHAT_MAX_RUNS_PER_USER: positiveInt.max(20).default(2),
   /** Prompts allowed to wait for the (single, serial) firewall worker before new ones are refused. */

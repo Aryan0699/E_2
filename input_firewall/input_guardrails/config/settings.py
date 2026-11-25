@@ -8,11 +8,11 @@ ROOT = Path(__file__).resolve().parents[1]
 
 @dataclass(frozen=True)
 class Settings:
-    model_repository: str = "Horizon-Labs/prompt-injection-guard-base"
-    model_path: Path = ROOT / "data/models/horizon"
+    model_repository: str = "meta-llama/Llama-Prompt-Guard-2-86M"
+    model_path: Path = ROOT / "data/models/llama-prompt-guard-2-86m"
     device: str = "cpu"
-    model_window_tokens: int = 2048
-    model_overlap_tokens: int = 256
+    model_window_tokens: int = 512
+    model_overlap_tokens: int = 64
     model_load_timeout_seconds: int = 180
     inference_timeout_seconds: int = 90
     request_timeout_seconds: int = 120

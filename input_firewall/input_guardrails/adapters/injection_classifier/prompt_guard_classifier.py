@@ -1,4 +1,4 @@
-"""Real local PyTorch inference in a persistent, killable spawned process.
+"""Local Llama Prompt Guard 2 inference in a persistent, killable spawned process.
 
 Only Stage-3-sanitized views cross the process boundary. No remote inference,
 checkpoint Python code, silent truncation, or alternative model implementation.
@@ -54,10 +54,12 @@ def _worker(connection, options):
             raise GuardrailError('MODEL_WEIGHTS_INCOMPLETE')
         verify_model_configuration(model, json.loads((path / 'config.json').read_text()))
         model = model.to(options['device']).eval()
-        labels = {int(i): label for i, label in model.config.id2label.items()}
-        if set(labels) != {0, 1} or set(labels.values()) != {'SAFE', 'INJECTION'}:
+        labels = {int(i): label.upper() for i, label in model.config.id2label.items()}
+        # Some official revisions omit id2label and Transformers supplies LABEL_0/1.
+        # Prompt Guard 2 uses class 0 for BENIGN and class 1 for MALICIOUS.
+        if labels not in ({0: 'BENIGN', 1: 'MALICIOUS'}, {0: 'LABEL_0', 1: 'LABEL_1'}):
             raise GuardrailError('MODEL_LABEL_MAPPING_INVALID')
-        injection_index = next(i for i, label in labels.items() if label == 'INJECTION')
+        malicious_index = 1
         supported = getattr(model.config, 'max_position_embeddings', None)
         if not isinstance(supported, int) or supported <= 2:
             raise GuardrailError('MODEL_CONTEXT_INVALID')
@@ -102,7 +104,7 @@ def _worker(connection, options):
                         logits = model(input_ids=input_ids, attention_mask=torch.ones_like(input_ids)).logits
                         if tuple(logits.shape) != (1, 2) or not torch.isfinite(logits).all().item():
                             raise GuardrailError('MODEL_OUTPUT_INVALID')
-                        score = torch.softmax(logits.float(), dim=-1)[0, injection_index].item()
+                        score = torch.softmax(logits.float(), dim=-1)[0, malicious_index].item()
                         if not math.isfinite(score) or not 0 <= score <= 1:
                             raise GuardrailError('MODEL_SCORE_INVALID')
                         maximum = max(maximum, score)
@@ -120,7 +122,7 @@ def _worker(connection, options):
         connection.close()
 
 
-class HorizonInjectionClassifier:
+class PromptGuardClassifier:
     def __init__(self, settings: Settings):
         self.settings = settings
         self._lock = Lock()

@@ -1,11 +1,11 @@
-"""One-time pinned download of only the required Horizon PyTorch artifacts."""
+"""One-time pinned download of the local Llama Prompt Guard 2 artifacts."""
 import argparse
 import hashlib
 import json
 import os
 from pathlib import Path
 import tempfile
-from input_guardrails.adapters.injection_classifier.horizon_classifier import verify_manifest
+from input_guardrails.adapters.injection_classifier.prompt_guard_classifier import verify_manifest
 from input_guardrails.config.settings import Settings
 from input_guardrails.core.exceptions import GuardrailError
 
@@ -23,13 +23,13 @@ def download(destination: Path, revision: str = 'main') -> dict:
         raise GuardrailError('UNSAFE_MODEL_PATH')
     destination.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     # Resolve the mutable branch once; artifacts are fetched by immutable revision.
-    info = HfApi(token=False).model_info(settings.model_repository, revision=revision)
-    with tempfile.TemporaryDirectory(prefix='.horizon-', dir=destination.parent) as temporary:
+    info = HfApi().model_info(settings.model_repository, revision=revision)
+    with tempfile.TemporaryDirectory(prefix='.prompt-guard-', dir=destination.parent) as temporary:
         staging = Path(temporary) / 'model'
         snapshot_download(repo_id=settings.model_repository, revision=info.sha,
                           allow_patterns=['config.json', 'model.safetensors', 'tokenizer.json',
                                           'tokenizer_config.json', 'special_tokens_map.json'],
-                          local_dir=staging, cache_dir=Path(temporary) / 'cache', token=False,
+                          local_dir=staging, cache_dir=Path(temporary) / 'cache',
                           max_workers=2)
         checksums = {}
         for path in staging.iterdir():

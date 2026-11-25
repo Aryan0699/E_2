@@ -22,7 +22,7 @@ export interface ModelProvisionerOptions {
 }
 
 /**
- * Make sure the Horizon injection model is installed before the worker starts.
+ * Make sure the configured injection model is installed before the worker starts.
  *
  * Present: read the manifest only (cheap) and enforce the pinned revision; the
  * worker still verifies every SHA-256 when it loads the model.

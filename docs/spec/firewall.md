@@ -2,7 +2,7 @@
 
 ## 1. Purpose & scope
 
-The input firewall checks every untrusted prompt before any LLM sees it. On the TypeScript side, `InputFirewall` ([firewall.service.ts](../../core/src/firewall/firewall.service.ts)) makes sure the pinned Horizon prompt-injection model is installed. It then spawns and supervises one long-lived Python process (`python -m input_guardrails.worker`) and talks to it in newline-delimited JSON RPC over stdio. The Python worker runs a fixed pipeline: Stage 1 canonicalization/decoding, then Stage 2 secret detection, then Stage 4 *prepare* (entity detection and temporary masking), then Stage 3 local Horizon classification of the masked views, then Stage 4 *commit*. Stage 4 commit runs only for ALLOW/SUSPICIOUS. For that commit the worker calls back into core with `vault.resolve`, and core allocates and persists placeholders in its SQLCipher vault (`VaultRepository`) before it replies. The worker then builds `sanitized_prompt` from placeholders that are already committed and returns a structured verdict. The worker never opens the vault database. The Python package also still contains a standalone in-process API (`create_guardrail`) that uses its own SQLCipher vault (`SQLiteVault`) and diagnostic scripts.
+The input firewall checks every untrusted prompt before any LLM sees it. On the TypeScript side, `InputFirewall` ([firewall.service.ts](../../core/src/firewall/firewall.service.ts)) makes sure the pinned Llama Prompt Guard 2 model is installed. It then spawns and supervises one long-lived Python process (`python -m input_guardrails.worker`) and talks to it in newline-delimited JSON RPC over stdio. The Python worker runs a fixed pipeline: Stage 1 canonicalization/decoding, then Stage 2 secret detection, then Stage 4 *prepare* (entity detection and temporary masking), then Stage 3 local Prompt Guard 2 classification of the masked views, then Stage 4 *commit*. Stage 4 commit runs only for ALLOW/SUSPICIOUS. For that commit the worker calls back into core with `vault.resolve`, and core allocates and persists placeholders in its SQLCipher vault (`VaultRepository`) before it replies. The worker then builds `sanitized_prompt` from placeholders that are already committed and returns a structured verdict. The worker never opens the vault database. The Python package also still contains a standalone in-process API (`create_guardrail`) that uses its own SQLCipher vault (`SQLiteVault`) and diagnostic scripts.
 
 ### Files covered
 
@@ -49,8 +49,8 @@ The input firewall checks every untrusted prompt before any LLM sees it. On the 
 | [input_guardrails/security/span_utils.py](../../input_firewall/input_guardrails/security/span_utils.py) | 20 | Overlap resolution by category priority |
 | [adapters/entity_detector/presidio_detector.py](../../input_firewall/input_guardrails/adapters/entity_detector/presidio_detector.py) | 130 | Presidio PERSON + deterministic Web3/PII recognizers |
 | [adapters/entity_detector/base.py](../../input_firewall/input_guardrails/adapters/entity_detector/base.py) | 2 | Re-export |
-| [adapters/injection_classifier/horizon_classifier.py](../../input_firewall/input_guardrails/adapters/injection_classifier/horizon_classifier.py) | 236 | Horizon model in a spawned subprocess; manifest verification |
-| [adapters/injection_classifier/runtime_validation.py](../../input_firewall/input_guardrails/adapters/injection_classifier/runtime_validation.py) | 57 | Dependency-version and ModernBERT config checks |
+| [adapters/injection_classifier/prompt_guard_classifier.py](../../input_firewall/input_guardrails/adapters/injection_classifier/prompt_guard_classifier.py) | 236 | Llama Prompt Guard 2 model in a spawned subprocess; manifest verification |
+| [adapters/injection_classifier/runtime_validation.py](../../input_firewall/input_guardrails/adapters/injection_classifier/runtime_validation.py) | 57 | Dependency-version and DeBERTa v2 config checks |
 | [adapters/injection_classifier/base.py](../../input_firewall/input_guardrails/adapters/injection_classifier/base.py), [\_\_init\_\_.py](../../input_firewall/input_guardrails/adapters/injection_classifier/__init__.py) | 2 / 3 | Re-exports |
 | [adapters/storage/ipc_vault.py](../../input_firewall/input_guardrails/adapters/storage/ipc_vault.py) | 95 | `IpcVault`: Vault over `vault.resolve` RPC (used by the worker) |
 | [adapters/storage/sqlite_vault.py](../../input_firewall/input_guardrails/adapters/storage/sqlite_vault.py) | 344 | `SQLiteVault`: in-process SQLCipher vault (standalone/tests only) |
@@ -58,7 +58,7 @@ The input firewall checks every untrusted prompt before any LLM sees it. On the 
 | [adapters/storage/base.py](../../input_firewall/input_guardrails/adapters/storage/base.py) | 2 | Re-export |
 | [adapters/key_store/os_keyring.py](../../input_firewall/input_guardrails/adapters/key_store/os_keyring.py) | 40 | OS keyring key store |
 | [adapters/key_store/base.py](../../input_firewall/input_guardrails/adapters/key_store/base.py) | 4 | `KeyStore` protocol (duplicate) |
-| [scripts/download_models.py](../../input_firewall/input_guardrails/scripts/download_models.py) | 96 | Pinned Horizon download with a checksum manifest (working-tree version, uncommitted) |
+| [scripts/download_models.py](../../input_firewall/input_guardrails/scripts/download_models.py) | 96 | Pinned Prompt Guard 2 download with a checksum manifest |
 | [scripts/check_runtime.py](../../input_firewall/input_guardrails/scripts/check_runtime.py) | 54 | Standalone runtime self-check |
 | [scripts/check_vault.py](../../input_firewall/input_guardrails/scripts/check_vault.py) | 48 | Standalone vault diagnostics |
 | Empty `__init__.py` files (core, config, stages, output, audit, security, adapters/*, scripts, tests/*) | 0 | Package markers |
@@ -92,13 +92,13 @@ Paths starting `input_guardrails/` or `adapters/` above are under `input_firewal
 │      └ handlers: 'vault.resolve' ◄─ registerVaultBridge          │     │                                                           │
 │                     │                                            │     │ GuardrailPipeline.process                                 │
 │                     ▼                                            │     │  Stage1 canonicalize ─► Stage2 secrets ─► Stage4.prepare  │
-│ VaultRepository.resolveMappings (SQLCipher, IMMEDIATE txn) ◄─────┼─────┤  ─► Stage3 Horizon (spawned torch subprocess)            │
+│ VaultRepository.resolveMappings (SQLCipher, IMMEDIATE txn) ◄─────┼─────┤  ─► Stage3 Prompt Guard 2 (spawned torch subprocess)    │
 │   web3_placeholders / personal_placeholders /                    │ RPC │  ─► Stage4.commit ─► IpcVault.resolve ── vault.resolve ──►│
 │   session_placeholder_counters                                   │     │  ─► ResponseBuilder ─► AuditLogger (logs/guardrails.jsonl)│
 └──────────────────────────────────────────────────────────────────┘     └───────────────────────────────────────────────────────────┘
                                                                                   │ multiprocessing 'spawn' Pipe
                                                                                   ▼
-                                                                         Horizon _worker(): torch + transformers,
+                                                                         Prompt Guard 2 _worker(): torch + transformers,
                                                                          verify_manifest, verify_model_configuration,
                                                                          windowed inference → max INJECTION prob
 ```
@@ -292,7 +292,7 @@ Types: `ModelProvisionResult {status:'present'|'downloaded'|'skipped'; revision?
 | `_configure_logging(level)` | Root handler goes to stderr with the JSON formatter. Root level is WARNING; `input_guardrails` is set to `level`. |
 | `_log(level, msg, **fields)` | Logs via `input_guardrails.worker` with `extra={'fields': fields}`. |
 | `_instrument_stages(pipeline)` | Monkey-patches `stage1.run`, `stage2.run`, `stage4.prepare`, `stage3.run`, `stage4.commit` with timing and safe-summary logs (`stage started/completed/failed/crashed`, label such as `STAGE_4_ENTITY_PREPARATION`). It re-raises exceptions. |
-| `_build_pipeline(settings, worker, channel)` | Imports adapters lazily. `step(name, factory)` builds the components in order: `injection_classifier` (`HorizonInjectionClassifier`), `entity_detector` (`PresidioDetector`), `audit_logger` (`AuditLogger`), `vault` (`IpcVault(channel, timeout_seconds=…)`), `pipeline` (`GuardrailPipeline`). A failure raises `_StartupFailure(name, exc.code or 'COMPONENT_INIT_FAILED')` after closing the components already built, in reverse order. Each built component is recorded as `{'status':'ready'}`. If `preload_model`: `classifier.load()`; success sets `{'status':'ready','model_version':rev}`, and a `GuardrailError` sets `{'status':'unavailable','reason_code':code}`. That case is **not fatal**: Stage 3 then blocks every request. Without preload: `{'status':'lazy'}`. Calls `_instrument_stages`. Returns `(pipeline, components)`. |
+| `_build_pipeline(settings, worker, channel)` | Imports adapters lazily. `step(name, factory)` builds the components in order: `injection_classifier` (`PromptGuardClassifier`), `entity_detector` (`PresidioDetector`), `audit_logger` (`AuditLogger`), `vault` (`IpcVault(channel, timeout_seconds=…)`), `pipeline` (`GuardrailPipeline`). A failure raises `_StartupFailure(name, exc.code or 'COMPONENT_INIT_FAILED')` after closing the components already built, in reverse order. Each built component is recorded as `{'status':'ready'}`. If `preload_model`: `classifier.load()`; success sets `{'status':'ready','model_version':rev}`, and a `GuardrailError` sets `{'status':'unavailable','reason_code':code}`. That case is **not fatal**: Stage 3 then blocks every request. Without preload: `{'status':'lazy'}`. Calls `_instrument_stages`. Returns `(pipeline, components)`. |
 | `_StartupFailure(component, reason_code)` | Internal exception. |
 | `_handle(pipeline, components, msg) -> (result, error_code)` | `params` that is not a dict → `INVALID_PARAMS`. `firewall.process` → `pipeline.process(**params)` (missing keys are passed as `None`) → `response.to_dict()`. `firewall.clear_context` → `pipeline.clear_user_context(user_id, session_id)` → `{'cleared': True}`. `worker.health` → `{'protocol_version':1,'components':components}`; this is the startup snapshot and is never recomputed. Otherwise `METHOD_NOT_FOUND`. |
 | `main() -> int` | 1. `WorkerSettings.from_env()`; `ValueError` → writes a JSON line to stderr and returns **2**. 2. Configures logging. 3. Duplicates fd 1 into a private `protocol_out`, points fd 1 at stderr, and sets `sys.stdout = sys.stderr`. 4. Creates a `StdioChannel` (reader thread puts requests on a `queue.Queue`; `on_close` puts `None`) and starts it. 5. `Settings.from_env()`; `ValueError` → `emit('fatal', {component:'settings', reason_code:str(exc)})` and returns **2**. 6. `_build_pipeline`; `_StartupFailure` → `emit('fatal', …)` and returns **3**. 7. `emit('ready', {protocol_version, pid, components})`. 8. Serial loop: take a message; `None` breaks; a non-string `id` is skipped with no response. `_handle` runs inside try: `GuardrailError` → error code, other exceptions → `WORKER_REQUEST_FAILED`. `channel.respond`; `ChannelClosed` breaks. `finally`: `pipeline.close()`. Returns **0**. |
@@ -317,7 +317,7 @@ Types: `ModelProvisionResult {status:'present'|'downloaded'|'skipped'; revision?
 
 #### [main.py](../../input_firewall/input_guardrails/main.py) / [bootstrap.py](../../input_firewall/input_guardrails/bootstrap.py) / [\_\_init\_\_.py](../../input_firewall/input_guardrails/__init__.py)
 
-- `create_guardrail(settings=None) -> GuardrailPipeline` uses `Settings.from_env()` by default and builds `HorizonInjectionClassifier` (lazy), `PresidioDetector`, `open_vault(settings)` (a real `SQLiteVault`), and `AuditLogger`. On error it closes whatever was built and re-raises. **Not used by the core worker.**
+- `create_guardrail(settings=None) -> GuardrailPipeline` uses `Settings.from_env()` by default and builds `PromptGuardClassifier` (lazy), `PresidioDetector`, `open_vault(settings)` (a real `SQLiteVault`), and `AuditLogger`. On error it closes whatever was built and re-raises. **Not used by the core worker.**
 - `open_vault(settings) -> SQLiteVault` sets the keyring account to `sha256(str(database_path.absolute()).lower())`. The service is `settings.keyring_service`.
 - `create_entity_stage(settings) -> (EntityReplacementStage, SQLiteVault)` has no caller in the repo.
 - `__init__` imports `main`, so `import input_guardrails.<anything>` (including the worker) transitively imports `core.pipeline` and with it `config.thresholds` (see §9).
@@ -347,10 +347,10 @@ All are frozen dataclasses (`repr=False` on the sensitive ones).
 
 | Field | Default | Field | Default |
 |---|---|---|---|
-| model_repository | `Horizon-Labs/prompt-injection-guard-base` | max_input_bytes | 65536 |
-| model_path | `ROOT/data/models/horizon` | max_decode_candidates | 64 |
+| model_repository | `meta-llama/Llama-Prompt-Guard-2-86M` | max_input_bytes | 65536 |
+| model_path | `ROOT/data/models/llama-prompt-guard-2-86m` | max_decode_candidates | 64 |
 | device | `cpu` (cpu/cuda/mps) | max_decoded_bytes | 262144 |
-| model_window_tokens / overlap | 2048 / 256 | decode_depth / decode_expansion | 2 / 4 |
+| model_window_tokens / overlap | 512 / 64 | decode_depth / decode_expansion | 2 / 4 |
 | model_load_timeout_seconds | 180 | base64_min_length / hex_min_length | 24 / 32 |
 | inference_timeout_seconds | 90 | printable_ratio | 0.90 |
 | request_timeout_seconds | 120 | max_entity_matches | 512 |
@@ -371,7 +371,7 @@ All are frozen dataclasses (`repr=False` on the sensitive ones).
 Evaluated at **import time**. If `INPUT_GUARDRAILS_INJECTION_THRESHOLD` (or the fallback `INPUT_GUARDRAILS_THRESHOLD`) is set, `float(v)` is used for both the suspicious and block thresholds of both sources. Otherwise `{USER: (0.50, 0.75), EXTERNAL: (0.30, 0.50)}` as `(suspicious, block)`. There is no range validation.
 
 #### [config/model_runtime.py](../../input_firewall/input_guardrails/config/model_runtime.py)
-`HORIZON_RUNTIME_VERSIONS` (read-only): transformers 5.17.0, huggingface-hub 1.33.0, tokenizers 0.23.3, safetensors 0.8.0, torch 2.15.0 (a `+cpu`/`+cuXXX` suffix is allowed).
+`MODEL_RUNTIME_VERSIONS` (read-only): transformers 5.17.0, huggingface-hub 1.33.0, tokenizers 0.23.3, safetensors 0.8.0, torch 2.15.0 (a `+cpu`/`+cuXXX` suffix is allowed).
 
 ### 4.4 Python — pipeline and stages
 
@@ -451,11 +451,11 @@ Evaluated at **import time**. If `INPUT_GUARDRAILS_INJECTION_THRESHOLD` (or the 
 
 Then `resolve_spans`. Unexpected errors → `ENTITY_DETECTION_FAILED`.
 
-#### [horizon_classifier.py](../../input_firewall/input_guardrails/adapters/injection_classifier/horizon_classifier.py)
+#### [prompt_guard_classifier.py](../../input_firewall/input_guardrails/adapters/injection_classifier/prompt_guard_classifier.py)
 
 - `verify_manifest(path, repository) -> dict` checks `guardrails-model.json`: repository match, 40-hex revision, `sha256` covering `config.json`, `tokenizer.json`, `tokenizer_config.json` and `model.safetensors`, bare filenames, and each file's SHA-256. Any failure → `MODEL_MANIFEST_INVALID`.
-- `_worker(connection, options)` is the spawned subprocess. It runs `verify_runtime_versions`, imports torch and transformers, sets threads, verifies the manifest, and loads the tokenizer and model `local_files_only`, `trust_remote_code=False`, safetensors. Loading-info issues → `MODEL_WEIGHTS_INCOMPLETE`. Then `verify_model_configuration`. Labels must be exactly {0,1}→{SAFE,INJECTION} (`MODEL_LABEL_MAPPING_INVALID`). It checks `max_position_embeddings` (`MODEL_CONTEXT_INVALID`) and the window/overlap capacity (`MODEL_WINDOW_INVALID`), then sends `('ready', revision)`, or `('error', code)` and exits. Loop: receive a tuple of texts (`None` exits). For each text it pre-computes the expected window count and enforces `max_windows` (`MODEL_WINDOW_LIMIT`). It tokenizes with `stride=overlap` and overflow and checks the count matches (`MODEL_WINDOW_COVERAGE_INVALID`). It runs inference per window and checks the logits shape `(1,2)` and that they are finite (`MODEL_OUTPUT_INVALID`). It takes softmax[INJECTION] (`MODEL_SCORE_INVALID`) and sends `('score', max)` or `('error', code)`, then clears its locals.
-- `HorizonInjectionClassifier(settings)` has a `Lock`, `_process`, `_connection`, `_closed`, and `version` (the model revision once loaded).
+- `_worker(connection, options)` is the spawned subprocess. It verifies the runtime and local manifest, then loads the tokenizer and model using local files, safetensors, and `trust_remote_code=False`. It requires a two-class DeBERTa v2 head and recognizes BENIGN/MALICIOUS or the equivalent LABEL_0/LABEL_1 mapping. It scores overlapping windows using the MALICIOUS softmax probability, returning the maximum valid score.
+- `PromptGuardClassifier(settings)` has a `Lock`, `_process`, `_connection`, `_closed`, and `version` (the model revision once loaded).
   - `_stop(graceful=False)`: if graceful, sends `None` and joins for 1 s. Closes the pipe, then terminate, join, and kill if needed.
   - `_receive(timeout, timeout_code)`: poll times out → `GuardrailError(timeout_code)` and the process is stopped. `('error', code)` → graceful stop and raise the code. Other exceptions → `MODEL_WORKER_FAILED`.
   - `_load()`: closed → `CLASSIFIER_CLOSED`. Returns if the process is alive. A missing manifest file → `LOCAL_MODEL_UNAVAILABLE`. Spawns `multiprocessing` (spawn context, daemon) and waits `model_load_timeout_seconds` (`MODEL_LOAD_TIMEOUT`). A non-ready reply → `MODEL_WORKER_PROTOCOL_INVALID`. Other errors → `MODEL_LOAD_FAILED`.
@@ -465,7 +465,7 @@ Then `resolve_spans`. Unexpected errors → `ENTITY_DETECTION_FAILED`.
 
 #### [runtime_validation.py](../../input_firewall/input_guardrails/adapters/injection_classifier/runtime_validation.py)
 - `verify_runtime_versions()` imports each module and compares `__version__` to the pins (torch suffix stripped). An import failure → `MODEL_RUNTIME_UNAVAILABLE`. A mismatch → `MODEL_RUNTIME_VERSION_MISMATCH`.
-- `verify_model_configuration(model, serialized)` compares config fields to `config.json`: `model_type` must be `modernbert`, and `layer_types` and the per-layer `attention_type` must match. `rope_parameters` must match, with `rope_type == 'default'` and a valid theta. The `<layer_type>_inv_freq` buffers must match the recomputed values (allclose). Sliding windows must equal `local_attention//2+1`, and `mlp_norm.eps` must match `norm_eps`. Errors: `MODEL_CONFIG_MISMATCH`, `MODEL_ROPE_CONFIG_MISMATCH`, `MODEL_ROPE_CONFIG_UNSUPPORTED`, `MODEL_CONFIG_VALIDATION_FAILED`.
+- `verify_model_configuration(model, serialized)` requires a two-class DeBERTa v2 model with an initialized two-output classifier head. It compares hidden size, attention heads, layer count, and maximum positions with the serialized configuration. Errors: `MODEL_CONFIG_MISMATCH`, `MODEL_CONFIG_VALIDATION_FAILED`.
 
 #### [ipc_vault.py](../../input_firewall/input_guardrails/adapters/storage/ipc_vault.py) — `IpcVault(channel, *, timeout_seconds)` (the vault the worker uses)
 
@@ -540,7 +540,7 @@ Error response: `{"kind":"response","id":"core-2","ok":false,"error":{"code":"IN
 Stderr log line (worker → pino): `{"time":1795000000123,"level":"info","logger":"input_guardrails.worker","msg":"stage completed","stage":"STAGE_3_INJECTION_DETECTION","duration_ms":412.1,"verdict":"ALLOW","injection_score":0.01}`.
 
 ### 5.2 Model download script output (one-shot child, stdout)
-`{"repository":"Horizon-Labs/prompt-injection-guard-base","revision":"<sha>","result":"READY"}` or `{"result":"FAILED","reason_code":"MODEL_NETWORK_ERROR","detail":"ConnectError: …"}`. stderr carries Hugging Face progress output.
+`{"repository":"meta-llama/Llama-Prompt-Guard-2-86M","revision":"<sha>","result":"READY"}` or `{"result":"FAILED","reason_code":"MODEL_DOWNLOAD_FAILED"}`. stderr carries Hugging Face progress output.
 
 ### 5.3 DB tables touched
 Through the bridge, core's `VaultRepository.resolveMappings` reads and writes (internals in the vault module doc):
@@ -554,7 +554,7 @@ The Python `SQLiteVault` defines the same schema (user_version 5), but only `cre
 
 | Path | Writer | Content |
 |---|---|---|
-| `<model_path>/` (default `input_firewall/input_guardrails/data/models/horizon/`) | download_models.py | `config.json`, `model.safetensors`, `tokenizer.json`, `tokenizer_config.json`, `special_tokens_map.json`, `guardrails-model.json` (`{repository, revision, sha256:{file:hex}}`). Staging dir `.horizon-*` beside it. |
+| `<model_path>/` (default `input_firewall/input_guardrails/data/models/llama-prompt-guard-2-86m/`) | download_models.py | `config.json`, `model.safetensors`, `tokenizer.json`, `tokenizer_config.json`, `special_tokens_map.json`, `guardrails-model.json` (`{repository, revision, sha256:{file:hex}}`). Staging dir `.prompt-guard-*` beside it. |
 | `<log_path>` (default `input_guardrails/logs/guardrails.jsonl`) + `.1…5` + `.lock` | AuditLogger | One `AuditEvent` + `timestamp_utc` JSON per line (0600). |
 | `<database_path>` + `.init.lock` | SQLiteVault (standalone only) | SQLCipher db. |
 | OS keyring `(input-guardrails/vault/v1, sha256(lower(abs db path)))` | OSKeyring (standalone only) | 32-byte hex key. |
@@ -588,9 +588,9 @@ Read by Python:
 |---|---|---|---|
 | `INPUT_GUARDRAILS_WORKER_VAULT_RPC_TIMEOUT_SECONDS` | 10 | worker.py | `IpcVault` timeout |
 | `INPUT_GUARDRAILS_WORKER_MAX_MESSAGE_BYTES` | 4 MiB | worker.py | Channel limit |
-| `INPUT_GUARDRAILS_WORKER_PRELOAD_MODEL` | true | worker.py | Load Horizon before `ready` |
+| `INPUT_GUARDRAILS_WORKER_PRELOAD_MODEL` | true | worker.py | Load Prompt Guard 2 before `ready` |
 | `INPUT_GUARDRAILS_WORKER_LOG_LEVEL` | info | worker.py | DEBUG/INFO/WARNING/ERROR |
-| `INPUT_GUARDRAILS_MODEL_PATH` | `ROOT/data/models/horizon` | settings.py | Model dir |
+| `INPUT_GUARDRAILS_MODEL_PATH` | `ROOT/data/models/llama-prompt-guard-2-86m` | settings.py | Model dir |
 | `INPUT_GUARDRAILS_DATABASE_PATH` | `ROOT/data/vault_v2.db` | settings.py | Standalone vault only |
 | `INPUT_GUARDRAILS_LOG_PATH` | `ROOT/logs/guardrails.jsonl` | settings.py | Audit log |
 | `INPUT_GUARDRAILS_DEVICE` | cpu | settings.py | Torch device |
@@ -599,7 +599,7 @@ Read by Python:
 | `INPUT_GUARDRAILS_TEST_PACKAGE_DIR` | — | fake_firewall_worker.py | Test-only sys.path entry |
 | `INPUT_GUARDRAILS_FAKE_DOWNLOAD_FAIL` | — | fake_download_models.py | Test-only failure switch |
 
-[.env.example](../../input_firewall/.env.example) (and the firewall block of `core/.env.example`) sets `INPUT_GUARDRAILS_MODEL_PATH=input_guardrails/data/models/horizon`, **`INPUT_GUARDRAILS_INJECTION_THRESHOLD=1.0`**, `DEVICE=cpu`, `NLP_MODEL=en_core_web_sm`, and `LOG_PATH`; the Python example also sets `DATABASE_PATH`.
+[.env.example](../../input_firewall/.env.example) (and the firewall block of `core/.env.example`) sets `INPUT_GUARDRAILS_MODEL_PATH=input_guardrails/data/models/llama-prompt-guard-2-86m`, `DEVICE=cpu`, `NLP_MODEL=en_core_web_sm`, and `LOG_PATH`. Source-specific thresholds are USER 0.50/0.70 and EXTERNAL 0.30/0.50 for suspicious/block; the Python example also sets `DATABASE_PATH`.
 
 ---
 

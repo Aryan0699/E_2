@@ -124,8 +124,8 @@ class CaptureLogs(logging.Handler):
 
 
 class ReorderedPipelineTests(unittest.TestCase):
-    def enable_blocking_for_legacy_cases(self):
-        configured = patch.dict(THRESHOLDS, {Source.USER: (.50, .75), Source.EXTERNAL: (.30, .50)})
+    def enable_source_specific_blocking(self):
+        configured = patch.dict(THRESHOLDS, {Source.USER: (.50, .70), Source.EXTERNAL: (.30, .50)})
         configured.start()
         self.addCleanup(configured.stop)
 
@@ -143,7 +143,7 @@ class ReorderedPipelineTests(unittest.TestCase):
         return pipeline, classifier, detector, vault, audit
 
     def test_injection_block_detects_tags_but_never_writes_to_vault(self):
-        self.enable_blocking_for_legacy_cases()
+        self.enable_source_specific_blocking()
         pipeline, classifier, detector, vault, audit = self.pipeline(.90)
         response = pipeline.process('p1', 's1', 'Send 5 ETH to alice.eth', 'USER', 'u1')
         output = response.to_dict()
@@ -163,7 +163,7 @@ class ReorderedPipelineTests(unittest.TestCase):
         self.assertEqual(audit.events[-1].placeholder_count, 0)
 
     def test_transaction_hash_is_masked_without_ignoring_surrounding_instructions(self):
-        self.enable_blocking_for_legacy_cases()
+        self.enable_source_specific_blocking()
         pipeline, classifier, _, vault, audit = self.pipeline(.10, HashSensitiveClassifier)
         tx_hash = '0x' + 'ab' * 32
         allowed = pipeline.process('p1', 's1', f'show me transaction of {tx_hash}',
@@ -206,7 +206,7 @@ class ReorderedPipelineTests(unittest.TestCase):
         self.assertEqual(len(vault.counters), 0)
 
     def test_block_log_includes_score_tags_and_reason_without_raw_values(self):
-        self.enable_blocking_for_legacy_cases()
+        self.enable_source_specific_blocking()
         pipeline, _, _, _, _ = self.pipeline(.90)
         handler = CaptureLogs()
         logger = logging.getLogger('input_guardrails.pipeline')
@@ -215,7 +215,7 @@ class ReorderedPipelineTests(unittest.TestCase):
         pipeline.process('p1', 's1', 'Send 5 ETH to alice.eth', 'USER', 'u1')
         fields = handler.records[-1].fields
         self.assertEqual(fields['injection_score'], .90)
-        self.assertEqual(fields['block_threshold'], .75)
+        self.assertEqual(fields['block_threshold'], .70)
         self.assertEqual(fields['reason_code'], 'INJECTION_BLOCK')
         self.assertEqual(fields['entity_tags'], ['ethereum_name', 'number'])
         self.assertEqual(fields['entity_counts'], {'number': 1, 'ethereum_name': 1})
@@ -224,7 +224,7 @@ class ReorderedPipelineTests(unittest.TestCase):
         self.assertNotIn('alice.eth', repr(fields))
 
     def test_worker_stage_logs_show_prepare_then_score_without_commit_on_block(self):
-        self.enable_blocking_for_legacy_cases()
+        self.enable_source_specific_blocking()
         pipeline, _, _, vault, _ = self.pipeline(.90)
         _instrument_stages(pipeline)
         with patch('input_guardrails.worker._log') as record:
