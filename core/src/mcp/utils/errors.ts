@@ -125,26 +125,20 @@ export const ERROR_CATALOG = {
       "An external service took too long. You may retry once; if it fails again, " +
       "tell the user the service is unavailable.",
   },
-  TICKET_NOT_FOUND: {
+  DRAFT_NOT_FOUND: {
     category: "not_found",
     retryable: false,
-    hint:
-      "Use the ticketId returned by propose_transaction in this conversation. Do not guess or reuse ids; " +
-      "if you no longer have it, propose the transaction again.",
+    hint: "Build the same transfer again in the current turn if the user still wants to simulate it.",
   },
-  SIMULATION_NOT_FOUND: {
-    category: "not_found",
+  INCOMPLETE_TRANSACTION_BATCH: {
+    category: "invalid_input",
     retryable: false,
-    hint:
-      "Use a simulationId (or ticketId) returned in this conversation, or call simulation_result without an id " +
-      "to list this user's recent simulations. Do not guess ids.",
+    hint: "Report that the full batch did not reach simulation. Do not simulate a subset in this turn.",
   },
   RUN_NOT_SAVED: {
     category: "upstream_error",
-    retryable: true,
-    hint:
-      "The checks finished but could not be saved, so nothing can be approved or sent. You may retry once " +
-      "with the same arguments; if it fails again, tell the user the service is unavailable.",
+    retryable: false,
+    hint: "Tell the user that the simulation could not be saved. Do not retry in this turn.",
   },
   CANCELLED: {
     category: "cancelled",

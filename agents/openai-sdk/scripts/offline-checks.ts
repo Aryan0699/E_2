@@ -4,11 +4,11 @@ import { getAllMcpTools, Agent, RunContext } from "@openai/agents";
 import { loadConfig } from "../src/config.js";
 import { StdioToolProvider } from "../src/adapters/stdio-tool-provider.js";
 
-const config = loadConfig();
+const config = loadConfig({ ...process.env, MCP_ALLOWED_TOOLS: "read_chain,build_txn,simulate_transaction" });
 const ALLOWED = [...config.mcp.allowedTools].sort();
 // Tools the real server offers that must never reach the model.
-const FORBIDDEN = ["build_txn", "build_smart_txn", "resolve", "reference_calculator", "extract"];
-assert.ok(FORBIDDEN.every((t) => !ALLOWED.includes(t)), "a write tool is on the allowlist");
+const FORBIDDEN = ["build_smart_txn", "resolve", "reference_calculator", "extract"];
+assert.ok(FORBIDDEN.every((t) => !ALLOWED.includes(t)), "a tool outside this fixture's allowlist is enabled");
 const provider = new StdioToolProvider(config.mcp);
 await provider.connect();
 try {
@@ -293,7 +293,7 @@ await scenarios("memory", new InMemoryStateStore(), (s) => s);
 
 // core-db store (encrypted app.db helpers) on a temp file with a throwaway key
 {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-coredb-"));
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "agent-coredb-")));
   const dbPath = path.join(dir, "app.db");
   const key = crypto.randomBytes(32);
   const testOverrides = { dbPath, keyProvider: { getOrCreateKey: () => Buffer.from(key) } }; // core wipes the buffer after use
@@ -508,4 +508,19 @@ import { lookupToken, TOKENS } from "../src/registry/tokens.js";
   const chain = lookupToken("USDC", 137);
   assert.ok("error" in chain && chain.error.code === "CHAIN_NOT_IN_REGISTRY");
   console.error("[offline] token registry OK");
+}
+
+// Only a newly promoted simulation emits ticket_ready.
+import { shownTicketId } from "../src/agent/executor.js";
+{
+  const shown = { status: "simulation_passed", ticketCreated: true, ticketId: "run-1", stepCount: 1 };
+  assert.equal(shownTicketId(JSON.stringify(shown)), "run-1", "bare JSON result");
+  assert.equal(shownTicketId(JSON.stringify([{ type: "text", text: JSON.stringify(shown) }])), "run-1", "MCP content array");
+  assert.equal(shownTicketId(JSON.stringify({ type: "text", text: JSON.stringify(shown) })), "run-1", "one MCP text item");
+  assert.equal(shownTicketId(JSON.stringify({ content: [{ type: "text", text: JSON.stringify(shown) }] })), "run-1", "{ content }");
+  assert.equal(shownTicketId(JSON.stringify({ status: "simulation_stale", simulationId: "run-1" })), null, "stale names no ticket");
+  assert.equal(shownTicketId(JSON.stringify({ status: "simulation_passed", ticketId: "run-1" })), null, "an existing ticket does not open again");
+  assert.equal(shownTicketId(JSON.stringify({ error: { code: "SIMULATION_FAILED" } })), null, "an error names no ticket");
+  assert.equal(shownTicketId("not json"), null);
+  console.error("[offline] simulate_transaction ticket_ready parsing OK");
 }

@@ -28,6 +28,8 @@ export const SELF_RESOLVING_TOOLS: ReadonlySet<string> = new Set(["reference_cal
 
 /** What travels with a call: who is calling, and which turn (the trace id). */
 interface CallHost {
+  readonly expectedTransactionSteps?: number;
+  readonly transactionMode?: TurnHost['transactionMode'];
   readonly userId: string;
   readonly chatSessionId: string;
   readonly walletAddress?: string;
@@ -41,6 +43,8 @@ function hostMeta(ctx: MCPToolMetaContext): Record<string, unknown> | null {
   if (!host?.userId || !host.chatSessionId) return null;
   const call: CallHost = {
     userId: host.userId,
+    ...(host.expectedTransactionSteps !== undefined ? { expectedTransactionSteps: host.expectedTransactionSteps } : {}),
+    ...(host.transactionMode ? { transactionMode: host.transactionMode } : {}),
     chatSessionId: host.chatSessionId,
     ...(host.walletAddress ? { walletAddress: host.walletAddress } : {}),
     ...(host.walletChainId !== undefined ? { walletChainId: host.walletChainId } : {}),

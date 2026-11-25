@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { formatUnits } from 'viem';
 import { useConnect, useConnection, useConnectors, useSendTransaction, useSwitchChain } from 'wagmi';
 
+import { CopyButton } from '../../components/common/UI';
 import type { RealtimeClient } from '../realtime/socket';
 import type { ExecutionApi } from './api.js';
 import { noticeText, reasonText, statusText } from './labels.js';
@@ -17,6 +18,9 @@ import {
   type TransactionRequest,
 } from './types.js';
 import { useTicket } from './useTicket.js';
+
+// Remember automatic wallet launches across card remounts until the ticket expires.
+const automaticLaunches = new Map<string, number>();
 
 /** localStorage, falling back to memory when storage is blocked (private windows). */
 const pendingStore: PendingHashStore = (() => {
@@ -59,10 +63,20 @@ export function ExecutionPanel({
   api,
   client,
   ticketId,
+  mode = 'review',
+  autoStart = false,
 }: {
   readonly api: ExecutionApi;
   readonly client: RealtimeClient;
   readonly ticketId: string;
+  /**
+   * review: the Activity screen; the user presses Approve and send (or Decline).
+   * auto: inside the chat; it states what will happen and, with autoStart, opens the wallet for each step itself.
+   * Buttons appear only to continue or cancel after an interruption.
+   */
+  readonly mode?: 'review' | 'auto';
+  /** auto only: start sending as soon as the right wallet is connected. Once per mount. */
+  readonly autoStart?: boolean;
 }) {
   const { update, connected, refused, waitFor } = useTicket(client, ticketId);
   const connection = useConnection();
@@ -83,6 +97,43 @@ export function ExecutionPanel({
     },
     sendTransaction: (parameters) => send.mutateAsync(parameters),
   }), [connection.address, connection.chainId, switchChain, send]);
+
+  async function run(start: TicketUpdate) {
+    setBusy(true);
+    setOutcome(undefined);
+    try {
+      setOutcome(await runTicket(start, { api, wallet, pending: pendingStore, waitFor, onProgress: setProgress }));
+    } finally {
+      setBusy(false);
+      setProgress(undefined);
+    }
+  }
+
+  async function reject(ticket: TicketUpdate['ticket']) {
+    setBusy(true);
+    try {
+      const result = await api.reject(ticket.id, 'user_rejected');
+      setOutcome(result.ok ? { outcome: 'refused', code: 'user_rejected', ticket: result.ticket } : { outcome: 'refused', code: result.code });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  // auto: start once, when the ticket is waiting, not expired, and the wallet is the ticket's account.
+  const waitingTicket = update?.ticket.status === 'awaiting_approval' ? update.ticket : undefined;
+  const readyToStart = waitingTicket !== undefined
+    && waitingTicket.expiresAt > now
+    && connection.address?.toLowerCase() === waitingTicket.account.address.toLowerCase();
+  useEffect(() => {
+    if (mode !== 'auto' || !autoStart || busy || !readyToStart || !update) return;
+    for (const [id, expiry] of automaticLaunches) {
+      if (expiry <= now) automaticLaunches.delete(id);
+    }
+    if (automaticLaunches.has(update.ticket.id)) return;
+    automaticLaunches.set(update.ticket.id, update.ticket.expiresAt);
+    void run(update);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- run once when it becomes possible
+  }, [mode, autoStart, busy, readyToStart, update, now]);
 
   if (refused === 401) return <Notice tone="warn">Please sign in to review this request.</Notice>;
   if (refused !== undefined) return <Notice tone="warn">{reasonText('ticket_not_found')}</Notice>;
@@ -111,40 +162,31 @@ export function ExecutionPanel({
   const passing = `${ticket.stepCount} passing step${ticket.stepCount === 1 ? '' : 's'}`;
   const sendLabel = ticket.status !== 'awaiting_approval'
     ? 'Continue sending'
+    : mode === 'auto' ? (outcome === undefined ? 'Open wallet' : 'Try again')
     : dropped.length > 0 ? `Send the ${passing}` : 'Approve and send';
   // Once something is on chain it cannot be undone: only the rest can be cancelled.
   const cancelLabel = !nothingSent ? 'Cancel the rest' : dropped.length > 0 ? 'Cancel all' : 'Decline';
 
-  async function run(start: TicketUpdate) {
-    setBusy(true);
-    setOutcome(undefined);
-    try {
-      setOutcome(await runTicket(start, { api, wallet, pending: pendingStore, waitFor, onProgress: setProgress }));
-    } finally {
-      setBusy(false);
-      setProgress(undefined);
-    }
-  }
-
-  async function reject() {
-    setBusy(true);
-    try {
-      const result = await api.reject(ticket.id, 'user_rejected');
-      setOutcome(result.ok ? { outcome: 'refused', code: 'user_rejected', ticket: result.ticket } : { outcome: 'refused', code: result.code });
-    } finally {
-      setBusy(false);
-    }
-  }
+  const auto = mode === 'auto';
+  // auto also offers Open wallet while waiting: a browser or wallet may refuse a prompt not started by a click.
+  const showActions = !final && (!auto || !busy);
 
   return (
     <section className="panel">
       <header className="panel-header">
-        <h1>Review transaction</h1>
+        <h1>{auto ? 'This is what will happen' : 'Review transaction'}</h1>
         <span className={`badge badge-${ticket.status}`}>{statusText(ticket.status)}</span>
         <span className={`live ${connected ? 'on' : 'off'}`} title="Live updates">{connected ? 'live' : 'reconnecting…'}</span>
       </header>
 
-      {expiresIn !== undefined && (
+      {auto && !final && (
+        <p className="muted">
+          Simulated on a private copy of the chain{simulation ? ` at block ${simulation.simulation.blockNumber}` : ''}.
+          Your wallet will open for each step. Rejecting a step stops the rest; steps already sent stay on chain.
+        </p>
+      )}
+
+      {!auto && expiresIn !== undefined && (
         <p className={expiresIn < 60_000 ? 'warn' : 'muted'}>
           {expiresIn > 0 ? `Approve within ${formatDuration(expiresIn)}.` : 'This request has expired.'}
         </p>
@@ -199,7 +241,7 @@ export function ExecutionPanel({
         <p className="notice warn">
           {dropped.length === 1 ? '1 step' : `${dropped.length} steps`} would fail on chain and {dropped.length === 1 ? 'was' : 'were'} removed;
           the other {ticket.stepCount === 1 ? 'step was' : `${ticket.stepCount} steps were`} simulated again without {dropped.length === 1 ? 'it' : 'them'}.{' '}
-          {ticket.status === 'awaiting_approval' && <>“{sendLabel}” sends only the steps marked ✓; “{cancelLabel}” sends nothing.</>}
+          {!auto && ticket.status === 'awaiting_approval' && <>“{sendLabel}” sends only the steps marked ✓; “{cancelLabel}” sends nothing.</>}
         </p>
       )}
 
@@ -238,7 +280,7 @@ export function ExecutionPanel({
       {progress && <Notice>{progressText(progress)}</Notice>}
       {outcome && <OutcomeNotice outcome={outcome} />}
 
-      {!final && (
+      {showActions && (
         <div className="row actions">
           <button
             type="button"
@@ -248,7 +290,7 @@ export function ExecutionPanel({
           >
             {sendLabel}
           </button>
-          <button type="button" disabled={busy || pendingStep} onClick={() => void reject()}>
+          <button type="button" disabled={busy || pendingStep} onClick={() => void reject(ticket)}>
             {cancelLabel}
           </button>
         </div>
@@ -282,11 +324,16 @@ function StepState({ record, done }: { readonly record: StepRecord | undefined; 
   if (!record) return <div className="muted">{done ? 'Confirmed' : 'Not sent yet'}</div>;
   const label = {
     submitted: 'Sent, waiting for the chain…',
-    confirmed: `Confirmed in block ${record.blockNumber}`,
+    confirmed: `Confirmed in block ${record.blockNumber ?? ''}`.trim(),
     reverted: 'Reverted on chain',
     mismatch: 'The wallet sent something different',
   }[record.status];
-  return <div className={record.status === 'confirmed' ? 'ok' : record.status === 'submitted' ? 'muted' : 'warn'}>{label} <code title={record.txHash}>{shortAddress(record.txHash)}</code></div>;
+  return (
+    <div className={`step-state ${record.status === 'confirmed' ? 'ok' : record.status === 'submitted' ? 'muted' : 'warn'}`}>
+      <span>{label}</span> <code title={record.txHash}>{shortAddress(record.txHash)}</code>
+      <CopyButton value={record.txHash} label="Copy transaction hash" />
+    </div>
+  );
 }
 
 function TotalRow({ label, value }: { readonly label: string; readonly value: string }) {

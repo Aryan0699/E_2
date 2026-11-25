@@ -18,13 +18,14 @@ export function EthMark({ className = "" }: { className?: string }) {
     </svg>
   );
 }
-export function CopyButton({ value }: { value: string }) {
+export function CopyButton({ value, label = "Copy address" }: { value: string; label?: string }) {
   const [copied, setCopied] = useState(false);
   return (
     <button
       className="icon-button copy-button"
-      title={copied ? "Copied" : "Copy address"}
-      aria-label={copied ? "Copied" : "Copy address"}
+      type="button"
+      title={copied ? "Copied" : label}
+      aria-label={copied ? "Copied" : label}
       onClick={async () => {
         try {
           await navigator.clipboard.writeText(value);

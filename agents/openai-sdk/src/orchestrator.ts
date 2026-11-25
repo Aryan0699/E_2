@@ -22,6 +22,8 @@ import type { Answerer } from "./agent/answerer.js";
 export interface AgentCallOptions {
   signal?: AbortSignal;
   host?: TurnHost;
+  /** Called when a tool of THIS call started a transaction (simulation tool promoted the result). */
+  onTicket?: (ticketId: string) => void;
 }
 
 /** Typed by the user to abandon a pending question. Handled in code, no LLM call. */
@@ -40,7 +42,9 @@ export type OrchestratorEvent =
   | { type: "resumed"; kind: PendingKind; stepId: string | null }
   | { type: "reask"; verdict: ReplyVerdict; count: number }
   | { type: "expired"; runId: string; waitedMs: number }
-  | { type: "cancelled"; runId: string; reason: string };
+  | { type: "cancelled"; runId: string; reason: string }
+  /** Core created a ticket: the user's app shows it and opens their wallet. */
+  | { type: "ticket_ready"; ticketId: string };
 
 export interface TurnResult {
   runId: string | null; // null only for "/cancel" with nothing to cancel
@@ -51,6 +55,8 @@ export interface TurnResult {
 
 /** Trusted identity of the caller, from the host (never from the model). Also the SDK run context. */
 export interface TurnHost {
+  readonly expectedTransactionSteps?: number;
+  readonly transactionMode?: 'simulate_only' | 'send';
   readonly userId: string;
   readonly chatSessionId: string;
   readonly turnId?: string;
@@ -271,6 +277,7 @@ export class Orchestrator {
       const startedAt = Date.now();
       const r = await executor.execute({
         task: step.task,
+        transactionStepCount: step.transaction_step_count ?? null,
         context,
         clarifications: ctx.clarifications,
         pending: resumingThisStep ? resume.pending : null,
@@ -324,6 +331,7 @@ export class Orchestrator {
     return {
       ...(ctx.turn.signal ? { signal: ctx.turn.signal } : {}),
       ...(ctx.turn.host ? { host: ctx.turn.host } : {}),
+      onTicket: (ticketId) => ctx.turn.emit({ type: "ticket_ready", ticketId }),
     };
   }
 

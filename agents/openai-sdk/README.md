@@ -64,10 +64,9 @@ restart — no code changes.
 defaults run `core/src/mcp/server.ts` with `core/.env`. The child process does not
 inherit this app's environment, so the LLM key never reaches the MCP server.
 
-The reviewed `.env.example` list includes public reads plus the context-bound proposal/status tools:
-`read_chain`, `get_abi`, `get_sol_code`, `fiat_fetch`, `propose_transaction`, `simulate_transaction`,
-`simulation_result`, `execution_status`, and `execution_transactions`. Proposal tools can prepare and store a
-ticket but cannot approve, sign, or broadcast.
+The reviewed `.env.example` list includes public reads plus `build_txn` and `simulate_transaction`:
+`read_chain`, `get_abi`, `get_sol_code`, `fiat_fetch`, `build_txn`, and `simulate_transaction`.
+Simulation can test or prepare a ticket but cannot approve, sign, or broadcast.
 
 Keep `build_txn`, `build_smart_txn`, `resolve`, `reference_calculator`, and `extract` out of the model-facing list
 unless their separate risks are deliberately accepted. In particular, `extract` does not yet block private/internal

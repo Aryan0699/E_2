@@ -53,6 +53,8 @@ function eventMapper(onEvent: (e: ChatEvent) => void): (e: OrchestratorEvent) =>
         return onEvent({ type: "resumed" });
       case "expired":
         return onEvent({ type: "previous_question_expired" });
+      case "ticket_ready":
+        return onEvent({ type: "ticket_ready", ticketId: e.ticketId });
       // waiting / reask / cancelled: the turn's result says it.
     }
   };
@@ -69,7 +71,17 @@ export const createChatAgentRuntime: CreateChatAgentRuntime = async ({ logger, r
   setTracingDisabled(true);
 
   const store = new CoreDbStateStore({ coreRoot: config.store.coreRoot, ownsDatabase: false });
-  const app = await createApp(config, { store, ...(references ? { references } : {}) });
+  const app = await createApp(config, {
+    store,
+    ...(references ? { references } : {}),
+    tools: {
+      onToolStart(tool) {
+        if (tool === "build_txn" || tool === "simulate_transaction") {
+          logger.info({ tool }, "chat agent requested transaction tool");
+        }
+      },
+    },
+  });
   logger.info({ model: config.openai.model, tools: config.mcp.allowedTools, references: Boolean(references) }, "chat agent runtime ready");
 
   const runtime: ChatAgentRuntime = {
@@ -79,6 +91,7 @@ export const createChatAgentRuntime: CreateChatAgentRuntime = async ({ logger, r
         onEvent: eventMapper(onEvent),
         host: {
           userId: host.userId,
+          ...(host.transactionMode ? { transactionMode: host.transactionMode } : {}),
           chatSessionId: host.chatSessionId,
           turnId: host.turnId,
           firewall: host.firewall,

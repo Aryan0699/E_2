@@ -10,7 +10,7 @@ import type { FirewallInput, FirewallResult } from '../firewall/index.js';
 import { HttpError, toErrorResponse } from '../http/errors.js';
 import type { RunRegistry, FinalRunStatus } from '../http/services/cancel_prompt.registry.js';
 import type { Logger } from '../logger/logger.js';
-import type { AllowedChainInfo, ChatAgentRuntime, ChatEvent, ChatHistoryMessage, ChatScope, ChatTurnStatus } from './agent-runtime.js';
+import type { AllowedChainInfo, ChatAgentRuntime, ChatEvent, ChatHistoryMessage, ChatScope, ChatTurnStatus, TransactionMode } from './agent-runtime.js';
 import type { UserConfigurables } from '../policy/policy.types.js';
 import { createRehydrator, type CalcResultSource, type PlaceholderSource, type RehydrateScope } from './rehydrate.js';
 import type { ChatSummaryRow } from './chat-sessions.js';
@@ -143,6 +143,7 @@ export class ChatService {
     walletAddress?: string,
     /** The SIWE-verified chain, so tools cannot act on a model-selected chain. */
     walletChainId?: number,
+    transactionMode: TransactionMode = 'simulate_only',
   ): Promise<void> {
     const { runs, limits } = this.#d;
     this.#d.sessions.assertOwner(chatSessionId, userId);
@@ -213,12 +214,19 @@ export class ChatService {
           userId,
           chatSessionId,
           turnId,
+          transactionMode,
           firewall: { verdict, traceId: check.traceId },
           ...(walletAddress ? { walletAddress } : {}),
           ...(walletChainId !== undefined ? { walletChainId } : {}),
           ...(allowedChains ? { allowedChains } : {}),
         },
-        { signal, onEvent: (event) => emit({ type: 'chat.status', turnId, event }) },
+        {
+          signal,
+          onEvent: (event) => {
+            if (signal.aborted || (event.type === 'ticket_ready' && transactionMode !== 'send')) return;
+            emit({ type: 'chat.status', turnId, event });
+          },
+        },
       );
 
       if (turn.status === 'cancelled') {

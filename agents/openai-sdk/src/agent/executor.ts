@@ -29,9 +29,12 @@ export interface ExecutorResult {
 const INSTRUCTIONS = `You complete exactly one task using the tools you have.
 
 ACTIONS AND TOOL EXECUTION:
-- You MUST call the appropriate tool to execute actions (e.g. propose_transaction to propose a transfer, simulate_transaction to test/simulate, read_chain to get balance).
-- NEVER pretend, hallucinate, or state in text that a transaction proposal or ticket was created without calling propose_transaction and receiving a ticketId.
-- If a tool call fails or returns a denial/error (e.g. unsupported chain or policy denial), report status "failed" and include the tool's exact error message. Never claim success when a tool fails or is denied.
+- Use the appropriate tool for each task. For a transaction, call simulate_transaction once.
+- For a single native ETH transfer in a signed-in chat, call build_txn first and pass its draftId alone to simulate_transaction. For supported batches and the CLI, use the inline steps input.
+- In wallet-enabled chat, simulate_transaction is the required check before the app opens the wallet. Use it only when the user asks to send or execute. If the task is only a dry run, explain that this chat prepares transactions for wallet signing and do not call transaction tools.
+- If wallet signing is unavailable, report the simulation as a preview.
+- For a status, hash, or receipt follow-up about a submitted transaction, direct the user to the execution card or Activity. Do not use any tool for this, including read_chain.
+- Stop making transaction tool calls after simulation. Report denials, failed steps, and any promotionError. A passing simulation with a ticketId is ready for wallet review and signing. A passing simulation without one does not start the wallet. Never claim a transaction was sent.
 
 PLACEHOLDERS (the user's real values, hidden for privacy)
 Values written like <Placeholder_Number1> stand for real values the system already holds. The word between
@@ -115,6 +118,7 @@ function normalise(r: z.infer<typeof ExecutorOutput>, hasPendingQuestion: boolea
 
 export interface ExecutorInput extends AgentCallOptions {
   task: string;
+  transactionStepCount?: number | null;
   /** Outputs of the step's depends_on steps, already formatted. */
   context: string | null;
   /** Questions the user already answered in this run. */
@@ -125,6 +129,14 @@ export interface ExecutorInput extends AgentCallOptions {
 
 export function executorMessage(input: ExecutorInput): string {
   const parts = [`Task: ${input.task}`];
+  if (input.transactionStepCount) {
+    parts.push(`The planned transaction batch has ${input.transactionStepCount} steps. Include every step in order.`);
+  }
+  if (input.host?.turnId) {
+    parts.push(input.host.transactionMode === "send"
+      ? "Wallet signing is enabled for send requests in this chat."
+      : "Wallet signing is unavailable in this chat.");
+  }
   if (input.context) parts.push(`Results from earlier steps:\n${input.context}`);
   if (input.clarifications.length) {
     parts.push("Earlier answers from the user:\n" + input.clarifications.map((c) => `- Q: ${c.question}\n  A: ${c.answer}`).join("\n"));
@@ -144,6 +156,34 @@ export interface Executor {
 
 /** Attempts per step when the model writes a tool call the provider cannot parse (nothing ran, so it is safe). */
 const MAX_ATTEMPTS = 3;
+
+/**
+ * The ticketId from a simulation tool result that created a new wallet ticket, else null. Accepts the
+ * shapes a tool result arrives in: the JSON object itself, or MCP text content (an item, an array, or { content }).
+ */
+export function shownTicketId(result: string): string | null {
+  let value: unknown;
+  try {
+    value = JSON.parse(result);
+  } catch {
+    return null;
+  }
+  const items = Array.isArray(value) ? value : [value];
+  for (const item of items) {
+    const record = item as Record<string, unknown> | null;
+    if (!record || typeof record !== "object") continue;
+    if (record["status"] === "simulation_passed" && record["ticketCreated"] === true && typeof record["ticketId"] === "string") return record["ticketId"];
+    if (typeof record["text"] === "string") {
+      const inner = shownTicketId(record["text"]);
+      if (inner) return inner;
+    }
+    if (Array.isArray(record["content"])) {
+      const inner = shownTicketId(JSON.stringify(record["content"]));
+      if (inner) return inner;
+    }
+  }
+  return null;
+}
 
 /**
  * The provider rejected the model's tool call because its arguments were not valid JSON (e.g. Groq:
@@ -171,19 +211,28 @@ export function createExecutor(opts: {
   // Run contexts (one fresh object per attempt) in which a tool was started: such an attempt is never retried,
   // because the tool may already have acted (e.g. stored a proposal).
   const toolStarted = new WeakSet<object>();
+  // The call each run context belongs to, so a started transaction is reported to that call's turn only.
+  const ticketSinks = new WeakMap<object, (ticketId: string) => void>();
   agent.on("agent_tool_start", (ctx, tool, details) => {
     if (ctx.context && typeof ctx.context === "object") toolStarted.add(ctx.context);
     const call = details.toolCall;
     opts.events?.onToolStart?.(tool.name, call.type === "function_call" ? call.arguments : "");
   });
-  agent.on("agent_tool_end", (_ctx, tool, result) => opts.events?.onToolEnd?.(tool.name, result));
+  agent.on("agent_tool_end", (ctx, tool, result) => {
+    if (tool.name === "simulate_transaction" && ctx.context && typeof ctx.context === "object") {
+      const ticketId = shownTicketId(result);
+      if (ticketId) ticketSinks.get(ctx.context)?.(ticketId);
+    }
+    opts.events?.onToolEnd?.(tool.name, result);
+  });
 
   return {
     async execute(input) {
       const { signal, host } = input;
       for (let attempt = 1; ; attempt += 1) {
         // A fresh context object per attempt (a copy of the trusted host), so tool starts are tracked per attempt.
-        const context: object = host ? { ...host } : {};
+        const context: object = host?.turnId ? { ...host, expectedTransactionSteps: input.transactionStepCount ?? 0 } : { ...host };
+        if (input.onTicket) ticketSinks.set(context, input.onTicket);
         try {
           // maxTurns belongs on run(), not on the Agent.
           const result = await run(agent, executorMessage(input), {

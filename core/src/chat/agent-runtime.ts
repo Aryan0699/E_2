@@ -14,11 +14,14 @@ export interface AllowedChainInfo {
   readonly name: string;
 }
 
+export type TransactionMode = 'simulate_only' | 'send';
+
 /**
  * Who is asking, from the verified session and the firewall. Never from the client
  * payload or the model. Passed to the agent per turn so tool calls can be scoped to it.
  */
 export interface ChatHost {
+  readonly transactionMode?: TransactionMode;
   readonly userId: string;
   readonly chatSessionId: string;
   /** One per chat.send (RunRegistry id). Also the firewall promptId. */
@@ -32,7 +35,10 @@ export interface ChatHost {
   readonly allowedChains?: readonly AllowedChainInfo[];
 }
 
-/** Progress of a turn. Stages only: never prompt text, tool arguments or tool output. */
+/**
+ * Progress of a turn. Stages only: never prompt text, tool arguments or tool output. The one id it carries,
+ * ticket_ready's ticketId, opens nothing by itself: the ticket API answers only its owner.
+ */
 export type ChatEvent =
   | { readonly type: 'planning' }
   | { readonly type: 'planned'; readonly steps: number }
@@ -40,7 +46,9 @@ export type ChatEvent =
   | { readonly type: 'answering' }
   | { readonly type: 'resumed' }
   /** The previous question timed out; this message was handled as a new request. */
-  | { readonly type: 'previous_question_expired' };
+  | { readonly type: 'previous_question_expired' }
+  /** Core created a wallet ticket after simulation: the client shows it and opens the user's wallet. */
+  | { readonly type: 'ticket_ready'; readonly ticketId: string };
 
 export interface ChatTurnOptions {
   readonly signal: AbortSignal;

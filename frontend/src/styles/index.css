@@ -777,6 +777,8 @@ strong {
 }
 .composer-caption {
   display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
   align-items: center;
   justify-content: space-between;
   font-size: 9px;

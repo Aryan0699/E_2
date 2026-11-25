@@ -21,6 +21,9 @@
 .execution-view .step-title { font-weight: 500; }
 .execution-view .notices { margin: 8px 0 0; padding-left: 20px; color: var(--warn); }
 .execution-view .row { display: flex; gap: 8px; flex-wrap: wrap; }
+.execution-view .transaction-hash { align-items: center; margin-top: 6px; }
+.execution-view .transaction-hash code { min-width: 0; }
+.execution-view .transaction-hash button { padding: 4px 8px; }
 .execution-view .actions { margin-top: 4px; }
 .execution-view button { font: inherit; padding: 8px 14px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); color: var(--text); cursor: pointer; }
 .execution-view button:disabled { opacity: 0.5; cursor: not-allowed; }
@@ -38,3 +41,5 @@
 .execution-view .live.on::before { content: '● '; color: var(--ok); }
 .execution-view details summary { cursor: pointer; }
 .execution-view .removed-step .step-title { text-decoration: line-through; color: var(--muted); }
+/* The same panel inside a chat message: no page padding, full message width. */
+.execution-view.chat-execution { margin: 0; padding: 0; width: 100%; }
