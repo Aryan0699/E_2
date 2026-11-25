@@ -116,6 +116,26 @@ export async function fetchExchangeRate(
         throw new ToolError("INVALID_INPUT", "Invalid arguments.", { details: inputProblems });
     }
 
+    // ── 0. ETH UNIT CONVERSION (fixed protocol constants, no API call) ──
+    // 1 ETH = 10^18 WEI, 1 GWEI = 10^9 WEI. Rates are emitted as exact decimal
+    // strings (no float / exponent notation) so downstream math stays precise.
+    const unitBase   = baseAsset.trim().toUpperCase();
+    const unitTarget = targetAsset.trim().toUpperCase();
+    const ETH_UNIT_EXP: Record<string, number> = { ETH: 18, GWEI: 9, WEI: 0 };
+    if (unitBase in ETH_UNIT_EXP && unitTarget in ETH_UNIT_EXP && unitBase !== unitTarget) {
+        const diff = ETH_UNIT_EXP[unitBase] - ETH_UNIT_EXP[unitTarget];
+        const rateStr = diff >= 0 ? "1" + "0".repeat(diff) : "0." + "0".repeat(-diff - 1) + "1";
+        let out = `\n ETH UNIT CONVERSION (fixed constant)\n`;
+        out += `  Mode:          ETH UNIT CONVERSION\n`;
+        out += `  Base:          ${unitBase}\n`;
+        out += `  Target:        ${unitTarget}\n`;
+        out += `  Info:          1 ETH = 10^18 WEI, 1 GWEI = 10^9 WEI (protocol constant, not a market price)\n`;
+        out += `  Conversion:    1 ${unitBase} -> ${unitTarget}\n`;
+        out += `  Exchange Rate: ${rateStr} ${unitTarget}\n`;
+        out += `  Raw Float:     ${rateStr}\n`;
+        return out;
+    }
+
     const apiKey = (apiKeyOverride ?? process.env.FIAT_FETCH)?.trim();
     if (!apiKey) {
         throw new ToolError("INTERNAL_ERROR", "Exchange-rate service is not configured.", {

@@ -40,6 +40,8 @@ export class StdioToolProvider implements ToolProvider {
       args: opts.args,
       cwd: path.resolve(opts.cwd),
       cacheToolsList: true,
+      // The child compiles TypeScript via tsx on start; the SDK's 5 s default is too tight on cold starts.
+      clientSessionTimeoutSeconds: 30,
       env: { ...keyringEnv, ...opts.env },
       ...(toolFilter ? { toolFilter } : {}),
     });

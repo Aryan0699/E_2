@@ -260,13 +260,38 @@ def main() -> int:
     os.dup2(2, 1)
     sys.stdout = sys.stderr
 
+    # Windows: loading native extension DLLs (numpy/spaCy) deadlocks while another
+    # thread is blocked in a synchronous read on the stdin pipe. Load them before the
+    # channel's reader thread starts. Missing modules are reported later by the components.
+    if sys.platform == 'win32':
+        for name in ('numpy', 'spacy', 'presidio_analyzer', 'torch', 'transformers'):
+            try:
+                __import__(name)
+            except Exception:
+                pass
+
     requests: queue.Queue = queue.Queue()
 
     def on_close(reason: str) -> None:
         _log(logging.INFO, 'ipc channel closed', reason=reason)
         requests.put(None)
 
-    channel = StdioChannel(sys.stdin.buffer, protocol_out,
+    protocol_in = sys.stdin.buffer
+    if sys.platform == 'win32':
+        # Windows: a child process (the model worker, started via multiprocessing) inherits
+        # the std handles and freezes at startup on the stdin pipe while our reader thread
+        # has a blocking read pending on it. Read the protocol from a private, non-inheritable
+        # duplicate and point the process's real stdin (fd 0 and the Win32 std handle) at NUL.
+        import ctypes
+        import msvcrt
+        protocol_in = os.fdopen(os.dup(0), 'rb')
+        null_fd = os.open(os.devnull, os.O_RDONLY)
+        os.dup2(null_fd, 0)
+        os.close(null_fd)
+        ctypes.windll.kernel32.SetStdHandle(-10, msvcrt.get_osfhandle(0))  # STD_INPUT_HANDLE
+        sys.stdin = open(os.devnull, 'r')
+
+    channel = StdioChannel(protocol_in, protocol_out,
                            max_message_bytes=worker_settings.max_message_bytes,
                            on_request=requests.put, on_close=on_close)
     channel.start()

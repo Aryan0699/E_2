@@ -49,6 +49,46 @@ revision pinned by `FIREWALL_MODEL_REVISION` (see `core/.env.example`).
 The vault requires an approved, unlocked OS credential backend: Linux Secret Service,
 macOS Keychain, or Windows Credential Vault. There is no plaintext key fallback.
 
+### Windows setup notes
+
+The commands above use POSIX paths. On Windows (PowerShell), use the venv's
+`Scripts` folder instead of `bin`:
+
+```powershell
+py -3 -m venv .venv
+.venv\Scripts\python.exe -m pip install "torch==2.15.0" --index-url https://download.pytorch.org/whl/cpu
+.venv\Scripts\python.exe -m pip install -e .
+.venv\Scripts\python.exe -m input_guardrails.scripts.download_models --revision fc071c5754f8cf2edce9dc1d7fd3513ef9287007
+.venv\Scripts\python.exe -m input_guardrails.scripts.check_vault
+.venv\Scripts\python.exe -m input_guardrails.scripts.check_runtime
+```
+
+Things to take care of:
+
+- **Point core at the Windows interpreter.** In `core/.env` set
+  `FIREWALL_PYTHON_BIN=../input_firewall/.venv/Scripts/python.exe`. The default
+  `.venv/bin/python` does not exist on Windows and core fails with `PYTHON_NOT_FOUND`.
+- **Vault file-mode check is skipped.** `check_vault` requires `0o600`/`0o700` on
+  Linux/macOS. Windows has no POSIX mode bits (Python always reports `0o666`/`0o777`
+  and `chmod` cannot tighten them), so the check reports `"mode_check": "SKIPPED_ON_WINDOWS"`.
+  Protection there comes from the user-profile ACL plus SQLCipher encryption with the
+  key held in Windows Credential Manager. Keep the project under your own user profile,
+  and do not place it in a folder shared with other accounts.
+- **Native libraries load before stdio IPC starts.** On Windows, loading native extension
+  DLLs (numpy/spaCy) can deadlock while another thread is blocked reading the stdin pipe.
+  `input_guardrails.worker` therefore imports them before starting its IPC reader thread.
+  Keep that ordering if you change the worker's startup.
+- **Child processes must not inherit the stdin pipe.** The same blocked read also freezes
+  the model subprocess (multiprocessing) at startup, which shows up as an endless
+  `injection model loading` and `/health/ready` stuck on `starting`. On Windows the worker
+  reads IPC from a private, non-inheritable duplicate of stdin and points the real stdin
+  at `NUL` before spawning anything.
+- **Expect slow cold starts.** The first start after install or reboot can take 30 s or
+  more while Defender scans the venv. Keeping the project outside OneDrive-synced
+  folders (e.g. `C:\dev\`) speeds this up noticeably.
+- **Encoding of `.env` files.** Save them as UTF-8 *without* BOM. Windows PowerShell
+  5.1's `Set-Content -Encoding utf8` writes a BOM, which corrupts the first variable.
+
 ## Public API
 
 The caller supplies five fields:

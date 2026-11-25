@@ -4,6 +4,7 @@ Creates the configured runtime encrypted database and OS credential if available
 """
 import json
 import sqlite3
+import sys
 from input_guardrails.bootstrap import open_vault
 from input_guardrails.config.settings import Settings
 from input_guardrails.core.exceptions import GuardrailError
@@ -34,10 +35,17 @@ def main() -> int:
                 report['ordinary_sqlite_rejected'] = True
         finally:
             connection.close()
+        # POSIX mode bits are meaningless on Windows (os.stat always reports 0o666/0o777 and
+        # chmod cannot tighten them); access there is governed by the user-profile ACL instead.
+        if sys.platform == 'win32':
+            modes_ok = True
+            report['mode_check'] = 'SKIPPED_ON_WINDOWS'
+        else:
+            modes_ok = report['database_mode'] == '0o600' and report['directory_mode'] == '0o700'
         passed = (report['expected_tables'] and report['schema_version'] == 5
                   and report['ordinary_sqlite_rejected']
                   and report['cipher_integrity_errors'] == 0
-                  and report['database_mode'] == '0o600' and report['directory_mode'] == '0o700')
+                  and modes_ok)
         report['result'] = 'PASSED' if passed else 'FAILED'
         print(json.dumps(report, indent=2))
         return 0 if passed else 1

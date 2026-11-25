@@ -53,7 +53,13 @@ export function ChatView({ backend, account }: { backend: ChatBackend; account?:
     try {
       let list = await backend.list();
       if (!list.length) list = [await backend.create()];
-      setConversations(list);
+      // Keep messages already fetched: a list reply carries none, and must not wipe history on screen.
+      setConversations((prev) =>
+        list.map((c) => {
+          const existing = prev.find((p) => p.id === c.id);
+          return existing && existing.messages.length ? { ...c, messages: existing.messages } : c;
+        }),
+      );
       const route = parseCurrentRoute();
       const routeChatId = route.view === "chat" ? route.chatId : undefined;
       const targetId =
@@ -100,7 +106,8 @@ export function ChatView({ backend, account }: { backend: ChatBackend; account?:
   }, [current]);
   // Live: fetch a chat's messages the first time it is opened.
   useEffect(() => {
-    if (!backend.history || !current || loaded.has(current)) return;
+    // Wait until load() has put the chat in the list, or the fetched messages have nowhere to go.
+    if (!backend.history || !current || loaded.has(current) || !conversations.some((c) => c.id === current)) return;
     let cancelled = false;
     let attempts = 0;
     const fetchHistory = async () => {
@@ -129,7 +136,7 @@ export function ChatView({ backend, account }: { backend: ChatBackend; account?:
     return () => {
       cancelled = true;
     };
-  }, [backend, current, loaded]);
+  }, [backend, current, loaded, conversations]);
   useEffect(() => {
     if (conversation && initialScroll.current) initialScroll.current = false;
     else end.current?.scrollIntoView({ behavior: "smooth", block: "end" });
