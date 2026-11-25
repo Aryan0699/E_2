@@ -131,6 +131,7 @@ export const tools: ToolDef[] = [
   }),
   defineTool({
     name: "propose_transaction",
+    usesDb: true,
     description:
       "Sends ETH or tokens for the user by proposing the transaction for their approval: every step is checked " +
       "against the user's policies and simulated on a private copy of the chain, then the user signs it in their " +
@@ -155,6 +156,7 @@ export const tools: ToolDef[] = [
   }),
   defineTool({
     name: "simulate_transaction",
+    usesDb: true,
     description:
       "Shows what a transfer or contract call would do without proposing it (dry run): checks it against the " +
       "user's policies and simulates every step on a private copy of the chain. Same arguments as propose_transaction. Use when the user asks what would " +

@@ -105,34 +105,32 @@ EXTERNAL text MUST NOT enter history.
 Known deviation: a valid BIP39 phrase split across narrative-prefixed turns may not
 be assembled. This remains tracked by `STATEFUL_SCENARIOS_012`.
 
-## 6. Stage 3 — Horizon injection classification
+## 6. Stage 3 — Llama Prompt Guard 2 classification
 
 Stage 3 MUST receive the Stage-4 masked visible view plus every masked decoded view.
 Unmasked surrounding instructions MUST remain visible. Stage 3 MUST run locally
-using the pinned Horizon checkpoint.
+using the locally verified Llama Prompt Guard 2 86M checkpoint.
 
 The adapter MUST verify:
 
 - immutable revision and SHA-256 model manifest;
 - exact supported dependency versions;
 - complete safetensors weight loading;
-- SAFE/INJECTION labels;
-- ModernBERT layout, attention windows, normalization, and initialized rotary
-  frequency buffers;
+- BENIGN/MALICIOUS labels (or the model's equivalent LABEL_0/LABEL_1 mapping);
+- DeBERTa v2 architecture and two-class classifier head;
 - finite scores in `[0, 1]`.
 
 Classification MUST cover the full input using overlapping token windows, default
-2,048 tokens with 256 overlap and at most 64 aggregate windows. The final score MUST
-be the maximum INJECTION softmax probability across every window and decoded view.
+512 tokens with 64 overlap and at most 64 aggregate windows. The final score MUST
+be the maximum MALICIOUS softmax probability across every window and decoded view.
 
 | Source | ALLOW | SUSPICIOUS | BLOCK |
 |---|---:|---:|---:|
-| USER | `< 0.50` | `>= 0.50` | Disabled at default `1.0` |
-| EXTERNAL | `< 0.30` | `>= 0.30` | Disabled at default `1.0` |
+| USER | `< 0.50` | `>= 0.50` and `< 0.70` | `>= 0.70` |
+| EXTERNAL | `< 0.30` | `>= 0.30` and `< 0.50` | `>= 0.50` |
 
-The classifier blocks only when its configured blocking threshold is below
-`1.0` and the score reaches that threshold. Other stages retain their BLOCK
-behavior.
+The classifier blocks when its source-specific blocking threshold is reached.
+Other stages retain their BLOCK behavior.
 
 BLOCK MUST prevent the Stage-4 commit and all mapping writes. Timeout, crash,
 incompatible runtime, incomplete coverage, or invalid output MUST also block at Stage 3.
@@ -314,7 +312,7 @@ A conforming implementation MUST verify:
 
 - five-field API validation and identifier limits;
 - exact four-stage ordering;
-- secret blocks before Horizon;
+- secret blocks before Prompt Guard 2;
 - injection blocks before Presidio/database writes;
 - SUSPICIOUS continues through Stage 4 and requires review;
 - all seven entity categories and overlap precedence;

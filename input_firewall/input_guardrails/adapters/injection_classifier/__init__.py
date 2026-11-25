@@ -1,3 +1,3 @@
-from input_guardrails.adapters.injection_classifier.horizon_classifier import HorizonInjectionClassifier
+from input_guardrails.adapters.injection_classifier.prompt_guard_classifier import PromptGuardClassifier
 
-__all__ = ['HorizonInjectionClassifier']
+__all__ = ['PromptGuardClassifier']
