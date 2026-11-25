@@ -111,6 +111,7 @@ export const tools: ToolDef[] = [
   }),
   defineTool({
     name: "read_chain",
+    usesDb: true, // saves balances / tx values as number placeholders (calculator_references)
     // Long per-operation description; kept next to the schema in the adapter.
     description: READ_CHAIN_DESCRIPTION,
     inputSchema: ReadChainSchema.shape,

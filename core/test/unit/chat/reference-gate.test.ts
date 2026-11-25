@@ -48,6 +48,18 @@ test('tool output masks known addresses for the model', async (t) => {
   assert.equal(await gate.maskOutput(`to ${ADDRESS}`, BOB), `to ${ADDRESS}`);
 });
 
+test('tool output masks known addresses inside padded topics and calldata', async (t) => {
+  const { gate } = setup(t);
+  const bare = ADDRESS.slice(2);
+  const topic = `0x000000000000000000000000${bare.toLowerCase()}`;
+  assert.equal(await gate.maskOutput(topic, ALICE), '0x000000000000000000000000<Placeholder_Public_address1>');
+  const calldata = `0xa9059cbb000000000000000000000000${bare}${'0'.repeat(63)}1`;
+  assert.equal(await gate.maskOutput(calldata, ALICE), `0xa9059cbb000000000000000000000000<Placeholder_Public_address1>${'0'.repeat(63)}1`);
+  // Same 40 hex inside a longer unrelated hex value is left alone.
+  const unrelated = `0x1${bare}`;
+  assert.equal(await gate.maskOutput(unrelated, ALICE), unrelated);
+});
+
 test('calculator results and vault numbers both resolve as decimals', async (t) => {
   const { vault } = setup(t);
   const gate = createReferenceGate({ vault, calcResults: { find: (_, name) => name === '<Placeholder_Number7>' ? 0.1 + 0.2 : undefined } });

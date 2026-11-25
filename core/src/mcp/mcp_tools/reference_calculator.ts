@@ -138,18 +138,38 @@ const createDb = (current: ReferenceCalculatorRuntime, scope: ChatScope, signal?
     if (isFirewallPlaceholder(ref)) return fetchPlaceholder(current, scope, ref);
     throw notFound(ref, "Use only <Placeholder_NumberN> placeholders from this chat. Do not guess.");
   },
-  save: async (value) => {
-    throwIfAborted(signal);
-    const name = reserveResultName(current, scope);
-    // An index reserved here but not stored (cancelled now) is only a gap in the numbering.
-    throwIfAborted(signal);
-    execute(
-      "INSERT INTO calculator_references (name, value, created_at, user_id, session_id) VALUES (?, ?, ?, ?, ?)",
-      [name, value, Date.now(), scope.userId, scope.chatSessionId]
-    );
-    return name;
-  },
+  save: async (value) => storeNumber(current, scope, value, signal),
 });
+
+function storeNumber(current: ReferenceCalculatorRuntime, scope: ChatScope, value: number, signal?: AbortSignal): string {
+  throwIfAborted(signal);
+  const name = reserveResultName(current, scope);
+  // An index reserved here but not stored (cancelled now) is only a gap in the numbering.
+  throwIfAborted(signal);
+  execute(
+    "INSERT INTO calculator_references (name, value, created_at, user_id, session_id) VALUES (?, ?, ?, ?, ?)",
+    [name, value, Date.now(), scope.userId, scope.chatSessionId]
+  );
+  return name;
+}
+
+/** The chat this call belongs to: the host's _meta caller, else MCP_HOST_* (undefined if neither). */
+function callScope(current: ReferenceCalculatorRuntime): ChatScope | undefined {
+  const host = currentCallHost();
+  return host ? { userId: host.userId, chatSessionId: host.chatSessionId } : current.getHostScope?.();
+}
+
+/**
+ * Saves a number another tool read (e.g. a read_chain balance) like a calculator result and returns its
+ * <Placeholder_NumberN>, so the model never sees the value but can pass it to later tools or the calculator.
+ * Undefined when there is no chat to save it in (calculator not configured, or no caller scope).
+ */
+export function saveNumberReference(value: number, signal?: AbortSignal): string | undefined {
+  const current = runtime;
+  const scope = current && callScope(current);
+  if (!current || !scope) return undefined;
+  return storeNumber(current, scope, value, signal);
+}
 
 export async function referenceCalculator(args: z.infer<typeof ReferenceCalculatorSchema>, ctx: ToolContext = {}) {
   const current = runtime;
@@ -159,10 +179,7 @@ export async function referenceCalculator(args: z.infer<typeof ReferenceCalculat
     });
   }
   // The signed-in caller the agent host sent in _meta (host_context.ts) wins; direct callers fall back to MCP_HOST_*.
-  const host = currentCallHost();
-  const scope: ChatScope | undefined = host
-    ? { userId: host.userId, chatSessionId: host.chatSessionId }
-    : current.getHostScope?.();
+  const scope = callScope(current);
   if (!scope) {
     throw new ToolError("INTERNAL_ERROR", "The calculator does not know which chat this call belongs to.", {
       cause: new Error("no chat scope in _meta and MCP_HOST_USER_ID / MCP_HOST_SESSION_ID unset"),

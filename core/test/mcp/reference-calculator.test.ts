@@ -27,6 +27,7 @@ import {
   parseVaultNumber,
   referenceCalculator,
   resetReferenceCalculatorRuntimeForTests,
+  saveNumberReference,
 } from "../../src/mcp/mcp_tools/reference_calculator.js";
 import { ToolError } from "../../src/mcp/utils/errors.js";
 import { collectReferences, processReferenceExpression, type DatabaseClient } from "../../src/tools/calculator_relational.js";
@@ -361,6 +362,19 @@ describe("reference_calculator resolving placeholders through the reference gate
   test("a gate that leaves the placeholder unresolved is never treated as a value", async () => {
     configureReferenceCalculatorRuntime({ gate: { resolveArgs: async (args) => ({ ok: true as const, args }) }, reserveNumberName });
     await assert.rejects(run("<Placeholder_Number1> + <Placeholder_Number2>", A), isCode("REFERENCE_LOOKUP_FAILED"));
+  });
+
+  test("saveNumberReference (read_chain balances) stores a number placeholder for the caller's chat", async () => {
+    const ref = (await callHostScope(A, async () => saveNumberReference(1500)))!;
+    assert.match(ref, /^<Placeholder_Number\d+>$/);
+    assert.deepEqual({ ...row(ref, A) }, { value: 1500, user_id: "u1", session_id: "s1" });
+    // The calculator can use it like any of its own results.
+    const sum = await run(`${ref} + 1`, A);
+    assert.equal(row(sum.reference, A)!.value, 1501);
+    // No chat scope: nothing is saved and the caller keeps the raw value.
+    assert.equal(saveNumberReference(1500), undefined);
+    resetReferenceCalculatorRuntimeForTests();
+    assert.equal(await callHostScope(A, async () => saveNumberReference(1500)), undefined);
   });
 
   test("without a configured runtime the calculator fails closed", async () => {
