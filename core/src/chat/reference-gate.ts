@@ -19,6 +19,7 @@ const KNOWN_REFERENCE = /^<(?:Placeholder_(?:Eth_name|Contact_name|Phone_number|
 /** Values this short (or numbers) would mask unrelated text, e.g. every "5" in a tool's output. */
 const MIN_MASK_LENGTH = 6;
 const MAX_ROWS = 10_000;
+const ADDRESS = /^0x[0-9a-f]{40}$/;
 
 type Failure = { ok: false; code: string; message: string };
 
@@ -119,11 +120,23 @@ export function createReferenceGate(deps: {
       for (const row of vault.listMappings(filter)) {
         if (row.source === 'USER' && row.tag !== 'number') placeholderOf.set(row.placeholder_value.toLowerCase(), row.placeholder_name);
       }
-      const values = [...placeholderOf.keys()].filter((v) => v.length >= MIN_MASK_LENGTH).sort((a, b) => b.length - a.length);
-      if (values.length === 0) return text;
+      // Addresses also appear without their own 0x: 32-byte padded log topics, storage words and
+      // ABI calldata words (24 zero hex, then the 40 hex address). Mask the bare 40 hex when it is
+      // left-padded like that or stands alone; anywhere else it is part of an unrelated hex value.
+      const bare = new Map<string, string>();
+      for (const [value, name] of placeholderOf) if (ADDRESS.test(value)) bare.set(value.slice(2), name);
+      const values = [...placeholderOf.keys()].filter((v) => v.length >= MIN_MASK_LENGTH);
+      const alternatives = [
+        ...values.map((v) => ({ v, src: escapeRegExp(v) })),
+        ...[...bare.keys()].map((v) => ({ v, src: `(?<=0{24})${v}|(?<![0-9a-f])${v}(?![0-9a-f])` })),
+      ].sort((a, b) => b.v.length - a.v.length);
+      if (alternatives.length === 0) return text;
       // Case-insensitive: addresses come back checksummed or lowercased.
-      const pattern = new RegExp(values.map(escapeRegExp).join('|'), 'gi');
-      return text.replace(pattern, (match) => placeholderOf.get(match.toLowerCase()) ?? match);
+      const pattern = new RegExp(alternatives.map((a) => a.src).join('|'), 'gi');
+      return text.replace(pattern, (match) => {
+        const key = match.toLowerCase();
+        return placeholderOf.get(key) ?? bare.get(key) ?? match;
+      });
     },
   };
 }
