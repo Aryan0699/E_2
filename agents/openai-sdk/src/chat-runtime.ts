@@ -69,7 +69,16 @@ export const createChatAgentRuntime: CreateChatAgentRuntime = async ({ logger, r
   setTracingDisabled(true);
 
   const store = new CoreDbStateStore({ coreRoot: config.store.coreRoot, ownsDatabase: false });
-  const app = await createApp(config, { store, ...(references ? { references } : {}) });
+  // Tool names + argument size only: arguments/results may carry vault placeholders or chain data.
+  const toolLog = logger.child({ module: "chat.tools" });
+  const app = await createApp(config, {
+    store,
+    ...(references ? { references } : {}),
+    tools: {
+      onToolStart: (tool, args) => toolLog.info({ tool, argBytes: args.length }, "tool call started"),
+      onToolEnd: (tool, result) => toolLog.info({ tool, resultBytes: result.length }, "tool call finished"),
+    },
+  });
   logger.info({ model: config.openai.model, tools: config.mcp.allowedTools, references: Boolean(references) }, "chat agent runtime ready");
 
   const runtime: ChatAgentRuntime = {
