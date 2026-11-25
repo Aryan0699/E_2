@@ -8,6 +8,7 @@
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test:minimal": "node --import tsx scripts/minimal.test.ts",
     "start": "node --env-file-if-exists=.env --import tsx src/index.ts",
     "test:step1": "node --env-file-if-exists=.env --import tsx scripts/step1-hello.ts",
     "test:step2": "node --env-file-if-exists=.env --import tsx scripts/step2-executor.ts",

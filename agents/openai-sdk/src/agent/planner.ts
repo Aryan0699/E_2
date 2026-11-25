@@ -9,6 +9,7 @@ import { z } from "zod";
 import type { ChatMessage, Clarification, Plan } from "../ports/state-store.js";
 import type { ToolInfo } from "../ports/tool-provider.js";
 import type { AgentCallOptions } from "../orchestrator.js";
+import { errorFields, flowLog } from "../flow-log.js";
 
 export const PlanSchema = z.object({
   goal: z.string().describe("One sentence: what the user wants."),
@@ -178,7 +179,7 @@ export function createPlanner(opts: { model: string; tools: ToolInfo[]; maxSteps
         } catch (e) {
           lastError = e;
           if (planInput.signal?.aborted) break; // stopped: don't retry
-          console.error(`[planner] attempt ${attempt} failed: ${e instanceof Error ? e.message : String(e)}`);
+          flowLog("planner-executor", host, "planner.error", { attempt, ...errorFields(e) });
         }
       }
       throw lastError;

@@ -20,9 +20,9 @@ const HOST_KEY = "__wallet_agent_host";
 export const HOST_META_KEY = "wallet-agent/host";
 
 /**
- * Tools that must receive their placeholder arguments unchanged. The calculator reads
- * number references itself; resolve reads contact-name references from the vault and phonebook.
- * Both still receive the trusted caller through withHostMeta.
+ * Tools that resolve placeholders themselves (resolve and reference_calculator accept references,
+ * not their raw values). The gate must NOT rewrite their
+ * arguments here; they still get the caller through withHostMeta, and their output is still masked.
  */
 export const SELF_RESOLVING_TOOLS: ReadonlySet<string> = new Set(["reference_calculator", "resolve"]);
 

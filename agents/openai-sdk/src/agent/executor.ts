@@ -8,6 +8,7 @@ import { Agent, run, type MCPServer } from "@openai/agents";
 import { z } from "zod";
 import type { Clarification, ReplyVerdict } from "../ports/state-store.js";
 import type { AgentCallOptions } from "../orchestrator.js";
+import { errorFields, flowLog, toolResultFields, type FlowScope } from "../flow-log.js";
 
 export const ExecutorOutput = z.object({
   status: z.enum(["success", "failed", "needs_input"]),
@@ -82,7 +83,8 @@ If the input contains "You asked the user" and "User replied", set reply_verdict
 - "unrelated": it is about something else: return status "needs_input".
 Otherwise reply_verdict is null.
 
-When you are done, reply with ONLY this JSON object and nothing else:
+JSON is a text response format, not a tool. Never call a function named JSON, json, or final_answer.
+Call only tools listed in the tool definitions. When done, write this JSON as assistant response text:
 {"status": "success" | "failed" | "needs_input", "output": string | null, "error": string | null, "question": string | null, "reply_verdict": "answered" | "unclear" | "unrelated" | null}`;
 
 // Some OpenAI-compatible providers (e.g. Groq) reject structured output combined with
@@ -173,16 +175,22 @@ export function createExecutor(opts: {
   // because the tool may already have acted (e.g. stored a proposal).
   const toolStarted = new WeakSet<object>();
   agent.on("agent_tool_start", (ctx, tool, details) => {
+    flowLog("planner-executor", ctx.context as FlowScope, "tool.start", { tool: tool.name });
     if (ctx.context && typeof ctx.context === "object") toolStarted.add(ctx.context);
     const call = details.toolCall;
     opts.events?.onToolStart?.(tool.name, call.type === "function_call" ? call.arguments : "");
   });
-  agent.on("agent_tool_end", (_ctx, tool, result) => opts.events?.onToolEnd?.(tool.name, result));
+  agent.on("agent_tool_end", (ctx, tool, result) => {
+    flowLog("planner-executor", ctx.context as FlowScope, "tool.end", { tool: tool.name, ...toolResultFields(result) });
+    opts.events?.onToolEnd?.(tool.name, result);
+  });
 
   return {
     async execute(input) {
       const { signal, host } = input;
       for (let attempt = 1; ; attempt += 1) {
+        const started = Date.now();
+        flowLog("planner-executor", host, "executor.start", { attempt, model: opts.model });
         // A fresh context object per attempt (a copy of the trusted host), so tool starts are tracked per attempt.
         const context: object = host ? { ...host } : {};
         try {
@@ -192,13 +200,16 @@ export function createExecutor(opts: {
             ...(signal ? { signal } : {}),
             context,
           });
-          return parseExecutorReply(result.finalOutput ?? "", input.pending !== null);
+          const reply = parseExecutorReply(result.finalOutput ?? "", input.pending !== null);
+          flowLog("planner-executor", host, "executor.end", { status: reply.status, ms: Date.now() - started });
+          return reply;
         } catch (e) {
           const error = e instanceof Error ? e.message : String(e);
           const retry =
             attempt < MAX_ATTEMPTS && !signal?.aborted && isMalformedToolCall(error) && !toolStarted.has(context);
+          flowLog("planner-executor", host, "executor.error", { ...errorFields(e), attempt, retry, toolsStarted: toolStarted.has(context), ms: Date.now() - started });
           if (retry) {
-            console.error(JSON.stringify({ level: "warn", event: "executor_retry", attempt, reason: "malformed_tool_call" }));
+            flowLog("planner-executor", host, "executor.retry", { nextAttempt: attempt + 1, reason: "malformed_tool_call" });
             continue;
           }
           return { status: "failed", output: null, error, question: null, reply_verdict: null };
