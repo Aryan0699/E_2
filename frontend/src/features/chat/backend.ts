@@ -11,7 +11,7 @@ export interface ChatBackend {
   send(
     conversationId: string,
     text: string,
-    options: { signal: AbortSignal; idempotencyKey: string; onProgress?: (label: string) => void },
+    options: { signal: AbortSignal; idempotencyKey: string; onProgress?: (label: string) => void; onTicket?: (ticketId: string) => void },
   ): Promise<Message[]>;
 }
 
@@ -36,6 +36,8 @@ export function progressLabel(event: Record<string, unknown>): string | undefine
       return "Continuing with your answer";
     case "previous_question_expired":
       return "Previous question expired; starting fresh";
+    case "ticket_ready":
+      return "Transaction ready: opening your wallet";
     default:
       return undefined;
   }
@@ -89,21 +91,28 @@ export function createLiveChatBackend(socket: ChatSocket): ChatBackend {
       return messages.map((m) => message(m.role, [{ kind: "text", text: m.content }], m.createdAt));
     },
 
-    async send(conversationId, text, { signal, onProgress }) {
+    async send(conversationId, text, { signal, onProgress, onTicket }) {
       const user = message("user", [{ kind: "text", text }]);
       let warning: string | undefined;
+      const tickets = new Set<string>();
       // Stop = ask the server to cancel; the turn still ends with its own final reply ("Stopped.").
       const stop = () => void socket.request("chat.cancel", { chatSessionId: conversationId }).catch(() => undefined);
       signal.addEventListener("abort", stop, { once: true });
       try {
         const final = await socket.request(
           "chat.send",
-          { chatSessionId: conversationId, text },
+          { chatSessionId: conversationId, text, transactionMode: "send" },
           {
             isFinal: (m) => FINAL.has(m.type),
             onMessage: (m) => {
               if (m.type === "chat.status") {
-                const label = progressLabel(m["event"] as Record<string, unknown>);
+                const event = m["event"] as Record<string, unknown>;
+                const ticketId = event["type"] === "ticket_ready" ? event["ticketId"] : undefined;
+                if (!signal.aborted && typeof ticketId === "string" && ticketId && !tickets.has(ticketId)) {
+                  tickets.add(ticketId);
+                  onTicket?.(ticketId);
+                }
+                const label = progressLabel(event);
                 if (label) onProgress?.(label);
               } else if (m.type === "chat.warning") {
                 warning = String(m["message"]);

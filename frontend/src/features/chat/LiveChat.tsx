@@ -14,6 +14,9 @@ import { appConfig } from "../../config/env";
 import { Loading } from "../../components/common/UI";
 import { ChatView } from "../../pages/ChatPage";
 import { sessionFits, sessionStore, SignInError, type AuthSession } from "../auth/session";
+import { createExecutionApi } from "../execution/api";
+import { ExecutionDepsContext, type ExecutionDeps } from "../execution/ChatExecution";
+import { RealtimeClient } from "../realtime/socket";
 import { wagmiConfig } from "../wallet/wagmi";
 import { signInWithAccount } from "./accountSignIn";
 import { createLiveChatBackend } from "./backend";
@@ -71,6 +74,21 @@ function LiveChatWithWallet() {
   );
   useEffect(() => () => socket?.close(), [socket]);
   const backend = useMemo(() => (socket ? createLiveChatBackend(socket) : undefined), [socket]);
+  // Transactions started in the chat follow their ticket on the same session (REST + its own live socket).
+  // Created in the effect that closes it, so StrictMode's mount/unmount/mount never leaves a closed socket in use.
+  const [execution, setExecution] = useState<ExecutionDeps>();
+  useEffect(() => {
+    if (!token) {
+      setExecution(undefined);
+      return undefined;
+    }
+    const deps: ExecutionDeps = {
+      api: createExecutionApi({ baseUrl: appConfig.executionApiUrl, headers: () => ({ authorization: `Bearer ${token}` }) }),
+      client: new RealtimeClient({ url: appConfig.wsUrl, getToken: () => token, onAuthLost: signOut }),
+    };
+    setExecution(deps);
+    return () => deps.client.close();
+  }, [token, signOut]);
 
   // While Wagmi is reconnecting to the injected wallet on page reload, keep the chat frame with loading spinner
   if (status === "reconnecting" || status === "connecting") {
@@ -158,6 +176,7 @@ function LiveChatWithWallet() {
   }
 
   return (
+    <ExecutionDepsContext.Provider value={execution}>
     <ChatView
       key={session.token}
       backend={backend}
@@ -178,6 +197,7 @@ function LiveChatWithWallet() {
         />
       }
     />
+    </ExecutionDepsContext.Provider>
   );
 }
 

@@ -122,8 +122,8 @@ export class Orchestrator {
    * Checks, then stops with `awaiting_signature`: the user's wallet approves and signs outside this call. The
    * transactions to sign are in `hostOnly.handoff`; the model-facing result holds only codes and a simulation digest.
    */
-  prepare(intent: UnresolvedExecutionIntent, context: HostContext): Promise<OrchestratorRun> {
-    return this.#start(intent, context, { dropFailedSteps: true }, async (scope, checked) => this.#handoff(scope, checked));
+  prepare(intent: UnresolvedExecutionIntent, context: HostContext, options: CheckOptions = { dropFailedSteps: true }): Promise<OrchestratorRun> {
+    return this.#start(intent, context, options, async (scope, checked) => this.#handoff(scope, checked));
   }
 
   async #start(

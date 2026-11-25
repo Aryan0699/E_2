@@ -18,7 +18,9 @@ export type MessageContent =
   | { kind: "clarification"; text: string; options: string[] }
   | { kind: "tool"; name: string; status: string }
   | { kind: "warning"; text: string }
-  | { kind: "result"; success: boolean; text: string; hash?: string };
+  | { kind: "result"; success: boolean; text: string; hash?: string }
+  /** A wallet ticket created after simulation: what will happen, then the wallet opens for each step. */
+  | { kind: "execution"; ticketId: string; autoStart: boolean };
 export interface Message {
   id: string;
   role: "user" | "assistant";

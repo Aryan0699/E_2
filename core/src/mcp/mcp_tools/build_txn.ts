@@ -1,6 +1,9 @@
 // mcp_tools/build_txn.ts
 import { z } from "zod";
-import { ToolError, invalidInput } from "../utils/errors.js";
+import type { ToolContext } from "../define_tool.js";
+import { currentCallHost } from "../host_context.js";
+import { hasDraftScope, type TransactionDraftStore } from "../transaction-drafts.js";
+import { ToolError, invalidInput, throwIfAborted } from "../utils/errors.js";
 import { getContractAddress } from "../../tools/contract_reference.js";
 
 const WEI_PER_ETH = 10n ** 18n;
@@ -25,6 +28,12 @@ export interface TxnObject {
   value: string; // hex wei
 }
 
+let draftStore: TransactionDraftStore | undefined;
+
+export function configureBuildTxnDrafts(store: TransactionDraftStore): void {
+  draftStore = store;
+}
+
 // Converts an ETH decimal string into wei without floating-point arithmetic.
 function ethToWei(eth: string): bigint {
   const [whole, frac = ""] = eth.split(".");
@@ -36,11 +45,13 @@ async function resolveReference(reference: string): Promise<string | null> {
   return getContractAddress(reference);
 }
 
-export async function buildTxn(input: BuildTxnInput): Promise<TxnObject> {
+export async function buildTxn(input: BuildTxnInput, { signal }: ToolContext = {}): Promise<TxnObject | { draftId: string }> {
+  console.error("[mcp] build_txn called"); // stdout carries MCP messages.
   // Runtime validation (input may come from an LLM, so don't trust the TS type alone)
   const parsed = BuildTxnSchema.safeParse(input);
   if (!parsed.success) throw invalidInput(parsed.error);
   const { to, value } = parsed.data;
+  const host = currentCallHost();
 
   // Resolve: accepts a raw 0x address or a reference
   let address: string;
@@ -83,6 +94,15 @@ export async function buildTxn(input: BuildTxnInput): Promise<TxnObject> {
     throw new ToolError("INVALID_INPUT", "value must be greater than 0.", {
       details: [{ field: "value", issue: "must be greater than 0" }],
     });
+  }
+
+  if (host?.turnId) {
+    if (!hasDraftScope(host) || !draftStore) {
+      throw new ToolError("INTERNAL_ERROR", "A signed-in wallet and chain are required to create a draft.");
+    }
+    throwIfAborted(signal);
+    const draftId = draftStore.create(host, { kind: "native_transfer", to: address, value: wei.toString(), data: "0x" });
+    return { draftId };
   }
 
   return { to: address, value: "0x" + wei.toString(16) };

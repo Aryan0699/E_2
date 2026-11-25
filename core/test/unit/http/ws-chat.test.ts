@@ -36,9 +36,10 @@ const owners = new Map<string, string>();
 let nextChat = 0;
 
 const runtime: ChatAgentRuntime = {
-  async handle(text, _host, { onEvent }) {
+  async handle(text, host, { onEvent }) {
     onEvent({ type: 'planning' });
     onEvent({ type: 'planned', steps: 1 });
+    if (host.transactionMode === 'send') onEvent({ type: 'ticket_ready', ticketId: 'test-ticket' });
     return { status: 'completed', runId: 'run-1', text: `echo: ${text}` };
   },
   cancelWaiting: async () => null,
@@ -130,6 +131,13 @@ describe('chat over /ws', () => {
     assert.deepEqual(forSend, ['chat.accepted', 'status:firewall', 'status:planning', 'status:planned', 'chat.answer']);
     assert.equal(answer['text'], 'echo: hello');
     assert.equal(answer['status'], 'completed');
+
+    ws.send(JSON.stringify({ id: 's2', type: 'chat.send', payload: {
+      chatSessionId: created['chatSessionId'], text: 'send transfer', transactionMode: 'send',
+    } }));
+    await waitFor(inbox, (m) => m.type === 'chat.answer' && m.replyTo === 's2');
+    const sendEvents = inbox.filter((m) => m.replyTo === 's2');
+    assert.deepEqual(sendEvents.at(-2)?.['event'], { type: 'ticket_ready', ticketId: 'test-ticket' });
 
     ws.send(JSON.stringify({ id: 'l1', type: 'chat.list', payload: {} }));
     const list = await waitFor(inbox, (m) => m.type === 'chat.list.result');

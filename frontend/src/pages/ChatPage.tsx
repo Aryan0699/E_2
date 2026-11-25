@@ -35,7 +35,6 @@ export function ChatView({ backend, account }: { backend: ChatBackend; account?:
     [loading, setLoading] = useState(true),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
-    [failed, setFailed] = useState(""),
     [history, setHistory] = useState(false),
     [progress, setProgress] = useState("");
   // Chats whose messages are on screen (live: loaded when first opened; mock: always).
@@ -46,7 +45,6 @@ export function ChatView({ backend, account }: { backend: ChatBackend; account?:
   const inFlight = useRef(false);
   const composer = useRef<HTMLTextAreaElement>(null);
   const conversation = conversations.find((c) => c.id === current);
-  const requestKey = useRef(crypto.randomUUID());
   async function load(attempt = 1) {
     setLoading(true);
     setError("");
@@ -98,7 +96,6 @@ export function ChatView({ backend, account }: { backend: ChatBackend; account?:
       if (route.view === "chat" && route.chatId && route.chatId !== current) {
         setCurrent(route.chatId);
         setError("");
-        setFailed("");
       }
     };
     window.addEventListener("popstate", onPop);
@@ -159,52 +156,57 @@ export function ChatView({ backend, account }: { backend: ChatBackend; account?:
       setCurrent(c.id);
       navigateToChat(c.id, false);
       setInput("");
-      setFailed("");
     } catch (e) {
       setError((e as Error).message);
     } finally {
       setBusy(false);
     }
   }
-  async function send(text = input, retry = false) {
+  async function send(text = input) {
     const trimmed = text.trim();
     if (!trimmed || inFlight.current || !current) return;
     inFlight.current = true;
     setBusy(true);
     setError("");
-    setFailed("");
-    if (!retry) requestKey.current = crypto.randomUUID();
     setInput("");
     setProgress("");
     controller.current = new AbortController();
 
-    if (!retry) {
-      const userMsg = {
-        id: crypto.randomUUID(),
-        role: "user" as const,
-        content: [{ kind: "text" as const, text: trimmed }],
-        timestamp: new Date().toISOString(),
-      };
-      setConversations((list) =>
-        list.map((c) =>
-          c.id === current
-            ? {
-                ...c,
-                title:
-                  c.title === "New conversation" ? trimmed.slice(0, 32) : c.title,
-                messages: [...c.messages, userMsg],
-                messageCount: undefined,
-              }
-            : c,
-        ),
-      );
-    }
+    const userMsg = {
+      id: crypto.randomUUID(),
+      role: "user" as const,
+      content: [{ kind: "text" as const, text: trimmed }],
+      timestamp: new Date().toISOString(),
+    };
+    setConversations((list) =>
+      list.map((c) =>
+        c.id === current
+          ? {
+              ...c,
+              title:
+                c.title === "New conversation" ? trimmed.slice(0, 32) : c.title,
+              messages: [...c.messages, userMsg],
+              messageCount: undefined,
+            }
+          : c,
+      ),
+    );
 
     try {
       const messages = await backend.send(current, trimmed, {
         signal: controller.current.signal,
-        idempotencyKey: requestKey.current,
+        idempotencyKey: userMsg.id,
         onProgress: setProgress,
+        onTicket: (ticketId) => {
+          const id = `execution:${ticketId}`;
+          setConversations((list) => list.map((c) => {
+            if (c.id !== current || c.messages.some((m) => m.id === id)) return c;
+            return { ...c, messages: [...c.messages, {
+              id, role: "assistant", timestamp: new Date().toISOString(),
+              content: [{ kind: "execution", ticketId, autoStart: true }],
+            }] };
+          }));
+        },
       });
       const assistantMessages = messages.filter((m) => m.role !== "user");
       setConversations((list) =>
@@ -224,7 +226,6 @@ export function ChatView({ backend, account }: { backend: ChatBackend; account?:
     } catch (e) {
       if ((e as Error).name !== "AbortError") {
         setError((e as Error).message);
-        setFailed(text);
       }
     } finally {
       setBusy(false);
@@ -316,11 +317,7 @@ export function ChatView({ backend, account }: { backend: ChatBackend; account?:
             {error && (
               <ErrorState
                 error={error}
-                retry={() => {
-                  setError("");
-                  if (failed) void send(failed, true);
-                  else void load();
-                }}
+                retry={() => void load()}
               />
             )}
             <div ref={end} />
@@ -390,7 +387,7 @@ export function ChatView({ backend, account }: { backend: ChatBackend; account?:
         </form>
         <div className="composer-caption">
           <span>
-            <span className="tiny-dot" /> You approve every transaction
+            <span className="tiny-dot" /> You sign each transaction in your wallet
           </span>
           <button
             className="text-button"
@@ -413,7 +410,6 @@ export function ChatView({ backend, account }: { backend: ChatBackend; account?:
                   navigateToChat(c.id, false);
                   setHistory(false);
                   setError("");
-                  setFailed("");
                 }}
               >
                 <MessageSquare size={18} />

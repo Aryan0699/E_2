@@ -15,6 +15,8 @@ export interface PlanStep {
   task: string;
   depends_on: string[];
   expected_output: string;
+  /** Number of wallet transactions in the batch, or null for a lookup. Older plans may omit it. */
+  transaction_step_count?: number | null;
 }
 
 /** How the user's reply to a pending question was judged (by the Planner or Executor). */

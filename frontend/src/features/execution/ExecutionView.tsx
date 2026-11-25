@@ -51,12 +51,18 @@ function SignedInExecution({ onClose }: { onClose?: () => void }) {
     [token],
   );
   // One socket per session; a new sign-in (or sign-out) replaces it.
-  const client = useMemo(
-    () => (token ? new RealtimeClient({ url: appConfig.wsUrl, getToken: () => token, onAuthLost: auth.signOut }) : undefined),
+  // Created in the effect that closes it, so StrictMode's mount/unmount/mount never leaves a closed socket in use.
+  const [client, setClient] = useState<RealtimeClient>();
+  useEffect(() => {
+    if (!token) {
+      setClient(undefined);
+      return undefined;
+    }
+    const next = new RealtimeClient({ url: appConfig.wsUrl, getToken: () => token, onAuthLost: auth.signOut });
+    setClient(next);
+    return () => next.close();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- signOut is stable; the socket follows the token only
-    [token],
-  );
-  useEffect(() => () => client?.close(), [client]);
+  }, [token]);
 
   const back = onClose && (
     <div className="row">

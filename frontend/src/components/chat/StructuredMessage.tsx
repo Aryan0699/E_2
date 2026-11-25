@@ -1,4 +1,5 @@
 import { AlertTriangle, CheckCircle2, XCircle } from "lucide-react";
+import { ChatExecution } from "../../features/execution/ChatExecution";
 import type { MessageContent } from "../../types";
 
 export function StructuredMessage({ content, onReply }: { content: MessageContent; onReply: (s: string) => void }) {
@@ -45,5 +46,7 @@ export function StructuredMessage({ content, onReply }: { content: MessageConten
           {content.hash && <code>{content.hash}</code>}
         </div>
       );
+    case "execution":
+      return <ChatExecution ticketId={content.ticketId} autoStart={content.autoStart} />;
   }
 }

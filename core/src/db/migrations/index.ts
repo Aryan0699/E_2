@@ -674,4 +674,14 @@ export const APP_MIGRATIONS: readonly Migration[] = [
       CREATE INDEX calculator_references_scope ON calculator_references(user_id, session_id);
     `),
   },
+  {
+    version: 28,
+    name: 'execution_ticket_snapshots',
+    up: (db) => db.exec(`
+      CREATE TABLE execution_ticket_snapshots (
+        execution_id TEXT PRIMARY KEY REFERENCES simulation_results(id) ON DELETE CASCADE,
+        snapshot_json TEXT NOT NULL CHECK (json_valid(snapshot_json))
+      );
+    `),
+  },
 ];

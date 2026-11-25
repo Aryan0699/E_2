@@ -22,6 +22,8 @@ const CallHostSchema = z.object({
   walletChainId: z.number().int().positive().safe().optional(),
   /** The chat turn this call belongs to: the trace id from the chat screen to the transaction. */
   turnId: Id.optional(),
+  transactionMode: z.enum(['simulate_only', 'send']).optional(),
+  expectedTransactionSteps: z.number().int().min(0).max(10).optional(),
 });
 
 export type CallHost = z.infer<typeof CallHostSchema>;

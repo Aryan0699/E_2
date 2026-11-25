@@ -1,13 +1,12 @@
 // host_runtime.ts
-// Trusted composition for the transaction tools: propose_transaction, simulate_transaction, simulation_result,
-// execution_status and execution_transactions. Each needs a HostContext that the model can never supply.
+// Trusted composition for transaction simulation and internal ticket promotion.
 //
 // Who the caller is, per tool call, in this order:
 //   1. the signed-in chat user the agent host put in the request's `_meta` (host_context.ts): one server process
 //      serves every chat user, so this is the normal case;
 //   2. otherwise MCP_HOST_* from the environment: a single-user host such as the CLI;
 //   3. otherwise the call fails closed (INTERNAL_ERROR). Never from tool arguments.
-// The simulator forks are started lazily, on the first propose/simulate call, so the read-only tools start fast.
+// The simulator forks are started lazily, on the first simulate call, so the other tools start fast.
 //
 // Environment fallback (CLI only):
 //   MCP_HOST_USER_ID          the authenticated user id
@@ -23,7 +22,7 @@
 // Development stand-ins, the same as `npm run orchestrate` (see docs/orchestrator.md, Status):
 //   resolver  passes the intent through: steps must hold real 0x addresses and wei values
 //   access    allows every step
-// approve/sign/send are never reachable here: these tools only call prepare(), which stops at the handoff.
+// A passing Send-mode simulation may create a ticket for the signed-in wallet.
 
 import { parseEther } from "viem";
 import { ConfigError, getConfig, loadConfig, setConfig, type AppConfig } from "../config/env.js";
@@ -34,6 +33,7 @@ import { closeDatabase, getDb } from "../db/index.js";
 import {
   createConfiguredExecutionVerifier,
   createExecutionService,
+  recordPreparedRun,
   type ExecutionService,
 } from "../execution/index.js";
 import { createLogger, setLogger, type Logger } from "../logger/logger.js";
@@ -42,7 +42,6 @@ import { createOrchestrator, type HostContext, type OrchestratorRun, type Unreso
 import { listBlockedContacts } from "../phonebook/database.js";
 import { acrossWalletPolicyStore } from "../repositories/across-wallet-policy.repository.js";
 import { executionTicketStore } from "../repositories/execution-tickets/index.js";
-import { getSimulationResult, listSimulationResultsForUser } from "../repositories/orchestrator-runs/index.js";
 import { transactionSpendingRepository } from "../repositories/transaction-spending.repository.js";
 import { userPolicyStore } from "../repositories/user-policy.repository.js";
 import {
@@ -52,24 +51,16 @@ import {
   startSessionRuntime,
   type ExecutionAccount,
 } from "../simulator/index.js";
-import { configureExecutionStatusRuntime } from "./mcp_tools/execution_status.js";
-import { configureExecutionTransactionsRuntime } from "./mcp_tools/execution_transactions.js";
-import { configureProposeTransactionRuntime, createProposeTransactionRuntime } from "./mcp_tools/propose_transaction.js";
 import { configureSimulateTransactionRuntime, createSimulateTransactionRuntime } from "./mcp_tools/simulate_transaction.js";
-import { configureSimulationResultRuntime } from "./mcp_tools/simulation_result.js";
 import { configureReferenceCalculatorRuntime, findCalcResult } from "./mcp_tools/reference_calculator.js";
 import { configureResolveMcpRuntime, productionContactLookup } from "./mcp_tools/resolve.js";
 import { configureExtractRuntime, firewallFailureLevel, logExtractFirewallEvent } from "./mcp_tools/extract.js";
 import { ToolError } from "./utils/errors.js";
 import { currentCallHost } from "./host_context.js";
+import { configureBuildTxnDrafts } from "./mcp_tools/build_txn.js";
+import { createTransactionDraftStore } from "./transaction-drafts.js";
 
-export const TRANSACTION_TOOLS = [
-  "propose_transaction",
-  "simulate_transaction",
-  "simulation_result",
-  "execution_status",
-  "execution_transactions",
-] as const;
+export const TRANSACTION_TOOLS = ["simulate_transaction"] as const;
 
 export interface HostIdentity {
   readonly context: HostContext;
@@ -233,23 +224,28 @@ export function configureHostRuntimes(options: HostRuntimeOptions = {}): HostRun
   const getAccount = () => resolveCallIdentity(fallback).account;
   const getChainId = () => resolveCallIdentity(fallback).chainId;
 
-  configureProposeTransactionRuntime(createProposeTransactionRuntime({
-    orchestrator,
-    getContext,
-    getAccount,
-    getChainId,
-    ticketTtlMs: config.execution.ticketTtlMs,
-    execution,
+  const drafts = createTransactionDraftStore(config.chat.runTimeoutMs);
+  configureBuildTxnDrafts(drafts);
+  const simulatedTurns = new Map<string, number>();
+  configureSimulateTransactionRuntime(createSimulateTransactionRuntime({
+    orchestrator, getContext, getAccount, getChainId, drafts,
+    claimTurn: (host) => {
+      const now = Date.now();
+      for (const [key, expiresAt] of simulatedTurns) {
+        if (expiresAt <= now) simulatedTurns.delete(key);
+      }
+      const key = JSON.stringify([host.userId, host.chatSessionId, host.turnId]);
+      if (simulatedTurns.has(key)) throw new ToolError("INVALID_INPUT", "This turn already attempted a simulation.");
+      if (simulatedTurns.size >= 1024) throw new ToolError("RATE_LIMITED", "Too many simulation turns are active.");
+      simulatedTurns.set(key, now + config.chat.runTimeoutMs);
+    },
+    record: (input) => recordPreparedRun({ ...input, ttlMs: config.execution.ticketTtlMs }),
+    cancelTicket: (ticketId, context) => {
+      const result = execution.reject(ticketId, { reasonCode: "run_cancelled" }, context);
+      if (!result.ok) logger.error({ ticketId, code: result.code }, "could not cancel the new ticket");
+    },
   }));
-  configureSimulateTransactionRuntime(createSimulateTransactionRuntime({ orchestrator, getContext, getAccount, getChainId }));
-  configureSimulationResultRuntime({
-    getContext,
-    get: (id) => getSimulationResult(id),
-    list: (userId, limit) => listSimulationResultsForUser(userId, limit),
-    hasTicket: (id, context) => execution.getTicket(id, context).ok,
-  });
-  configureExecutionStatusRuntime({ service: execution, getContext });
-  configureExecutionTransactionsRuntime({ service: execution, getContext });
+
 
   let closed = false;
   return {
@@ -258,6 +254,8 @@ export function configureHostRuntimes(options: HostRuntimeOptions = {}): HostRun
     async close() {
       if (closed) return;
       closed = true;
+      drafts.close();
+      simulatedTurns.clear();
       try {
         await lazy?.close();
       } finally {
@@ -398,8 +396,8 @@ function lazyOrchestrator(config: AppConfig, logger: Logger) {
       }
     });
 
-    const refuse = (what: string) => async () => {
-      throw new Error(`${what} is not available to MCP tools; they only call prepare()`);
+    const refuse = async (): Promise<never> => {
+      throw new Error("The MCP runtime only simulates transactions.");
     };
     const normalizeSteps = (intent: UnresolvedExecutionIntent): unknown => {
       const steps = Array.isArray(intent.steps) ? intent.steps : [];
@@ -439,11 +437,11 @@ function lazyOrchestrator(config: AppConfig, logger: Logger) {
         },
       }),
       simulator: sessions,
-      approvalManager: { requestApproval: refuse("approval") },
-      walletExecutionAdapter: { execute: refuse("wallet execution") },
+      approvalManager: { requestApproval: refuse },
+      walletExecutionAdapter: { execute: refuse },
       logger,
     });
-    return { prepare: (intent: UnresolvedExecutionIntent, context: HostContext) => orchestrator.prepare(intent, context), sessions };
+    return { prepare: (intent: UnresolvedExecutionIntent, context: HostContext) => orchestrator.prepare(intent, context, { dropFailedSteps: false }), sessions };
   };
 
   return {

@@ -91,7 +91,7 @@ test("chat.send streams progress and ends with the answer (warning first if the 
   const sending = backend.send("c1", "balance?", { signal: new AbortController().signal, idempotencyKey: "k", onProgress: (l) => labels.push(l) });
   const s = await connect();
   const req = s.last("chat.send");
-  assert.deepEqual(req.payload, { chatSessionId: "c1", text: "balance?" });
+  assert.deepEqual(req.payload, { chatSessionId: "c1", text: "balance?", transactionMode: "send" });
   for (const m of [
     { type: "chat.accepted", turnId: "t" },
     { type: "chat.status", turnId: "t", event: { type: "firewall" } },
@@ -208,4 +208,23 @@ test("account sign-in: wrong password and unsupported network give readable erro
       : new Response(JSON.stringify({ loginToken: "lt" }))) as unknown as typeof fetch;
   await assert.rejects(signInWithAccount({ ...base, fetch: wrongChain }), /Switch your wallet/);
   assert.deepEqual(signed, []);
+});
+
+test("ticket_ready emits one live card before the final answer", async () => {
+  const { backend, connect } = setup();
+  const tickets: string[] = [];
+  const sending = backend.send("c1", "send 0.1 eth to bob", {
+    signal: new AbortController().signal, idempotencyKey: "k",
+    onTicket: (id) => tickets.push(id),
+  });
+  const s = await connect();
+  const req = s.last("chat.send");
+  assert.equal(req.payload.transactionMode, "send");
+  for (let i = 0; i < 2; i++) {
+    s.receive({ type: "chat.status", replyTo: req.id, turnId: "t", event: { type: "ticket_ready", ticketId: "sim-1" } });
+  }
+  assert.deepEqual(tickets, ["sim-1"]);
+  s.receive({ type: "chat.answer", replyTo: req.id, turnId: "t", runId: "r", status: "completed", text: "The simulation passed." });
+  const [, reply] = await sending;
+  assert.deepEqual(reply!.content, [{ kind: "text", text: "The simulation passed." }]);
 });

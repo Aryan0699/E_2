@@ -53,6 +53,8 @@ function eventMapper(onEvent: (e: ChatEvent) => void): (e: OrchestratorEvent) =>
         return onEvent({ type: "resumed" });
       case "expired":
         return onEvent({ type: "previous_question_expired" });
+      case "ticket_ready":
+        return onEvent({ type: "ticket_ready", ticketId: e.ticketId });
       // waiting / reask / cancelled: the turn's result says it.
     }
   };
@@ -88,6 +90,7 @@ export const createChatAgentRuntime: CreateChatAgentRuntime = async ({ logger, r
         onEvent: eventMapper(onEvent),
         host: {
           userId: host.userId,
+          ...(host.transactionMode ? { transactionMode: host.transactionMode } : {}),
           chatSessionId: host.chatSessionId,
           turnId: host.turnId,
           firewall: host.firewall,

@@ -30,6 +30,8 @@ export const PlanSchema = z.object({
       task: z.string().describe("Plain-language subtask. Self-contained: include concrete values (addresses etc.)."),
       depends_on: z.array(z.string()).describe("Ids of earlier steps whose results this step needs."),
       expected_output: z.string(),
+      transaction_step_count: z.number().int().min(1).max(10).nullable()
+        .describe("Count every requested transfer or transaction in the batch. Use null for lookup steps."),
     })
   ),
 });
@@ -46,7 +48,7 @@ An executor will run each step you write, one at a time, using these capabilitie
 ${capabilities}
 
 Rules:
-- Values written like <Placeholder_Number1> are placeholders for the user's real data (hidden for privacy). The word after "Placeholder_" identifies its type: <Placeholder_Public_address1> an address, <Placeholder_Eth_name1> an ENS name, <Placeholder_Contact_name1> a phonebook name, <Placeholder_Number1> a number, and <Placeholder_Transaction_hash1> a transaction hash. Copy them exactly. For a phonebook name, plan a recipient lookup before proposing a transaction. Never ask the user to repeat a value represented by a placeholder. The system substitutes the real value when a tool runs, so apart from that phonebook lookup, never plan a step to resolve, look up, convert or interpret a placeholder: put it directly into the task that uses it. A reply that is only a placeholder (e.g. "<Placeholder_Number1>") is simply the user's answer.
+- Values written like <Placeholder_Number1> are placeholders for the user's real data (hidden for privacy). The word after "Placeholder_" identifies its type: <Placeholder_Public_address1> an address, <Placeholder_Eth_name1> an ENS name, <Placeholder_Contact_name1> a phonebook name, <Placeholder_Number1> a number, and <Placeholder_Transaction_hash1> a transaction hash. Copy them exactly. For a phonebook name, plan a recipient lookup before preparing a transaction. Never ask the user to repeat a value represented by a placeholder. The system substitutes the real value when a tool runs, so apart from that phonebook lookup, never plan a step to resolve, look up, convert or interpret a placeholder: put it directly into the task that uses it. A reply that is only a placeholder (e.g. "<Placeholder_Number1>") is simply the user's answer.
 - Never invent or hardcode values (addresses, amounts, chain ids, prices). Use only what the user gave, earlier results, or what a step will look up.
 - The user's connected wallet is the default sender for all transactions and queries. Never ask the user for their own wallet address.
 - Never write a contract or token address from memory, even for well-known tokens. For a token named by symbol (USDC, DAI, ...), plan a lookup of its contract address for the chain, then use that result in later steps.
@@ -60,7 +62,9 @@ Rules:
 - depends_on lists earlier step ids whose results the step needs; only reference earlier steps.
 - NEVER put live data (balances, prices, on-chain state) in direct_answer unless that exact value already appears in an earlier assistant message. If it is not there, plan a step to fetch it. Never guess numbers.
 - If the request can be answered without tools (greetings, general knowledge, repeating values already given earlier in this conversation), set direct_answer and return no steps.
-- Sending or transferring funds is done by proposing the transaction: the user then reviews, approves and signs it in their own wallet. Plan a step to propose it (copy recipient, amount, token and chain into the task). Use a dry run instead when the user only asks what would happen.
+- For a follow-up about a submitted transaction's status, hash, or receipt, return a direct answer pointing to the execution card or Activity. The app shows the hash and fetches details there. Do not plan tool calls for the follow-up.
+- When wallet signing is enabled in CONTEXT, plan a transaction only if the user asks to send or execute it. If the user explicitly asks for a dry run without signing, explain that this chat prepares transactions for wallet signing and return no transaction steps.
+- TRANSACTIONS: put all requested transactions in one final plan step. Enumerate them in order and set transaction_step_count to their total. A request for two transfers must contain both transfers in that one step. Include each recipient, amount, token, chain and calldata where needed. Put supporting lookups earlier and give them a null transaction_step_count. Ask a clarifying question if the requested batch is incomplete, or explain the 10-transaction limit if it is exceeded.
 - If the request needs something the capabilities above cannot do (e.g. signing or broadcasting a transaction yourself, or anything that needs the user's private key), set direct_answer explaining what you cannot do, and return no steps.
 - Otherwise direct_answer must be null.
 
@@ -95,6 +99,7 @@ export interface Planner {
 /** The final user message: the plain request, or a labelled block when clarifying. */
 export function plannerMessage(input: PlannerInput): string {
   const meta: string[] = [];
+  if (input.host?.transactionMode === "send") meta.push("Wallet signing is enabled for send requests");
   if (input.host?.walletAddress) meta.push(`Connected wallet: ${input.host.walletAddress}`);
   if (input.host?.walletChainId !== undefined) meta.push(`Connected chain ID: ${input.host.walletChainId}`);
   if (input.host?.allowedChains && input.host.allowedChains.length > 0) {
@@ -120,7 +125,7 @@ const JSON_REPLY_NOTE = `
 Reply with ONLY one JSON object, no other text, with exactly these keys:
 {"goal": string, "direct_answer": string | null, "clarifying_question": string | null,
  "reply_verdict": "answered" | "unclear" | "unrelated" | null,
- "steps": [{"id": string, "task": string, "depends_on": string[], "expected_output": string}]}`;
+ "steps": [{"id": string, "task": string, "depends_on": string[], "expected_output": string, "transaction_step_count": number | null}]}`;
 
 /**
  * Parses a plan the model wrote as text (the last-resort attempt). Takes the outermost {...} and validates it with
@@ -202,6 +207,10 @@ export function validatePlan(plan: Plan, maxSteps: number, hasPendingQuestion = 
   plan = { ...plan, reply_verdict, direct_answer: null, clarifying_question: null };
   if (plan.steps.length === 0) throw new Error("Plan has no direct answer, no question and no steps");
   if (plan.steps.length > maxSteps) throw new Error(`Plan has ${plan.steps.length} steps (max ${maxSteps})`);
+  const transactions = plan.steps.filter((step) => step.transaction_step_count != null);
+  if (transactions.length > 1 || (transactions.length === 1 && transactions[0] !== plan.steps.at(-1))) {
+    throw new Error("The complete transaction batch must be the final plan step");
+  }
   const seen = new Set<string>();
   for (const s of plan.steps) {
     if (seen.has(s.id)) throw new Error(`Duplicate step id ${s.id}`);
