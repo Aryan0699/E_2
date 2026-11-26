@@ -2,7 +2,7 @@
 import { z } from "zod";
 import { encodeFunctionData, parseAbi } from "viem";
 import { ToolError, invalidInput } from "../utils/errors.js";
-import { getContractAddress } from "../../tools/contract_reference.js";
+import { getContractAddress } from "./contract_reference.js";
 
 const WEI_PER_ETH = 10n ** 18n;
 const ADDRESS_REGEX = /^0x[a-fA-F0-9]{40}$/;

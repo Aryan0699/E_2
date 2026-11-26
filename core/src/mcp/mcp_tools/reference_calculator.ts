@@ -3,7 +3,7 @@ import {
   isFirewallPlaceholder,
   processReferenceExpression,
   type DatabaseClient,
-} from "../../tools/calculator_relational.js";
+} from "./calculator_relational.js";
 import { execute, queryOne } from "../../db/index.js";
 import type { ChatScope, ReferenceGate } from "../../chat/agent-runtime.js";
 import { ToolError, throwIfAborted } from "../utils/errors.js";

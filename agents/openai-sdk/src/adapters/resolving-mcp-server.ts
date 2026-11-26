@@ -7,8 +7,7 @@
 // _meta key the tool server reads (HOST_META_KEY): who is calling, never anything the model wrote.
 
 import type { MCPServer, MCPToolMetaContext } from "@openai/agents";
-import type { ChatScope, ReferenceGate } from "../../../../core/src/chat/agent-runtime.js";
-import type { TurnHost } from "../orchestrator.js";
+import type { ChatHost, ChatScope, ReferenceGate } from "../../../../core/src/chat/agent-runtime.js";
 
 type McpTool = Awaited<ReturnType<MCPServer["listTools"]>>[number];
 type ToolContent = Awaited<ReturnType<MCPServer["callTool"]>>;
@@ -35,9 +34,9 @@ interface CallHost {
   readonly turnId?: string;
 }
 
-/** The private meta for one call, from the SDK run context (= the trusted TurnHost). Null outside a chat turn. */
+/** The private meta for one call, from the SDK run context (= the trusted ChatHost). Null outside a chat turn. */
 function hostMeta(ctx: MCPToolMetaContext): Record<string, unknown> | null {
-  const host = ctx.runContext.context as Partial<TurnHost> | undefined;
+  const host = ctx.runContext.context as Partial<ChatHost> | undefined;
   if (!host?.userId || !host.chatSessionId) return null;
   const call: CallHost = {
     userId: host.userId,
@@ -124,7 +123,7 @@ export function coerceNumbers(value: unknown, schema: unknown): unknown {
 }
 
 function scopeFrom(meta: Record<string, unknown> | null | undefined): ChatScope | null {
-  const host = meta?.[HOST_KEY] as Partial<TurnHost> | undefined;
+  const host = meta?.[HOST_KEY] as Partial<ChatHost> | undefined;
   return host?.userId && host.chatSessionId ? { userId: host.userId, chatSessionId: host.chatSessionId } : null;
 }
 

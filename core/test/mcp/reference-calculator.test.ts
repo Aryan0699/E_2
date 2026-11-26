@@ -30,7 +30,7 @@ import {
   saveNumberReference,
 } from "../../src/mcp/mcp_tools/reference_calculator.js";
 import { ToolError } from "../../src/mcp/utils/errors.js";
-import { collectReferences, processReferenceExpression, type DatabaseClient } from "../../src/tools/calculator_relational.js";
+import { collectReferences, processReferenceExpression, type DatabaseClient } from "../../src/mcp/mcp_tools/calculator_relational.js";
 import { StaticKeyProvider } from "../helpers.js";
 
 const isCode = (code: string) => (e: unknown) => e instanceof ToolError && e.code === code;

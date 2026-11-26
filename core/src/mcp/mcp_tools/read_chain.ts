@@ -4,7 +4,7 @@ import {
   ReadChainSchema,
   readChain as readChainRaw,
   type ReadChainInput,
-} from "../../tools/read_chain_tool/src/mcp/read-chain-tool.js";
+} from "./read_chain_tool/src/mcp/read-chain-tool.js";
 import { saveNumberReference } from "./reference_calculator.js";
 
 export { ReadChainSchema };

@@ -902,7 +902,7 @@ Duration variables are in ms. `posInt` means coerced positive integer. Paths are
 | `AUTH_CHAIN_IDS` | CSV of ints, optional | – | `auth.chainIds` (required by server.ts) |
 | `AUTH_RPC_URL` | http(s), optional | – | `auth.rpcUrl` (required by server.ts) |
 | `AUTH_SESSION_TTL_MS` | posInt ≤ 7 days | 43200000 (12 h) | `auth.sessionTtlMs` |
-| `CHAT_AGENT_MODULE` | string ≥1 | `../agents/openai-sdk/src/chat-runtime.ts` | `chat.agentModule` (absolute) |
+| `CHAT_AGENT_MODULE` | string ≥1 | `../agents/openai-sdk/src/minimal/chat-runtime.ts` | `chat.agentModule` (absolute) |
 | `CHAT_MAX_TEXT_CHARS` | posInt ≤ 60000 | 8000 | `chat.maxTextChars` |
 | `CHAT_RUN_TIMEOUT_MS` | posInt | 180000 | `chat.runTimeoutMs` |
 | `CHAT_MAX_RUNS_PER_USER` | posInt ≤ 20 | 2 | `chat.maxRunsPerUser` |

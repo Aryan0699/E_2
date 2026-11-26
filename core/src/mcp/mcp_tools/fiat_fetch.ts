@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { fetchExchangeRate } from "../../tools/fiat_exchange_rate.js";
+import { fetchExchangeRate } from "./fiat_exchange_rate.js";
 import type { ToolContext } from "../define_tool.js";
 
 export const FiatFetchSchema = z.object({
