@@ -23,6 +23,7 @@ import { loadConfig } from "./config.js";
 import { createApp } from "./index.js";
 import { CoreDbStateStore } from "./adapters/core-db-store.js";
 import { CANCEL_COMMAND, type OrchestratorEvent, type TurnResult } from "./orchestrator.js";
+import { errorFields, flowLog } from "./flow-log.js";
 
 const PACKAGE_ROOT = fileURLToPath(new URL("..", import.meta.url));
 
@@ -88,24 +89,40 @@ export const createChatAgentRuntime: CreateChatAgentRuntime = async ({ logger, r
     },
   });
   logger.info({ model: config.openai.model, tools: config.mcp.allowedTools, references: Boolean(references) }, "chat agent runtime ready");
+  flowLog("planner-executor", undefined, "ready", { model: config.openai.model, api: config.openai.api, tools: new Set(config.mcp.allowedTools).size });
 
   const runtime: ChatAgentRuntime = {
     async handle(text, host, { signal, onEvent }) {
-      const result = await app.orchestrator.handle(host.chatSessionId, text, {
-        signal,
-        onEvent: eventMapper(onEvent),
-        host: {
-          userId: host.userId,
-          ...(host.transactionMode ? { transactionMode: host.transactionMode } : {}),
-          chatSessionId: host.chatSessionId,
-          turnId: host.turnId,
-          firewall: host.firewall,
-          ...(host.walletAddress ? { walletAddress: host.walletAddress } : {}),
-          ...(host.walletChainId !== undefined ? { walletChainId: host.walletChainId } : {}),
-          ...(host.allowedChains ? { allowedChains: host.allowedChains } : {}),
-        },
-      });
-      return toChatTurn(result);
+      const started = Date.now();
+      flowLog("planner-executor", host, "turn.start");
+      const mapped = eventMapper(onEvent);
+      try {
+        const result = await app.orchestrator.handle(host.chatSessionId, text, {
+          signal,
+          onEvent: (event) => {
+            flowLog("planner-executor", host, event.type, {
+              ...(event.type === "plan" ? { steps: event.plan.steps.length } : {}),
+              ...(event.type === "step_start" ? { step: event.step.id, index: event.index + 1, total: event.total } : {}),
+              ...(event.type === "step_end" ? { step: event.step.id, status: event.result.status, ms: event.ms } : {}),
+            });
+            mapped(event);
+          },
+          host: {
+            userId: host.userId,
+            chatSessionId: host.chatSessionId,
+            turnId: host.turnId,
+            firewall: host.firewall,
+            ...(host.walletAddress ? { walletAddress: host.walletAddress } : {}),
+            ...(host.walletChainId !== undefined ? { walletChainId: host.walletChainId } : {}),
+            ...(host.allowedChains ? { allowedChains: host.allowedChains } : {}),
+          },
+        });
+        flowLog("planner-executor", host, "turn.result", { status: result.status, ms: Date.now() - started });
+        return toChatTurn(result);
+      } catch (error) {
+        flowLog("planner-executor", host, "turn.error", { ...errorFields(error), ms: Date.now() - started });
+        throw error;
+      }
     },
 
     async cancelWaiting({ userId, chatSessionId }) {

@@ -1,0 +1,104 @@
+import { createHash } from "node:crypto";
+import type { ChatAgentRuntime, ChatHost, ChatTurn } from "../../../../core/src/chat/agent-runtime.js";
+import type { Clarification, StateStore } from "../ports/state-store.js";
+import type { WalletAgent, WalletResult } from "./agent.js";
+import { errorFields, flowLog } from "../flow-log.js";
+
+// Persist a runtime/context marker in existing plan_json. No synthetic plan steps or new tables.
+function marker(host: ChatHost): string {
+  const identity = [host.userId, host.walletAddress?.toLowerCase() ?? "", host.walletChainId ?? null];
+  return `minimal-wallet-v1:${createHash("sha256").update(JSON.stringify(identity)).digest("hex")}`;
+}
+
+export function createMinimalRuntime(opts: {
+  store: StateStore; agent: WalletAgent; historyLimit: number;
+  clarify: { ttlMs: number; maxQuestions: number }; close?: () => Promise<void>;
+}): ChatAgentRuntime {
+  const { store } = opts;
+  const active = new Set<string>();
+  function finish(sessionId: string, runId: string, result: WalletResult): ChatTurn {
+    if (result.status === "waiting") throw new Error("Waiting results must be persisted with setWaiting");
+    store.finishRun(runId, result.status, result.text, result.status === "failed" ? result.text : null);
+    store.appendMessage(sessionId, "assistant", result.text, runId);
+    return { runId, status: result.status, text: result.text };
+  }
+  const runtime: ChatAgentRuntime = {
+    async handle(text, host, options) {
+      const started = Date.now();
+      flowLog("minimal-wallet", host, "turn.start");
+      const sessionId = host.chatSessionId;
+      if (active.has(sessionId)) return { runId: null, status: "failed", text: "A request is already running in this chat." };
+      if (options.signal.aborted) return { runId: null, status: "cancelled", text: "Stopped." };
+      active.add(sessionId);
+      let runId: string | null = null;
+      try {
+        store.ensureSession(sessionId);
+        if (text.trim().toLowerCase() === "/cancel") {
+          return await runtime.cancelWaiting(host) ?? { runId: null, status: "cancelled", text: "There is no pending question." };
+        }
+        let waiting = store.getWaitingRun(sessionId);
+        if (waiting && Date.now() - waiting.waitingSince > opts.clarify.ttlMs) {
+          if (!store.claimWaitingRun(waiting.runId)) return { runId: waiting.runId, status: "failed", text: "That request is already being resumed." };
+          store.finishRun(waiting.runId, "expired", null, "Clarification expired");
+          options.onEvent({ type: "previous_question_expired" });
+          waiting = null;
+        }
+        if (waiting && waiting.plan?.goal !== marker(host)) {
+          if (!store.claimWaitingRun(waiting.runId)) return { runId: waiting.runId, status: "failed", text: "That request is already being resumed." };
+          return finish(sessionId, waiting.runId, { status: "cancelled", text: "The agent runtime or connected wallet/chain changed. Please send the full request again." });
+        }
+        // Load before append so the current input is not duplicated in model history.
+        const history = store.loadRecentMessages(sessionId, opts.historyLimit);
+        let request = text;
+        let clarifications: Clarification[] = [];
+        let questionsAsked = 0;
+        if (waiting) {
+          if (!store.claimWaitingRun(waiting.runId)) return { runId: waiting.runId, status: "waiting", text: "That question is already being answered." };
+          runId = waiting.runId;
+          request = waiting.userMessage;
+          questionsAsked = waiting.questionsAsked;
+          clarifications = [...waiting.clarifications, { kind: "planner_question", stepId: null, question: waiting.question, answer: text }];
+          store.saveClarifications(runId, clarifications);
+          options.onEvent({ type: "resumed" });
+          flowLog("minimal-wallet", host, "run.resumed", { run: runId.slice(0, 8), clarifications: clarifications.length });
+        } else {
+          runId = store.createRun(sessionId, request, { firewallVerdict: host.firewall.verdict, firewallTraceId: host.firewall.traceId });
+          store.savePlan(runId, { goal: marker(host), direct_answer: null, clarifying_question: null, reply_verdict: null, steps: [] });
+          flowLog("minimal-wallet", host, "run.created", { run: runId.slice(0, 8), history: history.length });
+        }
+        store.appendMessage(sessionId, "user", text, runId);
+        const result = await opts.agent.execute({ request, history, clarifications, host, options });
+        flowLog("minimal-wallet", host, "run.result", { run: runId.slice(0, 8), status: result.status });
+        if (options.signal.aborted) return finish(sessionId, runId, { status: "cancelled", text: "Stopped. Check Activity before retrying any transaction." });
+        if (result.status !== "waiting") return finish(sessionId, runId, result);
+        if (questionsAsked >= opts.clarify.maxQuestions) return finish(sessionId, runId, {
+          status: "cancelled", text: "More information is needed. Please send a new request with the recipient, asset, amount, and chain where relevant.",
+        });
+        store.setWaiting(runId, {
+          kind: "planner_question", stepId: null, question: result.text,
+          questionsAsked: questionsAsked + 1, reaskCount: 0, clarifications,
+        });
+        store.appendMessage(sessionId, "assistant", result.text, runId);
+        flowLog("minimal-wallet", host, "question.saved", { questions: questionsAsked + 1 });
+        return { runId, status: "waiting", text: result.text };
+      } catch (error) {
+        flowLog("minimal-wallet", host, "run.error", errorFields(error));
+        if (!runId) return { runId: null, status: "failed", text: "Could not start the agent request." };
+        return finish(sessionId, runId, { status: "failed", text: "The request could not finish. Check Activity before retrying any transaction." });
+      } finally {
+        active.delete(sessionId);
+        flowLog("minimal-wallet", host, "turn.end", { ms: Date.now() - started });
+      }
+    },
+    async cancelWaiting({ chatSessionId }) {
+      const waiting = store.getWaitingRun(chatSessionId);
+      if (!waiting || !store.claimWaitingRun(waiting.runId)) return null;
+      return finish(chatSessionId, waiting.runId, { status: "cancelled", text: "Cancelled. Send a new request when ready." });
+    },
+    history: (sessionId, limit) => store.loadRecentMessages(sessionId, limit),
+    async close() {
+      try { await opts.close?.(); } finally { store.close(); }
+    },
+  };
+  return runtime;
+}

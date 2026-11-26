@@ -1,0 +1,320 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { RunContext, run, setTracingDisabled, Usage, type Model, type ModelRequest, type ModelResponse, type MCPServer } from "@openai/agents";
+import type { ChatHost, ReferenceGate } from "../../../core/src/chat/agent-runtime.js";
+import { InMemoryStateStore } from "../src/adapters/in-memory-store.js";
+import { LocalSqliteStore } from "../src/adapters/local-sqlite-store.js";
+import { createWalletAgent, interpretReply, modelInput, type WalletAgent, type WalletInput } from "../src/minimal/agent.js";
+import { canonicalTransactionArgs, contentValue, DEFAULT_TOOLS, object, turnTools, type Observation } from "../src/minimal/tools.js";
+import { createMinimalRuntime } from "../src/minimal/runtime.js";
+import { errorFields, toolResultFields } from "../src/flow-log.js";
+
+setTracingDisabled(true);
+const host: ChatHost = {
+  userId: "user-a", chatSessionId: "chat-a", turnId: "turn-a", firewall: { verdict: "ALLOW", traceId: "trace-a" },
+  walletAddress: "0x1111111111111111111111111111111111111111", walletChainId: 11155111,
+  allowedChains: [{ chainId: 11155111, name: "Sepolia" }],
+};
+const references: ReferenceGate = {
+  async resolveArgs(args) { return { ok: true, args }; },
+  async maskOutput(text) { return text; },
+};
+const options = () => ({ signal: new AbortController().signal, onEvent: () => {} });
+
+test("flow diagnostics identify invalid tools without logging provider payloads or private tool data", () => {
+  const fields = errorFields({ name: "BadRequestError", status: 400, code: "tool_use_failed",
+    message: "attempted to call tool 'JSON' which was not in request.tools; private prompt here",
+    error: { failed_generation: "private generation", api_key: "secret" },
+  });
+  assert.deepEqual(fields, { error: "BadRequestError", http: 400, code: "tool_use_failed", invalid_tool: "JSON" });
+  assert.deepEqual(toolResultFields([{ type: "text", text: JSON.stringify({ status: "pre_policy_denied", reasonCode: "LIMIT", privateValue: "secret" }) }]),
+    { status: "pre_policy_denied", code: "LIMIT" });
+});
+const reply = (kind: string, text: string, evidence: string[] = []) => JSON.stringify({ kind, text, evidence });
+function fakeServer(handler: MCPServer["callTool"]): MCPServer {
+  return {
+    name: "wallet-test", cacheToolsList: false,
+    connect: async () => {}, close: async () => {}, invalidateToolsCache: async () => {},
+    listTools: async () => DEFAULT_TOOLS.map((name) => ({
+      name, description: name,
+      inputSchema: { type: "object" as const, properties: { address: { type: "string" } }, required: ["address"], additionalProperties: false },
+    })),
+    callTool: handler,
+  };
+}
+const content = (value: unknown) => [{ type: "text" as const, text: JSON.stringify(value) }];
+async function call(server: MCPServer, name: string, args: Record<string, unknown> = {}, caller = host) {
+  const meta = await server.toolMetaResolver?.({ runContext: new RunContext(caller), serverName: server.name, toolName: name, arguments: args });
+  return server.callTool(name, args, meta);
+}
+function wrapped(server: MCPServer, observations: Observation[] = [], caller = host, gate = references) {
+  return turnTools({ server, references: gate, host: caller, allowedTools: DEFAULT_TOOLS, observations, onStart() {}, onEnd() {} });
+}
+
+test("final response fails closed on malformed JSON and unsupported tool claims", () => {
+  assert.equal(interpretReply("I sent the funds!", []).status, "failed");
+  assert.equal(interpretReply(reply("proposal", "Ready"), []).status, "failed");
+  assert.equal(interpretReply(reply("result", "Balance", ["read_chain"]), []).status, "failed");
+  assert.equal(interpretReply(reply("answer", "A wei is a unit of ETH."), []).status, "completed");
+  const failed: Observation[] = [{ tool: "read_chain", failed: true, result: { error: { code: "RPC_FAILED" } } }];
+  assert.equal(interpretReply(reply("result", "Balance", ["read_chain"]), failed).status, "failed");
+});
+
+test("transaction receipts override model prose, include dropped steps, and never claim broadcast", () => {
+  const result = interpretReply("Bad JSON claiming funds were sent", [{ tool: "propose_transaction", failed: false, result: {
+    status: "awaiting_signature", ticketId: "ticket-real", droppedSteps: [{ stepIndex: 1, reasonCode: "reverted" }],
+  } }]);
+  assert.equal(result.status, "completed");
+  assert.match(result.text, /ticket-real/);
+  assert.match(result.text, /nothing has been sent/);
+  assert.match(result.text, /reverted/);
+  const denied = interpretReply(reply("answer", "Done"), [{ tool: "propose_transaction", failed: true,
+    result: { status: "pre_policy_denied", reasonCode: "LIMIT_EXCEEDED" } }]);
+  assert.equal(denied.status, "failed");
+  assert.match(denied.text, /LIMIT_EXCEEDED/);
+});
+
+test("original request and clarification are passed intact without raw host identity", () => {
+  const input = modelInput({ request: "Simulate only <Placeholder_Number1> ETH", history: [],
+    clarifications: [{ kind: "planner_question", stepId: null, question: "To whom?", answer: "<Placeholder_Public_address1>" }], host, options: options() });
+  const serialized = JSON.stringify(input);
+  assert.match(serialized, /Simulate only <Placeholder_Number1> ETH/);
+  assert.match(serialized, /<Placeholder_Public_address1>/);
+  assert.match(serialized, /<ConnectedWallet>/);
+  assert.ok(!serialized.includes(host.walletAddress!));
+  assert.ok(!serialized.includes(host.userId));
+});
+
+test("existing builder hex wei is converted exactly without altering ETH/decimal/reference values", () => {
+  const huge = "0xffffffffffffffffffffffffffffffff";
+  const args = { steps: [{ value: huge }, { value: "1" }, { value: "<Placeholder_Number1>" }], chainId: 1 };
+  const normalized = canonicalTransactionArgs(args)!;
+  assert.deepEqual(normalized.steps, [{ value: BigInt(huge).toString() }, { value: "1" }, { value: "<Placeholder_Number1>" }]);
+  assert.equal(args.steps[0]!.value, huge);
+});
+
+test("every default name exists in the real registry; real native builder and proposal handler compose", async () => {
+  const { tools } = await import("../../../core/src/mcp/registry.js");
+  const { configureProposeTransactionRuntime, resetProposeTransactionRuntimeForTests } = await import("../../../core/src/mcp/mcp_tools/propose_transaction.js");
+  assert.deepEqual([...DEFAULT_TOOLS].sort(), tools.map((t) => t.name).sort());
+  let observedValue: string | undefined;
+  configureProposeTransactionRuntime({
+    getContext: () => ({ userId: host.userId, sessionId: host.chatSessionId, walletId: host.walletAddress!, source: "USER" }),
+    getAccount: () => ({ type: "eoa", address: host.walletAddress! }),
+    getChainId: () => host.walletChainId,
+    orchestrator: { async prepare(intent) {
+      assert.ok(Array.isArray(intent.steps));
+      const value = object(intent.steps[0]).value;
+      assert.equal(typeof value, "string");
+      observedValue = value as string;
+      assert.equal(object(intent.account).address, host.walletAddress);
+      // Stop at the deterministic policy boundary: this test creates no real ticket or fork.
+      return { result: { status: "pre_policy_denied", requestId: intent.requestId, stage: "pre_policy", stepIndex: 0, reasonCode: "TEST_POLICY_DENIAL" } } as Awaited<ReturnType<import("../../../core/src/mcp/mcp_tools/propose_transaction.js").ProposeTransactionRuntime["orchestrator"]["prepare"]>>;
+    } },
+    record: async () => {},
+  });
+  try {
+    const server = wrapped(fakeServer(async (name, args, meta) => {
+      const tool = tools.find((t) => t.name === name)!;
+      const result = await tool.run(args, { _meta: meta ?? undefined });
+      return result.content as Awaited<ReturnType<MCPServer["callTool"]>>;
+    }));
+    const built = object(contentValue(await call(server, "build_txn", { to: "<ConnectedWallet>", value: "1.000000000000000001" })));
+    assert.equal(built.value, "0xde0b6b3a7640001");
+    const result = object(contentValue(await call(server, "propose_transaction", { steps: [{ kind: "native_transfer", to: "<ConnectedWallet>", value: built.value }] })));
+    assert.equal(observedValue, "1000000000000000001");
+    assert.equal(result.reasonCode, "TEST_POLICY_DENIAL");
+  } finally {
+    resetProposeTransactionRuntimeForTests();
+  }
+});
+
+test("tool boundary preserves schemas/names, sends trusted identity, resolves references and masks wallet", async () => {
+  let received: Record<string, unknown> | null = null;
+  let meta: Record<string, unknown> | null | undefined;
+  const raw = fakeServer(async (_name, args, m) => { received = args; meta = m; return content({ address: args?.address }); });
+  const observations: Observation[] = [];
+  const server = wrapped(raw, observations);
+  const output = contentValue(await call(server, "read_chain", { address: "<ConnectedWallet>", chain_id: host.walletChainId }));
+  assert.equal((received as Record<string, unknown> | null)?.address, host.walletAddress);
+  assert.equal(object(meta?.["wallet-agent/host"]).userId, host.userId);
+  assert.equal(object(output).address, "<ConnectedWallet>");
+  assert.ok(!JSON.stringify(observations).includes(host.walletAddress!));
+  assert.deepEqual((await server.listTools()).map((t) => t.name), [...DEFAULT_TOOLS]);
+  const blocked = object(contentValue(await call(server, "not_an_existing_tool")));
+  assert.equal(object(blocked.error).code, "TOOL_NOT_ALLOWED");
+});
+
+test("failed reference resolution never reaches an MCP handler", async () => {
+  let calls = 0;
+  const server = wrapped(fakeServer(async () => { calls++; return content({}); }), [], host, {
+    ...references, async resolveArgs() { return { ok: false, code: "REFERENCE_NOT_FOUND", message: "Missing reference" }; },
+  });
+  const r = object(contentValue(await call(server, "propose_transaction")));
+  assert.equal(object(r.error).code, "REFERENCE_NOT_FOUND");
+  assert.equal(calls, 0);
+});
+
+test("explicit resolve receives its original placeholder with host identity and masked output", async () => {
+  let resolutions = 0;
+  let masked = false;
+  const gate: ReferenceGate = {
+    async resolveArgs() { resolutions++; throw new Error("resolve must receive the original placeholder"); },
+    async maskOutput(text, scope) { masked = true; assert.equal(scope.userId, host.userId); return text; },
+  };
+  const server = wrapped(fakeServer(async (name, args, meta) => {
+    assert.equal(name, "resolve");
+    assert.deepEqual(args, { placeholder: "<Placeholder_Public_address1>", tag: "public_address" });
+    assert.equal(object(meta?.["wallet-agent/host"]).userId, host.userId);
+    return content({ status: "SUCCESS", resolvedPlaceholder: "<Resolved1>" });
+  }), [], host, gate);
+  const result = object(contentValue(await call(server, "resolve", {
+    placeholder: "<Placeholder_Public_address1>", tag: "public_address",
+  })));
+  assert.equal(result.resolvedPlaceholder, "<Resolved1>");
+  assert.equal(resolutions, 0);
+  assert.equal(masked, true);
+});
+
+test("parallel duplicate proposals invoke the existing backend tool once", async () => {
+  let calls = 0;
+  const server = wrapped(fakeServer(async () => {
+    calls++;
+    await Promise.resolve();
+    return content({ status: "awaiting_signature", ticketId: "one-ticket" });
+  }));
+  await Promise.all([call(server, "propose_transaction"), call(server, "propose_transaction")]);
+  assert.equal(calls, 1);
+});
+
+test("denied simulation prevents a later proposal; independent users do not share the stop state", async () => {
+  const calls: string[] = [];
+  const raw = fakeServer(async (name) => { calls.push(name); return content({ status: "pre_policy_denied", reasonCode: "DENY" }); });
+  const first = wrapped(raw);
+  await call(first, "simulate_transaction");
+  await call(first, "propose_transaction");
+  assert.deepEqual(calls, ["simulate_transaction"]);
+  const other = { ...host, userId: "user-b", chatSessionId: "chat-b" };
+  await call(wrapped(raw, [], other), "propose_transaction", {}, other);
+  assert.deepEqual(calls, ["simulate_transaction", "propose_transaction"]);
+});
+
+test("real SDK loop calls an existing MCP tool and preserves its result for the next model call", async () => {
+  const requests: ModelRequest[] = [];
+  const scripted: Model = {
+    async getResponse(request): Promise<ModelResponse> {
+      requests.push(request);
+      return {
+        usage: new Usage(),
+        output: requests.length === 1
+          ? [{ type: "function_call", callId: "call-read", name: "read_chain", arguments: JSON.stringify({ address: "<ConnectedWallet>" }), status: "completed" }]
+          : [{ type: "message", role: "assistant", status: "completed", content: [{ type: "output_text", text: reply("result", "Balance: 42 wei.", ["read_chain"]) }] }],
+      };
+    },
+    async *getStreamedResponse() { throw new Error("Streaming not used"); },
+  };
+  let calls = 0;
+  const agent = createWalletAgent({ model: "test-model", maxTurns: 4, references, allowedTools: ["read_chain"],
+    server: fakeServer(async (_name, args, meta) => {
+      calls++;
+      assert.equal(args?.address, host.walletAddress);
+      assert.equal(object(meta?.["wallet-agent/host"]).chatSessionId, host.chatSessionId);
+      return content({ balance: "42" });
+    }),
+    invoke: async (agent, input, opts) => { agent.model = scripted; return run(agent, input, opts); },
+  });
+  const result = await agent.execute({ request: "My balance?", history: [], clarifications: [], host, options: options() });
+  assert.equal(result.status, "completed");
+  assert.equal(calls, 1);
+  assert.equal(requests.length, 2);
+  assert.match(JSON.stringify(requests[1]!.input), /42/);
+});
+
+test("a post-proposal model error returns the existing ticket and does not retry", async () => {
+  let attempts = 0;
+  const agent = createWalletAgent({ model: "test", maxTurns: 4, references, allowedTools: DEFAULT_TOOLS,
+    server: fakeServer(async () => content({ status: "awaiting_signature", ticketId: "saved-before-error" })),
+    invoke: async (agent) => {
+      attempts++;
+      await call(agent.mcpServers[0]!, "propose_transaction");
+      throw new Error("Model failed after tool commit");
+    },
+  });
+  const result = await agent.execute({ request: "Send", history: [], clarifications: [], host, options: options() });
+  assert.match(result.text, /saved-before-error/);
+  assert.equal(attempts, 1);
+});
+
+const runtimeFor = (store: InMemoryStateStore | LocalSqliteStore, agent: WalletAgent) => createMinimalRuntime({
+  store, agent, historyLimit: 10, clarify: { ttlMs: 180_000, maxQuestions: 2 },
+});
+
+test("SQLite clarification survives close/reopen with original request, answers, and history", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "minimal-wallet-test-"));
+  let store = new LocalSqliteStore(path.join(dir, "agent.db"));
+  try {
+    const first = runtimeFor(store, { async execute() { return { status: "waiting", text: "How much?" }; } });
+    const waiting = await first.handle("Send ETH to <Placeholder_Public_address1>", host, options());
+    assert.equal(waiting.status, "waiting");
+    await first.close();
+    store = new LocalSqliteStore(path.join(dir, "agent.db"));
+    let input: WalletInput | undefined;
+    const second = runtimeFor(store, { async execute(i) { input = i; return { status: "completed", text: "Test complete" }; } });
+    const result = await second.handle("<Placeholder_Number1> ETH", host, options());
+    assert.equal(result.runId, waiting.runId);
+    assert.equal(input?.request, "Send ETH to <Placeholder_Public_address1>");
+    assert.equal(input?.clarifications[0]?.answer, "<Placeholder_Number1> ETH");
+    assert.equal(input?.history.length, 2);
+    assert.equal(second.history(host.chatSessionId, 20).length, 4);
+    assert.equal(store.getWaitingRun(host.chatSessionId), null);
+  } finally {
+    store.close();
+    fs.rmSync(dir, { recursive: true });
+  }
+});
+
+test("wallet/chain changes cancel a pending action before the agent is called", async () => {
+  let calls = 0;
+  const runtime = runtimeFor(new InMemoryStateStore(), { async execute() { calls++; return { status: "waiting", text: "Amount?" }; } });
+  await runtime.handle("Send ETH", host, options());
+  const result = await runtime.handle("1 ETH", { ...host, walletChainId: 1 }, options());
+  assert.equal(result.status, "cancelled");
+  assert.equal(calls, 1);
+});
+
+test("cancel and question cap persist terminal state", async () => {
+  const store = new InMemoryStateStore();
+  const runtime = runtimeFor(store, { async execute() { return { status: "waiting", text: "Amount?" }; } });
+  await runtime.handle("Send", host, options());
+  assert.equal((await runtime.handle("/cancel", host, options())).status, "cancelled");
+  assert.equal(store.getWaitingRun(host.chatSessionId), null);
+  await runtime.handle("Send", host, options());
+  await runtime.handle("unclear", host, options());
+  assert.equal((await runtime.handle("still unclear", host, options())).status, "cancelled");
+});
+
+test("concurrent turns in one chat are rejected while another chat can progress", async () => {
+  let release!: () => void;
+  const barrier = new Promise<void>((resolve) => { release = resolve; });
+  const runtime = runtimeFor(new InMemoryStateStore(), { async execute(i) {
+    if (i.host.chatSessionId === host.chatSessionId) await barrier;
+    return { status: "completed", text: "OK" };
+  } });
+  const pending = runtime.handle("hello", host, options());
+  assert.equal((await runtime.handle("duplicate", host, options())).status, "failed");
+  assert.equal((await runtime.handle("hello", { ...host, userId: "b", chatSessionId: "b" }, options())).status, "completed");
+  release();
+  assert.equal((await pending).status, "completed");
+});
+
+test("abort is persisted and does not become a successful turn", async () => {
+  const controller = new AbortController();
+  const store = new InMemoryStateStore();
+  const runtime = runtimeFor(store, { async execute() { controller.abort(); return { status: "completed", text: "ignored" }; } });
+  const result = await runtime.handle("hello", host, { signal: controller.signal, onEvent() {} });
+  assert.equal(result.status, "cancelled");
+  assert.equal(store.runs.get(result.runId!)?.status, "cancelled");
+});
