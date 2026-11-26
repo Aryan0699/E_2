@@ -1,4 +1,4 @@
-import { queryOne } from "../db/index.js";
+import { queryOne } from "../../db/index.js";
 
 // Returns the address mapped to a contract reference name, or null if none.
 // Names are stored lowercase. DB errors are not caught: callers map them to

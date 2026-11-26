@@ -3,7 +3,7 @@ import { z } from "zod";
 import { FirewallError } from "../../firewall/errors.js";
 import type { InputFirewall } from "../../firewall/index.js";
 import { causeChain } from "../utils/errors.js";
-import { extractContent } from "../../tools/extract/extract.js";
+import { extractContent } from "./extract/extract.js";
 import type { ToolContext } from "../define_tool.js";
 
 export const ExtractSchema = z.object({

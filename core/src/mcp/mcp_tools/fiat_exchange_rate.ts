@@ -1,5 +1,5 @@
-import { getConfig } from "../config/env.js";
-import { ToolError, cancelled, withTimeout } from "../mcp/utils/errors.js";
+import { getConfig } from "../../config/env.js";
+import { ToolError, cancelled, withTimeout } from "../utils/errors.js";
 
 // From HTTP_TIMEOUT_MS (config/env.ts); read per call so tests can override it.
 const timeoutMs = () => getConfig().tools.httpTimeoutMs;

@@ -1,6 +1,6 @@
 # Minimal wallet agent
 
-An alternative chat runtime with **one tool-using agent**. The agent receives the original
+The default chat runtime with **one tool-using agent**. The agent receives the original
 sanitized request, recent conversation, and clarification answers, decides its logical steps,
 calls the existing MCP tools, and answers. There is no separate Planner or Answerer model call.
 The SDK still makes another model call after a tool result when needed; "one agent" does not
@@ -42,19 +42,8 @@ milliseconds. For example (illustrative timing):
 [14:07:57.110] [minimal-wallet turn=be417c83] tool.end | tool=build_txn ms=10
 ```
 
-`[planner-executor]` identifies the original runtime. A line with `executor.error` and
-`invalid_tool=JSON` means the provider rejected the model's invented tool name; JSON is the final
-text response format, not an available tool. Both tool-using prompts explicitly distinguish this.
-The log does not print prompts, arguments, API keys, raw tool results, or provider `failed_generation`
-payloads. Existing core/firewall logs continue using their configured logger.
-
-The start command selects `agents/openai-sdk/src/minimal/chat-runtime.ts` through the existing
-`CHAT_AGENT_MODULE` loader without editing your `.env` files. To switch back, stop the backend
-and run `npm run http` in `core`. Alternatively, select the new runtime persistently in `core/.env`:
-
-```dotenv
-CHAT_AGENT_MODULE=../agents/openai-sdk/src/minimal/chat-runtime.ts
-```
+Core selects this runtime by default with `npm run http`. The `http:minimal`
+command explicitly selects it for that process through `CHAT_AGENT_MODULE`.
 
 Model credentials/configuration are read from **`agents/openai-sdk/.env`**, just like the current
 runtime: `OPENAI_API_KEY`, `OPENAI_MODEL`, `OPENAI_BASE_URL`, and `OPENAI_API`. Do not put these in

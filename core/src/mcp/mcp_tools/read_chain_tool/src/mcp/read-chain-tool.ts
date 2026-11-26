@@ -15,8 +15,8 @@
 // applies its own defaults and enforces its own cross-field rules.
 
 import { z } from "zod";
-import { defineTool, type ToolContext, type ToolDef } from "../../../../mcp/define_tool.js";
-import { ToolError, abortable } from "../../../../mcp/utils/errors.js";
+import { defineTool, type ToolContext, type ToolDef } from "../../../../define_tool.js";
+import { ToolError, abortable } from "../../../../utils/errors.js";
 import { ReadChainError } from "../errors.js";
 import type { ReadFailure } from "../readers/common.js";
 import { AddressSchema, BlockRefSchema, HashSchema } from "../readers/common.js";

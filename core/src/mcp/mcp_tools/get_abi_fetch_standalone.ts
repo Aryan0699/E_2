@@ -1,5 +1,5 @@
-import { getConfig } from "../config/env.js";
-import { ToolError, cancelled, throwIfAborted, withTimeout } from "../mcp/utils/errors.js";
+import { getConfig } from "../../config/env.js";
+import { ToolError, cancelled, throwIfAborted, withTimeout } from "../utils/errors.js";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 export interface FunctionParam {

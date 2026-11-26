@@ -36,7 +36,7 @@ import {
   listToolAborts,
   recordToolAbort,
 } from "../../src/repositories/tool-aborts.repository.js";
-import { extractContent } from "../../src/tools/extract/extract.js";
+import { extractContent } from "../../src/mcp/mcp_tools/extract/extract.js";
 import { StaticKeyProvider } from "../helpers.js";
 
 // ─── Setup ───────────────────────────────────────────────────────────────────

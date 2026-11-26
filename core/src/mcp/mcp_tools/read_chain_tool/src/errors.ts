@@ -30,9 +30,9 @@ import {
   TransactionReceiptNotFoundError,
   WebSocketRequestError,
 } from "viem";
-import { ToolError, type ErrorCode, type ErrorDetail } from "../../../mcp/utils/errors.js";
+import { ToolError, type ErrorCode, type ErrorDetail } from "../../../utils/errors.js";
 
-export type { ErrorDetail, ToolErrorPayload } from "../../../mcp/utils/errors.js";
+export type { ErrorDetail, ToolErrorPayload } from "../../../utils/errors.js";
 
 // reason -> shared MCP code, plus our safe message and (where the shared default
 // hint does not fit a chain read) a hint override.

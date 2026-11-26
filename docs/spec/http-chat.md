@@ -87,8 +87,8 @@ This module is the `core` daemon's network edge. [`server.ts`](../../core/src/ht
 | Export | From | Used by |
 |---|---|---|
 | `UserRecord`, `UserStore` (types) | auth.ts | [core/src/users/database.ts](../../core/src/users/database.ts) (`DbUserStore`) |
-| `ChatAgentRuntime`, `CreateChatAgentRuntime`, `ChatHost`, `ChatTurn`, `ChatEvent`, … | chat/agent-runtime.ts | [agents/openai-sdk/src/chat-runtime.ts](../../agents/openai-sdk/src/chat-runtime.ts) (implements `createChatAgentRuntime`) |
-| `ReferenceGate`, `ChatScope` | chat/agent-runtime.ts | [agents/openai-sdk/src/index.ts](../../agents/openai-sdk/src/index.ts), [agents/openai-sdk/src/adapters/resolving-mcp-server.ts](../../agents/openai-sdk/src/adapters/resolving-mcp-server.ts), [core/src/mcp/host_runtime.ts](../../core/src/mcp/host_runtime.ts), [core/src/mcp/mcp_tools/reference_calculator.ts](../../core/src/mcp/mcp_tools/reference_calculator.ts) |
+| `ChatAgentRuntime`, `CreateChatAgentRuntime`, `ChatHost`, `ChatTurn`, `ChatEvent`, … | chat/agent-runtime.ts | [agents/openai-sdk/src/chat-runtime.ts](../../agents/openai-sdk/src/minimal/chat-runtime.ts) (implements `createChatAgentRuntime`) |
+| `ReferenceGate`, `ChatScope` | chat/agent-runtime.ts | [agents/openai-sdk/src/adapters/resolving-mcp-server.ts](../../agents/openai-sdk/src/adapters/resolving-mcp-server.ts), [core/src/mcp/host_runtime.ts](../../core/src/mcp/host_runtime.ts), [core/src/mcp/mcp_tools/reference_calculator.ts](../../core/src/mcp/mcp_tools/reference_calculator.ts) |
 | REST + WS wire protocol | app.ts / ws/protocol.ts | frontend: `frontend/src/features/chat/{chatSocket,backend,accountSignIn}.ts`, `frontend/src/features/realtime/socket.ts` (network clients, no imports) |
 
 Everything else in this module is used only inside this module, by `server.ts`, and by tests.
@@ -614,7 +614,7 @@ Example exchange:
 | `AUTH_SESSION_TTL_MS` | 12 h (max 7 d) | session token TTL (`Auth` class default would be 15 min) |
 | `AUTH_MAX_FAILED_LOGINS` | 3 | read from `process.env` in server.ts |
 | `AUTH_LOCKOUT_MINUTES` | 15 | read from `process.env` in server.ts |
-| `CHAT_AGENT_MODULE` | `../agents/openai-sdk/src/chat-runtime.ts` (relative to core/) | agent runtime module |
+| `CHAT_AGENT_MODULE` | `../agents/openai-sdk/src/minimal/chat-runtime.ts` (relative to core/) | agent runtime module |
 | `CHAT_MAX_TEXT_CHARS` | 8000 (max 60 000) | `chat.send` text limit |
 | `CHAT_RUN_TIMEOUT_MS` | 180 000 | per-turn timeout → `CHAT_TIMEOUT` |
 | `CHAT_MAX_RUNS_PER_USER` | 2 (max 20) | concurrent turns per user |

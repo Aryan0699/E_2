@@ -9,7 +9,7 @@ import { failure } from "../readers/common.js";
 import { accountRead } from "../readers/account-read.js";
 import { eventLogs } from "../readers/event-logs.js";
 import { READ_ERRORS, ReadChainError, type ReadErrorReason } from "../errors.js";
-import { ERROR_CATALOG } from "../../../../mcp/utils/errors.js";
+import { ERROR_CATALOG } from "../../../../utils/errors.js";
 
 const SECRET_URL = "https://rpc.example.com/v2/SECRET_KEY_123";
 const body = { method: "eth_getStorageAt", params: [] };

@@ -17,7 +17,7 @@ import {
   firewallFailureLevel,
   resetExtractRuntimeForTests,
 } from "../../src/mcp/mcp_tools/extract.js";
-import { extractContent } from "../../src/tools/extract/extract.js";
+import { extractContent } from "../../src/mcp/mcp_tools/extract/extract.js";
 
 const SCOPE = { userId: "user-1", sessionId: "session-1" };
 const realFetch = globalThis.fetch;
