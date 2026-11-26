@@ -29,6 +29,8 @@ audit before deployment.
 - [Transaction simulator](docs/simulator.md): one private Anvil fork per request.
 - [Frontend](frontend/README.md): connected pages, sign-in, configuration, and verification commands.
 - [OpenAI SDK agent](agents/openai-sdk/README.md): model loop, MCP filter, clarification, and storage adapters.
+- [Minimal wallet agent](agents/openai-sdk/src/minimal/README.md): alternative single-agent runtime using the existing tools;
+  start it with `npm run http:minimal` in `core`.
 
 ## Development entry points
 
