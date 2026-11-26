@@ -6,8 +6,6 @@ that registers these tools.
 
 ## Available tools
 
-- `resolve_tool/` — TypeScript session-scoped placeholder resolver. It contains its own
-  package metadata, documentation, and tests and has no Input Guardrails dependency.
 - `extract/` — reads 1–5 http(s) URLs (plain HTTP first, a headless browser for HTML pages,
   same-host links up to `max_pages`) and returns the text of each page.
 
