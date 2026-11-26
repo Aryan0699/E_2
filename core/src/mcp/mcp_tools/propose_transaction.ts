@@ -134,9 +134,9 @@ export async function buildProposedIntent(
     requestId: host.newRequestId?.() ?? `req-${randomUUID()}`,
     chainId,
     account,
-    steps: input.steps.map((step) => ({
-      ...step,
-      value:
+    //added console log to show the value received and the interpreted value
+    steps: input.steps.map((step, index) => {
+      const resolvedValue =
         typeof step.value === "string" && step.value.includes(".")
           ? (() => {
               try {
@@ -145,9 +145,15 @@ export async function buildProposedIntent(
                 return step.value;
               }
             })()
-          : step.value,
-      data: step.data ?? "0x",
-    })),
+            //added console log to show the value received and the interpreted value
+          : step.value;
+      console.error(`[propose/simulate] Step ${index + 1} value received: "${step.value}" -> interpreted as: "${resolvedValue}" wei`);
+      return {
+        ...step,
+        value: resolvedValue,
+        data: step.data ?? "0x",
+      };
+    }),
   };
 }
 

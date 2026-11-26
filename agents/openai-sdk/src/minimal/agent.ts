@@ -1,4 +1,4 @@
-import { Agent, run, user, assistant, type AgentInputItem, type MCPServer } from "@openai/agents";
+import { Agent, run, user, assistant, type AgentInputItem, type MCPServer, type Usage } from "@openai/agents";
 import { z } from "zod";
 import type { ChatHost, ChatTurnOptions, ReferenceGate } from "../../../../core/src/chat/agent-runtime.js";
 import type { ChatMessage, Clarification } from "../ports/state-store.js";
@@ -85,32 +85,65 @@ export type Invoke = (agent: Agent, input: AgentInputItem[], options: {
 }) => Promise<{ finalOutput?: string }>;
 
 export function createWalletAgent(opts: {
-  model: string; maxTurns: number; server: MCPServer; references: ReferenceGate; allowedTools: readonly string[]; invoke?: Invoke;
+  model: string; maxTurns: number; maxTokensPerTurn?: number; server: MCPServer; references: ReferenceGate; allowedTools: readonly string[]; invoke?: Invoke;
 }): WalletAgent {
   return {
     async execute(input) {
       const started = Date.now();
       const observations: Observation[] = [];
-      const { signal, onEvent } = input.options;
+      const { signal: callerSignal, onEvent } = input.options;
+      // Own controller so the token budget can stop the run; caller cancellation still propagates.
+      const controller = new AbortController();
+      const signal = controller.signal;
+      if (callerSignal.aborted) controller.abort();
+      else callerSignal.addEventListener("abort", () => controller.abort(), { once: true });
+      // Tools in call order, failed ones marked with "!", e.g. "resolve,propose_transaction!".
+      const toolNames = () => observations.map((o) => o.tool + (o.failed ? "!" : "")).join(",") || "none";
+      let usage: Usage | undefined;
+      let overBudget = false;
+      const budget = opts.maxTokensPerTurn ?? Infinity;
+      const usageFields = () => ({
+        requests: usage?.requests ?? 0, inTokens: usage?.inputTokens ?? 0,
+        outTokens: usage?.outputTokens ?? 0, totalTokens: usage?.totalTokens ?? 0,
+      });
+      const track = (ctx: { usage: Usage }) => {
+        usage = ctx.usage;
+        if (!overBudget && usage.totalTokens > budget) {
+          overBudget = true;
+          flowLog("minimal-wallet", input.host, "budget.exceeded", { ...usageFields(), limit: budget });
+          controller.abort();
+        }
+      };
       const server = turnTools({
         ...opts, host: input.host, observations,
         onStart: () => onEvent({ type: "step", index: 0, total: 1, state: "started" }),
         onEnd: (failed) => onEvent({ type: "step", index: 0, total: 1, state: failed ? "failed" : "succeeded" }),
       });
       const agent = new Agent({ name: "Wallet", model: opts.model, instructions: SYSTEM_PROMPT, mcpServers: [server] });
+      // Usage is only observable between model calls (tool boundaries and the final answer).
+      agent.on("agent_tool_start", track);
+      agent.on("agent_tool_end", track);
+      agent.on("agent_end", track);
+      const budgetResult = () => ({
+        status: "failed" as const,
+        text: `Stopped: this request used ${usage?.totalTokens ?? 0} tokens, over the per-turn limit of ${budget}. Check Activity before retrying any transaction.`,
+      });
       onEvent({ type: "planning" });
       onEvent({ type: "planned", steps: 1 });
       try {
         flowLog("minimal-wallet", input.host, "model.start", { model: opts.model, history: input.history.length, clarifications: input.clarifications.length, maxTurns: opts.maxTurns });
         const invoke: Invoke = opts.invoke ?? (async (a, i, o) => run(a, i, o));
         const result = await invoke(agent, modelInput(input), { maxTurns: opts.maxTurns, signal, context: input.host });
+        if (overBudget) return receiptResult(observations) ?? budgetResult();
         if (signal.aborted) return { status: "cancelled", text: "Stopped. Check Activity before retrying any transaction." };
         onEvent({ type: "answering" });
         const reply = interpretReply(result.finalOutput ?? "", observations);
-        flowLog("minimal-wallet", input.host, "model.end", { status: reply.status, toolCalls: observations.length, ms: Date.now() - started });
+        flowLog("minimal-wallet", input.host, "model.end", { status: reply.status, toolCalls: observations.length, tools: toolNames(), ...usageFields(), ms: Date.now() - started });
         return reply;
       } catch (error) {
-        flowLog("minimal-wallet", input.host, "model.error", { ...errorFields(error), toolCalls: observations.length, ms: Date.now() - started });
+        const detail = error instanceof Error ? error.message.replace(/\s+/g, " ").slice(0, 200) : undefined;
+        flowLog("minimal-wallet", input.host, "model.error", { ...errorFields(error), detail, toolCalls: observations.length, tools: toolNames(), ...usageFields(), ms: Date.now() - started });
+        if (overBudget) return receiptResult(observations) ?? budgetResult();
         if (signal.aborted) return { status: "cancelled", text: "Stopped. Check Activity before retrying any transaction." };
         // Never automatically repeat a run after tools might have acted.
         return receiptResult(observations) ?? { status: "failed", text: "The agent could not finish this request. Check the model configuration and try again." };

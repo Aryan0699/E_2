@@ -36,7 +36,7 @@ export const createChatAgentRuntime: CreateChatAgentRuntime = async ({ logger, r
     if (!server) throw new Error("No MCP server connected");
     const agent = createWalletAgent({
       model: config.openai.model, maxTurns: config.executor.maxTurns,
-      server, references, allowedTools: config.mcp.allowedTools,
+      maxTokensPerTurn: config.executor.maxTokensPerTurn, server, references, allowedTools: config.mcp.allowedTools,
     });
     logger.info({ runtime: "minimal-wallet", model: config.openai.model, tools: config.mcp.allowedTools }, "chat agent runtime ready");
     flowLog("minimal-wallet", undefined, "ready", { model: config.openai.model, api: config.openai.api, tools: config.mcp.allowedTools.length });

@@ -147,6 +147,8 @@ export async function buildSmartTxn(input: BuildSmartTxnInput): Promise<SmartTxn
 
   // 5. Convert value to hex wei
   const wei = value ? ethToWei(value) : 0n;
-
-  return { to: address, data, value: "0x" + wei.toString(16) };
+  //output
+  const hexWei = "0x" + wei.toString(16);
+  console.error(`[build_smart_txn] Input value: "${value ?? "0"}" ETH -> Wei (decimal): ${wei.toString()} -> Wei (hex): "${hexWei}"`);
+  return { to: address, data, value: hexWei };
 }

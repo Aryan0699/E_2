@@ -95,7 +95,8 @@ export function turnTools(opts: {
     ...scoped,
     async callTool(name, args, meta, options) {
       const started = Date.now();
-      flowLog("minimal-wallet", host, "tool.start", { tool: name });
+      // Args as the model wrote them, before host placeholder resolution (placeholders, not raw values).
+      flowLog("minimal-wallet", host, "tool.start", { tool: name, args: JSON.stringify(args ?? {}) });
       opts.onStart();
       try {
         const content = await scoped.callTool(name, args, meta, options);

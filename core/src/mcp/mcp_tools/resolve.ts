@@ -54,6 +54,8 @@ export async function resolveMcp(input: ResolveMcpInput, ctx: ToolContext = {}):
   const placeholder = runtime.getVault().addPhonebookAddress(
     { userId: identity.userId, sessionId: identity.sessionId, source: 'USER' }, identity.walletAddress, contact.address,
   );
+  //log of resolve tool
+  console.error(`[resolve_tool] Resolved: "${inputName}" (contact: "${name}") -> address: "${contact.address}" -> placeholder: "${placeholder}"`);
   return {
     status: 'SUCCESS',
     placeholder,
