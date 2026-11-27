@@ -53,6 +53,22 @@ requirements still apply. Changing the agent does not fix failures in those serv
 `EXECUTOR_MAX_TURNS` limits the SDK loop (default 6); `HISTORY_LIMIT`, `CLARIFY_TTL_MS`, and
 `CLARIFY_MAX_QUESTIONS` retain their existing meanings. `PLANNER_MAX_STEPS` is unused here.
 
+## Chat attachments
+
+Use the paperclip to attach one PNG, JPEG, or PDF per message. Core accepts
+files up to 10 MB and PDFs up to 20 pages. The message and extracted text must
+fit the configured chat text limit. A file sent without a message is summarized.
+
+PDF.js is installed with Core's npm dependencies and requires Node 22.13 or
+later for PDF extraction. Install `tesseract` with English language data for
+images and `pdftoppm` from Poppler for scanned PDF pages. On Debian or Ubuntu,
+the packages are `tesseract-ocr`, `tesseract-ocr-eng`, and `poppler-utils`.
+Both commands must be on the Core process's PATH.
+
+Core stages the upload briefly and sends the extracted text through the input
+firewall before the agent sees it. Digital PDFs follow the page's embedded
+reading order, which can differ from the visual order on complex layouts.
+
 ## Existing tools only
 
 All 15 currently registered tools are exposed by default, as listed in `tools.ts`:

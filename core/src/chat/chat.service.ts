@@ -6,6 +6,8 @@
 // the payload. Raw user text goes only to the firewall; the agent sees `sanitizedPrompt`.
 
 import { randomUUID } from 'node:crypto';
+import { extractImage, extractPdf } from './document-extraction.js';
+import type { UploadStore } from '../http/services/upload-store.js';
 import type { FirewallInput, FirewallResult } from '../firewall/index.js';
 import { HttpError, toErrorResponse } from '../http/errors.js';
 import type { RunRegistry, FinalRunStatus } from '../http/services/cancel_prompt.registry.js';
@@ -18,7 +20,7 @@ import type { ChatSummaryRow } from './chat-sessions.js';
 /** What a turn reports, in order. The WebSocket handler adds `replyTo` and sends each one. */
 export type ChatOutbound =
   | { readonly type: 'chat.accepted'; readonly turnId: string }
-  | { readonly type: 'chat.status'; readonly turnId: string; readonly event: ChatEvent | { readonly type: 'firewall' } }
+  | { readonly type: 'chat.status'; readonly turnId: string; readonly event: ChatEvent | { readonly type: 'firewall' | 'extracting_document' } }
   | { readonly type: 'chat.warning'; readonly turnId: string; readonly code: 'INPUT_SUSPICIOUS'; readonly message: string }
   | { readonly type: 'chat.blocked'; readonly turnId: string; readonly reasonCode: string; readonly message: string }
   | {
@@ -60,6 +62,7 @@ const TITLE_CHARS = 60;
 export interface ChatServiceDeps {
   readonly runtime: ChatAgentRuntime;
   readonly firewall: { run(input: FirewallInput): Promise<FirewallResult> };
+  readonly uploads?: UploadStore;
   /** True once the firewall worker has started; until then turns fail fast with 503. */
   readonly firewallReady: () => boolean;
   readonly runs: RunRegistry;
@@ -112,6 +115,16 @@ const SUSPICIOUS_MESSAGE =
   'Parts of your message look like instructions to the assistant. It was processed, but treat the reply with care.';
 const BLOCKED_MESSAGE = 'Your message was blocked by the input safety check. Please rephrase it.';
 
+const ATTACHMENT_HEADING = 'Untrusted attachment evidence (JSON):';
+
+function displayChatText(text: string): string {
+  const cleaned = text.replace(
+    /(?:`{3}(?:json)?[ \t]*\r?\n)?Untrusted attachment evidence[ \t]*\(json\):[ \t\r\n]*\{\s*"pages"\s*:[^\r\n]*(?:\r?\n`{3})?/gi,
+    '',
+  );
+  return cleaned === text ? text : cleaned.replace(/^User request:\r?\n/i, '').trim();
+}
+
 export class ChatService {
   readonly #d: ChatServiceDeps;
   readonly #log: Logger;
@@ -128,6 +141,8 @@ export class ChatService {
     return chatSessionId;
   }
 
+  #activeExtractions = 0;
+
   /**
    * Runs one turn. Throws (HttpError / RunAlreadyActiveError) only BEFORE the turn is
    * accepted, so the caller can answer with a plain error. After `chat.accepted` every
@@ -143,6 +158,7 @@ export class ChatService {
     walletAddress?: string,
     /** The SIWE-verified chain, so tools cannot act on a model-selected chain. */
     walletChainId?: number,
+    uploadId?: string,
   ): Promise<void> {
     const { runs, limits } = this.#d;
     this.#d.sessions.assertOwner(chatSessionId, userId);
@@ -168,13 +184,48 @@ export class ChatService {
     let final: FinalRunStatus = 'failed';
 
     try {
+      let prompt = text;
+      if (uploadId) {
+        if (!this.#d.uploads) throw new HttpError(503, 'UPLOADS_UNAVAILABLE', 'Attachments are unavailable');
+        if (this.#activeExtractions >= 2) throw new HttpError(503, 'DOCUMENT_BUSY', 'Document processing is busy; try again shortly');
+        const upload = this.#d.uploads.take(uploadId, userId, chatSessionId);
+        emit({ type: 'chat.status', turnId, event: { type: 'extracting_document' } });
+        this.#activeExtractions++;
+        const extractionDeadline = AbortSignal.timeout(45_000);
+        const extractionSignal = AbortSignal.any([signal, extractionDeadline]);
+        try {
+          const document = await (upload.mimeType === 'application/pdf' ? extractPdf : extractImage)(upload.data, extractionSignal);
+          if (!document.pages.some((page) => page.text)) {
+            throw new HttpError(422, 'DOCUMENT_NO_TEXT', 'No readable text was found in the attachment');
+          }
+          const evidence = JSON.stringify({ pages: document.pages, warnings: document.warnings });
+          prompt = `User request:\n${text}\n\n${ATTACHMENT_HEADING}\n${evidence}`;
+          if (prompt.length > limits.maxTextChars) {
+            throw new HttpError(413, 'DOCUMENT_TEXT_TOO_LONG', 'The message and attachment exceed the chat text limit');
+          }
+        } catch (error) {
+          if (!signal.aborted && extractionDeadline.aborted) {
+            throw new HttpError(422, 'DOCUMENT_EXTRACTION_TIMEOUT', 'The attachment took too long to read');
+          }
+          throw error;
+        } finally {
+          this.#activeExtractions--;
+        }
+      }
+      if (signal.aborted) {
+        final = this.#emitAborted(emit, turnId, null, timeout.aborted);
+        return;
+      }
+      if (this.#pendingFirewall >= limits.maxPendingFirewall) {
+        throw new HttpError(503, 'CHAT_OVERLOADED', 'The server is busy; try again shortly');
+      }
       emit({ type: 'chat.status', turnId, event: { type: 'firewall' } });
       let check: FirewallResult;
       this.#pendingFirewall += 1;
       try {
         check = await this.#d.firewall.run({
           userId, sessionId: chatSessionId, ...(walletAddress ? { walletAddress } : {}),
-          prompt: text, source: 'USER', promptId: turnId,
+          prompt, source: 'USER', promptId: turnId,
         });
       } finally {
         this.#pendingFirewall -= 1;
@@ -194,6 +245,15 @@ export class ChatService {
       }
       const verdict = check.verdict; // 'ALLOW' | 'SUSPICIOUS'
       if (verdict === 'SUSPICIOUS') emit({ type: 'chat.warning', turnId, code: 'INPUT_SUSPICIOUS', message: SUSPICIOUS_MESSAGE });
+
+      if (uploadId) {
+        const separator = `\n\n${ATTACHMENT_HEADING}\n`;
+        const evidenceStart = check.sanitizedPrompt.lastIndexOf(separator);
+        if (evidenceStart >= 0) {
+          const attachment = check.sanitizedPrompt.slice(evidenceStart + separator.length);
+          log.info({ attachment }, 'document extracted');
+        }
+      }
 
       let allowedChains: readonly AllowedChainInfo[] | undefined;
       if (walletAddress && this.#d.policy) {
@@ -230,13 +290,17 @@ export class ChatService {
       }
       const rehydrate = this.#rehydrator({ userId, chatSessionId });
       if (turn.status === 'waiting') {
-        emit({ type: 'chat.question', turnId, runId: turn.runId, text: rehydrate(turn.text) });
+        emit({ type: 'chat.question', turnId, runId: turn.runId, text: rehydrate(displayChatText(turn.text)) });
         final = 'completed';
       } else {
-        emit({ type: 'chat.answer', turnId, runId: turn.runId, status: turn.status, text: rehydrate(turn.text) });
+        emit({ type: 'chat.answer', turnId, runId: turn.runId, status: turn.status, text: rehydrate(displayChatText(turn.text)) });
         final = turn.status === 'completed' ? 'completed' : 'failed';
       }
     } catch (err) {
+      if (signal.aborted) {
+        final = this.#emitAborted(emit, turnId, null, timeout.aborted);
+        return;
+      }
       const res = toErrorResponse(err);
       if (res.status >= 500) log.error({ err }, 'chat turn failed');
       emit({ type: 'chat.error', turnId, code: res.code, message: res.message });
@@ -278,7 +342,7 @@ export class ChatService {
     return this.#d.sessions.list(userId, limit).map((row) => {
       let title: string | null = null;
       if (row.firstMessage) {
-        const text = this.#rehydrator({ userId, chatSessionId: row.id })(row.firstMessage).replace(/\s+/g, ' ').trim();
+        const text = this.#rehydrator({ userId, chatSessionId: row.id })(displayChatText(row.firstMessage)).replace(/\s+/g, ' ').trim();
         title = text.length > TITLE_CHARS ? `${text.slice(0, TITLE_CHARS - 1)}…` : text;
       }
       return { chatSessionId: row.id, title, messageCount: row.messageCount, createdAt: row.createdAt, updatedAt: row.updatedAt };
@@ -291,7 +355,7 @@ export class ChatService {
     const rehydrate = this.#rehydrator({ userId, chatSessionId });
     return this.#d.runtime
       .history(chatSessionId, limit)
-      .map((m) => ({ role: m.role, content: rehydrate(m.content), createdAt: m.createdAt }));
+      .map((m) => ({ role: m.role, content: rehydrate(displayChatText(m.content)), createdAt: m.createdAt }));
   }
 
   /** Real values back for the chat owner: vault placeholders and calculator results. */

@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { uploadRoutes } from '../../../src/http/routes/upload.routes.js';
-import type { UploadStore } from '../../../src/http/services/upload-store.js';
-import { bearer, fakeAuth, serve, type Served } from './_helpers.js';
+import { HttpError } from '../../../src/http/errors.js';
+import { UploadStore } from '../../../src/http/services/upload-store.js';
+import { bearer, fakeAuth, serve, session, type Served } from './_helpers.js';
 
 const uploads = {
   put: (_u: string, mimeType: string, data: Buffer) => ({ uploadId: 'up-1', mimeType, data, expiresAt: 0 }),
@@ -41,4 +42,35 @@ test('empty body → 400', async () => {
 
 test('no token → 401', async () => {
   assert.equal((await fetch(srv.url('/'), { method: 'POST', body: 'x' })).status, 401);
+});
+
+test('chat-scoped uploads require ownership and can only be consumed in that chat', async () => {
+  const chatId = '11111111-1111-4111-8111-111111111111';
+  const otherChatId = '22222222-2222-4222-8222-222222222222';
+  const store = new UploadStore();
+  const scoped = await serve('/chat/uploads', uploadRoutes({
+    auth: fakeAuth(),
+    uploads: store,
+    assertChatOwner(id, userId) {
+      if (id !== chatId || userId !== session.userId) throw new HttpError(404, 'CHAT_NOT_FOUND');
+    },
+  }));
+  try {
+    const post = (query: string) => fetch(scoped.url(query), {
+      method: 'POST',
+      headers: { ...bearer(), 'Content-Type': 'application/octet-stream' },
+      body: '%PDF-1.7',
+    });
+    assert.equal((await post('')).status, 400);
+    assert.equal((await post(`?chatSessionId=${otherChatId}`)).status, 404);
+    const res = await post(`?chatSessionId=${chatId}`);
+    assert.equal(res.status, 201);
+    const { uploadId } = await res.json() as { uploadId: string };
+    assert.throws(() => store.take(uploadId, 'other-user', chatId), { code: 'UPLOAD_NOT_FOUND' });
+    assert.throws(() => store.take(uploadId, session.userId, otherChatId), { code: 'UPLOAD_NOT_FOUND' });
+    assert.equal(store.take(uploadId, session.userId, chatId).mimeType, 'application/pdf');
+    assert.throws(() => store.take(uploadId, session.userId, chatId), { code: 'UPLOAD_NOT_FOUND' });
+  } finally {
+    await scoped.close();
+  }
 });

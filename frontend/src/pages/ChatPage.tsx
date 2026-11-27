@@ -3,6 +3,7 @@ import {
   ArrowDown,
   History,
   LoaderCircle,
+  Paperclip,
   Plus,
   Send,
   Square,
@@ -35,7 +36,7 @@ export function ChatView({ backend, account }: { backend: ChatBackend; account?:
     [loading, setLoading] = useState(true),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
-    [failed, setFailed] = useState(""),
+    [failed, setFailed] = useState<{ text: string; chatId: string; file?: File }>(),
     [history, setHistory] = useState(false),
     [progress, setProgress] = useState("");
   // Chats whose messages are on screen (live: loaded when first opened; mock: always).
@@ -44,6 +45,9 @@ export function ChatView({ backend, account }: { backend: ChatBackend; account?:
   const initialScroll = useRef(true);
   const controller = useRef<AbortController | null>(null);
   const inFlight = useRef(false);
+  const [attachment, setAttachment] = useState<{ chatId: string; file: File }>();
+  const selectedFile = attachment?.chatId === current ? attachment.file : undefined;
+  const attachmentInput = useRef<HTMLInputElement>(null);
   const composer = useRef<HTMLTextAreaElement>(null);
   const conversation = conversations.find((c) => c.id === current);
   const requestKey = useRef(crypto.randomUUID());
@@ -98,7 +102,7 @@ export function ChatView({ backend, account }: { backend: ChatBackend; account?:
       if (route.view === "chat" && route.chatId && route.chatId !== current) {
         setCurrent(route.chatId);
         setError("");
-        setFailed("");
+        setFailed(undefined);
       }
     };
     window.addEventListener("popstate", onPop);
@@ -159,20 +163,20 @@ export function ChatView({ backend, account }: { backend: ChatBackend; account?:
       setCurrent(c.id);
       navigateToChat(c.id, false);
       setInput("");
-      setFailed("");
+      setFailed(undefined);
     } catch (e) {
       setError((e as Error).message);
     } finally {
       setBusy(false);
     }
   }
-  async function send(text = input, retry = false) {
-    const trimmed = text.trim();
+  async function send(text = input, retry = false, file: File | null | undefined = selectedFile) {
+    const trimmed = text.trim() || (file ? "Summarize this attachment." : "");
     if (!trimmed || inFlight.current || !current) return;
     inFlight.current = true;
     setBusy(true);
     setError("");
-    setFailed("");
+    setFailed(undefined);
     if (!retry) requestKey.current = crypto.randomUUID();
     setInput("");
     setProgress("");
@@ -201,8 +205,16 @@ export function ChatView({ backend, account }: { backend: ChatBackend; account?:
     }
 
     try {
+      const { signal } = controller.current;
+      let uploadId: string | undefined;
+      if (file && backend.upload) {
+        setProgress("Uploading attachment");
+        uploadId = await backend.upload(current, file, signal);
+        signal.throwIfAborted();
+      }
       const messages = await backend.send(current, trimmed, {
-        signal: controller.current.signal,
+        signal,
+        ...(uploadId ? { uploadId } : {}),
         idempotencyKey: requestKey.current,
         onProgress: setProgress,
       });
@@ -220,11 +232,12 @@ export function ChatView({ backend, account }: { backend: ChatBackend; account?:
             : c,
         ),
       );
+      if (file) setAttachment((value) => value?.file === file ? undefined : value);
       setError("");
     } catch (e) {
       if ((e as Error).name !== "AbortError") {
         setError((e as Error).message);
-        setFailed(text);
+        setFailed({ text, chatId: current, ...(file ? { file } : {}) });
       }
     } finally {
       setBusy(false);
@@ -318,7 +331,7 @@ export function ChatView({ backend, account }: { backend: ChatBackend; account?:
                 error={error}
                 retry={() => {
                   setError("");
-                  if (failed) void send(failed, true);
+                  if (failed?.chatId === current) void send(failed.text, true, failed.file ?? null);
                   else void load();
                 }}
               />
@@ -328,6 +341,12 @@ export function ChatView({ backend, account }: { backend: ChatBackend; account?:
         )}
       </div>
       <div className="composer-wrap">
+        {selectedFile && (
+          <div className="row">
+            <span>{selectedFile.name}</span>
+            <button type="button" disabled={busy} onClick={() => setAttachment(undefined)}>Remove attachment</button>
+          </div>
+        )}
         <form
           className="composer"
           onSubmit={(e) => {
@@ -344,6 +363,32 @@ export function ChatView({ backend, account }: { backend: ChatBackend; account?:
           >
             <Plus size={22} />
           </button>
+          {backend.upload && (
+            <>
+              <input
+                ref={attachmentInput}
+                hidden
+                type="file"
+                accept=".png,.jpg,.jpeg,.pdf,image/png,image/jpeg,application/pdf"
+                onChange={(event) => {
+                  const file = event.currentTarget.files?.[0];
+                  event.currentTarget.value = "";
+                  if (!file) return;
+                  if (file.size > 10 * 1024 * 1024) {
+                    setError("Attachments are limited to 10 MB");
+                    return;
+                  }
+                  setError("");
+                  setAttachment({ chatId: current, file });
+                }}
+              />
+              <button className="composer-plus" type="button" aria-label="Attach image or PDF"
+                title="Attach image or PDF" disabled={loading || busy || !current}
+                onClick={() => attachmentInput.current?.click()}>
+                <Paperclip size={20} />
+              </button>
+            </>
+          )}
           <textarea
             ref={composer}
             rows={1}
@@ -376,7 +421,7 @@ export function ChatView({ backend, account }: { backend: ChatBackend; account?:
           ) : (
             <button
               className="send-button"
-              disabled={busy || !input.trim() || loading}
+              disabled={busy || (!input.trim() && !selectedFile) || loading}
               aria-label="Send message"
               type="submit"
             >
@@ -413,7 +458,7 @@ export function ChatView({ backend, account }: { backend: ChatBackend; account?:
                   navigateToChat(c.id, false);
                   setHistory(false);
                   setError("");
-                  setFailed("");
+                  setFailed(undefined);
                 }}
               >
                 <MessageSquare size={18} />
