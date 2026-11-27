@@ -173,6 +173,17 @@ export function ExecutionPanel({
       {simulation && (
         <div className="card">
           <h2>What the simulation found</h2>
+          {simulation.originalOutcomes && (
+            <ul>
+              {simulation.originalOutcomes.map((step) => (
+                <li key={step.step}>
+                  Requested step {step.step}: {step.status}
+                  {step.reasonCode && ` (${step.reasonCode})`}
+                  {step.executableStep === null ? ' · excluded from wallet review' : ` · wallet step ${step.executableStep}`}
+                </li>
+              ))}
+            </ul>
+          )}
           <dl className="grid">
             <dt>Your ETH</dt>
             <dd>{formatSignedEth(simulation.total.nativeChange)} <span className="muted">(gas included)</span></dd>

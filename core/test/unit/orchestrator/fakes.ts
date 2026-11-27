@@ -62,7 +62,7 @@ export function reportFor(stepIndex: number, overrides: Partial<SimulationReport
     version: '1',
     simulationId: `sim-${stepIndex}`,
     requestId: 'req-1',
-    intentHash: hashExecutionIntent(cut(RESOLVED, stepIndex)),
+    intentHash: hashExecutionIntent(RESOLVED),
     chain: { chainId: 31337, blockNumber: '100', baseFeePerGas: '1' },
     account: { type: 'eoa', address: SECRET_ACCOUNT },
     outcome: { allSucceeded: true, failedStep: null },
@@ -118,11 +118,14 @@ export class Harness {
   access: Behaviour<StepInput, Decision> = () => ({ allowed: true });
   pre: Behaviour<StepInput, PrePolicyDecision> = (input) => ({
     allowed: true,
-    intentHash: hashExecutionIntent(cut(input.resolvedIntent, input.stepIndex)),
+    intentHash: hashExecutionIntent(input.resolvedIntent),
   });
   openSession: Behaviour<ExecutionIntent, void> = () => undefined;
   sessionStepCount: number | undefined;
-  runStep: Behaviour<number, SimulationReport> = (stepIndex) => reportFor(stepIndex);
+  runStep: Behaviour<number, SimulationReport> = (stepIndex) => {
+    const active = this.openedWith.at(-1) ?? RESOLVED;
+    return reportFor(stepIndex, { intentHash: hashExecutionIntent(active) });
+  };
   closeSession: () => Promise<void> | void = () => undefined;
   post: Behaviour<PostPolicyInput, Decision> = () => ({ allowed: true });
   approve: Behaviour<ApprovalRequest, Approval> = (request) => ({

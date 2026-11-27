@@ -119,7 +119,7 @@ test('a passing complete-prompt check continues through the step loop', async ()
   const engine = createPolicyEngineAdapter({ user: limited, phoneBook, onDecision: (record) => records.push(record) });
   const value = intent([{ to: FRIEND, value: 3n }, { to: FRIEND, value: 3n }]);
   harness.resolve = () => value;
-  harness.runStep = (n) => reportFor(n, { intentHash: hashExecutionIntent(value) });
+  harness.runStep = (n) => reportFor(n, { intentHash: hashExecutionIntent(value), account: value.account });
 
   const run = await createOrchestrator({ ...harness.dependencies(), policyEngine: engine }).run(value, CONTEXT);
 
@@ -262,6 +262,7 @@ test('post-policy denial includes the message in the final result and each failu
   harness.resolve = () => value;
   harness.runStep = () => reportFor(1, {
     intentHash: hashExecutionIntent(value),
+    account: value.account,
     gas: { estimated: '21000', maximum: '21000' },
   });
   const engine = createPolicyEngineAdapter({
@@ -295,7 +296,7 @@ test('the orchestrator stops at the blocked step without leaking the note', asyn
   const harness = new Harness();
   const value = intent([{ to: FRIEND }, { to: BLOCKED }, { to: FRIEND }]);
   harness.resolve = () => structuredClone(value);
-  harness.runStep = (n) => reportFor(n, { intentHash: hashExecutionIntent(value) });
+  harness.runStep = (n) => reportFor(n, { intentHash: hashExecutionIntent(value), account: value.account });
   const { engine } = adapter();
   const orchestrator = createOrchestrator({ ...harness.dependencies(), policyEngine: engine });
 

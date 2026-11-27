@@ -45,10 +45,14 @@ export function receiptResult(observations: Observation[]): WalletResult | null 
     return { status: "completed", text: `Transaction proposal ready for review in Activity. Approve and sign in your wallet; nothing has been sent.\nTicket: ${r.ticketId}` };
   }
   if (!latest.failed && latest.tool === "propose_transaction" && r.status === "simulation_passed" && typeof r.simulationId === "string") {
-    return { status: "completed", text: `Dry run passed. Nothing was proposed or sent.\nSimulation: ${r.simulationId}\n${JSON.stringify(r.simulation ?? {})}` };
+    const headline = Array.isArray(r.originalOutcomes) ? "Dry run completed with excluded steps." : "Dry run passed.";
+    return { status: "completed", text: `${headline} Nothing was proposed or sent.\nSimulation: ${r.simulationId}\n${JSON.stringify(r.originalOutcomes ?? r.simulation ?? {})}` };
   }
   const reason = object(r.error).code ?? r.reasonCode ?? r.errorCode ?? r.status ?? "UNKNOWN_OUTCOME";
   const detail = typeof r.message === "string" ? ` ${r.message}` : "";
+  if (typeof r.simulationId === "string" && Array.isArray(r.originalOutcomes)) {
+    return { status: "failed", text: `Dry run completed without an eligible batch (${String(reason)}).\nSimulation: ${r.simulationId}\n${JSON.stringify(r.originalOutcomes)}` };
+  }
   return { status: "failed", text: `Transaction preparation stopped (${String(reason)}).${detail} Check Activity before submitting another proposal.` };
 }
 

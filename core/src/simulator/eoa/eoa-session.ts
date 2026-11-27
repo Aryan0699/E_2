@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import type { ExecutionIntent } from '../../domain/execution-intent.js';
+import { hashExecutionIntent, type ExecutionIntent, type IntentHash } from '../../domain/execution-intent.js';
 import type { SimulationReport } from '../../domain/simulation-report.js';
 import { validateRpcChain } from '../chain-fork.js';
 import { buildEoaSimulationReport } from '../report-adapter.js';
@@ -20,6 +20,10 @@ export interface EoaSessionStepExecutor {
 }
 
 export interface EoaSessionDependencies {
+  readonly checkpoint?: {
+    snapshot(): Promise<`0x${string}`>;
+    revert(id: `0x${string}`): Promise<void>;
+  };
   readonly stateReader: EoaSimulationStateReader;
   readonly executor: EoaSessionStepExecutor;
   readonly chainClient: EoaSimulationChainClient;
@@ -27,6 +31,7 @@ export interface EoaSessionDependencies {
 
 export interface EoaSessionOptions {
   readonly simulationIdFactory?: () => string;
+  readonly sessionId?: string;
   readonly now?: () => number;
 }
 
@@ -35,19 +40,20 @@ type SessionState = 'open' | 'stopped' | 'broken' | 'closed';
 /**
  * Step-by-step EOA simulation on a fork that belongs to this session alone.
  *
- * The fork is never reverted between steps: step N runs on top of steps 1..N-1. Each report covers the intent cut
- * to its first N steps (before = the pinned start block, after = now), so it is identical in shape and hash to what
- * `simulate()` returns for that cut intent. `checks.stateRestored` is true because no other simulation can ever see
- * this fork; the owner destroys it on close.
+ * Each report binds to the full intent and records the completed prefix. Selective runs
+ * roll back excluded steps after capturing their facts, before the next step starts.
  */
 export class EoaSimulationSession {
   readonly #intent: ExecutionIntent;
+  readonly #intentHash: IntentHash;
+  readonly #sessionId: string;
   readonly #dependencies: EoaSessionDependencies;
   readonly #initial: ObservedAccountState;
   readonly #baseFeePerGas: bigint;
   readonly #simulationIdFactory: () => string;
   readonly #now: () => number;
   readonly #results: EoaStepExecution[] = [];
+  readonly #rolledBackSteps = new Set<number>();
   #state: SessionState = 'open';
   #running = false;
 
@@ -59,6 +65,8 @@ export class EoaSimulationSession {
     options: EoaSessionOptions,
   ) {
     this.#intent = intent;
+    this.#intentHash = hashExecutionIntent(intent);
+    this.#sessionId = options.sessionId ?? `sess-${randomUUID()}`;
     this.#dependencies = dependencies;
     this.#initial = initial;
     this.#baseFeePerGas = baseFeePerGas;
@@ -90,24 +98,38 @@ export class EoaSimulationSession {
     return this.#intent.steps.length;
   }
 
+  get sessionId(): string {
+    return this.#sessionId;
+  }
+
   /** Marks the session unusable; the owner calls this when it destroys the fork. */
   markClosed(): void {
     this.#state = 'closed';
   }
 
-  async runStep(stepIndex: number): Promise<SimulationReport> {
+  async runStep(stepIndex: number, rollbackFailure = false, retain?: (report: SimulationReport) => boolean): Promise<SimulationReport> {
     this.#assertCanRun(stepIndex);
     this.#running = true;
     const started = this.#now();
     try {
+      const checkpoint = rollbackFailure ? this.#dependencies.checkpoint : undefined;
+      const snapshot = await checkpoint?.snapshot();
       const result = await this.#dependencies.executor.executeStep(this.#intent, stepIndex);
       if (result.index !== stepIndex || result.kind !== this.#intent.steps[stepIndex - 1]?.kind) {
         throw new SimulatorError('REPORT_INVALID', 'report', 'The executed step does not match the request.');
       }
       this.#results.push(result);
 
-      const intent = cutIntent(this.#intent, stepIndex);
-      const execution = { steps: [...this.#results] };
+      const failed = result.status !== 'success';
+      const paddedSteps: EoaStepExecution[] = [...this.#results];
+      if (failed && !snapshot) {
+        for (let nextIndex = stepIndex + 1; nextIndex <= this.#intent.steps.length; nextIndex += 1) {
+          const nextStep = this.#intent.steps[nextIndex - 1]!;
+          paddedSteps.push({ index: nextIndex, kind: nextStep.kind, status: 'not_run', reasonCode: null, durationMs: 0 });
+        }
+      }
+      const intent = failed && !snapshot ? this.#intent : cutIntent(this.#intent, stepIndex);
+      const execution = { steps: paddedSteps };
       const extraTokens = discoverUnnamedTokens(intent, execution);
       const tokenOptions = extraTokens.length === 0 ? {} : { extraTokens };
       const before = await this.#dependencies.stateReader.read(intent, {
@@ -122,15 +144,21 @@ export class EoaSimulationSession {
 
       const report = buildEoaSimulationReport({
         simulationId: this.#simulationIdFactory(),
+        sessionId: this.#sessionId,
         intent,
+        intentHash: this.#intentHash,
         baseFeePerGas: this.#baseFeePerGas,
         before,
         after,
         execution,
+        rolledBackSteps: this.#rolledBackSteps,
         stateRestored: true,
         durationMs: Math.max(0, Math.round(this.#now() - started)),
       });
-      if (result.status !== 'success' && this.#state === 'open') this.#state = 'stopped';
+      if (snapshot && checkpoint && (failed || retain?.(report) === false)) {
+        await checkpoint.revert(snapshot);
+        this.#rolledBackSteps.add(stepIndex);
+      } else if (failed && this.#state === 'open') this.#state = 'stopped';
       return report;
     } catch (error) {
       // The fork may hold a half-run step; nothing more can be trusted on it.

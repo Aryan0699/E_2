@@ -120,10 +120,10 @@ test('each step runs once on top of the previous ones and reports the cut intent
 
   for (const stepIndex of [1, 2, 3]) {
     const report = await session.runStep(stepIndex);
-    const cut = cutIntent(intent(), stepIndex);
 
     assert.doesNotThrow(() => SimulationReportSchema.parse(report));
-    assert.equal(report.intentHash, hashExecutionIntent(cut));
+    assert.equal(report.intentHash, hashExecutionIntent(intent()));
+    assert.equal(report.sessionId, session.sessionId);
     assert.equal(report.steps.length, stepIndex);
     assert.equal(report.outcome.allSucceeded, true);
     assert.equal(report.chain.blockNumber, START_BLOCK.toString());

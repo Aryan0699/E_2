@@ -1,8 +1,7 @@
 import type { Address } from 'viem';
 
 import type { EoaExecutionResult, EoaStepExecution } from './eoa/eoa-executor.js';
-import type { ExecutionIntent } from '../domain/execution-intent.js';
-import { hashExecutionIntent } from '../domain/execution-intent.js';
+import { hashExecutionIntent, type ExecutionIntent, type IntentHash } from '../domain/execution-intent.js';
 import {
   parseSimulationReport,
   type SimulationReport,
@@ -39,11 +38,15 @@ export type SimulationNotice = (typeof SIMULATION_NOTICES)[number];
 
 export interface EoaSimulationReportInput {
   readonly simulationId: string;
+  readonly sessionId?: string;
   readonly intent: ExecutionIntent;
+  readonly intentHash?: IntentHash;
   readonly baseFeePerGas: bigint;
   readonly before: ObservedAccountState;
   readonly after: ObservedAccountState;
   readonly execution: EoaExecutionResult;
+  /** Earlier failures that were rolled back before this report's after-state. */
+  readonly rolledBackSteps?: ReadonlySet<number>;
   readonly stateRestored: boolean;
   readonly durationMs: number;
 }
@@ -84,8 +87,9 @@ export function buildEoaSimulationReport(input: EoaSimulationReportInput): Simul
     return parseSimulationReport({
       version: '1',
       simulationId: input.simulationId,
+      ...(input.sessionId === undefined ? {} : { sessionId: input.sessionId }),
       requestId: input.intent.requestId,
-      intentHash: hashExecutionIntent(input.intent),
+      intentHash: input.intentHash ?? hashExecutionIntent(input.intent),
       chain: {
         chainId: input.intent.chainId,
         blockNumber: input.before.blockNumber.toString(),
@@ -184,6 +188,7 @@ function expectedNativeChange(input: EoaSimulationReportInput): bigint {
   const account = normalizeAddress(input.intent.account.address);
   let expected = 0n;
   for (const [offset, result] of input.execution.steps.entries()) {
+    if (input.rolledBackSteps?.has(result.index)) continue;
     if (result.gasUsed !== undefined && result.effectiveGasPrice !== undefined) {
       expected -= result.gasUsed * result.effectiveGasPrice;
     }
@@ -217,10 +222,10 @@ function buildFactNotices(
     step,
     result: input.execution.steps[offset],
     recipient: normalizeAddress(
-      step.kind === 'native_transfer' ? step.to : decodeErc20TransferData(step.data).recipient,
+      step.kind === 'erc20_transfer' ? decodeErc20TransferData(step.data).recipient : step.to,
     ),
   }));
-  const succeeded = steps.filter(({ result }) => result?.status === 'success');
+  const succeeded = steps.filter(({ result }) => result?.status === 'success' && !input.rolledBackSteps?.has(result.index));
 
   for (const { recipient } of steps) {
     if (recipient === account) notices.add('recipient_is_self');

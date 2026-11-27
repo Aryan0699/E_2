@@ -11,6 +11,12 @@ import type { SimulationReport } from '../simulator/index.js';
  * HOST ONLY: it holds amounts and token addresses. Store it with the run; never log it or show it to the model.
  */
 export interface SimulationSummary {
+  readonly originalOutcomes?: readonly {
+    readonly step: number;
+    readonly status: string;
+    readonly reasonCode: string | null;
+    readonly executableStep: number | null;
+  }[];
   readonly simulation: {
     readonly chainId: number;
     /** The block the fork started from. */
@@ -65,10 +71,23 @@ export function buildSimulationSummary(
   const last = reports.at(-1);
   if (!last) return null;
 
-  const steps = reports.map((report, offset): SimulationStepSummary => {
+  const steps = last.steps.map((own, offset): SimulationStepSummary => {
+    if (own.index !== offset + 1) throw new Error('reports are not in step order');
+    const report = reports[offset];
+    if (!report || own.status === 'not_run') {
+      return {
+        step: own.index,
+        kind: own.kind,
+        status: own.status,
+        reasonCode: own.reasonCode,
+        gasUsed: own.gasUsed,
+        gasCost: own.estimatedGasCost,
+        maxGasCost: own.maxGasCost,
+        nativeChange: '0',
+        tokenChanges: [],
+      };
+    }
     const previous = offset === 0 ? undefined : reports[offset - 1];
-    const own = report.steps[offset];
-    if (!own || own.index !== offset + 1) throw new Error('reports are not in step order');
     return {
       step: own.index,
       kind: own.kind,

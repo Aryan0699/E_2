@@ -48,9 +48,14 @@ export function buildStateReadPlan(intent: ExecutionIntent): StateReadPlan {
       addCode(step.to);
       continue;
     }
-    addToken(step.to);
+    if (step.kind === 'erc20_transfer') {
+      addToken(step.to);
+      addCode(step.to);
+      addCode(decodeErc20TransferData(step.data).recipient);
+      continue;
+    }
+    // contract_call
     addCode(step.to);
-    addCode(decodeErc20TransferData(step.data).recipient);
   }
 
   return { account, tokens, codeAddresses };

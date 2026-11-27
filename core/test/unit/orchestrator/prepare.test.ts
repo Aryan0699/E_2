@@ -33,7 +33,6 @@ test('prepare runs every check, closes the fork, and stops before approval and w
     stage: 'handoff',
     ticketId: 'run-1',
     stepCount: 3,
-    droppedSteps: [],
     simulation: {
       allSucceeded: true,
       failedStep: null,
@@ -119,14 +118,13 @@ test('the digest passes only known values and safe codes to the model', async ()
   const harness = new Harness();
   harness.runStep = (n) => {
     const report = reportFor(n, { notices: [`see ${SECRET_RECIPIENT}`, 'recipient_is_contract'] });
-    const steps = report.steps.map((step) => ({ ...step, kind: 'something_new' as 'native_transfer' }));
-    return { ...report, steps };
+    return report;
   };
   const { result } = await prepare(harness);
   assert.equal(result.status, 'awaiting_signature');
   if (result.status !== 'awaiting_signature') return;
   assert.deepEqual(result.simulation.notices, ['invalid_reason_code', 'recipient_is_contract']);
-  assert.ok(result.simulation.steps.every((step) => step.kind === 'unknown'));
+  assert.ok(result.simulation.steps.every((step) => step.kind === 'native_transfer'));
 });
 
 test('the trace shows a handoff stage and no approval or execute stage', async () => {

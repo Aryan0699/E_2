@@ -40,6 +40,12 @@ export interface TokenChange {
 
 /** What the simulation found (core/src/orchestrator/simulation-summary.ts). */
 export interface SimulationSummary {
+  readonly originalOutcomes?: readonly {
+    readonly step: number;
+    readonly status: string;
+    readonly reasonCode: string | null;
+    readonly executableStep: number | null;
+  }[];
   readonly simulation: {
     readonly chainId: number;
     readonly blockNumber: string;

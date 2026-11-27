@@ -1,10 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { createPublicClient, createTestClient, http } from 'viem';
 
-import { ExecutionIntentSchema, type ExecutionIntent } from '../../../src/domain/execution-intent.js';
+import { ExecutionIntentSchema, hashExecutionIntent, type ExecutionIntent } from '../../../src/domain/execution-intent.js';
 import type { SimulationReport } from '../../../src/domain/simulation-report.js';
 import { cutIntent } from '../../../src/simulator/eoa/eoa-session.js';
 import { createSimulatorContainer } from '../../../src/simulator/simulator.service.js';
+import { createOrchestrator } from '../../../src/orchestrator/index.js';
+import { configureProposeTransactionRuntime, proposeTransaction, resetProposeTransactionRuntimeForTests } from '../../../src/mcp/mcp_tools/propose_transaction.js';
+import { CONTEXT, Harness } from '../../unit/orchestrator/fakes.js';
 import { testConfig, testLogger } from '../../helpers.js';
 import { ANVIL_BIN, RUN_SIMULATOR_E2E, freePort, startSourceChain } from './anvil.helpers.js';
 
@@ -31,6 +35,85 @@ function facts(report: SimulationReport) {
   return rest;
 }
 
+test('selective preparation preserves five Anvil outcomes and rechecks the three wallet steps', {
+  skip: !RUN_SIMULATOR_E2E,
+  timeout: 60_000,
+}, async () => {
+  await withContainer(async (container) => {
+    const base = threeStepIntent();
+    const amounts = ['1000', '1000000000000000000000000', '2000', '1000000000000000000000000', '3000'];
+    const intent = ExecutionIntentSchema.parse({
+      ...base,
+      steps: amounts.map((value, index) => ({
+        kind: 'native_transfer', value, data: '0x',
+        to: `0x${(100 + index).toString(16).padStart(40, '0')}`,
+      })),
+    });
+    const prepare = (candidate: ExecutionIntent, denySubset = false) => {
+      const harness = new Harness();
+      harness.resolve = () => candidate;
+      const deps = harness.dependencies();
+      return createOrchestrator({
+        ...deps, simulator: container.sessions,
+        policyEngine: {
+          ...deps.policyEngine,
+          evaluatePreBatch: async (checked) => ({
+            allowed: !denySubset || checked.steps.length === candidate.steps.length,
+            reasonCode: 'subset_denied',
+          }),
+        },
+      }).prepare(candidate, CONTEXT);
+    };
+    const { result, hostOnly } = await prepare(intent);
+    assert.equal(result.status, 'awaiting_signature');
+    assert.deepEqual(result.originalOutcomes?.map(({ status, executableStep }) => [status, executableStep]), [
+      ['success', 1], ['rejected', null], ['success', 2], ['rejected', null], ['success', 3],
+    ]);
+    const subset = { ...intent, steps: [intent.steps[0]!, intent.steps[2]!, intent.steps[4]!] };
+    assert.deepEqual(hostOnly.handoff?.transactionRequests.map(({ to }) => to), subset.steps.map(({ to }) => to));
+    assert.equal(hostOnly.handoff?.intentHash, hashExecutionIntent(subset));
+    assert.equal(hostOnly.executableReports?.at(-1)?.intentHash, hashExecutionIntent(subset));
+    assert.notEqual(hostOnly.executableReports?.[0]?.sessionId, hostOnly.steps[0]?.report?.sessionId);
+    let savedDryRun = false;
+    configureProposeTransactionRuntime({
+      getContext: () => CONTEXT,
+      orchestrator: { prepare: () => prepare(intent) },
+      record: () => assert.fail('dry runs must not go through ticket persistence'),
+      saveSimulation: ({ run }) => {
+        savedDryRun = true;
+        assert.deepEqual(run.result.originalOutcomes, result.originalOutcomes);
+        return 'dry-run';
+      },
+    });
+    try {
+      const dry = await proposeTransaction({
+        mode: 'simulate', chainId: intent.chainId, account: intent.account, steps: intent.steps,
+      });
+      assert.equal(dry.status, 'simulation_passed');
+      assert.equal('ticketId' in dry, false);
+      assert.deepEqual(dry.originalOutcomes, result.originalOutcomes);
+      assert.equal(savedDryRun, true);
+    } finally {
+      resetProposeTransactionRuntimeForTests();
+    }
+
+    const dependent = { ...intent, steps: [intent.steps[1]!, { ...intent.steps[2]!, to: intent.steps[1]!.to }] };
+    const blocked = await prepare(dependent);
+    assert.deepEqual(blocked.result.originalOutcomes?.map(({ status, executableStep }) => [status, executableStep]), [
+      ['rejected', null], ['success', null],
+    ]);
+    assert.equal(blocked.hostOnly.handoff, undefined);
+    const allFailed = await prepare({ ...intent, steps: [intent.steps[1]!, intent.steps[3]!] });
+    assert.equal(allFailed.result.status, 'simulation_failed');
+    assert.deepEqual(allFailed.result.originalOutcomes?.map(({ status }) => status), ['rejected', 'rejected']);
+    assert.equal(allFailed.hostOnly.handoff, undefined);
+    const denied = await prepare(intent, true);
+    assert.equal(denied.result.status, 'pre_policy_denied');
+    assert.equal(denied.result.originalOutcomes?.length, 5);
+    assert.equal(denied.hostOnly.handoff, undefined);
+  });
+});
+
 function isAlive(pid: number): boolean {
   try {
     process.kill(pid, 0);
@@ -40,10 +123,14 @@ function isAlive(pid: number): boolean {
   }
 }
 
-async function withContainer(run: (container: Awaited<ReturnType<typeof createSimulatorContainer>>) => Promise<void>) {
+async function withContainer(
+  run: (container: Awaited<ReturnType<typeof createSimulatorContainer>>) => Promise<void>,
+  setup?: (rpcUrl: string) => Promise<void>,
+) {
   const source = await startSourceChain();
   let container: Awaited<ReturnType<typeof createSimulatorContainer>> | undefined;
   try {
+    await setup?.(source.rpcUrl);
     const config = testConfig({
       SIMULATOR_ENABLED: 'true',
       SIMULATOR_ANVIL_BIN: ANVIL_BIN,
@@ -61,18 +148,53 @@ async function withContainer(run: (container: Awaited<ReturnType<typeof createSi
   }
 }
 
-test('a session step report equals simulate() on the intent cut to that step', {
+test('a mined revert rolls back its gas and nonce while retaining earlier successes', {
+  skip: !RUN_SIMULATOR_E2E, timeout: 60_000,
+}, async () => {
+  const intent = threeStepIntent();
+  const reverting = intent.steps[1]!.to as `0x${string}`;
+  await withContainer(async (container) => {
+    const session = await container.sessions.openSession(intent);
+    try {
+      const client = createPublicClient({ transport: http(`http://127.0.0.1:${session.fork!.port}`) });
+      const first = await session.runStep(1, true);
+      const nonce = await client.getTransactionCount({ address: ACCOUNT });
+      const failure = await session.runStep(2, true);
+      assert.equal(failure.steps[1]?.status, 'reverted');
+      assert.ok(BigInt(failure.steps[1]!.gasUsed) > 0n);
+      assert.equal(await client.getTransactionCount({ address: ACCOUNT }), nonce);
+      assert.equal(await client.getBalance({ address: ACCOUNT }), BigInt(first.accountState.native.after));
+      const last = await session.runStep(3, true);
+      assert.equal(last.steps[2]?.status, 'success');
+      assert.equal(last.checks.balanceChangesExplained, true);
+      assert.equal(await client.getTransactionCount({ address: ACCOUNT }), nonce + 1);
+    } finally {
+      await session.close();
+    }
+  }, async (rpcUrl) => {
+    await createTestClient({ mode: 'anvil', transport: http(rpcUrl) }).setCode({
+      address: reverting, bytecode: '0x60006000fd',
+    });
+  });
+});
+
+test('a session step report matches simulate() facts and binds to full intentHash and sessionId', {
   skip: !RUN_SIMULATOR_E2E,
   timeout: 60_000,
 }, async () => {
   await withContainer(async (container) => {
     const intent = threeStepIntent();
+    const expectedIntentHash = hashExecutionIntent(intent);
     const session = await container.sessions.openSession(intent);
     try {
       for (const stepIndex of [1, 2, 3]) {
         const fromSession = await session.runStep(stepIndex);
         const fromSimulate = await container.simulator.simulate(cutIntent(intent, stepIndex));
-        assert.deepEqual(facts(fromSession), facts(fromSimulate), `step ${stepIndex}`);
+        assert.equal(fromSession.intentHash, expectedIntentHash, `step ${stepIndex} intentHash`);
+        assert.ok(typeof fromSession.sessionId === 'string' && fromSession.sessionId.length > 0, `step ${stepIndex} sessionId`);
+        const { intentHash: _sh, sessionId: _sid, ...sessionFacts } = facts(fromSession);
+        const { intentHash: _ih, sessionId: _isid, ...simFacts } = facts(fromSimulate);
+        assert.deepEqual(sessionFacts, simFacts, `step ${stepIndex}`);
         assert.equal(fromSession.outcome.allSucceeded, true);
         assert.equal(fromSession.checks.balanceChangesExplained, true);
       }

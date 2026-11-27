@@ -7,7 +7,8 @@ import type { SessionSimulator, SimulationForkInfo, SimulationSession } from './
 /** A session running on one private fork (implemented by EoaSimulationSession). */
 export interface ForkSession {
   readonly stepCount: number;
-  runStep(stepIndex: number): Promise<SimulationReport>;
+  readonly sessionId?: string;
+  runStep(stepIndex: number, rollbackFailure?: boolean, retain?: (report: SimulationReport) => boolean): Promise<SimulationReport>;
   markClosed?(): void;
 }
 
@@ -269,13 +270,17 @@ class PooledSession implements SimulationSession {
     return this.#inner.stepCount;
   }
 
+  get sessionId(): string | undefined {
+    return this.#inner.sessionId;
+  }
+
   get fork(): SimulationForkInfo {
     return this.#options.fork;
   }
 
-  async runStep(stepIndex: number): Promise<SimulationReport> {
+  async runStep(stepIndex: number, rollbackFailure?: boolean, retain?: (report: SimulationReport) => boolean): Promise<SimulationReport> {
     if (this.#destroyed) throw this.#endedError(this.#reason);
-    const step = this.#inner.runStep(stepIndex);
+    const step = this.#inner.runStep(stepIndex, rollbackFailure, retain);
     try {
       return await withTimeout(
         Promise.race([step, this.#ended]),

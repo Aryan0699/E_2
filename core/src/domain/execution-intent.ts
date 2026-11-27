@@ -56,9 +56,18 @@ export const Erc20TransferStepSchema = z.object({
   ...OptionalTransactionFields,
 }).strict();
 
+export const ContractCallStepSchema = z.object({
+  kind: z.literal('contract_call'),
+  to: AddressSchema,
+  value: UintStringSchema,
+  data: z.string().regex(/^0x(?:[0-9a-fA-F]{2})*$/, 'Expected 0x-prefixed hex bytes'),
+  ...OptionalTransactionFields,
+}).strict();
+
 export const ExecutionStepSchema = z.discriminatedUnion('kind', [
   NativeTransferStepSchema,
   Erc20TransferStepSchema,
+  ContractCallStepSchema,
 ]);
 
 export const ExecutionIntentSchema = z.object({
@@ -96,6 +105,7 @@ export type ExecutionAccount = z.infer<typeof ExecutionAccountSchema>;
 export type ExecutionFees = z.infer<typeof ExecutionFeesSchema>;
 export type NativeTransferStep = z.infer<typeof NativeTransferStepSchema>;
 export type Erc20TransferStep = z.infer<typeof Erc20TransferStepSchema>;
+export type ContractCallStep = z.infer<typeof ContractCallStepSchema>;
 export type ExecutionStep = z.infer<typeof ExecutionStepSchema>;
 export type ExecutionIntent = z.infer<typeof ExecutionIntentSchema>;
 

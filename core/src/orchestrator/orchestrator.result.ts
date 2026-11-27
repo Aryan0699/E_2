@@ -25,7 +25,7 @@ export type IntegrityCheck =
  * The LLM-facing result. Policy denials include fixed messages, never raw policy reasons,
  * addresses, amounts, calldata, resolved reference values or simulator internals.
  */
-export type OrchestratorResult =
+export type OrchestratorResult = { readonly originalOutcomes?: SimulationSummary['originalOutcomes'] } & (
   | {
     readonly status: 'access_denied';
     readonly requestId: string;
@@ -87,11 +87,6 @@ export type OrchestratorResult =
     readonly ticketId: string;
     /** Transactions the user will be asked to sign (one per remaining step). */
     readonly stepCount: number;
-    /**
-     * Steps of the proposal that failed in simulation and were removed before the handoff (original numbering).
-     * The rest were checked again without them; the user approves the reduced request. Empty when none failed.
-     */
-    readonly droppedSteps: readonly { readonly stepIndex: number; readonly reasonCode: string }[];
     /** Steps use the proposal's original numbering. */
     readonly simulation: SimulationDigest;
   }
@@ -122,7 +117,7 @@ export type OrchestratorResult =
     readonly requestId: string;
     readonly stage: OrchestratorStage;
     readonly stepIndex: number | null;
-  };
+  });
 
 export type OrchestratorStatus = OrchestratorResult['status'];
 
@@ -130,7 +125,6 @@ export interface HostStepRecord {
   readonly stepIndex: number;
   access?: Decision;
   prePolicy?: PrePolicyDecision;
-  cumulativeIntentHash?: IntentHash;
   report?: SimulationReport;
   postPolicy?: Decision;
   durationMs?: number;
@@ -150,48 +144,15 @@ export interface HostOnlyRecord {
   readonly steps: HostStepRecord[];
   /** What each simulated step did on its own, plus totals. Absent when nothing was simulated. */
   simulation?: SimulationSummary;
+  executableReports?: readonly SimulationReport[];
   /** prepare() only: what the user's wallet is asked to approve and sign. */
   handoff?: ExecutionHandoff;
-  /** prepare() only: steps removed after failing in simulation, with the report that showed the failure. */
-  droppedSteps?: Array<DroppedStep & { readonly report?: SimulationReport }>;
   approval?: Approval;
   wallet?: WalletResult;
   /** The unexpected error behind an internal_error or simulation_failed result. */
   error?: unknown;
 }
 
-/**
- * A proposal step removed before the handoff because it failed in simulation. Original numbering. HOST ONLY: holds
- * the step's real recipient and amount so the user can see what was removed; the model gets stepIndex and
- * reasonCode only.
- */
-export interface DroppedStep {
-  readonly stepIndex: number;
-  readonly kind: string;
-  /** Why the simulation failed it (e.g. not_enough_eth), or `step_failed` when the simulator gave no code. */
-  readonly reasonCode: string;
-  /** The step as proposed. */
-  readonly to: string;
-  readonly value: string;
-  readonly data: string;
-  /** What the simulation reported for it: status (reverted, rejected…) and gas, when it said. */
-  readonly simulated: { readonly status: string; readonly gasUsed: string; readonly gasCost: string } | null;
-}
-
-/**
- * How the handed-off request relates to the proposal. `keptSteps[i]` is the original number of the request's step
- * i+1 (transaction request `stepIndex` i+1). Identity when nothing was dropped.
- */
-export interface StepPlan {
-  readonly originalStepCount: number;
-  readonly keptSteps: readonly number[];
-  readonly droppedSteps: readonly DroppedStep[];
-}
-
-/**
- * HOST ONLY. The checked request, ready for the user's wallet. The client shows it, the user approves exactly
- * `intentHash`, and the wallet sends `transactionRequests` in order. Nothing in it is signed.
- */
 export interface ExecutionHandoff {
   /** Hash of the full resolved intent; the approval must name exactly this hash. */
   readonly intentHash: IntentHash;
@@ -202,8 +163,6 @@ export interface ExecutionHandoff {
   readonly account: ExecutionIntent['account'];
   /** One per step, in order: step N may be sent only after step N-1 is confirmed. */
   readonly transactionRequests: readonly TransactionRequest[];
-  /** Which proposal steps these are, and which were dropped. */
-  readonly plan: StepPlan;
 }
 
 export interface OrchestratorRun {

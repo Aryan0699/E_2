@@ -35,7 +35,7 @@ export const SimulationOutcomeSchema = z.object({
 
 export const SimulatedStepSchema = z.object({
   index: z.number().int().min(1).max(10),
-  kind: z.enum(['native_transfer', 'erc20_transfer']),
+  kind: z.enum(['native_transfer', 'erc20_transfer', 'contract_call']),
   status: z.enum(['success', 'reverted', 'rejected', 'not_run']),
   reasonCode: SimulationReasonCodeSchema.nullable(),
   gasUsed: UintStringSchema,
@@ -123,6 +123,7 @@ export const SimulationChecksSchema = z.object({
 export const SimulationReportSchema = z.object({
   version: z.literal('1'),
   simulationId: z.string().min(1).max(128),
+  sessionId: z.string().min(1).max(128).optional(),
   requestId: z.string().min(1).max(100),
   intentHash: IntentHashSchema,
   chain: SimulatedChainSchema,

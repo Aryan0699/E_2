@@ -14,15 +14,16 @@ export interface Simulator {
  * 1..N-1 left behind, without replaying them.
  *
  * `runStep(N)` returns the same report `simulate()` would return for the intent cut to its first N steps:
- * `intentHash` = hash of steps[0..N], balances from before step 1 to after step N, and one entry per step 1..N.
+ * The report binds to the full session intent and includes the completed prefix.
  */
 export interface SimulationSession {
   /** Number of steps in the intent the session was opened with. */
   readonly stepCount: number;
+  readonly sessionId?: string | undefined;
   /** Local process facts about this session's fork, for tracing. Never the upstream URL. */
   readonly fork?: SimulationForkInfo;
-  /** Must be called with 1, 2, 3, ... in order. Fails with SESSION_INVALID after a failed step or out of order. */
-  runStep(stepIndex: number): Promise<SimulationReport>;
+  /** Runs each step once in order. With checkpoints enabled, failed or excluded steps are rolled back. */
+  runStep(stepIndex: number, rollbackFailure?: boolean, retain?: (report: SimulationReport) => boolean): Promise<SimulationReport>;
   /** Destroys the fork. Idempotent; always call it (in `finally`). */
   close(): Promise<void>;
 }

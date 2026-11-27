@@ -389,6 +389,15 @@ export async function startSessionRuntime(
       retryCount: simulatorConfig.rpcRetryCount,
     });
     const dependencies = {
+      checkpoint: {
+        snapshot: () => clients.testClient.snapshot(),
+        revert: async (id: `0x${string}`) => {
+          const reverted: unknown = await clients.testClient.request({ method: 'evm_revert', params: [id] });
+          if (reverted !== true) {
+            throw new SimulatorError('REPORT_INVALID', 'report', 'Could not restore the failed step checkpoint.');
+          }
+        },
+      },
       stateReader: new SimulatorStateReader(stateReadClientFromPublicClient(clients.publicClient)),
       executor: new EoaExecutor(eoaExecutionClientFromViem(clients), {
         receiptTimeoutMs: simulatorConfig.receiptTimeoutMs,

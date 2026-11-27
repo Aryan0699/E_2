@@ -1,186 +1,112 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import test from 'node:test';
 
-import { createOrchestrator, type OrchestratorRun } from '../../../src/orchestrator/index.js';
-import {
-  ExecutionIntentSchema,
-  SimulatorError,
-  hashExecutionIntent,
-  type ExecutionIntent,
-  type SimulationReport,
-} from '../../../src/simulator/index.js';
-import { CONTEXT, Harness, SECRETS, SECRET_ACCOUNT, cut, reportFor } from './fakes.js';
+import { createOrchestrator } from '../../../src/orchestrator/index.js';
+import { hashExecutionIntent } from '../../../src/simulator/index.js';
+import { CONTEXT, Harness, RESOLVED, UNRESOLVED, reportFor } from './fakes.js';
 
-/** Three distinct steps, so the fake chain can fail a particular one whatever position it ends up in. */
-const RECIPIENTS = [
-  '0x1000000000000000000000000000000000000001',
-  '0x2000000000000000000000000000000000000002',
-  '0x3000000000000000000000000000000000000003',
-];
-const VALUES = ['111', '222', '333'];
-
-function proposal(withNonces = false): ExecutionIntent {
-  return ExecutionIntentSchema.parse({
-    version: '1',
-    requestId: 'req-1',
-    chainId: 31337,
-    account: { type: 'eoa', address: SECRET_ACCOUNT },
-    steps: RECIPIENTS.map((to, offset) => ({
-      kind: 'native_transfer',
-      to,
-      value: VALUES[offset],
-      data: '0x',
-      ...(withNonces ? { nonce: String(5 + offset) } : {}),
-    })),
-  });
+function prepare(harness: Harness) {
+  return createOrchestrator(harness.dependencies()).prepare(UNRESOLVED, CONTEXT);
 }
 
-/**
- * A chain on which the steps whose value is in `failing` revert (not_enough_eth). Reports describe the intent the
- * session was opened with, so they stay correct when a reduced request is simulated again.
- */
-function setup(failing: string[], options: { withNonces?: boolean } = {}) {
+test('failed step in prepare stops without dropping steps, preserves completed reports, and creates no handoff', async () => {
   const harness = new Harness();
-  const intent = proposal(options.withNonces);
-  harness.resolve = () => structuredClone(intent);
-  harness.runStep = (n): SimulationReport => {
-    const opened = harness.openedWith.at(-1)!;
-    const base = reportFor(n, { intentHash: hashExecutionIntent(cut(opened, n)) });
-    if (!failing.includes(opened.steps[n - 1]!.value)) return base;
+  harness.runStep = (stepIndex) => {
+    if (stepIndex < 2) return reportFor(stepIndex);
+    const full = reportFor(3);
     return {
-      ...base,
-      outcome: { allSucceeded: false, failedStep: n },
-      steps: base.steps.map((step) => (step.index === n ? { ...step, status: 'reverted' as const, reasonCode: 'not_enough_eth' } : step)),
+      ...full,
+      outcome: { allSucceeded: false, failedStep: 2 },
+      steps: [
+        full.steps[0]!,
+        { ...full.steps[1]!, status: 'reverted', reasonCode: 'not_enough_eth' },
+        { ...full.steps[2]!, status: 'not_run', reasonCode: null, gasUsed: '0', estimatedGasCost: '0', maxGasCost: '0' },
+      ],
     };
   };
-  const prepare = (): Promise<OrchestratorRun> =>
-    createOrchestrator({ ...harness.dependencies() }).prepare({ ...intent }, CONTEXT);
-  return { harness, intent, prepare };
-}
 
-test('a step that fails in simulation is removed and the rest are checked again from scratch', async () => {
-  const { harness, intent, prepare } = setup(['222']);
-  const { result, hostOnly } = await prepare();
-
-  assert.equal(result.status, 'awaiting_signature');
-  if (result.status !== 'awaiting_signature') return;
-  assert.equal(result.stepCount, 2);
-  assert.deepEqual(result.droppedSteps, [{ stepIndex: 2, reasonCode: 'not_enough_eth' }]);
-  assert.deepEqual(result.simulation.steps.map((step) => step.stepIndex), [1, 3], 'the model sees its own numbering');
-
-  // Second pass: a fresh fork for the 2 remaining steps, and every check again.
-  assert.deepEqual(harness.openedWith.map((opened) => opened.steps.length), [3, 2]);
-  assert.equal(harness.count('close'), 2);
-  assert.equal(harness.count('access'), 2 + 2, 'access ran for steps 1-2 of the first pass, then both remaining');
-  assert.equal(harness.count('post'), 1 + 2);
-
-  const reduced = { ...intent, steps: [intent.steps[0]!, intent.steps[2]!] };
-  const handoff = hostOnly.handoff;
-  assert.ok(handoff);
-  assert.equal(handoff.intentHash, hashExecutionIntent(reduced), 'the user approves the reduced request');
-  assert.deepEqual(handoff.transactionRequests.map((request) => [request.stepIndex, request.to]), [
-    [1, RECIPIENTS[0]],
-    [2, RECIPIENTS[2]],
-  ]);
-  assert.deepEqual(handoff.plan, {
-    originalStepCount: 3,
-    keptSteps: [1, 3],
-    droppedSteps: [{
-      stepIndex: 2,
-      kind: 'native_transfer',
-      reasonCode: 'not_enough_eth',
-      to: RECIPIENTS[1],
-      value: VALUES[1],
-      data: '0x',
-      simulated: { status: 'reverted', gasUsed: '21000', gasCost: '21000' },
-    }],
-  });
-  assert.equal(hostOnly.droppedSteps?.[0]?.report?.outcome.failedStep, 2, 'the failing report is kept for the record');
-  assert.equal(hostOnly.steps.length, 2, 'the step record is the final pass');
-  assert.equal(hostOnly.simulation?.steps.length, 2);
-});
-
-test('failures are removed one at a time until every remaining step passes', async () => {
-  const { harness, prepare } = setup(['111', '333']);
-  const { result, hostOnly } = await prepare();
-  assert.equal(result.status, 'awaiting_signature');
-  if (result.status !== 'awaiting_signature') return;
-  assert.deepEqual(result.droppedSteps.map((step) => step.stepIndex), [1, 3]);
-  assert.deepEqual(hostOnly.handoff?.plan.keptSteps, [2]);
-  assert.deepEqual(harness.openedWith.map((opened) => opened.steps.length), [3, 2, 1]);
-});
-
-test('when every step fails, nothing is handed off and the failure keeps the original numbering', async () => {
-  const { prepare } = setup(['111', '222', '333']);
-  const { result, hostOnly } = await prepare();
+  const { result, hostOnly } = await prepare(harness);
   assert.deepEqual(result, {
-    status: 'simulation_failed', requestId: 'req-1', stage: 'simulate', stepIndex: 3, failedStep: 3, errorCode: null, retryable: false,
+    status: 'simulation_failed',
+    requestId: 'req-1',
+    stage: 'simulate',
+    stepIndex: 2,
+    failedStep: 2,
+    errorCode: null,
+    retryable: false,
   });
-  assert.equal(hostOnly.handoff, undefined);
-  assert.deepEqual(hostOnly.droppedSteps?.map((step) => step.stepIndex), [1, 2]);
+  assert.equal(hostOnly.handoff, undefined, 'no ticket/handoff created when a step fails');
+  assert.equal(hostOnly.steps.length, 2, 'completed step 1 and failed step 2 preserved');
+  assert.equal(hostOnly.simulation?.steps.length, 3);
+  assert.equal(hostOnly.simulation?.steps[0]?.status, 'success');
+  assert.equal(hostOnly.simulation?.steps[1]?.status, 'reverted');
+  assert.equal(hostOnly.simulation?.steps[2]?.status, 'not_run');
 });
 
-test('a policy deny is never worked around by dropping the step', async () => {
-  const { harness, prepare } = setup([]);
-  harness.post = (input) => (input.stepIndex === 2 ? { allowed: false, reasonCode: 'limit' } : { allowed: true });
-  const { result } = await prepare();
+test('rejects stale report from another request/intent (mutated intent)', async () => {
+  const harness = new Harness();
+  const mutatedHash = hashExecutionIntent({ ...RESOLVED, requestId: 'req-other' });
+  harness.runStep = (stepIndex) => reportFor(stepIndex, { intentHash: mutatedHash });
+
+  const { result } = await prepare(harness);
   assert.deepEqual(result, {
-    status: 'post_policy_denied', requestId: 'req-1', stage: 'post_policy', stepIndex: 2, reasonCode: 'limit',
-    failures: [{ stepIndex: 2, reasonCode: 'limit' }],
+    status: 'integrity_failed',
+    requestId: 'req-1',
+    stage: 'simulate',
+    stepIndex: 1,
+    check: 'report_hash',
   });
-  assert.equal(harness.openedWith.length, 1);
 });
 
-test('a deny on the second pass names the original step', async () => {
-  const { harness, prepare } = setup(['222']);
-  harness.post = (input) => (input.resolvedIntent.steps.length === 2 && input.stepIndex === 2
-    ? { allowed: false, reasonCode: 'limit' }
-    : { allowed: true });
-  const { result } = await prepare();
-  assert.equal(result.status, 'post_policy_denied');
-  assert.equal('stepIndex' in result && result.stepIndex, 3, 'reduced step 2 is original step 3');
-  assert.deepEqual(
-    result.status === 'post_policy_denied' && result.failures,
-    [{ stepIndex: 3, reasonCode: 'limit' }],
-    'the collected failures use the original numbers too',
-  );
+test('rejects report with incorrect or reordered step index', async () => {
+  const harness = new Harness();
+  harness.runStep = (stepIndex) => {
+    const report = reportFor(stepIndex);
+    if (stepIndex === 2) {
+      return {
+        ...report,
+        steps: [
+          { ...report.steps[0]!, index: 2 },
+          { ...report.steps[1]!, index: 1 },
+        ],
+      };
+    }
+    return report;
+  };
+
+  const { result } = await prepare(harness);
+  assert.deepEqual(result, {
+    status: 'integrity_failed',
+    requestId: 'req-1',
+    stage: 'simulate',
+    stepIndex: 2,
+    check: 'report_hash',
+  });
 });
 
-test('a simulator error is not a step failure: nothing is dropped', async () => {
-  const { harness, prepare } = setup([]);
-  harness.runStep = () => { throw new SimulatorError('RPC_UNAVAILABLE', 'rpc', 'down'); };
-  const { result } = await prepare();
-  assert.equal(result.status, 'simulation_failed');
-  assert.equal(result.status === 'simulation_failed' && result.errorCode, 'RPC_UNAVAILABLE');
-  assert.equal(harness.openedWith.length, 1);
-});
+test('rejects cross-session report substitution', async () => {
+  const harness = new Harness();
+  const baseDeps = harness.dependencies();
+  const orchestrator = createOrchestrator({
+    ...baseDeps,
+    simulator: {
+      openSession: async (intent) => {
+        const sess = await baseDeps.simulator.openSession(intent);
+        return {
+          ...sess,
+          sessionId: 'sess-expected',
+          runStep: async (stepIndex) => reportFor(stepIndex, { sessionId: 'sess-other' }),
+        };
+      },
+    },
+  });
 
-test('a request with pinned nonces is not reduced (the nonces must stay consecutive)', async () => {
-  const { harness, prepare } = setup(['222'], { withNonces: true });
-  const { result } = await prepare();
-  assert.equal(result.status, 'simulation_failed');
-  assert.equal(result.status === 'simulation_failed' && result.failedStep, 2);
-  assert.equal(harness.openedWith.length, 1);
-});
-
-test('run() never drops steps: a server-signed request stays all or nothing', async () => {
-  const { harness, intent } = setup(['222']);
-  const { result } = await createOrchestrator(harness.dependencies()).run({ ...intent }, CONTEXT);
-  assert.equal(result.status, 'simulation_failed');
-  assert.equal(result.status === 'simulation_failed' && result.failedStep, 2);
-  assert.equal(harness.count('approval'), 0);
-  assert.equal(harness.openedWith.length, 1);
-});
-
-test('dropping is traced, and nothing private reaches the result or the logs', async () => {
-  const { harness, prepare } = setup(['222']);
-  const { result } = await prepare();
-  const dropped = harness.logs().find((line) => line['msg'] === 'step dropped');
-  assert.deepEqual(
-    [dropped?.['stepIndex'], dropped?.['reasonCode'], dropped?.['remainingSteps']],
-    [2, 'not_enough_eth', 2],
-  );
-  // The removed step's recipient and amount are for the user's screen (host only), never the model.
-  const visible = [JSON.stringify(result), ...harness.logLines].join('\n').toLowerCase();
-  for (const secret of [...SECRETS, ...RECIPIENTS]) assert.ok(!visible.includes(secret.toLowerCase()), secret);
+  const { result } = await orchestrator.prepare(UNRESOLVED, CONTEXT);
+  assert.deepEqual(result, {
+    status: 'integrity_failed',
+    requestId: 'req-1',
+    stage: 'simulate',
+    stepIndex: 1,
+    check: 'report_hash',
+  });
 });

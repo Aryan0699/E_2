@@ -87,7 +87,7 @@ test('steps are simulated on cumulative intents of 1, 2 and 3 steps that pass va
     assert.equal(input.cumulativeIntent.requestId, RESOLVED.requestId);
     assert.equal(input.cumulativeIntent.chainId, RESOLVED.chainId);
     assert.deepEqual(input.cumulativeIntent.account, RESOLVED.account);
-    assert.equal(input.report.intentHash, hashExecutionIntent(input.cumulativeIntent));
+    assert.equal(input.report.intentHash, hashExecutionIntent(RESOLVED));
   });
 });
 

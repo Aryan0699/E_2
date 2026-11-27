@@ -59,6 +59,7 @@ export type SimulateTransactionResult =
     readonly requestId: string;
     readonly stepCount: number;
     readonly simulation: Extract<OrchestratorResult, { status: "awaiting_signature" }>["simulation"];
+    readonly originalOutcomes?: OrchestratorResult["originalOutcomes"];
   }
   | (Exclude<OrchestratorResult, { status: "awaiting_signature" }> & { readonly simulationId: string });
 
@@ -70,6 +71,7 @@ export function toSimulationView(result: OrchestratorResult, simulationId: strin
       requestId: result.requestId,
       stepCount: result.stepCount,
       simulation: result.simulation,
+      ...(result.originalOutcomes ? { originalOutcomes: result.originalOutcomes } : {}),
     };
   }
   return { ...result, simulationId };

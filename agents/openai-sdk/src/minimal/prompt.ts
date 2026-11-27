@@ -33,6 +33,7 @@ USING THE EXISTING TOOLS
 - Use build_txn for native transfers with an ETH-denominated amount. Use build_smart_txn for contract calldata with verified function types.
 - If the user explicitly requests a specific allowed chainId or wallet, pass it on the first builder call; otherwise omit chainId and account so the connected defaults apply. Never invent addresses or chain IDs, and never switch chains mid-turn.
 - Builders append each validated transaction to the turn's internal buffer in order and return only a minimal step receipt; they do not create a review ticket or send anything.
+- The backend may prepare an eligible subset. If the user makes one transaction conditional on another and the tools cannot express that dependency, explain the limitation before building the batch.
 - For token transfers, native value is "0"; calldata must come from build_smart_txn. Use verified decimals and exact base units.
   Do not guess hidden-number arithmetic or manufacture calldata. If existing tools cannot supply an exact needed value, explain that limitation.
 - reference_calculator operates on numeric references only. Do not use its floating-point results for exact wei/base-unit arithmetic.

@@ -241,12 +241,6 @@ async function main(): Promise<number> {
       err('');
       err('──────── HANDOFF (HOST ONLY) · unsigned, for the user\'s wallet ────────');
       err(`intent hash ${hostOnly.handoff.intentHash}   chain ${hostOnly.handoff.chainId}`);
-      for (const dropped of hostOnly.handoff.plan.droppedSteps) {
-        err(`removed: step ${dropped.stepIndex} (${dropped.kind}) failed in simulation: ${dropped.reasonCode}`);
-      }
-      if (hostOnly.handoff.plan.droppedSteps.length > 0) {
-        err(`kept: proposal steps ${hostOnly.handoff.plan.keptSteps.join(', ')} (checked again without the removed ones)`);
-      }
       for (const request of hostOnly.handoff.transactionRequests) err(JSON.stringify(request));
       err('────────────────────────────────────────────────────────────────────────');
     }

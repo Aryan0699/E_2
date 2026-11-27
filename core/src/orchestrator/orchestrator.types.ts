@@ -64,10 +64,11 @@ export interface PolicyEngine {
 /** One request's private simulation fork (the simulator's SimulationSession fits this shape). */
 export interface SimulationSessionPort {
   readonly stepCount: number;
+  readonly sessionId?: string | undefined;
   /** Local fork facts for tracing only (the simulator's sessions provide them). */
   readonly fork?: { readonly pid: number | undefined; readonly port: number };
   /** Report for steps 1..stepIndex; steps are run once each, in order. */
-  runStep(stepIndex: number): Promise<SimulationReport>;
+  runStep(stepIndex: number, rollbackFailure?: boolean, retain?: (report: SimulationReport) => boolean): Promise<SimulationReport>;
   /** Destroys the fork. Idempotent. */
   close(): Promise<void>;
 }
