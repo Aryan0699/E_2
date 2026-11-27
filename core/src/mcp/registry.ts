@@ -58,9 +58,9 @@ export const tools: ToolDef[] = [
     name: "resolve",
     usesDb: true, // looks up or writes app data; aborts are recorded in tool_aborts
     description:
-      "If a recipient is a plain contact name or <Placeholder_Contact_nameN>, call resolve first. " +
-      "Pass that exact value in the name field. On SUCCESS, use the returned <Placeholder_Public_addressN> " +
-      "in later tool calls. If the name is not found, ask the user for a wallet address or ENS name.",
+      "If a recipient is a contact name, <Placeholder_Contact_nameN>, or an ENS domain (*.eth or <Placeholder_Eth_nameN>), call resolve first. " +
+      "Pass that exact value in the name field, and optionally destination chainId. On SUCCESS, use the returned <Placeholder_Public_addressN> " +
+      "in later tool calls. If the name is not found, ask the user for a wallet address or check the spelling.",
     inputSchema: ResolveMcpSchema.shape,
     handler: resolveMcp,
   }),

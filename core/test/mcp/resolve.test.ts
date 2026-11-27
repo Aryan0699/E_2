@@ -100,3 +100,124 @@ test('real encrypted app phonebook and vault share the resolved address flow', a
   ), [{ user_id: 'u1', session_id: 's1', wallet_address: wallet, placeholder: '<Placeholder_Public_address1>', value: recipient }]);
   assert.equal(container.vault.countRows().placeholders, 3);
 });
+
+test('ENS: resolves valid .eth domain using resolveEns', async () => {
+  const writes: string[] = [];
+  const ensAddress = '0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045';
+  configureResolveMcpRuntime({
+    getIdentity: () => ({ userId: 'u1', sessionId: 's1', walletAddress: wallet }),
+    getContact: () => undefined,
+    getVault: () => ({
+      findMappingsByName: () => [],
+      addPhonebookAddress: (scope, connectedWallet, address) => {
+        writes.push(address);
+        return `<Placeholder_Public_address${writes.length}>`;
+      },
+    }),
+    resolveEns: async (name) => {
+      assert.equal(name, 'vitalik.eth');
+      return { address: ensAddress, isChainSpecific: false };
+    },
+  });
+
+  const res = await resolveMcp({ name: 'vitalik.eth' });
+  assert.deepEqual(res, {
+    status: 'SUCCESS',
+    placeholder: '<Placeholder_Public_address1>',
+    message: 'This is the resolved public address for vitalik.eth. Use <Placeholder_Public_address1> instead of vitalik.eth.',
+  });
+  assert.equal(writes.length, 1);
+});
+
+test('ENS: unmasks <Placeholder_Eth_nameN> and resolves', async () => {
+  const writes: string[] = [];
+  const ethSaved: MappingRow = {
+    table: 'placeholders', id: 2, user_id: 'u1', session_id: 's1', wallet_address: wallet,
+    source: 'USER', placeholder_name: '<Placeholder_Eth_name1>', placeholder_value: 'alice.eth', tag: 'ethereum_name',
+  };
+  configureResolveMcpRuntime({
+    getIdentity: () => ({ userId: 'u1', sessionId: 's1', walletAddress: wallet }),
+    getContact: () => undefined,
+    getVault: () => ({
+      findMappingsByName: (scope, names) => names.includes(ethSaved.placeholder_name) ? [ethSaved] : [],
+      addPhonebookAddress: (scope, connectedWallet, address) => {
+        writes.push(address);
+        return `<Placeholder_Public_address${writes.length}>`;
+      },
+    }),
+    resolveEns: async (name) => {
+      assert.equal(name, 'alice.eth');
+      return { address: recipient, isChainSpecific: false };
+    },
+  });
+
+  const res = await resolveMcp({ name: '<Placeholder_Eth_name1>' });
+  assert.deepEqual(res, {
+    status: 'SUCCESS',
+    placeholder: '<Placeholder_Public_address1>',
+    message: 'This is the resolved public address for <Placeholder_Eth_name1>. Use <Placeholder_Public_address1> instead of <Placeholder_Eth_name1>.',
+  });
+});
+
+test('ENS: handles destination chain-specific vs L1 fallback notices', async () => {
+  let queriedChainId: number | undefined;
+  configureResolveMcpRuntime({
+    getIdentity: () => ({ userId: 'u1', sessionId: 's1', walletAddress: wallet }),
+    getContact: () => undefined,
+    getVault: () => ({
+      findMappingsByName: () => [],
+      addPhonebookAddress: () => '<Placeholder_Public_address1>',
+    }),
+    resolveEns: async (name, opts) => {
+      queriedChainId = opts?.targetChainId;
+      return { address: recipient, isChainSpecific: false }; // fallback
+    },
+  });
+
+  const res = await resolveMcp({ name: 'bob.eth', chainId: 42161 });
+  assert.equal(queriedChainId, 42161);
+  assert.equal(res.status, 'SUCCESS');
+  assert.ok(res.message?.includes('using Ethereum L1 address as fallback for chain 42161'));
+});
+
+test('ENS: strict namespace prevents contact alias matching on domain input', async () => {
+  let ensCalled = false;
+  configureResolveMcpRuntime({
+    getIdentity: () => ({ userId: 'u1', sessionId: 's1', walletAddress: wallet }),
+    getContact: () => ({ address: '0x3333333333333333333333333333333333333333' }), // contact named vitalik.eth
+    getVault: () => ({
+      findMappingsByName: () => [],
+      addPhonebookAddress: () => '<Placeholder_Public_address1>',
+    }),
+    resolveEns: async () => {
+      ensCalled = true;
+      return { address: recipient, isChainSpecific: false };
+    },
+  });
+
+  const res = await resolveMcp({ name: 'vitalik.eth' });
+  assert.equal(ensCalled, true);
+  assert.equal(res.status, 'SUCCESS');
+});
+
+test('ENS: surfaces NOT_FOUND, INVALID_NAME, and RPC_ERROR cleanly', async () => {
+  configureResolveMcpRuntime({
+    getIdentity: () => ({ userId: 'u1', sessionId: 's1', walletAddress: wallet }),
+    getContact: () => undefined,
+    getVault: () => ({ findMappingsByName: () => [], addPhonebookAddress: () => '' }),
+    resolveEns: async (name) => {
+      if (name === 'notfound.eth') return { address: null, isChainSpecific: false };
+      if (name === 'invalid.eth') return { address: null, isChainSpecific: false, error: 'INVALID_NAME' };
+      return { address: null, isChainSpecific: false, error: 'RPC_ERROR' };
+    },
+  });
+
+  const nf = await resolveMcp({ name: 'notfound.eth' });
+  assert.equal(nf.status, 'NOT_FOUND');
+
+  const inv = await resolveMcp({ name: 'invalid.eth' });
+  assert.equal(inv.status, 'INVALID_NAME');
+
+  const rpc = await resolveMcp({ name: 'error.eth' });
+  assert.equal(rpc.status, 'RPC_ERROR');
+});
