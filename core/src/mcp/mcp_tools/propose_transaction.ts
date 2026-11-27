@@ -8,6 +8,7 @@ import { z } from "zod";
 
 import { recordPreparedRun, type ExecutionService } from "../../execution/index.js";
 import type { HostContext, OrchestratorResult, OrchestratorRun, UnresolvedExecutionIntent } from "../../orchestrator/index.js";
+import { saveSimulationResult } from "../../repositories/orchestrator-runs/index.js";
 import { ExecutionAccountSchema, ExecutionStepSchema, type ExecutionAccount } from "../../simulator/index.js";
 import type { ToolContext } from "../define_tool.js";
 import { ToolError, cancelled, invalidInput, throwIfAborted } from "../utils/errors.js";
@@ -32,27 +33,60 @@ const ProposedStepSchema = z.object({
   fees: z.object({ maxFeePerGas: Value, maxPriorityFeePerGas: Value }).strict().optional(),
 }).strict();
 
-export const ProposeTransactionSchema = z.object({
+export const ProposeTransactionModeSchema = z.enum(["simulate", "propose"]);
+
+/** Model-facing schema: parameterless regarding `steps` (populated from the turn-local transaction buffer). */
+export const ProposeTransactionModelSchema = z.object({
+  mode: ProposeTransactionModeSchema.default("propose")
+    .describe("Use 'simulate' for a dry run without creating a ticket, or 'propose' to create a reviewable execution ticket."),
   chainId: z.number().int().positive().safe().optional()
     .describe("The chain id. Omit when the app already knows the connected chain."),
   account: z.object({ type: z.enum(ACCOUNT_TYPES), address: Value }).strict().optional()
     .describe("The user's account. Omit when the app already knows the connected wallet."),
+}).strict();
+
+export const ProposeTransactionSchema = ProposeTransactionModelSchema.extend({
   steps: z.array(ProposedStepSchema).min(1).max(10)
     .describe("Transactions in the order they must happen; each runs on top of the previous ones."),
 }).strict();
 
 export type ProposeTransactionInput = z.infer<typeof ProposeTransactionSchema>;
 
+export type SimulateTransactionResult =
+  | {
+    readonly status: "simulation_passed";
+    readonly simulationId: string;
+    readonly requestId: string;
+    readonly stepCount: number;
+    readonly simulation: Extract<OrchestratorResult, { status: "awaiting_signature" }>["simulation"];
+  }
+  | (Exclude<OrchestratorResult, { status: "awaiting_signature" }> & { readonly simulationId: string });
+
+export function toSimulationView(result: OrchestratorResult, simulationId: string): SimulateTransactionResult {
+  if (result.status === "awaiting_signature") {
+    return {
+      status: "simulation_passed",
+      simulationId,
+      requestId: result.requestId,
+      stepCount: result.stepCount,
+      simulation: result.simulation,
+    };
+  }
+  return { ...result, simulationId };
+}
+
 export interface ProposeTransactionRuntime {
   readonly orchestrator: { prepare(intent: UnresolvedExecutionIntent, context: HostContext): Promise<OrchestratorRun> };
   /** Authenticated host context; never populated from MCP arguments. */
   getContext(): Promise<HostContext> | HostContext;
-  /** The user's own account when the host knows it (e.g. the connected wallet). It wins over the model's. */
+  /** The user's own account when the host knows it (e.g. the connected wallet). */
   getAccount?(): Promise<ExecutionAccount | undefined> | ExecutionAccount | undefined;
-  /** The SIWE-verified chain when the host knows it. It wins over the model's. */
+  /** The SIWE-verified chain when the host knows it. */
   getChainId?(): Promise<number | undefined> | number | undefined;
   /** Stores the run and, for awaiting_signature, its ticket. Must store both or throw. */
   record(input: { readonly run: OrchestratorRun; readonly raw: UnresolvedExecutionIntent; readonly context: HostContext }): Promise<void> | void;
+  /** Stores a dry-run simulation in simulation_results only. Returns the simulationId. */
+  saveSimulation?(input: { readonly run: OrchestratorRun; readonly raw: UnresolvedExecutionIntent; readonly context: HostContext }): Promise<string> | string;
   /** Request ids are made by the host so the model cannot reuse or collide them. */
   newRequestId?(): string;
   /**
@@ -96,6 +130,7 @@ export function createProposeTransactionRuntime(options: {
     record: ({ run, raw, context }) => {
       recordPreparedRun({ run, raw, context, ttlMs: options.ticketTtlMs });
     },
+    saveSimulation: ({ run, raw, context }) => saveSimulationResult({ run, raw, context }),
     ...(execution
       ? {
           cancelTicket: (ticketId: string, context: HostContext) => {
@@ -115,8 +150,20 @@ export async function buildProposedIntent(
   input: ProposeTransactionInput,
   host: Pick<ProposeTransactionRuntime, "getAccount" | "getChainId" | "newRequestId">,
 ): Promise<UnresolvedExecutionIntent> {
-  const account = (await host.getAccount?.()) ?? input.account;
-  const chainId = (await host.getChainId?.()) ?? input.chainId;
+  const hostAccount = await host.getAccount?.();
+  if (
+    hostAccount &&
+    input.account &&
+    (input.account.address.toLowerCase() !== hostAccount.address.toLowerCase() ||
+      input.account.type !== hostAccount.type)
+  ) {
+    throw new ToolError("INVALID_INPUT", "Requested account does not match the connected wallet.", {
+      details: [{ field: "account", issue: "does not match connected wallet" }],
+    });
+  }
+  const account = hostAccount ?? input.account;
+  const hostChainId = await host.getChainId?.();
+  const chainId = input.chainId ?? hostChainId;
   if (!account) {
     throw new ToolError("INVALID_INPUT", "No account to send from.", {
       details: [{ field: "account", issue: "required when the app has no connected wallet" }],
@@ -164,7 +211,7 @@ export async function buildProposedIntent(
 export async function proposeTransaction(
   input: ProposeTransactionInput,
   ctx: ToolContext = {},
-): Promise<OrchestratorResult> {
+): Promise<OrchestratorResult | SimulateTransactionResult> {
   const parsed = ProposeTransactionSchema.safeParse(input);
   if (!parsed.success) throw invalidInput(parsed.error);
 
@@ -182,6 +229,18 @@ export async function proposeTransaction(
   // Last point to stop: a stop during the checks saves nothing. Once saving starts it runs to the end
   // (one transaction), so a ticket is either fully stored or not at all.
   throwIfAborted(ctx.signal);
+
+  if (parsed.data.mode === "simulate") {
+    let simulationId: string;
+    try {
+      const save = current.saveSimulation ?? ((arg) => saveSimulationResult(arg));
+      simulationId = await save({ run, raw: intent, context });
+    } catch (error) {
+      throw new ToolError("RUN_NOT_SAVED", "The simulation finished but could not be saved.", { cause: error });
+    }
+    return toSimulationView(run.result, simulationId);
+  }
+
   try {
     await current.record({ run, raw: intent, context });
   } catch (error) {

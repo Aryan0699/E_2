@@ -136,13 +136,28 @@ export function toPolicyTask(intent: ExecutionIntent, stepIndex: number): Policy
   if (step.kind === 'native_transfer') {
     return { ...common, recipient: step.to, asset: { kind: 'native' }, amount: step.value };
   }
-  const transfer = decodeErc20TransferData(step.data);
-  return {
-    ...common,
-    recipient: transfer.recipient,
-    asset: { kind: 'erc20', token: step.to },
-    amount: transfer.amount.toString(),
-  };
+  if (step.kind === 'erc20_transfer') {
+    const transfer = decodeErc20TransferData(step.data);
+    return {
+      ...common,
+      recipient: transfer.recipient,
+      asset: { kind: 'erc20', token: step.to },
+      amount: transfer.amount.toString(),
+    };
+  }
+  // For contract_call: if it is an ERC-20 approve(address,uint256) (0x095ea7b3), enforce ERC-20 asset limits
+  // and blocked-address checks against the spender; otherwise check target contract and native value.
+  if (/^0x095ea7b3[0-9a-fA-F]{128}$/.test(step.data)) {
+    const spender = `0x${step.data.slice(34, 74)}`.toLowerCase();
+    const approvedAmount = BigInt(`0x${step.data.slice(74, 138)}`).toString();
+    return {
+      ...common,
+      recipient: spender,
+      asset: { kind: 'erc20', token: step.to },
+      amount: approvedAmount,
+    };
+  }
+  return { ...common, recipient: step.to, asset: { kind: 'native' }, amount: step.value };
 }
 
 /**

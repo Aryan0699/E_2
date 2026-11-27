@@ -16,13 +16,18 @@ export const BuildTxnSchema = z.object({
       /^\d+(\.\d{1,18})?$/,
       'value must be a decimal string like "0.05" with at most 18 decimals.'
     ),
+  chainId: z.number().int().positive().safe().optional(),
+  account: z.string().trim().min(1).optional(),
 });
 
 export type BuildTxnInput = z.infer<typeof BuildTxnSchema>;
 
 export interface TxnObject {
+  kind: "native_transfer";
   to: string;    // resolved 0x address
-  value: string; // hex wei
+  value: string; // canonical decimal wei
+  data: "0x";
+  chainId?: number;
 }
 
 // Converts an ETH decimal string into wei without floating-point arithmetic.
@@ -31,16 +36,11 @@ function ethToWei(eth: string): bigint {
   return BigInt(whole ?? "0") * WEI_PER_ETH + BigInt(frac.padEnd(18, "0"));
 }
 
-// Returns the address, or null if the reference is not mapped. Throws if the DB fails.
-async function resolveReference(reference: string): Promise<string | null> {
-  return getContractAddress(reference);
-}
-
 export async function buildTxn(input: BuildTxnInput): Promise<TxnObject> {
   // Runtime validation (input may come from an LLM, so don't trust the TS type alone)
   const parsed = BuildTxnSchema.safeParse(input);
   if (!parsed.success) throw invalidInput(parsed.error);
-  const { to, value } = parsed.data;
+  const { to, value, chainId } = parsed.data;
 
   // Resolve: accepts a raw 0x address or a reference
   let address: string;
@@ -52,7 +52,7 @@ export async function buildTxn(input: BuildTxnInput): Promise<TxnObject> {
     // A reference, so resolve it through the database
     let resolved: string | null;
     try {
-      resolved = await resolveReference(to);
+      resolved = getContractAddress(to, chainId);
     } catch (e) {
       throw new ToolError(
         "REFERENCE_LOOKUP_FAILED",
@@ -64,7 +64,7 @@ export async function buildTxn(input: BuildTxnInput): Promise<TxnObject> {
     if (!resolved) {
       throw new ToolError(
         "REFERENCE_NOT_FOUND",
-        `"${to}" is not a valid 0x address and is not registered as a recipient. No transaction was built.`,
+        `"${to}" is not a valid 0x address and is not registered as a recipient${chainId !== undefined ? ` on chain ${chainId}` : ""}. No transaction was built.`,
         { details: [{ field: "to", issue: "not registered" }] }
       );
     }
@@ -84,9 +84,15 @@ export async function buildTxn(input: BuildTxnInput): Promise<TxnObject> {
       details: [{ field: "value", issue: "must be greater than 0" }],
     });
   }
-//added output
-  const hexWei = "0x" + wei.toString(16);
-  console.error(`[build_txn] Input value: "${value}" ETH -> Wei (decimal): ${wei.toString()} -> Wei (hex): "${hexWei}"`);
 
-  return { to: address, value: hexWei };
+  const weiDecimal = wei.toString(10);
+  console.error(`[build_txn] Input value: "${value}" ETH -> Wei (decimal): ${weiDecimal}`);
+
+  return {
+    kind: "native_transfer",
+    to: address,
+    value: weiDecimal,
+    data: "0x",
+    ...(chainId !== undefined ? { chainId } : {}),
+  };
 }

@@ -31,16 +31,14 @@ USING THE EXISTING TOOLS
   in subsequent tool calls.
 - Use read_chain for chain facts, lookup_token for token address/decimals by symbol, and get_abi before encoding an unfamiliar contract call.
 - Use build_txn for native transfers with an ETH-denominated amount. Use build_smart_txn for contract calldata with verified function types.
-- Builders only construct unsigned data; they do not create a review ticket or send anything.
-- For propose_transaction / simulate_transaction, value is wei, not an ETH amount. Never copy an ETH placeholder into a wei field.
-  Build the native transfer first, then copy its returned value. The host accepts the builder's hex wei and converts that representation to decimal wei.
+- If the user explicitly requests a specific allowed chainId or wallet, pass it on the first builder call; otherwise omit chainId and account so the connected defaults apply. Never invent addresses or chain IDs, and never switch chains mid-turn.
+- Builders append each validated transaction to the turn's internal buffer in order and return only a minimal step receipt; they do not create a review ticket or send anything.
 - For token transfers, native value is "0"; calldata must come from build_smart_txn. Use verified decimals and exact base units.
   Do not guess hidden-number arithmetic or manufacture calldata. If existing tools cannot supply an exact needed value, explain that limitation.
 - reference_calculator operates on numeric references only. Do not use its floating-point results for exact wei/base-unit arithmetic.
-- Use propose_transaction once per request for all transaction steps that belong in one proposal. It already performs policy checks and simulation.
-- Use simulate_transaction for a dry run. Use execution_status / execution_transactions for an existing ticket and simulation_result for a stored simulation.
+- Call propose_transaction once per request after all steps are built. It consumes the turn's built transactions directly (you do not pass steps). Use mode="simulate" for a dry run or mode="propose" (default) to create a review ticket.
+- Use execution_status / execution_transactions for an existing ticket and simulation_result for a stored simulation.
 - A ticket exists only if propose_transaction returned status awaiting_signature with a ticketId. Report it as ready for review, never sent.
-- Report droppedSteps and their reasons; do not describe a partial proposal as if every requested step survived.
 - Stop on a policy denial or failed simulation. Do not try other arguments to evade it.
 - After a proposal attempt, do not repeat it or ask a question that would replay it. Report the result or tell the user to check Activity if its outcome is unknown.
 

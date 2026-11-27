@@ -7,6 +7,8 @@ import { getContractAddress } from "./contract_reference.js";
 const WEI_PER_ETH = 10n ** 18n;
 const ADDRESS_REGEX = /^0x[a-fA-F0-9]{40}$/;
 
+const ERC20_TRANSFER_DATA_REGEX = /^0xa9059cbb[0-9a-fA-F]{128}$/;
+
 // One schema: validates at runtime, gives the TypeScript type, and is the
 // tool's MCP input schema (registry passes BuildSmartTxnSchema.shape)
 export const BuildSmartTxnSchema = z.object({
@@ -22,25 +24,24 @@ export const BuildSmartTxnSchema = z.object({
   input_types: z.array(z.string()),
   output_types: z.array(z.string()).nullable(),
   parameters: z.array(z.string()),
+  chainId: z.number().int().positive().safe().optional(),
+  account: z.string().trim().min(1).optional(),
 });
 
 export type BuildSmartTxnInput = z.infer<typeof BuildSmartTxnSchema>;
 
 export interface SmartTxnObject {
+  kind: "erc20_transfer" | "contract_call";
   to: string;    // resolved 0x contract address
   data: string;  // encoded function call
-  value: string; // hex wei
+  value: string; // canonical decimal wei
+  chainId?: number;
 }
 
 // Converts an ETH decimal string into wei without floating-point arithmetic.
 function ethToWei(eth: string): bigint {
   const [whole, frac = ""] = eth.split(".");
   return BigInt(whole ?? "0") * WEI_PER_ETH + BigInt(frac.padEnd(18, "0"));
-}
-
-// Returns the address, or null if the reference is not mapped. Throws if the DB fails.
-async function resolveReference(reference: string): Promise<string | null> {
-  return getContractAddress(reference);
 }
 
 // Arguments arrive as strings from the LLM; viem needs real JS types.
@@ -69,7 +70,7 @@ export async function buildSmartTxn(input: BuildSmartTxnInput): Promise<SmartTxn
   // Runtime validation (input may come from an LLM)
   const parsed = BuildSmartTxnSchema.safeParse(input);
   if (!parsed.success) throw invalidInput(parsed.error);
-  const { to, value, function_name, input_types, output_types, parameters } = parsed.data;
+  const { to, value, function_name, input_types, output_types, parameters, chainId } = parsed.data;
 
   // 1. Resolve: accepts a raw 0x address or a reference
   let address: string;
@@ -81,7 +82,7 @@ export async function buildSmartTxn(input: BuildSmartTxnInput): Promise<SmartTxn
     // A reference, so resolve it through the database
     let resolved: string | null;
     try {
-      resolved = await resolveReference(to);
+      resolved = getContractAddress(to, chainId);
     } catch (e) {
       throw new ToolError(
         "REFERENCE_LOOKUP_FAILED",
@@ -93,7 +94,7 @@ export async function buildSmartTxn(input: BuildSmartTxnInput): Promise<SmartTxn
     if (!resolved) {
       throw new ToolError(
         "REFERENCE_NOT_FOUND",
-        `"${to}" is not a valid 0x address and is not registered as a contract. No transaction was built.`,
+        `"${to}" is not a valid 0x address and is not registered as a contract${chainId !== undefined ? ` on chain ${chainId}` : ""}. No transaction was built.`,
         { details: [{ field: "to", issue: "not registered" }] }
       );
     }
@@ -145,10 +146,17 @@ export async function buildSmartTxn(input: BuildSmartTxnInput): Promise<SmartTxn
     );
   }
 
-  // 5. Convert value to hex wei
+  // 5. Convert value to canonical decimal wei and classify step kind
   const wei = value ? ethToWei(value) : 0n;
-  //output
-  const hexWei = "0x" + wei.toString(16);
-  console.error(`[build_smart_txn] Input value: "${value ?? "0"}" ETH -> Wei (decimal): ${wei.toString()} -> Wei (hex): "${hexWei}"`);
-  return { to: address, data, value: hexWei };
+  const weiDecimal = wei.toString(10);
+  const kind: SmartTxnObject["kind"] =
+    wei === 0n && ERC20_TRANSFER_DATA_REGEX.test(data) ? "erc20_transfer" : "contract_call";
+  console.error(`[build_smart_txn] Input value: "${value ?? "0"}" ETH -> Wei (decimal): ${weiDecimal} -> kind: ${kind}`);
+  return {
+    kind,
+    to: address,
+    data,
+    value: weiDecimal,
+    ...(chainId !== undefined ? { chainId } : {}),
+  };
 }

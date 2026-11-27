@@ -8,7 +8,7 @@ import type { ChatHost, ReferenceGate } from "../../../core/src/chat/agent-runti
 import { InMemoryStateStore } from "../src/adapters/in-memory-store.js";
 import { LocalSqliteStore } from "../src/adapters/local-sqlite-store.js";
 import { createWalletAgent, interpretReply, modelInput, type WalletAgent, type WalletInput } from "../src/minimal/agent.js";
-import { canonicalTransactionArgs, contentValue, DEFAULT_TOOLS, object, turnTools, type Observation } from "../src/minimal/tools.js";
+import { contentValue, DEFAULT_TOOLS, object, turnTools, type Observation } from "../src/minimal/tools.js";
 import { createMinimalRuntime } from "../src/minimal/runtime.js";
 import { errorFields, toolResultFields } from "../src/flow-log.js";
 
@@ -63,14 +63,13 @@ test("final response fails closed on malformed JSON and unsupported tool claims"
   assert.equal(interpretReply(reply("result", "Balance", ["read_chain"]), failed).status, "failed");
 });
 
-test("transaction receipts override model prose, include dropped steps, and never claim broadcast", () => {
+test("transaction receipts override model prose and never claim broadcast", () => {
   const result = interpretReply("Bad JSON claiming funds were sent", [{ tool: "propose_transaction", failed: false, result: {
-    status: "awaiting_signature", ticketId: "ticket-real", droppedSteps: [{ stepIndex: 1, reasonCode: "reverted" }],
+    status: "awaiting_signature", ticketId: "ticket-real",
   } }]);
   assert.equal(result.status, "completed");
   assert.match(result.text, /ticket-real/);
   assert.match(result.text, /nothing has been sent/);
-  assert.match(result.text, /reverted/);
   const denied = interpretReply(reply("answer", "Done"), [{ tool: "propose_transaction", failed: true,
     result: { status: "pre_policy_denied", reasonCode: "LIMIT_EXCEEDED" } }]);
   assert.equal(denied.status, "failed");
@@ -86,14 +85,6 @@ test("original request and clarification are passed intact without raw host iden
   assert.match(serialized, /<ConnectedWallet>/);
   assert.ok(!serialized.includes(host.walletAddress!));
   assert.ok(!serialized.includes(host.userId));
-});
-
-test("existing builder hex wei is converted exactly without altering ETH/decimal/reference values", () => {
-  const huge = "0xffffffffffffffffffffffffffffffff";
-  const args = { steps: [{ value: huge }, { value: "1" }, { value: "<Placeholder_Number1>" }], chainId: 1 };
-  const normalized = canonicalTransactionArgs(args)!;
-  assert.deepEqual(normalized.steps, [{ value: BigInt(huge).toString() }, { value: "1" }, { value: "<Placeholder_Number1>" }]);
-  assert.equal(args.steps[0]!.value, huge);
 });
 
 test("every default name exists in the real registry; real native builder and proposal handler compose", async () => {
@@ -123,8 +114,10 @@ test("every default name exists in the real registry; real native builder and pr
       return result.content as Awaited<ReturnType<MCPServer["callTool"]>>;
     }));
     const built = object(contentValue(await call(server, "build_txn", { to: "<ConnectedWallet>", value: "1.000000000000000001" })));
-    assert.equal(built.value, "0xde0b6b3a7640001");
-    const result = object(contentValue(await call(server, "propose_transaction", { steps: [{ kind: "native_transfer", to: "<ConnectedWallet>", value: built.value }] })));
+    assert.equal(built.status, "built");
+    assert.equal(built.stepIndex, 1);
+    assert.equal(built.kind, "native_transfer");
+    const result = object(contentValue(await call(server, "propose_transaction", { mode: "propose" })));
     assert.equal(observedValue, "1000000000000000001");
     assert.equal(result.reasonCode, "TEST_POLICY_DENIAL");
   } finally {
@@ -181,25 +174,66 @@ test("explicit resolve receives its original placeholder with host identity and 
 
 test("parallel duplicate proposals invoke the existing backend tool once", async () => {
   let calls = 0;
-  const server = wrapped(fakeServer(async () => {
+  const server = wrapped(fakeServer(async (name) => {
+    if (name === "build_txn") return content({ kind: "native_transfer", to: host.walletAddress, value: "1", data: "0x" });
     calls++;
     await Promise.resolve();
     return content({ status: "awaiting_signature", ticketId: "one-ticket" });
   }));
+  await call(server, "build_txn", { to: "<ConnectedWallet>", value: "0.000000000000000001" });
   await Promise.all([call(server, "propose_transaction"), call(server, "propose_transaction")]);
   assert.equal(calls, 1);
 });
 
 test("denied simulation prevents a later proposal; independent users do not share the stop state", async () => {
   const calls: string[] = [];
-  const raw = fakeServer(async (name) => { calls.push(name); return content({ status: "pre_policy_denied", reasonCode: "DENY" }); });
+  const raw = fakeServer(async (name) => {
+    if (name === "build_txn") return content({ kind: "native_transfer", to: host.walletAddress, value: "1", data: "0x" });
+    calls.push(name);
+    return content({ status: "pre_policy_denied", reasonCode: "DENY" });
+  });
   const first = wrapped(raw);
-  await call(first, "simulate_transaction");
-  await call(first, "propose_transaction");
-  assert.deepEqual(calls, ["simulate_transaction"]);
+  await call(first, "build_txn", { to: "<ConnectedWallet>", value: "0.000000000000000001" });
+  await call(first, "propose_transaction", { mode: "simulate" });
+  await call(first, "propose_transaction", { mode: "propose" });
+  assert.deepEqual(calls, ["propose_transaction"]);
   const other = { ...host, userId: "user-b", chatSessionId: "chat-b" };
-  await call(wrapped(raw, [], other), "propose_transaction", {}, other);
-  assert.deepEqual(calls, ["simulate_transaction", "propose_transaction"]);
+  const second = wrapped(raw, [], other);
+  await call(second, "build_txn", { to: "<ConnectedWallet>", value: "0.000000000000000001" }, other);
+  await call(second, "propose_transaction", { mode: "propose" }, other);
+  assert.deepEqual(calls, ["propose_transaction", "propose_transaction"]);
+});
+
+test("multi-step builder ordering, callId deduplication, and explicit chain validation", async () => {
+  const proposedSteps: Array<{ to: string; value: string }> = [];
+  const raw = fakeServer(async (name, args) => {
+    if (name === "build_txn") {
+      return content({ kind: "native_transfer", to: String(args?.to), value: String(args?.value === "0.1" ? "100" : "200"), data: "0x" });
+    }
+    if (name === "propose_transaction") {
+      for (const s of (args?.steps as Array<{ to: string; value: string }>) ?? []) proposedSteps.push(s);
+      return content({ status: "awaiting_signature", ticketId: "multi-ticket" });
+    }
+    return content({});
+  });
+  const scopedHost: ChatHost = { ...host, allowedChains: [{ chainId: 11155111, name: "Sepolia" }, { chainId: 8453, name: "Base" }] };
+  const server = wrapped(raw, [], scopedHost);
+
+  // Deduplicated retry with same callId does not append a duplicate step.
+  await server.callTool("build_txn", { to: "<ConnectedWallet>", value: "0.1", chainId: 8453 }, { callId: "c1" });
+  await server.callTool("build_txn", { to: "<ConnectedWallet>", value: "0.1", chainId: 8453 }, { callId: "c1" });
+  // Conflicting chainId mid-turn is rejected.
+  const conflict = object(contentValue(await call(server, "build_txn", { to: "<ConnectedWallet>", value: "0.2", chainId: 11155111 })));
+  assert.equal(object(conflict.error).code, "CONFLICTING_EXECUTION_CONTEXT");
+  // Reset with clean turn to test multi-step ordering.
+  const clean = wrapped(raw, [], scopedHost);
+  await Promise.all([
+    clean.callTool("build_txn", { to: "<ConnectedWallet>", value: "0.1", chainId: 8453 }, { callId: "s1" }),
+    clean.callTool("build_txn", { to: "<ConnectedWallet>", value: "0.2" }, { callId: "s2" }),
+  ]);
+  const res = object(contentValue(await call(clean, "propose_transaction", { mode: "propose" })));
+  assert.equal(res.ticketId, "multi-ticket");
+  assert.deepEqual(proposedSteps.map((s) => s.value), ["100", "200"]);
 });
 
 test("real SDK loop calls an existing MCP tool and preserves its result for the next model call", async () => {
@@ -236,9 +270,12 @@ test("real SDK loop calls an existing MCP tool and preserves its result for the 
 test("a post-proposal model error returns the existing ticket and does not retry", async () => {
   let attempts = 0;
   const agent = createWalletAgent({ model: "test", maxTurns: 4, references, allowedTools: DEFAULT_TOOLS,
-    server: fakeServer(async () => content({ status: "awaiting_signature", ticketId: "saved-before-error" })),
+    server: fakeServer(async (name) => name === "build_txn"
+      ? content({ kind: "native_transfer", to: host.walletAddress, value: "1", data: "0x" })
+      : content({ status: "awaiting_signature", ticketId: "saved-before-error" })),
     invoke: async (agent) => {
       attempts++;
+      await call(agent.mcpServers[0]!, "build_txn", { to: "<ConnectedWallet>", value: "0.000000000000000001" });
       await call(agent.mcpServers[0]!, "propose_transaction");
       throw new Error("Model failed after tool commit");
     },

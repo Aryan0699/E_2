@@ -7,7 +7,7 @@ import { z } from "zod";
 import type { HostContext, OrchestratorResult } from "../../orchestrator/index.js";
 import type { OrchestratorRunRecord } from "../../repositories/orchestrator-runs/index.js";
 import { ToolError, invalidInput } from "../utils/errors.js";
-import { toSimulationView, type SimulateTransactionResult } from "./simulate_transaction.js";
+import { toSimulationView, type SimulateTransactionResult } from "./propose_transaction.js";
 
 const MAX_LIST = 10;
 

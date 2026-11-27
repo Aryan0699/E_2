@@ -701,4 +701,24 @@ export const APP_MIGRATIONS: readonly Migration[] = [
       DROP TABLE IF EXISTS calculator_references;
     `),
   },
+  {
+    version: 31,
+    name: 'contract_references_chain_scoped',
+    // Scope contract_references by chain_id. Legacy rows retain chain_id = NULL rather than being
+    // blindly assigned to chain 1, and must be explicitly reassigned before chain-scoped lookup.
+    up: (db) => db.exec(`
+      CREATE TABLE contract_references_new (
+        name       TEXT    NOT NULL,
+        chain_id   INTEGER,
+        address    TEXT    NOT NULL,
+        created_at INTEGER NOT NULL
+      );
+      INSERT INTO contract_references_new (name, chain_id, address, created_at)
+        SELECT name, NULL, address, created_at FROM contract_references;
+      DROP TABLE contract_references;
+      ALTER TABLE contract_references_new RENAME TO contract_references;
+      CREATE UNIQUE INDEX contract_references_name_chain
+        ON contract_references(name, COALESCE(chain_id, -1));
+    `),
+  },
 ];

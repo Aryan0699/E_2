@@ -41,13 +41,11 @@ export function receiptResult(observations: Observation[]): WalletResult | null 
   const proposal = prepared.find((o) => o.tool === "propose_transaction" && object(o.result).status === "awaiting_signature");
   const latest = proposal ?? prepared.at(-1)!;
   const r = object(latest.result);
-  const dropped = Array.isArray(r.droppedSteps) && r.droppedSteps.length
-    ? `\nDropped steps: ${JSON.stringify(r.droppedSteps)}` : "";
-  if (!latest.failed && latest.tool === "propose_transaction" && typeof r.ticketId === "string" && r.ticketId) {
-    return { status: "completed", text: `Transaction proposal ready for review in Activity. Approve and sign in your wallet; nothing has been sent.\nTicket: ${r.ticketId}${dropped}` };
+  if (!latest.failed && latest.tool === "propose_transaction" && r.status === "awaiting_signature" && typeof r.ticketId === "string" && r.ticketId) {
+    return { status: "completed", text: `Transaction proposal ready for review in Activity. Approve and sign in your wallet; nothing has been sent.\nTicket: ${r.ticketId}` };
   }
-  if (!latest.failed && latest.tool === "simulate_transaction" && r.status === "simulation_passed" && typeof r.simulationId === "string") {
-    return { status: "completed", text: `Dry run passed. Nothing was proposed or sent.\nSimulation: ${r.simulationId}\n${JSON.stringify(r.simulation ?? {})}${dropped}` };
+  if (!latest.failed && latest.tool === "propose_transaction" && r.status === "simulation_passed" && typeof r.simulationId === "string") {
+    return { status: "completed", text: `Dry run passed. Nothing was proposed or sent.\nSimulation: ${r.simulationId}\n${JSON.stringify(r.simulation ?? {})}` };
   }
   const reason = object(r.error).code ?? r.reasonCode ?? r.errorCode ?? r.status ?? "UNKNOWN_OUTCOME";
   const detail = typeof r.message === "string" ? ` ${r.message}` : "";
@@ -147,6 +145,8 @@ export function createWalletAgent(opts: {
         if (signal.aborted) return { status: "cancelled", text: "Stopped. Check Activity before retrying any transaction." };
         // Never automatically repeat a run after tools might have acted.
         return receiptResult(observations) ?? { status: "failed", text: "The agent could not finish this request. Check the model configuration and try again." };
+      } finally {
+        server.clearBuffer();
       }
     },
   };

@@ -108,7 +108,11 @@ test("the host supplies context, request id, account and chain; the model cannot
     newRequestId: () => "host-request-1",
   });
 
-  const result = await tool("propose_transaction").run(MODEL_ARGS);
+  const conflict = await tool("propose_transaction").run(MODEL_ARGS);
+  assert.equal(conflict.isError, true);
+  assert.equal(payload(conflict)["error"]["code"], "INVALID_INPUT");
+
+  const result = await tool("propose_transaction").run({ steps: MODEL_ARGS.steps });
   assert.ok(!result.isError);
   assert.equal(payload(result)["status"], "awaiting_signature");
 
@@ -116,8 +120,8 @@ test("the host supplies context, request id, account and chain; the model cannot
   assert.ok(call);
   assert.deepEqual(call.context, CONTEXT);
   assert.equal(call.intent.requestId, "host-request-1");
-  assert.deepEqual(call.intent["account"], hostAccount, "the connected account wins over the model's");
-  assert.equal(call.intent.chainId, 11155111, "the connected chain wins over the model's");
+  assert.deepEqual(call.intent["account"], hostAccount, "the connected account applies by default");
+  assert.equal(call.intent.chainId, 11155111, "the connected chain applies by default");
   assert.equal((call.intent["steps"] as Array<{ data: string }>)[0]?.data, "0x", "a native transfer gets empty calldata");
   assert.equal(records.length, 1);
 
@@ -192,10 +196,10 @@ test("propose → stored run and ticket → status → the user approves in the 
   // The user approves in the app (HTTP → ExecutionService), not through a tool.
   const ticket = executionTicketStore.get("mcp-run-1", Date.now());
   assert.ok(ticket);
-  assert.ok(service.approve(ticket.id, { intentHash: ticket.intentHash }, CONTEXT).ok);
+  assert.ok(service.claimStep(ticket.id, { stepIndex: 1 }, CONTEXT).ok);
 
   const approved = payload(await tool("execution_status").run({ ticketId: "mcp-run-1" }));
-  assert.equal(approved["status"], "approved");
+  assert.equal(approved["status"], "executing");
 
   const visible = JSON.stringify([proposed, waiting, approved]).toLowerCase();
   for (const secret of [...SECRETS, ticket.intentHash]) assert.ok(!visible.includes(secret.toLowerCase()), secret);
@@ -298,7 +302,7 @@ test("stopped while saving: the ticket is saved but rejected, so it can never be
   assert.equal(ticket.status, "rejected");
   assert.equal(ticket.reasonCode, "run_cancelled");
   assert.equal(
-    realExecutionService().approve(ticket.id, { intentHash: ticket.intentHash }, CONTEXT).ok,
+    realExecutionService().claimStep(ticket.id, { stepIndex: 1 }, CONTEXT).ok,
     false,
     "a voided ticket cannot be approved",
   );

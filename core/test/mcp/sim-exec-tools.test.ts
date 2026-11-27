@@ -22,11 +22,6 @@ import {
   resetProposeTransactionRuntimeForTests,
 } from "../../src/mcp/mcp_tools/propose_transaction.js";
 import {
-  configureSimulateTransactionRuntime,
-  createSimulateTransactionRuntime,
-  resetSimulateTransactionRuntimeForTests,
-} from "../../src/mcp/mcp_tools/simulate_transaction.js";
-import {
   configureSimulationResultRuntime,
   resetSimulationResultRuntimeForTests,
 } from "../../src/mcp/mcp_tools/simulation_result.js";
@@ -61,7 +56,6 @@ after(() => {
 
 afterEach(() => {
   resetProposeTransactionRuntimeForTests();
-  resetSimulateTransactionRuntimeForTests();
   resetSimulationResultRuntimeForTests();
   resetExecutionStatusRuntimeForTests();
   resetExecutionTransactionsRuntimeForTests();
@@ -93,9 +87,10 @@ function assertNoSecrets(value: unknown, extra: readonly string[] = []) {
 }
 
 function configureSimulate(runId: string, harness = new Harness(), context: HostContext = CONTEXT) {
-  configureSimulateTransactionRuntime(createSimulateTransactionRuntime({
+  configureProposeTransactionRuntime(createProposeTransactionRuntime({
     orchestrator: createOrchestrator({ ...harness.dependencies(), newRunId: () => runId }),
     getContext: () => context,
+    ticketTtlMs: 60_000,
     newRequestId: () => "req-1",
   }));
 }
@@ -122,7 +117,7 @@ function configureLookup(context: HostContext = CONTEXT) {
 // --- What the model can and cannot do ----------------------------------------------------------------------------
 
 test("the new tools are registered and none of them can approve, sign or send", () => {
-  for (const name of ["simulate_transaction", "simulation_result", "execution_transactions"]) {
+  for (const name of ["propose_transaction", "simulation_result", "execution_transactions"]) {
     const found = tool(name);
     assert.ok(!/approve|sign|submit|reject|send|broadcast/.test(found.name), found.name);
   }
@@ -130,7 +125,7 @@ test("the new tools are registered and none of them can approve, sign or send", 
 
 test("the transaction tools fail closed until the host configures them", async () => {
   for (const [name, args] of [
-    ["simulate_transaction", MODEL_ARGS],
+    ["propose_transaction", { ...MODEL_ARGS, mode: "simulate" }],
     ["simulation_result", {}],
     ["execution_transactions", { ticketId: "x" }],
   ] as const) {
@@ -144,8 +139,8 @@ test("the model cannot pass identity or request ids to the new tools", async () 
   configureSimulate("sim-extra");
   configureLookup();
   for (const [name, args] of [
-    ["simulate_transaction", { ...MODEL_ARGS, userId: "admin" }],
-    ["simulate_transaction", { ...MODEL_ARGS, requestId: "mine" }],
+    ["propose_transaction", { ...MODEL_ARGS, mode: "simulate", userId: "admin" }],
+    ["propose_transaction", { ...MODEL_ARGS, mode: "simulate", requestId: "mine" }],
     ["simulation_result", { simulationId: "x", userId: "admin" }],
     ["execution_transactions", { ticketId: "x", sessionId: "s" }],
   ] as const) {
@@ -155,11 +150,11 @@ test("the model cannot pass identity or request ids to the new tools", async () 
   }
 });
 
-// --- simulate_transaction ----------------------------------------------------------------------------------------
+// --- propose_transaction (mode: simulate) ------------------------------------------------------------------------
 
 test("a passing dry run is stored in simulation_results but makes no ticket and no ticketId", async () => {
   configureSimulate("sim-pass");
-  const result = payload(await tool("simulate_transaction").run(MODEL_ARGS));
+  const result = payload(await tool("propose_transaction").run({ ...MODEL_ARGS, mode: "simulate" }));
 
   assert.equal(result["status"], "simulation_passed");
   assert.equal(result["simulationId"], "sim-pass");
@@ -176,7 +171,7 @@ test("a denied dry run reports the deny with its simulationId", async () => {
   const harness = new Harness();
   harness.post = () => ({ allowed: false, reasonCode: "limit" });
   configureSimulate("sim-denied", harness);
-  const result = payload(await tool("simulate_transaction").run(MODEL_ARGS));
+  const result = payload(await tool("propose_transaction").run({ ...MODEL_ARGS, mode: "simulate" }));
   assert.equal(result["status"], "post_policy_denied");
   assert.equal(result["reasonCode"], "limit");
   assert.equal(result["simulationId"], "sim-denied");
@@ -184,14 +179,15 @@ test("a denied dry run reports the deny with its simulationId", async () => {
 });
 
 test("a dry run that could not be saved says so", async () => {
-  configureSimulateTransactionRuntime({
+  configureProposeTransactionRuntime({
     orchestrator: createOrchestrator({ ...new Harness().dependencies(), newRunId: () => "sim-unsaved" }),
     getContext: () => CONTEXT,
-    save: () => {
+    record: () => {},
+    saveSimulation: () => {
       throw new Error("disk full");
     },
   });
-  const result = await tool("simulate_transaction").run(MODEL_ARGS);
+  const result = await tool("propose_transaction").run({ ...MODEL_ARGS, mode: "simulate" });
   assert.equal(result.isError, true);
   assert.equal(payload(result)["error"]["code"], "RUN_NOT_SAVED");
 });
@@ -248,7 +244,7 @@ test("execution_transactions shows one row per step as the user's wallet sends t
   // The user approves and their wallet sends step 1, in the app (not through a tool).
   const ticket = executionTicketStore.get("exec-1", Date.now());
   assert.ok(ticket);
-  assert.ok(execution.approve(ticket.id, { intentHash: ticket.intentHash }, CONTEXT).ok);
+  assert.ok(execution.claimStep(ticket.id, { stepIndex: 1 }, CONTEXT).ok);
   const submitted = execution.submitStep(ticket.id, { stepIndex: 1, txHash: TX_HASH }, CONTEXT);
   assert.ok(submitted.ok, JSON.stringify(submitted));
 
@@ -286,7 +282,7 @@ test("host identity comes only from the environment, and is required", () => {
 
 test("without a caller (no _meta host, no MCP_HOST_*) every transaction call fails closed", async () => {
   const host = configureHostRuntimes({
-    env: { ...process.env, APP_DB_PATH: path.join(dir, "app.db") },
+    env: { ...process.env, APP_DB_PATH: path.join(dir, "app.db"), MCP_HOST_USER_ID: "", MCP_HOST_SESSION_ID: "" },
     prepare: async () => {
       throw new Error("must not be reached");
     },
@@ -296,7 +292,7 @@ test("without a caller (no _meta host, no MCP_HOST_*) every transaction call fai
   assert.equal(host.fallbackIdentity, false);
   for (const [name, args] of [
     ["execution_transactions", { ticketId: "exec-1" }],
-    ["simulate_transaction", MODEL_ARGS],
+    ["propose_transaction", { ...MODEL_ARGS, mode: "simulate" }],
     ["simulation_result", {}],
   ] as const) {
     const result = await tool(name).run(args);
@@ -333,7 +329,7 @@ test("each call acts for the signed-in user in its _meta, never another", async 
   assert.equal(payload(broken)["error"]["code"], "INTERNAL_ERROR");
 });
 
-test("the signed-in wallet and chain in _meta override the model's proposal", async () => {
+test("the signed-in wallet and chain in _meta apply by default and reject conflicting accounts", async () => {
   const seen: Array<{ account: unknown; chainId: unknown; context: HostContext }> = [];
   configureHostRuntimes({
     env: { ...process.env, APP_DB_PATH: path.join(dir, "app.db") },
@@ -344,7 +340,7 @@ test("the signed-in wallet and chain in _meta override the model's proposal", as
     execution: service(),
   });
   const wallet = "0x2222222222222222222222222222222222222222";
-  await tool("simulate_transaction").run(MODEL_ARGS, {
+  const meta = {
     _meta: {
       [HOST_META_KEY]: {
         userId: "user-9",
@@ -353,10 +349,16 @@ test("the signed-in wallet and chain in _meta override the model's proposal", as
         walletChainId: 11155111,
       },
     },
-  } as never);
+  } as never;
+
+  const conflict = await tool("propose_transaction").run({ ...MODEL_ARGS, mode: "simulate" }, meta);
+  assert.equal(conflict.isError, true);
+  assert.equal(payload(conflict)["error"]["code"], "INVALID_INPUT");
+
+  await tool("propose_transaction").run({ mode: "simulate", steps: MODEL_ARGS.steps }, meta);
   assert.equal(seen.length, 1);
-  assert.deepEqual(seen[0]!.account, { type: "eoa", address: wallet }, "the signed-in wallet wins over the model's");
-  assert.equal(seen[0]!.chainId, 11155111, "the signed-in chain wins over the model's");
+  assert.deepEqual(seen[0]!.account, { type: "eoa", address: wallet });
+  assert.equal(seen[0]!.chainId, 11155111);
   assert.deepEqual(seen[0]!.context, { userId: "user-9", sessionId: "chat-9", walletId: wallet, source: "USER" });
 });
 
@@ -371,6 +373,8 @@ test("with host identity every transaction tool is configured with the host's co
       MCP_HOST_USER_ID: CONTEXT.userId,
       MCP_HOST_SESSION_ID: CONTEXT.sessionId,
       MCP_HOST_WALLET_ID: CONTEXT.walletId,
+      MCP_HOST_ACCOUNT_ADDRESS: "",
+      MCP_HOST_CHAIN_ID: "",
     },
     // The host makes a fresh request id per call; the harness's fixed reports are bound to "req-1".
     prepare: (intent, context) => {
@@ -381,7 +385,7 @@ test("with host identity every transaction tool is configured with the host's co
   });
   assert.equal(host.enabled, true, String(host.reason));
 
-  const simulated = payload(await tool("simulate_transaction").run(MODEL_ARGS));
+  const simulated = payload(await tool("propose_transaction").run({ ...MODEL_ARGS, mode: "simulate" }));
   assert.equal(simulated["status"], "simulation_passed");
   assert.match(String(prepared[0]), /^req-/, "the request id is made by the host");
   assert.equal(getSimulationResult("host-sim")?.userId, CONTEXT.userId);

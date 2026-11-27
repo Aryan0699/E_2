@@ -55,7 +55,6 @@ import {
 import { configureExecutionStatusRuntime } from "./mcp_tools/execution_status.js";
 import { configureExecutionTransactionsRuntime } from "./mcp_tools/execution_transactions.js";
 import { configureProposeTransactionRuntime, createProposeTransactionRuntime } from "./mcp_tools/propose_transaction.js";
-import { configureSimulateTransactionRuntime, createSimulateTransactionRuntime } from "./mcp_tools/simulate_transaction.js";
 import { configureSimulationResultRuntime } from "./mcp_tools/simulation_result.js";
 import { configureReferenceCalculatorRuntime } from "./mcp_tools/reference_calculator.js";
 import { configureResolveMcpRuntime, productionContactLookup } from "./mcp_tools/resolve.js";
@@ -65,7 +64,6 @@ import { currentCallHost } from "./host_context.js";
 
 export const TRANSACTION_TOOLS = [
   "propose_transaction",
-  "simulate_transaction",
   "simulation_result",
   "execution_status",
   "execution_transactions",
@@ -241,7 +239,6 @@ export function configureHostRuntimes(options: HostRuntimeOptions = {}): HostRun
     ticketTtlMs: config.execution.ticketTtlMs,
     execution,
   }));
-  configureSimulateTransactionRuntime(createSimulateTransactionRuntime({ orchestrator, getContext, getAccount, getChainId }));
   configureSimulationResultRuntime({
     getContext,
     get: (id) => getSimulationResult(id),
