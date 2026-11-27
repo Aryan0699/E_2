@@ -30,7 +30,9 @@ export interface RunnerDependencies {
   readonly wallet: WalletPort;
   readonly pending: PendingHashStore;
   /** Resolves with the first ticket update (current or future) that matches. */
-  readonly waitFor: (predicate: (update: TicketUpdate) => boolean) => Promise<TicketUpdate>;
+  readonly waitFor: (predicate: (update: TicketUpdate) => boolean) => Promise<TicketUpdate | undefined>;
+  /** May become aborted when the review screen closes. A wallet response already in flight is still reported. */
+  readonly reviewSignal?: AbortSignal;
   /** Progress for the screen. */
   readonly onProgress?: (progress: RunnerProgress) => void;
   /** Attempts to report a hash before giving up (network errors only). Default 5. */
@@ -48,6 +50,7 @@ export type RunnerProgress =
 
 export type RunnerOutcome =
   | { readonly outcome: 'succeeded'; readonly ticket: Ticket }
+  | { readonly outcome: 'paused' }
   /** The chain said no (reverted, or the wallet sent something else); `ticket.reasonCode` says why. */
   | { readonly outcome: 'failed'; readonly ticket: Ticket }
   /** The user declined in the wallet; the ticket was rejected so nothing else can be sent. */
@@ -118,6 +121,7 @@ export async function runTicket(start: TicketUpdate, deps: RunnerDependencies): 
         // Interrupted broadcast: never auto-resend an uncertain transaction.
         return { outcome: 'uncertain_broadcast', stepIndex };
       } else {
+        if (deps.reviewSignal?.aborted) return { outcome: 'paused' };
         if (wallet.chainId() !== request.chainId) {
           progress({ phase: 'switching_chain', stepIndex, chainId: request.chainId });
           try {
@@ -128,6 +132,7 @@ export async function runTicket(start: TicketUpdate, deps: RunnerDependencies): 
               : { outcome: 'uncertain_broadcast', stepIndex, error };
           }
         }
+        if (deps.reviewSignal?.aborted) return { outcome: 'paused' };
         const params = toSendParameters(request);
         progress({ phase: 'claiming', stepIndex });
         const claimResult = await api.claimStep(ticketId, stepIndex, claiming?.attemptId ?? undefined);
@@ -143,12 +148,17 @@ export async function runTicket(start: TicketUpdate, deps: RunnerDependencies): 
             return { outcome: 'preflight_failed', stepIndex, error };
           }
         }
+        if (deps.reviewSignal?.aborted) {
+          await api.releaseClaim(ticketId, stepIndex, attemptId).catch(() => undefined);
+          return { outcome: 'paused' };
+        }
         const authorization = await api.authorizeWallet(ticketId, stepIndex, attemptId).catch(() => undefined);
         if (!authorization) return { outcome: 'uncertain_broadcast', stepIndex };
         if (!authorization.ok) {
           await api.releaseClaim(ticketId, stepIndex, attemptId).catch(() => undefined);
           return { outcome: 'refused', code: authorization.code };
         }
+        if (deps.reviewSignal?.aborted) return { outcome: 'paused' };
         progress({ phase: 'waiting_for_wallet', stepIndex });
         try {
           txHash = await wallet.sendTransaction(params);
@@ -175,8 +185,11 @@ export async function runTicket(start: TicketUpdate, deps: RunnerDependencies): 
     // Only a notice about this very hash counts: an older notice (an earlier attempt) must not end this one.
     const aboutThis = (update: TicketUpdate) =>
       update.notice?.stepIndex === stepIndex && update.notice.txHash.toLowerCase() === txHash.toLowerCase();
-    current = await deps.waitFor((update) =>
+    if (deps.reviewSignal?.aborted) return { outcome: 'paused' };
+    const next = await deps.waitFor((update) =>
       update.ticket.executedSteps >= stepIndex || FINAL_STATUSES.has(update.ticket.status) || aboutThis(update));
+    if (!next || deps.reviewSignal?.aborted) return { outcome: 'paused' };
+    current = next;
     if (aboutThis(current) && current.ticket.executedSteps < stepIndex) return { outcome: 'not_for_ticket', stepIndex };
   }
 }

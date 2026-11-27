@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowUpRight, Filter } from "lucide-react";
 import { useResource } from "../hooks/useResource";
 import { transactionsService, type TransactionRecord } from "../services/transactionsService";
@@ -17,17 +17,23 @@ const TONE: Record<string, string> = {
 };
 
 /** The signed-in user's transactions (execution tickets), newest first. */
-export function ActivityPage() {
+export function ActivityPage({ revision = 0 }: { revision?: number } = {}) {
   return (
     <RequireSession page="Activity">
-      <Activity />
+      <Activity revision={revision} />
     </RequireSession>
   );
 }
 
-function Activity() {
+function Activity({ revision }: { revision: number }) {
   const { data, error, loading, reload } = useResource(transactionsService.list);
   const [status, setStatus] = useState("all");
+  const previousRevision = useRef(revision);
+  useEffect(() => {
+    if (previousRevision.current === revision) return;
+    previousRevision.current = revision;
+    void reload();
+  }, [revision, reload]);
   if (loading) return <Loading />;
   if (error) return <ErrorState error={error} retry={reload} />;
   const rows = (data ?? []).filter((t) => status === "all" || t.status === status);

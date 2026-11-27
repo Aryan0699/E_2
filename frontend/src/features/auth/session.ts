@@ -120,6 +120,18 @@ function getStorage(type: "local" | "session"): Storage | undefined {
 
 /** The session store supporting multiple wallets and chains across tabs (localStorage + sessionStorage). */
 export const sessionStore = {
+  subscribe(listener: () => void): () => void {
+    if (typeof window === "undefined" || typeof window.addEventListener !== "function") return () => undefined;
+    window.addEventListener("wallet-session-changed", listener);
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === null || event.key === MULTI_STORAGE_KEY || event.key === STORAGE_KEY) listener();
+    };
+    window.addEventListener("storage", onStorage);
+    return () => {
+      window.removeEventListener("wallet-session-changed", listener);
+      window.removeEventListener("storage", onStorage);
+    };
+  },
   load(address?: string, chainId?: number): AuthSession | undefined {
     const now = Date.now();
     const storages = [getStorage("local"), getStorage("session")];
@@ -250,6 +262,7 @@ export const sessionStore = {
 
     update(getStorage("local"));
     update(getStorage("session"));
+    if (typeof window !== "undefined") window.dispatchEvent?.(new Event("wallet-session-changed"));
   },
 
   clear(address?: string, chainId?: number): void {
@@ -299,5 +312,6 @@ export const sessionStore = {
 
     clearStorage(getStorage("local"));
     clearStorage(getStorage("session"));
+    if (typeof window !== "undefined") window.dispatchEvent?.(new Event("wallet-session-changed"));
   },
 };

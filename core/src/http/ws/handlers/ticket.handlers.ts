@@ -13,9 +13,13 @@ export const MAX_TICKET_SUBSCRIPTIONS = 10;
 const TicketPayload = z.strictObject({
   ticketId: z.string().regex(/^[A-Za-z0-9._:-]{1,128}$/, 'invalid ticket id'),
 });
+const VerifyStepPayload = z.strictObject({
+  ticketId: z.string().regex(/^[A-Za-z0-9._:-]{1,128}$/, 'invalid ticket id'),
+  stepIndex: z.number().int().min(1).max(10),
+});
 
 export interface TicketHandlerDeps {
-  readonly service: Pick<ExecutionService, 'getTicket'>;
+  readonly service: Pick<ExecutionService, 'getTicket' | 'verifyStep' | 'listSubmittedSteps'>;
   readonly events: ExecutionEvents;
 }
 
@@ -39,6 +43,24 @@ const key = (ticketId: string) => `ticket:${ticketId}`;
  * Approving, reporting a step and rejecting stay HTTP POSTs (idempotent, retried by the client).
  */
 export function createTicketHandlers(deps: TicketHandlerDeps): MessageHandler[] {
+  const watchSubmitted = defineHandler({
+    type: 'ticket.watch_submitted',
+    allowed: ['user'],
+    schema: z.strictObject({}),
+    handle({ conn, session }) {
+      if (!conn.hasSubscription('submitted-steps')) {
+        conn.addSubscription('submitted-steps', deps.events.subscribeUser(session.userId, ({ ticket, steps }) => {
+          conn.send({
+            type: 'ticket.submitted', ticketId: ticket.id,
+            steps: ticket.status === 'executing'
+              ? steps.filter((step) => step.status === 'submitted').map(({ stepIndex }) => ({ ticketId: ticket.id, stepIndex }))
+              : [],
+          });
+        }));
+      }
+      conn.send({ type: 'ticket.submitted', steps: deps.service.listSubmittedSteps(hostContextOf(session)) });
+    },
+  });
   const subscribe = defineHandler({
     type: 'ticket.subscribe',
     allowed: ['user'],
@@ -83,5 +105,38 @@ export function createTicketHandlers(deps: TicketHandlerDeps): MessageHandler[] 
     },
   });
 
-  return [subscribe, unsubscribe];
+  // Deduplicate overlapping verification requests for the same (ticketId, stepIndex).
+  const inFlightVerify = new Map<string, Promise<void>>();
+  const verifyStep = defineHandler({
+    type: 'ticket.verify_step',
+    allowed: ['user'],
+    schema: VerifyStepPayload,
+    async handle({ conn, session, payload, messageId }) {
+      const ctx = hostContextOf(session);
+      const snapshot = deps.service.getTicket(payload.ticketId, ctx);
+      if (!snapshot.ok) throw new HttpError(STATUS_BY_CODE[snapshot.code] ?? 400, snapshot.code.toUpperCase());
+
+      const verifyKey = `${payload.ticketId}#${payload.stepIndex}`;
+      let running = inFlightVerify.get(verifyKey);
+      if (!running) {
+        running = deps.service.verifyStep({ ticketId: payload.ticketId, stepIndex: payload.stepIndex })
+          .then(() => undefined)
+          .finally(() => inFlightVerify.delete(verifyKey));
+        inFlightVerify.set(verifyKey, running);
+      }
+      await running;
+
+      const latest = deps.service.getTicket(payload.ticketId, ctx);
+      if (latest.ok) {
+        conn.send({
+          type: 'ticket.update',
+          replyTo: messageId,
+          ticketId: payload.ticketId,
+          update: { ticket: latest.ticket, steps: latest.steps },
+        });
+      }
+    },
+  });
+
+  return [subscribe, unsubscribe, verifyStep, watchSubmitted];
 }

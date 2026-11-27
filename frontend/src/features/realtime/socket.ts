@@ -30,6 +30,11 @@ export interface TicketSubscriber {
   onError(code: string): void;
 }
 
+export interface SubmittedStepRef {
+  readonly ticketId: string;
+  readonly stepIndex: number;
+}
+
 export interface RealtimeClientOptions {
   readonly url: string;
   /** The current session token, or undefined when signed out. */
@@ -58,6 +63,8 @@ export class RealtimeClient {
   /** Message id of a pending subscribe → its ticket, to route an error reply. */
   readonly #pending = new Map<string, string>();
   readonly #connectionListeners = new Set<(connected: boolean) => void>();
+  readonly #verificationReplies = new Map<string, () => void>();
+  #submittedListener: ((steps: readonly SubmittedStepRef[], ticketId?: string) => void) | undefined;
   #socket: SocketLike | undefined;
   #authed = false;
   #nextId = 0;
@@ -89,6 +96,25 @@ export class RealtimeClient {
     return () => this.#unsubscribe(ticketId, subscriber);
   }
 
+  /** Triggers a bounded on-chain verification check for a submitted step. */
+  verifyStep(ticketId: string, stepIndex: number): Promise<void> {
+    const id = this.#authed ? this.#send("ticket.verify_step", { ticketId, stepIndex }) : undefined;
+    if (!id) return Promise.resolve();
+    return new Promise((resolve) => {
+      this.#verificationReplies.set(id, () => {
+        this.#verificationReplies.delete(id);
+        resolve();
+      });
+    });
+  }
+
+  watchSubmitted(listener: (steps: readonly SubmittedStepRef[], ticketId?: string) => void): void {
+    this.#submittedListener = listener;
+    this.#stopped = false;
+    if (this.#authed) this.#send("ticket.watch_submitted", {});
+    this.#ensureOpen();
+  }
+
   /** Called with true once signed in on a connection, false when it drops. Returns the function that stops it. */
   onConnection(listener: (connected: boolean) => void): () => void {
     this.#connectionListeners.add(listener);
@@ -100,6 +126,9 @@ export class RealtimeClient {
   close(): void {
     this.#stopped = true;
     clearTimeout(this.#retryTimer);
+    this.#retryTimer = undefined;
+    this.#submittedListener = undefined;
+    for (const finish of this.#verificationReplies.values()) finish();
     this.#tickets.clear();
     this.#pending.clear();
     this.#socket?.close(1000, "client closed");
@@ -114,10 +143,11 @@ export class RealtimeClient {
     if (entry.subscribers.size > 0) return;
     this.#tickets.delete(ticketId);
     if (this.#authed && !entry.final) this.#send("ticket.unsubscribe", { ticketId });
-    if (this.#tickets.size === 0) {
+    if (this.#tickets.size === 0 && !this.#submittedListener) {
       // Nothing left to follow: close instead of holding a connection open.
       this.#stopped = true;
       clearTimeout(this.#retryTimer);
+      this.#retryTimer = undefined;
       this.#socket?.close(1000, "idle");
       this.#socket = undefined;
       this.#setAuthed(false);
@@ -135,7 +165,9 @@ export class RealtimeClient {
     const socket = create(this.#options.url);
     this.#socket = socket;
     socket.onopen = () => this.#send("auth", { token });
-    socket.onmessage = (event) => this.#onMessage(event.data);
+    socket.onmessage = (event) => {
+      if (this.#socket === socket) this.#onMessage(event.data);
+    };
     socket.onerror = () => undefined; // a close event always follows
     socket.onclose = (event) => this.#onClose(socket, event.code);
   }
@@ -147,11 +179,23 @@ export class RealtimeClient {
     } catch {
       return;
     }
+    const replyTo = message["replyTo"];
+    if (typeof replyTo === "string" && (message["type"] === "ticket.update" || message["type"] === "error")) {
+      this.#verificationReplies.get(replyTo)?.();
+    }
     switch (message["type"]) {
       case "auth.ok": {
         this.#retryMs = this.#options.retryMs ?? 1_000;
         this.#setAuthed(true);
+        if (this.#submittedListener) this.#send("ticket.watch_submitted", {});
         for (const [ticketId, entry] of this.#tickets) if (!entry.final) this.#sendSubscribe(ticketId);
+        return;
+      }
+      case "ticket.submitted": {
+        if (Array.isArray(message["steps"])) {
+          this.#submittedListener?.(message["steps"] as SubmittedStepRef[],
+            typeof message["ticketId"] === "string" ? message["ticketId"] : undefined);
+        }
         return;
       }
       case "ticket.update": {
@@ -190,11 +234,12 @@ export class RealtimeClient {
     this.#socket = undefined;
     this.#pending.clear();
     this.#setAuthed(false);
+    for (const finish of this.#verificationReplies.values()) finish();
     if (AUTH_CLOSE_CODES.has(code)) {
       this.#options.onAuthLost?.(code === 4410 ? "SESSION_ENDED" : "TOKEN_INVALID");
       return;
     }
-    if (this.#stopped || this.#tickets.size === 0) return;
+    if (this.#stopped || (this.#tickets.size === 0 && !this.#submittedListener)) return;
     const delay = this.#retryMs;
     this.#retryMs = Math.min(this.#options.maxRetryMs ?? 10_000, this.#retryMs * 2);
     this.#retryTimer = setTimeout(() => {

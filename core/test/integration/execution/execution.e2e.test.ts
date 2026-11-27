@@ -28,9 +28,11 @@ import { closeDatabase, initDatabase } from '../../../src/db/index.js';
 import type { TransactionRequest } from '../../../src/domain/transaction-request.js';
 import {
   createExecutionRequestHandler,
-  createExecutionRuntime,
+  createExecutionService,
+  createInProcessExecutionEvents,
   createViemExecutionVerifier,
-  type ExecutionRuntime,
+  type ExecutionEvents,
+  type ExecutionService,
   recordPreparedRun,
 } from '../../../src/execution/index.js';
 import { createTicketHandlers, hostContextOf } from '../../../src/http/ws/handlers/ticket.handlers.js';
@@ -57,7 +59,7 @@ let CONTEXT: HostContext;
 
 let chain: SourceChain;
 let dir: string;
-let runtime: ExecutionRuntime;
+let runtime: { readonly service: ExecutionService; readonly events: ExecutionEvents };
 let auth: Auth;
 let server: Server;
 let ws: WebSocketHandle;
@@ -74,8 +76,10 @@ before(async () => {
   initDatabase({ config, logger: testLogger(config), keyProvider: new StaticKeyProvider() });
   reader = createPublicClient({ chain: foundry, transport: http(chain.rpcUrl), pollingInterval: 50 });
   const client = reader;
-  runtime = createExecutionRuntime({
+  const events = createInProcessExecutionEvents();
+  const service = createExecutionService({
     store: executionTicketStore,
+    events,
     verifier: createViemExecutionVerifier({
       clientFor: (chainId) => (chainId === 31337 ? client : undefined),
       confirmations: 1,
@@ -83,9 +87,8 @@ before(async () => {
       pollingIntervalMs: 50,
     }),
     logger: null,
-    retryDelayMs: () => 50,
   });
-  runtime.watcher.start();
+  runtime = { service, events };
   // The API host's pieces, as src/http/server.ts wires them: ticket routes behind the Bearer token, live updates on /ws.
   auth = new Auth({ domain: DOMAIN, chainIds: [31337], client: createPublicClient({ transport: http(chain.rpcUrl) }) });
   const tickets = createExecutionRequestHandler({
@@ -128,7 +131,6 @@ after(async () => {
   if (!RUN) return;
   await ws.close();
   await new Promise<void>((resolve) => server.close(() => resolve()));
-  await runtime.watcher.stop();
   closeDatabase();
   fs.rmSync(dir, { recursive: true, force: true });
   await chain.stop();
@@ -178,7 +180,9 @@ async function subscribe(ticketId: string) {
   let wake: (() => void) | undefined;
   socket.on('message', (data) => {
     const message = JSON.parse(String(data)) as Record<string, any>;
-    if (message['type'] === 'ticket.update' && message['ticketId'] === ticketId) queue.push(message['update']);
+    if (message['type'] === 'ticket.update' && message['ticketId'] === ticketId && !String(message['replyTo'] ?? '').startsWith('v-')) {
+      queue.push(message['update']);
+    }
     if (message['type'] === 'error') queue.push({ error: message['code'] });
     wake?.();
   });
@@ -199,6 +203,9 @@ async function subscribe(ticketId: string) {
     async until(predicate: (update: Record<string, any>) => boolean) {
       for (let update = await next(); update; update = await next()) if (predicate(update)) return update;
       return undefined;
+    },
+    verifyStep: (stepIndex: number) => {
+      socket.send(JSON.stringify({ id: `v-${stepIndex}`, type: 'ticket.verify_step', payload: { ticketId, stepIndex } }));
     },
     close: () => socket.close(),
   };
@@ -248,6 +255,8 @@ test('claim → the wallet sends each step → 202 → verified on chain → pus
     const attemptId = await authorizeStep(url, request.stepIndex === 1);
     const txHash = await sendFromWallet(request);
     assert.equal((await post(url, { txHash, attemptId })).status, 202);
+    assert.equal((await post(url, { txHash, attemptId })).status, 202, 'recover a lost submit response');
+    events.verifyStep(request.stepIndex);
     const confirmed = await events.until((event) => event['ticket']['executedSteps'] === request.stepIndex);
     assert.ok(confirmed, `step ${request.stepIndex} confirmed over the WebSocket`);
   }
@@ -284,6 +293,7 @@ test('if the wallet sends something else, the ticket fails and says what differe
   const attemptId = await authorizeStep(`${api}/tickets/${ticket.id}/steps/1`);
   const txHash = await sendFromWallet({ ...ticket.transactionRequests[0]!, value: '1' });
   await post(`${api}/tickets/${ticket.id}/steps/1`, { txHash, attemptId });
+  events.verifyStep(1);
   const failed = await events.until((event) => event['ticket']['status'] === 'failed');
   assert.equal(failed?.['ticket']['reasonCode'], 'tx_mismatch_value');
   events.close();
@@ -298,6 +308,7 @@ test('a transaction from before the simulation cannot be passed off as a step', 
   const events = await subscribe(ticket.id);
   const attemptId = await authorizeStep(`${api}/tickets/${ticket.id}/steps/1`);
   await post(`${api}/tickets/${ticket.id}/steps/1`, { txHash: old, attemptId });
+  events.verifyStep(1);
   const released = await events.until((event) => event['notice'] !== undefined);
   assert.deepEqual(released?.['notice'], { stepIndex: 1, code: 'tx_not_for_ticket', txHash: old.toLowerCase() });
   assert.equal(released?.['ticket']['executedSteps'], 0);

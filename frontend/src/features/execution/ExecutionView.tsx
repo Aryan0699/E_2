@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useConnect, useConnection, useConnectors } from "wagmi";
 
 import { appConfig } from "../../config/env";
@@ -7,6 +7,7 @@ import { RealtimeClient } from "../realtime/socket";
 import { wagmiConfig } from "../wallet/wagmi";
 import { createExecutionApi } from "./api";
 import { ExecutionPanel } from "./ExecutionPanel";
+import { watchSubmittedSteps } from "./useTicket";
 import "./execution.css";
 
 /** The ticket named by ?ticket=<id> (the assistant links here), or "" when there is none. */
@@ -19,8 +20,8 @@ export function ticketIdFromUrl(): string {
  * authorizes REST and the WebSocket) → what the simulation found, approve, each step from the wallet, with live
  * progress over the WebSocket. Opens ?ticket=<id>, or asks for an id.
  */
-export function ExecutionView({ onClose }: { onClose?: () => void }) {
-  if (!wagmiConfig) {
+export function ExecutionView({ onClose, execution }: { onClose?: () => void; execution?: ReturnType<typeof useExecutionSession> }) {
+  if (!wagmiConfig || !execution) {
     return (
       <div className="execution-view">
         <p className="notice warn">
@@ -30,17 +31,14 @@ export function ExecutionView({ onClose }: { onClose?: () => void }) {
       </div>
     );
   }
-  return <SignedInExecution onClose={onClose} />;
+  return <SignedInExecution onClose={onClose} execution={execution} />;
 }
 
-function SignedInExecution({ onClose }: { onClose?: () => void }) {
-  const { address, isConnected } = useConnection();
-  const connectors = useConnectors();
-  const connect = useConnect();
+export function useExecutionSession() {
   const auth = useAuthSession();
   const token = auth.session?.token;
-  const [ticketId, setTicketId] = useState(ticketIdFromUrl);
-  const [draft, setDraft] = useState("");
+  const [activityRevision, setActivityRevision] = useState(0);
+  const refreshActivity = useCallback(() => setActivityRevision((revision) => revision + 1), []);
 
   const api = useMemo(
     () =>
@@ -56,7 +54,18 @@ function SignedInExecution({ onClose }: { onClose?: () => void }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- signOut is stable; the socket follows the token only
     [token],
   );
-  useEffect(() => () => client?.close(), [client]);
+  useEffect(() => client && watchSubmittedSteps(client, refreshActivity), [client, refreshActivity]);
+  return { auth, api, client, activityRevision };
+}
+
+function SignedInExecution({ onClose, execution }: { onClose?: () => void; execution: ReturnType<typeof useExecutionSession> }) {
+  const { address, isConnected } = useConnection();
+  const connectors = useConnectors();
+  const connect = useConnect();
+  const { auth, api, client } = execution;
+  const token = auth.session?.token;
+  const [ticketId, setTicketId] = useState(ticketIdFromUrl);
+  const [draft, setDraft] = useState("");
 
   const back = onClose && (
     <div className="row">

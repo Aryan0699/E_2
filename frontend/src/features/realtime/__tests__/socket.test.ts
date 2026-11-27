@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, test, vi } from "vitest";
 
-import { openTicketStream } from "../../execution/events";
+import { openTicketStream, watchSubmittedSteps } from "../../execution/useTicket";
 import type { TicketStatus, TicketUpdate } from "../../execution/types";
 import { RealtimeClient, type SocketLike } from "../socket";
 
@@ -85,6 +85,45 @@ function signIn(socket = sockets.at(-1)!) {
   assert.deepEqual(auth["payload"], { token: "tok" });
   socket.receive({ type: "auth.ok", replyTo: auth["id"] });
 }
+
+test("submitted steps verify outside review, back off, and resume from a reconnect snapshot", async () => {
+  const stop = watchSubmittedSteps(client);
+  const socket = sockets[0]!;
+  signIn(socket);
+  assert.ok(socket.last("ticket.watch_submitted"));
+  const steps = [{ ticketId: "t1", stepIndex: 1 }];
+  socket.receive({ type: "ticket.submitted", steps });
+  const first = socket.last("ticket.verify_step")!;
+  assert.deepEqual(first.payload, steps[0]);
+  socket.receive({ type: "ticket.submitted", ticketId: "t1", steps });
+  await vi.advanceTimersByTimeAsync(5_000);
+  assert.equal(socket.last("ticket.verify_step")?.id, first.id);
+
+  // The reply can be a pending snapshot without a separate ticket event.
+  socket.receive({ type: "ticket.update", replyTo: first.id, ticketId: "t1", update: update("t1", "executing") });
+  await vi.advanceTimersByTimeAsync(999);
+  assert.equal(socket.last("ticket.verify_step")?.id, first.id);
+  await vi.advanceTimersByTimeAsync(1);
+  const second = socket.last("ticket.verify_step")!;
+  assert.notEqual(second.id, first.id);
+  socket.receive({ type: "ticket.update", replyTo: second.id, ticketId: "t1", update: update("t1", "executing") });
+  await vi.advanceTimersByTimeAsync(1_999);
+  assert.equal(socket.last("ticket.verify_step")?.id, second.id);
+  socket.drop();
+  await vi.advanceTimersByTimeAsync(100);
+  const reconnected = sockets[1]!;
+  signIn(reconnected);
+  assert.ok(reconnected.last("ticket.watch_submitted"));
+  reconnected.receive({ type: "ticket.submitted", steps });
+  const resumed = reconnected.last("ticket.verify_step")!;
+  assert.deepEqual(resumed.payload, steps[0]);
+  reconnected.receive({ type: "ticket.submitted", ticketId: "t1", steps: [] });
+  reconnected.receive({ type: "ticket.update", replyTo: resumed.id, ticketId: "t1", update: update("t1", "succeeded") });
+  await vi.advanceTimersByTimeAsync(30_000);
+  assert.equal(reconnected.last("ticket.verify_step")?.id, resumed.id);
+  assert.equal(socket.last("ticket.verify_step")?.id, second.id);
+  stop();
+});
 
 test("authenticates first, then subscribes; updates reach the subscriber", () => {
   const seen: TicketUpdate[] = [];

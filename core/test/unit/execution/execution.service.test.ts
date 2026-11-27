@@ -88,7 +88,6 @@ async function setup(store = executionTicketStore) {
     now: () => clock,
     logger: null,
     events,
-    onStepSubmitted: (ref) => submitted.push(ref),
   });
   const id = ticket.id;
   /** What the client and the watcher do together: report the hash, then the chain is checked. */

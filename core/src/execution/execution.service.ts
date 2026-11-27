@@ -82,7 +82,6 @@ export interface ExecutionServiceDependencies {
   readonly logger?: Logger | null;
   /** Every ticket change is published here (e.g. to WebSocket subscribers). */
   readonly events?: ExecutionEvents;
-  readonly onStepSubmitted?: (ref: { readonly ticketId: string; readonly stepIndex: number }) => void;
 }
 
 /**
@@ -90,7 +89,7 @@ export interface ExecutionServiceDependencies {
  *
  *   approve(intentHash)            awaiting_approval → approved           the user accepts exactly what was checked
  *   submitStep(stepIndex, txHash)  approved/executing → executing          the wallet sent step N; returns at once
- *   verifyStep(stepIndex)          executing → executing/succeeded/failed  background: the chain decides
+ *   verifyStep(stepIndex)          executing → executing/succeeded/failed  the chain decides
  *   reject(reasonCode)             → rejected                             the user declined (review screen or wallet)
  *
  * It never signs or sends: the user's wallet does. Every call is checked against the trusted host context (the
@@ -98,16 +97,18 @@ export interface ExecutionServiceDependencies {
  * are returned as codes, never thrown.
  */
 export class ExecutionService {
+  listSubmittedSteps(context: HostContext) {
+    return this.#store.listSubmittedSteps(context.userId);
+  }
+
   readonly #store: ExecutionTicketStore;
   readonly #verifier: ExecutionVerifier;
   readonly #now: () => number;
   readonly #log: Logger | undefined;
   readonly #events: ExecutionEvents | undefined;
-  readonly #onStepSubmitted: ExecutionServiceDependencies['onStepSubmitted'];
 
   constructor(dependencies: ExecutionServiceDependencies) {
     this.#events = dependencies.events;
-    this.#onStepSubmitted = dependencies.onStepSubmitted;
     this.#store = dependencies.store;
     this.#verifier = dependencies.verifier;
     this.#now = dependencies.now ?? (() => Date.now());
@@ -274,13 +275,12 @@ export class ExecutionService {
     this.#log?.info({ ticketId: ticket.id, action: 'submit', stepIndex, status: ticket.status }, 'execution step submitted');
     const response = this.#ok(ticket);
     this.#publish(response);
-    this.#onStepSubmitted?.({ ticketId: ticket.id, stepIndex });
     return response;
   }
 
   /**
-   * Checks one submitted step on chain and records the outcome. Called by the StepWatcher, never by the user: it
-   * takes no host context and only acts on a step that is still waiting.
+   * Checks one submitted step on chain and records the outcome. The WebSocket handler checks ownership
+   * before calling it. Only a step that is still waiting can be settled.
    *
    * - `settled`: confirmed, reverted or mismatch recorded; the ticket moved (succeeded / executing / failed).
    * - `released`: the reported hash is unrelated; the authorized attempt remains blocked for reconciliation.

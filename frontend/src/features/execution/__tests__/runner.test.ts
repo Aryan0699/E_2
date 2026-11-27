@@ -194,6 +194,39 @@ test('approves, then sends every step unchanged, one at a time, until succeeded'
   assert.equal(wallet.sent[0]?.account, '0x1111111111111111111111111111111111111111');
 });
 
+test('leaving review still reports an open wallet response and never prompts for the next step', async () => {
+  const backend = new FakeBackend();
+  const wallet = new FakeWallet();
+  const review = new AbortController();
+  const send = wallet.sendTransaction;
+  wallet.sendTransaction = async (params) => {
+    review.abort();
+    return send(params);
+  };
+  const outcome = await runTicket(backend.update, { ...deps(backend, wallet), reviewSignal: review.signal });
+  assert.equal(outcome.outcome, 'paused');
+  assert.equal(wallet.sent.length, 1);
+  assert.ok(backend.calls.some((call) => call.startsWith('submit:1:')));
+  assert.ok(!backend.calls.includes('claim:2'));
+});
+
+test('a verification update received after leaving review cannot open the next wallet prompt', async () => {
+  const backend = new FakeBackend();
+  const wallet = new FakeWallet();
+  const review = new AbortController();
+  const outcome = await runTicket(backend.update, {
+    ...deps(backend, wallet), reviewSignal: review.signal,
+    waitFor: async (predicate) => {
+      const update = await backend.waitFor(predicate);
+      review.abort();
+      return update;
+    },
+  });
+  assert.equal(outcome.outcome, 'paused');
+  assert.equal(wallet.sent.length, 1);
+  assert.ok(!backend.calls.includes('claim:2'));
+});
+
 test('the wrong connected account sends nothing', async () => {
   const backend = new FakeBackend();
   const wallet = new FakeWallet();

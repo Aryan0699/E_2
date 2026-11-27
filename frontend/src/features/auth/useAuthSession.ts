@@ -30,6 +30,10 @@ export function useAuthSession(): AuthSessionState {
     }
   }, [address, chainId]);
 
+  useEffect(() => sessionStore.subscribe(() => {
+    setStored(address ? sessionStore.load(address, chainId) : undefined);
+  }), [address, chainId]);
+
   const run = useCallback(async () => {
     if (!address || chainId === undefined) {
       setError("Connect your wallet first.");

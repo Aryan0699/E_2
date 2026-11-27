@@ -6,7 +6,6 @@ export {
   getExecutionResult,
   getExecutionTicket,
   listExecutionResults,
-  listPendingTicketSteps,
   listTicketSteps,
   releaseTicketStep,
   settleTicketStep,

@@ -9,14 +9,14 @@ export interface TicketUpdate {
   readonly steps: readonly ExecutionStepRecord[];
   /**
    * Set when something happened that the state alone does not show: a reported transaction turned out not to be
-   * for this ticket (the step is free again and the right hash can be sent). `txHash` names the transaction it is
+   * for this ticket. The step remains in `signing` until the correct hash is reported. `txHash` names the transaction it is
    * about, so a client can tell it apart from an earlier notice.
    */
   readonly notice?: { readonly stepIndex: number; readonly code: 'tx_not_for_ticket'; readonly txHash: string };
 }
 
 /**
- * Fan-out of ticket updates to whoever is watching a ticket (e.g. an SSE stream). The database stays the source of
+ * Fan-out of ticket updates to WebSocket subscribers. The database stays the source of
  * truth: an update is a nudge with a snapshot, and a new listener reads the current state first.
  *
  * In-process is enough while the app database is one SQLite file (one instance). Several instances would need an
@@ -26,13 +26,26 @@ export interface ExecutionEvents {
   publish(update: TicketUpdate): void;
   /** Returns the unsubscribe function. */
   subscribe(ticketId: string, listener: (update: TicketUpdate) => void): () => void;
+  subscribeUser(userId: string, listener: (update: TicketUpdate) => void): () => void;
 }
 
 export function createInProcessExecutionEvents(): ExecutionEvents & { listenerCount(ticketId?: string): number } {
   const listeners = new Map<string, Set<(update: TicketUpdate) => void>>();
+  function subscribe(key: string, listener: (update: TicketUpdate) => void) {
+    const set = listeners.get(key) ?? new Set<(update: TicketUpdate) => void>();
+    listeners.set(key, set);
+    set.add(listener);
+    return () => {
+      set.delete(listener);
+      if (set.size === 0 && listeners.get(key) === set) listeners.delete(key);
+    };
+  }
   return {
     publish(update) {
-      for (const listener of [...(listeners.get(update.ticket.id) ?? [])]) {
+      for (const listener of [
+        ...(listeners.get(`ticket:${update.ticket.id}`) ?? []),
+        ...(listeners.get(`user:${update.ticket.userId}`) ?? []),
+      ]) {
         try {
           listener(update);
         } catch {
@@ -40,21 +53,10 @@ export function createInProcessExecutionEvents(): ExecutionEvents & { listenerCo
         }
       }
     },
-    subscribe(ticketId, listener) {
-      let set = listeners.get(ticketId);
-      if (!set) {
-        set = new Set();
-        listeners.set(ticketId, set);
-      }
-      set.add(listener);
-      return () => {
-        const current = listeners.get(ticketId);
-        current?.delete(listener);
-        if (current?.size === 0) listeners.delete(ticketId);
-      };
-    },
+    subscribe: (ticketId, listener) => subscribe(`ticket:${ticketId}`, listener),
+    subscribeUser: (userId, listener) => subscribe(`user:${userId}`, listener),
     listenerCount(ticketId) {
-      if (ticketId !== undefined) return listeners.get(ticketId)?.size ?? 0;
+      if (ticketId !== undefined) return listeners.get(`ticket:${ticketId}`)?.size ?? 0;
       let total = 0;
       for (const set of listeners.values()) total += set.size;
       return total;

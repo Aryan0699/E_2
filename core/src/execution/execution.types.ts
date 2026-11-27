@@ -13,7 +13,13 @@ import type { TransactionRequest } from '../domain/transaction-request.js';
  */
 
 /** Where tickets and their step records live. The SQLite repository (`executionTicketStore`) fits this shape. */
+export interface SubmittedStepRef {
+  readonly ticketId: string;
+  readonly stepIndex: number;
+}
+
 export interface ExecutionTicketStore {
+  listSubmittedSteps(userId: string): readonly SubmittedStepRef[];
   atomic<T>(operation: () => T): T;
   authorizeWallet(ticketId: string, stepIndex: number, attemptId: string): boolean;
   releaseAttempt(ticketId: string, stepIndex: number, attemptId: string, authorized: boolean): boolean;
@@ -28,8 +34,6 @@ export interface ExecutionTicketStore {
     readonly now?: number;
   }): ExecutionTicket | undefined;
   listSteps(ticketId: string): ExecutionStepRecord[];
-  /** Steps awaiting on-chain verification, including after restart. */
-  listPendingSteps(): ExecutionStepRecord[];
   claimForBroadcast(input: {
     readonly attemptId: string;
     readonly replaces?: string;

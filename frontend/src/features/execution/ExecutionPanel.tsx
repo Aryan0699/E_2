@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { formatUnits } from 'viem';
 import { useConnect, useConnection, useConnectors, usePublicClient, useSendTransaction, useSwitchChain } from 'wagmi';
 
@@ -73,6 +73,12 @@ export function ExecutionPanel({
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<RunnerProgress>();
   const [outcome, setOutcome] = useState<RunnerOutcome>();
+  const review = useRef<AbortController | undefined>(undefined);
+  useLayoutEffect(() => {
+    const controller = new AbortController();
+    review.current = controller;
+    return () => controller.abort();
+  }, [ticketId]);
   const [recoveryHash, setRecoveryHash] = useState('');
   const now = useNow(1_000);
 
@@ -126,10 +132,12 @@ export function ExecutionPanel({
   const cancelLabel = !nothingSent ? 'Cancel the rest' : 'Decline';
 
   async function run(start: TicketUpdate) {
+    const reviewSignal = review.current?.signal;
+    if (busy || !reviewSignal || reviewSignal.aborted) return;
     setBusy(true);
     setOutcome(undefined);
     try {
-      setOutcome(await runTicket(start, { api, wallet, pending: pendingStore, waitFor, onProgress: setProgress }));
+      setOutcome(await runTicket(start, { api, wallet, pending: pendingStore, waitFor, reviewSignal, onProgress: setProgress }));
     } finally {
       setBusy(false);
       setProgress(undefined);
@@ -333,6 +341,8 @@ function Notice({ children, tone }: { readonly children: React.ReactNode; readon
 
 function OutcomeNotice({ outcome }: { readonly outcome: RunnerOutcome }) {
   switch (outcome.outcome) {
+    case 'paused':
+      return null;
     case 'succeeded':
       return <Notice>All steps are confirmed on chain.</Notice>;
     case 'failed':

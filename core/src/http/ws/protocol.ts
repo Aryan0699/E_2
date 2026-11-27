@@ -37,6 +37,12 @@ export const AuthPayload = z.strictObject({
 /** Every server → client message. Extend this union as handlers are added. */
 export type ServerMessage =
   | {
+    readonly type: 'ticket.submitted';
+    readonly steps: readonly { readonly ticketId: string; readonly stepIndex: number }[];
+    /** A delta replaces this ticket's submitted steps. Without a ticket id this is the full snapshot. */
+    readonly ticketId?: string;
+  }
+  | {
     readonly type: 'auth.ok';
     readonly replyTo: string;
     readonly expiresAt: number;

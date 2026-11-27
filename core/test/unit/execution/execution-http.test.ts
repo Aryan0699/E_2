@@ -8,8 +8,10 @@ import { after, before, test } from 'node:test';
 import { closeDatabase, initDatabase } from '../../../src/db/index.js';
 import {
   createExecutionHttpServer,
-  createExecutionRuntime,
-  type ExecutionRuntime,
+  createExecutionService,
+  createInProcessExecutionEvents,
+  type ExecutionEvents,
+  type ExecutionService,
   type Verification,
   type VerifyInput,
   recordPreparedRun,
@@ -31,7 +33,7 @@ const verifier = {
 };
 
 let dir: string;
-let runtime: ExecutionRuntime;
+let runtime: { readonly service: ExecutionService; readonly events: ExecutionEvents };
 let http: ReturnType<typeof createExecutionHttpServer>;
 let base: string;
 
@@ -40,8 +42,9 @@ before(async () => {
   const config = testConfig({ APP_DB_PATH: path.join(dir, 'app.db') });
   initDatabase({ config, logger: testLogger(config), keyProvider: new StaticKeyProvider() });
   const { executionTicketStore } = await import('../../../src/repositories/execution-tickets/index.js');
-  runtime = createExecutionRuntime({ store: executionTicketStore, verifier, logger: null, retryDelayMs: () => 20 });
-  runtime.watcher.start();
+  const events = createInProcessExecutionEvents();
+  const service = createExecutionService({ store: executionTicketStore, verifier, events, logger: null });
+  runtime = { service, events };
   http = createExecutionHttpServer({
     service: runtime.service,
     // Test stand-in for the host's session: the user id comes from a header.
@@ -59,7 +62,6 @@ before(async () => {
 
 after(async () => {
   await http.close();
-  await runtime.watcher.stop();
   closeDatabase();
   fs.rmSync(dir, { recursive: true, force: true });
 });
@@ -175,15 +177,14 @@ test('CORS: only allowed origins get access headers; preflight is answered', asy
   assert.match(preflight.headers.get('access-control-allow-methods') ?? '', /POST/);
 });
 
-test('a step left waiting is resumed by a new watcher (restart)', async () => {
+test('a step left waiting is reconciled by verifyStep', async () => {
   const { id } = await newTicket();
   const attemptId = await authorizeFirstStep(id);
-  await runtime.watcher.stop();
   const txHash = hash();
   await post(`${base}/tickets/${id}/steps/1`, { txHash, attemptId });
   answers.set(txHash, [confirmed(txHash, 1)]);
   const bus = watchBus(id);
-  runtime.watcher.start();
+  await runtime.service.verifyStep({ ticketId: id, stepIndex: 1 });
   const settled = await bus.until((update) => update['ticket']['executedSteps'] === 1);
   assert.equal(settled['ticket']['executedSteps'], 1);
   bus.stop();

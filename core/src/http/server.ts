@@ -11,7 +11,7 @@ import type { Logger } from '../logger/logger.js';
 import { ConfigError, loadConfig, setConfig, type AppConfig } from '../config/env.js';
 import { createFirewallContainer } from '../container.js';
 import { closeDatabase } from '../db/index.js';
-import { createConfiguredExecutionVerifier, createExecutionRuntime } from '../execution/index.js';
+import { createConfiguredExecutionVerifier, createExecutionService, createInProcessExecutionEvents } from '../execution/index.js';
 import { executionTicketStore } from '../repositories/execution-tickets/index.js';
 import { createLogger, setLogger } from '../logger/logger.js';
 import { userPolicyStore } from '../repositories/user-policy.repository.js';
@@ -124,13 +124,17 @@ async function main(): Promise<void> {
     uploads,
     policy: userPolicyStore,
   });
-  // Execution tickets: the service (review, approve, report a step, reject), the event bus every change is published
-  // on (pushed to clients over the WebSocket), and the watcher that verifies sent steps on chain in the background.
-  initDatabase({ vault: container.vault }); // open (and migrate) the app database before the watcher resumes pending steps
-  const execution = createExecutionRuntime({
+  // Execution tickets: the service (review, claim, report a step, reject) and the event bus every change is
+  // published on (pushed to clients over the WebSocket). Verification is frontend-driven via ticket.verify_step.
+  initDatabase({ vault: container.vault });
+  const executionEvents = createInProcessExecutionEvents();
+  const executionService = createExecutionService({
     store: executionTicketStore,
     verifier: createConfiguredExecutionVerifier(config.execution),
+    events: executionEvents,
+    logger,
   });
+  const execution = { service: executionService, events: executionEvents };
 
   const app = createApp({
     auth,
@@ -177,7 +181,6 @@ async function main(): Promise<void> {
     throw err;
   }
   logger.info({ host: config.http.host, port: config.http.port }, 'http server listening');
-  execution.watcher.start();
 
   // Loading the firewall model can take minutes. Listen first and report progress on
   // /health/ready, instead of leaving the port closed with no way to tell why.
@@ -213,7 +216,6 @@ async function main(): Promise<void> {
         server.closeIdleConnections();
       });
       await runtime.close(); // the agent and its MCP child; leaves the shared app DB open
-      await execution.watcher.stop();
       await container.close(); // stops the Python worker and the vault DB
       closeDatabase(); // last: nothing uses the app DB any more
       logger.info('shutdown complete');

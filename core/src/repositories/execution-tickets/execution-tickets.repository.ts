@@ -350,17 +350,6 @@ export function listTicketSteps(ticketId: string): ExecutionStepRecord[] {
   ).map(toStep);
 }
 
-export function listPendingTicketSteps(): ExecutionStepRecord[] {
-  return query<StepRow>(
-    `SELECT ref.execution_id AS ticket_id, ref.step_index, s.tx_hash, s.status, s.block_number,
-            s.attempt_id, s.nonce, s.reason_code, s.created_at, s.updated_at
-       FROM execution_trxn_reference ref
-       JOIN trxn_status s ON s.id = ref.trxn_id
-      WHERE s.status = 'submitted'
-      ORDER BY s.created_at, ref.execution_id`,
-  ).map(toStep);
-}
-
 export type ClaimStepResult = 'claimed' | 'same' | 'step_taken' | 'hash_used';
 
 export function claimStepForBroadcast(input: {
@@ -532,6 +521,12 @@ export function listTrxnForExecution(executionId: string): TrxnStatusRecord[] {
 
 /** The SQLite store as the execution service's ExecutionTicketStore. */
 export const executionTicketStore: ExecutionTicketStore = {
+  listSubmittedSteps: (userId) => query(
+    `SELECT ref.execution_id AS ticketId, ref.step_index AS stepIndex
+       FROM execution_trxn_reference ref JOIN trxn_status step ON step.id = ref.trxn_id
+      WHERE ref.user_id = ? AND ref.execution_status = 'executing'
+        AND step.status = 'submitted' AND step.tx_hash IS NOT NULL`, [userId],
+  ),
   atomic: transaction,
   authorizeWallet: (ticketId, stepIndex, attemptId) => execute(
     `UPDATE trxn_status SET status = 'signing'
@@ -548,7 +543,6 @@ export const executionTicketStore: ExecutionTicketStore = {
   get: (id, now) => getExecutionTicket(id, now),
   transition: (id, change) => transitionExecutionTicket(id, change),
   listSteps: (ticketId) => listTicketSteps(ticketId),
-  listPendingSteps: () => listPendingTicketSteps(),
   claimForBroadcast: (input) => claimStepForBroadcast(input),
   claimStep: (input) => claimTicketStep(input),
   settleStep: (input) => settleTicketStep(input),

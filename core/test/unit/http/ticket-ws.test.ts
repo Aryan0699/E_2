@@ -14,10 +14,10 @@ import { WebSocket } from 'ws';
 import { Auth } from '../../../src/auth.js';
 import { closeDatabase, initDatabase } from '../../../src/db/index.js';
 import {
-  createExecutionRuntime,
+  createExecutionService,
   createInProcessExecutionEvents,
   recordPreparedRun,
-  type ExecutionRuntime,
+  type ExecutionService,
   type Verification,
   type VerifyInput,
 } from '../../../src/execution/index.js';
@@ -40,8 +40,11 @@ const client = createPublicClient({ chain: mainnet, transport: custom({ request:
 
 /** Scripted chain: answers queued per hash; unknown hashes stay pending. */
 const answers = new Map<string, Verification[]>();
+const verificationGates = new Map<string, () => Promise<Verification>>();
 const verifier = {
   async verify(input: VerifyInput): Promise<Verification> {
+    const gate = verificationGates.get(input.txHash);
+    if (gate) return gate();
     return answers.get(input.txHash)?.shift() ?? { kind: 'pending' };
   },
 };
@@ -53,7 +56,7 @@ const bob = privateKeyToAccount(generatePrivateKey());
 let ALICE: HostContext;
 
 let dir: string;
-let runtime: ExecutionRuntime;
+let runtime: { readonly service: ExecutionService; readonly events: ReturnType<typeof createInProcessExecutionEvents> };
 let auth: Auth;
 let server: Server;
 let ws: WebSocketHandle;
@@ -65,8 +68,8 @@ before(async () => {
   const logger = testLogger(config);
   initDatabase({ config, logger, keyProvider: new StaticKeyProvider() });
   const { executionTicketStore } = await import('../../../src/repositories/execution-tickets/index.js');
-  runtime = createExecutionRuntime({ store: executionTicketStore, verifier, events, logger: null, retryDelayMs: () => 20 });
-  runtime.watcher.start();
+  const service = createExecutionService({ store: executionTicketStore, verifier, events, logger: null });
+  runtime = { service, events };
   auth = new Auth({ domain: DOMAIN, chainIds: [1], client });
   const { userId } = await auth.signUp('alice', 'alice-test-password');
   await auth.signUp('bob', 'bob-test-password');
@@ -87,7 +90,6 @@ before(async () => {
 after(async () => {
   await ws.close();
   await new Promise<void>((resolve) => server.close(() => resolve()));
-  await runtime.watcher.stop();
   closeDatabase();
   fs.rmSync(dir, { recursive: true, force: true });
 });
@@ -209,6 +211,7 @@ test('current state at once, a push per change, nothing after the final state, l
     const attemptId = claim.steps.at(-1)!.attemptId!;
     assert.ok(runtime.service.authorizeWallet(ticket.id, { stepIndex, attemptId }, ALICE).ok);
     assert.ok(runtime.service.submitStep(ticket.id, { stepIndex, txHash, attemptId }, ALICE).ok);
+    client.send('ticket.verify_step', { ticketId: ticket.id, stepIndex });
     settled = await client.next((m) => updateFor(ticket.id)(m) && m['update']['ticket']['executedSteps'] === stepIndex);
     assert.ok(settled, `step ${stepIndex} confirmed over the socket`);
   }
@@ -216,8 +219,55 @@ test('current state at once, a push per change, nothing after the final state, l
   assert.equal(settled?.['update']['ticket']['status'], 'succeeded');
   client.drain(); // the "submitted" pushes in between
   assert.equal(events.listenerCount(ticket.id), 0, 'stopped following after the final state');
-  assert.ok(await client.quiet(updateFor(ticket.id)), 'no pushes after the final state');
+  assert.ok(await client.quiet((message) => updateFor(ticket.id)(message) && message['replyTo'] === undefined),
+    'no unsolicited pushes after the final state');
   client.close();
+});
+
+test('submitted discovery is owner-scoped and simultaneous tabs share one verification', async () => {
+  const ticket = await newTicket();
+  const token = await tokenFor(alice);
+  const first = await connect(token);
+  const second = await connect(token);
+  const other = await connect(await tokenFor(bob));
+  const txHash = hash();
+  let checks = 0;
+  let settle!: (result: Verification) => void;
+  const pending = new Promise<Verification>((resolve) => { settle = resolve; });
+  verificationGates.set(txHash, () => { checks++; return pending; });
+  try {
+    first.send('ticket.watch_submitted');
+    assert.deepEqual((await first.next((m) => m.type === 'ticket.submitted'))?.steps, []);
+    const claim = runtime.service.claimStep(ticket.id, { stepIndex: 1 }, ALICE);
+    assert.ok(claim.ok && claim.steps[0]?.attemptId);
+    const { attemptId } = claim.steps[0];
+    assert.ok(runtime.service.authorizeWallet(ticket.id, { stepIndex: 1, attemptId }, ALICE).ok);
+    assert.ok(runtime.service.submitStep(ticket.id, { stepIndex: 1, txHash, attemptId }, ALICE).ok);
+    const expected = [{ ticketId: ticket.id, stepIndex: 1 }];
+    assert.deepEqual((await first.next((m) => m.type === 'ticket.submitted' && m.steps.length > 0))?.steps, expected);
+    second.send('ticket.watch_submitted');
+    assert.deepEqual((await second.next((m) => m.type === 'ticket.submitted'))?.steps, expected);
+    other.send('ticket.watch_submitted');
+    assert.deepEqual((await other.next((m) => m.type === 'ticket.submitted'))?.steps, []);
+    // A reply to the next message on each connection proves both requests reached the server.
+    const verifyIds = [first, second].map((socket) => socket.send('ticket.verify_step', expected[0]));
+    await Promise.all([first, second].map(async (socket) => {
+      const id = socket.send('ticket.subscribe', { ticketId: ticket.id });
+      assert.ok(await socket.next((m) => m.replyTo === id));
+    }));
+    assert.equal(checks, 1);
+    settle({ kind: 'confirmed', txHash, blockNumber: '101', nonce: 1 });
+    await Promise.all([first, second].map(async (socket, index) => {
+      assert.equal((await socket.next((m) => m.replyTo === verifyIds[index]))?.update.ticket.executedSteps, 1);
+      assert.deepEqual((await socket.next((m) => m.type === 'ticket.submitted' && m.ticketId === ticket.id && m.steps.length === 0))?.steps, []);
+    }));
+    assert.equal(await other.quiet((m) => m.type === 'ticket.submitted' && m.ticketId === ticket.id), true);
+    assert.equal(checks, 1);
+  } finally {
+    settle({ kind: 'pending' });
+    verificationGates.delete(txHash);
+    for (const socket of [first, second, other]) socket.close();
+  }
 });
 
 test("another user's ticket answers TICKET_NOT_FOUND, like a missing one", async () => {
@@ -245,6 +295,7 @@ test('a transaction that is not for the ticket arrives as a notice', async () =>
   const txHash = hash();
   answers.set(txHash, [{ kind: 'not_for_ticket', reason: 'wrong_sender' }]);
   assert.ok(runtime.service.submitStep(ticket.id, { stepIndex: 1, txHash, attemptId }, ALICE).ok);
+  client.send('ticket.verify_step', { ticketId: ticket.id, stepIndex: 1 });
   const notice = await client.next((m) => updateFor(ticket.id)(m) && m['update']['notice'] !== undefined);
   assert.equal(notice?.['update']['notice']['code'], 'tx_not_for_ticket');
   assert.equal(notice?.['update']['notice']['stepIndex'], 1);
