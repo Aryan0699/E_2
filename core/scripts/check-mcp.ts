@@ -76,7 +76,7 @@ await call('db', 'build_smart_txn', {
 }, 'OK');
 await call('db', 'get_sol_code', { contract_address: 'broken_contract' }, 'REFERENCE_DATA_INVALID');
 
-console.log('\n4. Database (reference_calculator: vault placeholders + calculator_references)');
+console.log('\n4. Database (reference_calculator: vault placeholders)');
 const first = await call('db', 'reference_calculator', { expression: '(<Placeholder_Number1> + <Placeholder_Number2>) * <Placeholder_Number1>' }, 'OK');
 let ref = '';
 try { ref = JSON.parse(first).reference; } catch { /* first call failed */ }

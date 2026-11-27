@@ -41,15 +41,6 @@ function replaceStrings(value: unknown, fn: (s: string) => string): unknown {
 const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /**
- * reference_calculator results (calculator_references in app.db). They are named like firewall number
- * placeholders (<Placeholder_Number7>) from the same vault counter, so a name is never both; the gate
- * checks here first so tools can take a calculator result as an argument.
- */
-export interface CalcResultLookup {
-  find(scope: ChatScope, name: string): number | undefined;
-}
-
-/**
  * A calculator result as a tool argument: a plain decimal string that amount parsers
  * (parseEther, parseUnits, Number) all read the same way.
  * - Float noise from binary arithmetic is rounded off at 15 significant digits, the most a
@@ -67,9 +58,8 @@ export function formatCalcArg(value: number): string | null {
 
 export function createReferenceGate(deps: {
   vault: ReferenceVault;
-  calcResults?: CalcResultLookup;
 }): ReferenceGate {
-  const { vault, calcResults } = deps;
+  const { vault } = deps;
 
   return {
     async resolveArgs(args, scope) {
@@ -80,21 +70,7 @@ export function createReferenceGate(deps: {
       if (tokens.size === 0) return { ok: true, args };
 
       const context = { userId: scope.userId, sessionId: scope.chatSessionId, source: 'USER' as const };
-      // Calculator results live in app.db; other references live in the vault.
-      const calcValue = new Map<string, string>();
-      for (const token of tokens) {
-        if (!KNOWN_REFERENCE.test(token)) continue;
-        if (token.startsWith('<Placeholder_Number') && calcResults) {
-          const saved = calcResults.find(scope, token);
-          if (saved !== undefined) {
-            const arg = formatCalcArg(saved);
-            if (arg === null) return fail('REFERENCE_DATA_INVALID', `${token} does not hold a usable number.`);
-            calcValue.set(token, arg);
-            continue;
-          }
-        }
-      }
-      const vaultNames = [...tokens].filter((token) => KNOWN_REFERENCE.test(token) && !calcValue.has(token));
+      const vaultNames = [...tokens].filter((token) => KNOWN_REFERENCE.test(token));
       const rows = vaultNames.length ? vault.findMappingsByName(context, vaultNames) : [];
       const valueOf = new Map(rows.map((row) => [row.placeholder_name, row.placeholder_value]));
       for (const token of vaultNames) {
@@ -104,11 +80,7 @@ export function createReferenceGate(deps: {
         }
       }
       const realArgs = replaceStrings(args, (s) =>
-        s.replace(TOKEN, (token) => {
-          const saved = calcValue.get(token);
-          if (saved !== undefined) return saved;
-          return valueOf.get(token) ?? token;
-        }),
+        s.replace(TOKEN, (token) => valueOf.get(token) ?? token),
       ) as Record<string, unknown>;
       return { ok: true, args: realArgs };
     },

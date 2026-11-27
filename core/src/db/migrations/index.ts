@@ -693,4 +693,12 @@ export const APP_MIGRATIONS: readonly Migration[] = [
       ALTER TABLE user_policy_configs RENAME COLUMN wallet_id TO wallet_address;
     `),
   },
+  {
+    version: 30,
+    name: 'drop_calculator_references',
+    // Calculator number placeholders are now stored directly in the vault's placeholders table.
+    up: (db) => db.exec(`
+      DROP TABLE IF EXISTS calculator_references;
+    `),
+  },
 ];

@@ -12,7 +12,7 @@ import type { RunRegistry, FinalRunStatus } from '../http/services/cancel_prompt
 import type { Logger } from '../logger/logger.js';
 import type { AllowedChainInfo, ChatAgentRuntime, ChatEvent, ChatHistoryMessage, ChatScope, ChatTurnStatus } from './agent-runtime.js';
 import type { UserConfigurables } from '../policy/policy.types.js';
-import { createRehydrator, type CalcResultSource, type PlaceholderSource, type RehydrateScope } from './rehydrate.js';
+import { createRehydrator, type PlaceholderSource, type RehydrateScope } from './rehydrate.js';
 import type { ChatSummaryRow } from './chat-sessions.js';
 
 /** What a turn reports, in order. The WebSocket handler adds `replyTo` and sends each one. */
@@ -64,8 +64,6 @@ export interface ChatServiceDeps {
   readonly firewallReady: () => boolean;
   readonly runs: RunRegistry;
   readonly vault: PlaceholderSource;
-  /** reference_calculator results (<Placeholder_NumberN>); without it they reach the user unchanged. */
-  readonly calcResults?: CalcResultSource;
   readonly sessions: ChatSessionStore;
   readonly logger: Logger;
   readonly limits: ChatLimits;
@@ -296,7 +294,7 @@ export class ChatService {
 
   /** Real values back for the chat owner: vault placeholders and calculator results. */
   #rehydrator(scope: RehydrateScope): (text: string) => string {
-    return createRehydrator(this.#d.vault, scope, this.#d.calcResults);
+    return createRehydrator(this.#d.vault, scope);
   }
 
   #emitAborted(emit: (msg: ChatOutbound) => void, turnId: string, runId: string | null, timedOut: boolean): FinalRunStatus {

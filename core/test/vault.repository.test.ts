@@ -26,14 +26,14 @@ const id = (category: MappingIdentity['category'], normalizedValue: string, over
   ...over,
 });
 
-test('creates the v7 five-column schema, encrypted, with restrictive permissions', (t) => {
+test('creates the v8 six-column schema, encrypted, with restrictive permissions', (t) => {
   const { dbPath, container, keys } = setup(t);
   const diag = container.connector.diagnostics();
   assert.equal(diag.cipher, 'sqlcipher');
-  assert.equal(diag.schemaVersion, 7);
+  assert.equal(diag.schemaVersion, 8);
   assert.deepEqual(diag.tables, ['placeholders', 'session_placeholder_counters']);
   assert.deepEqual((container.connector.db.pragma('table_info(placeholders)') as Array<{name: string}>).map((r) => r.name),
-    ['user_id', 'session_id', 'wallet_address', 'placeholder', 'value']);
+    ['user_id', 'session_id', 'wallet_address', 'source', 'placeholder', 'value']);
   // POSIX permission modes do not exist on Windows (always reported as 0o666); checked everywhere else.
   if (process.platform !== 'win32') {
     assert.equal(diag.databaseMode, '0o600');
@@ -148,11 +148,28 @@ test('migrates unambiguous v5 mappings without dropping values', (t) => {
   container.close();
   const reopened = createVaultContainer(config, testLogger(config), { keyProvider: new StaticKeyProvider() });
   t.after(() => reopened.close());
-  assert.equal(reopened.connector.diagnostics().schemaVersion, 7);
-  assert.deepEqual(reopened.vault.queryReadOnly('SELECT wallet_address, placeholder, value FROM placeholders'), [
-    { wallet_address: '', placeholder: '<Placeholder_Number1>', value: '10.0' },
+  assert.equal(reopened.connector.diagnostics().schemaVersion, 8);
+  assert.deepEqual(reopened.vault.queryReadOnly('SELECT wallet_address, source, placeholder, value FROM placeholders'), [
+    { wallet_address: null, source: 'USER', placeholder: '<Placeholder_Number1>', value: '10.0' },
   ]);
   assert.equal(reopened.vault.reserveIndex({ userId: 'u', sessionId: 's', source: 'USER' }, 'number').index, 2);
+});
+
+test('saveNumberPlaceholder allocates atomically with source USER and null wallet_address', (t) => {
+  const { vault } = setup(t);
+  const first = vault.saveNumberPlaceholder({ userId: 'user-a', sessionId: 'session-a', source: 'USER' }, '42.5');
+  const second = vault.saveNumberPlaceholder({ userId: 'user-a', sessionId: 'session-a', source: 'USER' }, '100');
+  assert.equal(first, '<Placeholder_Number1>');
+  assert.equal(second, '<Placeholder_Number2>');
+  assert.deepEqual(
+    vault.queryReadOnly('SELECT wallet_address, source, placeholder, value FROM placeholders ORDER BY placeholder'),
+    [
+      { wallet_address: null, source: 'USER', placeholder: '<Placeholder_Number1>', value: '42.5' },
+      { wallet_address: null, source: 'USER', placeholder: '<Placeholder_Number2>', value: '100' },
+    ],
+  );
+  assert.equal(vault.findMappingsByName({ userId: 'user-a', sessionId: 'session-a', source: 'USER' }, [first]).length, 1);
+  assert.equal(vault.findMappingsByName({ userId: 'user-a', sessionId: 'session-a', source: 'EXTERNAL' }, [first]).length, 0);
 });
 
 test('v4 schema is rejected instead of migrated', (t) => {
@@ -177,10 +194,47 @@ test('v6 resolution rows migrate into placeholders before the old table is dropp
   container.close();
   const migrated = createVaultContainer(config, testLogger(config), { keyProvider: new StaticKeyProvider() });
   t.after(() => migrated.close());
-  assert.equal(migrated.connector.diagnostics().schemaVersion, 7);
+  assert.equal(migrated.connector.diagnostics().schemaVersion, 8);
   assert.deepEqual(migrated.connector.diagnostics().tables, ['placeholders', 'session_placeholder_counters']);
   assert.equal(migrated.vault.findMappingsByName({ userId: 'u', sessionId: 's', source: 'USER' }, ['<Resolved1>'])[0]?.placeholder_value,
     '0x2222222222222222222222222222222222222222');
+});
+
+test('v7 placeholders migrate to v8 with explicit source and nullable wallet_address', (t) => {
+  const { config, container } = setup(t);
+  const db = container.connector.db;
+  db.exec(`DROP TABLE placeholders;
+    CREATE TABLE placeholders (
+      user_id TEXT NOT NULL COLLATE BINARY,
+      session_id TEXT NOT NULL COLLATE BINARY,
+      wallet_address TEXT COLLATE BINARY,
+      placeholder TEXT NOT NULL COLLATE BINARY,
+      value TEXT NOT NULL COLLATE BINARY,
+      PRIMARY KEY(user_id, session_id, placeholder)
+    );
+    INSERT INTO placeholders VALUES
+      ('u', 's', '', '<Placeholder_Number1>', '10'),
+      ('u', 's', '0x1111111111111111111111111111111111111111', '<Placeholder_Public_address1>', '0x2222222222222222222222222222222222222222'),
+      ('u', 's', NULL, '<Placeholder_Number2>', '99');
+    PRAGMA user_version=7;`);
+  container.close();
+
+  const migrated = createVaultContainer(config, testLogger(config), { keyProvider: new StaticKeyProvider() });
+  t.after(() => migrated.close());
+  assert.equal(migrated.connector.diagnostics().schemaVersion, 8);
+  assert.deepEqual(
+    migrated.vault.queryReadOnly('SELECT wallet_address, source, placeholder, value FROM placeholders ORDER BY placeholder'),
+    [
+      { wallet_address: null, source: 'USER', placeholder: '<Placeholder_Number1>', value: '10' },
+      { wallet_address: null, source: 'EXTERNAL', placeholder: '<Placeholder_Number2>', value: '99' },
+      {
+        wallet_address: '0x1111111111111111111111111111111111111111',
+        source: 'USER',
+        placeholder: '<Placeholder_Public_address1>',
+        value: '0x2222222222222222222222222222222222222222',
+      },
+    ],
+  );
 });
 
 test('rejects duplicate identities and mixed scopes without writing', (t) => {

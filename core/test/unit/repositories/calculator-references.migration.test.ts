@@ -48,7 +48,7 @@ test('before migration 27 two chats cannot both save <Placeholder_Number2>', (t)
 
 test('after migration 27 the same name is allowed once per user and chat', (t) => {
   const { db, logger } = beforeV27(t);
-  runMigrations(db, APP_MIGRATIONS, logger);
+  runMigrations(db, APP_MIGRATIONS.slice(0, V27 + 1), logger);
 
   insert(db, '<Placeholder_Number2>', 10, 'u1', 's1');
   insert(db, '<Placeholder_Number2>', 20, 'u2', 's2'); // another user
@@ -64,7 +64,7 @@ test('after migration 27 the same name is allowed once per user and chat', (t) =
 
 test('after migration 27 the scope index still exists', (t) => {
   const { db, logger } = beforeV27(t);
-  runMigrations(db, APP_MIGRATIONS, logger);
+  runMigrations(db, APP_MIGRATIONS.slice(0, V27 + 1), logger);
   const index = db
     .prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'calculator_references_scope'")
     .get();

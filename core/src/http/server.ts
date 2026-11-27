@@ -10,7 +10,7 @@ import { initDatabase } from '../db/index.js';
 import type { Logger } from '../logger/logger.js';
 import { ConfigError, loadConfig, setConfig, type AppConfig } from '../config/env.js';
 import { createFirewallContainer } from '../container.js';
-import { closeDatabase, getDb, query, queryOne } from '../db/index.js';
+import { closeDatabase } from '../db/index.js';
 import { createConfiguredExecutionVerifier, createExecutionRuntime } from '../execution/index.js';
 import { executionTicketStore } from '../repositories/execution-tickets/index.js';
 import { createLogger, setLogger } from '../logger/logger.js';
@@ -105,18 +105,8 @@ async function main(): Promise<void> {
   // One shared instance: the stop routes and (later) the chat handler that starts runs must use the same one.
   const runs = new RunRegistry();
   // The gate reads saved placeholders from the vault and masks known tool output values.
-  // reference_calculator results (<Placeholder_NumberN> in calculator_references) resolve straight from app.db.
   const references = createReferenceGate({
     vault: container.vault,
-    calcResults: {
-      find: ({ userId, chatSessionId }, name) => {
-        const row = queryOne<{ value: number }>(
-          'SELECT value FROM calculator_references WHERE name = ? AND user_id = ? AND session_id = ?',
-          [name, userId, chatSessionId],
-        );
-        return row ? Number(row.value) : undefined;
-      },
-    },
   });
 
   // Starts the agent (and its MCP tool server child) before accepting connections.
@@ -128,13 +118,6 @@ async function main(): Promise<void> {
     firewallReady: () => firewallReady,
     runs,
     vault: container.vault,
-    calcResults: {
-      listCalcResults: ({ userId, chatSessionId }) =>
-        query<{ name: string; value: number }>(
-          'SELECT name, value FROM calculator_references WHERE user_id = ? AND session_id = ?',
-          [userId, chatSessionId],
-        ),
-    },
     sessions: { create: (userId) => createChatSession(userId), assertOwner: assertChatOwner, list: listChatSessions },
     logger,
     limits: config.chat,
@@ -142,7 +125,7 @@ async function main(): Promise<void> {
   });
   // Execution tickets: the service (review, approve, report a step, reject), the event bus every change is published
   // on (pushed to clients over the WebSocket), and the watcher that verifies sent steps on chain in the background.
-  getDb(); // open (and migrate) the app database before the watcher resumes pending steps
+  initDatabase({ vault: container.vault }); // open (and migrate) the app database before the watcher resumes pending steps
   const execution = createExecutionRuntime({
     store: executionTicketStore,
     verifier: createConfiguredExecutionVerifier(config.execution),

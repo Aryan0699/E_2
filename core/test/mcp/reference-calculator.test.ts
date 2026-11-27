@@ -17,13 +17,12 @@ import type { ChatScope, ReferenceGate } from "../../src/chat/agent-runtime.js";
 import { createReferenceGate } from "../../src/chat/reference-gate.js";
 import { loadConfig, setConfig } from "../../src/config/env.js";
 import { createVaultContainer, type VaultContainer } from "../../src/container.js";
-import { closeDatabase, initDatabase, queryOne } from "../../src/db/index.js";
+import { closeDatabase, initDatabase } from "../../src/db/index.js";
 import { createLogger } from "../../src/logger/logger.js";
 import { HOST_META_KEY, callHostScope } from "../../src/mcp/host_context.js";
 import { tools } from "../../src/mcp/registry.js";
 import {
   configureReferenceCalculatorRuntime,
-  findCalcResult,
   parseVaultNumber,
   referenceCalculator,
   resetReferenceCalculatorRuntimeForTests,
@@ -167,11 +166,10 @@ describe("reference_calculator resolving placeholders through the reference gate
       values.map((normalizedValue) => ({ userId, sessionId, promptId: "p1", source: "USER" as const, category: "number" as const, normalizedValue })),
     );
   // Names are unique per chat only (the same <Placeholder_NumberN> exists in many chats), so look up by scope.
-  const row = (name: string, scope: ChatScope = A) =>
-    queryOne<{ value: number; user_id: string; session_id: string }>(
-      "SELECT value, user_id, session_id FROM calculator_references WHERE name = ? AND user_id = ? AND session_id = ?",
-      [name, scope.userId, scope.chatSessionId],
-    );
+  const row = (name: string, scope: ChatScope = A) => {
+    const found = vault.vault.findMappingsByName({ userId: scope.userId, sessionId: scope.chatSessionId, source: "USER" }, [name])[0];
+    return found ? { value: Number(found.placeholder_value), user_id: found.user_id, session_id: found.session_id } : undefined;
+  };
 
   before(() => {
     dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "calc-ref-")));
@@ -183,8 +181,8 @@ describe("reference_calculator resolving placeholders through the reference gate
     });
     setConfig(cfg);
     const logger = createLogger(cfg.log, { service: "test", fd: 2 });
-    initDatabase({ config: cfg, logger, keyProvider: new StaticKeyProvider() });
     vault = createVaultContainer(cfg, logger, { keyProvider: new StaticKeyProvider() });
+    initDatabase({ config: cfg, logger, keyProvider: new StaticKeyProvider(), vault: vault.vault });
     // The same gate the web chat server builds (core/src/http/server.ts).
     gate = createReferenceGate({ vault: vault.vault });
 
@@ -192,14 +190,16 @@ describe("reference_calculator resolving placeholders through the reference gate
     seed("u2", "s2", ["99"]); // <Placeholder_Number1> in chat B
   });
 
-  // Production wiring (host_runtime.ts lazyCalculatorGate): the vault's USER number counter.
+  // Production wiring (host_runtime.ts lazyCalculatorGate): the vault's USER number counter + placeholders table.
+  const saveNumberPlaceholder = (scope: ChatScope, value: string) =>
+    vault.vault.saveNumberPlaceholder({ userId: scope.userId, sessionId: scope.chatSessionId, source: "USER" }, value);
   const reserveNumberName = (scope: ChatScope) =>
     vault.vault.reserveIndex({ userId: scope.userId, sessionId: scope.chatSessionId, source: "USER" }, "number").placeholderName;
   const indexOf = (name: string) => Number(/^<Placeholder_Number(\d+)>$/.exec(name)?.[1]);
 
   beforeEach(() => {
     hostScope = undefined;
-    configureReferenceCalculatorRuntime({ gate, reserveNumberName, getHostScope: () => hostScope });
+    configureReferenceCalculatorRuntime({ gate, saveNumberPlaceholder, getHostScope: () => hostScope });
   });
 
   after(() => {
@@ -232,20 +232,18 @@ describe("reference_calculator resolving placeholders through the reference gate
     assert.equal(indexOf(second.reference), indexOf(next!.placeholderName) + 1);
   });
 
-  test("a result name is not a vault mapping: the value lives only in calculator_references", async () => {
+  test("a result name is stored directly in the vault placeholders table with source USER and null wallet_address", async () => {
     const r = await run("<Placeholder_Number1> + <Placeholder_Number2>", A);
     const mappings = vault.vault.findMappingsByName({ userId: "u1", sessionId: "s1", source: "USER" }, [r.reference]);
-    assert.deepEqual(mappings, []);
-    assert.equal(row(r.reference)!.value, 15);
+    assert.equal(mappings.length, 1);
+    assert.equal(mappings[0]!.placeholder_value, "15");
+    assert.equal(mappings[0]!.wallet_address, null);
+    assert.equal(mappings[0]!.source, "USER");
   });
 
   test("a result can be passed to another tool: the gate swaps in its value", async () => {
     const r = await run("<Placeholder_Number1> * <Placeholder_Number2>", A);
-    // The same gate the web chat server builds, with the calculator-result lookup.
-    const toolGate = createReferenceGate({
-      vault: vault.vault,
-      calcResults: { find: findCalcResult },
-    });
+    const toolGate = createReferenceGate({ vault: vault.vault });
     const resolved = await toolGate.resolveArgs({ amount: r.reference, note: `send ${r.reference} USDC` }, A);
     assert.deepEqual(resolved, { ok: true, args: { amount: "50", note: "send 50 USDC" } });
 
@@ -254,12 +252,12 @@ describe("reference_calculator resolving placeholders through the reference gate
     assert.equal(other.ok, false);
   });
 
-  test("a vault failure while reserving the result name is INTERNAL_ERROR and nothing is saved", async () => {
-    const count = () => queryOne<{ n: number }>("SELECT count(*) AS n FROM calculator_references")!.n;
+  test("a vault failure while saving the result is INTERNAL_ERROR and nothing is saved", async () => {
+    const count = () => vault.vault.countRows().placeholders;
     const before = count();
     configureReferenceCalculatorRuntime({
       gate,
-      reserveNumberName: () => {
+      saveNumberPlaceholder: () => {
         throw new Error("vault locked");
       },
     });
@@ -294,7 +292,7 @@ describe("reference_calculator resolving placeholders through the reference gate
   test("placeholders from another chat are not found", async () => {
     // Chat B only knows its seeded <Placeholder_Number1> and results it saved itself; A's 1,000 is not visible.
     const name = "<Placeholder_Number40>";
-    assert.equal(findCalcResult(B, name), undefined);
+    assert.equal(row(name, B), undefined);
     await assert.rejects(run(`${name} + <Placeholder_Number1>`, B), isCode("REFERENCE_NOT_FOUND"));
   });
 
@@ -308,14 +306,12 @@ describe("reference_calculator resolving placeholders through the reference gate
     assert.equal(b.reference, a.reference, "same name in both chats");
     assert.equal(row(a.reference, A)!.value, 15);
     assert.equal(row(b.reference, B)!.value, 198);
-    assert.equal(findCalcResult(A, a.reference), 15);
-    assert.equal(findCalcResult(B, b.reference), 198);
   });
 
   test("results from another chat are not found", async () => {
     const mine = await run("<Placeholder_Number1> + <Placeholder_Number2>", A);
     // Precondition: B has no value of its own under the same name.
-    assert.equal(findCalcResult(B, mine.reference), undefined);
+    assert.equal(row(mine.reference, B), undefined);
     await assert.rejects(run(`${mine.reference} + <Placeholder_Number1>`, B), isCode("REFERENCE_NOT_FOUND"));
   });
 
@@ -339,28 +335,28 @@ describe("reference_calculator resolving placeholders through the reference gate
   test("raw numbers are accepted and the result is saved as a placeholder", async () => {
     const r = await run("<Placeholder_Number1> * 2", A);
     assert.match(r.reference, /^<Placeholder_Number[1-9][0-9]*>$/);
-    assert.equal(findCalcResult(A, r.reference), row(r.reference, A)!.value);
+    assert.equal(row(r.reference, A)!.value, 20);
   });
 
   test("invalid expressions are rejected before any lookup and nothing is saved", async () => {
-    const count = () => queryOne<{ n: number }>("SELECT count(*) AS n FROM calculator_references")!.n;
+    const count = () => vault.vault.countRows().placeholders;
     const before = count();
     await assert.rejects(run("<Placeholder_Number1> * total", A), isCode("INVALID_INPUT"));
     assert.equal(count(), before);
   });
 
   test("a gate system failure is REFERENCE_LOOKUP_FAILED, not a missing reference", async () => {
-    configureReferenceCalculatorRuntime({ gate: { resolveArgs: async () => { throw new Error("vault locked"); } }, reserveNumberName });
+    configureReferenceCalculatorRuntime({ gate: { resolveArgs: async () => { throw new Error("vault locked"); } }, saveNumberPlaceholder });
     await assert.rejects(run("<Placeholder_Number1> + <Placeholder_Number2>", A), isCode("REFERENCE_LOOKUP_FAILED"));
     configureReferenceCalculatorRuntime({
       gate: { resolveArgs: async () => ({ ok: false as const, code: "RESOLVE_FAILED", message: "x" }) },
-      reserveNumberName,
+      saveNumberPlaceholder,
     });
     await assert.rejects(run("<Placeholder_Number1> + <Placeholder_Number2>", A), isCode("REFERENCE_LOOKUP_FAILED"));
   });
 
   test("a gate that leaves the placeholder unresolved is never treated as a value", async () => {
-    configureReferenceCalculatorRuntime({ gate: { resolveArgs: async (args) => ({ ok: true as const, args }) }, reserveNumberName });
+    configureReferenceCalculatorRuntime({ gate: { resolveArgs: async (args) => ({ ok: true as const, args }) }, saveNumberPlaceholder });
     await assert.rejects(run("<Placeholder_Number1> + <Placeholder_Number2>", A), isCode("REFERENCE_LOOKUP_FAILED"));
   });
 

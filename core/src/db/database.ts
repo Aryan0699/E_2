@@ -22,8 +22,10 @@ import {
 } from '../connectors/sqlcipher/index.js';
 import { getLogger, type Logger } from '../logger/logger.js';
 import { APP_MIGRATIONS } from './migrations/index.js';
+import { migrateCalculatorReferencesToVault } from './migrations/migrate-calculator-references.js';
 import { reconcileLegacyPolicyMigration28 } from './migrations/reconcile-legacy-policy.js';
 import { runMigrations, type Migration } from './migrations.js';
+import type { VaultRepository } from '../repositories/vault/index.js';
 
 /** Positional (`?`) parameters as an array, or named (`@name`) parameters as an object. */
 export type SqlParams = readonly unknown[] | Readonly<Record<string, unknown>>;
@@ -41,6 +43,8 @@ export interface InitDatabaseOptions {
   readonly migrations?: readonly Migration[];
   /** Open without writing (no migrations). For inspection tooling. */
   readonly readonly?: boolean;
+  /** Optional vault repository used to migrate calculator_references before v30 drops it. */
+  readonly vault?: VaultRepository;
 }
 
 interface State {
@@ -79,6 +83,9 @@ export function initDatabase(options: InitDatabaseOptions = {}): SqliteDatabase 
     if (!readonly) {
       if (options.migrations === undefined && reconcileLegacyPolicyMigration28(db)) {
         logger.warn({ module: 'db.migrations' }, 'reconciled legacy policy migration 28 with wallet-handoff schema');
+      }
+      if (options.migrations === undefined && options.vault) {
+        migrateCalculatorReferencesToVault(db, options.vault, logger);
       }
       runMigrations(db, options.migrations ?? APP_MIGRATIONS, logger);
     }
