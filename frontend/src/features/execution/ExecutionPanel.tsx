@@ -1,15 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
 import { formatUnits } from 'viem';
-import { useConnect, useConnection, useConnectors, useSendTransaction, useSwitchChain } from 'wagmi';
+import { useConnect, useConnection, useConnectors, usePublicClient, useSendTransaction, useSwitchChain } from 'wagmi';
 
 import type { RealtimeClient } from '../realtime/socket';
 import type { ExecutionApi } from './api.js';
 import { noticeText, reasonText, statusText } from './labels.js';
-import { runTicket, type PendingHashStore, type RunnerOutcome, type RunnerProgress, type WalletPort } from './runner.js';
+import { pendingKey, runTicket, type PendingHashStore, type RunnerOutcome, type RunnerProgress, type WalletPort } from './runner.js';
 import { describeRequest, formatSignedEth, formatTokenChange, shortAddress } from './transaction.js';
 import {
   FINAL_STATUSES,
-  type DroppedStep,
   type Hex,
   type SimulationSummary,
   type StepRecord,
@@ -69,10 +68,12 @@ export function ExecutionPanel({
   const connectors = useConnectors();
   const connect = useConnect();
   const switchChain = useSwitchChain();
+  const publicClient = usePublicClient({ chainId: update?.ticket.chainId });
   const send = useSendTransaction();
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<RunnerProgress>();
   const [outcome, setOutcome] = useState<RunnerOutcome>();
+  const [recoveryHash, setRecoveryHash] = useState('');
   const now = useNow(1_000);
 
   const wallet = useMemo<WalletPort>(() => ({
@@ -81,8 +82,29 @@ export function ExecutionPanel({
     switchChain: async (chainId) => {
       await switchChain.mutateAsync({ chainId });
     },
+    preflight: async (parameters) => {
+      if (!publicClient) throw new Error('No RPC client for the execution chain.');
+      const [balance, pendingNonce, chainId, gas, fees] = await Promise.all([
+        publicClient.getBalance({ address: parameters.account }),
+        publicClient.getTransactionCount({ address: parameters.account, blockTag: 'pending' }),
+        publicClient.getChainId(),
+        publicClient.estimateGas({
+          account: parameters.account, to: parameters.to, value: parameters.value, data: parameters.data,
+        }),
+        parameters.maxFeePerGas ?? publicClient.getGasPrice(),
+      ]);
+      if (chainId !== parameters.chainId) throw new Error('RPC chain does not match the execution chain.');
+      if (parameters.gas !== undefined && parameters.gas < gas) throw new Error('Pinned gas is below the estimate.');
+      if (balance < parameters.value + (parameters.gas ?? gas) * fees) {
+        throw new Error('Insufficient balance for value and gas.');
+      }
+      if (!Number.isSafeInteger(pendingNonce) || pendingNonce < 0 ||
+          (parameters.nonce !== undefined && parameters.nonce !== pendingNonce)) {
+        throw new Error('Invalid pending nonce.');
+      }
+    },
     sendTransaction: (parameters) => send.mutateAsync(parameters),
-  }), [connection.address, connection.chainId, switchChain, send]);
+  }), [connection.address, connection.chainId, switchChain, publicClient, send]);
 
   if (refused === 401) return <Notice tone="warn">Please sign in to review this request.</Notice>;
   if (refused !== undefined) return <Notice tone="warn">{reasonText('ticket_not_found')}</Notice>;
@@ -91,29 +113,17 @@ export function ExecutionPanel({
   const { ticket, steps } = update;
   const final = FINAL_STATUSES.has(ticket.status);
   const pendingStep = steps.some((step) => step.status === 'submitted');
+  const signingStep = steps.find((step) => step.status === 'signing' && step.stepIndex === ticket.executedSteps + 1);
+  const keptHash = signingStep && pendingStore.get(pendingKey(ticket.id, signingStep.stepIndex));
+  const validRecoveryHash = /^0x[0-9a-fA-F]{64}$/.test(recoveryHash.trim());
   const expected = ticket.account.address;
   const rightAccount = connection.address?.toLowerCase() === expected.toLowerCase();
   const expiresIn = ticket.status === 'awaiting_approval' ? Math.max(0, ticket.expiresAt - now) : undefined;
   const simulation = ticket.simulation;
-  const dropped = ticket.plan?.droppedSteps ?? [];
-  const originalCount = ticket.plan?.originalStepCount ?? ticket.stepCount;
-  /** Every proposed step in the proposal's order: the ones to send and the ones removed after failing. */
-  const proposalSteps = Array.from({ length: originalCount }, (_, offset): ProposalStep | undefined => {
-    const number = offset + 1;
-    const keptAt = ticket.plan ? ticket.plan.keptSteps.indexOf(number) : offset;
-    const request = keptAt >= 0 ? ticket.transactionRequests[keptAt] : undefined;
-    if (request) return { kind: 'kept', number, request };
-    const removed = dropped.find((step) => step.stepIndex === number);
-    return removed ? { kind: 'removed', number, step: removed } : undefined;
-  }).filter((entry): entry is ProposalStep => entry !== undefined);
-  // Button wording only. When steps were removed, say plainly what each choice does.
   const nothingSent = ticket.executedSteps === 0 && steps.length === 0;
-  const passing = `${ticket.stepCount} passing step${ticket.stepCount === 1 ? '' : 's'}`;
-  const sendLabel = ticket.status !== 'awaiting_approval'
-    ? 'Continue sending'
-    : dropped.length > 0 ? `Send the ${passing}` : 'Approve and send';
+  const sendLabel = ticket.status !== 'awaiting_approval' ? 'Continue sending' : 'Approve and send';
   // Once something is on chain it cannot be undone: only the rest can be cancelled.
-  const cancelLabel = !nothingSent ? 'Cancel the rest' : dropped.length > 0 ? 'Cancel all' : 'Decline';
+  const cancelLabel = !nothingSent ? 'Cancel the rest' : 'Decline';
 
   async function run(start: TicketUpdate) {
     setBusy(true);
@@ -131,6 +141,28 @@ export function ExecutionPanel({
     try {
       const result = await api.reject(ticket.id, 'user_rejected');
       setOutcome(result.ok ? { outcome: 'refused', code: 'user_rejected', ticket: result.ticket } : { outcome: 'refused', code: result.code });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function recover() {
+    if (busy || !signingStep?.attemptId || !validRecoveryHash) return;
+    setBusy(true);
+    setOutcome(undefined);
+    try {
+      const result = await api.recoverStep(ticket.id, signingStep.stepIndex, signingStep.attemptId, recoveryHash.trim() as Hex);
+      if (!result.ok) {
+        setOutcome({ outcome: 'refused', code: result.code });
+        return;
+      }
+      pendingStore.remove(pendingKey(ticket.id, signingStep.stepIndex));
+      setRecoveryHash('');
+      if (result.ticket.status === 'succeeded' || result.ticket.status === 'failed') {
+        setOutcome({ outcome: result.ticket.status, ticket: result.ticket });
+      }
+    } catch {
+      setOutcome({ outcome: 'refused', code: 'verifier_unavailable' });
     } finally {
       setBusy(false);
     }
@@ -206,38 +238,18 @@ export function ExecutionPanel({
         </div>
       )}
 
-      {dropped.length > 0 && (
-        <p className="notice warn">
-          {dropped.length === 1 ? '1 step' : `${dropped.length} steps`} would fail on chain and {dropped.length === 1 ? 'was' : 'were'} removed;
-          the other {ticket.stepCount === 1 ? 'step was' : `${ticket.stepCount} steps were`} simulated again without {dropped.length === 1 ? 'it' : 'them'}.{' '}
-          {ticket.status === 'awaiting_approval' && <>“{sendLabel}” sends only the steps marked ✓; “{cancelLabel}” sends nothing.</>}
-        </p>
-      )}
-
       <div className="card">
-        <h2>Simulation, step by step{dropped.length > 0 ? ` (${ticket.stepCount} of ${originalCount} will be sent)` : ''}</h2>
+        <h2>Simulation, step by step</h2>
         <ol className="steps">
-          {proposalSteps.map((entry) => {
-            if (entry.kind === 'kept') {
-              const { request } = entry;
-              const record = steps.find((step) => step.stepIndex === request.stepIndex);
-              const simulated = simulation?.steps.find((step) => step.step === request.stepIndex);
-              return (
-                <li key={entry.number} value={entry.number}>
-                  <StepTitle request={request} simulation={simulation} />
-                  {simulated && <div className="ok">✓ Simulated: {formatSignedEth(simulated.nativeChange)}{simulated.tokenChanges.map((change) => `, ${formatTokenChange(change)}`).join('')}</div>}
-                  <StepState record={record} done={request.stepIndex <= ticket.executedSteps} />
-                </li>
-              );
-            }
-            const { step } = entry;
+          {ticket.transactionRequests.map((request) => {
+            const record = steps.find((step) => step.stepIndex === request.stepIndex);
+            const simulated = simulation?.steps.find((step) => step.step === request.stepIndex);
             return (
-              <li key={entry.number} value={entry.number} className="removed-step">
-                {step.to
-                  ? <StepTitle request={{ stepIndex: step.stepIndex, chainId: ticket.chainId, from: ticket.account.address, to: step.to, value: step.value ?? '0', data: step.data ?? '0x' }} simulation={simulation} />
-                  : <div className="step-title">Step {step.stepIndex}</div>}
-                <div className="warn">✗ Would fail: {reasonText(step.reasonCode)}{step.simulated ? ` (simulation: ${step.simulated.status})` : ''}</div>
-                <div className="muted">Removed — will not be sent.</div>
+              <li key={request.stepIndex} value={request.stepIndex}>
+                <StepTitle request={request} simulation={simulation} />
+                {simulated && <div className="ok">✓ Simulated: {formatSignedEth(simulated.nativeChange)}{simulated.tokenChanges.map((change) => `, ${formatTokenChange(change)}`).join('')}</div>}
+                <StepState record={record} done={request.stepIndex <= ticket.executedSteps}
+                  waitingForWallet={busy && progress?.phase === 'waiting_for_wallet' && progress.stepIndex === request.stepIndex} />
               </li>
             );
           })}
@@ -249,17 +261,26 @@ export function ExecutionPanel({
       {progress && <Notice>{progressText(progress)}</Notice>}
       {outcome && <OutcomeNotice outcome={outcome} />}
 
+      {!final && signingStep?.attemptId && progress?.phase !== 'waiting_for_wallet' && (
+        <form className="card" onSubmit={(event) => { event.preventDefault(); void recover(); }}>
+          <label htmlFor="recovery-hash">Transaction hash from wallet activity</label>
+          <input id="recovery-hash" value={recoveryHash} onChange={(event) => setRecoveryHash(event.target.value)}
+            placeholder="0x…" autoComplete="off" spellCheck={false} disabled={busy} />
+          <button type="submit" disabled={busy || !validRecoveryHash}>Report transaction hash</button>
+        </form>
+      )}
+
       {!final && (
         <div className="row actions">
           <button
             type="button"
             className="primary"
-            disabled={busy || !rightAccount || (expiresIn !== undefined && expiresIn <= 0)}
+            disabled={busy || !rightAccount || (signingStep !== undefined && !keptHash) || (expiresIn !== undefined && expiresIn <= 0)}
             onClick={() => void run(update)}
           >
             {sendLabel}
           </button>
-          <button type="button" disabled={busy || pendingStep} onClick={() => void reject()}>
+          <button type="button" disabled={busy || pendingStep || signingStep !== undefined} onClick={() => void reject()}>
             {cancelLabel}
           </button>
         </div>
@@ -274,10 +295,6 @@ export function ExecutionPanel({
   );
 }
 
-type ProposalStep =
-  | { readonly kind: 'kept'; readonly number: number; readonly request: TransactionRequest }
-  | { readonly kind: 'removed'; readonly number: number; readonly step: DroppedStep };
-
 function StepTitle({ request, simulation }: { readonly request: TransactionRequest; readonly simulation: SimulationSummary | null }) {
   const description = describeRequest(request, simulation);
   return (
@@ -289,15 +306,21 @@ function StepTitle({ request, simulation }: { readonly request: TransactionReque
   );
 }
 
-function StepState({ record, done }: { readonly record: StepRecord | undefined; readonly done: boolean }) {
+function StepState({ record, done, waitingForWallet }: { readonly record: StepRecord | undefined; readonly done: boolean; readonly waitingForWallet: boolean }) {
   if (!record) return <div className="muted">{done ? 'Confirmed' : 'Not sent yet'}</div>;
   const label = {
+    claiming: 'Preparing wallet request',
+    signing: waitingForWallet ? 'Waiting for wallet confirmation…' : 'Broadcast status uncertain — check your wallet activity',
     submitted: 'Sent, waiting for the chain…',
     confirmed: `Confirmed in block ${record.blockNumber}`,
     reverted: 'Reverted on chain',
     mismatch: 'The wallet sent something different',
   }[record.status];
-  return <div className={record.status === 'confirmed' ? 'ok' : record.status === 'submitted' ? 'muted' : 'warn'}>{label} <code title={record.txHash}>{shortAddress(record.txHash)}</code></div>;
+  return (
+    <div className={record.status === 'confirmed' ? 'ok' : record.status === 'submitted' ? 'muted' : 'warn'}>
+      {label} {record.txHash ? <code title={record.txHash}>{shortAddress(record.txHash)}</code> : null}
+    </div>
+  );
 }
 
 function TotalRow({ label, value }: { readonly label: string; readonly value: string }) {
@@ -320,8 +343,10 @@ function OutcomeNotice({ outcome }: { readonly outcome: RunnerOutcome }) {
       return <Notice tone="warn">{reasonText(outcome.code)}</Notice>;
     case 'wrong_account':
       return <Notice tone="warn">Switch your wallet to {shortAddress(outcome.expected)} and try again.</Notice>;
-    case 'wallet_error':
-      return <Notice tone="warn">Your wallet could not send step {outcome.stepIndex}. Nothing was sent; you can try again.</Notice>;
+    case 'preflight_failed':
+      return <Notice tone="warn">Live network preflight failed before step {outcome.stepIndex}. Nothing was sent; check your balance and try again.</Notice>;
+    case 'uncertain_broadcast':
+      return <Notice tone="warn">The wallet response for step {outcome.stepIndex} was interrupted. If the transaction appears in your wallet activity, report its confirmed hash below.</Notice>;
     case 'report_failed':
       return <Notice tone="warn">Step {outcome.stepIndex} was sent ({shortAddress(outcome.txHash)}) but we could not record it. Press “Continue sending” to report it again; it will not be sent twice.</Notice>;
     case 'not_for_ticket':
@@ -331,10 +356,12 @@ function OutcomeNotice({ outcome }: { readonly outcome: RunnerOutcome }) {
 
 function progressText(progress: RunnerProgress): string {
   switch (progress.phase) {
-    case 'approving':
-      return 'Recording your approval…';
     case 'switching_chain':
       return `Step ${progress.stepIndex}: switch your wallet to chain ${progress.chainId}…`;
+    case 'preflight':
+      return `Step ${progress.stepIndex}: checking live network balance and gas…`;
+    case 'claiming':
+      return `Step ${progress.stepIndex}: reserving step before wallet prompt…`;
     case 'waiting_for_wallet':
       return `Step ${progress.stepIndex}: confirm in your wallet…`;
     case 'reporting':

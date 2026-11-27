@@ -75,27 +75,6 @@ export interface SimulationSummary {
   };
 }
 
-/** A proposal step removed before approval because it failed in simulation. Proposal numbering. */
-export interface DroppedStep {
-  readonly stepIndex: number;
-  readonly kind: string;
-  readonly reasonCode: string;
-  /** The step as proposed (absent on tickets from before this was recorded). */
-  readonly to?: string;
-  readonly value?: string;
-  readonly data?: string;
-  /** What the simulation reported for it. */
-  readonly simulated?: { readonly status: string; readonly gasUsed: string; readonly gasCost: string } | null;
-}
-
-/** How the ticket's steps relate to the proposal (null on tickets from before this existed: nothing dropped). */
-export interface StepPlan {
-  readonly originalStepCount: number;
-  /** keptSteps[i] = the proposal's number of transaction request i+1. */
-  readonly keptSteps: readonly number[];
-  readonly droppedSteps: readonly DroppedStep[];
-}
-
 export interface Ticket {
   readonly id: string;
   readonly requestId: string;
@@ -109,18 +88,18 @@ export interface Ticket {
   readonly executedSteps: number;
   readonly reasonCode: string | null;
   readonly simulation: SimulationSummary | null;
-  readonly plan: StepPlan | null;
   /** Unix milliseconds. Only matters while awaiting approval. */
   readonly expiresAt: number;
   readonly createdAt: number;
   readonly updatedAt: number;
 }
 
-export type StepStatus = 'submitted' | 'confirmed' | 'reverted' | 'mismatch';
+export type StepStatus = 'claiming' | 'signing' | 'submitted' | 'confirmed' | 'reverted' | 'mismatch';
 
 export interface StepRecord {
+  readonly attemptId?: string | null;
   readonly stepIndex: number;
-  readonly txHash: Hex;
+  readonly txHash: Hex | null;
   readonly status: StepStatus;
   readonly blockNumber: string | null;
   readonly nonce: number | null;

@@ -38,8 +38,8 @@ export interface AppDeps {
   readonly trustProxy: boolean;
   readonly siweDomain: string;
   readonly chainIds: readonly number[];
-  /** Execution tickets (review, approve, report a step, reject). Omitted: no /execution routes. */
-  readonly execution?: { readonly service: Pick<ExecutionService, 'getTicket' | 'approve' | 'submitStep' | 'reject'> };
+  /** Execution tickets (review, claim, report a step, reject). Omitted: no /execution routes. */
+  readonly execution?: { readonly service: Pick<ExecutionService, 'getTicket' | 'claimStep' | 'authorizeWallet' | 'submitStep' | 'recoverStep' | 'releaseClaim' | 'reject'> };
 }
 
 const BEARER = /^Bearer ([A-Za-z0-9_-]+)$/;

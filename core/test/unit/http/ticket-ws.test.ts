@@ -198,14 +198,17 @@ test('current state at once, a push per change, nothing after the final state, l
   assert.equal(first?.['update']['ticket']['transactionRequests'].length, ticket.stepCount);
   assert.equal(events.listenerCount(ticket.id), 1);
 
-  assert.ok(runtime.service.approve(ticket.id, { intentHash: ticket.intentHash }, ALICE).ok);
-  assert.equal((await client.next(updateFor(ticket.id)))?.['update']['ticket']['status'], 'approved');
+  assert.equal(first?.['update']['ticket']['status'], 'awaiting_approval');
 
   let settled: Message | undefined;
   for (let stepIndex = 1; stepIndex <= ticket.stepCount; stepIndex += 1) {
     const txHash = hash();
     answers.set(txHash, [{ kind: 'confirmed', txHash, blockNumber: `${100 + stepIndex}`, nonce: stepIndex }]);
-    assert.ok(runtime.service.submitStep(ticket.id, { stepIndex, txHash }, ALICE).ok);
+    const claim = runtime.service.claimStep(ticket.id, { stepIndex }, ALICE);
+    assert.ok(claim.ok && claim.steps.at(-1)?.attemptId);
+    const attemptId = claim.steps.at(-1)!.attemptId!;
+    assert.ok(runtime.service.authorizeWallet(ticket.id, { stepIndex, attemptId }, ALICE).ok);
+    assert.ok(runtime.service.submitStep(ticket.id, { stepIndex, txHash, attemptId }, ALICE).ok);
     settled = await client.next((m) => updateFor(ticket.id)(m) && m['update']['ticket']['executedSteps'] === stepIndex);
     assert.ok(settled, `step ${stepIndex} confirmed over the socket`);
   }
@@ -232,13 +235,16 @@ test("another user's ticket answers TICKET_NOT_FOUND, like a missing one", async
 
 test('a transaction that is not for the ticket arrives as a notice', async () => {
   const ticket = await newTicket();
-  assert.ok(runtime.service.approve(ticket.id, { intentHash: ticket.intentHash }, ALICE).ok);
+  const claim = runtime.service.claimStep(ticket.id, { stepIndex: 1 }, ALICE);
+  assert.ok(claim.ok && claim.steps[0]?.attemptId);
+  const { attemptId } = claim.steps[0];
+  assert.ok(runtime.service.authorizeWallet(ticket.id, { stepIndex: 1, attemptId }, ALICE).ok);
   const client = await connect(await tokenFor(alice));
   client.send('ticket.subscribe', { ticketId: ticket.id });
   await client.next(updateFor(ticket.id));
   const txHash = hash();
   answers.set(txHash, [{ kind: 'not_for_ticket', reason: 'wrong_sender' }]);
-  assert.ok(runtime.service.submitStep(ticket.id, { stepIndex: 1, txHash }, ALICE).ok);
+  assert.ok(runtime.service.submitStep(ticket.id, { stepIndex: 1, txHash, attemptId }, ALICE).ok);
   const notice = await client.next((m) => updateFor(ticket.id)(m) && m['update']['notice'] !== undefined);
   assert.equal(notice?.['update']['notice']['code'], 'tx_not_for_ticket');
   assert.equal(notice?.['update']['notice']['stepIndex'], 1);
@@ -260,7 +266,7 @@ test('unsubscribe stops the pushes; closing the socket releases every subscripti
   const off = client.send('ticket.unsubscribe', { ticketId: first.id });
   assert.equal((await client.next((m) => m['replyTo'] === off))?.['type'], 'ticket.unsubscribed');
   assert.equal(events.listenerCount(first.id), 0);
-  runtime.service.approve(first.id, { intentHash: first.intentHash }, ALICE);
+  runtime.service.claimStep(first.id, { stepIndex: 1 }, ALICE);
   assert.ok(await client.quiet(updateFor(first.id)), 'no push after unsubscribe');
 
   client.close();
@@ -323,13 +329,13 @@ test('the API host serves the ticket routes under /execution, behind the Bearer 
     assert.equal(((await owned.json()) as Record<string, any>)['ticket']['id'], ticket.id);
 
     // Mounted before express.json(): the handler still gets to read the body.
-    const approved = await fetch(`${base}/tickets/${ticket.id}/approve`, {
+    const claimed = await fetch(`${base}/tickets/${ticket.id}/steps/1/claim`, {
       method: 'POST',
       headers: { authorization: `Bearer ${aliceToken}`, 'content-type': 'application/json' },
-      body: JSON.stringify({ intentHash: ticket.intentHash }),
+      body: JSON.stringify({}),
     });
-    assert.equal(approved.status, 200);
-    assert.equal(((await approved.json()) as Record<string, any>)['ticket']['status'], 'approved');
+    assert.equal(claimed.status, 200);
+    assert.equal(((await claimed.json()) as Record<string, any>)['ticket']['status'], 'awaiting_approval');
   } finally {
     await new Promise<void>((resolve) => host.close(() => resolve()));
   }

@@ -244,8 +244,11 @@ test("execution_transactions shows one row per step as the user's wallet sends t
   // The user approves and their wallet sends step 1, in the app (not through a tool).
   const ticket = executionTicketStore.get("exec-1", Date.now());
   assert.ok(ticket);
-  assert.ok(execution.claimStep(ticket.id, { stepIndex: 1 }, CONTEXT).ok);
-  const submitted = execution.submitStep(ticket.id, { stepIndex: 1, txHash: TX_HASH }, CONTEXT);
+  const claim = execution.claimStep(ticket.id, { stepIndex: 1 }, CONTEXT);
+  assert.ok(claim.ok && claim.steps[0]?.attemptId);
+  const { attemptId } = claim.steps[0];
+  assert.ok(execution.authorizeWallet(ticket.id, { stepIndex: 1, attemptId }, CONTEXT).ok);
+  const submitted = execution.submitStep(ticket.id, { stepIndex: 1, txHash: TX_HASH, attemptId }, CONTEXT);
   assert.ok(submitted.ok, JSON.stringify(submitted));
 
   const after = payload(await tool("execution_transactions").run({ ticketId: "exec-1" }));

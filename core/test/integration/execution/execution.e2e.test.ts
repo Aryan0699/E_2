@@ -41,7 +41,7 @@ import { createOrchestrator, type HostContext } from '../../../src/orchestrator/
 import { executionTicketStore } from '../../../src/repositories/execution-tickets/index.js';
 import { ExecutionIntentSchema, hashExecutionIntent, type ExecutionIntent } from '../../../src/simulator/index.js';
 import { StaticKeyProvider, testConfig, testLogger } from '../../helpers.js';
-import { Harness, cut, reportFor } from '../../unit/orchestrator/fakes.js';
+import { Harness, reportFor } from '../../unit/orchestrator/fakes.js';
 import { startSourceChain, type SourceChain } from '../simulator/anvil.helpers.js';
 
 const RUN = process.env['RUN_EXECUTION_E2E'] === '1';
@@ -153,7 +153,7 @@ async function prepareTicket(requestId: string) {
   harness.runStep = (n) => ({
     ...reportFor(n, {
       requestId,
-      intentHash: hashExecutionIntent(cut(intent, n)),
+      intentHash: hashExecutionIntent(intent),
       chain: { chainId: 31337, blockNumber: block, baseFeePerGas: '1' },
       account: { type: 'eoa', address: USER.address },
     }),
@@ -211,16 +211,43 @@ const post = (url: string, body: unknown) =>
     body: JSON.stringify(body),
   });
 
-test('approve → the wallet sends each step → 202 → verified on chain → pushed over the WebSocket → succeeded', options, async () => {
+async function authorizeStep(url: string, exerciseRecovery = false): Promise<string> {
+  const claims = await Promise.all([post(`${url}/claim`, {}), post(`${url}/claim`, {})]);
+  assert.deepEqual(claims.map((claim) => claim.status).sort(), [200, 409]);
+  const claimed = await claims.find((claim) => claim.ok)!.json();
+  let attemptId: string = claimed.steps.at(-1).attemptId;
+  if (exerciseRecovery) {
+    assert.equal((await post(`${url}/release`, { attemptId })).status, 200, 'failed preflight releases the claim');
+    const reclaimed = await post(`${url}/claim`, {});
+    assert.equal(reclaimed.status, 200);
+    const released = attemptId;
+    attemptId = (await reclaimed.json()).steps.at(-1).attemptId;
+    assert.equal((await post(`${url}/authorize`, { attemptId: released })).status, 409);
+    const replacement = await post(`${url}/claim`, { replaces: attemptId });
+    assert.equal(replacement.status, 200);
+    const stale = attemptId;
+    attemptId = (await replacement.json()).steps.at(-1).attemptId;
+    assert.equal((await post(`${url}/authorize`, { attemptId: stale })).status, 409);
+    assert.equal((await post(`${url}/release`, { attemptId: stale })).status, 409);
+  }
+  assert.equal((await post(`${url}/authorize`, { attemptId })).status, 200);
+  assert.equal((await post(`${url}/release`, { attemptId })).status, 409, 'ordinary cleanup cannot release a signing attempt');
+  assert.equal((await post(`${url}/authorize`, { attemptId })).status, 409);
+  assert.equal((await post(`${url}/claim`, { replaces: attemptId })).status, 409);
+  return attemptId;
+}
+
+test('claim → the wallet sends each step → 202 → verified on chain → pushed over the WebSocket → succeeded', options, async () => {
   const ticket = await prepareTicket('e2e-two-transfers');
   const before = await reader.getBalance({ address: ALICE });
   const events = await subscribe(ticket.id);
   assert.equal((await events.next())?.['ticket']['status'], 'awaiting_approval');
 
-  assert.equal((await post(`${api}/tickets/${ticket.id}/approve`, { intentHash: ticket.intentHash })).status, 200);
   for (const request of ticket.transactionRequests) {
+    const url = `${api}/tickets/${ticket.id}/steps/${request.stepIndex}`;
+    const attemptId = await authorizeStep(url, request.stepIndex === 1);
     const txHash = await sendFromWallet(request);
-    assert.equal((await post(`${api}/tickets/${ticket.id}/steps/${request.stepIndex}`, { txHash })).status, 202);
+    assert.equal((await post(url, { txHash, attemptId })).status, 202);
     const confirmed = await events.until((event) => event['ticket']['executedSteps'] === request.stepIndex);
     assert.ok(confirmed, `step ${request.stepIndex} confirmed over the WebSocket`);
   }
@@ -234,12 +261,29 @@ test('approve → the wallet sends each step → 202 → verified on chain → p
   events.close();
 });
 
+test('an interrupted wallet response can be settled by reporting the mined hash', options, async () => {
+  const ticket = await prepareTicket('e2e-recover-hash');
+  const url = `${api}/tickets/${ticket.id}/steps/1`;
+  const attemptId = await authorizeStep(url);
+  const request = ticket.transactionRequests[0]!;
+  const wrong = await sendFromWallet({ ...request, value: '1' });
+  const rejected = await post(`${url}/recover`, { attemptId, txHash: wrong });
+  assert.equal(rejected.status, 422);
+  const txHash = await sendFromWallet(request);
+  const recovered = await post(`${url}/recover`, { attemptId, txHash });
+  assert.equal(recovered.status, 200);
+  const result = await recovered.json();
+  assert.equal(result.ticket.executedSteps, 1);
+  assert.equal(result.steps[0].status, 'confirmed');
+  assert.equal(result.steps[0].txHash, txHash);
+});
+
 test('if the wallet sends something else, the ticket fails and says what differed', options, async () => {
   const ticket = await prepareTicket('e2e-tampered');
-  await post(`${api}/tickets/${ticket.id}/approve`, { intentHash: ticket.intentHash });
   const events = await subscribe(ticket.id);
+  const attemptId = await authorizeStep(`${api}/tickets/${ticket.id}/steps/1`);
   const txHash = await sendFromWallet({ ...ticket.transactionRequests[0]!, value: '1' });
-  await post(`${api}/tickets/${ticket.id}/steps/1`, { txHash });
+  await post(`${api}/tickets/${ticket.id}/steps/1`, { txHash, attemptId });
   const failed = await events.until((event) => event['ticket']['status'] === 'failed');
   assert.equal(failed?.['ticket']['reasonCode'], 'tx_mismatch_value');
   events.close();
@@ -251,9 +295,9 @@ test('a transaction from before the simulation cannot be passed off as a step', 
   });
   await reader.waitForTransactionReceipt({ hash: old });
   const ticket = await prepareTicket('e2e-replay');
-  await post(`${api}/tickets/${ticket.id}/approve`, { intentHash: ticket.intentHash });
   const events = await subscribe(ticket.id);
-  await post(`${api}/tickets/${ticket.id}/steps/1`, { txHash: old });
+  const attemptId = await authorizeStep(`${api}/tickets/${ticket.id}/steps/1`);
+  await post(`${api}/tickets/${ticket.id}/steps/1`, { txHash: old, attemptId });
   const released = await events.until((event) => event['notice'] !== undefined);
   assert.deepEqual(released?.['notice'], { stepIndex: 1, code: 'tx_not_for_ticket', txHash: old.toLowerCase() });
   assert.equal(released?.['ticket']['executedSteps'], 0);

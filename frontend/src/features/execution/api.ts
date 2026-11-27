@@ -18,9 +18,14 @@ export class ExecutionApiNetworkError extends Error {
 
 export interface ExecutionApi {
   getTicket(ticketId: string): Promise<ApiResult>;
-  approve(ticketId: string, intentHash: Hex): Promise<ApiResult>;
+  /** Atomically claims step `stepIndex` before wallet submission. */
+  claimStep(ticketId: string, stepIndex: number, replaces?: string): Promise<ApiResult>;
+  authorizeWallet(ticketId: string, stepIndex: number, attemptId: string): Promise<ApiResult>;
+  recoverStep(ticketId: string, stepIndex: number, attemptId: string, txHash: Hex): Promise<ApiResult>; // frontend method to post
+  /** Releases a preflight claim or terminates an attempt after definitive wallet rejection. */
+  releaseClaim(ticketId: string, stepIndex: number, attemptId: string, walletRejected?: boolean): Promise<ApiResult>;
   /** Reports the hash of step `stepIndex`. Answers at once (202); the result arrives as a ticket update. */
-  submitStep(ticketId: string, stepIndex: number, txHash: Hex): Promise<ApiResult>;
+  submitStep(ticketId: string, stepIndex: number, txHash: Hex, attemptId?: string): Promise<ApiResult>;
   reject(ticketId: string, reasonCode?: string): Promise<ApiResult>;
   headers(): Readonly<Record<string, string>>;
 }
@@ -59,8 +64,12 @@ export function createExecutionApi(options: ExecutionApiOptions): ExecutionApi {
 
   return {
     getTicket: (ticketId) => call('GET', ticketPath(ticketId)),
-    approve: (ticketId, intentHash) => call('POST', `${ticketPath(ticketId)}/approve`, { intentHash }),
-    submitStep: (ticketId, stepIndex, txHash) => call('POST', `${ticketPath(ticketId)}/steps/${stepIndex}`, { txHash }),
+    claimStep: (ticketId, stepIndex, replaces) => call('POST', `${ticketPath(ticketId)}/steps/${stepIndex}/claim`, { replaces }),
+    authorizeWallet: (ticketId, stepIndex, attemptId) => call('POST', `${ticketPath(ticketId)}/steps/${stepIndex}/authorize`, { attemptId }),
+    recoverStep: (ticketId, stepIndex, attemptId, txHash) =>
+      call('POST', `${ticketPath(ticketId)}/steps/${stepIndex}/recover`, { attemptId, txHash }),
+    releaseClaim: (ticketId, stepIndex, attemptId, walletRejected) => call('POST', `${ticketPath(ticketId)}/steps/${stepIndex}/release`, { attemptId, walletRejected }),
+    submitStep: (ticketId, stepIndex, txHash, attemptId) => call('POST', `${ticketPath(ticketId)}/steps/${stepIndex}`, { txHash, attemptId }),
     reject: (ticketId, reasonCode) =>
       call('POST', `${ticketPath(ticketId)}/reject`, reasonCode === undefined ? {} : { reasonCode }),
     headers,

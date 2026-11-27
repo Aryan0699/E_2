@@ -8,6 +8,8 @@ export interface WalletPort {
   account(): Hex | undefined;
   chainId(): number | undefined;
   switchChain(chainId: number): Promise<void>;
+  /** Optional live-network preflight (balance, gas estimation, pending nonce) before claiming/sending. */
+  preflight?(parameters: SendParameters): Promise<void>;
   /** Opens the wallet's confirmation; resolves with the hash once the user signed and it was sent. */
   sendTransaction(parameters: SendParameters): Promise<Hex>;
 }
@@ -37,8 +39,9 @@ export interface RunnerDependencies {
 }
 
 export type RunnerProgress =
-  | { readonly phase: 'approving' }
   | { readonly phase: 'switching_chain'; readonly stepIndex: number; readonly chainId: number }
+  | { readonly phase: 'preflight'; readonly stepIndex: number }
+  | { readonly phase: 'claiming'; readonly stepIndex: number }
   | { readonly phase: 'waiting_for_wallet'; readonly stepIndex: number }
   | { readonly phase: 'reporting'; readonly stepIndex: number; readonly txHash: Hex }
   | { readonly phase: 'confirming'; readonly stepIndex: number; readonly txHash: Hex };
@@ -53,8 +56,10 @@ export type RunnerOutcome =
   | { readonly outcome: 'refused'; readonly code: string; readonly ticket?: Ticket }
   /** The connected account is not the one that must sign. Nothing was sent. */
   | { readonly outcome: 'wrong_account'; readonly expected: string }
-  /** The wallet failed for another reason (not a user decline). Nothing was sent for this step; try again. */
-  | { readonly outcome: 'wallet_error'; readonly stepIndex: number; readonly error: unknown }
+  /** Live network preflight failed before claiming or sending. Nothing was sent. */
+  | { readonly outcome: 'preflight_failed'; readonly stepIndex: number; readonly error: unknown }
+  /** Wallet broadcast outcome is uncertain (interrupted/ambiguous error); never auto-resend. */
+  | { readonly outcome: 'uncertain_broadcast'; readonly stepIndex: number; readonly error?: unknown }
   /** Sent, but the backend could not be told. The hash is kept; running again reports it, never re-sends. */
   | { readonly outcome: 'report_failed'; readonly stepIndex: number; readonly txHash: Hex }
   /** The backend says the reported transaction is not this step's (should not happen with an honest wallet). */
@@ -85,13 +90,6 @@ export async function runTicket(start: TicketUpdate, deps: RunnerDependencies): 
   const connected = wallet.account();
   if (!connected || connected.toLowerCase() !== expected.toLowerCase()) return { outcome: 'wrong_account', expected };
 
-  if (current.ticket.status === 'awaiting_approval') {
-    progress({ phase: 'approving' });
-    const approved = await api.approve(ticketId, current.ticket.intentHash);
-    if (!approved.ok) return { outcome: 'refused', code: approved.code, ...(approved.ticket ? { ticket: approved.ticket } : {}) };
-    current = { ticket: approved.ticket, steps: approved.steps };
-  }
-
   while (true) {
     const { ticket } = current;
     if (ticket.status === 'succeeded') return { outcome: 'succeeded', ticket };
@@ -103,15 +101,22 @@ export async function runTicket(start: TicketUpdate, deps: RunnerDependencies): 
     if (!request) return { outcome: 'refused', code: 'invalid_state', ticket };
     const key = pendingKey(ticketId, stepIndex);
     const recorded = current.steps.find((step) => step.stepIndex === stepIndex && step.status === 'submitted');
+    const claiming = current.steps.find((step) => step.stepIndex === stepIndex && step.status === 'claiming');
 
     let txHash: Hex;
-    if (recorded) {
+    let attemptId: string | undefined;
+    if (recorded && recorded.txHash) {
       txHash = recorded.txHash;
       pending.remove(key);
     } else {
-      const kept = pending.get(key) as Hex | null;
+      const kept = pending.get(key);
       if (kept) {
-        txHash = kept;
+        const separator = kept.indexOf(':');
+        attemptId = separator < 0 ? undefined : kept.slice(0, separator);
+        txHash = kept.slice(separator + 1) as Hex;
+      } else if (current.steps.some((step) => step.stepIndex === stepIndex && step.status === 'signing')) {
+        // Interrupted broadcast: never auto-resend an uncertain transaction.
+        return { outcome: 'uncertain_broadcast', stepIndex };
       } else {
         if (wallet.chainId() !== request.chainId) {
           progress({ phase: 'switching_chain', stepIndex, chainId: request.chainId });
@@ -120,23 +125,47 @@ export async function runTicket(start: TicketUpdate, deps: RunnerDependencies): 
           } catch (error) {
             return isUserRejection(error)
               ? rejectInWallet(api, ticketId)
-              : { outcome: 'wallet_error', stepIndex, error };
+              : { outcome: 'uncertain_broadcast', stepIndex, error };
           }
+        }
+        const params = toSendParameters(request);
+        progress({ phase: 'claiming', stepIndex });
+        const claimResult = await api.claimStep(ticketId, stepIndex, claiming?.attemptId ?? undefined);
+        if (!claimResult.ok) return { outcome: 'refused', code: claimResult.code };
+        attemptId = claimResult.steps.find((step) => step.stepIndex === stepIndex)?.attemptId ?? undefined;
+        if (!attemptId) return { outcome: 'refused', code: 'invalid_state' };
+        if (wallet.preflight) {
+          progress({ phase: 'preflight', stepIndex });
+          try {
+            await wallet.preflight(params);
+          } catch (error) {
+            await api.releaseClaim(ticketId, stepIndex, attemptId).catch(() => undefined);
+            return { outcome: 'preflight_failed', stepIndex, error };
+          }
+        }
+        const authorization = await api.authorizeWallet(ticketId, stepIndex, attemptId).catch(() => undefined);
+        if (!authorization) return { outcome: 'uncertain_broadcast', stepIndex };
+        if (!authorization.ok) {
+          await api.releaseClaim(ticketId, stepIndex, attemptId).catch(() => undefined);
+          return { outcome: 'refused', code: authorization.code };
         }
         progress({ phase: 'waiting_for_wallet', stepIndex });
         try {
-          txHash = await wallet.sendTransaction(toSendParameters(request));
+          txHash = await wallet.sendTransaction(params);
         } catch (error) {
-          return isUserRejection(error) ? rejectInWallet(api, ticketId) : { outcome: 'wallet_error', stepIndex, error };
+          if (isUserRejection(error)) {
+            const rejected = await api.releaseClaim(ticketId, stepIndex, attemptId, true).catch(() => undefined);
+            return { outcome: 'rejected_in_wallet', ...(rejected?.ok ? { ticket: rejected.ticket } : {}) };
+          }
+          // Ambiguous/interrupted error after claim: do NOT release or auto-resend.
+          return { outcome: 'uncertain_broadcast', stepIndex, error };
         }
-        pending.set(key, txHash); // before anything else can fail: this hash must reach the backend
+        pending.set(key, `${attemptId}:${txHash}`);
       }
       progress({ phase: 'reporting', stepIndex, txHash });
-      const reported = await report(deps, ticketId, stepIndex, txHash);
+      const reported = await report(deps, ticketId, stepIndex, txHash, attemptId);
       if (reported === 'unreachable') return { outcome: 'report_failed', stepIndex, txHash };
       if (!reported.ok) {
-        // The backend refused the hash (e.g. already used). Keep it only if it may still be needed.
-        if (reported.code !== 'step_already_submitted') pending.remove(key);
         return { outcome: 'refused', code: reported.code, ...(reported.ticket ? { ticket: reported.ticket } : {}) };
       }
       pending.remove(key);
@@ -157,12 +186,13 @@ async function report(
   ticketId: string,
   stepIndex: number,
   txHash: Hex,
+  attemptId?: string,
 ): Promise<Awaited<ReturnType<ExecutionApi['submitStep']>> | 'unreachable'> {
   const attempts = deps.reportAttempts ?? 5;
   const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
   for (let attempt = 1; attempt <= attempts; attempt += 1) {
     try {
-      const result = await deps.api.submitStep(ticketId, stepIndex, txHash);
+      const result = await deps.api.submitStep(ticketId, stepIndex, txHash, attemptId);
       if (result.ok || !result.retryable) return result;
     } catch (error) {
       if (!(error instanceof ExecutionApiNetworkError)) throw error;

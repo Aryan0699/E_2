@@ -111,10 +111,10 @@ function watchBus(ticketId: string) {
 test('without a session every route is 401; unknown routes 404; wrong methods 405', async () => {
   const { id } = await newTicket();
   assert.equal((await fetch(`${base}/tickets/${id}`)).status, 401);
-  assert.equal((await post(`${base}/tickets/${id}/approve`, {}, { 'content-type': 'application/json' })).status, 401);
+  assert.equal((await post(`${base}/tickets/${id}/steps/1/claim`, {}, { 'content-type': 'application/json' })).status, 401);
   assert.equal((await fetch(`${base}/tickets/${id}/events`, { headers: OWNER })).status, 404, 'no SSE route any more');
   assert.equal((await fetch(`${base}/nope`, { headers: OWNER })).status, 404);
-  assert.equal((await fetch(`${base}/tickets/${id}/approve`, { headers: OWNER })).status, 405);
+  assert.equal((await fetch(`${base}/tickets/${id}/steps/1/claim`, { headers: OWNER })).status, 405);
 });
 
 test("the owner reads the ticket; another user's is 404", async () => {
@@ -129,21 +129,31 @@ test("the owner reads the ticket; another user's is 404", async () => {
 });
 
 test('POST bodies must be small JSON objects', async () => {
-  const { id, intentHash } = await newTicket();
-  const url = `${base}/tickets/${id}/approve`;
-  assert.equal((await post(url, { intentHash }, { ...OWNER, 'content-type': 'text/plain' })).status, 415);
+  const { id } = await newTicket();
+  const url = `${base}/tickets/${id}/steps/1/claim`;
+  assert.equal((await post(url, {}, { ...OWNER, 'content-type': 'text/plain' })).status, 415);
   assert.equal((await fetch(url, { method: 'POST', headers: JSON_OWNER, body: '{not json' })).status, 400);
   assert.equal((await post(url, ['array'])).status, 400);
-  assert.equal((await post(url, { intentHash, pad: 'x'.repeat(20_000) })).status, 413);
-  assert.equal((await post(url, { intentHash: `0x${'ab'.repeat(32)}` })).status, 409);
-  assert.equal((await post(url, { intentHash })).status, 200);
+  assert.equal((await post(url, { pad: 'x'.repeat(20_000) })).status, 413);
+  assert.equal((await post(url, {})).status, 200);
+  // Concurrent second claim on same step is rejected with 409.
+  assert.equal((await post(url, {})).status, 409);
 });
 
+async function authorizeFirstStep(id: string): Promise<string> {
+  const url = `${base}/tickets/${id}/steps/1`;
+  const claim = await post(`${url}/claim`, {});
+  assert.equal(claim.status, 200);
+  const { attemptId } = (await claim.json()).steps[0];
+  assert.equal((await post(`${url}/authorize`, { attemptId })).status, 200);
+  return attemptId;
+}
+
 test('submitting a step answers 202 at once, before the chain has said anything', async () => {
-  const { id, intentHash } = await newTicket();
-  await post(`${base}/tickets/${id}/approve`, { intentHash });
+  const { id } = await newTicket();
+  const attemptId = await authorizeFirstStep(id);
   const started = Date.now();
-  const response = await post(`${base}/tickets/${id}/steps/1`, { txHash: hash() });
+  const response = await post(`${base}/tickets/${id}/steps/1`, { txHash: hash(), attemptId });
   assert.equal(response.status, 202);
   assert.ok(Date.now() - started < 1_000);
   const body = await response.json() as Record<string, any>;
@@ -160,22 +170,20 @@ test('CORS: only allowed origins get access headers; preflight is answered', asy
   assert.equal(allowed.headers.get('access-control-allow-credentials'), 'true');
   const other = await fetch(`${base}/tickets/${id}`, { headers: { ...OWNER, origin: 'https://evil.example' } });
   assert.equal(other.headers.get('access-control-allow-origin'), null);
-  const preflight = await fetch(`${base}/tickets/${id}/approve`, { method: 'OPTIONS', headers: { origin: ORIGIN } });
+  const preflight = await fetch(`${base}/tickets/${id}/reject`, { method: 'OPTIONS', headers: { origin: ORIGIN } });
   assert.equal(preflight.status, 204);
   assert.match(preflight.headers.get('access-control-allow-methods') ?? '', /POST/);
 });
 
-// --- Server-Sent Events ------------------------------------------------------------------------------------------
-
 test('a step left waiting is resumed by a new watcher (restart)', async () => {
-  const { id, intentHash } = await newTicket();
-  await post(`${base}/tickets/${id}/approve`, { intentHash });
+  const { id } = await newTicket();
+  const attemptId = await authorizeFirstStep(id);
   await runtime.watcher.stop();
   const txHash = hash();
-  await post(`${base}/tickets/${id}/steps/1`, { txHash }); // recorded while nothing is watching
+  await post(`${base}/tickets/${id}/steps/1`, { txHash, attemptId });
   answers.set(txHash, [confirmed(txHash, 1)]);
   const bus = watchBus(id);
-  runtime.watcher.start(); // resumes from the database
+  runtime.watcher.start();
   const settled = await bus.until((update) => update['ticket']['executedSteps'] === 1);
   assert.equal(settled['ticket']['executedSteps'], 1);
   bus.stop();

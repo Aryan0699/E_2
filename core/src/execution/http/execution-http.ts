@@ -21,7 +21,7 @@ import type { ExecutionErrorCode, ExecutionResponse, ExecutionService } from '..
  * POST bodies must be JSON (`content-type: application/json`), which a plain HTML form cannot send cross-site.
  */
 export interface ExecutionHttpOptions {
-  readonly service: Pick<ExecutionService, 'getTicket' | 'approve' | 'submitStep' | 'reject'>;
+  readonly service: Pick<ExecutionService, 'getTicket' | 'claimStep' | 'authorizeWallet' | 'submitStep' | 'recoverStep' | 'releaseClaim' | 'reject'>;
   /** The caller's trusted context from the host's session (cookie, bearer token…), or undefined to refuse. */
   readonly authenticate: (request: IncomingMessage) => Promise<HostContext | undefined> | HostContext | undefined;
   /** Path prefix, e.g. "/api/execution". Default "". */
@@ -50,10 +50,12 @@ export const STATUS_BY_CODE: Readonly<Record<ExecutionErrorCode, number>> = {
   step_pending: 409,
   tx_hash_reused: 409,
   tx_not_for_ticket: 422,
+  tx_pending: 409,
+  verifier_unavailable: 503,
   conflict: 409,
 };
 
-const ROUTE = /^\/tickets\/([A-Za-z0-9._:-]{1,128})(?:\/(approve|reject|steps\/([1-9][0-9]?)))?$/;
+const ROUTE = /^\/tickets\/([A-Za-z0-9._:-]{1,128})(?:\/(reject|steps\/([1-9][0-9]?)(?:\/(claim|authorize|release|recover))?))?$/;
 
 class HttpError extends Error {
   constructor(readonly status: number, readonly code: string) {
@@ -99,8 +101,12 @@ export function createExecutionRequestHandler(options: ExecutionHttpOptions): Ex
       return;
     }
 
-    const [, ticketId = '', action, step] = match;
-    const route = action === undefined ? 'ticket' : action.startsWith('steps/') ? 'step' : action;
+    const [, ticketId = '', action, step, stepAction] = match;
+    const route = action === undefined
+      ? 'ticket'
+      : action.startsWith('steps/')
+        ? (stepAction ?? 'step')
+        : action;
     const method = route === 'ticket' ? 'GET' : 'POST';
     if (request.method !== method) throw new HttpError(405, 'method_not_allowed');
 
@@ -113,8 +119,21 @@ export function createExecutionRequestHandler(options: ExecutionHttpOptions): Ex
 
     const body = await readJson(request);
     switch (route) {
-      case 'approve':
-        return reply(response, options.service.approve(ticketId, { intentHash: body['intentHash'] as string }, context), 200);
+      case 'claim':
+        return reply(response, options.service.claimStep(ticketId, { stepIndex: Number(step),
+          ...(typeof body['replaces'] === 'string' ? { replaces: body['replaces'] } : {}) }, context), 200);
+      case 'authorize':
+        return reply(response, options.service.authorizeWallet(ticketId, {
+          stepIndex: Number(step), attemptId: body['attemptId'] as string,
+        }, context), 200);
+      case 'recover':
+        return reply(response, await options.service.recoverStep(ticketId, {
+          stepIndex: Number(step), attemptId: body['attemptId'] as string, txHash: body['txHash'] as string,
+        }, context), 200);
+      case 'release':
+        return reply(response, options.service.releaseClaim(ticketId, {
+          stepIndex: Number(step), attemptId: body['attemptId'] as string, walletRejected: body['walletRejected'] === true,
+        }, context), 200);
       case 'reject': {
         const reasonCode = body['reasonCode'];
         return reply(
@@ -126,7 +145,8 @@ export function createExecutionRequestHandler(options: ExecutionHttpOptions): Ex
       default:
         return reply(
           response,
-          options.service.submitStep(ticketId, { stepIndex: Number(step), txHash: body['txHash'] as string }, context),
+          options.service.submitStep(ticketId, { stepIndex: Number(step), txHash: body['txHash'] as string,
+            attemptId: body['attemptId'] as string }, context),
           202,
         );
     }

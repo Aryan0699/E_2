@@ -55,6 +55,8 @@ const REASONS: Readonly<Record<string, string>> = {
   step_pending: 'A sent transaction is still waiting for the chain.',
   tx_hash_reused: 'That transaction was already used for another step.',
   tx_not_for_ticket: 'The reported transaction does not belong to this request.',
+  tx_pending: 'This transaction is not confirmed yet. Try reporting the same hash again after it is confirmed.',
+  verifier_unavailable: 'The chain could not be checked. Try reporting the same hash again.',
   conflict: 'The request changed at the same time. Please try again.',
   unauthenticated: 'Please sign in.',
 };

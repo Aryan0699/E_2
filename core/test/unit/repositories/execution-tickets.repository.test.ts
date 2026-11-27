@@ -5,12 +5,14 @@ import path from 'node:path';
 import { after, before, test } from 'node:test';
 
 import { closeDatabase, getDb, initDatabase } from '../../../src/db/index.js';
+import { APP_MIGRATIONS } from '../../../src/db/migrations/index.js';
 import { canTransition, isTerminal } from '../../../src/domain/execution-ticket.js';
 import { createOrchestrator, type OrchestratorRun } from '../../../src/orchestrator/index.js';
 import {
   ExecutionTicketError,
   claimTicketStep,
   createExecutionTicket,
+  executionTicketStore,
   getExecutionResult,
   getExecutionTicket,
   listExecutionResults,
@@ -24,6 +26,13 @@ import { CONTEXT, Harness, RESOLVED, SECRET_ACCOUNT, UNRESOLVED } from '../orche
 
 const TTL = 60_000;
 const T0 = 1_700_000_000_000;
+
+function recordAuthorizedHash(ticketId: string, stepIndex: number, txHash: string) {
+  const attemptId = `test-attempt-${stepIndex}`;
+  assert.equal(executionTicketStore.claimForBroadcast({ ticketId, stepIndex, attemptId, now: T0 + 3 }), 'claimed');
+  assert.equal(executionTicketStore.authorizeWallet(ticketId, stepIndex, attemptId), true);
+  return claimTicketStep({ ticketId, stepIndex, txHash, attemptId, now: T0 + 3 });
+}
 
 let dir: string;
 
@@ -192,11 +201,10 @@ test('reason codes are stored as stable codes only', async () => {
   assert.equal(rejected?.reasonCode, 'invalid_reason_code');
 });
 
-test('the ticket keeps the plan: which proposal steps it holds and which were dropped', async () => {
+test('the ticket keeps the simulation summary', async () => {
   const run = await prepared();
   const ticket = createExecutionTicket({ run, context: CONTEXT, ttlMs: TTL, now: T0 });
-  assert.deepEqual(ticket.plan, { originalStepCount: 3, keptSteps: [1, 2, 3], droppedSteps: [] });
-  assert.deepEqual(getExecutionTicket(ticket.id, T0)?.plan, run.hostOnly.handoff?.plan);
+  assert.deepEqual(ticket.simulation, run.hostOnly.simulation);
 });
 
 test('a finished execution stores one result row: ticket id, final status, result JSON with every step', async () => {
@@ -205,7 +213,7 @@ test('a finished execution stores one result row: ticket id, final status, resul
   transitionExecutionTicket(id, { from: 'approved', to: 'executing', now: T0 + 2 });
   for (const stepIndex of [1, 2, 3]) {
     const txHash = `0x${String(stepIndex).repeat(64)}`;
-    assert.equal(claimTicketStep({ ticketId: id, stepIndex, txHash, now: T0 + 3 }), 'claimed');
+    assert.equal(recordAuthorizedHash(id, stepIndex, txHash), 'claimed');
     settleTicketStep({ ticketId: id, stepIndex, status: 'confirmed', txHash, blockNumber: `${100 + stepIndex}`, nonce: stepIndex, now: T0 + 4 });
     assert.equal(getExecutionResult(id), undefined, 'no result while still running');
     transitionExecutionTicket(id, {
@@ -238,7 +246,7 @@ test('every final state stores its result: rejected, failed, and expired on read
   transitionExecutionTicket(failed.id, { from: 'awaiting_approval', to: 'approved', now: T0 + 1 });
   transitionExecutionTicket(failed.id, { from: 'approved', to: 'executing', now: T0 + 2 });
   const txHash = `0x${'f'.repeat(64)}`;
-  claimTicketStep({ ticketId: failed.id, stepIndex: 1, txHash, now: T0 + 3 });
+  assert.equal(recordAuthorizedHash(failed.id, 1, txHash), 'claimed');
   settleTicketStep({ ticketId: failed.id, stepIndex: 1, status: 'reverted', txHash, blockNumber: '7', nonce: 0, reasonCode: 'tx_reverted', now: T0 + 4 });
   transitionExecutionTicket(failed.id, { from: 'executing', to: 'failed', reasonCode: 'tx_reverted', now: T0 + 5 });
   const failedResult = getExecutionResult(failed.id);
@@ -260,4 +268,23 @@ test('a running or waiting execution has no result row', async () => {
   assert.equal(getExecutionResult(id), undefined);
   transitionExecutionTicket(id, { from: 'awaiting_approval', to: 'approved', now: T0 + 1 });
   assert.equal(getExecutionResult(id), undefined);
+});
+
+test('migration 33 preserves legacy claims as signing without an attempt ID', async () => {
+  closeDatabase();
+  const config = testConfig({ APP_DB_PATH: path.join(dir, 'legacy-v32.db') });
+  const options = { config, logger: testLogger(config), keyProvider: new StaticKeyProvider() };
+  const legacy = initDatabase({ ...options, migrations: APP_MIGRATIONS.filter(({ version }) => version <= 32) });
+  const { id } = await newTicket();
+  legacy.prepare(`
+    UPDATE trxn_status SET status = 'claiming'
+      WHERE id = (SELECT trxn_id FROM execution_trxn_reference WHERE execution_id = ? AND step_index = 1)
+  `).run(id);
+  closeDatabase();
+  const upgraded = initDatabase(options);
+  const [step] = executionTicketStore.listSteps(id);
+  assert.equal(step?.status, 'signing');
+  assert.equal(step?.attemptId, null);
+  assert.equal(executionTicketStore.claimForBroadcast({ ticketId: id, stepIndex: 1, attemptId: 'new' }), 'step_taken');
+  assert.deepEqual(upgraded.prepare('PRAGMA foreign_key_check').all(), []);
 });

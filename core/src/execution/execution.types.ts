@@ -14,6 +14,9 @@ import type { TransactionRequest } from '../domain/transaction-request.js';
 
 /** Where tickets and their step records live. The SQLite repository (`executionTicketStore`) fits this shape. */
 export interface ExecutionTicketStore {
+  atomic<T>(operation: () => T): T;
+  authorizeWallet(ticketId: string, stepIndex: number, attemptId: string): boolean;
+  releaseAttempt(ticketId: string, stepIndex: number, attemptId: string, authorized: boolean): boolean;
   /** Reads a ticket, applying expiry first. */
   get(id: string, now: number): ExecutionTicket | undefined;
   /** Compare-and-set move; undefined when the ticket is no longer in `from`. Throws on a forbidden move. */
@@ -25,18 +28,27 @@ export interface ExecutionTicketStore {
     readonly now?: number;
   }): ExecutionTicket | undefined;
   listSteps(ticketId: string): ExecutionStepRecord[];
-  /** Every step still waiting for the chain, across all tickets (to resume watching after a restart). */
+  /** Steps awaiting on-chain verification, including after restart. */
   listPendingSteps(): ExecutionStepRecord[];
+  claimForBroadcast(input: {
+    readonly attemptId: string;
+    readonly replaces?: string;
+    readonly ticketId: string;
+    readonly stepIndex: number;
+    readonly now?: number;
+  }): 'claimed' | 'step_taken';
   claimStep(input: {
+    readonly attemptId?: string;
     readonly ticketId: string;
     readonly stepIndex: number;
     readonly txHash: string;
     readonly now?: number;
   }): 'claimed' | 'same' | 'step_taken' | 'hash_used';
   settleStep(input: {
+    readonly expectedHash?: string;
     readonly ticketId: string;
     readonly stepIndex: number;
-    readonly status: Exclude<ExecutionStepStatus, 'submitted'>;
+    readonly status: Exclude<ExecutionStepStatus, 'claiming' | 'signing' | 'submitted'>;
     readonly txHash: string;
     readonly blockNumber: string;
     readonly nonce: number;

@@ -33,7 +33,6 @@ function baseTicket(overrides: Partial<Ticket> = {}): Ticket {
     executedSteps: 0,
     reasonCode: null,
     simulation: null,
-    plan: null,
     expiresAt: Date.now() + 60_000,
     createdAt: 0,
     updatedAt: 0,
@@ -84,12 +83,28 @@ class FakeBackend {
   };
 
   readonly api: ExecutionApi = {
+    recoverStep: async () => { throw new Error('The runner does not recover manually reported hashes'); },
     getTicket: async () => this.#ok(),
-    approve: async (_id, intentHash) => {
-      this.calls.push('approve');
-      if (intentHash !== this.ticket.intentHash) return { ok: false, code: 'intent_hash_mismatch', retryable: false };
-      this.ticket = { ...this.ticket, status: 'approved' };
+    claimStep: async (_id, stepIndex) => {
+      this.calls.push(`claim:${stepIndex}`);
+      if (this.ticket.status === 'expired') return { ok: false, code: 'ticket_expired', retryable: false };
+      if (this.steps.some((s) => s.stepIndex === stepIndex && (s.status === 'claiming' || s.status === 'signing' || s.status === 'submitted'))) {
+        return { ok: false, code: 'step_already_submitted', retryable: false };
+      }
+      this.steps = [...this.steps, { stepIndex, txHash: null, status: 'claiming', blockNumber: null, nonce: null, reasonCode: null, attemptId: `attempt-${stepIndex}` }];
+      this.ticket = { ...this.ticket, status: 'executing' };
       return this.#ok();
+    },
+    authorizeWallet: async (_id, stepIndex, attemptId) => {
+      const step = this.steps.find((s) => s.stepIndex === stepIndex && s.attemptId === attemptId);
+      if (!step || step.status !== 'claiming') return { ok: false, code: 'conflict', retryable: false };
+      this.steps = this.steps.map((s) => s === step ? { ...s, status: 'signing' } : s);
+      return this.#ok();
+    },
+    releaseClaim: async (_id, stepIndex, _attemptId, walletRejected) => {
+      this.calls.push(`release:${stepIndex}`);
+      this.steps = this.steps.filter((s) => !(s.stepIndex === stepIndex && (s.status === 'claiming' || s.status === 'signing')));
+      return walletRejected ? this.api.reject(this.ticket.id, 'wallet_rejected') : this.#ok();
     },
     submitStep: async (_id, stepIndex, txHash) => {
       this.calls.push(`submit:${stepIndex}:${txHash}`);
@@ -140,6 +155,7 @@ class FakeWallet implements WalletPort {
   connected: Hex | undefined = ACCOUNT;
   chain: number | undefined = 31337;
   fail: unknown;
+  preflight?: (parameters: SendParameters) => Promise<void>;
   #count = 0;
 
   account = () => this.connected;
@@ -170,7 +186,7 @@ test('approves, then sends every step unchanged, one at a time, until succeeded'
   const wallet = new FakeWallet();
   const outcome = await runTicket(backend.update, deps(backend, wallet));
   assert.equal(outcome.outcome, 'succeeded');
-  assert.deepEqual(backend.calls.map((call) => call.split(':').slice(0, 2).join(':')), ['approve', 'submit:1', 'submit:2']);
+  assert.deepEqual(backend.calls.map((call) => call.split(':').slice(0, 2).join(':')), ['claim:1', 'submit:1', 'claim:2', 'submit:2']);
   assert.deepEqual(wallet.sent.map((p) => [p.to, p.value, p.nonce]), [
     ['0x2222222222222222222222222222222222222222', 100n, undefined],
     ['0x3333333333333333333333333333333333333333', 200n, 7],
@@ -207,7 +223,7 @@ test('declining in the wallet rejects the ticket; another wallet error does not'
   const flaky = new FakeWallet();
   flaky.fail = new Error('internal JSON-RPC error');
   const outcome = await runTicket(broken.update, deps(broken, flaky));
-  assert.equal(outcome.outcome, 'wallet_error');
+  assert.equal(outcome.outcome, 'uncertain_broadcast');
   assert.ok(!broken.calls.some((call) => call.startsWith('reject')));
 });
 
@@ -258,12 +274,54 @@ test('a transaction the backend says is not this step stops the run', async () =
   assert.deepEqual(await runTicket(backend.update, deps(backend, wallet)), { outcome: 'not_for_ticket', stepIndex: 1 });
 });
 
-test('a refused approval sends nothing', async () => {
+test('a refused claim sends nothing', async () => {
+  const backend = new FakeBackend(baseTicket({ status: 'expired' }));
+  const wallet = new FakeWallet();
+  const outcome = await runTicket(backend.update, deps(backend, wallet));
+  assert.equal(outcome.outcome, 'refused');
+  assert.equal(outcome.outcome === 'refused' && outcome.code, 'expired');
+  assert.equal(wallet.sent.length, 0);
+});
+
+test('a failed live preflight releases the claim before wallet send', async () => {
   const backend = new FakeBackend();
   const wallet = new FakeWallet();
-  const start = { ...backend.update, ticket: { ...backend.ticket, intentHash: `0x${'cd'.repeat(32)}` as Hex } };
-  const outcome = await runTicket(start, deps(backend, wallet));
-  assert.deepEqual(outcome, { outcome: 'refused', code: 'intent_hash_mismatch' });
+  wallet.preflight = async () => {
+    throw new Error('insufficient funds');
+  };
+  const outcome = await runTicket(backend.update, deps(backend, wallet));
+  assert.equal(outcome.outcome, 'preflight_failed');
+  assert.equal(wallet.sent.length, 0);
+  assert.deepEqual(backend.calls, ['claim:1', 'release:1']);
+  assert.equal(backend.steps.length, 0);
+});
+
+test('an interrupted wallet response returns uncertain_broadcast and never auto-resends', async () => {
+  const backend = new FakeBackend();
+  const wallet = new FakeWallet();
+  wallet.sendTransaction = async () => {
+    throw new Error('RPC timeout');
+  };
+  const first = await runTicket(backend.update, deps(backend, wallet));
+  assert.equal(first.outcome, 'uncertain_broadcast');
+  assert.equal(backend.steps.find((s) => s.stepIndex === 1)?.status, 'signing');
+  // Re-running on reload sees 'signing' and refuses to re-send.
+  const second = await runTicket(backend.update, deps(backend, wallet));
+  assert.equal(second.outcome, 'uncertain_broadcast');
+});
+
+test('a stale attempt refused at authorization never invokes the wallet', async () => {
+  const backend = new FakeBackend();
+  const wallet = new FakeWallet();
+  const runner = deps(backend, wallet);
+  const outcome = await runTicket(backend.update, {
+    ...runner,
+    api: {
+      ...runner.api,
+      authorizeWallet: async () => ({ ok: false, code: 'conflict', retryable: true }),
+    },
+  });
+  assert.equal(outcome.outcome, 'refused');
   assert.equal(wallet.sent.length, 0);
 });
 

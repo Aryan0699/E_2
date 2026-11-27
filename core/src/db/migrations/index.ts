@@ -721,4 +721,116 @@ export const APP_MIGRATIONS: readonly Migration[] = [
         ON contract_references(name, COALESCE(chain_id, -1));
     `),
   },
+  {
+    version: 32,
+    name: 'trxn_status_claiming',
+    // Allow 'claiming' status on trxn_status for atomic pre-broadcast wallet claims.
+    up: (db) => db.exec(`
+      CREATE TABLE trxn_status_backup AS SELECT * FROM trxn_status;
+      CREATE TABLE execution_trxn_ref_backup AS SELECT * FROM execution_trxn_reference;
+      DROP TABLE execution_trxn_reference;
+      DROP TABLE trxn_status;
+      CREATE TABLE trxn_status (
+        id                    TEXT    PRIMARY KEY,
+        chain_id              INTEGER NOT NULL,
+        to_address            TEXT    NOT NULL,
+        value                 TEXT    NOT NULL,
+        data                  TEXT,
+        status                TEXT    NOT NULL CHECK (status IN ('prepared', 'claiming', 'submitted', 'confirmed', 'reverted', 'mismatch', 'failed')),
+        tx_hash               TEXT    UNIQUE,
+        gas_fee               TEXT,
+        gas_used              INTEGER,
+        block_number          TEXT,
+        nonce                 INTEGER,
+        reason_code           TEXT,
+        asset_symbol          TEXT    DEFAULT 'ETH',
+        balance_before        TEXT,
+        balance_after         TEXT,
+        amount_change         TEXT,
+        balance_changes_json  TEXT    CHECK (balance_changes_json IS NULL OR json_valid(balance_changes_json)),
+        created_at            INTEGER NOT NULL,
+        updated_at            INTEGER NOT NULL
+      );
+      INSERT INTO trxn_status SELECT * FROM trxn_status_backup;
+      CREATE INDEX trxn_status_hash ON trxn_status(tx_hash);
+      CREATE INDEX trxn_status_state ON trxn_status(status);
+      CREATE TABLE execution_trxn_reference (
+        execution_id          TEXT    NOT NULL REFERENCES simulation_results(id) ON DELETE CASCADE,
+        trxn_id               TEXT    NOT NULL REFERENCES trxn_status(id) ON DELETE CASCADE,
+        step_index            INTEGER NOT NULL CHECK (step_index BETWEEN 1 AND 10),
+        user_id               TEXT    NOT NULL,
+        session_id            TEXT    NOT NULL,
+        execution_status      TEXT    NOT NULL CHECK (execution_status IN ('awaiting_approval', 'approved', 'executing', 'succeeded', 'failed', 'rejected', 'expired')),
+        step_count            INTEGER NOT NULL DEFAULT 1,
+        executed_steps        INTEGER NOT NULL DEFAULT 0,
+        reason_code           TEXT,
+        expires_at            INTEGER NOT NULL,
+        created_at            INTEGER NOT NULL,
+        updated_at            INTEGER NOT NULL,
+        PRIMARY KEY (execution_id, step_index)
+      );
+      INSERT INTO execution_trxn_reference SELECT * FROM execution_trxn_ref_backup;
+      CREATE INDEX execution_trxn_ref_user ON execution_trxn_reference(user_id, created_at DESC);
+      CREATE INDEX execution_trxn_ref_exec ON execution_trxn_reference(execution_id);
+      DROP TABLE execution_trxn_ref_backup;
+      DROP TABLE trxn_status_backup;
+    `),
+  },
+  {
+    version: 33,
+    name: 'execution_step_attempt',
+    // Rebuild the existing tables to extend the status CHECK and preserve reference rows.
+    up: (db) => db.exec(`
+      CREATE TABLE trxn_status_backup AS SELECT * FROM trxn_status;
+      CREATE TABLE execution_trxn_ref_backup AS SELECT * FROM execution_trxn_reference;
+      DROP TABLE execution_trxn_reference;
+      DROP TABLE trxn_status;
+      CREATE TABLE trxn_status (
+        id                    TEXT    PRIMARY KEY,
+        chain_id              INTEGER NOT NULL,
+        to_address            TEXT    NOT NULL,
+        value                 TEXT    NOT NULL,
+        data                  TEXT,
+        status                TEXT    NOT NULL CHECK (status IN ('prepared', 'claiming', 'signing', 'submitted', 'confirmed', 'reverted', 'mismatch', 'failed')),
+        tx_hash               TEXT    UNIQUE,
+        gas_fee               TEXT,
+        gas_used              INTEGER,
+        block_number          TEXT,
+        nonce                 INTEGER,
+        reason_code           TEXT,
+        asset_symbol          TEXT    DEFAULT 'ETH',
+        balance_before        TEXT,
+        balance_after         TEXT,
+        amount_change         TEXT,
+        balance_changes_json  TEXT    CHECK (balance_changes_json IS NULL OR json_valid(balance_changes_json)),
+        created_at            INTEGER NOT NULL,
+        updated_at            INTEGER NOT NULL,
+        attempt_id            TEXT
+      );
+      UPDATE trxn_status_backup SET status = 'signing' WHERE status = 'claiming';
+      INSERT INTO trxn_status SELECT *, NULL FROM trxn_status_backup;
+      CREATE INDEX trxn_status_hash ON trxn_status(tx_hash);
+      CREATE INDEX trxn_status_state ON trxn_status(status);
+      CREATE TABLE execution_trxn_reference (
+        execution_id          TEXT    NOT NULL REFERENCES simulation_results(id) ON DELETE CASCADE,
+        trxn_id               TEXT    NOT NULL REFERENCES trxn_status(id) ON DELETE CASCADE,
+        step_index            INTEGER NOT NULL CHECK (step_index BETWEEN 1 AND 10),
+        user_id               TEXT    NOT NULL,
+        session_id            TEXT    NOT NULL,
+        execution_status      TEXT    NOT NULL CHECK (execution_status IN ('awaiting_approval', 'approved', 'executing', 'succeeded', 'failed', 'rejected', 'expired')),
+        step_count            INTEGER NOT NULL DEFAULT 1,
+        executed_steps        INTEGER NOT NULL DEFAULT 0,
+        reason_code           TEXT,
+        expires_at            INTEGER NOT NULL,
+        created_at            INTEGER NOT NULL,
+        updated_at            INTEGER NOT NULL,
+        PRIMARY KEY (execution_id, step_index)
+      );
+      INSERT INTO execution_trxn_reference SELECT * FROM execution_trxn_ref_backup;
+      CREATE INDEX execution_trxn_ref_user ON execution_trxn_reference(user_id, created_at DESC);
+      CREATE INDEX execution_trxn_ref_exec ON execution_trxn_reference(execution_id);
+      DROP TABLE execution_trxn_ref_backup;
+      DROP TABLE trxn_status_backup;
+    `),
+  },
 ];

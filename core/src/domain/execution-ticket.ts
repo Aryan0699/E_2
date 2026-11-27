@@ -1,7 +1,6 @@
 import type { IntentHash } from './execution-intent.js';
 import type { TransactionRequest } from './transaction-request.js';
 import type { SimulationSummary } from '../orchestrator/simulation-summary.js';
-import type { StepPlan } from '../orchestrator/orchestrator.result.js';
 
 /**
  * An execution ticket is the checked request waiting for the user's own wallet: created when prepare() ends with
@@ -30,7 +29,7 @@ export const EXECUTION_TICKET_STATUSES = [
 export type ExecutionTicketStatus = (typeof EXECUTION_TICKET_STATUSES)[number];
 
 const TRANSITIONS: Readonly<Record<ExecutionTicketStatus, readonly ExecutionTicketStatus[]>> = {
-  awaiting_approval: ['approved', 'rejected', 'expired'],
+  awaiting_approval: ['approved', 'executing', 'rejected', 'expired'],
   approved: ['executing', 'rejected'],
   executing: ['executing', 'succeeded', 'failed', 'rejected'],
   succeeded: [],
@@ -81,12 +80,6 @@ export interface ExecutionTicket {
    * Null for tickets stored before it was recorded.
    */
   readonly simulation: SimulationSummary | null;
-  /**
-   * How these steps relate to the proposal: `keptSteps[i]` is the proposal's number of transaction request i+1;
-   * `droppedSteps` failed in simulation and were removed before the handoff. Null for tickets stored before this
-   * was recorded (nothing was dropped then).
-   */
-  readonly plan: StepPlan | null;
   readonly transactionRequests: readonly TransactionRequest[];
   readonly stepCount: number;
   /** Steps confirmed on chain so far. */
@@ -99,14 +92,15 @@ export interface ExecutionTicket {
   readonly expiresAt: number;
 }
 
-export type ExecutionStepStatus = 'submitted' | 'confirmed' | 'reverted' | 'mismatch';
+export type ExecutionStepStatus = 'claiming' | 'signing' | 'submitted' | 'confirmed' | 'reverted' | 'mismatch';
 
 /** HOST ONLY. The transaction the user's wallet sent for one step, and what the chain says about it. */
 export interface ExecutionStepRecord {
+  readonly attemptId?: string | null;
   readonly ticketId: string;
   readonly stepIndex: number;
-  /** Lowercase. The replacement's hash when the wallet replaced (e.g. sped up) the transaction. */
-  readonly txHash: string;
+  /** Lowercase. Null while 'claiming' before broadcast; replacement hash when sped up. */
+  readonly txHash: string | null;
   /** submitted = waiting for the chain; mismatch = the account sent something other than the request. */
   readonly status: ExecutionStepStatus;
   readonly blockNumber: string | null;

@@ -11,7 +11,6 @@ import {
 } from '../../domain/execution-ticket.js';
 import type { TransactionRequest } from '../../domain/transaction-request.js';
 import type { SimulationSummary } from '../../orchestrator/simulation-summary.js';
-import type { StepPlan } from '../../orchestrator/orchestrator.result.js';
 import type { ExecutionTicketStore } from '../../execution/execution.types.js';
 import type { HostContext, OrchestratorRun } from '../../orchestrator/index.js';
 import { safeReasonCode } from '../../orchestrator/index.js';
@@ -46,7 +45,6 @@ interface Row {
   expires_at: number;
   requests_json: string | null;
   simulation_json: string | null;
-  plan_json: string | null;
 }
 
 /**
@@ -69,8 +67,7 @@ const SELECT_TICKET = `SELECT ref.execution_id AS id,
        ref.updated_at,
        ref.expires_at,
        json_extract(r.final_json, '$.handoff.transactionRequests') AS requests_json,
-       json_extract(r.final_json, '$.simulation') AS simulation_json,
-       json_extract(r.final_json, '$.handoff.plan') AS plan_json
+       json_extract(r.final_json, '$.simulation') AS simulation_json
   FROM execution_trxn_reference ref
   JOIN simulation_results r ON r.id = ref.execution_id`;
 
@@ -260,14 +257,16 @@ export function getExecutionResult(ticketId: string): ExecutionResultRecord | un
       intentHash: ticket.intentHash,
       stepCount: ticket.stepCount,
       executedSteps: ticket.executedSteps,
-      steps: listTicketSteps(ticket.id).map((step) => ({
-        stepIndex: step.stepIndex,
-        txHash: step.txHash,
-        status: step.status,
-        blockNumber: step.blockNumber,
-        nonce: step.nonce,
-        reasonCode: step.reasonCode,
-      })),
+      steps: listTicketSteps(ticket.id)
+        .filter((step): step is ExecutionStepRecord & { readonly txHash: string } => step.txHash !== null)
+        .map((step) => ({
+          stepIndex: step.stepIndex,
+          txHash: step.txHash,
+          status: step.status,
+          blockNumber: step.blockNumber,
+          nonce: step.nonce,
+          reasonCode: step.reasonCode,
+        })),
       createdAt: ticket.createdAt,
       finishedAt: ticket.updatedAt,
     },
@@ -310,7 +309,6 @@ function toTicket(row: Row): ExecutionTicket {
     account: { type: row.account_type, address: row.account_address },
     simulatedBlock: row.simulated_block,
     simulation: row.simulation_json === null ? null : fromJsonString<SimulationSummary>(row.simulation_json),
-    plan: row.plan_json === null ? null : fromJsonString<StepPlan>(row.plan_json),
     transactionRequests: fromJsonString<TransactionRequest[]>(row.requests_json),
     stepCount: row.step_count,
     executedSteps: row.executed_steps,
@@ -324,9 +322,10 @@ function toTicket(row: Row): ExecutionTicket {
 // --- Steps: transactions mapped through execution_trxn_reference and trxn_status -----------------------------------
 
 interface StepRow {
+  attempt_id: string | null;
   ticket_id: string;
   step_index: number;
-  tx_hash: string;
+  tx_hash: string | null;
   status: string;
   block_number: string | null;
   nonce: number | null;
@@ -335,16 +334,17 @@ interface StepRow {
   updated_at: number;
 }
 
-const STEP_STATUSES: readonly ExecutionStepStatus[] = ['submitted', 'confirmed', 'reverted', 'mismatch'];
+const STEP_STATUSES: readonly ExecutionStepStatus[] = ['claiming', 'signing', 'submitted', 'confirmed', 'reverted', 'mismatch'];
 
 export function listTicketSteps(ticketId: string): ExecutionStepRecord[] {
   return query<StepRow>(
     `SELECT ref.execution_id AS ticket_id, ref.step_index, s.tx_hash, s.status, s.block_number,
+            s.attempt_id,
             s.nonce, s.reason_code, s.created_at, s.updated_at
        FROM execution_trxn_reference ref
        JOIN trxn_status s ON s.id = ref.trxn_id
       WHERE ref.execution_id = ?
-        AND s.tx_hash IS NOT NULL
+        AND (s.tx_hash IS NOT NULL OR s.status IN ('claiming', 'signing'))
       ORDER BY ref.step_index`,
     [ticketId],
   ).map(toStep);
@@ -353,7 +353,7 @@ export function listTicketSteps(ticketId: string): ExecutionStepRecord[] {
 export function listPendingTicketSteps(): ExecutionStepRecord[] {
   return query<StepRow>(
     `SELECT ref.execution_id AS ticket_id, ref.step_index, s.tx_hash, s.status, s.block_number,
-            s.nonce, s.reason_code, s.created_at, s.updated_at
+            s.attempt_id, s.nonce, s.reason_code, s.created_at, s.updated_at
        FROM execution_trxn_reference ref
        JOIN trxn_status s ON s.id = ref.trxn_id
       WHERE s.status = 'submitted'
@@ -363,7 +363,29 @@ export function listPendingTicketSteps(): ExecutionStepRecord[] {
 
 export type ClaimStepResult = 'claimed' | 'same' | 'step_taken' | 'hash_used';
 
+export function claimStepForBroadcast(input: {
+  readonly attemptId: string;
+  readonly replaces?: string;
+  readonly ticketId: string;
+  readonly stepIndex: number;
+  readonly now?: number;
+}): 'claimed' | 'step_taken' {
+  const now = input.now ?? Date.now();
+  return transaction(() => {
+    const { changes } = execute(
+      `UPDATE trxn_status
+          SET status = 'claiming', attempt_id = @attemptId, updated_at = @now
+        WHERE id = (SELECT trxn_id FROM execution_trxn_reference WHERE execution_id = @ticketId AND step_index = @stepIndex)
+          AND tx_hash IS NULL
+          AND (status = 'prepared' OR (status = 'claiming' AND attempt_id = @replaces))`,
+      { ticketId: input.ticketId, stepIndex: input.stepIndex, now, attemptId: input.attemptId, replaces: input.replaces ?? null },
+    );
+    return changes === 1 ? 'claimed' : 'step_taken';
+  });
+}
+
 export function claimTicketStep(input: {
+  readonly attemptId?: string;
   readonly ticketId: string;
   readonly stepIndex: number;
   readonly txHash: string;
@@ -372,32 +394,35 @@ export function claimTicketStep(input: {
   const txHash = input.txHash.toLowerCase();
   const now = input.now ?? Date.now();
   return transaction(() => {
-    const existing = queryOne<{ tx_hash: string | null; status: string }>(
-      `SELECT s.tx_hash, s.status
+    const existing = queryOne<{ tx_hash: string | null; status: string; attempt_id: string | null }>(
+      `SELECT s.tx_hash, s.status, s.attempt_id
          FROM execution_trxn_reference ref
          JOIN trxn_status s ON s.id = ref.trxn_id
         WHERE ref.execution_id = ? AND ref.step_index = ?`,
       [input.ticketId, input.stepIndex],
     );
-    if (!existing) return 'step_taken';
+    if (!existing || existing.attempt_id !== (input.attemptId ?? null)) return 'step_taken';
     if (existing.tx_hash) {
       return existing.tx_hash === txHash && existing.status === 'submitted' ? 'same' : 'step_taken';
     }
+    if (existing.status !== 'signing' || !input.attemptId) return 'step_taken';
     if (queryOne(`SELECT 1 FROM trxn_status WHERE tx_hash = ?`, [txHash])) return 'hash_used';
     const { changes } = execute(
       `UPDATE trxn_status
           SET status = 'submitted', tx_hash = @txHash, updated_at = @now
-        WHERE id = (SELECT trxn_id FROM execution_trxn_reference WHERE execution_id = @ticketId AND step_index = @stepIndex)`,
-      { ticketId: input.ticketId, stepIndex: input.stepIndex, txHash, now },
+        WHERE id = (SELECT trxn_id FROM execution_trxn_reference WHERE execution_id = @ticketId AND step_index = @stepIndex)
+          AND status = 'signing' AND attempt_id = @attemptId`,
+      { ticketId: input.ticketId, stepIndex: input.stepIndex, txHash, now, attemptId: input.attemptId },
     );
     return changes === 1 ? 'claimed' : 'step_taken';
   });
 }
 
 export function settleTicketStep(input: {
+  readonly expectedHash?: string;
   readonly ticketId: string;
   readonly stepIndex: number;
-  readonly status: Exclude<ExecutionStepStatus, 'submitted'>;
+  readonly status: Exclude<ExecutionStepStatus, 'claiming' | 'signing' | 'submitted'>;
   readonly txHash: string;
   readonly blockNumber: string;
   readonly nonce: number;
@@ -410,7 +435,7 @@ export function settleTicketStep(input: {
         SET status = @status, tx_hash = @txHash, block_number = @blockNumber, nonce = @nonce,
             reason_code = @reasonCode, updated_at = @now
       WHERE id = (SELECT trxn_id FROM execution_trxn_reference WHERE execution_id = @ticketId AND step_index = @stepIndex)
-        AND status = 'submitted'`,
+        AND status = 'submitted' AND (@expectedHash IS NULL OR tx_hash = @expectedHash)`,
     {
       ticketId: input.ticketId,
       stepIndex: input.stepIndex,
@@ -420,6 +445,7 @@ export function settleTicketStep(input: {
       nonce: input.nonce,
       reasonCode: input.reasonCode === undefined ? null : safeReasonCode(input.reasonCode),
       now,
+      expectedHash: input.expectedHash ?? null,
     },
   );
   if (changes !== 1) throw new ExecutionTicketError('invalid_transition', 'step is not waiting for verification');
@@ -428,7 +454,8 @@ export function settleTicketStep(input: {
 export function releaseTicketStep(ticketId: string, stepIndex: number): void {
   execute(
     `UPDATE trxn_status
-        SET status = 'prepared', tx_hash = NULL, block_number = NULL, nonce = NULL, updated_at = ?
+        SET status = 'signing', tx_hash = NULL,
+            block_number = NULL, nonce = NULL, updated_at = ?
       WHERE id = (SELECT trxn_id FROM execution_trxn_reference WHERE execution_id = ? AND step_index = ?)
         AND status = 'submitted'`,
     [Date.now(), ticketId, stepIndex],
@@ -439,6 +466,7 @@ function toStep(row: StepRow): ExecutionStepRecord {
   const status = STEP_STATUSES.find((value) => value === row.status);
   if (!status) throw new Error('unknown step status in database');
   return {
+    attemptId: row.attempt_id,
     ticketId: row.ticket_id,
     stepIndex: row.step_index,
     txHash: row.tx_hash,
@@ -504,10 +532,24 @@ export function listTrxnForExecution(executionId: string): TrxnStatusRecord[] {
 
 /** The SQLite store as the execution service's ExecutionTicketStore. */
 export const executionTicketStore: ExecutionTicketStore = {
+  atomic: transaction,
+  authorizeWallet: (ticketId, stepIndex, attemptId) => execute(
+    `UPDATE trxn_status SET status = 'signing'
+      WHERE id = (SELECT trxn_id FROM execution_trxn_reference WHERE execution_id = ? AND step_index = ?)
+        AND status = 'claiming' AND attempt_id = ?`,
+    [ticketId, stepIndex, attemptId],
+  ).changes === 1,
+  releaseAttempt: (ticketId, stepIndex, attemptId, authorized) => execute(
+    `UPDATE trxn_status SET status = 'prepared', attempt_id = NULL
+      WHERE id = (SELECT trxn_id FROM execution_trxn_reference WHERE execution_id = ? AND step_index = ?)
+        AND status = ? AND attempt_id = ?`,
+    [ticketId, stepIndex, authorized ? 'signing' : 'claiming', attemptId],
+  ).changes === 1,
   get: (id, now) => getExecutionTicket(id, now),
   transition: (id, change) => transitionExecutionTicket(id, change),
   listSteps: (ticketId) => listTicketSteps(ticketId),
   listPendingSteps: () => listPendingTicketSteps(),
+  claimForBroadcast: (input) => claimStepForBroadcast(input),
   claimStep: (input) => claimTicketStep(input),
   settleStep: (input) => settleTicketStep(input),
   releaseStep: (ticketId, stepIndex) => releaseTicketStep(ticketId, stepIndex),

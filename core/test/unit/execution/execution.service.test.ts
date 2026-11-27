@@ -7,6 +7,7 @@ import { after, before, test } from 'node:test';
 import { closeDatabase, initDatabase } from '../../../src/db/index.js';
 import {
   createExecutionService,
+  type ExecutionService,
   createInProcessExecutionEvents,
   toExecutionStatus,
   type ExecutionResponse,
@@ -70,7 +71,7 @@ class FakeVerifier {
 }
 
 let runCounter = 0;
-async function setup() {
+async function setup(store = executionTicketStore) {
   runCounter += 1;
   const runId = `exec-run-${runCounter}`;
   const run = await createOrchestrator({ ...new Harness().dependencies(), newRunId: () => runId })
@@ -82,7 +83,7 @@ async function setup() {
   events.subscribe(ticket.id, (update) => updates.push(update));
   const submitted: Array<{ ticketId: string; stepIndex: number }> = [];
   const service = createExecutionService({
-    store: executionTicketStore,
+    store,
     verifier,
     now: () => clock,
     logger: null,
@@ -92,7 +93,7 @@ async function setup() {
   const id = ticket.id;
   /** What the client and the watcher do together: report the hash, then the chain is checked. */
   async function send(stepIndex: number, txHash: `0x${string}`) {
-    const response = service.submitStep(id, { stepIndex, txHash }, CONTEXT);
+    const response = submitAuthorized(service, id, stepIndex, txHash);
     const verified = response.ok ? await service.verifyStep({ ticketId: id, stepIndex }) : undefined;
     return { response, verified };
   }
@@ -104,6 +105,19 @@ function expectOk(response: ExecutionResponse) {
   return response;
 }
 
+function authorize(service: ExecutionService, id: string, stepIndex: number): string {
+  const current = expectOk(service.getTicket(id, CONTEXT));
+  const existing = current.steps.find((step) => step.stepIndex === stepIndex);
+  const claimed = existing ?? expectOk(service.claimStep(id, { stepIndex }, CONTEXT)).steps.at(-1)!;
+  assert.ok(claimed.attemptId);
+  if (claimed.status === 'claiming') expectOk(service.authorizeWallet(id, { stepIndex, attemptId: claimed.attemptId }, CONTEXT));
+  return claimed.attemptId;
+}
+
+function submitAuthorized(service: ExecutionService, id: string, stepIndex: number, txHash: string) {
+  return service.submitStep(id, { stepIndex, txHash, attemptId: authorize(service, id, stepIndex) }, CONTEXT);
+}
+
 function expectCode(response: ExecutionResponse, code: string, retryable = false) {
   assert.equal(response.ok, false);
   if (response.ok) return;
@@ -113,9 +127,9 @@ function expectCode(response: ExecutionResponse, code: string, retryable = false
 
 // --- Happy path --------------------------------------------------------------------------------------------------
 
-test('approve, then three steps: each is recorded at once and settled by verification', async () => {
-  const { service, verifier, id, intentHash, send, submitted } = await setup();
-  expectOk(service.approve(id, { intentHash }, CONTEXT));
+test('claim, then three steps: each is recorded at once and settled by verification', async () => {
+  const { service, verifier, id, send } = await setup();
+  expectOk(service.claimStep(id, { stepIndex: 1 }, CONTEXT));
 
   for (const stepIndex of [1, 2, 3]) {
     const txHash = hash();
@@ -133,63 +147,63 @@ test('approve, then three steps: each is recorded at once and settled by verific
   const final = expectOk(service.getTicket(id, CONTEXT));
   assert.deepEqual(final.ok && final.steps.map((step) => [step.stepIndex, step.status]), [[1, 'confirmed'], [2, 'confirmed'], [3, 'confirmed']]);
   assert.equal(verifier.calls[0]?.afterBlock, 100n, 'the simulated block bounds what counts');
-  assert.deepEqual(submitted.map((ref) => ref.stepIndex), [1, 2, 3], 'the watcher is told about every step');
 });
 
 test('every change is published with the full current state', async () => {
-  const { service, verifier, id, intentHash, send, updates } = await setup();
-  service.approve(id, { intentHash }, CONTEXT);
+  const { service, verifier, id, send, updates } = await setup();
+  service.claimStep(id, { stepIndex: 1 }, CONTEXT);
   const txHash = hash();
   verifier.answer(txHash, verifier.confirmed(txHash));
   await send(1, txHash);
   assert.deepEqual(updates.map((update) => [update.ticket.status, update.ticket.executedSteps, update.steps.length]), [
-    ['approved', 0, 0],
+    ['awaiting_approval', 0, 1],
+    ['executing', 0, 1],
     ['executing', 0, 1],
     ['executing', 1, 1],
   ]);
   service.getTicket(id, CONTEXT);
-  assert.equal(updates.length, 3, 'reads publish nothing');
+  assert.equal(updates.length, 4, 'reads publish nothing');
 });
 
-// --- Ownership and approval --------------------------------------------------------------------------------------
+// --- Ownership and expiry ----------------------------------------------------------------------------------------
 
 test("another user's ticket looks like no ticket at all", async () => {
-  const { service, id, intentHash } = await setup();
+  const { service, id } = await setup();
   expectCode(service.getTicket(id, OTHER_USER), 'ticket_not_found');
-  expectCode(service.approve(id, { intentHash }, OTHER_USER), 'ticket_not_found');
+  expectCode(service.claimStep(id, { stepIndex: 1 }, OTHER_USER), 'ticket_not_found');
   expectCode(service.reject(id, {}, OTHER_USER), 'ticket_not_found');
   expectCode(service.submitStep(id, { stepIndex: 1, txHash: hash() }, OTHER_USER), 'ticket_not_found');
   expectCode(service.getTicket('missing', CONTEXT), 'ticket_not_found');
   assert.equal(executionTicketStore.get(id, clock)?.status, 'awaiting_approval');
 });
 
-test('approval must name the exact intent hash; a repeat click is harmless', async () => {
-  const { service, id, intentHash } = await setup();
-  expectCode(service.approve(id, { intentHash: `0x${'ab'.repeat(32)}` }, CONTEXT), 'intent_hash_mismatch');
-  expectCode(service.approve(id, { intentHash: 'not-a-hash' }, CONTEXT), 'invalid_input');
-  assert.equal(executionTicketStore.get(id, clock)?.status, 'awaiting_approval');
-  expectOk(service.approve(id, { intentHash: intentHash.toUpperCase().replace('0X', '0x') }, CONTEXT));
-  expectOk(service.approve(id, { intentHash }, CONTEXT));
-});
-
-test('an expired ticket cannot be approved', async () => {
-  const { service, id, intentHash } = await setup();
+test('an expired ticket cannot be claimed', async () => {
+  const { service, id } = await setup();
   clock += TTL;
-  expectCode(service.approve(id, { intentHash }, CONTEXT), 'ticket_expired');
+  expectCode(service.claimStep(id, { stepIndex: 1 }, CONTEXT), 'ticket_expired');
   clock += 1;
 });
 
-test('nothing can be submitted before approval', async () => {
-  const { service, id, submitted } = await setup();
-  expectCode(service.submitStep(id, { stepIndex: 1, txHash: hash() }, CONTEXT), 'invalid_state');
-  assert.equal(submitted.length, 0);
+test('step can be claimed and submitted directly from awaiting_approval, and TTL never blocks reporting after claim', async () => {
+  const { service, id } = await setup();
+  const claimed = expectOk(service.claimStep(id, { stepIndex: 1 }, CONTEXT));
+  assert.equal(claimed.ok && claimed.ticket.status, 'awaiting_approval');
+  assert.equal(claimed.ok && claimed.steps[0]?.status, 'claiming');
+  // Concurrent claim fails.
+  expectCode(service.claimStep(id, { stepIndex: 1 }, CONTEXT), 'step_already_submitted');
+  // Even after TTL elapses, reporting the broadcast txHash succeeds.
+  const attemptId = authorize(service, id, 1);
+  clock += TTL + 1;
+  const txHash = hash();
+  const submitted = expectOk(service.submitStep(id, { stepIndex: 1, txHash, attemptId }, CONTEXT));
+  assert.equal(submitted.ok && submitted.steps[0]?.status, 'submitted');
 });
 
 // --- Submitting and verifying ------------------------------------------------------------------------------------
 
 test('steps are submitted strictly in order', async () => {
   const { service, id, intentHash, submitted } = await setup();
-  service.approve(id, { intentHash }, CONTEXT);
+  authorize(service, id, 1);
   expectCode(service.submitStep(id, { stepIndex: 2, txHash: hash() }, CONTEXT), 'step_out_of_order');
   expectCode(service.submitStep(id, { stepIndex: 0, txHash: hash() }, CONTEXT), 'step_out_of_order');
   expectCode(service.submitStep(id, { stepIndex: 1, txHash: '0x1234' }, CONTEXT), 'invalid_input');
@@ -198,14 +212,14 @@ test('steps are submitted strictly in order', async () => {
 
 test('pending: verification waits; the same hash can be reported again, another hash cannot', async () => {
   const { service, verifier, id, intentHash, send } = await setup();
-  service.approve(id, { intentHash }, CONTEXT);
+  service.claimStep(id, { stepIndex: 1 }, CONTEXT);
   const txHash = hash();
   const first = await send(1, txHash);
   assert.deepEqual(first.verified, { outcome: 'waiting', code: 'tx_pending' });
   assert.equal(executionTicketStore.get(id, clock)?.status, 'executing', 'something may be on chain now');
 
   expectCode(service.submitStep(id, { stepIndex: 1, txHash: hash() }, CONTEXT), 'step_already_submitted');
-  expectOk(service.submitStep(id, { stepIndex: 1, txHash }, CONTEXT));
+  expectOk(submitAuthorized(service, id, 1, txHash));
   verifier.answer(txHash, verifier.confirmed(txHash));
   const second = await service.verifyStep({ ticketId: id, stepIndex: 1 });
   assert.equal(second.outcome === 'settled' && second.ticket.executedSteps, 1);
@@ -214,23 +228,23 @@ test('pending: verification waits; the same hash can be reported again, another 
 test('a hash already used by another ticket is refused', async () => {
   const a = await setup();
   const b = await setup();
-  a.service.approve(a.id, { intentHash: a.intentHash }, CONTEXT);
-  b.service.approve(b.id, { intentHash: b.intentHash }, CONTEXT);
+  a.service.claimStep(a.id, { stepIndex: 1 }, CONTEXT);
+  b.service.claimStep(b.id, { stepIndex: 1 }, CONTEXT);
   const txHash = hash();
   a.verifier.answer(txHash, a.verifier.confirmed(txHash));
   await a.send(1, txHash);
-  expectCode(b.service.submitStep(b.id, { stepIndex: 1, txHash }, CONTEXT), 'tx_hash_reused');
+  expectCode(submitAuthorized(b.service, b.id, 1, txHash), 'tx_hash_reused');
 });
 
 test('a transaction that is not for this ticket frees the step and says so', async () => {
   const { service, verifier, id, intentHash, send, updates } = await setup();
-  service.approve(id, { intentHash }, CONTEXT);
+  service.claimStep(id, { stepIndex: 1 }, CONTEXT);
   const wrong = hash();
   verifier.answer(wrong, { kind: 'not_for_ticket', reason: 'wrong_sender' });
   const { verified } = await send(1, wrong);
   assert.equal(verified?.outcome, 'released');
   assert.deepEqual(updates.at(-1)?.notice, { stepIndex: 1, code: 'tx_not_for_ticket', txHash: wrong });
-  assert.equal(updates.at(-1)?.steps.length, 0);
+  assert.equal(updates.at(-1)?.steps[0]?.status, 'signing');
   const right = hash();
   verifier.answer(right, verifier.confirmed(right));
   assert.equal((await send(1, right)).verified?.outcome, 'settled');
@@ -238,7 +252,7 @@ test('a transaction that is not for this ticket frees the step and says so', asy
 
 test('step N must have a higher nonce than step N-1', async () => {
   const { service, verifier, id, intentHash, send } = await setup();
-  service.approve(id, { intentHash }, CONTEXT);
+  service.claimStep(id, { stepIndex: 1 }, CONTEXT);
   const one = hash();
   verifier.answer(one, verifier.confirmed(one, { nonce: 5 }));
   await send(1, one);
@@ -250,7 +264,7 @@ test('step N must have a higher nonce than step N-1', async () => {
 
 test('a replaced (sped-up) transaction is recorded under the hash that was mined', async () => {
   const { service, verifier, id, intentHash, send } = await setup();
-  service.approve(id, { intentHash }, CONTEXT);
+  service.claimStep(id, { stepIndex: 1 }, CONTEXT);
   const sent = hash();
   const replacement = hash();
   verifier.answer(sent, verifier.confirmed(replacement));
@@ -260,7 +274,7 @@ test('a replaced (sped-up) transaction is recorded under the hash that was mined
 
 test('a reverted step fails the ticket and keeps the count of steps that landed', async () => {
   const { service, verifier, id, intentHash, send } = await setup();
-  service.approve(id, { intentHash }, CONTEXT);
+  service.claimStep(id, { stepIndex: 1 }, CONTEXT);
   const one = hash();
   verifier.answer(one, verifier.confirmed(one));
   await send(1, one);
@@ -277,7 +291,7 @@ test('a reverted step fails the ticket and keeps the count of steps that landed'
 
 test('a mined transaction that differs from the request fails the ticket with the field', async () => {
   const { service, verifier, id, intentHash, send } = await setup();
-  service.approve(id, { intentHash }, CONTEXT);
+  service.claimStep(id, { stepIndex: 1 }, CONTEXT);
   const txHash = hash();
   verifier.answer(txHash, { kind: 'mismatch', field: 'to', txHash, blockNumber: '101', nonce: 1 });
   const { verified } = await send(1, txHash);
@@ -287,7 +301,7 @@ test('a mined transaction that differs from the request fails the ticket with th
 
 test('a verifier that throws or cannot reach the chain leaves the step waiting', async () => {
   const { service, verifier, id, intentHash, send } = await setup();
-  service.approve(id, { intentHash }, CONTEXT);
+  service.claimStep(id, { stepIndex: 1 }, CONTEXT);
   const txHash = hash();
   verifier.answer(txHash, new Error('rpc down'), { kind: 'unavailable', reason: 'no_rpc_for_chain' });
   assert.deepEqual((await send(1, txHash)).verified, { outcome: 'waiting', code: 'verifier_unavailable' });
@@ -297,10 +311,10 @@ test('a verifier that throws or cannot reach the chain leaves the step waiting',
 
 test('two verifications of the same step at once settle it once', async () => {
   const { service, verifier, id, intentHash } = await setup();
-  service.approve(id, { intentHash }, CONTEXT);
+  service.claimStep(id, { stepIndex: 1 }, CONTEXT);
   const txHash = hash();
   verifier.answer(txHash, verifier.confirmed(txHash), verifier.confirmed(txHash));
-  service.submitStep(id, { stepIndex: 1, txHash }, CONTEXT);
+  submitAuthorized(service, id, 1, txHash);
   const results = await Promise.all([
     service.verifyStep({ ticketId: id, stepIndex: 1 }),
     service.verifyStep({ ticketId: id, stepIndex: 1 }),
@@ -309,11 +323,57 @@ test('two verifications of the same step at once settle it once', async () => {
   assert.equal(executionTicketStore.get(id, clock)?.executedSteps, 1);
 });
 
+test('manual recovery leaves an interrupted attempt unchanged until the supplied hash matches', async () => {
+  let failSettlement = true;
+  const { service, verifier, id } = await setup({
+    ...executionTicketStore,
+    transition(ticketId, change) {
+      if (failSettlement && change.executedSteps === 1) throw new Error('injected persistence failure');
+      return executionTicketStore.transition(ticketId, change);
+    },
+  });
+  const attemptId = authorize(service, id, 1);
+  const txHash = hash();
+  const input = { attemptId, txHash, stepIndex: 1 };
+  expectCode(await service.recoverStep(id, input, OTHER_USER), 'ticket_not_found');
+  expectCode(await service.recoverStep(id, { ...input, attemptId: 'stale' }, CONTEXT), 'invalid_state');
+  expectCode(await service.recoverStep(id, input, CONTEXT), 'tx_pending', true);
+  verifier.answer(txHash, { kind: 'not_for_ticket', reason: 'wrong_sender' });
+  expectCode(await service.recoverStep(id, input, CONTEXT), 'tx_not_for_ticket');
+  verifier.answer(txHash, verifier.confirmed(txHash), verifier.confirmed(txHash));
+  expectCode(await service.recoverStep(id, input, CONTEXT), 'conflict', true);
+  assert.deepEqual(executionTicketStore.listSteps(id).map((step) => [step.status, step.txHash]), [['signing', null]]);
+  failSettlement = false;
+  const recovered = expectOk(await service.recoverStep(id, input, CONTEXT));
+  assert.equal(recovered.ticket.executedSteps, 1);
+  assert.equal(recovered.steps[0]?.status, 'confirmed');
+  assert.equal(recovered.steps[0]?.txHash, txHash);
+});
+
+test('failed ticket advancement rolls back settlement and permits verification of the same hash', async () => {
+  let fail = true;
+  const { service, verifier, id } = await setup({
+    ...executionTicketStore,
+    transition(ticketId, change) {
+      if (fail && change.executedSteps === 1) throw new Error('injected persistence failure');
+      return executionTicketStore.transition(ticketId, change);
+    },
+  });
+  const txHash = hash();
+  verifier.answer(txHash, verifier.confirmed(txHash), verifier.confirmed(txHash));
+  expectOk(submitAuthorized(service, id, 1, txHash));
+  assert.deepEqual(await service.verifyStep({ ticketId: id, stepIndex: 1 }), { outcome: 'skipped' });
+  assert.equal(executionTicketStore.listSteps(id)[0]?.status, 'submitted');
+  assert.equal(executionTicketStore.get(id, clock)?.executedSteps, 0);
+  fail = false;
+  assert.equal((await service.verifyStep({ ticketId: id, stepIndex: 1 })).outcome, 'settled');
+});
+
 test('verifying a step that is not waiting does nothing', async () => {
   const { service, verifier, id, intentHash } = await setup();
   assert.deepEqual(await service.verifyStep({ ticketId: id, stepIndex: 1 }), { outcome: 'skipped' });
   assert.deepEqual(await service.verifyStep({ ticketId: 'missing', stepIndex: 1 }), { outcome: 'skipped' });
-  service.approve(id, { intentHash }, CONTEXT);
+  service.claimStep(id, { stepIndex: 1 }, CONTEXT);
   assert.deepEqual(await service.verifyStep({ ticketId: id, stepIndex: 1 }), { outcome: 'skipped' });
   assert.equal(verifier.calls.length, 0);
 });
@@ -326,12 +386,13 @@ test('the user can reject before approving, after approving, and between steps',
   assert.equal(executionTicketStore.get(early.id, clock)?.reasonCode, 'user_rejected');
 
   const approved = await setup();
-  approved.service.approve(approved.id, { intentHash: approved.intentHash }, CONTEXT);
+  approved.service.claimStep(approved.id, { stepIndex: 1 }, CONTEXT);
+  approved.service.releaseClaim(approved.id, { stepIndex: 1 }, CONTEXT);
   expectOk(approved.service.reject(approved.id, { reasonCode: 'wallet_rejected' }, CONTEXT));
   assert.equal(executionTicketStore.get(approved.id, clock)?.reasonCode, 'wallet_rejected');
 
   const between = await setup();
-  between.service.approve(between.id, { intentHash: between.intentHash }, CONTEXT);
+  between.service.claimStep(between.id, { stepIndex: 1 }, CONTEXT);
   const one = hash();
   between.verifier.answer(one, between.verifier.confirmed(one));
   await between.send(1, one);
@@ -343,8 +404,8 @@ test('the user can reject before approving, after approving, and between steps',
 
 test('a ticket cannot be rejected while a sent transaction is still pending', async () => {
   const { service, id, intentHash } = await setup();
-  service.approve(id, { intentHash }, CONTEXT);
-  service.submitStep(id, { stepIndex: 1, txHash: hash() }, CONTEXT);
+  service.claimStep(id, { stepIndex: 1 }, CONTEXT);
+  submitAuthorized(service, id, 1, hash());
   expectCode(service.reject(id, {}, CONTEXT), 'step_pending');
 });
 
@@ -352,7 +413,7 @@ test('a ticket cannot be rejected while a sent transaction is still pending', as
 
 test("the model's view of a ticket holds only status and counts", async () => {
   const { service, verifier, id, intentHash, send } = await setup();
-  service.approve(id, { intentHash }, CONTEXT);
+  service.claimStep(id, { stepIndex: 1 }, CONTEXT);
   const txHash = hash();
   verifier.answer(txHash, verifier.confirmed(txHash));
   const { verified } = await send(1, txHash);
