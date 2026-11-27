@@ -36,6 +36,9 @@ export const SimulationOutcomeSchema = z.object({
 export const SimulatedStepSchema = z.object({
   index: z.number().int().min(1).max(10),
   kind: z.enum(['native_transfer', 'erc20_transfer', 'contract_call']),
+  plainNativeRecipient: z.boolean().optional(),    // no code in the observed before and the after state
+  delegatedNativeRecipient: z.boolean().optional(), // native transfer to the delegate wallet
+  // as such no need of the two variable but its ok to have clear distiction
   status: z.enum(['success', 'reverted', 'rejected', 'not_run']),
   reasonCode: SimulationReasonCodeSchema.nullable(),
   gasUsed: UintStringSchema,

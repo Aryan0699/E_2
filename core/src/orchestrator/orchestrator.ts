@@ -223,7 +223,8 @@ export class Orchestrator {
     const reports: SimulationReport[] = [];
     const outcomes: Array<NonNullable<SimulationSummary['originalOutcomes']>[number]> = [];
     const kept: number[] = [];
-    const excludedTargets = new Set<string>();
+    const delegatedCandidates = new Set<number>();
+    let excludedStep = false;
     const allowSubset = selective && resolved.steps.every((step) => step.nonce === undefined);
     let independenceUnknown = false;
     const postPolicyFailures: Array<{ stepIndex: number; reasonCode: string; message?: string; policyId?: number }> = [];
@@ -274,11 +275,12 @@ export class Orchestrator {
         // c. Simulate step N on this request's private fork (opened on first use).
         const simulateSpan = trace.stage('simulate', stepIndex);
         const txn = resolved.steps[stepIndex - 1]!;
-        const target = txn.to.toLowerCase();
-        const plainTransfer = (report: SimulationReport) => txn.kind === 'native_transfer' && !report.notices.some((notice) =>
-          notice === 'recipient_is_contract' || notice === 'recipient_is_delegated' || notice === 'recipient_is_self');
-        const retain = (report: SimulationReport) => excludedTargets.size === 0 ||
-          (!independenceUnknown && plainTransfer(report) && !excludedTargets.has(target));
+        const plainTransfer = (report: SimulationReport) =>  // eip delegation behaivour analysis
+          txn.kind === 'native_transfer' && report.steps[stepIndex - 1]?.plainNativeRecipient === true;
+        const delegatedTransfer = (report: SimulationReport) =>
+          txn.kind === 'native_transfer' && report.steps[stepIndex - 1]?.delegatedNativeRecipient === true;
+        const retain = (report: SimulationReport) => !excludedStep ||
+          (!independenceUnknown && (plainTransfer(report) || delegatedTransfer(report)));
         let report: SimulationReport;
         try {
           if (!session) {
@@ -338,19 +340,24 @@ export class Orchestrator {
           return integrity(simulateSpan, 'simulate', stepIndex, 'report_hash');
         }
 
-        if (allowSubset && report.steps.length === stepIndex) {
-          // With a missing predecessor, only simple transfers to unaffected targets are eligible.
-          // An excluded opaque operation makes its effects on all subsequent steps unknown.
+        if (allowSubset && report.steps.length === stepIndex) {  // replay the successfull steps
+          // Plain native transfers do not invoke recipient code. A shared recipient
+          // alone does not make them dependent; replay checks their combined effects.
+          const exclusionReason = own.status !== 'success' ? own.reasonCode ?? 'step_failed'
+            : independenceUnknown ? 'excluded_predecessor_has_unknown_effects' : 'step_not_eligible_native_transfer';
           const eligible = own.status === 'success' && retain(report);
-          if (eligible) kept.push(stepIndex);
+          if (eligible) {
+            if (excludedStep && delegatedTransfer(report)) delegatedCandidates.add(stepIndex);
+            kept.push(stepIndex);
+          }
           else {
-            excludedTargets.add(target);
+            excludedStep = true;
             independenceUnknown ||= !plainTransfer(report);
           }
           outcomes.push({ step: stepIndex, status: own.status, reasonCode: own.reasonCode,
             executableStep: eligible ? kept.length : null });
-          if (excludedTargets.size > 0) {
-            simulateSpan.finish({ decision: eligible ? 'allow' : 'deny' });
+          if (excludedStep) {
+            simulateSpan.finish(eligible ? { decision: 'allow' } : { decision: 'deny', reasonCode: exclusionReason });
             continue;
           }
         }
@@ -441,6 +448,18 @@ export class Orchestrator {
       const replayScope = createScope(requestId, { runId: hostOnly.runId, requestId, steps: [] }, trace);
       const replay = await this.#checkBatch(subset, hashExecutionIntent(subset), context, replayScope, false);
       if (replay.status !== 'checked') return replay;
+      for (const [offset, originalIndex] of kept.entries()) { // extra check for the delegated replay ,
+        if (!delegatedCandidates.has(originalIndex)) continue;
+        const report = replay.reports[offset];
+        // Balance warnings travel with the replay summary for wallet review.
+        if (report?.steps[offset]?.delegatedNativeRecipient !== true ||
+          report.checks.stateRestored !== true) {
+          return {
+            status: 'simulation_failed', requestId, stage: 'simulate', stepIndex: originalIndex,
+            failedStep: null, errorCode: null, retryable: false, reasonCode: 'delegated_replay_effects_unverified',
+          };
+        }
+      }
       const summary = replayScope.hostOnly.simulation;
       if (!summary) return { status: 'internal_error', requestId, stage: 'simulate', stepIndex: null };
       hostOnly.executableReports = replay.reports;

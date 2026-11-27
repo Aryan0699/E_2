@@ -196,7 +196,7 @@ export function ExecutionPanel({
             <dd>{simulation.simulation.blockNumber}</dd>
           </dl>
           {!simulation.simulation.balanceChangesExplained && (
-            <p className="warn">Your balances moved in a way the steps do not explain. Read the notes below carefully.</p>
+            <p className="warn">The simulation could not verify all balance changes. Review the notes below before signing.</p>
           )}
           {simulation.simulation.notices.length > 0 && (
             <ul className="notices">

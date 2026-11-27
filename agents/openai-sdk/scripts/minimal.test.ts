@@ -76,6 +76,23 @@ test("transaction receipts override model prose and never claim broadcast", () =
   assert.match(denied.text, /LIMIT_EXCEEDED/);
 });
 
+test("proposal receipts list every original outcome and identify which steps continue", () => {
+  const result = interpretReply("", [{ tool: "propose_transaction", failed: false, result: {
+    status: "awaiting_signature", ticketId: "ticket-partial",
+    simulation: { balanceChangesExplained: false, steps: [{ stepIndex: 1, status: "success" }] },
+    originalOutcomes: [
+      { step: 1, status: "success", executableStep: 1 },
+      { step: 2, status: "success", executableStep: 2 },
+      { step: 3, status: "success", executableStep: 3 },
+      { step: 4, status: "rejected", reasonCode: "not_enough_eth", executableStep: null },
+      { step: 5, status: "success", executableStep: 4 },
+    ],
+  } }]);
+  assert.match(result.text, /Step 1: passed\nStep 2: passed\nStep 3: passed\nStep 4: failed \(not enough eth\)\nStep 5: passed/);
+  assert.match(result.text, /Continuing with steps 1, 2, 3, 5 for wallet confirmation/);
+  assert.match(result.text, /Review warning/);
+});
+
 test("original request and clarification are passed intact without raw host identity", () => {
   const input = modelInput({ request: "Simulate only <Placeholder_Number1> ETH", history: [],
     clarifications: [{ kind: "planner_question", stepId: null, question: "To whom?", answer: "<Placeholder_Public_address1>" }], host, options: options() });
@@ -265,6 +282,40 @@ test("real SDK loop calls an existing MCP tool and preserves its result for the 
   assert.equal(calls, 1);
   assert.equal(requests.length, 2);
   assert.match(JSON.stringify(requests[1]!.input), /42/);
+});
+
+test("the real SDK stops after propose_transaction and renders the backend result", async () => {
+  for (const failed of [false, true]) {
+    let requests = 0;
+    const scripted: Model = {
+      async getResponse(): Promise<ModelResponse> {
+        requests++;
+        assert.ok(requests <= 2, "proposal must not trigger another model call");
+        return {
+          usage: new Usage(),
+          output: [{
+            type: "function_call", callId: `call-${requests}`, status: "completed",
+            name: requests === 1 ? "build_txn" : "propose_transaction",
+            arguments: requests === 1 ? JSON.stringify({ to: "<ConnectedWallet>", value: "1" }) : "{}",
+          }],
+        };
+      },
+      async *getStreamedResponse() { throw new Error("Streaming not used"); },
+    };
+    const agent = createWalletAgent({
+      model: "test-model", maxTurns: 4, references, allowedTools: DEFAULT_TOOLS,
+      server: fakeServer(async (name) => name === "build_txn"
+        ? content({ kind: "native_transfer", to: host.walletAddress, value: "1", data: "0x" })
+        : content(failed
+          ? { status: "simulation_failed", stepIndex: 2, reasonCode: "delegated_replay_effects_unverified" }
+          : { status: "awaiting_signature", ticketId: "saved-ticket" })),
+      invoke: async (agent, input, opts) => { agent.model = scripted; return run(agent, input, opts); },
+    });
+    const result = await agent.execute({ request: "Send ETH", history: [], clarifications: [], host, options: options() });
+    assert.equal(requests, 2);
+    assert.equal(result.status, failed ? "failed" : "completed");
+    assert.match(result.text, failed ? /Step 2.*replay could not verify/ : /Ticket: saved-ticket/);
+  }
 });
 
 test("a post-proposal model error returns the existing ticket and does not retry", async () => {

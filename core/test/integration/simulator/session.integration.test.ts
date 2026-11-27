@@ -74,6 +74,21 @@ test('selective preparation preserves five Anvil outcomes and rechecks the three
     assert.equal(hostOnly.handoff?.intentHash, hashExecutionIntent(subset));
     assert.equal(hostOnly.executableReports?.at(-1)?.intentHash, hashExecutionIntent(subset));
     assert.notEqual(hostOnly.executableReports?.[0]?.sessionId, hostOnly.steps[0]?.report?.sessionId);
+
+    // The earlier self-transfer contributes a cumulative notice. It is unrelated to
+    // the later plain recipient, which must still make it into the replay.
+    const withSelfTransfer = await prepare({
+      ...intent,
+      steps: [{ ...intent.steps[0]!, to: intent.account.address }, intent.steps[1]!, intent.steps[2]!],
+    });
+    assert.equal(withSelfTransfer.result.status, 'awaiting_signature');
+    assert.ok(withSelfTransfer.hostOnly.steps[2]?.report?.notices.includes('recipient_is_self'));
+    assert.deepEqual(withSelfTransfer.result.originalOutcomes?.map(({ executableStep }) => executableStep), [1, null, 2]);
+
+    const oneSurvivor = await prepare({ ...intent, steps: [intent.steps[1]!, intent.steps[2]!, intent.steps[3]!] });
+    assert.equal(oneSurvivor.result.status, 'awaiting_signature');
+    assert.deepEqual(oneSurvivor.result.originalOutcomes?.map(({ executableStep }) => executableStep), [null, 1, null]);
+    assert.equal(oneSurvivor.hostOnly.handoff?.transactionRequests.length, 1);
     let savedDryRun = false;
     configureProposeTransactionRuntime({
       getContext: () => CONTEXT,
@@ -97,8 +112,23 @@ test('selective preparation preserves five Anvil outcomes and rechecks the three
       resetProposeTransactionRuntimeForTests();
     }
 
-    const dependent = { ...intent, steps: [intent.steps[1]!, { ...intent.steps[2]!, to: intent.steps[1]!.to }] };
-    const blocked = await prepare(dependent);
+    const repeatedRecipients = await prepare({
+      ...intent,
+      steps: [
+        intent.steps[1]!, { ...intent.steps[2]!, to: intent.steps[1]!.to },
+        intent.steps[3]!, { ...intent.steps[4]!, to: intent.steps[3]!.to },
+      ],
+    });
+    assert.equal(repeatedRecipients.result.status, 'awaiting_signature');
+    assert.deepEqual(repeatedRecipients.result.originalOutcomes?.map(({ status, executableStep }) => [status, executableStep]), [
+      ['rejected', null], ['success', 1], ['rejected', null], ['success', 2],
+    ]);
+
+    const opaque = {
+      ...intent,
+      steps: [{ ...intent.steps[1]!, kind: 'contract_call' as const }, intent.steps[2]!],
+    };
+    const blocked = await prepare(opaque);
     assert.deepEqual(blocked.result.originalOutcomes?.map(({ status, executableStep }) => [status, executableStep]), [
       ['rejected', null], ['success', null],
     ]);
@@ -147,6 +177,53 @@ async function withContainer(
     await source.stop();
   }
 }
+
+test('delegated transfers after a failed plain transfer retain balance warnings for wallet review', {
+  skip: !RUN_SIMULATOR_E2E, timeout: 60_000,
+}, async () => {
+  const base = threeStepIntent();
+  const cleanDelegate = base.steps[1]!.to as `0x${string}`;
+  const unexplainedDelegate = base.steps[2]!.to as `0x${string}`;
+  const cleanCode = '0x00000000000000000000000000000000000000aa';
+  const unexplainedCode = '0x00000000000000000000000000000000000000bb';
+  await withContainer(async (container) => {
+    const prepare = (to: string, denyReplay = false) => {
+      const intent = { ...base, steps: [
+        { ...base.steps[0]!, value: '1000000000000000000000000' },
+        { ...base.steps[1]!, to },
+      ] };
+      const harness = new Harness();
+      harness.resolve = () => intent;
+      if (denyReplay) harness.post = () => ({ allowed: false, reasonCode: 'delegated_policy_denied' });
+      return createOrchestrator({ ...harness.dependencies(), simulator: container.sessions }).prepare(intent, CONTEXT);
+    };
+    const clean = await prepare(cleanDelegate);
+    assert.equal(clean.result.status, 'awaiting_signature');
+    assert.equal(clean.result.originalOutcomes?.[1]?.executableStep, 1);
+    assert.equal(clean.hostOnly.executableReports?.[0]?.checks.balanceChangesExplained, true);
+    assert.equal(clean.hostOnly.handoff?.transactionRequests[0]?.to, cleanDelegate);
+    const denied = await prepare(unexplainedDelegate, true);
+    assert.equal(denied.result.status, 'post_policy_denied');
+    assert.equal(denied.hostOnly.handoff, undefined);
+
+    const unexplained = await prepare(unexplainedDelegate);
+    assert.equal(unexplained.result.status, 'awaiting_signature');
+    assert.equal(unexplained.result.originalOutcomes?.[0]?.executableStep, null);
+    assert.equal(unexplained.result.originalOutcomes?.[1]?.status, 'success');
+    assert.equal(unexplained.result.originalOutcomes?.[1]?.executableStep, 1);
+    assert.equal(unexplained.hostOnly.handoff?.transactionRequests.length, 1);
+    assert.equal(unexplained.hostOnly.handoff?.transactionRequests[0]?.to, unexplainedDelegate);
+    assert.equal(unexplained.hostOnly.simulation?.simulation.balanceChangesExplained, false);
+    assert.ok(unexplained.hostOnly.simulation?.simulation.notices.includes('balance_changes_unexplained'));
+  }, async (rpcUrl) => {
+    const client = createTestClient({ mode: 'anvil', transport: http(rpcUrl) });
+    await client.setCode({ address: cleanCode, bytecode: '0x00' });
+    // This implementation returns the delegated wallet's balance to the sender.
+    await client.setCode({ address: unexplainedCode, bytecode: `0x73${ACCOUNT.slice(2)}ff` });
+    await client.setCode({ address: cleanDelegate, bytecode: `0xef0100${cleanCode.slice(2)}` });
+    await client.setCode({ address: unexplainedDelegate, bytecode: `0xef0100${unexplainedCode.slice(2)}` });
+  });
+});
 
 test('a mined revert rolls back its gas and nonce while retaining earlier successes', {
   skip: !RUN_SIMULATOR_E2E, timeout: 60_000,

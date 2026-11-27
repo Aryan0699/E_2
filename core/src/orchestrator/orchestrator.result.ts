@@ -45,6 +45,7 @@ export type OrchestratorResult = { readonly originalOutcomes?: SimulationSummary
   }
   | {
     readonly status: 'simulation_failed';
+    readonly reasonCode?: 'delegated_replay_effects_unverified';  // report the specific blocker using a stable code no effect on which transactions pass
     readonly requestId: string;
     readonly stage: 'simulate';
     readonly stepIndex: number;

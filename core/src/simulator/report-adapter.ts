@@ -53,8 +53,25 @@ export interface EoaSimulationReportInput {
 
 export function buildEoaSimulationReport(input: EoaSimulationReportInput): SimulationReport {
   try {
-    validateInputShape(input);
-    const steps = input.execution.steps.map((step) => buildStep(step));
+    validateInputShape(input);    // we need a recipient fact (native ,delegate) attached to each step ---> no extra rpc call
+    const codeKinds = (state: ObservedAccountState) => new Map(
+      state.code.map((entry) => [normalizeAddress(entry.address), entry.kind] as const),
+    );
+    const beforeCode = codeKinds(input.before);
+    const afterCode = codeKinds(input.after);
+    const account = normalizeAddress(input.intent.account.address);
+    const steps = input.execution.steps.map((step, offset) => {
+      const request = input.intent.steps[offset]!;
+      const recipient = normalizeAddress(request.to);
+      return {
+        ...buildStep(step),
+        ...(request.kind === 'native_transfer' ? {
+          plainNativeRecipient: recipient !== account && beforeCode.get(recipient) === 'none' && afterCode.get(recipient) === 'none',
+          ...(recipient !== account && beforeCode.get(recipient) === 'delegated' && afterCode.get(recipient) === 'delegated'
+            ? { delegatedNativeRecipient: true } : {}),
+        } : {}),
+      };
+    });
     const estimatedGas = steps.reduce(
       (total, step) => total + BigInt(step.estimatedGasCost),
       0n,
