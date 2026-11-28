@@ -344,7 +344,8 @@ export class ExecutionService {
     }
   }
 
-  /** Verify a user-supplied mined hash before attaching it to an interrupted attempt. */
+  /** may be metamask failed to respond the frontend that submitted 
+   * Verify a user-supplied mined hash before attaching it to an interrupted attempt. */
   async recoverStep(ticketId: string, input: { stepIndex: number; attemptId: string; txHash: string }, context: HostContext): Promise<ExecutionResponse> {
     const ticket = this.#owned(ticketId, context);
     if (!ticket) return this.#fail('recover', ticketId, 'ticket_not_found');

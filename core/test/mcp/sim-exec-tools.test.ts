@@ -396,3 +396,14 @@ test("with host identity every transaction tool is configured with the host's co
   assert.equal(payload(await tool("execution_status").run({ ticketId: "exec-1" }))["status"], "executing");
   assert.equal(payload(await tool("execution_transactions").run({ ticketId: "exec-1" }))["transactions"].length, 3);
 });
+
+test("direct MCP callers of propose_transaction cannot bypass steps validation", async () => {
+  configureSimulate("direct-check");
+  const missingSteps = await tool("propose_transaction").run({ mode: "propose" });
+  assert.equal(missingSteps.isError, true);
+  assert.equal(payload(missingSteps)["error"]["code"], "INVALID_INPUT");
+
+  const emptySteps = await tool("propose_transaction").run({ mode: "propose", steps: [] });
+  assert.equal(emptySteps.isError, true);
+  assert.equal(payload(emptySteps)["error"]["code"], "INVALID_INPUT");
+});

@@ -275,7 +275,7 @@ export class Orchestrator {
         // c. Simulate step N on this request's private fork (opened on first use).
         const simulateSpan = trace.stage('simulate', stepIndex);
         const txn = resolved.steps[stepIndex - 1]!;
-        const plainTransfer = (report: SimulationReport) =>  // eip delegation behaivour analysis
+        const plainTransfer = (report: SimulationReport) =>  // eip delegation behaivour analysis 
           txn.kind === 'native_transfer' && report.steps[stepIndex - 1]?.plainNativeRecipient === true;
         const delegatedTransfer = (report: SimulationReport) =>
           txn.kind === 'native_transfer' && report.steps[stepIndex - 1]?.delegatedNativeRecipient === true;
@@ -340,7 +340,7 @@ export class Orchestrator {
           return integrity(simulateSpan, 'simulate', stepIndex, 'report_hash');
         }
 
-        if (allowSubset && report.steps.length === stepIndex) {  // replay the successfull steps
+        if (allowSubset && report.steps.length === stepIndex) {  // replay the successfull steps 
           // Plain native transfers do not invoke recipient code. A shared recipient
           // alone does not make them dependent; replay checks their combined effects.
           const exclusionReason = own.status !== 'success' ? own.reasonCode ?? 'step_failed'

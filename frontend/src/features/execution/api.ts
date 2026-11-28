@@ -21,7 +21,7 @@ export interface ExecutionApi {
   /** Atomically claims step `stepIndex` before wallet submission. */
   claimStep(ticketId: string, stepIndex: number, replaces?: string): Promise<ApiResult>;
   authorizeWallet(ticketId: string, stepIndex: number, attemptId: string): Promise<ApiResult>;
-  recoverStep(ticketId: string, stepIndex: number, attemptId: string, txHash: Hex): Promise<ApiResult>; // frontend method to post
+  recoverStep(ticketId: string, stepIndex: number, attemptId: string, txHash: Hex): Promise<ApiResult>; // frontend method to post 
   /** Releases a preflight claim or terminates an attempt after definitive wallet rejection. */
   releaseClaim(ticketId: string, stepIndex: number, attemptId: string, walletRejected?: boolean): Promise<ApiResult>;
   /** Reports the hash of step `stepIndex`. Answers at once (202); the result arrives as a ticket update. */

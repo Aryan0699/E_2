@@ -53,11 +53,11 @@ export interface EoaSimulationReportInput {
 
 export function buildEoaSimulationReport(input: EoaSimulationReportInput): SimulationReport {
   try {
-    validateInputShape(input);    // we need a recipient fact (native ,delegate) attached to each step ---> no extra rpc call
+    validateInputShape(input);    // we need a recipient fact (native ,delegate) attached to each step ---> no extra rpc call 
     const codeKinds = (state: ObservedAccountState) => new Map(
       state.code.map((entry) => [normalizeAddress(entry.address), entry.kind] as const),
     );
-    const beforeCode = codeKinds(input.before);
+    const beforeCode = codeKinds(input.before);   
     const afterCode = codeKinds(input.after);
     const account = normalizeAddress(input.intent.account.address);
     const steps = input.execution.steps.map((step, offset) => {

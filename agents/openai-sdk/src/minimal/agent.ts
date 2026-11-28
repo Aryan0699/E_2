@@ -42,12 +42,12 @@ export function receiptResult(observations: Observation[]): WalletResult | null 
   const latest = proposal ?? prepared.at(-1)!;
   const r = object(latest.result);
   if (!latest.failed && latest.tool === "propose_transaction" && r.status === "awaiting_signature" && typeof r.ticketId === "string" && r.ticketId) {
-    // when the llm should stop and the what chat showa after the backend return
-    const simulation = object(r.simulation);
-    const original = Array.isArray(r.originalOutcomes) ? r.originalOutcomes : undefined; // all pass + fail
+    // when the llm should stop and the what chat showa after the backend return 
+    const simulation = object(r.simulation); 
+    const original = Array.isArray(r.originalOutcomes) ? r.originalOutcomes : undefined; // all pass + fail 
     const steps = (original ?? (Array.isArray(simulation.steps) ? simulation.steps : [])).map(object);
-    const lines: string[] = []; // per step message
-    const continuing: number[] = []; // successfull steps
+    const lines: string[] = []; // per step message 
+    const continuing: number[] = []; // successfull steps 
     for (const step of steps) {
       const index = original ? step.step : step.stepIndex;
       if (typeof index !== "number" || !Number.isSafeInteger(index) || index < 1) continue;
@@ -70,7 +70,7 @@ export function receiptResult(observations: Observation[]): WalletResult | null 
     return { status: "completed", text: `${headline} Nothing was proposed or sent.\nSimulation: ${r.simulationId}\n${JSON.stringify(r.originalOutcomes ?? r.simulation ?? {})}` };
   }
   const reason = object(r.error).code ?? r.reasonCode ?? r.errorCode ?? r.status ?? "UNKNOWN_OUTCOME";
-  if (reason === "delegated_replay_effects_unverified") {
+  if (reason === "delegated_replay_effects_unverified") {  
     const step = typeof r.stepIndex === "number" ? `Step ${r.stepIndex}` : "The delegated transfer";
     return {
       status: "failed",
@@ -149,9 +149,9 @@ export function createWalletAgent(opts: {
         onStart: () => onEvent({ type: "step", index: 0, total: 1, state: "started" }),
         onEnd: (failed) => onEvent({ type: "step", index: 0, total: 1, state: failed ? "failed" : "succeeded" }),
       });
-      const agent = new Agent({ // stoping the tool call here
+      const agent = new Agent({ // stoping the tool call here 
         name: "Wallet", model: opts.model, instructions: SYSTEM_PROMPT, mcpServers: [server],
-        toolUseBehavior: { stopAtToolNames: ["propose_transaction"] }, // specific stop
+        toolUseBehavior: { stopAtToolNames: ["propose_transaction"] }, // specific stop 
       });
       // Usage is only observable between model calls (tool boundaries and the final answer).
       agent.on("agent_tool_start", track);

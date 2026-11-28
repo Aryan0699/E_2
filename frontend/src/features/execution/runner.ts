@@ -121,7 +121,7 @@ export async function runTicket(start: TicketUpdate, deps: RunnerDependencies): 
         // Interrupted broadcast: never auto-resend an uncertain transaction.
         return { outcome: 'uncertain_broadcast', stepIndex };
       } else {
-        if (deps.reviewSignal?.aborted) return { outcome: 'paused' };
+        if (deps.reviewSignal?.aborted) return { outcome: 'paused' }; // review for the user under same prompt
         if (wallet.chainId() !== request.chainId) {
           progress({ phase: 'switching_chain', stepIndex, chainId: request.chainId });
           try {
@@ -189,7 +189,7 @@ export async function runTicket(start: TicketUpdate, deps: RunnerDependencies): 
     const next = await deps.waitFor((update) =>
       update.ticket.executedSteps >= stepIndex || FINAL_STATUSES.has(update.ticket.status) || aboutThis(update));
     if (!next || deps.reviewSignal?.aborted) return { outcome: 'paused' };
-    current = next;
+    current = next; 
     if (aboutThis(current) && current.ticket.executedSteps < stepIndex) return { outcome: 'not_for_ticket', stepIndex };
   }
 }

@@ -126,7 +126,7 @@ export function createExecutionRequestHandler(options: ExecutionHttpOptions): Ex
         return reply(response, options.service.authorizeWallet(ticketId, {
           stepIndex: Number(step), attemptId: body['attemptId'] as string,
         }, context), 200);
-      case 'recover':
+      case 'recover': 
         return reply(response, await options.service.recoverStep(ticketId, {
           stepIndex: Number(step), attemptId: body['attemptId'] as string, txHash: body['txHash'] as string,
         }, context), 200);

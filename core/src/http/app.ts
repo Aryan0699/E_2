@@ -40,6 +40,7 @@ export interface AppDeps {
   readonly chainIds: readonly number[];
   /** Execution tickets (review, claim, report a step, reject). Omitted: no /execution routes. */
   readonly execution?: { readonly service: Pick<ExecutionService, 'getTicket' | 'claimStep' | 'authorizeWallet' | 'submitStep' | 'recoverStep' | 'releaseClaim' | 'reject'> };
+    // wiring changes
 }
 
 const BEARER = /^Bearer ([A-Za-z0-9_-]+)$/;

@@ -406,3 +406,64 @@ test("abort is persisted and does not become a successful turn", async () => {
   assert.equal(result.status, "cancelled");
   assert.equal(store.runs.get(result.runId!)?.status, "cancelled");
 });
+
+test("turnTools strips steps from propose_transaction schema, blocks LLM-supplied steps, and injects builtSteps for single and multi-step proposals", async () => {
+  const seenProposals: Array<unknown[]> = [];
+  const base = fakeServer(async (name, args) => {
+    if (name === "build_txn") {
+      return content({ kind: "native_transfer", to: String(args?.to), value: String(args?.value), data: "0x" });
+    }
+    if (name === "propose_transaction") {
+      seenProposals.push((args?.steps as unknown[]) ?? []);
+      return content({ status: "awaiting_signature", ticketId: `ticket-${seenProposals.length}` });
+    }
+    return content({});
+  });
+  const serverWithSchema: MCPServer = {
+    ...base,
+    async listTools() {
+      return [{
+        name: "propose_transaction",
+        description: "Propose",
+        inputSchema: {
+          type: "object",
+          properties: { mode: { type: "string" }, chainId: { type: "number" }, steps: { type: "array" } },
+          required: ["steps"],
+          additionalProperties: false,
+        },
+      }] as unknown as Awaited<ReturnType<MCPServer["listTools"]>>;
+    },
+  };
+
+  // 1. Model-facing listTools omits steps from propose_transaction schema.
+  const singleTurn = wrapped(serverWithSchema);
+  const exposed = await singleTurn.listTools();
+  assert.equal(exposed.length, 1);
+  const schema = exposed[0]!.inputSchema as { properties?: Record<string, unknown>; required?: string[] };
+  assert.equal("steps" in (schema.properties ?? {}), false);
+  assert.deepEqual(schema.required, []);
+
+  // 2. Single-step proposal injects 1 built step.
+  await call(singleTurn, "build_txn", { to: "<ConnectedWallet>", value: "0.0001" });
+  const singleRes = object(contentValue(await call(singleTurn, "propose_transaction", { mode: "propose" })));
+  assert.equal(singleRes.ticketId, "ticket-1");
+  assert.equal(seenProposals[0]?.length, 1);
+
+  // 3. Multi-step proposal injects 2 built steps in order.
+  const multiTurn = wrapped(serverWithSchema);
+  await call(multiTurn, "build_txn", { to: "<ConnectedWallet>", value: "0.0001" });
+  await call(multiTurn, "build_txn", { to: "<ConnectedWallet>", value: "0.0002" });
+  const multiRes = object(contentValue(await call(multiTurn, "propose_transaction", { mode: "propose" })));
+  assert.equal(multiRes.ticketId, "ticket-2");
+  assert.equal(seenProposals[1]?.length, 2);
+
+  // 4. LLM attempting to supply or override steps is rejected before calling the MCP server.
+  const overrideTurn = wrapped(serverWithSchema);
+  await call(overrideTurn, "build_txn", { to: "<ConnectedWallet>", value: "0.0001" });
+  const rejected = object(contentValue(await call(overrideTurn, "propose_transaction", {
+    mode: "propose",
+    steps: [{ kind: "native_transfer", to: host.walletAddress, value: "999", data: "0x" }],
+  })));
+  assert.equal(object(rejected.error).code, "INVALID_INPUT");
+  assert.equal(seenProposals.length, 2);
+});

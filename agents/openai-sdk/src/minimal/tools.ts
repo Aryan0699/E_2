@@ -178,11 +178,28 @@ export function turnTools(opts: {
     return run;
   }
 
+  type ListedTool = Awaited<ReturnType<MCPServer["listTools"]>>[number];
+  function modelFacingTool(tool: ListedTool): ListedTool {
+    if (tool.name !== "propose_transaction" || !tool.inputSchema || typeof tool.inputSchema !== "object") return tool;
+    const { steps: _omitted, ...properties } = tool.inputSchema.properties ?? {};
+    const required = Array.isArray(tool.inputSchema.required)
+      ? tool.inputSchema.required.filter((k) => k !== "steps")
+      : tool.inputSchema.required;
+    return {
+      ...tool,
+      inputSchema: {
+        ...tool.inputSchema,
+        properties,
+        required,
+      },
+    };
+  }
+
   const raw: MCPServer = {
     name: server.name, cacheToolsList: false,
     connect: () => server.connect(), close: async () => {},
     invalidateToolsCache: () => server.invalidateToolsCache(),
-    listTools: async () => (await server.listTools()).filter((t) => allowed.has(t.name)),
+    listTools: async () => (await server.listTools()).filter((t) => allowed.has(t.name)).map(modelFacingTool),
     async callTool(name, args, meta, options) {
       if (!allowed.has(name)) return resultContent({ error: { code: "TOOL_NOT_ALLOWED", message: "This tool is not enabled." } });
       if (BUILDER_TOOLS.has(name)) {
@@ -193,6 +210,10 @@ export function turnTools(opts: {
         if (proposalAttempted || preparationStopped || preparationInFlight) return resultContent({ error: {
           code: "PREPARATION_STOPPED", message: "A preparation was already stopped or a proposal was attempted. Check Activity before retrying.",
         } });
+        if (args && "steps" in args && args.steps !== undefined) {
+          preparationStopped = true;
+          return resultContent({ error: { code: "INVALID_INPUT", message: "Transaction steps cannot be supplied or overridden by the model." } });
+        }
         // Set synchronously before any await so simultaneous calls cannot both pass the gate.
         preparationInFlight = true;
         try {
