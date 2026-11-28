@@ -1,0 +1,97 @@
+import type { FrameworkConfig } from "../config/FrameworkConfig.js";
+import type { EnvironmentConfig } from "../config/EnvironmentConfig.js";
+import type { InstanceContext } from "../models/InstanceContext.js";
+import type { TestCaseDispatcher } from "../engine/ExecutionManager.js";
+import type { TestExecutor } from "../engine/TestExecutor.js";
+import type { TestCase } from "../models/TestCase.js";
+import type { TestRun } from "../models/Testrun.js";
+
+export interface WorkerInstanceProvider {
+  acquire(input: {
+    frameworkConfig: FrameworkConfig;
+    environmentConfig: EnvironmentConfig;
+  }): Promise<InstanceContext>;
+
+  release(instance: InstanceContext): Promise<void>;
+}
+
+export interface InstanceManagerOptions {
+  instanceProvider: WorkerInstanceProvider;
+}
+
+export class InstanceManager implements TestCaseDispatcher {
+  private readonly instanceProvider: WorkerInstanceProvider;
+
+  constructor(options: InstanceManagerOptions) {
+    this.instanceProvider = options.instanceProvider;
+  }
+
+  async acquireInstance(
+    frameworkConfig: FrameworkConfig,
+    environmentConfig: EnvironmentConfig,
+  ): Promise<InstanceContext> {
+    const instance = await this.instanceProvider.acquire({
+      frameworkConfig,
+      environmentConfig,
+    });
+
+    if (
+      !instance.id?.trim() ||
+      !instance.workerId?.trim() ||
+      instance.status !== "ready"
+    ) {
+      throw new Error(
+        "Worker instance provider returned an invalid or unready instance.",
+      );
+    }
+
+    return instance;
+  }
+
+  async releaseInstance(instance: InstanceContext): Promise<void> {
+    if (!instance?.id?.trim()) {
+      throw new Error("A valid worker instance is required for release.");
+    }
+
+    await this.instanceProvider.release(instance);
+  }
+
+  async withInstance<T>(
+    frameworkConfig: FrameworkConfig,
+    environmentConfig: EnvironmentConfig,
+    operation: (instance: InstanceContext) => Promise<T>,
+  ): Promise<T> {
+    const instance = await this.acquireInstance(
+      frameworkConfig,
+      environmentConfig,
+    );
+
+    try {
+      return await operation(instance);
+    } finally {
+      await this.releaseInstance(instance);
+    }
+  }
+
+  async execute(input: {
+    testCase: TestCase;
+    testRun: TestRun;
+    testExecutor: TestExecutor;
+    frameworkConfig: FrameworkConfig;
+    environmentConfig: EnvironmentConfig;
+  }): Promise<TestRun> {
+    return this.withInstance(
+      input.frameworkConfig,
+      input.environmentConfig,
+      async (instance) => {
+        const output = await input.testExecutor.executeTestCase({
+          testCase: input.testCase,
+          testRun: input.testRun,
+          workerId: instance.workerId,
+        });
+
+        return output.testRun;
+      },
+    );
+  }
+}
