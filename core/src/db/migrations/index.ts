@@ -833,4 +833,105 @@ export const APP_MIGRATIONS: readonly Migration[] = [
       DROP TABLE trxn_status_backup;
     `),
   },
+  {
+    // Autopay: a small server-held wallet that executes checked tickets without a wallet prompt. Keys are wrapped
+    // under (master key + passphrase) and (master key + session token); these columns hold ciphertext only. Spending
+    // is an append-only ledger; each ticket gets a result report. See src/autopay/. Never edit; add a new migration.
+    version: 34,
+    name: 'autopay',
+    up: (db) => db.exec(`
+      CREATE TABLE autopay_wallets (
+        id              TEXT    PRIMARY KEY,
+        user_id         TEXT    NOT NULL,
+        chain_id        INTEGER NOT NULL,
+        address         TEXT    NOT NULL UNIQUE CHECK (address = lower(address) AND length(address) = 42),
+        enc_version     INTEGER NOT NULL,
+        kek_id          TEXT    NOT NULL,
+        kdf_json        TEXT    NOT NULL CHECK (json_valid(kdf_json)),
+        wrap_salt       TEXT    NOT NULL,
+        wrapped_dek     TEXT    NOT NULL,
+        key_ciphertext  TEXT    NOT NULL,
+        created_at      INTEGER NOT NULL,
+        archived_at     INTEGER
+      );
+      CREATE UNIQUE INDEX autopay_wallets_live ON autopay_wallets(user_id, chain_id) WHERE archived_at IS NULL;
+
+      -- id = SHA-256 of the session token. The token itself is never stored.
+      CREATE TABLE autopay_sessions (
+        id                TEXT    PRIMARY KEY CHECK (length(id) = 64),
+        wallet_id         TEXT    NOT NULL REFERENCES autopay_wallets(id),
+        user_id           TEXT    NOT NULL,
+        wrap_salt         TEXT    NOT NULL,
+        wrapped_dek       TEXT    NOT NULL,
+        nonce_counter     INTEGER NOT NULL DEFAULT 0 CHECK (nonce_counter >= 0),
+        budget_wei        TEXT    NOT NULL CHECK (budget_wei GLOB '[0-9]*'),
+        spent_wei         TEXT    NOT NULL DEFAULT '0' CHECK (spent_wei GLOB '[0-9]*'),
+        max_tx_wei        TEXT    NOT NULL CHECK (max_tx_wei GLOB '[0-9]*'),
+        enabled_by_auth_session TEXT NOT NULL,
+        created_at        INTEGER NOT NULL,
+        expires_at        INTEGER NOT NULL,
+        revoked_at        INTEGER,
+        revoked_reason    TEXT
+      );
+      CREATE UNIQUE INDEX autopay_sessions_live ON autopay_sessions(wallet_id) WHERE revoked_at IS NULL;
+
+      CREATE TABLE autopay_executions (
+        ticket_id     TEXT    PRIMARY KEY,
+        session_id    TEXT    NOT NULL REFERENCES autopay_sessions(id),
+        user_id       TEXT    NOT NULL,
+        counter       INTEGER NOT NULL,
+        auth_mac      TEXT    NOT NULL,
+        status        TEXT    NOT NULL CHECK (status IN ('claimed', 'sending', 'sent', 'succeeded', 'failed')),
+        reason_code   TEXT,
+        created_at    INTEGER NOT NULL,
+        updated_at    INTEGER NOT NULL,
+        UNIQUE (session_id, counter)
+      );
+
+      -- Every wei that moves against a budget: reserve (before sending), settle (actual minus reserved, once mined),
+      -- release (reservation of a step never sent). spent_wei on the session always equals the sum of its rows.
+      CREATE TABLE autopay_ledger (
+        id          INTEGER PRIMARY KEY AUTOINCREMENT,
+        session_id  TEXT    NOT NULL REFERENCES autopay_sessions(id),
+        ticket_id   TEXT    NOT NULL,
+        step_index  INTEGER NOT NULL,
+        kind        TEXT    NOT NULL CHECK (kind IN ('reserve', 'settle', 'release')),
+        amount_wei  TEXT    NOT NULL CHECK (amount_wei GLOB '[0-9]*' OR amount_wei GLOB '-[0-9]*'),
+        tx_hash     TEXT,
+        created_at  INTEGER NOT NULL
+      );
+      CREATE INDEX autopay_ledger_session ON autopay_ledger(session_id, id);
+      CREATE TRIGGER autopay_ledger_no_update BEFORE UPDATE ON autopay_ledger
+        BEGIN SELECT RAISE(ABORT, 'autopay_ledger is append-only'); END;
+      CREATE TRIGGER autopay_ledger_no_delete BEFORE DELETE ON autopay_ledger
+        BEGIN SELECT RAISE(ABORT, 'autopay_ledger is append-only'); END;
+
+      -- What was attempted and what happened, per ticket, for the owner's screen (host only; never to the model).
+      CREATE TABLE autopay_results (
+        ticket_id   TEXT    PRIMARY KEY,
+        user_id     TEXT    NOT NULL,
+        wallet_id   TEXT    NOT NULL,
+        chain_id    INTEGER NOT NULL,
+        status      TEXT    NOT NULL CHECK (status IN ('running', 'succeeded', 'failed', 'declined')),
+        report_json TEXT    NOT NULL CHECK (json_valid(report_json)),
+        created_at  INTEGER NOT NULL,
+        updated_at  INTEGER NOT NULL
+      );
+      CREATE INDEX autopay_results_user ON autopay_results(user_id, chain_id, created_at DESC);
+      -- Append-only trail of every sensitive action (enable, disable, reveal, withdraw, execute). Codes only.
+      CREATE TABLE autopay_audit (
+        id         INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id    TEXT    NOT NULL,
+        wallet_id  TEXT,
+        action     TEXT    NOT NULL,
+        outcome    TEXT    NOT NULL,
+        detail     TEXT,
+        created_at INTEGER NOT NULL
+      );
+      CREATE TRIGGER autopay_audit_no_update BEFORE UPDATE ON autopay_audit
+        BEGIN SELECT RAISE(ABORT, 'autopay_audit is append-only'); END;
+      CREATE TRIGGER autopay_audit_no_delete BEFORE DELETE ON autopay_audit
+        BEGIN SELECT RAISE(ABORT, 'autopay_audit is append-only'); END;
+    `),
+  },
 ];

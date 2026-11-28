@@ -1,5 +1,11 @@
 import type { Conversation, Message, MessageContent } from "../../types";
 import { ChatRequestError, type ChatSocket, type ServerMessage } from "./chatSocket";
+import { getAutopaySessionId } from "../autopay/sessionId";
+
+function autopayField(): { autopaySessionId?: string } {
+  const id = getAutopaySessionId();
+  return id ? { autopaySessionId: id } : {};
+}
 
 /** What the chat page needs from a backend (the API host over its WebSocket; stubs in tests). */
 export interface ChatBackend {
@@ -102,7 +108,7 @@ export function createLiveChatBackend(socket: ChatSocket, upload?: ChatBackend["
       try {
         const final = await socket.request(
           "chat.send",
-          { chatSessionId: conversationId, text, ...(uploadId ? { uploadId } : {}) },
+          { chatSessionId: conversationId, text, ...(uploadId ? { uploadId } : {}), ...autopayField() },
           {
             isFinal: (m) => FINAL.has(m.type),
             onMessage: (m) => {

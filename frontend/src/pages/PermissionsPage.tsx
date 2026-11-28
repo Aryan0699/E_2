@@ -4,6 +4,7 @@ import { useResource } from "../hooks/useResource";
 import { policyService, type AcrossWalletLimits, type AssetLimit, type CustomChain, type WalletPolicy } from "../services/policyService";
 import { ErrorState, Loading, shortAddress } from "../components/common/UI";
 import { RequireSession } from "../features/auth/RequireSession";
+import { AutopayPanel } from "../features/autopay/AutopayPanel";
 
 const NO_OPERATIONS: readonly string[] = [];
 const NO_CHAINS: readonly number[] = [];
@@ -42,7 +43,16 @@ function chainName(chainId: number, customChains: readonly CustomChain[]): strin
 }
 
 export function PermissionsPage() {
-  return <RequireSession page="Permissions"><Permissions /></RequireSession>;
+  return (
+    <RequireSession page="Permissions">
+      <Permissions />
+      <section className="permission-section autopay-section">
+        <h2>Autopay</h2>
+        <p>Send the assistant's checked transactions from a small autopay wallet, without a wallet prompt each time, within the limits you set.</p>
+        <AutopayPanel />
+      </section>
+    </RequireSession>
+  );
 }
 
 function Permissions() {

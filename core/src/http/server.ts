@@ -25,6 +25,16 @@ import { createTicketHandlers } from './ws/handlers/ticket.handlers.js';
 import { createPolicyService } from './services/policy.service.js';
 import { attachWebSocket } from './ws/ws-server.js';
 import { SessionSockets } from './ws/session-sockets.js';
+import {
+  AutopayArming,
+  AutopayCrypto,
+  AutopayExecutor,
+  AutopayKeystore,
+  AutopayService,
+  autopayRepository,
+  createMasterKeyProvider,
+  withAutopayAccount,
+} from '../autopay/index.js';
 
 /** If graceful shutdown hangs (stuck worker, open sockets), exit anyway. */
 const SHUTDOWN_TIMEOUT_MS = 15_000;
@@ -105,9 +115,10 @@ async function main(): Promise<void> {
   // One shared instance: the stop routes and (later) the chat handler that starts runs must use the same one.
   const runs = new RunRegistry();
   // The gate reads saved placeholders from the vault and masks known tool output values.
-  const references = createReferenceGate({
+  // While autopay is on, proposals are made from the autopay wallet (host-side; the model cannot choose or avoid it).
+  const references = withAutopayAccount(createReferenceGate({
     vault: container.vault,
-  });
+  }), { repository: autopayRepository, enabled: config.autopay.enabled });
 
   // Starts the agent (and its MCP tool server child) before accepting connections.
   const runtime = await loadChatRuntime(config.chat.agentModule, logger, references);
@@ -136,6 +147,54 @@ async function main(): Promise<void> {
   });
   const execution = { service: executionService, events: executionEvents };
 
+  // Autopay: the keystore is the only place an autopay key is decrypted, and it lives in this process only.
+  const autopayUsers = new DbUserStore();
+  let autopay: { service: AutopayService; executor: AutopayExecutor; arming: AutopayArming } | undefined;
+  if (config.autopay.enabled) {
+    const master = createMasterKeyProvider({
+      backend: config.autopay.masterKeyBackend,
+      keyringService: config.autopay.keyringService,
+      file: config.autopay.masterKeyFile,
+    });
+    master.getKey().fill(0); // fail at startup, not on the first payment, if the credential store is unreachable
+    const arming = new AutopayArming({ repository: autopayRepository, ttlMs: config.autopay.armTtlMs });
+    const keystore = new AutopayKeystore({
+      crypto: new AutopayCrypto(master),
+      repository: autopayRepository,
+      rpcUrls: config.execution.rpcUrls,
+      rpcTimeoutMs: config.execution.rpcTimeoutMs,
+    });
+    autopay = {
+      arming,
+      service: new AutopayService({
+        keystore,
+        arming,
+        repository: autopayRepository,
+        limits: {
+          chainIds: chainIds.filter((id) => config.execution.rpcUrls[id] !== undefined),
+          maxSessionMs: config.autopay.maxSessionMs,
+          maxBudgetWei: config.autopay.maxBudgetWei,
+          maxTxWei: config.autopay.maxTxWei,
+          revealsPerHour: config.autopay.revealsPerHour,
+          maxPassphraseFailures: config.autopay.maxPassphraseFailures,
+          passphraseLockMs: config.autopay.passphraseLockMs,
+        },
+        listWallets: (userId) => autopayUsers.listWallets(userId),
+      }),
+      executor: new AutopayExecutor({
+        service: execution.service,
+        store: executionTicketStore,
+        keystore,
+        arming,
+        repository: autopayRepository,
+        gasReserveWei: config.autopay.gasReserveWei,
+        pollIntervalMs: config.autopay.pollIntervalMs,
+        stepTimeoutMs: config.autopay.stepTimeoutMs,
+        logger,
+      }),
+    };
+  }
+
   const app = createApp({
     auth,
     firewall: container.firewall,
@@ -150,6 +209,7 @@ async function main(): Promise<void> {
     siweDomain,
     chainIds,
     execution: { service: execution.service },
+    ...(autopay ? { autopay: autopay.service } : {}),
   });
   const server = createServer(app);
   const ws = attachWebSocket(server, {
@@ -159,7 +219,7 @@ async function main(): Promise<void> {
     allowedOrigins: config.http.allowedOrigins,
     maxPayload: config.firewall.maxMessageBytes,
     handlers: [
-      ...chatHandlers(chat, config.chat),
+      ...chatHandlers(chat, config.chat, autopay?.arming),
       ...createTicketHandlers({ service: execution.service, events: execution.events }),
     ],
   });
@@ -181,6 +241,7 @@ async function main(): Promise<void> {
     throw err;
   }
   logger.info({ host: config.http.host, port: config.http.port }, 'http server listening');
+  autopay?.executor.start();
 
   // Loading the firewall model can take minutes. Listen first and report progress on
   // /health/ready, instead of leaving the port closed with no way to tell why.
@@ -199,6 +260,7 @@ async function main(): Promise<void> {
       process.exit(1);
     }
     shuttingDown = true;
+    autopay?.executor.stop();
     logger.info({ signal }, 'shutting down');
     setTimeout(() => {
       logger.error('shutdown timed out; exiting');
