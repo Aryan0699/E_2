@@ -4,6 +4,7 @@ import { useResource } from "../hooks/useResource";
 import { transactionsService, type TransactionRecord } from "../services/transactionsService";
 import { statusText, reasonText } from "../features/execution/labels";
 import { Badge, Empty, ErrorState, Loading, shortAddress } from "../components/common/UI";
+import { navigateToTicket } from "../app/router";
 import { RequireSession } from "../features/auth/RequireSession";
 
 const TONE: Record<string, string> = {
@@ -74,7 +75,16 @@ function Activity({ revision }: { revision: number }) {
 
 function TransactionRow({ t }: { t: TransactionRecord }) {
   return (
-    <a className="activity-row" href={`?ticket=${encodeURIComponent(t.ticketId)}`} title="Open the review screen">
+    <a
+      className="activity-row"
+      href={`?ticket=${encodeURIComponent(t.ticketId)}`}
+      title="Open the review screen"
+      onClick={(event) => {
+        if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        navigateToTicket(t.ticketId);
+      }}
+    >
       <div>
         <strong>
           {t.executedSteps}/{t.stepCount} transaction{t.stepCount === 1 ? "" : "s"} · chain {t.chainId}

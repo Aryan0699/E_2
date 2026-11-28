@@ -312,17 +312,18 @@ export class ChatService {
   /**
    * Stops the chat's running turn, or cancels a question the agent is waiting on.
    * Takes the per-chat lock for the waiting case, so it can't race a chat.send.
-   */
-  async cancel(userId: string, chatSessionId: string): Promise<{ readonly cancelled: 'turn' | 'question' | 'nothing'; readonly text?: string }> {
+   */ // cancel the prompt lifecycle, 
+  async cancel(userId: string, chatSessionId: string, turnId?: string): Promise<{ readonly cancelled: 'turn' | 'question' | 'nothing'; readonly text?: string }> {
     const { runs } = this.#d;
     this.#d.sessions.assertOwner(chatSessionId, userId);
-    const active = runs.listActive(userId).find((run) => run.sessionId === chatSessionId);
-    if (active) {
-      runs.stop(active.runId, userId, 'cancelled by user');
-      return { cancelled: 'turn' };
+    if (turnId) { // if the turn id already given out 
+      if (runs.get(turnId, userId)?.sessionId !== chatSessionId) return { cancelled: 'nothing' };
+      const result = runs.stop(turnId, userId, 'cancelled by user');
+      return { cancelled: result.kind === 'stopping' ? 'turn' : 'nothing' };
     }
-    const turnId = randomUUID();
-    runs.start(userId, chatSessionId, turnId);
+    if (runs.listActive(userId).some((run) => run.sessionId === chatSessionId)) return { cancelled: 'nothing' }; // no turn id 
+    const dismissalId = randomUUID();
+    runs.start(userId, chatSessionId, dismissalId);
     let final: FinalRunStatus = 'failed';
     try {
       const scope: ChatScope = { userId, chatSessionId };
@@ -331,7 +332,7 @@ export class ChatService {
       if (!turn) return { cancelled: 'nothing' };
       return { cancelled: 'question', text: this.#rehydrator(scope)(turn.text) };
     } finally {
-      runs.finish(turnId, final);
+      runs.finish(dismissalId, final);
     }
   }
 

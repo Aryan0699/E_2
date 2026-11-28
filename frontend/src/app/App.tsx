@@ -3,7 +3,7 @@ import { Menu, X } from "lucide-react";
 import { useApp } from "./AppContext";
 import { closeTicketToChat } from "./router";
 import { Sidebar } from "../components/layout/Sidebar";
-import { ChatPage } from "../pages/ChatPage";
+import { LiveChat } from "../features/chat/LiveChat";
 import { ActivityPage } from "../pages/ActivityPage";
 import { PermissionsPage } from "../pages/PermissionsPage";
 import { PhonebookPage } from "../pages/PhonebookPage";
@@ -46,17 +46,16 @@ function AppShell({ execution }: { execution?: ReturnType<typeof useExecutionSes
         <strong>Ethereum AI Wallet Agent</strong>
       </div>
       <main id="main" className={page === "Chat" && !ticketOpen ? "main chat-main" : "main secondary-main"}>
+        <LiveChat visible={page === "Chat" && !ticketOpen} execution={execution} />
         {ticketOpen ? (
           <div className="page-content">
             <ExecutionView onClose={closeTicket} execution={execution} />
           </div>
-        ) : page === "Chat" ? (
-          <ChatPage />
-        ) : (
+        ) : page !== "Chat" ? (
           <div className="page-content" key={page}>
             {page === "Activity" ? <ActivityPage revision={execution?.activityRevision} /> : page === "Permissions" ? <PermissionsPage /> : <PhonebookPage />}
           </div>
-        )}
+        ) : null}
       </main>
       {notice && (
         <div className="toast" role="status">

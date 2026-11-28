@@ -1,5 +1,5 @@
 import type { Conversation, Message, MessageContent } from "../../types";
-import { ChatRequestError, type ChatSocket, type ServerMessage } from "./chatSocket";
+import { ChatRequestError, type RealtimeClient, type ServerMessage } from "../realtime/socket";
 
 /** What the chat page needs from a backend (the API host over its WebSocket; stubs in tests). */
 export interface ChatBackend {
@@ -12,7 +12,7 @@ export interface ChatBackend {
   send(
     conversationId: string,
     text: string,
-    options: { signal: AbortSignal; idempotencyKey: string; uploadId?: string; onProgress?: (label: string) => void },
+    options: { signal: AbortSignal; uploadId?: string; onProgress?: (label: string) => void },
   ): Promise<Message[]>;
 }
 
@@ -68,7 +68,7 @@ function replyContent(final: ServerMessage, warning: string | undefined): Messag
 }
 
 /** The API host over the WebSocket (VITE_CHAT_MODE=live). Every call is scoped to the signed-in user by the server. */
-export function createLiveChatBackend(socket: ChatSocket, upload?: ChatBackend["upload"]): ChatBackend {
+export function createLiveChatBackend(socket: Pick<RealtimeClient, "request">, upload?: ChatBackend["upload"]): ChatBackend {
   return {
     ...(upload ? { upload } : {}),
     async list() {
@@ -97,7 +97,14 @@ export function createLiveChatBackend(socket: ChatSocket, upload?: ChatBackend["
       const user = message("user", [{ kind: "text", text }]);
       let warning: string | undefined;
       // Stop = ask the server to cancel; the turn still ends with its own final reply ("Stopped.").
-      const stop = () => void socket.request("chat.cancel", { chatSessionId: conversationId }).catch(() => undefined);
+      let turnId: string | undefined;
+      let stopSent = false;
+      const stop = () => {
+        if (!turnId || stopSent) return;
+        stopSent = true;
+        void socket.request("chat.cancel", { chatSessionId: conversationId, turnId }).catch(() => undefined);
+      };
+      signal.throwIfAborted();
       signal.addEventListener("abort", stop, { once: true });
       try {
         const final = await socket.request(
@@ -106,7 +113,10 @@ export function createLiveChatBackend(socket: ChatSocket, upload?: ChatBackend["
           {
             isFinal: (m) => FINAL.has(m.type),
             onMessage: (m) => {
-              if (m.type === "chat.status") {
+              if (m.type === "chat.accepted" && typeof m.turnId === "string") {
+                turnId = m.turnId;
+                if (signal.aborted) stop();
+              } else if (m.type === "chat.status") {
                 const label = progressLabel(m["event"] as Record<string, unknown>);
                 if (label) onProgress?.(label);
               } else if (m.type === "chat.warning") {
@@ -116,6 +126,11 @@ export function createLiveChatBackend(socket: ChatSocket, upload?: ChatBackend["
           },
         );
         return [user, message("assistant", replyContent(final, warning))];
+      } catch (error) {
+        if (error instanceof ChatRequestError && error.code === "DISCONNECTED") {
+          throw new ChatRequestError("DELIVERY_UNKNOWN", "Connection lost. Check conversation history for the result.");
+        }
+        throw error;
       } finally {
         signal.removeEventListener("abort", stop);
       }

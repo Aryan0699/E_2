@@ -4,7 +4,7 @@ import { test } from "vitest";
 import type { SocketLike } from "../../realtime/socket";
 import { signInWithAccount } from "../accountSignIn";
 import { createLiveChatBackend, progressLabel } from "../backend";
-import { ChatRequestError, ChatSocket } from "../chatSocket";
+import { ChatRequestError, RealtimeClient } from "../../realtime/socket";
 
 interface Sent {
   readonly id: string;
@@ -47,7 +47,7 @@ const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 function setup() {
   const sockets: FakeSocket[] = [];
   const authLost: string[] = [];
-  const chat = new ChatSocket({
+  const chat = new RealtimeClient({
     url: "ws://test/ws",
     getToken: () => "tok",
     onAuthLost: (code) => authLost.push(code),
@@ -62,8 +62,8 @@ function setup() {
     await tick();
     const s = sockets.at(-1)!;
     s.open();
-    assert.deepEqual(s.sent[0], { id: "auth", type: "auth", payload: { token: "tok" } });
-    s.receive({ type: "auth.ok", replyTo: "auth" });
+    assert.deepEqual(s.sent[0], { id: s.last("auth").id, type: "auth", payload: { token: "tok" } });
+    s.receive({ type: "auth.ok", replyTo: s.last("auth").id });
     await tick();
     return s;
   };
@@ -88,7 +88,7 @@ test("authenticates first, then routes replies to their request", async () => {
 test("chat.send streams progress and ends with the answer (warning first if the input was suspicious)", async () => {
   const { backend, connect } = setup();
   const labels: string[] = [];
-  const sending = backend.send("c1", "balance?", { signal: new AbortController().signal, idempotencyKey: "k", onProgress: (l) => labels.push(l) });
+  const sending = backend.send("c1", "balance?", { signal: new AbortController().signal, onProgress: (l) => labels.push(l) });
   const s = await connect();
   const req = s.last("chat.send");
   assert.deepEqual(req.payload, { chatSessionId: "c1", text: "balance?" });
@@ -108,17 +108,17 @@ test("chat.send streams progress and ends with the answer (warning first if the 
 test("question, blocked and chat.error map to the page's message kinds", async () => {
   const { backend, connect } = setup();
   const signal = new AbortController().signal;
-  const q = backend.send("c1", "send eth", { signal, idempotencyKey: "k" });
+  const q = backend.send("c1", "send eth", { signal });
   const s = await connect();
   s.receive({ type: "chat.question", replyTo: s.last("chat.send").id, turnId: "t", runId: "r", text: "Which wallet?" });
   assert.deepEqual((await q)[1]!.content, [{ kind: "clarification", text: "Which wallet?", options: [] }]);
 
-  const b = backend.send("c1", "seed words…", { signal, idempotencyKey: "k" });
+  const b = backend.send("c1", "seed words…", { signal });
   await tick();
   s.receive({ type: "chat.blocked", replyTo: s.last("chat.send").id, turnId: "t", reasonCode: "SECRET", message: "Blocked." });
   assert.deepEqual((await b)[1]!.content, [{ kind: "warning", text: "Blocked." }]);
 
-  const e = backend.send("c1", "hi", { signal, idempotencyKey: "k" });
+  const e = backend.send("c1", "hi", { signal });
   await tick();
   s.receive({ type: "chat.error", replyTo: s.last("chat.send").id, turnId: "t", code: "FIREWALL_UNAVAILABLE", message: "Input check is unavailable" });
   await assert.rejects(e, (err) => err instanceof ChatRequestError && err.code === "FIREWALL_UNAVAILABLE");
@@ -126,7 +126,7 @@ test("question, blocked and chat.error map to the page's message kinds", async (
 
 test("an error reply rejects the request (e.g. CHAT_BUSY before acceptance)", async () => {
   const { backend, connect } = setup();
-  const sending = backend.send("c1", "hi", { signal: new AbortController().signal, idempotencyKey: "k" });
+  const sending = backend.send("c1", "hi", { signal: new AbortController().signal });
   const s = await connect();
   s.receive({ type: "error", replyTo: s.last("chat.send").id, code: "CHAT_BUSY", message: "still answering" });
   await assert.rejects(sending, (err) => err instanceof ChatRequestError && err.message === "still answering");
@@ -135,12 +135,14 @@ test("an error reply rejects the request (e.g. CHAT_BUSY before acceptance)", as
 test("stop sends chat.cancel; the turn still ends with its own reply", async () => {
   const { backend, connect } = setup();
   const stop = new AbortController();
-  const sending = backend.send("c1", "long task", { signal: stop.signal, idempotencyKey: "k" });
+  const sending = backend.send("c1", "long task", { signal: stop.signal });
   const s = await connect();
   const send = s.last("chat.send");
   stop.abort();
   await tick();
-  assert.deepEqual(s.last("chat.cancel").payload, { chatSessionId: "c1" });
+  assert.equal(s.last("chat.cancel"), undefined);
+  s.receive({ type: "chat.accepted", replyTo: send.id, turnId: "t" });
+  assert.deepEqual(s.last("chat.cancel").payload, { chatSessionId: "c1", turnId: "t" });
   s.receive({ type: "chat.cancelled", replyTo: s.last("chat.cancel").id, chatSessionId: "c1", cancelled: "turn" });
   s.receive({ type: "chat.answer", replyTo: send.id, turnId: "t", runId: "r", status: "cancelled", text: "Stopped." });
   assert.deepEqual((await sending)[1]!.content, [{ kind: "text", text: "Stopped." }]);
@@ -158,7 +160,7 @@ test("a refused token (close 4401) signs out and fails pending requests; a drop 
   const s2 = await connect();
   assert.equal(sockets.length, 2);
   s2.drop(4401);
-  await assert.rejects(again, (err) => err instanceof ChatRequestError && err.code === "TOKEN_INVALID");
+  await assert.rejects(again, (err) => err instanceof ChatRequestError && err.code === "DISCONNECTED");
   assert.deepEqual(authLost, ["TOKEN_INVALID"]);
 });
 
@@ -208,4 +210,44 @@ test("account sign-in: wrong password and unsupported network give readable erro
       : new Response(JSON.stringify({ loginToken: "lt" }))) as unknown as typeof fetch;
   await assert.rejects(signInWithAccount({ ...base, fetch: wrongChain }), /Switch your wallet/);
   assert.deepEqual(signed, []);
+});
+
+test("ticket verification resolves while a chat is still waiting on the same connection", async () => {
+  const { chat, backend, connect, sockets } = setup();
+  const sending = backend.send("c1", "long task", { signal: new AbortController().signal });
+  const socket = await connect();
+  const send = socket.last("chat.send");
+  socket.receive({ type: "chat.accepted", replyTo: send.id, turnId: "t" });
+  const verification = chat.verifyStep("ticket", 0);
+  socket.receive({ type: "ticket.update", replyTo: socket.last("ticket.verify_step").id, ticketId: "ticket" });
+  await verification;
+  assert.equal(sockets.length, 1);
+  socket.receive({ type: "chat.answer", replyTo: send.id, turnId: "t", text: "Done" });
+  assert.deepEqual((await sending)[1]!.content, [{ kind: "text", text: "Done" }]);
+});
+
+test("closing the session rejects the active turn and ignores replies from the old socket", async () => {
+  const { chat, backend, connect } = setup();
+  const sending = backend.send("c1", "long task", { signal: new AbortController().signal });
+  const socket = await connect();
+  const send = socket.last("chat.send");
+  socket.receive({ type: "chat.accepted", replyTo: send.id, turnId: "t" });
+  chat.close();
+  socket.receive({ type: "chat.answer", replyTo: send.id, turnId: "t", text: "Late answer" });
+  await assert.rejects(sending, (error) => error instanceof ChatRequestError && error.code === "DELIVERY_UNKNOWN");
+});
+
+test("reconnecting never replays a sent prompt", async () => {
+  const { backend, connect, sockets } = setup();
+  const sending = backend.send("c1", "long task", { signal: new AbortController().signal });
+  const first = await connect();
+  first.receive({ type: "chat.accepted", replyTo: first.last("chat.send").id, turnId: "t" });
+  first.drop();
+  await assert.rejects(sending, (error) => error instanceof ChatRequestError && error.code === "DELIVERY_UNKNOWN");
+  const history = backend.history!("c1");
+  const second = await connect();
+  assert.equal(sockets.length, 2);
+  assert.equal(second.last("chat.send"), undefined);
+  second.receive({ type: "chat.history.result", replyTo: second.last("chat.history").id, messages: [] });
+  assert.deepEqual(await history, []);
 });

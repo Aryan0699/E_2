@@ -68,9 +68,9 @@ export function chatHandlers(chat: ChatService, limits: { readonly maxTextChars:
     defineHandler({
       type: 'chat.cancel',
       allowed: ['user'],
-      schema: z.strictObject({ chatSessionId: ChatId }),
+      schema: z.strictObject({ chatSessionId: ChatId, turnId: z.uuid().optional() }),
       async handle({ conn, session, payload, messageId }) {
-        const result = await chat.cancel(session.userId, payload.chatSessionId);
+        const result = await chat.cancel(session.userId, payload.chatSessionId, payload.turnId);
         conn.send({ type: 'chat.cancelled', replyTo: messageId, chatSessionId: payload.chatSessionId, ...result });
       },
     }),

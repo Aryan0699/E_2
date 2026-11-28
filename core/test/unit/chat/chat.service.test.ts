@@ -395,8 +395,18 @@ describe('ChatService.history / cancel', () => {
     }));
     const pending = send(h, ALICE, CHAT_A, 'long task');
     await sleep(10);
-    assert.deepEqual(await h.service.cancel(ALICE, CHAT_A), { cancelled: 'turn' });
+    const [active] = h.runs.listActive(ALICE);
+    assert.deepEqual(await h.service.cancel(ALICE, CHAT_A, 'stale-turn'), { cancelled: 'nothing' });
+    assert.deepEqual(await h.service.cancel(ALICE, CHAT_A, active!.runId), { cancelled: 'turn' });
     assert.equal((last(await pending) as { status: string }).status, 'cancelled');
+    const next = send(h, ALICE, CHAT_A, 'next');
+    await sleep(10);
+    const [current] = h.runs.listActive(ALICE);
+    assert.notEqual(current?.runId, active!.runId);
+    assert.deepEqual(await h.service.cancel(ALICE, CHAT_A, active!.runId), { cancelled: 'nothing' });
+    assert.equal(h.runs.get(current!.runId, ALICE)?.status, 'running');
+    await h.service.cancel(ALICE, CHAT_A, current!.runId);
+    await next;
   });
 
   test('cancel drops a pending question, or reports nothing to cancel', async () => {
