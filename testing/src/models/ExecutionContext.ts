@@ -4,6 +4,9 @@ export interface ExecutionContext {
   repetitionId: string;
   repetitionNumber: number;
   workerId: string;
+  userId: string;
+  walletAddress: string;
+  walletChainId: number;
   startedAt: string;
   instanceId: string;
   applicationInstanceId: string;
