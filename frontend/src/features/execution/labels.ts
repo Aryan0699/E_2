@@ -3,6 +3,7 @@ import type { TicketStatus } from './types.js';
 /** Plain-language text for codes the backend sends. Unknown codes are shown as they are, never hidden. */
 
 const NOTICES: Readonly<Record<string, string>> = {
+  contract_effects_not_fully_checked: 'Arbitrary contract call: approvals, NFT changes, internal recipients and all token effects are not fully checked. Review the contract and calldata in your wallet; simulation success is not a safety guarantee.',
   state_not_restored: 'The simulation could not be fully verified.',
   token_balance_unavailable: 'A token balance could not be read during the simulation.',
   balance_changes_unexplained: 'Your balances moved differently from what the steps say.',
@@ -29,6 +30,7 @@ const REASONS: Readonly<Record<string, string>> = {
   gas_too_low: 'The gas limit was too low.',
   transfer_to_zero_address: 'It sends to the zero address.',
   token_refused: 'The token contract refused the transfer.',
+  contract_reverted: 'The contract call reverted.',
   recipient_refused: 'The recipient refused the payment.',
   node_refused: 'The network node refused the transaction.',
   receipt_timeout: 'The simulation timed out waiting for this step.',

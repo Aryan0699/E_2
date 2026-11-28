@@ -19,6 +19,7 @@ import {
  * Notice codes: facts worth showing, never a verdict. Consumers should not depend on the exact list; it may grow.
  */
 export const SIMULATION_NOTICES = [
+  'contract_effects_not_fully_checked', // arbitrary calls may change allowances, NFTs or unobserved state
   'state_not_restored', // the fork could not be verified as restored
   'token_balance_unavailable', // a token balance could not be read before or after
   'balance_changes_unexplained', // the account's ETH or token balances moved differently from what the steps say
@@ -65,7 +66,8 @@ export function buildEoaSimulationReport(input: EoaSimulationReportInput): Simul
     const nativeChange = input.after.nativeBalance - input.before.nativeBalance;
     const nativeExplained = nativeChange === expectedNativeChange(input);
     const factNotices = buildFactNotices(input, tokenResult.balances, nativeExplained);
-    const balancesExplained = tokenResult.complete
+    const balancesExplained = !factNotices.has('contract_effects_not_fully_checked')
+      && tokenResult.complete
       && nativeExplained
       && !factNotices.has('unexpected_token')
       && !factNotices.has('unexpected_token_change');
@@ -190,7 +192,7 @@ function expectedNativeChange(input: EoaSimulationReportInput): bigint {
     const step = input.intent.steps[offset];
     if (
       result.status === 'success'
-      && step?.kind === 'native_transfer'
+      && step !== undefined
       && normalizeAddress(step.to) !== account
     ) {
       expected -= BigInt(step.value);
@@ -209,6 +211,9 @@ function buildFactNotices(
   nativeExplained: boolean,
 ): Set<SimulationNotice> {
   const notices = new Set<SimulationNotice>();
+  if (input.intent.steps.some((step) => step.kind === 'contract_call')) {
+    notices.add('contract_effects_not_fully_checked');
+  }
   const account = normalizeAddress(input.intent.account.address);
   const codeKinds = new Map(
     input.before.code.map((entry) => [normalizeAddress(entry.address), entry.kind]),
@@ -217,7 +222,7 @@ function buildFactNotices(
     step,
     result: input.execution.steps[offset],
     recipient: normalizeAddress(
-      step.kind === 'native_transfer' ? step.to : decodeErc20TransferData(step.data).recipient,
+      step.kind === 'erc20_transfer' ? decodeErc20TransferData(step.data).recipient : step.to,
     ),
   }));
   const succeeded = steps.filter(({ result }) => result?.status === 'success');

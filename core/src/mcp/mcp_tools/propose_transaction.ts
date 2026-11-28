@@ -5,6 +5,7 @@
 import { randomUUID } from "node:crypto";
 import { parseEther } from "viem";
 import { z } from "zod";
+import { CallAnnotationsSchema } from '../../domain/call-annotations.js';
 
 import { recordPreparedRun, type ExecutionService } from "../../execution/index.js";
 import type { HostContext, OrchestratorResult, OrchestratorRun, UnresolvedExecutionIntent } from "../../orchestrator/index.js";
@@ -23,10 +24,11 @@ const ACCOUNT_TYPES = ExecutionAccountSchema.shape.type.options as [string, ...s
 const Value = z.string().trim().min(1).max(256);
 
 const ProposedStepSchema = z.object({
-  kind: z.enum(STEP_KINDS),
+  kind: z.enum(STEP_KINDS).describe("native_transfer for plain ETH; erc20_transfer for transfer(address,uint256); contract_call for any other call (requires explicit policy enablement)."),
   to: Value.describe("Recipient (native_transfer) or token/contract address (other kinds): 0x address or a saved public-address placeholder."),
   value: Value.describe("Wei as a decimal string (\"0\" for token transfers), or a reference."),
-  data: z.string().trim().max(20_000).optional().describe("Calldata (0x...). Omit for a plain native transfer."),
+  data: z.string().trim().max(20_000).optional().describe("Calldata as 0x-prefixed hex bytes. Supply for contract_call; omit for a plain native transfer."),
+  call: CallAnnotationsSchema.optional().describe("Copy the builder's call annotations unchanged, including parameter_tags. Values are decoded from data for policy checks."),
   gas: Value.optional(),
   nonce: Value.optional(),
   fees: z.object({ maxFeePerGas: Value, maxPriorityFeePerGas: Value }).strict().optional(),

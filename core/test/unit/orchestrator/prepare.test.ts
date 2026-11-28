@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { createOrchestrator, type OrchestratorRun } from '../../../src/orchestrator/index.js';
-import { SimulatorError, hashExecutionIntent } from '../../../src/simulator/index.js';
+import { ExecutionIntentSchema, SimulatorError, hashExecutionIntent } from '../../../src/simulator/index.js';
 import {
   CONTEXT,
   Harness,
@@ -22,6 +22,28 @@ function prepare(harness: Harness): Promise<OrchestratorRun> {
 }
 
 const STEP = (n: number) => [`access:${n}`, `pre:${n}`, `access_done:${n}`, `pre_done:${n}`];
+
+test('contract calls preserve calldata through preparation and expose effect warnings in the digest', async () => {
+  const harness = new Harness();
+  const intent = ExecutionIntentSchema.parse({ ...RESOLVED, steps: [
+    { kind: 'contract_call', to: SECRET_RECIPIENT, value: '123', data: '0xd0e30db0' },
+  ] });
+  harness.resolve = () => intent;
+  harness.runStep = () => reportFor(1, {
+    intentHash: hashExecutionIntent(intent),
+    steps: [{ ...reportFor(1).steps[0]!, kind: 'contract_call' }],
+    checks: { stateRestored: true, balanceChangesExplained: false },
+    notices: ['contract_effects_not_fully_checked'],
+  });
+  const { result, hostOnly } = await createOrchestrator(harness.dependencies()).prepare(intent, CONTEXT);
+  assert.equal(result.status, 'awaiting_signature');
+  if (result.status !== 'awaiting_signature') return;
+  assert.equal(result.simulation?.steps[0]?.kind, 'contract_call');
+  assert.ok(result.simulation?.notices.includes('contract_effects_not_fully_checked'));
+  assert.equal(hostOnly.handoff?.transactionRequests[0]?.data, '0xd0e30db0');
+  assert.equal(hostOnly.handoff?.transactionRequests[0]?.value, '123');
+  assert.equal(harness.count('wallet'), 0);
+});
 
 test('prepare runs every check, closes the fork, and stops before approval and wallet', async () => {
   const harness = new Harness();

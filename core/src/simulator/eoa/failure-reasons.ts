@@ -25,6 +25,7 @@ export const FAILURE_REASONS = [
   'gas_too_low',
   'transfer_to_zero_address',
   'token_refused',
+  'contract_reverted',
   'recipient_refused',
   'node_refused',
   'receipt_timeout',
@@ -62,6 +63,7 @@ export function classifyRevert(replayError: unknown, kind: StepKind): FailureRea
 
 function revertCategory(text: string, kind: StepKind): FailureReason {
   if (text === '') return 'out_of_gas_or_unknown';
+  if (kind === 'contract_call') return 'contract_reverted';
   if (/insufficient balance|exceeds balance|transfer amount exceeds/.test(text)) return 'not_enough_tokens';
   // A native transfer only runs the recipient's code.
   if (kind === 'native_transfer') return 'recipient_refused';

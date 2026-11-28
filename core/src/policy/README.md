@@ -181,8 +181,14 @@ sign-in supplies the account's stable user ID and the linked wallet address.
   that user has saved a policy for the authenticated wallet. Afterwards it returns
   that wallet's saved policy, excluding the inactive autopay field.
 - Every policy is optional. The first `PUT /policy` may set just one field;
-  missing fields default to empty arrays. Empty `supportedOperations` and
-  `allowedChains` impose no user-configured restriction, and an empty limit
+  missing fields default to empty arrays. Empty `supportedOperations` permits the
+  existing transfer operations; `contract_call` always requires explicit inclusion.
+  For contract calls, recipient/amount checks cover the direct target, attached ETH,
+  and unambiguous scalar inputs identified by model-supplied parameter tags. Unknown
+  semantics are logged `not_evaluated` and skipped; approvals and untagged/internal
+  effects are not enforced. See `docs/execution.md` for the best-effort tagging contract.
+  Empty `allowedChains`
+  imposes no user-configured restriction, and an empty limit
   array means no cap of that kind. Amounts are decimal strings in atomic units.
 - `allowedChains` stores numeric chain IDs used by pre-policy checks. Optional
   `customChains` entries store a display name and its matching `chainId` in the

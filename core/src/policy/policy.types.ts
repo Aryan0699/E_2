@@ -1,7 +1,7 @@
 export const ACCOUNT_TYPES = ['eoa', 'simple', 'kernel'] as const;
 export type AccountType = (typeof ACCOUNT_TYPES)[number];
 
-export const OPERATION_KINDS = ['native_transfer', 'erc20_transfer'] as const;
+export const OPERATION_KINDS = ['native_transfer', 'erc20_transfer', 'contract_call'] as const;
 export type OperationKind = (typeof OPERATION_KINDS)[number];
 
 export type PolicyOutcome = 'ALLOW' | 'USER_APPROVAL' | 'DENY';
@@ -47,6 +47,9 @@ export interface PolicyTask {
   readonly asset: PolicyAsset;
   /** Atomic units, encoded as an unsigned decimal string. */
   readonly amount: string;
+  /** Model-tagged recipients and token amounts, validated against the encoded call. */
+  readonly additionalRecipients?: readonly string[];
+  readonly additionalSpending?: readonly { readonly asset: PolicyAsset; readonly amount: string }[];
   readonly autopay?: AutopayRequest;
 }
 

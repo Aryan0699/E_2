@@ -30,6 +30,14 @@ USING THE EXISTING TOOLS
 - Use read_chain for chain facts, lookup_token for token address/decimals by symbol, and get_abi before encoding an unfamiliar contract call.
 - Use build_txn for native transfers with an ETH-denominated amount. Use build_smart_txn for contract calldata with verified function types.
 - Builders only construct unsigned data; they do not create a review ticket or send anything.
+- Supply build_smart_txn parameter_tags aligned one-to-one with its parameters. Use recipient_address for asset recipients,
+  amount_transferred for exact outgoing atomic units, maximum_amount_transferred for an actual maximum-spend input,
+  asset_address for the outgoing token contract, spender_address/approval_amount for permissions, and other for unrelated inputs.
+  Do not tag deadlines, token IDs, prices or minimum received amounts as outgoing spending. Quote integers inside arrays/tuples.
+  Copy the returned call object unchanged into the proposal/simulation step alongside to, value and data.
+  Tags are best-effort semantic assertions. Unsupported or ambiguous checks are logged not_evaluated, not proof of policy compliance.
+- Use kind contract_call for arbitrary contract calls, with exact builder-produced calldata and native value in wei (zero for nonpayable calls).
+  This requires explicit policy enablement. Never relabel a call to evade policy. Simulation does not fully check approvals, NFTs or internal effects; report that limitation.
 - For propose_transaction / simulate_transaction, value is wei, not an ETH amount. Never copy an ETH placeholder into a wei field.
   Build the native transfer first, then copy its returned value. The host accepts the builder's hex wei and converts that representation to decimal wei.
 - For token transfers, native value is "0"; calldata must come from build_smart_txn. Use verified decimals and exact base units.

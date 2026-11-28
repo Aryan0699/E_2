@@ -112,7 +112,7 @@
       ],
       "properties": {
         "index": { "type": "integer", "minimum": 1, "maximum": 10 },
-        "kind": { "enum": ["native_transfer", "erc20_transfer"] },
+        "kind": { "enum": ["native_transfer", "erc20_transfer", "contract_call"] },
         "status": { "enum": ["success", "reverted", "rejected", "not_run"] },
         "reasonCode": {
           "oneOf": [

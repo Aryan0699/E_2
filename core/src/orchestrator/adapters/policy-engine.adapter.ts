@@ -13,6 +13,7 @@ import {
 import type { TransactionHistoryReader } from '../../repositories/policy-usage.repository.js';
 import { decodeErc20TransferData, type ExecutionIntent, type SimulationReport } from '../../simulator/index.js';
 import type { Decision, HostContext, PolicyEngine } from '../orchestrator.types.js';
+import { analyzeTaggedCall, type SkippedParameterCheck } from '../../policy/tagged-call.js';
 
 /** HOST ONLY: the policy engine's full result, including its human-readable message. */
 export interface PolicyDecisionRecord {
@@ -23,6 +24,7 @@ export interface PolicyDecisionRecord {
 }
 
 export interface PolicyEngineAdapterOptions {
+  readonly onNotEvaluated?: (record: SkippedParameterCheck & { readonly stepIndex: number }) => void;
   /** Fixed policy for CLI/tests. */
   readonly user?: UserConfigurables;
   /** Database-backed policy lookup for authenticated requests. */
@@ -58,6 +60,22 @@ export function createPolicyEngineAdapter(options: PolicyEngineAdapterOptions): 
   if (options.getUserPolicy && !options.getAcrossWalletLimits) throw new Error('A user-wide policy source is required');
   // Keep one policy snapshot per resolved intent and trusted identity pair.
   const snapshots = new WeakMap<ExecutionIntent, Map<string, UserConfigurables>>();
+  const logged = new WeakMap<ExecutionIntent, Set<number>>();
+  const logSkipped = (intent: ExecutionIntent, indexes: readonly number[]) => {
+    const seen = logged.get(intent) ?? new Set<number>();
+    logged.set(intent, seen);
+    for (const stepIndex of indexes) {
+      if (seen.has(stepIndex)) continue;
+      seen.add(stepIndex);
+      const step = intent.steps[stepIndex - 1];
+      if (step?.kind !== 'contract_call') continue;
+      for (const record of analyzeTaggedCall(step).skipped) {
+        const event = { ...record, stepIndex };
+        if (options.onNotEvaluated) options.onNotEvaluated(event);
+        else console.error(`[policy] not_evaluated | step=${stepIndex} check=${record.check} reason=${record.reason}${record.parameterIndex === undefined ? '' : ` parameter=${record.parameterIndex}`}`);
+      }
+    }
+  };
   const unrestricted: UserConfigurables = {
     version: '1', supportedOperations: [], allowedChains: [], maximumTransactionAmounts: [],
     maximumPromptAmounts: [], maximumGasCosts: [], dailySpendingLimits: [], monthlySpendingLimits: [],
@@ -88,12 +106,14 @@ export function createPolicyEngineAdapter(options: PolicyEngineAdapterOptions): 
 
   return {
     async evaluatePreBatch(resolvedIntent, context: HostContext) {
+      logSkipped(resolvedIntent, resolvedIntent.steps.map((_, i) => i + 1));
       const user = userFor(resolvedIntent, context);
       const request = toPolicyRequest(resolvedIntent, context, resolvedIntent.steps.map((_, offset) => offset + 1));
       const acrossWallets = options.acrossWallets ?? options.getAcrossWalletLimits?.(context.userId) ?? null;
       return decide('pre_policy', null, resolvedIntent.requestId, evaluateBatchLimits(request, user, options.history, options.nowNs?.(), acrossWallets));
     },
     async evaluatePreSimulation({ stepIndex, resolvedIntent }, context: HostContext) {
+      logSkipped(resolvedIntent, [stepIndex]);
       const user = userFor(resolvedIntent, context);
       const request = toPolicyRequest(resolvedIntent, context, [stepIndex]);
       const phoneBook =
@@ -133,6 +153,13 @@ export function toPolicyTask(intent: ExecutionIntent, stepIndex: number): Policy
     chainId: intent.chainId,
     account: intent.account,
   };
+  if (step.kind === 'contract_call') {
+    const tagged = analyzeTaggedCall(step);
+    return { ...common, recipient: step.to, asset: { kind: 'native' }, amount: step.value,
+      ...(tagged.recipients.length ? { additionalRecipients: tagged.recipients } : {}),
+      ...(tagged.spending.length ? { additionalSpending: tagged.spending } : {}),
+    };
+  }
   if (step.kind === 'native_transfer') {
     return { ...common, recipient: step.to, asset: { kind: 'native' }, amount: step.value };
   }

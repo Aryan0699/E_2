@@ -37,7 +37,8 @@ export const tools: ToolDef[] = [
       "Builds an unsigned Ethereum transaction that calls a smart contract function. " +
       "First call get_abi for the exact function name and types, then pass them here " +
       "with the argument values. 'to' is a 0x address or a registered reference. " +
-      "Returns JSON with 'to', 'data' and 'value'. Do NOT use for plain ETH transfers. " +
+      "Pass parameter_tags aligned with parameters: recipient_address, amount_transferred, maximum_amount_transferred, asset_address, spender_address, approval_amount, other. " +
+      "Returns JSON with 'to', 'data', 'value', and 'call'. Copy call unchanged into the proposal/simulation step. Quote integers inside JSON arrays/tuples. Do NOT use for plain ETH transfers. " +
       "Does not sign or broadcast.",
     inputSchema: BuildSmartTxnSchema.shape,
     handler: buildSmartTxn,

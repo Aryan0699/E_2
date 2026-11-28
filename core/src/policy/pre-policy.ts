@@ -27,7 +27,9 @@ export function evaluatePrePolicy(
     }
     ids.add(task.taskId);
 
-    if (user.supportedOperations.length > 0 && !user.supportedOperations.includes(task.kind)) {
+    // An empty legacy allowlist permits transfers, not newly introduced opaque calls.
+    if ((task.kind === 'contract_call' || user.supportedOperations.length > 0)
+      && !user.supportedOperations.includes(task.kind)) {
       return fail(finding('DENY', 'UNSUPPORTED_OPERATION', `Operation ${task.kind} is not enabled.`, task.taskId));
     }
     if (user.allowedChains.length > 0 && !user.allowedChains.includes(task.chainId)) {
@@ -41,21 +43,25 @@ export function evaluatePrePolicy(
       return fail(finding('DENY', 'INVALID_ACCOUNT_ADDRESS', 'The selected account must be a valid address.', task.taskId));
     }
 
-    const recipientFailure = checkRecipient(task.taskId, task.recipient, phoneBook);
-    if (recipientFailure) return fail(recipientFailure);
+    for (const recipient of [task.recipient, ...(task.additionalRecipients ?? [])]) {
+      const recipientFailure = checkRecipient(task.taskId, recipient, phoneBook);
+      if (recipientFailure) return fail(recipientFailure);
+    }
 
-    const transactionLimit = findTransactionLimit(task, user);
-    if (transactionLimit) {
-      const amount = parseUint(task.amount, 'task amount');
-      if (amount > parseUint(transactionLimit.amount, 'maximum transaction amount')) {
-        return fail(
-          finding(
-            'USER_APPROVAL',
-            'TRANSACTION_LIMIT_EXCEEDED',
-            'The transaction amount exceeds your configured per-transaction limit.',
-            task.taskId,
-          ),
-        );
+    for (const spending of [task, ...(task.additionalSpending ?? [])]) {
+      const transactionLimit = findTransactionLimit({ ...task, ...spending }, user);
+      if (transactionLimit) {
+        const amount = parseUint(spending.amount, 'task amount');
+        if (amount > parseUint(transactionLimit.amount, 'maximum transaction amount')) {
+          return fail(
+            finding(
+              'USER_APPROVAL',
+              'TRANSACTION_LIMIT_EXCEEDED',
+              'The transaction amount exceeds your configured per-transaction limit.',
+              task.taskId,
+            ),
+          );
+        }
       }
     }
     // Autopay enforcement is inactive until autopay requests are carried through

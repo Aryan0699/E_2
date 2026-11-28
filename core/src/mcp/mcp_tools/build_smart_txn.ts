@@ -1,8 +1,9 @@
 // mcp_tools/build_smart_txn.ts
 import { z } from "zod";
-import { encodeFunctionData, parseAbi } from "viem";
+import { encodeFunctionData, parseAbi, type Abi } from "viem";
 import { ToolError, invalidInput } from "../utils/errors.js";
 import { getContractAddress } from "./contract_reference.js";
+import { CallAnnotationsSchema, ParameterTagsSchema, coerceAbiArgument, decodeAnnotatedCall, type CallAnnotations } from '../../domain/call-annotations.js';
 
 const WEI_PER_ETH = 10n ** 18n;
 const ADDRESS_REGEX = /^0x[a-fA-F0-9]{40}$/;
@@ -22,6 +23,7 @@ export const BuildSmartTxnSchema = z.object({
   input_types: z.array(z.string()),
   output_types: z.array(z.string()).nullable(),
   parameters: z.array(z.string()),
+  parameter_tags: ParameterTagsSchema.optional().describe('One tag per input: recipient_address, amount_transferred, maximum_amount_transferred, asset_address, spender_address, approval_amount, or other. Amounts are atomic units. Unknown roles are logged as not_evaluated.'),
 });
 
 export type BuildSmartTxnInput = z.infer<typeof BuildSmartTxnSchema>;
@@ -30,6 +32,7 @@ export interface SmartTxnObject {
   to: string;    // resolved 0x contract address
   data: string;  // encoded function call
   value: string; // hex wei
+  call: CallAnnotations;
 }
 
 // Converts an ETH decimal string into wei without floating-point arithmetic.
@@ -43,33 +46,15 @@ async function resolveReference(reference: string): Promise<string | null> {
   return getContractAddress(reference);
 }
 
-// Arguments arrive as strings from the LLM; viem needs real JS types.
-// "1000000" -> 1000000n for uint/int, "true" -> true for bool, "[...]" -> array.
-function coerce(type: string, raw: string): unknown {
-  if (type.endsWith("]")) {
-    const inner = type.slice(0, type.lastIndexOf("["));
-    const arr = JSON.parse(raw);
-    if (!Array.isArray(arr)) throw new Error(`Expected a JSON array for type ${type}`);
-    // Nested arrays must be re-serialized as JSON; String([1,2]) would give "1,2"
-    return arr.map((x) => coerce(inner, typeof x === "string" ? x : JSON.stringify(x)));
-  }
-  if (type.startsWith("uint") || type.startsWith("int")) {
-    // BigInt("") is 0n, so reject anything that is not a whole number
-    if (!/^-?\d+$/.test(raw.trim())) throw new Error(`Invalid integer for ${type}: "${raw}"`);
-    return BigInt(raw.trim());
-  }
-  if (type === "bool") {
-    if (raw !== "true" && raw !== "false") throw new Error(`Invalid bool: ${raw}`);
-    return raw === "true";
-  }
-  return raw; // address, string, bytes, bytesN stay as strings
-}
-
 export async function buildSmartTxn(input: BuildSmartTxnInput): Promise<SmartTxnObject> {
   // Runtime validation (input may come from an LLM)
   const parsed = BuildSmartTxnSchema.safeParse(input);
   if (!parsed.success) throw invalidInput(parsed.error);
   const { to, value, function_name, input_types, output_types, parameters } = parsed.data;
+  const callResult = CallAnnotationsSchema.safeParse({ function_name, input_types,
+    parameter_tags: parsed.data.parameter_tags ?? parameters.map(() => 'other') });
+  if (!callResult.success) throw invalidInput(callResult.error);
+  const call = callResult.data;
 
   // 1. Resolve: accepts a raw 0x address or a reference
   let address: string;
@@ -121,7 +106,7 @@ export async function buildSmartTxn(input: BuildSmartTxnInput): Promise<SmartTxn
     output_types && output_types.length > 0 ? ` returns (${output_types.join(", ")})` : "";
   const signature = `function ${function_name}(${input_types.join(", ")})${returns}`;
 
-  let abi;
+  let abi: Abi;
   try {
     abi = parseAbi([signature]);
   } catch (e: any) {
@@ -135,8 +120,12 @@ export async function buildSmartTxn(input: BuildSmartTxnInput): Promise<SmartTxn
   // 4. Convert string arguments to real types, then encode with viem
   let data: `0x${string}`;
   try {
-    const args = input_types.map((type, i) => coerce(type, parameters[i]!));
+    const entry = abi[0];
+    if (entry?.type !== 'function') throw new Error('Expected function ABI');
+    const args = entry.inputs.map((param, i) => coerceAbiArgument(param, parameters[i]!));
     data = encodeFunctionData({ abi, functionName: function_name, args } as any);
+    // The annotations must describe the same bytes; invalid role/type pairs fail structurally.
+    decodeAnnotatedCall(call, data);
   } catch (e: any) {
     throw new ToolError(
       "ENCODING_FAILED",
@@ -150,5 +139,5 @@ export async function buildSmartTxn(input: BuildSmartTxnInput): Promise<SmartTxn
   //output
   const hexWei = "0x" + wei.toString(16);
   console.error(`[build_smart_txn] Input value: "${value ?? "0"}" ETH -> Wei (decimal): ${wei.toString()} -> Wei (hex): "${hexWei}"`);
-  return { to: address, data, value: hexWei };
+  return { to: address, data, value: hexWei, call };
 }
