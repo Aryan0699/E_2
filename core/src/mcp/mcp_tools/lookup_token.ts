@@ -37,9 +37,20 @@ export const TOKENS: readonly TokenEntry[] = [
   { symbol: "UNI", name: "Uniswap", chainId: 1, address: "0x1f9840a85d5aF5bf1D1762F925BDADdC4201F984", decimals: 18 },
   { symbol: "AAVE", name: "Aave Token", chainId: 1, address: "0x7Fc66500c84A76Ad7e9c93437bFc5Ac33E2DDaE9", decimals: 18 },
   // Sepolia
+  { symbol: "WETH", name: "Wrapped Ether", chainId: 11155111, address: "0xfFf9976782d46CC05630D1f6eBAb18b2324d6B14", decimals: 18 },
   { symbol: "USDC", name: "USD Coin (Circle testnet)", chainId: 11155111, address: "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238", decimals: 6 },
   { symbol: "LINK", name: "ChainLink Token", chainId: 11155111, address: "0x779877A7B0D9E8603169DdbD7836e478b4624789", decimals: 18 },
 ];
+
+// https://developers.uniswap.org/docs/protocols/v3/deployments/v3-ethereum-deployments
+export const SWAP_CONTRACTS = [
+  { symbol: "SWAPROUTER02", name: "Uniswap SwapRouter02", chainId: 1, address: "0x68b3465833fb72A70ecDF485E0e4C7bD8665Fc45" },
+  { symbol: "QUOTERV2", name: "Uniswap V3 QuoterV2", chainId: 1, address: "0x61fFE014bA17989E743c5F6cB21bF9697530B21e" },
+  { symbol: "UNISWAP_V3_FACTORY", name: "Uniswap V3 Factory", chainId: 1, address: "0x1F98431c8aD98523631AE4a59f267346ea31F984" },
+  { symbol: "SWAPROUTER02", name: "Uniswap SwapRouter02", chainId: 11155111, address: "0x3bFA4769FB09eefC5a80d6E87c3B9C650f7Ae48E" },
+  { symbol: "QUOTERV2", name: "Uniswap V3 QuoterV2", chainId: 11155111, address: "0xEd1f6473345F45b75F8179591dd5bA1888cf2FB3" },
+  { symbol: "UNISWAP_V3_FACTORY", name: "Uniswap V3 Factory", chainId: 11155111, address: "0x0227628f3F023bb0B980b67D528571c95c6DaC1c" },
+] as const;
 
 export interface TokenLookup {
   symbol: string;
@@ -80,11 +91,24 @@ export function lookupToken(symbol: string, chainId: number): TokenLookup {
 }
 
 export const LookupTokenSchema = z.object({
-  symbol: z.string().trim().min(1).max(20).describe("Token symbol, e.g. USDC, DAI, WETH."),
+  symbol: z.string().trim().min(1).max(20).describe("Token symbol (USDC, WETH) or Uniswap contract key (SWAPROUTER02, QUOTERV2, UNISWAP_V3_FACTORY)."),
   chain_id: z.number().int().positive().describe("Chain id: 1 Ethereum mainnet, 11155111 Sepolia."),
 });
 
 // Local data only: no network, no database.
 export async function lookupTokenMcp(args: z.infer<typeof LookupTokenSchema>, _ctx: ToolContext = {}) {
-  return lookupToken(args.symbol, args.chain_id);
+  const symbol = args.symbol.trim().toUpperCase();
+  const contract = SWAP_CONTRACTS.find((entry) => entry.symbol === symbol && entry.chainId === args.chain_id);
+  if (contract) {
+    return {
+      kind: "contract" as const,
+      symbol: contract.symbol,
+      name: contract.name,
+      chain_id: contract.chainId,
+      chain: CHAIN_NAMES[contract.chainId],
+      address: contract.address,
+      source: "local_registry" as const,
+    };
+  }
+  return lookupToken(symbol, args.chain_id);
 }

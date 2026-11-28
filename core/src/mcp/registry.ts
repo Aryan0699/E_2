@@ -77,7 +77,7 @@ export const tools: ToolDef[] = [
     description:
       "Looks up the verified contract address and decimals of a well-known token by symbol and chain id " +
       "(e.g. USDC on 1 or 11155111). Use it for every token named by symbol instead of writing an address " +
-      "yourself. Returns JSON with 'address', 'decimals', 'chain_id'. Unknown tokens return ASSET_NOT_FOUND. Read-only.",
+      "yourself. Also resolves SWAPROUTER02, QUOTERV2, and UNISWAP_V3_FACTORY by chain. Contract results have kind=contract and omit decimals. Unknown entries return ASSET_NOT_FOUND. Read-only.",
     inputSchema: LookupTokenSchema.shape,
     handler: lookupTokenMcp,
   }),
