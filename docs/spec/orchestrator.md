@@ -53,9 +53,9 @@ tickets. This document also covers the policy-engine adapter that connects `core
          │     c. simulator.openSession(resolved) (first use) → session.runStep(N)    ← one private fork per pass
          │     d. report.intentHash == hash(cumulative)
          │     e. report.outcome.allSucceeded            false → simulation_failed
-         │     f. policyEngine.evaluatePostSimulation(N, cumulative, report)  deny → collect, continue
+         │     f. Final step only: policyEngine.evaluatePostSimulation(N, cumulative, report)  deny → stop batch
          │     finally: buildSimulationSummary → hostOnly.simulation; session.close()
-         │     any post denials → post_policy_denied{failures}
+         │     batch post denial → post_policy_denied{failures: [final-report decision]}
          │                      ▼  Checked {resolved, reports, plan}
          │  prepare(): #handoff → hostOnly.handoff (intentHash, chainId, simulatedBlock, account,
          │                         transactionRequests, plan) → awaiting_signature{ticketId=runId, digest}
@@ -134,7 +134,7 @@ tickets. This document also covers the policy-engine adapter that connects `core
 | `pre_policy_denied` | `pre_policy` | `stepIndex: number\|null` (null = pre-batch), `reasonCode`, `message?`, `policyId?` |
 | `simulation_failed` | `simulate` | `stepIndex`, `failedStep: number\|null` (step failed), `errorCode: SimulatorErrorCode\|null` (simulator failed), `retryable` |
 | `integrity_failed` | any stage | `stepIndex: number\|null`, `check: IntegrityCheck` |
-| `post_policy_denied` | `post_policy` | `stepIndex` (first denial), `reasonCode`, `message?`, `policyId?`, `failures: {stepIndex, reasonCode, message?, policyId?}[]` |
+| `post_policy_denied` | `post_policy` | `stepIndex` (final cumulative report), `reasonCode`, `message?`, `policyId?`, `failures: {stepIndex, reasonCode, message?, policyId?}[]` (one batch denial) |
 | `awaiting_signature` | `handoff` | `ticketId` (= runId), `stepCount`, `droppedSteps: {stepIndex, reasonCode}[]`, `simulation: SimulationDigest` |
 | `approval_rejected` | `approval` | `reasonCode` |
 | `execution_succeeded` | `execute` | `executedSteps` |
@@ -212,13 +212,13 @@ Intended for in-process signers (server wallet, dev wallet).
 - d. `report.intentHash !== cumulativeHash` gives `integrity_failed('simulate', N, 'report_hash')`. Post-policy is skipped.
 - e. `report.outcome.allSucceeded !== true` gives `simulation_failed` with `failedStep = safeCount(outcome.failedStep, 10)`, `errorCode:null`, `retryable:false`.
   The span is a deny with reasonCode `step_failed`.
-- f. `post_policy` span: `evaluatePostSimulation({stepIndex, resolvedIntent, cumulativeIntent, report})`. A throw gives `internal_error('post_policy', N)`.
-  A deny is pushed to `postPolicyFailures` and the loop **continues**. `step.durationMs` is set.
+- f. On the final step only, a `post_policy` span calls `evaluatePostSimulation({stepIndex, resolvedIntent, cumulativeIntent, report})` with the full candidate and its final cumulative report.
+  A throw gives `internal_error('post_policy', N)`. A deny sets `hostOnly.fullIntentHash` and returns `post_policy_denied`, retaining a one-entry `failures` array for compatibility.
+  `stepIndex` identifies the final report, not an individually denied transaction. `step.durationMs` is set.
 - `finally`: `buildSimulationSummary(reports, session?.fork)` is assigned to `hostOnly.simulation`. Errors are swallowed (the record keeps the raw reports).
   If a session exists, `session.close()` runs. A rejection is swallowed and the close is logged with decision `error`. The fork is always closed before approval or handoff.
-- After the loop: if there are any post failures, sets `hostOnly.fullIntentHash = hash(resolved)` and returns `post_policy_denied` (first failure's fields plus `failures`).
-  Otherwise returns `Checked` with the identity plan.
-- A pre-policy or access deny at a later step stops the loop even after earlier post-policy denials. The result is then the pre/access deny, not post_policy_denied (tested).
+- After the loop, returns `Checked` with the identity plan.
+- A pre-policy, access or simulation failure stops the pass without running batch post-policy. Reduced candidates are checked only once all their remaining steps succeed.
 
 **`#checkDroppingFailures(resolved, context, scope)`** (prepare only): loops over `#checkSteps(candidate)`.
 - Reducible only if the outcome is `simulation_failed` with `errorCode === null`, `failedStep` in `[1, len]`, `len > 1` and no step has `nonce` defined.
@@ -431,7 +431,7 @@ CLI env is listed in §4.8.
    - `simulator = ForkSessionPool`.
 4. **Simulator**: `openSession(resolved)` once per `#checkSteps` pass, `runStep(N)` for each N in order, `close()` in `finally`. A `SimulatorError` becomes `simulation_failed`.
    `hashExecutionIntent` binds reports to cumulative intents.
-5. **Policy engine** (via the adapter): pre-batch once, pre-policy per step (one-task batch), post-policy per step (cumulative tasks plus report). See [policy.md](policy.md).
+5. **Policy engine** (via the adapter): pre-batch once, pre-policy per step (one-task batch), post-policy once on the final successful candidate (full tasks plus final cumulative report). See [policy.md](policy.md).
 6. **Execution tickets**: the orchestrator only produces `hostOnly.handoff` and `ticketId = runId`. Ticket creation is in `execution/record-prepared-run.ts`.
 7. **CLI**: `scripts/orchestrate.ts` follows the same flow as (3), plus `run()` with the terminal approval and the dev wallet.
 
@@ -450,7 +450,7 @@ CLI env is listed in §4.8.
 
 | File | Verifies |
 |---|---|
-| `orchestrator.test.ts` (45) | Exact call order for 3 steps. Approval gets the full hash and the reports. Cumulative intents are 1..N. Reports pass untouched and frozen. Resolver throw/invalid/integrity. Access ∥ pre concurrency, and step N+1 waits for post N. Deny/throw at step 2 and the fork closes. Malformed decision. `report_hash`/`pre_policy_hash`. Pre without a hash is accepted. Failed step, `SimulatorError` code/retryable, open failure, non-simulator throw, step-count mismatch, close failure ignored. Post denials collected, later pre deny wins, post throw. Fork closes before approval. Approval reject/hash mismatch/throw. Partial/short/throwing wallet. No secret leaks in result or logs on 12 paths. Free-text codes replaced. Allowed log keys. Full trace timeline. Every started span is finished. `logger:null`. LLM output logged once. Raw logging off by default, warn level, errors reduced, refused in production. Summary present/absent |
+| `orchestrator.test.ts` (45) | Ordered cumulative simulation, concurrent access/pre checks, one batch post-policy decision after all steps succeed, and approval waiting for that decision. Resolver/report/approval integrity, fail-closed deny and exception paths, fork cleanup, partial wallet outcomes, safe logging, trace completeness and host-only summaries. |
 | `prepare.test.ts` (6) | `awaiting_signature` shape and that it stops before approval/wallet. Handoff hash, requests and freezing. Pre-handoff stops equal `run()`. No leaks. Digest sanitizes notices and kinds. Trace ends with `handoff` |
 | `prepare-drop.test.ts` (9) | A failed step is dropped and re-checked on a fresh fork, with the plan and reduced hash. Multiple drops. All failing keeps the original numbering. A policy deny is never dropped. A second-pass deny maps to the original step. A simulator error is not dropped. Pinned nonces are not reduced. `run()` never drops. The `step dropped` trace line is emitted with no leaks |
 | `policy-engine.adapter.test.ts` (15) | Pre-batch passes the trusted userId/walletId to the policy and history readers. Prompt limit stops before the loop. A passing prompt check continues. Rolling 24 h/30 d limits use the dummy table. Steps map to tasks (ERC-20 decoded). Single-step pre-policy. Blocked recipient (native/ERC-20) with the note kept host-only. USER_APPROVAL becomes a deny. Unsupported chain. Post gas limit. Post denial message/policyId in result and failures. `policyReasonCode`. The orchestrator stops at the blocked step |
@@ -465,7 +465,7 @@ loop:[{stepIndex, access, prePolicy, simulator (report), postPolicy}], orchestra
 |---|---|
 | 01 | `prompt_amount_limit_exceeded`, stepIndex null |
 | 02 | `recipient_blocked` at step 2 |
-| 03 | `post_policy_denied` with gas denials at steps 2 and 3 |
+| 03 | `post_policy_denied` with one gas denial on the final batch report (step 3) |
 | 04 | `execution_succeeded` |
 | 05 | `daily_spending_limit_exceeded`, stepIndex null |
 | 06 | `monthly_spending_limit_exceeded`, stepIndex null |

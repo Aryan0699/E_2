@@ -65,11 +65,12 @@ export type OrchestratorResult =
     readonly status: 'post_policy_denied';
     readonly requestId: string;
     readonly stage: 'post_policy';
+    /** Final report's step (original numbering), not an individually denied transaction. */
     readonly stepIndex: number;
     readonly reasonCode: string;
     readonly message?: string;
     readonly policyId?: number;
-    /** All post-policy denials; later steps are still simulated. */
+    /** Batch post-policy denial, kept as a list for compatibility with stored results and clients. */
     readonly failures: readonly { readonly stepIndex: number; readonly reasonCode: string; readonly message?: string; readonly policyId?: number }[];
   }
   | {
@@ -132,6 +133,7 @@ export interface HostStepRecord {
   prePolicy?: PrePolicyDecision;
   cumulativeIntentHash?: IntentHash;
   report?: SimulationReport;
+  /** Batch decision, recorded only on the final successfully simulated step. */
   postPolicy?: Decision;
   durationMs?: number;
 }

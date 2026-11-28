@@ -50,7 +50,7 @@ export interface PolicyEngineAdapterOptions {
  *
  * - Pre-policy for step N checks step N as a one-task batch. Every pre-policy rule is per task, so this is the same
  *   decision the batch check would make for that task.
- * - Post-policy for step N checks the report for steps 1..N, so the last step checks the whole batch.
+ * - Post-policy is called once with the final candidate's cumulative report and checks the whole batch's gas.
  * - The engine's raw reason stays host-only. A fixed message associated with its code is returned to the caller.
  * - Every failure is a deny, including the engine's USER_APPROVAL findings (e.g. TRANSACTION_LIMIT_EXCEEDED): its
  *   result has no severity yet, so the orchestrator cannot tell them apart and fails closed.

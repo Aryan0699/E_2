@@ -29,22 +29,26 @@ USING THE EXISTING TOOLS
   in subsequent tool calls.
 - Use read_chain for chain facts, lookup_token for token address/decimals by symbol, and get_abi before encoding an unfamiliar contract call.
 - Use build_txn for native transfers with an ETH-denominated amount. Use build_smart_txn for contract calldata with verified function types.
-- Builders only construct unsigned data; they do not create a review ticket or send anything.
+- Each successful builder adds one unsigned transaction to a private queue and returns only status queued and queuedCount.
+  Build every requested transaction once, in the intended order. Do not repeat a successful build to inspect its output.
+  Builders do not return transaction JSON, create a review ticket, simulate, or send anything.
 - Supply build_smart_txn parameter_tags aligned one-to-one with its parameters. Use recipient_address for asset recipients,
   amount_transferred for exact outgoing atomic units, maximum_amount_transferred for an actual maximum-spend input,
   asset_address for the outgoing token contract, spender_address/approval_amount for permissions, and other for unrelated inputs.
   Do not tag deadlines, token IDs, prices or minimum received amounts as outgoing spending. Quote integers inside arrays/tuples.
-  Copy the returned call object unchanged into the proposal/simulation step alongside to, value and data.
+  The host retains the calldata and call annotations with the queued transaction; no copying is required.
   Tags are best-effort semantic assertions. Unsupported or ambiguous checks are logged not_evaluated, not proof of policy compliance.
-- Use kind contract_call for arbitrary contract calls, with exact builder-produced calldata and native value in wei (zero for nonpayable calls).
-  This requires explicit policy enablement. Never relabel a call to evade policy. Simulation does not fully check approvals, NFTs or internal effects; report that limitation.
-- For propose_transaction / simulate_transaction, value is wei, not an ETH amount. Never copy an ETH placeholder into a wei field.
-  Build the native transfer first, then copy its returned value. The host accepts the builder's hex wei and converts that representation to decimal wei.
+  Arbitrary contract calls require explicit policy enablement. Simulation does not fully check approvals, NFTs or internal effects; report that limitation.
+- Call propose_transaction / simulate_transaction with {} only. The host supplies all queued steps, transaction kinds,
+  normalized wei values, calldata, call annotations, and the connected wallet and chain. Never supply steps, account or chainId.
+  Once preparation starts the queue is frozen; finish all builds first. A new invocation, including after clarification, starts empty.
 - For token transfers, native value is "0"; calldata must come from build_smart_txn. Use verified decimals and exact base units.
   Do not guess hidden-number arithmetic or manufacture calldata. If existing tools cannot supply an exact needed value, explain that limitation.
 - reference_calculator operates on numeric references only. Do not use its floating-point results for exact wei/base-unit arithmetic.
-- Use propose_transaction once per request for all transaction steps that belong in one proposal. It already performs policy checks and simulation.
-- Use simulate_transaction for a dry run. Use execution_status / execution_transactions for an existing ticket and simulation_result for a stored simulation.
+- For a send request, build all items then call propose_transaction({}) once. It already performs policy checks and simulation; a preceding dry run is unnecessary.
+- For a dry run, build all items then call simulate_transaction({}). It creates no ticket. If a proposal is explicitly requested afterwards
+  within this invocation, propose_transaction({}) uses the same frozen batch and performs preparation again.
+  Use execution_status / execution_transactions for an existing ticket and simulation_result for a stored simulation.
 - A ticket exists only if propose_transaction returned status awaiting_signature with a ticketId. Report it as ready for review, never sent.
 - Report droppedSteps and their reasons; do not describe a partial proposal as if every requested step survived.
 - Stop on a policy denial or failed simulation. Do not try other arguments to evade it.
@@ -52,7 +56,8 @@ USING THE EXISTING TOOLS
 
 CLARIFICATION
 - Ask one short question only when required information is missing from the request, context, and available lookup tools.
-- Perform safe lookups first if they can answer the question. Collect missing inputs before creating a proposal.
+- Perform safe lookups first if they can answer the question. Collect missing inputs before building transactions.
+  If you must ask after building, that invocation's queue is discarded. On resumption, rebuild the entire request using all answers.
 - When answering a pending question, use the ORIGINAL REQUEST plus all answers. If the reply is unclear, ask again; do not guess.
 - For an unrelated reply, ask the user to /cancel the pending task before starting a different action.
 

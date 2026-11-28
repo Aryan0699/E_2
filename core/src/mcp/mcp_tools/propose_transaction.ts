@@ -136,8 +136,7 @@ export async function buildProposedIntent(
     requestId: host.newRequestId?.() ?? `req-${randomUUID()}`,
     chainId,
     account,
-    //added console log to show the value received and the interpreted value
-    steps: input.steps.map((step, index) => {
+    steps: input.steps.map((step) => {
       const resolvedValue =
         typeof step.value === "string" && step.value.includes(".")
           ? (() => {
@@ -147,9 +146,7 @@ export async function buildProposedIntent(
                 return step.value;
               }
             })()
-            //added console log to show the value received and the interpreted value
           : step.value;
-      console.error(`[propose/simulate] Step ${index + 1} value received: "${step.value}" -> interpreted as: "${resolvedValue}" wei`);
       return {
         ...step,
         value: resolvedValue,

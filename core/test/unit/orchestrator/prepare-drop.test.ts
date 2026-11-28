@@ -10,6 +10,8 @@ import {
   type SimulationReport,
 } from '../../../src/simulator/index.js';
 import { CONTEXT, Harness, SECRETS, SECRET_ACCOUNT, cut, reportFor } from './fakes.js';
+import { createPolicyEngineAdapter } from '../../../src/orchestrator/adapters/policy-engine.adapter.js';
+import { parseUserConfigurables } from '../../../src/policy/index.js';
 
 /** Three distinct steps, so the fake chain can fail a particular one whatever position it ends up in. */
 const RECIPIENTS = [
@@ -72,7 +74,7 @@ test('a step that fails in simulation is removed and the rest are checked again 
   assert.deepEqual(harness.openedWith.map((opened) => opened.steps.length), [3, 2]);
   assert.equal(harness.count('close'), 2);
   assert.equal(harness.count('access'), 2 + 2, 'access ran for steps 1-2 of the first pass, then both remaining');
-  assert.equal(harness.count('post'), 1 + 2);
+  assert.equal(harness.count('post'), 1, 'only the final successful candidate gets a batch gas check');
 
   const reduced = { ...intent, steps: [intent.steps[0]!, intent.steps[2]!] };
   const handoff = hostOnly.handoff;
@@ -110,6 +112,24 @@ test('failures are removed one at a time until every remaining step passes', asy
   assert.deepEqual(harness.openedWith.map((opened) => opened.steps.length), [3, 2, 1]);
 });
 
+test('the real gas policy checks only the final surviving batch, at the exact configured boundary', async () => {
+  for (const [maximum, status] of [['42000', 'awaiting_signature'], ['41999', 'post_policy_denied']] as const) {
+    const { harness, prepare } = setup(['222']);
+    const engine = createPolicyEngineAdapter({ user: parseUserConfigurables({
+      version: '1', supportedOperations: ['native_transfer'], allowedChains: [31337],
+      maximumTransactionAmounts: [], maximumGasCosts: [{ chainId: 31337, amount: maximum }],
+      dailySpendingLimits: [], autopay: { enabled: false, maximumTransactionAmount: '0' },
+    }) });
+    harness.post = (input) => engine.evaluatePostSimulation(input, CONTEXT);
+    const { result, hostOnly } = await prepare();
+    assert.equal(result.status, status);
+    assert.equal(harness.postInputs.length, 1);
+    assert.equal(harness.postInputs[0]?.report.gas.maximum, '42000');
+    assert.equal(harness.postInputs[0]?.resolvedIntent.steps.length, 2);
+    if (status === 'post_policy_denied') assert.equal(hostOnly.handoff, undefined);
+  }
+});
+
 test('when every step fails, nothing is handed off and the failure keeps the original numbering', async () => {
   const { prepare } = setup(['111', '222', '333']);
   const { result, hostOnly } = await prepare();
@@ -122,11 +142,11 @@ test('when every step fails, nothing is handed off and the failure keeps the ori
 
 test('a policy deny is never worked around by dropping the step', async () => {
   const { harness, prepare } = setup([]);
-  harness.post = (input) => (input.stepIndex === 2 ? { allowed: false, reasonCode: 'limit' } : { allowed: true });
+  harness.post = () => ({ allowed: false, reasonCode: 'limit' });
   const { result } = await prepare();
   assert.deepEqual(result, {
-    status: 'post_policy_denied', requestId: 'req-1', stage: 'post_policy', stepIndex: 2, reasonCode: 'limit',
-    failures: [{ stepIndex: 2, reasonCode: 'limit' }],
+    status: 'post_policy_denied', requestId: 'req-1', stage: 'post_policy', stepIndex: 3, reasonCode: 'limit',
+    failures: [{ stepIndex: 3, reasonCode: 'limit' }],
   });
   assert.equal(harness.openedWith.length, 1);
 });

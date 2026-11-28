@@ -132,15 +132,15 @@ test('a run is written once; the same id cannot be saved twice', async () => {
   assert.throws(() => saveOrchestratorRun({ run, raw: UNRESOLVED, context: CONTEXT }));
 });
 
-test('a post-policy denial at step 2 stores all three step reports and their decisions', async () => {
+test('a batch post-policy denial stores all three reports and one decision on the final report', async () => {
   const run = await runOnce((h) => {
-    h.post = (input) => (input.stepIndex === 2 ? { allowed: false, reasonCode: 'limit' } : { allowed: true });
+    h.post = () => ({ allowed: false, reasonCode: 'limit' });
   });
   const stored = getOrchestratorRun(saveOrchestratorRun({ run, raw: UNRESOLVED, context: CONTEXT }));
   assert.equal(stored?.status, 'post_policy_denied');
   assert.equal(stored?.intentHash, hashExecutionIntent(RESOLVED));
   assert.equal(stored?.report?.steps.length, 3);
-  assert.deepEqual(stored?.final.steps.map((step) => step.postPolicy?.allowed), [true, false, true]);
+  assert.deepEqual(stored?.final.steps.map((step) => step.postPolicy?.allowed), [undefined, undefined, false]);
   assert.deepEqual(stored?.final.result, stored?.result);
 });
 

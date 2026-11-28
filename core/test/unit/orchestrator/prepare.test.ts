@@ -71,8 +71,8 @@ test('prepare runs every check, closes the fork, and stops before approval and w
   });
   assert.deepEqual(harness.calls, [
     'resolve',
-    ...STEP(1), 'open', 'sim:1', 'post:1', 'post_done:1',
-    ...STEP(2), 'sim:2', 'post:2', 'post_done:2',
+    ...STEP(1), 'open', 'sim:1',
+    ...STEP(2), 'sim:2',
     ...STEP(3), 'sim:3', 'post:3', 'post_done:3',
     'close',
   ]);
@@ -102,10 +102,22 @@ test('the host-only handoff holds the full intent hash and one unsigned request 
   assert.ok(hostOnly.simulation, 'the per-step summary is still recorded');
 });
 
+test('a single transaction still receives a post-simulation gas decision before handoff', async () => {
+  const harness = new Harness();
+  const intent = ExecutionIntentSchema.parse({ ...RESOLVED, steps: RESOLVED.steps.slice(0, 1) });
+  harness.resolve = () => intent;
+  harness.post = () => ({ allowed: false, reasonCode: 'gas_limit_exceeded' });
+  const { result, hostOnly } = await prepare(harness);
+  assert.equal(result.status, 'post_policy_denied');
+  assert.equal(harness.count('sim'), 1);
+  assert.equal(harness.count('post'), 1);
+  assert.equal(hostOnly.handoff, undefined);
+});
+
 test('a stop before handoff gives the same result as run() and no handoff', async () => {
   const setups: Array<(h: Harness) => void> = [
     (h) => { h.access = () => ({ allowed: false, reasonCode: 'blocked' }); },
-    (h) => { h.post = (i) => (i.stepIndex === 2 ? { allowed: false, reasonCode: 'limit' } : { allowed: true }); },
+    (h) => { h.post = () => ({ allowed: false, reasonCode: 'limit' }); },
     (h) => { h.runStep = (n) => reportFor(n, { intentHash: WRONG_HASH }); },
     (h) => { h.resolve = () => { throw new Error(SECRET_ERROR); }; },
     (h) => { h.runStep = () => { throw new SimulatorError('RPC_UNAVAILABLE', 'rpc', SECRET_ERROR); }; },

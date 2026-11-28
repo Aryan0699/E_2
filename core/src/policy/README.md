@@ -16,12 +16,14 @@ Pre-batch, pre-policy, and post-policy return the same minimal result:
 Every deny or user-approval condition is a failed policy result. Each policy call
 returns the first failed check with its stable code and explanation. The orchestrator
 stops before the loop on a pre-batch denial and stops the loop on a per-step pre-policy
-denial. It records post-policy denials and continues later steps; any post-policy
-denial prevents approval and wallet execution. The engine never rewrites the request.
+denial. Post-policy checks the final successfully simulated batch once; a denial prevents
+approval and wallet execution. Discarded simulation passes are not checked against the gas
+limit. The engine never rewrites the request.
 
 The orchestrator's final `result` also includes a `message` for each pre-batch,
-pre-policy, or post-policy denial. Post-policy `failures` include a message for
-each denied step. These are fixed user-facing messages selected by reason code;
+pre-policy, or post-policy denial. Post-policy `failures` retains a single batch denial;
+its step index identifies the final cumulative report, not an individually denied item.
+These are fixed user-facing messages selected by reason code;
 the raw policy reason stays with the host because it may include a private
 phone-book note. Denied orchestrator results and each post-policy failure also
 carry the same `policyId`. A passing policy call has `policyId: null` because no

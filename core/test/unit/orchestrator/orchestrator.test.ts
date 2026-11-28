@@ -43,15 +43,15 @@ test('a 3-step intent passes every stage in order and executes once', async () =
   });
   assert.deepEqual(harness.calls, [
     'resolve',
-    ...STEP(1), 'open', 'sim:1', 'post:1', 'post_done:1',
-    ...STEP(2), 'sim:2', 'post:2', 'post_done:2',
+    ...STEP(1), 'open', 'sim:1',
+    ...STEP(2), 'sim:2',
     ...STEP(3), 'sim:3', 'post:3', 'post_done:3',
     'close',
     'approval',
     'wallet',
   ]);
   for (const [name, times] of [
-    ['resolve', 1], ['access', 3], ['pre', 3], ['open', 1], ['sim', 3], ['post', 3], ['close', 1],
+    ['resolve', 1], ['access', 3], ['pre', 3], ['open', 1], ['sim', 3], ['post', 1], ['close', 1],
     ['approval', 1], ['wallet', 1],
   ] as const) {
     assert.equal(harness.count(name), times, name);
@@ -81,8 +81,9 @@ test('steps are simulated on cumulative intents of 1, 2 and 3 steps that pass va
   assert.equal(harness.openedWith.length, 1);
   assert.deepEqual(harness.openedWith[0], RESOLVED, 'the session gets the full resolved intent once');
   assert.deepEqual(harness.calls.filter((call) => call.startsWith('sim:')), ['sim:1', 'sim:2', 'sim:3']);
-  harness.postInputs.forEach((input, offset) => {
-    assert.equal(input.cumulativeIntent.steps.length, offset + 1);
+  assert.equal(harness.postInputs.length, 1);
+  harness.postInputs.forEach((input) => {
+    assert.equal(input.cumulativeIntent.steps.length, 3);
     assert.doesNotThrow(() => parseExecutionIntent(input.cumulativeIntent));
     assert.equal(input.cumulativeIntent.requestId, RESOLVED.requestId);
     assert.equal(input.cumulativeIntent.chainId, RESOLVED.chainId);
@@ -100,7 +101,8 @@ test('post-policy receives the report untouched, including notices and reason co
     return report;
   };
   await run(harness);
-  harness.postInputs.forEach((input, offset) => assert.deepEqual(input.report, reports[offset]));
+  assert.equal(harness.postInputs.length, 1);
+  assert.deepEqual(harness.postInputs[0]!.report, reports.at(-1));
 });
 
 test('resolved intent and reports are frozen so one dependency cannot change what the next sees', async () => {
@@ -172,21 +174,22 @@ test('access and pre-policy for a step start concurrently', async () => {
   assert.equal((await pending).result.status, 'execution_succeeded');
 });
 
-test('step N+1 checks do not start until step N post-policy finishes', async () => {
+test('all steps simulate before the batch post-policy, and approval waits for its decision', async () => {
   const harness = new Harness();
-  const post1 = new Deferred<{ allowed: true }>();
-  harness.post = (input) => (input.stepIndex === 1 ? post1.promise : { allowed: true });
+  const post = new Deferred<{ allowed: true }>();
+  harness.post = () => post.promise;
 
   const pending = run(harness);
   await new Promise((resolve) => setImmediate(resolve));
-  assert.equal(harness.calls.at(-1), 'post:1');
-  assert.ok(!harness.calls.includes('access:2'));
+  assert.equal(harness.calls.at(-1), 'post:3');
+  assert.equal(harness.count('sim'), 3);
+  assert.equal(harness.count('approval'), 0);
 
-  post1.resolve({ allowed: true });
+  post.resolve({ allowed: true });
   await pending;
   const order = (name: string) => harness.calls.indexOf(name);
-  assert.ok(order('post_done:1') < order('access:2'));
-  assert.ok(order('post_done:2') < order('access:3'));
+  assert.ok(order('sim:3') < order('post:3'));
+  assert.ok(order('post_done:3') < order('approval'));
 });
 
 // --- Denials before simulation ----------------------------------------------------------------------------------
@@ -306,7 +309,7 @@ test('a SimulatorError gives its code and retryable only', async () => {
   });
   assert.ok(!JSON.stringify(result).includes('SECRET'));
   assert.ok(hostOnly.error instanceof SimulatorError, 'the error is kept host-only');
-  assert.equal(harness.count('post'), 1);
+  assert.equal(harness.count('post'), 0);
   assert.equal(harness.count('approval'), 0);
   assert.equal(harness.count('close'), 1);
 });
@@ -362,26 +365,25 @@ test('a post-policy deny stops before approval', async () => {
   assert.equal(harness.count('close'), 1);
 });
 
-test('post-policy denials are collected while every later step is simulated', async () => {
+test('a batch post-policy denial is recorded once after every step is simulated', async () => {
   const harness = new Harness();
-  harness.post = ({ stepIndex }) => stepIndex < 3
-    ? { allowed: false, reasonCode: `limit_${stepIndex}` }
-    : { allowed: true };
+  harness.post = () => ({ allowed: false, reasonCode: 'gas_limit_exceeded' });
 
   const { result, hostOnly } = await run(harness);
 
   assert.deepEqual(result, {
     status: 'post_policy_denied', requestId: 'req-1', stage: 'post_policy',
-    stepIndex: 1, reasonCode: 'limit_1',
-    failures: [{ stepIndex: 1, reasonCode: 'limit_1' }, { stepIndex: 2, reasonCode: 'limit_2' }],
+    stepIndex: 3, reasonCode: 'gas_limit_exceeded',
+    failures: [{ stepIndex: 3, reasonCode: 'gas_limit_exceeded' }],
   });
   assert.deepEqual(harness.calls.filter((call) => call.startsWith('sim:')), ['sim:1', 'sim:2', 'sim:3']);
-  assert.deepEqual(hostOnly.steps.map((step) => step.postPolicy?.allowed), [false, false, true]);
+  assert.equal(harness.count('post'), 1);
+  assert.deepEqual(hostOnly.steps.map((step) => step.postPolicy?.allowed), [undefined, undefined, false]);
   assert.equal(harness.count('approval'), 0);
   assert.equal(harness.count('wallet'), 0);
 });
 
-test('a later pre-policy denial stops the loop after an earlier post-policy denial', async () => {
+test('a later pre-policy denial stops the loop without running batch post-policy', async () => {
   const harness = new Harness();
   harness.post = ({ stepIndex }) => stepIndex === 1
     ? { allowed: false, reasonCode: 'gas_limit_exceeded' }
@@ -397,7 +399,8 @@ test('a later pre-policy denial stops the loop after an earlier post-policy deni
     stepIndex: 2, reasonCode: 'recipient_blocked',
   });
   assert.deepEqual(harness.calls.filter((call) => call.startsWith('sim:')), ['sim:1']);
-  assert.equal(hostOnly.steps[0]?.postPolicy?.allowed, false);
+  assert.equal(harness.count('post'), 0);
+  assert.equal(hostOnly.steps[0]?.postPolicy, undefined);
   assert.equal(hostOnly.steps[1]?.prePolicy?.allowed, false);
   assert.equal(harness.count('approval'), 0);
 });
@@ -408,7 +411,7 @@ test('a post-policy throw fails closed', async () => {
     throw new Error(SECRET_ERROR);
   };
   const { result } = await run(harness);
-  assert.deepEqual(result, { status: 'internal_error', requestId: 'req-1', stage: 'post_policy', stepIndex: 1 });
+  assert.deepEqual(result, { status: 'internal_error', requestId: 'req-1', stage: 'post_policy', stepIndex: 3 });
   assert.equal(harness.count('approval'), 0);
 });
 
@@ -552,7 +555,7 @@ test('the trace follows one run from start to finish, every line tagged with run
     `stage finished access ${n} allow`, `stage finished pre_policy ${n} allow`,
     ...(n === 1 ? ['stage started simulate 1', 'simulation session opened simulate 1'] : [`stage started simulate ${n}`]),
     `stage finished simulate ${n} allow`,
-    `stage started post_policy ${n}`, `stage finished post_policy ${n} allow`,
+    ...(n === 3 ? [`stage started post_policy ${n}`, `stage finished post_policy ${n} allow`] : []),
   ];
   assert.deepEqual(timeline(harness), [
     'run started',
@@ -596,9 +599,9 @@ test('every started stage is finished on deny and error paths', async () => {
 
 test('a deny is visible in the trace with its stage, step and code', async () => {
   const harness = new Harness();
-  harness.post = (input) => (input.stepIndex === 2 ? { allowed: false, reasonCode: 'gas_limit_exceeded' } : { allowed: true });
+  harness.post = () => ({ allowed: false, reasonCode: 'gas_limit_exceeded' });
   await run(harness);
-  assert.ok(timeline(harness).includes('stage finished post_policy 2 deny gas_limit_exceeded'));
+  assert.ok(timeline(harness).includes('stage finished post_policy 3 deny gas_limit_exceeded'));
   assert.ok(timeline(harness).includes('simulation session closed simulate allow'));
 });
 

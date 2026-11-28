@@ -95,8 +95,9 @@ export function createWalletAgent(opts: {
       // Own controller so the token budget can stop the run; caller cancellation still propagates.
       const controller = new AbortController();
       const signal = controller.signal;
+      const cancel = () => controller.abort();
       if (callerSignal.aborted) controller.abort();
-      else callerSignal.addEventListener("abort", () => controller.abort(), { once: true });
+      else callerSignal.addEventListener("abort", cancel, { once: true });
       // Tools in call order, failed ones marked with "!", e.g. "resolve,propose_transaction!".
       const toolNames = () => observations.map((o) => o.tool + (o.failed ? "!" : "")).join(",") || "none";
       let usage: Usage | undefined;
@@ -115,7 +116,7 @@ export function createWalletAgent(opts: {
         }
       };
       const server = turnTools({
-        ...opts, host: input.host, observations,
+        ...opts, host: input.host, observations, signal,
         onStart: () => onEvent({ type: "step", index: 0, total: 1, state: "started" }),
         onEnd: (failed) => onEvent({ type: "step", index: 0, total: 1, state: failed ? "failed" : "succeeded" }),
       });
@@ -147,6 +148,9 @@ export function createWalletAgent(opts: {
         if (signal.aborted) return { status: "cancelled", text: "Stopped. Check Activity before retrying any transaction." };
         // Never automatically repeat a run after tools might have acted.
         return receiptResult(observations) ?? { status: "failed", text: "The agent could not finish this request. Check the model configuration and try again." };
+      } finally {
+        server.dispose();
+        callerSignal.removeEventListener("abort", cancel);
       }
     },
   };

@@ -84,11 +84,10 @@ They are built from the fields every step shares, never from the step kind, so n
           SimulatorError ──► simulation_failed {errorCode, retryable}
        d. report.intentHash ≠ hash(cumulative) ──► integrity_failed
        e. report.outcome.allSucceeded false ──► simulation_failed {failedStep}
-       f. policyEngine.evaluatePostSimulation(N, cumulative, report)
-          deny ──► record reason code and continue to step N+1
+       f. Only after the final step: policyEngine.evaluatePostSimulation(N, cumulative, report)
+          deny ──► post_policy_denied {failures}; no handoff, approval or execution
      finally: session.close()  (the fork is destroyed before approval)
                          │
-     any post-policy denials ──► post_policy_denied {failures}; nothing is handed off, approved or sent (both entry points)
   prepare() only: a step that failed in simulation (2e) is removed, and 2 runs again on the remaining steps:
      new cumulative hashes, every policy again, a fresh fork. Repeats until every remaining step passes.
   prepare() stops here:
@@ -153,8 +152,8 @@ which steps were removed and why. No model is involved: the model proposes once 
 
 ## Rules
 
-- **Fail closed.** Pre-batch and per-step pre-policy denials stop the loop. Post-policy denials are collected, and
-  the remaining steps are simulated; any collected denial prevents approval and wallet execution. Unexpected errors,
+- **Fail closed.** Pre-batch and per-step pre-policy denials stop the loop. Batch gas post-policy runs once after
+  the final candidate's steps succeed; a denial prevents approval and wallet execution. Unexpected errors,
   simulator failures and integrity mismatches stop the run.
 - **Decide on outcome only.** The orchestrator reads `outcome.allSucceeded`, `outcome.failedStep` and `intentHash`.
   Step reason codes and notices go to post-policy untouched; their vocabulary may grow.
@@ -174,7 +173,7 @@ Never addresses, amounts, calldata, resolved references, error messages or simul
 | `status` | Extra fields |
 |---|---|
 | `access_denied`, `pre_policy_denied` | `stepIndex`, `reasonCode`; pre-batch denial has `stepIndex: null` |
-| `post_policy_denied` | first denied `stepIndex` and `reasonCode`, plus `failures` for every denied step |
+| `post_policy_denied` | final report's `stepIndex` and `reasonCode`, plus a single batch denial in `failures` |
 | `simulation_failed` | `stepIndex`, `failedStep` (step failed) or `errorCode` + `retryable` (simulator failed) |
 | `integrity_failed` | `stepIndex` or null, `check`: `request_id`, `chain_id`, `pre_policy_hash`, `report_hash`, `approval_hash` |
 | `awaiting_signature` | `prepare()` only. `ticketId` (the run's `runId`), `stepCount` (remaining steps), `droppedSteps` (`stepIndex`, `reasonCode` of each removed step), `simulation`: `allSucceeded`, `failedStep`, `balanceChangesExplained`, `notices` (codes), per step `stepIndex`, `kind`, `status`, `reasonCode` |
@@ -213,8 +212,8 @@ stage finished pre_policy 1 allow 0ms
 stage started simulate 1                  (debug)
 simulation session opened forkPid forkPort 135ms
 stage finished simulate 1 allow 197ms
-stage started post_policy 1 → stage finished post_policy 1 allow
 … steps 2..N …
+stage started post_policy N → stage finished post_policy N allow  (final batch gas check)
 simulation session closed 3ms
 stage started approval → stage finished approval allow
 stage started execute → stage finished execute allow

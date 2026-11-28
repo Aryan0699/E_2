@@ -275,7 +275,6 @@ export class Orchestrator {
 
     // Steps, strictly one after another.
     const reports: SimulationReport[] = [];
-    const postPolicyFailures: Array<{ stepIndex: number; reasonCode: string; message?: string; policyId?: number }> = [];
     let session: SimulationSessionPort | undefined;
     try {
       for (let stepIndex = 1; stepIndex <= resolved.steps.length; stepIndex += 1) {
@@ -384,25 +383,32 @@ export class Orchestrator {
         }
         simulateSpan.finish({ decision: 'allow' });
 
-        // f. Post-policy on the facts.
-        const postSpan = trace.stage('post_policy', stepIndex);
-        let postPolicy;
-        try {
-          postPolicy = await attempt(() => this.#deps.policyEngine.evaluatePostSimulation(
-            { stepIndex, resolvedIntent: resolved, cumulativeIntent, report },
-            context,
-          ));
-        } catch (error) {
-          return internal(postSpan, 'post_policy', stepIndex, error);
+        // f. The active post-policy is a batch gas limit: evaluate only once all candidate steps succeed.
+        // A failed pass is discarded by prepare(), so its prefix gas must not determine the surviving batch.
+        if (stepIndex === resolved.steps.length) {
+          const postSpan = trace.stage('post_policy', stepIndex);
+          let postPolicy;
+          try {
+            postPolicy = await attempt(() => this.#deps.policyEngine.evaluatePostSimulation(
+              { stepIndex, resolvedIntent: resolved, cumulativeIntent, report },
+              context,
+            ));
+          } catch (error) {
+            return internal(postSpan, 'post_policy', stepIndex, error);
+          }
+          step.postPolicy = postPolicy;
+          if (postPolicy?.allowed !== true) {
+            const reasonCode = deny(postSpan, postPolicy);
+            hostOnly.fullIntentHash = hashExecutionIntent(resolved);
+            step.durationMs = Math.max(0, Math.round(this.#now() - stepStarted));
+            // Keep the existing result envelope; stepIndex locates the final report, not an offending item.
+            return {
+              status: 'post_policy_denied', requestId, stage: 'post_policy', stepIndex, reasonCode,
+              ...policyMessage(postPolicy), failures: [{ stepIndex, reasonCode, ...policyMessage(postPolicy) }],
+            };
+          }
+          postSpan.finish({ decision: 'allow' });
         }
-        step.postPolicy = postPolicy;
-        if (postPolicy?.allowed !== true) {
-          const reasonCode = deny(postSpan, postPolicy);
-          postPolicyFailures.push({ stepIndex, reasonCode, ...policyMessage(postPolicy) });
-          step.durationMs = Math.max(0, Math.round(this.#now() - stepStarted));
-          continue;
-        }
-        postSpan.finish({ decision: 'allow' });
         step.durationMs = Math.max(0, Math.round(this.#now() - stepStarted));
       }
     } finally {
@@ -425,17 +431,6 @@ export class Orchestrator {
           durationMs: Math.max(0, Math.round(this.#now() - closeStarted)),
         });
       }
-    }
-
-    // Every post-policy denial was collected; any one of them stops the run, for prepare() and run() alike.
-    if (postPolicyFailures.length > 0) {
-      // The stored run names the full request these decisions were about.
-      hostOnly.fullIntentHash = hashExecutionIntent(resolved);
-      const first = postPolicyFailures[0]!;
-      return {
-        status: 'post_policy_denied', requestId, stage: 'post_policy',
-        stepIndex: first.stepIndex, reasonCode: first.reasonCode, ...policyMessage(first), failures: postPolicyFailures,
-      };
     }
 
     const identity = resolved.steps.map((_, offset) => offset + 1);

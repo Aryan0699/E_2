@@ -84,9 +84,7 @@ export async function buildTxn(input: BuildTxnInput): Promise<TxnObject> {
       details: [{ field: "value", issue: "must be greater than 0" }],
     });
   }
-//added output
   const hexWei = "0x" + wei.toString(16);
-  console.error(`[build_txn] Input value: "${value}" ETH -> Wei (decimal): ${wei.toString()} -> Wei (hex): "${hexWei}"`);
 
   return { to: address, value: hexWei };
 }

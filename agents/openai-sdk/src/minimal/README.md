@@ -9,7 +9,8 @@ mean "one API request".
 This follows the SDK's [agent loop](https://developers.openai.com/api/docs/guides/agents/running-agents).
 It reuses the existing provider configuration, MCP process, authenticated host metadata,
 reference gate, encrypted application database, policy/simulation path, and wallet UI.
-No tool definitions, database migrations, dependencies, or frontend changes were added.
+The agent adapter changes the model-facing build/preparation contracts; the core MCP/CLI
+interfaces remain compatible. No database migrations, dependencies, or frontend changes are needed.
 
 ## Start it
 
@@ -77,10 +78,34 @@ its input placeholder is preserved because the tool resolves it itself. Ordinary
 resolve placeholders automatically. `extract` is available for web pages and JSON APIs; its existing
 external-content firewall checks remain in place.
 
-The only value adaptation is converting a hex `steps[].value` into the equivalent decimal wei
-string before `propose_transaction` / `simulate_transaction`. This uses `BigInt` after reference
-resolution and addresses the existing builders' hex-versus-proposal-decimal mismatch. It does
-not convert an ETH amount to wei or change token decimals, recipients, calldata, or amounts.
+## Private transaction queue
+
+`build_txn` and `build_smart_txn` append one validated unsigned transaction to an invocation-local
+queue. Their model-facing response is only `{status: "queued", queuedCount: N}`. Resolved addresses,
+wei values, calldata and call annotations stay inside the adapter, before output masking and tool
+observations. The standalone MCP builders still return their normal unsigned objects.
+
+After all builds, the agent calls `propose_transaction({})` for a send request or
+`simulate_transaction({})` for a dry run. Their agent-facing schemas accept no transaction payload,
+wallet or chain arguments. The adapter supplies the queued steps and the core handlers use the
+authenticated host's connected wallet and chain. The adapter normalizes hex wei to decimal using
+`BigInt`, adds the step kind and empty native calldata, and preserves smart-call annotations/tags.
+Native transfers, exact ERC-20 transfers and arbitrary contract calls use the existing execution schema.
+
+Builds and preparation are serialized in invocation order, including asynchronous reference resolution.
+The queue holds at most ten items, and failed builds append nothing. Preparation freezes it: no later
+build can change the batch. A successful dry run retains the frozen batch until the invocation ends,
+so an explicitly requested proposal can use it; proposal still runs checks and simulation again.
+Normal sends call proposal directly and do not need that extra dry run.
+
+Proposal completion or preparation failure clears the queue. Invocation completion, clarification,
+cancellation, timeout and transport errors discard it too; a late build cannot repopulate a cancelled
+queue. Clarification resumes the same logical task with a fresh queue and rebuilds from the original
+request plus saved answers. The queue is not persisted or shared across users, chats or invocations.
+
+The orchestrator evaluates post-simulation gas policy once on the final successful candidate's complete
+report. A simulated step failure still triggers the existing drop-and-replay behavior; the discarded
+pass receives no post-policy check. Pre-batch amount policies and per-item policy denials are unchanged.
 
 The signed-in account is represented to the model as `<ConnectedWallet>`. The host resolves that
 alias and masks it on return. Existing firewall placeholders retain their normal behavior.
@@ -93,7 +118,7 @@ alias and masks it on return. Existing firewall placeholders retain their normal
 - Proposal and simulation replies are rendered from actual tool receipts, including dropped steps,
   even if the model fails after the tool succeeds. This minimal formatter prioritizes the transaction
   receipt over an additional model-written explanation of a compound request.
-- `tools.ts` retains the registry schemas and calls the existing handlers. It enforces the allowlist,
+- `tools.ts` adapts builder receipts and preparation schemas while calling the existing handlers. It enforces the allowlist,
   forwards authenticated identity, resolves/masks references, blocks repeated proposals in a turn,
   and stops further preparation after a denial/failure. The host does not retry the complete run.
 - `runtime.ts` stores sanitized transcripts, runs, and pending questions in the existing database.

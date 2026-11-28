@@ -13,6 +13,75 @@ Tests: [`core/test/unit/execution/`](../core/test/unit/execution/),
 [`core/test/unit/repositories/execution-tickets.repository.test.ts`](../core/test/unit/repositories/execution-tickets.repository.test.ts),
 [`core/test/integration/execution/`](../core/test/integration/execution/) (real chain)
 
+## Arbitrary contract calls
+
+Use `kind: "contract_call"` with the existing `propose_transaction` or
+`simulate_transaction` tool. Set `to` to the target address, `value` to a normalized
+decimal wei string (including `"0"`), and `data` to `0x`-prefixed, whole-byte hex
+calldata, at most 20,000 characters. Empty calldata is allowed for fallback/receive
+calls. Contract deployment without a target address is not supported.
+
+Enable **Arbitrary contract call** in Permissions first (`supportedOperations` must
+explicitly include `contract_call`). Existing transfer policies are not silently
+expanded. ERC-20 transfer validation stays strict; other functions must not be
+labelled `erc20_transfer`.
+
+Policy checks cover the direct target, attached ETH, configured chain and gas limits,
+plus understood model-tagged inputs as described below. They do not prove every
+contract's internal recipients, token spending or allowances.
+Simulation includes `contract_effects_not_fully_checked` and does not claim fully
+explained balances for these calls. A successful simulation is not a safety guarantee:
+approvals, NFTs and state changes without recognized events may not appear in the
+balance summary. Review the contract and calldata before signing. Human approval,
+intent hashing and verification of the wallet's submitted transaction remain required.
+
+### Parameter tags (best-effort policy mode)
+
+`build_smart_txn` accepts `parameter_tags`, one string per entry in `parameters`.
+For `transfer(address,uint256)`, use `["recipient_address", "amount_transferred"]`.
+Supported roles are `recipient_address`, `amount_transferred`,
+`maximum_amount_transferred`, and `asset_address`. `spender_address`,
+`approval_amount`, `other`, and unknown well-formed tags are not policy-enforced.
+Missing tags remain backward compatible and default to `other` in the builder.
+
+The builder returns `{to, value, data, call}`. Copy `call` unchanged into the
+existing proposal/simulation step. It carries the function name, input types and
+tags, not a second copy of the arguments. The backend validates canonical calldata
+decoding and reads the actual values from those bytes. Annotations are included in
+the intent hash. Malformed ABI data, tag-count mismatches and incompatible known
+tag types are rejected; unsupported semantic roles are not structural errors.
+
+Tagged scalar recipients are checked against blocked addresses. A single tagged
+outgoing amount (exact or maximum, in atomic units) plus one tagged token address
+is checked against transaction, prompt and rolling wallet/across-wallet limits.
+For a direct `transfer(address,uint256)` the target supplies the token when there
+is no asset argument. Missing assets or multiple amounts/assets are not guessed.
+Attached ETH is checked independently. Arrays/tuples are supported by the encoder
+but semantic tags currently apply only to scalar address/uint inputs; use `other`
+for unsupported structures. Quote large integers inside JSON arrays/tuples.
+
+Skipped semantic checks are logged as `status=not_evaluated`, with step/parameter
+indexes and fixed check/reason codes, without argument values. Logs alone do not
+block a call. No per-check skipped-results UI is added. Known policy violations
+still block. The existing broad simulation warning remains.
+
+Maximum tagged amounts are used as ceilings before execution, never as measured
+historical spending. On confirmation, the backend stores per-token net wallet
+debits from ERC-20 `Transfer` receipt events in `trxn_status.token_spending_json`.
+For example, a ceiling of 100 with an observed debit of 80 adds 80 to history.
+Same-transaction refunds reduce that debit; incoming-only amounts cannot offset
+spending in other transactions. Self-transfers count zero.
+
+Missing receipt evidence (including older arbitrary calls) logs `not_evaluated`
+with `reason=receipt_token_evidence_unavailable` and is skipped without blocking.
+Old direct ERC-20 transfers without receipt evidence retain calldata-based history,
+except when tagged as a maximum. No ceiling-based backfill is performed.
+These totals rely on contract-emitted events, not independently verified balance
+changes: nonstandard tokens, misleading events and unobserved effects can leave
+history incomplete. This mode trusts LLM role assertions before execution; it is
+not a guarantee of comprehensive token/recipient enforcement and does not add
+atomic spending reservations or execution-time on-chain guards.
+
 ## Status
 
 | Part | State |

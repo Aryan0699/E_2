@@ -8,7 +8,7 @@ import type { ChatHost, ReferenceGate } from "../../../core/src/chat/agent-runti
 import { InMemoryStateStore } from "../src/adapters/in-memory-store.js";
 import { LocalSqliteStore } from "../src/adapters/local-sqlite-store.js";
 import { createWalletAgent, interpretReply, modelInput, type WalletAgent, type WalletInput } from "../src/minimal/agent.js";
-import { canonicalTransactionArgs, contentValue, DEFAULT_TOOLS, object, turnTools, type Observation } from "../src/minimal/tools.js";
+import { contentValue, DEFAULT_TOOLS, object, turnTools, type Observation } from "../src/minimal/tools.js";
 import { createMinimalRuntime } from "../src/minimal/runtime.js";
 import { errorFields, toolResultFields } from "../src/flow-log.js";
 
@@ -46,6 +46,7 @@ function fakeServer(handler: MCPServer["callTool"]): MCPServer {
   };
 }
 const content = (value: unknown) => [{ type: "text" as const, text: JSON.stringify(value) }];
+const nativeReceipt = { to: "0x2222222222222222222222222222222222222222", value: "0x1" };
 async function call(server: MCPServer, name: string, args: Record<string, unknown> = {}, caller = host) {
   const meta = await server.toolMetaResolver?.({ runContext: new RunContext(caller), serverName: server.name, toolName: name, arguments: args });
   return server.callTool(name, args, meta);
@@ -88,14 +89,6 @@ test("original request and clarification are passed intact without raw host iden
   assert.ok(!serialized.includes(host.userId));
 });
 
-test("existing builder hex wei is converted exactly without altering ETH/decimal/reference values", () => {
-  const huge = "0xffffffffffffffffffffffffffffffff";
-  const args = { steps: [{ value: huge }, { value: "1" }, { value: "<Placeholder_Number1>" }], chainId: 1 };
-  const normalized = canonicalTransactionArgs(args)!;
-  assert.deepEqual(normalized.steps, [{ value: BigInt(huge).toString() }, { value: "1" }, { value: "<Placeholder_Number1>" }]);
-  assert.equal(args.steps[0]!.value, huge);
-});
-
 test("every default name exists in the real registry; real native builder and proposal handler compose", async () => {
   const { tools } = await import("../../../core/src/mcp/registry.js");
   const { configureProposeTransactionRuntime, resetProposeTransactionRuntimeForTests } = await import("../../../core/src/mcp/mcp_tools/propose_transaction.js");
@@ -123,8 +116,8 @@ test("every default name exists in the real registry; real native builder and pr
       return result.content as Awaited<ReturnType<MCPServer["callTool"]>>;
     }));
     const built = object(contentValue(await call(server, "build_txn", { to: "<ConnectedWallet>", value: "1.000000000000000001" })));
-    assert.equal(built.value, "0xde0b6b3a7640001");
-    const result = object(contentValue(await call(server, "propose_transaction", { steps: [{ kind: "native_transfer", to: "<ConnectedWallet>", value: built.value }] })));
+    assert.deepEqual(built, { status: "queued", queuedCount: 1 });
+    const result = object(contentValue(await call(server, "propose_transaction")));
     assert.equal(observedValue, "1000000000000000001");
     assert.equal(result.reasonCode, "TEST_POLICY_DENIAL");
   } finally {
@@ -181,24 +174,32 @@ test("explicit resolve receives its original placeholder with host identity and 
 
 test("parallel duplicate proposals invoke the existing backend tool once", async () => {
   let calls = 0;
-  const server = wrapped(fakeServer(async () => {
+  const server = wrapped(fakeServer(async (name) => {
+    if (name === "build_txn") return content(nativeReceipt);
     calls++;
     await Promise.resolve();
     return content({ status: "awaiting_signature", ticketId: "one-ticket" });
   }));
+  await call(server, "build_txn");
   await Promise.all([call(server, "propose_transaction"), call(server, "propose_transaction")]);
   assert.equal(calls, 1);
 });
 
 test("denied simulation prevents a later proposal; independent users do not share the stop state", async () => {
   const calls: string[] = [];
-  const raw = fakeServer(async (name) => { calls.push(name); return content({ status: "pre_policy_denied", reasonCode: "DENY" }); });
+  const raw = fakeServer(async (name) => {
+    if (name === "build_txn") return content(nativeReceipt);
+    calls.push(name); return content({ status: "pre_policy_denied", reasonCode: "DENY" });
+  });
   const first = wrapped(raw);
+  await call(first, "build_txn");
   await call(first, "simulate_transaction");
   await call(first, "propose_transaction");
   assert.deepEqual(calls, ["simulate_transaction"]);
   const other = { ...host, userId: "user-b", chatSessionId: "chat-b" };
-  await call(wrapped(raw, [], other), "propose_transaction", {}, other);
+  const second = wrapped(raw, [], other);
+  await call(second, "build_txn", {}, other);
+  await call(second, "propose_transaction", {}, other);
   assert.deepEqual(calls, ["simulate_transaction", "propose_transaction"]);
 });
 
@@ -236,9 +237,10 @@ test("real SDK loop calls an existing MCP tool and preserves its result for the 
 test("a post-proposal model error returns the existing ticket and does not retry", async () => {
   let attempts = 0;
   const agent = createWalletAgent({ model: "test", maxTurns: 4, references, allowedTools: DEFAULT_TOOLS,
-    server: fakeServer(async () => content({ status: "awaiting_signature", ticketId: "saved-before-error" })),
+    server: fakeServer(async (name) => content(name === "build_txn" ? nativeReceipt : { status: "awaiting_signature", ticketId: "saved-before-error" })),
     invoke: async (agent) => {
       attempts++;
+      await call(agent.mcpServers[0]!, "build_txn");
       await call(agent.mcpServers[0]!, "propose_transaction");
       throw new Error("Model failed after tool commit");
     },
@@ -317,4 +319,247 @@ test("abort is persisted and does not become a successful turn", async () => {
   const result = await runtime.handle("hello", host, { signal: controller.signal, onEvent() {} });
   assert.equal(result.status, "cancelled");
   assert.equal(store.runs.get(result.runId!)?.status, "cancelled");
+});
+
+test("agent-facing preparation schemas are empty and builder descriptions promise only acknowledgements", async () => {
+  const server = wrapped(fakeServer(async () => content({})));
+  const tools = await server.listTools();
+  for (const name of ["simulate_transaction", "propose_transaction"]) {
+    assert.deepEqual(tools.find((t) => t.name === name)!.inputSchema, {
+      type: "object", properties: {}, required: [], additionalProperties: false,
+    });
+  }
+  assert.match(tools.find((t) => t.name === "build_smart_txn")!.description!, /queuedCount/);
+  assert.match(tools.find((t) => t.name === "build_smart_txn")!.description!, /parameter_tags/);
+});
+
+test("ten private native builds retain exact amounts and reach preparation in order, without masking their receipts", async () => {
+  const observations: Observation[] = [];
+  const masked: string[] = [];
+  const huge = "0xffffffffffffffffffffffffffffffff";
+  let builds = 0;
+  let prepared: unknown;
+  const server = wrapped(fakeServer(async (name, args) => {
+    if (name === "build_txn") return content({ ...nativeReceipt, value: builds++ === 0 ? huge : `0x${builds.toString(16)}` });
+    prepared = structuredClone(args);
+    return content({ status: "simulation_passed", simulationId: "private-batch" });
+  }), observations, host, { ...references, async maskOutput(text) { masked.push(text); return text; } });
+  for (let i = 1; i <= 10; i++) {
+    assert.deepEqual(contentValue(await call(server, "build_txn")), { status: "queued", queuedCount: i });
+  }
+  assert.equal(object(object(contentValue(await call(server, "build_txn"))).error).code, "QUEUE_FULL");
+  assert.equal(builds, 10);
+  await call(server, "simulate_transaction");
+  const steps = object(prepared).steps as Record<string, unknown>[];
+  assert.equal(steps.length, 10);
+  assert.deepEqual(steps[0], { kind: "native_transfer", to: nativeReceipt.to, value: BigInt(huge).toString(), data: "0x" });
+  assert.deepEqual(steps.slice(1).map((step) => step.value), [2, 3, 4, 5, 6, 7, 8, 9, 10].map(String));
+  for (const visible of [JSON.stringify(observations), ...masked]) {
+    assert.ok(!visible.includes(nativeReceipt.to));
+    assert.ok(!visible.includes(huge));
+    assert.ok(!visible.includes(BigInt(huge).toString()));
+  }
+});
+
+test("real smart builders queue ERC-20 and arbitrary payable calls with unchanged annotations", async () => {
+  const { buildSmartTxn } = await import("../../../core/src/mcp/mcp_tools/build_smart_txn.js");
+  const token = "0x3333333333333333333333333333333333333333";
+  const transfer = await buildSmartTxn({ to: token, value: null, function_name: "transfer", input_types: ["address", "uint256"],
+    output_types: null, parameters: [nativeReceipt.to, "9007199254740993"], parameter_tags: ["recipient_address", "amount_transferred"] });
+  const payable = await buildSmartTxn({ to: token, value: "0.125", function_name: "deposit", input_types: [],
+    output_types: null, parameters: [], parameter_tags: [] });
+  let prepared: unknown;
+  let i = 0;
+  const server = wrapped(fakeServer(async (name, args) => {
+    if (name === "build_smart_txn") return content([transfer, payable][i++]);
+    prepared = args;
+    return content({ status: "simulation_passed", simulationId: "smart" });
+  }));
+  assert.deepEqual(contentValue(await call(server, "build_smart_txn")), { status: "queued", queuedCount: 1 });
+  assert.deepEqual(contentValue(await call(server, "build_smart_txn")), { status: "queued", queuedCount: 2 });
+  await call(server, "simulate_transaction");
+  assert.deepEqual(object(prepared).steps, [
+    { kind: "erc20_transfer", ...transfer, value: "0" },
+    { kind: "contract_call", ...payable, value: "125000000000000000" },
+  ]);
+});
+
+test("failed and malformed builds append nothing; preparation cannot accept inline transactions or an empty queue", async () => {
+  let builds = 0;
+  let preparations = 0;
+  const server = wrapped(fakeServer(async (name) => {
+    if (name === "build_txn") return content([ { error: { code: "INVALID_INPUT" } }, { to: "invalid", value: "0x1" }, nativeReceipt ][builds++]);
+    preparations++;
+    return content({ status: "simulation_passed" });
+  }));
+  const code = (value: unknown) => object(object(value).error).code;
+  assert.equal(code(contentValue(await call(server, "simulate_transaction"))), "QUEUE_EMPTY");
+  assert.equal(code(contentValue(await call(server, "build_txn"))), "INVALID_INPUT");
+  assert.equal(code(contentValue(await call(server, "build_txn"))), "INVALID_BUILDER_RESULT");
+  assert.deepEqual(contentValue(await call(server, "build_txn")), { status: "queued", queuedCount: 1 });
+  for (const args of [{ steps: [] }, { chainId: 1 }, { account: {} }]) {
+    assert.equal(code(contentValue(await call(server, "propose_transaction", args))), "INVALID_INPUT");
+  }
+  assert.equal(preparations, 0);
+  await call(server, "simulate_transaction");
+  assert.equal(preparations, 1);
+});
+
+test("parallel builds and preparation reserve their order before asynchronous reference resolution", async () => {
+  let release!: () => void;
+  const barrier = new Promise<void>((resolve) => { release = resolve; });
+  let entered!: () => void;
+  const started = new Promise<void>((resolve) => { entered = resolve; });
+  const received: string[] = [];
+  const gate: ReferenceGate = { ...references, async resolveArgs(args) {
+    if (args?.to === "first") { entered(); await barrier; }
+    return { ok: true, args };
+  } };
+  const server = wrapped(fakeServer(async (name, args) => {
+    received.push(name === "build_txn" ? String(args?.to) : name);
+    if (name === "build_txn") return content({ ...nativeReceipt, value: args?.to === "first" ? "0x1" : "0x2" });
+    assert.deepEqual((args?.steps as Record<string, unknown>[]).map((step) => step.value), ["1", "2"]);
+    return content({ status: "simulation_passed" });
+  }), [], host, gate);
+  const pending = [call(server, "build_txn", { to: "first" }), call(server, "build_txn", { to: "second" }), call(server, "simulate_transaction")];
+  await started;
+  assert.deepEqual(received, []);
+  release();
+  await Promise.all(pending);
+  assert.deepEqual(received, ["first", "second", "simulate_transaction"]);
+});
+
+test("successful simulation freezes a reusable batch; late builds and duplicate proposals cannot change it", async () => {
+  const batches: unknown[] = [];
+  const server = wrapped(fakeServer(async (name, args) => {
+    if (name === "build_txn") return content(nativeReceipt);
+    batches.push(structuredClone(args));
+    // Even an internal callee mutating its payload must not change the frozen queue.
+    object((args?.steps as unknown[])[0]).value = "999";
+    return content(name === "simulate_transaction" ? { status: "simulation_passed" } : { status: "awaiting_signature", ticketId: "once" });
+  }));
+  await call(server, "build_txn");
+  await call(server, "simulate_transaction");
+  const late = object(contentValue(await call(server, "build_txn")));
+  assert.equal(object(late.error).code, "QUEUE_FROZEN");
+  await Promise.all([call(server, "propose_transaction"), call(server, "propose_transaction")]);
+  assert.equal(batches.length, 2);
+  assert.deepEqual(batches[0], batches[1]);
+});
+
+test("a builder completing after cancellation cannot repopulate a discarded queue", async () => {
+  const controller = new AbortController();
+  let release!: () => void;
+  const barrier = new Promise<void>((resolve) => { release = resolve; });
+  let entered!: () => void;
+  const started = new Promise<void>((resolve) => { entered = resolve; });
+  const server = turnTools({ server: fakeServer(async () => { entered(); await barrier; return content(nativeReceipt); }),
+    references, host, allowedTools: DEFAULT_TOOLS, observations: [], signal: controller.signal, onStart() {}, onEnd() {} });
+  const pending = call(server, "build_txn");
+  await started;
+  controller.abort();
+  release();
+  const result = object(contentValue(await pending));
+  assert.equal(object(result.error).code, "CANCELLED");
+  assert.equal(object(object(contentValue(await call(server, "simulate_transaction"))).error).code, "CANCELLED");
+});
+
+test("an acknowledgement masking failure discards the batch and stops preparation", async () => {
+  let preparations = 0;
+  const observations: Observation[] = [];
+  const server = wrapped(fakeServer(async (name) => {
+    if (name === "build_txn") return content(nativeReceipt);
+    preparations++;
+    return content({ status: "simulation_passed" });
+  }), observations, host, { ...references, async maskOutput(text) {
+    if (text.includes('"queuedCount"')) throw new Error("Output masking unavailable");
+    return text;
+  } });
+  await assert.rejects(call(server, "build_txn"), /Output masking unavailable/);
+  assert.equal(object(object(contentValue(await call(server, "simulate_transaction"))).error).code, "PREPARATION_STOPPED");
+  assert.equal(preparations, 0);
+  assert.ok(!JSON.stringify(observations).includes(nativeReceipt.to));
+});
+
+test("simultaneous invocations keep separate batches and require a connected host wallet", async () => {
+  const received: Record<string, unknown>[] = [];
+  const raw = fakeServer(async (name, args, meta) => {
+    if (name === "build_txn") return content({ ...nativeReceipt, value: args?.value === "first" ? "0x1" : "0x2" });
+    received.push({ args, host: meta?.["wallet-agent/host"] });
+    return content({ status: "simulation_passed" });
+  });
+  const other = { ...host, userId: "other-user", chatSessionId: "other-chat", walletAddress: "0x4444444444444444444444444444444444444444", walletChainId: 1 };
+  const first = wrapped(raw);
+  const second = wrapped(raw, [], other);
+  await Promise.all([call(first, "build_txn", { value: "first" }), call(second, "build_txn", { value: "second" }, other)]);
+  await Promise.all([call(first, "simulate_transaction"), call(second, "simulate_transaction", {}, other)]);
+  assert.equal(received.length, 2);
+  for (const record of received) {
+    const caller = object(record.host);
+    const step = object((object(record.args).steps as unknown[])[0]);
+    assert.equal(step.value, caller.userId === host.userId ? "1" : "2");
+  }
+  const disconnected = { ...host, walletAddress: undefined };
+  const third = wrapped(raw, [], disconnected);
+  await call(third, "build_txn", { value: "first" }, disconnected);
+  assert.equal(object(object(contentValue(await call(third, "simulate_transaction", {}, disconnected))).error).code, "CONNECTED_WALLET_REQUIRED");
+  assert.equal(received.length, 2);
+});
+
+test("agent completion and clarification dispose queues; a resumed invocation cannot inherit builds", async () => {
+  const servers: MCPServer[] = [];
+  const agent = createWalletAgent({ model: "test", maxTurns: 4, references, allowedTools: DEFAULT_TOOLS,
+    server: fakeServer(async (name) => {
+      assert.equal(name, "build_txn");
+      return content(nativeReceipt);
+    }),
+    invoke: async (agent) => {
+      const server = agent.mcpServers[0]!;
+      servers.push(server);
+      if (servers.length === 1) {
+        await call(server, "build_txn");
+        return { finalOutput: reply("question", "Which token?", ["build_txn"]) };
+      }
+      assert.equal(object(object(contentValue(await call(server, "simulate_transaction"))).error).code, "QUEUE_EMPTY");
+      return { finalOutput: reply("failure", "No batch") };
+    },
+  });
+  assert.equal((await agent.execute({ request: "Send", history: [], clarifications: [], host, options: options() })).status, "waiting");
+  assert.equal(object(object(contentValue(await call(servers[0]!, "build_txn"))).error).code, "CANCELLED");
+  await agent.execute({ request: "Send", history: [], clarifications: [], host: { ...host, turnId: "next" }, options: options() });
+  assert.equal(servers.length, 2);
+});
+
+test("real SDK builder output contains only an acknowledgement in subsequent model context", async () => {
+  const requests: ModelRequest[] = [];
+  let proposed = false;
+  const scripted: Model = {
+    async getResponse(request): Promise<ModelResponse> {
+      requests.push(request);
+      const n = requests.length;
+      return { usage: new Usage(), output: n < 3 ? [{ type: "function_call", callId: `queue-${n}`,
+        name: n === 1 ? "build_txn" : "propose_transaction", arguments: JSON.stringify(n === 1 ? { to: "<Placeholder_Public_address1>", value: "1" } : {}),
+        status: "completed" }] : [{ type: "message", role: "assistant", status: "completed",
+        content: [{ type: "output_text", text: reply("proposal", "Ready", ["propose_transaction"]) }] }] };
+    },
+    async *getStreamedResponse() { throw new Error("Streaming not used"); },
+  };
+  const agent = createWalletAgent({ model: "test", maxTurns: 4, references, allowedTools: DEFAULT_TOOLS,
+    server: fakeServer(async (name, args) => {
+      if (name === "build_txn") return content({ ...nativeReceipt, value: "0xde0b6b3a7640000" });
+      proposed = true;
+      assert.equal(object((args?.steps as unknown[])[0]).value, "1000000000000000000");
+      return content({ status: "awaiting_signature", ticketId: "sdk-queued-ticket" });
+    }), invoke: async (agent, input, opts) => { agent.model = scripted; return run(agent, input, opts); },
+  });
+  const result = await agent.execute({ request: "Send to <Placeholder_Public_address1>", history: [], clarifications: [], host, options: options() });
+  assert.equal(proposed, true);
+  assert.match(result.text, /sdk-queued-ticket/);
+  assert.match(JSON.stringify(requests[1]!.input), /queuedCount/);
+  for (const request of requests) {
+    const visible = JSON.stringify(request.input);
+    assert.ok(!visible.includes(nativeReceipt.to));
+    assert.ok(!visible.includes("0xde0b6b3a7640000"));
+    assert.ok(!visible.includes("1000000000000000000"));
+  }
 });
