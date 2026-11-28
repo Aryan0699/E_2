@@ -35,6 +35,7 @@ export interface FirewallResult {
   readonly verdict: 'ALLOW' | 'SUSPICIOUS' | 'BLOCK';
   readonly blocked: boolean;
   readonly requiresReview: boolean;
+  readonly seedWordCount: number;
   readonly risk: 'LOW' | 'MEDIUM' | 'HIGH';
   readonly flags: readonly string[];
   readonly reasonCode: string;

@@ -81,7 +81,7 @@ describe('chat over /ws', () => {
         run: async (input) => ({
           traceId: 't', promptId: input.promptId!, sessionId: input.sessionId, userId: input.userId, source: 'USER',
           status: 'SUCCESS', verdict: 'ALLOW', blocked: false, requiresReview: false, risk: 'LOW', flags: [], reasonCode: 'OK',
-          blockReason: null, blockingStage: null, injectionScore: 0, sanitizedPrompt: input.prompt, placeholders: [], durationMs: 1,
+          blockReason: null, blockingStage: null, injectionScore: 0, sanitizedPrompt: input.prompt, placeholders: [], durationMs: 1, seedWordCount: 0,
         }),
       },
       firewallReady: () => true,
