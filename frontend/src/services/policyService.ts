@@ -33,6 +33,8 @@ export interface AcrossWalletLimits {
 }
 
 export const policyService = {
+  unlock: async (password: string): Promise<number> =>
+    (await request<{ expiresAt: number }>("/policy/unlock", "POST", { password })).expiresAt,
   get: async (): Promise<WalletPolicy | null> => (await request<{ policy: WalletPolicy | null }>("/policy")).policy,
   update: async (changes: Partial<Omit<WalletPolicy, 'version'>>): Promise<WalletPolicy> =>
     (await request<{ success: true; policy: WalletPolicy }>("/policy", "PUT", changes)).policy,

@@ -20,8 +20,8 @@ import { attachWebSocket, type WebSocketHandle } from '../../../src/http/ws/ws-s
 import { createLogger } from '../../../src/logger/logger.js';
 
 const ALICE = '0xa11ce00000000000000000000000000000000001';
-const session = (userId: string, sessionId: string): Session => ({
-  sessionId, userId, address: userId as `0x${string}`, accountType: 'eoa', chainId: 1, actor: 'user', expiresAt: Date.now() + 3_600_000,
+const session = (userId: string, authSessionId: string): Session => ({
+  authSessionId, userId, address: userId as `0x${string}`, accountType: 'eoa', chainId: 1, actor: 'user', expiresAt: Date.now() + 3_600_000,
 });
 const TOKENS: Record<string, Session> = { 'tok-alice': session(ALICE, 'login-a') };
 const fakeAuth = {

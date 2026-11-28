@@ -47,7 +47,7 @@ const STATUS: Record<AutopayError['code'], number> = {
 
 function actorOf(req: Request): AutopayActor {
   const session = req.auth!.session;
-  return { userId: session.userId, authSessionId: session.sessionId, address: session.address };
+  return { userId: session.userId, authSessionId: session.authSessionId, address: session.address };
 }
 
 const handle = (fn: (req: Request, res: Response) => Promise<unknown> | unknown): RequestHandler => async (req, res, next) => {

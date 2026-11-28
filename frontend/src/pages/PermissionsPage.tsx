@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { formatEther, parseEther } from "viem";
 import { useResource } from "../hooks/useResource";
 import { policyService, type AcrossWalletLimits, type AssetLimit, type CustomChain, type WalletPolicy } from "../services/policyService";
-import { ErrorState, Loading, shortAddress } from "../components/common/UI";
+import { ErrorState, Loading, Modal, shortAddress } from "../components/common/UI";
+import { ApiError } from "../services/apiClient";
 import { RequireSession } from "../features/auth/RequireSession";
+import { sessionStore } from "../features/auth/session";
 import { AutopayPanel } from "../features/autopay/AutopayPanel";
 
 const NO_OPERATIONS: readonly string[] = [];
@@ -62,11 +64,67 @@ function Permissions() {
   }, []);
   const { data, setData, error, loading, reload } = useResource(load);
   const [saving, setSaving] = useState(false);
+  const [unlockOpen, setUnlockOpen] = useState(false);
+  const [password, setPassword] = useState("");
+  const [unlockError, setUnlockError] = useState("");
+  const [unlockBusy, setUnlockBusy] = useState(false);
+  const pendingUnlock = useRef<{ resolve: () => void; reject: (error: Error) => void } | null>(null);
+
+  useEffect(() => () => {
+    pendingUnlock.current?.reject(new Error("Password verification was cancelled."));
+    pendingUnlock.current = null;
+  }, []);
+
+  function askForPassword(): Promise<void> {
+    setUnlockError("");
+    setPassword("");
+    setUnlockOpen(true);
+    return new Promise((resolve, reject) => { pendingUnlock.current = { resolve, reject }; });
+  }
+
+  function cancelUnlock(): void {
+    if (unlockBusy) return;
+    setUnlockOpen(false);
+    setPassword("");
+    pendingUnlock.current?.reject(new Error("Password verification was cancelled."));
+    pendingUnlock.current = null;
+  }
+
+  async function submitUnlock(event: FormEvent<HTMLFormElement>): Promise<void> {
+    event.preventDefault();
+    setUnlockBusy(true);
+    setUnlockError("");
+    try {
+      await policyService.unlock(password);
+      setUnlockOpen(false);
+      setPassword("");
+      pendingUnlock.current?.resolve();
+      pendingUnlock.current = null;
+    } catch (error) {
+      setPassword("");
+      setUnlockError(error instanceof ApiError && error.code === "CREDENTIALS_INVALID"
+        ? "Incorrect account password."
+        : error instanceof ApiError && error.code === "ACCOUNT_LOCKED"
+          ? "Too many incorrect passwords. Try again later."
+          : error instanceof Error ? error.message : "Could not verify your password.");
+    } finally { setUnlockBusy(false); }
+  }
+
+  async function saveWithUnlock<T>(action: () => Promise<T>): Promise<T> {
+    const token = sessionStore.load()?.token;
+    try { return await action(); }
+    catch (error) {
+      if (!(error instanceof ApiError) || error.code !== "POLICY_PASSWORD_REQUIRED") throw error;
+      await askForPassword();
+      if (!token || sessionStore.load()?.token !== token) throw new Error("Your signed-in wallet changed. Review this permission and save it again.");
+      return action();
+    }
+  }
 
   async function saveWallet(changes: Partial<Omit<WalletPolicy, "version">>): Promise<void> {
     setSaving(true);
     try {
-      const policy = await policyService.update(changes);
+      const policy = await saveWithUnlock(() => policyService.update(changes));
       setData((current) => ({ policy, across: current?.across ?? null }));
     } finally { setSaving(false); }
   }
@@ -74,7 +132,7 @@ function Permissions() {
   async function saveAcross(changes: Partial<Omit<AcrossWalletLimits, "version">>): Promise<void> {
     setSaving(true);
     try {
-      const across = await policyService.updateAcrossWallets(changes);
+      const across = await saveWithUnlock(() => policyService.updateAcrossWallets(changes));
       setData((current) => ({ policy: current?.policy ?? null, across }));
     } finally { setSaving(false); }
   }
@@ -103,6 +161,20 @@ function Permissions() {
       <LimitEditor label="Daily spending limit" limits={across?.dailyTransLimitAcrossWallets ?? []} chains={allowedChains} chainLabel={chainLabel} disabled={saving} onSave={(values) => saveAcross({ dailyTransLimitAcrossWallets: values })} />
       <LimitEditor label="Monthly spending limit" limits={across?.monthlyTransLimitAcrossWallets ?? []} chains={allowedChains} chainLabel={chainLabel} disabled={saving} onSave={(values) => saveAcross({ monthlyTransLimitAcrossWallets: values })} />
     </section>
+    {unlockOpen && <Modal title="Confirm policy change" onClose={cancelUnlock}>
+      <form onSubmit={(event) => { void submitUnlock(event); }}>
+        <p>Enter your account password to change permissions. You can save more changes for five minutes after verification.</p>
+        <label className="field">Account password
+          <input type="password" autoComplete="current-password" autoFocus required value={password}
+            onChange={(event) => setPassword(event.target.value)} disabled={unlockBusy} />
+        </label>
+        {unlockError && <p className="permission-feedback error" role="alert">{unlockError}</p>}
+        <div className="modal-actions">
+          <button type="button" onClick={cancelUnlock} disabled={unlockBusy}>Cancel</button>
+          <button type="submit" className="primary" disabled={unlockBusy || !password}>Verify password</button>
+        </div>
+      </form>
+    </Modal>}
   </div>;
 }
 

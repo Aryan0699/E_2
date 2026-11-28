@@ -9,7 +9,7 @@ export const USER_TOKEN = 'user-token';
 export const AGENT_TOKEN = 'agent-token';
 
 export const session: Session = {
-  sessionId: 'sess-1',
+  authSessionId: 'sess-1',
   userId: 'user-1',
   address: '0x1111111111111111111111111111111111111111',
   accountType: 'eoa',
@@ -27,6 +27,8 @@ export function fakeAuth(overrides: Record<string, unknown> = {}): Auth {
       if (!allowed.includes(actor)) throw new AuthError('ACTOR_NOT_ALLOWED');
       return { ...session, actor };
     },
+    requirePolicyUnlock() {},
+    async unlockPolicy() { return Date.now() + 300_000; },
     ...overrides,
   } as unknown as Auth;
 }

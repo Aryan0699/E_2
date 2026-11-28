@@ -155,7 +155,7 @@ const TOKENS: Record<string, Session> = { 'tok-alice': session('alice'), 'tok-bo
 
 function session(userId: string): Session {
   return {
-    sessionId: `login-${userId}`, userId, address: '0x0000000000000000000000000000000000000001',
+    authSessionId: `login-${userId}`, userId, address: '0x0000000000000000000000000000000000000001',
     accountType: 'eoa', chainId: 1, actor: 'user', expiresAt: Date.now() + 3_600_000,
   } as Session;
 }
