@@ -11,6 +11,7 @@ import { createWalletAgent, interpretReply, modelInput, type WalletAgent, type W
 import { contentValue, DEFAULT_TOOLS, object, turnTools, type Observation } from "../src/minimal/tools.js";
 import { createMinimalRuntime } from "../src/minimal/runtime.js";
 import { errorFields, toolResultFields } from "../src/flow-log.js";
+import './minimal-review.test.js';
 
 setTracingDisabled(true);
 const host: ChatHost = {

@@ -702,4 +702,36 @@ export const APP_MIGRATIONS: readonly Migration[] = [
         CHECK (token_spending_json IS NULL OR json_valid(token_spending_json));
     `),
   },
+  {
+    version: 31,
+    name: 'transaction_intent_review',
+    up: (db) => db.exec(`
+      CREATE TABLE transaction_attempts (
+        id TEXT PRIMARY KEY,
+        task_id TEXT NOT NULL,
+        user_id TEXT NOT NULL,
+        session_id TEXT NOT NULL,
+        wallet_address TEXT NOT NULL,
+        chain_id INTEGER NOT NULL,
+        attempt_number INTEGER NOT NULL,
+        correction_count INTEGER NOT NULL,
+        status TEXT NOT NULL,
+        snapshot_json TEXT NOT NULL CHECK (json_valid(snapshot_json)),
+        simulation_id TEXT UNIQUE REFERENCES simulation_results(id) ON DELETE CASCADE,
+        review_json TEXT CHECK (review_json IS NULL OR json_valid(review_json)),
+        policy_fingerprint TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        UNIQUE (task_id, attempt_number)
+      );
+      CREATE INDEX transaction_attempts_scope ON transaction_attempts(user_id, session_id, task_id);
+      CREATE TABLE reference_origins (
+        user_id TEXT NOT NULL,
+        session_id TEXT NOT NULL,
+        reference TEXT NOT NULL,
+        origin_json TEXT NOT NULL CHECK (json_valid(origin_json)),
+        PRIMARY KEY (user_id, session_id, reference)
+      );
+    `),
+  },
 ];

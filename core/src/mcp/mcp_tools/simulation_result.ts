@@ -22,7 +22,7 @@ export type SimulationResultInput = z.infer<typeof SimulationResultSchema>;
 
 /**
  * `proposal`: has an execution ticket (follow it with execution_status / execution_transactions).
- * `dry_run`: no ticket, never signable: a simulate_transaction run, or a proposal that was stopped by a check.
+ * `dry_run`: no ticket at lookup time. A trusted chat host may later publish an intent-reviewed send simulation.
  */
 export type SimulationKind = "dry_run" | "proposal";
 

@@ -44,7 +44,7 @@ class FakeSocket implements SocketLike {
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-function setup() {
+function setup(options?: Parameters<typeof createLiveChatBackend>[1]) {
   const sockets: FakeSocket[] = [];
   const authLost: string[] = [];
   const chat = new ChatSocket({
@@ -67,7 +67,7 @@ function setup() {
     await tick();
     return s;
   };
-  return { chat, sockets, authLost, connect, backend: createLiveChatBackend(chat) };
+  return { chat, sockets, authLost, connect, backend: createLiveChatBackend(chat, options) };
 }
 
 test("authenticates first, then routes replies to their request", async () => {
@@ -103,6 +103,20 @@ test("chat.send streams progress and ends with the answer (warning first if the 
   assert.deepEqual(user!.content, [{ kind: "text", text: "balance?" }]);
   assert.deepEqual(reply!.content, [{ kind: "warning", text: "careful" }, { kind: "text", text: "5 ETH" }]);
   assert.deepEqual(labels, ["Checking your message", "Step 1 of 2"]);
+});
+
+test('a ticket-ready status opens the reviewed ticket once and does not end the chat request', async () => {
+  const announced: string[] = [];
+  const { backend, connect } = setup({ onTicketReady: (id) => announced.push(id) });
+  const sending = backend.send('c1', 'send', { signal: new AbortController().signal, idempotencyKey: 'k' });
+  const socket = await connect();
+  const replyTo = socket.last('chat.send').id;
+  const ready = { type: 'chat.status', replyTo, event: { type: 'ticket_ready', ticketId: 'reviewed-ticket' } };
+  socket.receive(ready);
+  socket.receive(ready);
+  socket.receive({ type: 'chat.answer', replyTo, status: 'completed', text: 'Ready for your wallet' });
+  assert.deepEqual(announced, ['reviewed-ticket']);
+  assert.equal((await sending)[1]?.role, 'assistant');
 });
 
 test("question, blocked and chat.error map to the page's message kinds", async () => {

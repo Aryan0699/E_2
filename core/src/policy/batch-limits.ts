@@ -66,7 +66,7 @@ export function checkMonthlyTransactionsAcrossWallets(
     'MONTHLY_ACROSS_WALLETS_USAGE_UNAVAILABLE', 'MONTHLY_ACROSS_WALLETS_LIMIT_EXCEEDED', '30 days');
 }
 
-/** Checks every task in one prompt; the caller invokes this once per full request. */
+/** Checks totals over the supplied batch; prepare() supplies its final executable candidate. */
 export function evaluateBatchLimits(
   request: PolicyRequest,
   user: UserConfigurables,

@@ -11,6 +11,8 @@ import { createWalletAgent } from "./agent.js";
 import { createMinimalRuntime } from "./runtime.js";
 import { DEFAULT_TOOLS } from "./tools.js";
 import { flowLog } from "../flow-log.js";
+import { createReviewedExecution } from '../../../../core/src/transactions/reviewed-execution.js';
+import { execute } from '../../../../core/src/db/index.js';
 
 export const createChatAgentRuntime: CreateChatAgentRuntime = async ({ logger, references }) => {
   if (!references) throw new Error("The minimal wallet runtime requires core's authenticated reference gate.");
@@ -21,11 +23,15 @@ export const createChatAgentRuntime: CreateChatAgentRuntime = async ({ logger, r
     MCP_ALLOWED_TOOLS: env.MCP_ALLOWED_TOOLS?.trim() || DEFAULT_TOOLS.join(","),
   });
   config.mcp.allowedTools = [...new Set(config.mcp.allowedTools)];
+  const agentTools = [...config.mcp.allowedTools];
+  // execute_txn is a trusted host tool; it never asks the MCP child to choose a simulation.
+  config.mcp.allowedTools = config.mcp.allowedTools.filter((name) => name !== 'execute_txn');
   // Host identity always comes from the authenticated chat turn, never CLI fallback env.
   config.mcp.env = {};
   setTracingDisabled(true);
   configureModelProvider(config);
   const store = new CoreDbStateStore({ coreRoot: config.store.coreRoot, ownsDatabase: false });
+  execute("UPDATE transaction_attempts SET status = 'abandoned', updated_at = ? WHERE status IN ('simulating', 'reviewing', 'approved')", [Date.now()]);
   const tools = new StdioToolProvider(config.mcp);
   try {
     await tools.connect();
@@ -36,10 +42,12 @@ export const createChatAgentRuntime: CreateChatAgentRuntime = async ({ logger, r
     if (!server) throw new Error("No MCP server connected");
     const agent = createWalletAgent({
       model: config.openai.model, maxTurns: config.executor.maxTurns,
-      maxTokensPerTurn: config.executor.maxTokensPerTurn, server, references, allowedTools: config.mcp.allowedTools,
+      maxTokensPerTurn: config.executor.maxTokensPerTurn, server, references, allowedTools: agentTools,
+      workflowFor: (input) => createReviewedExecution(input.host, input.taskId ?? input.host.turnId),
     });
-    logger.info({ runtime: "minimal-wallet", model: config.openai.model, tools: config.mcp.allowedTools }, "chat agent runtime ready");
-    flowLog("minimal-wallet", undefined, "ready", { model: config.openai.model, api: config.openai.api, tools: config.mcp.allowedTools.length });
+    const modelTools = [...new Set(agentTools.map((name) => name === 'propose_transaction' ? 'execute_txn' : name))];
+    logger.info({ runtime: "minimal-wallet", model: config.openai.model, tools: modelTools }, "chat agent runtime ready");
+    flowLog("minimal-wallet", undefined, "ready", { model: config.openai.model, api: config.openai.api, tools: modelTools.length });
     return createMinimalRuntime({ store, agent, historyLimit: config.store.historyLimit, clarify: config.clarify, close: () => tools.close() });
   } catch (error) {
     await tools.close();

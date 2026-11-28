@@ -13,6 +13,31 @@ Tests: [`core/test/unit/execution/`](../core/test/unit/execution/),
 [`core/test/unit/repositories/execution-tickets.repository.test.ts`](../core/test/unit/repositories/execution-tickets.repository.test.ts),
 [`core/test/integration/execution/`](../core/test/integration/execution/) (real chain)
 
+## Reviewed chat execution
+
+The minimal chat runtime uses `build_txn` / `build_smart_txn` to fill a private queue, then
+`simulate_transaction({})` to store a preparation and run a fresh intent review. The reviewer sees
+the original request, clarification answers, relevant reference origins and per-item source inputs,
+outcomes and gas facts; it receives no chat history or private transaction JSON. It checks intent
+and explicit user conditions, while the backend enforces configured policies.
+
+An approved send proceeds through the host-local `execute_txn({})`. The host selects the current
+approved attempt and creates a ticket from its stored executable subset without another simulation.
+The LLM supplies no simulation ID or transaction JSON. Rebuilds start from an empty queue and are
+limited to three corrections. Reviewer ambiguities return to the builder, which owns clarification.
+
+Migration 31 adds `transaction_attempts` (grouped by `agent_runs.id`) and scoped `reference_origins`.
+Attempts retain their input snapshot, simulation link, review evidence and lifecycle status.
+Ownership, wallet/chain, current-attempt, freshness, policy fingerprint and snapshot-integrity checks
+guard handoff. Superseded attempts cannot publish; repeated publication returns the same ticket.
+
+After durable ticket creation the chat stream sends `chat.status` with
+`event: {type: "ticket_ready", ticketId}`. The frontend loads the existing ticket stream, displays
+simulation results and exclusions, and starts wallet confirmations once per ticket. A wallet that
+requires a user gesture can use the displayed send button. Hash reporting and backend verification
+continue through the existing HTTP/WebSocket execution flow. Standalone MCP/CLI tools retain their
+existing explicit transaction-input contracts.
+
 ## Arbitrary contract calls
 
 Use `kind: "contract_call"` with the existing `propose_transaction` or

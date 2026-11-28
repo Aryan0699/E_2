@@ -221,12 +221,13 @@ Intended for in-process signers (server wallet, dev wallet).
 - A pre-policy, access or simulation failure stops the pass without running batch post-policy. Reduced candidates are checked only once all their remaining steps succeed.
 
 **`#checkDroppingFailures(resolved, context, scope)`** (prepare only): loops over `#checkSteps(candidate)`.
-- Reducible only if the outcome is `simulation_failed` with `errorCode === null`, `failedStep` in `[1, len]`, `len > 1` and no step has `nonce` defined.
+- Reducible only for a simulation failure (`errorCode === null`) or an explicit per-item pre-policy denial (`recipient_blocked`, `transaction_limit_exceeded`, `unsupported_operation`), with an index in `[1, len]`, `len > 1` and no pinned nonce.
 - Otherwise returns `toOriginalNumbering(outcome, kept)`.
 - On a drop: builds a `DroppedStep` from the candidate step and the last host step's report (`reasonCode = safeReasonCode(step.reasonCode)` if it is a string, else `step_failed`).
   Pushes it to `dropped` and to `hostOnly.droppedSteps` (with the report). `candidate = deepFreeze` of the candidate without that step, `kept` is filtered,
   and `stepDropped` is logged (original index, reasonCode, remaining). Then **clears `hostOnly.steps` and deletes `hostOnly.simulation`**, and re-runs every check on a fresh fork.
-- Policy and access denies, simulator errors and integrity failures are never dropped.
+- Access, chain/account-wide policy, invalid-policy data, aggregate denials, simulator errors and integrity failures are never dropped.
+- Once the candidate passes, aggregate amount/spending limits run on the surviving subset. `run()` retains its all-or-none pre-batch check before simulation.
 - Returns `Checked` with `plan = {originalStepCount, keptSteps, droppedSteps}`.
 
 **`#handoff(scope, checked)`**: `handoff` span.

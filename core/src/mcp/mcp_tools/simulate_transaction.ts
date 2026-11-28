@@ -1,7 +1,8 @@
 // mcp_tools/simulate_transaction.ts
 // Dry run of Orchestrator.prepare(): the same policy checks and private-fork simulation as propose_transaction, but
 // nothing is handed to the user's wallet. The run is stored in simulation_results; no execution ticket is created,
-// so nothing from this tool can ever be approved or signed.
+// so this tool alone never makes a signable request. The trusted chat host may publish this exact stored
+// result later, only after intent review approves a send request.
 
 import { z } from "zod";
 

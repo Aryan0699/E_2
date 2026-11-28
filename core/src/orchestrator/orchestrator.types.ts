@@ -55,7 +55,7 @@ export interface AccessLayer {
 }
 
 export interface PolicyEngine {
-  /** Evaluates limits over the complete resolved prompt before step processing. */
+  /** Aggregate limits over the supplied candidate; prepare() supplies the final surviving subset. */
   evaluatePreBatch?(intent: ExecutionIntent, context: HostContext): Promise<Decision>;
   evaluatePreSimulation(input: StepInput, context: HostContext): Promise<PrePolicyDecision>;
   /** Batch-level post-policy, called once after every candidate step has simulated successfully. */

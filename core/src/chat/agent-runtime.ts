@@ -34,6 +34,8 @@ export interface ChatHost {
 
 /** Progress of a turn. Stages only: never prompt text, tool arguments or tool output. */
 export type ChatEvent =
+  | { readonly type: 'ticket_ready'; readonly ticketId: string }
+  | { readonly type: 'reviewing' }
   | { readonly type: 'planning' }
   | { readonly type: 'planned'; readonly steps: number }
   | { readonly type: 'step'; readonly index: number; readonly total: number; readonly state: 'started' | 'succeeded' | 'failed' }

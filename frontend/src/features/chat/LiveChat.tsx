@@ -11,7 +11,8 @@ import {
 } from "wagmi";
 
 import { appConfig } from "../../config/env";
-import { Loading } from "../../components/common/UI";
+import { Loading, Modal } from "../../components/common/UI";
+import { ExecutionView } from '../execution/ExecutionView';
 import { ChatView } from "../../pages/ChatPage";
 import { sessionFits, sessionStore, SignInError, type AuthSession } from "../auth/session";
 import { wagmiConfig } from "../wallet/wagmi";
@@ -57,6 +58,7 @@ function LiveChatWithWallet() {
 
   const session = sessionFits(stored, address, chainId) ? stored : undefined;
   const token = session?.token;
+  const [readyTicket, setReadyTicket] = useState<{ id: string; token: string }>();
 
   const signOut = useCallback(() => {
     if (address) sessionStore.clear(address, chainId);
@@ -70,7 +72,9 @@ function LiveChatWithWallet() {
     [token, signOut],
   );
   useEffect(() => () => socket?.close(), [socket]);
-  const backend = useMemo(() => (socket ? createLiveChatBackend(socket) : undefined), [socket]);
+  const backend = useMemo(() => (socket ? createLiveChatBackend(socket, { onTicketReady: (id) => {
+    if (token) setReadyTicket({ id, token });
+  } }) : undefined), [socket, token]);
 
   // While Wagmi is reconnecting to the injected wallet on page reload, keep the chat frame with loading spinner
   if (status === "reconnecting" || status === "connecting") {
@@ -158,6 +162,7 @@ function LiveChatWithWallet() {
   }
 
   return (
+    <>
     <ChatView
       key={session.token}
       backend={backend}
@@ -178,6 +183,10 @@ function LiveChatWithWallet() {
         />
       }
     />
+    {readyTicket && readyTicket.token === token && <Modal title="Transaction results" onClose={() => setReadyTicket(undefined)}>
+      <ExecutionView key={readyTicket.id} initialTicketId={readyTicket.id} autoStart />
+    </Modal>}
+    </>
   );
 }
 

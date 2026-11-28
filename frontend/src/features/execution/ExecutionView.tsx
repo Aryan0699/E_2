@@ -19,7 +19,8 @@ export function ticketIdFromUrl(): string {
  * authorizes REST and the WebSocket) → what the simulation found, approve, each step from the wallet, with live
  * progress over the WebSocket. Opens ?ticket=<id>, or asks for an id.
  */
-export function ExecutionView({ onClose }: { onClose?: () => void }) {
+interface ExecutionViewProps { onClose?: () => void; initialTicketId?: string; autoStart?: boolean }
+export function ExecutionView({ onClose, initialTicketId, autoStart }: ExecutionViewProps) {
   if (!wagmiConfig) {
     return (
       <div className="execution-view">
@@ -30,16 +31,16 @@ export function ExecutionView({ onClose }: { onClose?: () => void }) {
       </div>
     );
   }
-  return <SignedInExecution onClose={onClose} />;
+  return <SignedInExecution onClose={onClose} initialTicketId={initialTicketId} autoStart={autoStart} />;
 }
 
-function SignedInExecution({ onClose }: { onClose?: () => void }) {
+function SignedInExecution({ onClose, initialTicketId, autoStart }: ExecutionViewProps) {
   const { address, isConnected } = useConnection();
   const connectors = useConnectors();
   const connect = useConnect();
   const auth = useAuthSession();
   const token = auth.session?.token;
-  const [ticketId, setTicketId] = useState(ticketIdFromUrl);
+  const [ticketId, setTicketId] = useState(() => initialTicketId ?? ticketIdFromUrl());
   const [draft, setDraft] = useState("");
 
   const api = useMemo(
@@ -116,7 +117,7 @@ function SignedInExecution({ onClose }: { onClose?: () => void }) {
     <div className="execution-view">
       {back}
       {ticketId ? (
-        <ExecutionPanel key={`${ticketId}:${token}`} api={api} client={client} ticketId={ticketId} />
+        <ExecutionPanel key={`${ticketId}:${token}`} api={api} client={client} ticketId={ticketId} autoStart={autoStart} />
       ) : (
         <form
           className="panel"

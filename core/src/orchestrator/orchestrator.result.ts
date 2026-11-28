@@ -37,7 +37,7 @@ export type OrchestratorResult =
     readonly status: 'pre_policy_denied';
     readonly requestId: string;
     readonly stage: 'pre_policy';
-    /** Null when the complete prompt fails before the step loop. */
+    /** Null for an aggregate batch denial, including prepare()'s final surviving subset. */
     readonly stepIndex: number | null;
     readonly reasonCode: string;
     readonly message?: string;
@@ -155,7 +155,7 @@ export interface HostOnlyRecord {
   /** prepare() only: what the user's wallet is asked to approve and sign. */
   handoff?: ExecutionHandoff;
   /** prepare() only: steps removed after failing in simulation, with the report that showed the failure. */
-  droppedSteps?: Array<DroppedStep & { readonly report?: SimulationReport }>;
+  droppedSteps?: Array<DroppedStep & { readonly report?: SimulationReport; readonly policy?: PrePolicyDecision }>;
   approval?: Approval;
   wallet?: WalletResult;
   /** The unexpected error behind an internal_error or simulation_failed result. */
@@ -163,7 +163,7 @@ export interface HostOnlyRecord {
 }
 
 /**
- * A proposal step removed before the handoff because it failed in simulation. Original numbering. HOST ONLY: holds
+ * A proposal step excluded by simulation or an explicit per-item policy. Original numbering. HOST ONLY: holds
  * the step's real recipient and amount so the user can see what was removed; the model gets stepIndex and
  * reasonCode only.
  */

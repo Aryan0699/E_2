@@ -130,6 +130,49 @@ test('the real gas policy checks only the final surviving batch, at the exact co
   }
 });
 
+test('an individual recipient policy denial is excluded and aggregate amount limits use the surviving subset', async () => {
+  const { harness, intent } = setup([]);
+  const policy = parseUserConfigurables({ version: '1', supportedOperations: ['native_transfer'], allowedChains: [31337],
+    maximumTransactionAmounts: [], maximumPromptAmounts: [{ chainId: 31337, asset: 'native', amount: '444' }],
+    maximumGasCosts: [{ chainId: 31337, amount: '50000' }], dailySpendingLimits: [], autopay: { enabled: false, maximumTransactionAmount: '0' } });
+  const engine = createPolicyEngineAdapter({ user: policy, phoneBook: { version: '1', blocked: [{ address: RECIPIENTS[1]!, reason: 'blocked' }] } });
+  harness.pre = (input) => engine.evaluatePreSimulation(input, CONTEXT);
+  harness.post = (input) => engine.evaluatePostSimulation(input, CONTEXT);
+  const dependencies = harness.dependencies();
+  const { result, hostOnly } = await createOrchestrator({ ...dependencies,
+    policyEngine: { ...dependencies.policyEngine, evaluatePreBatch: engine.evaluatePreBatch! },
+  }).prepare(intent, CONTEXT);
+  assert.equal(result.status, 'awaiting_signature');
+  assert.deepEqual(hostOnly.handoff?.plan.keptSteps, [1, 3]);
+  assert.equal(hostOnly.handoff?.plan.droppedSteps[0]?.reasonCode, 'recipient_blocked');
+  assert.equal(hostOnly.handoff?.plan.droppedSteps[0]?.simulated, null);
+  assert.equal(hostOnly.preBatchPolicy?.allowed, true);
+});
+
+test('an aggregate amount denial does not silently trim valid transactions to fit the limit', async () => {
+  const { harness, intent } = setup([]);
+  const dependencies = harness.dependencies();
+  const { result, hostOnly } = await createOrchestrator({ ...dependencies, policyEngine: { ...dependencies.policyEngine,
+    evaluatePreBatch: async (candidate) => {
+      assert.equal(candidate.steps.length, 3);
+      return { allowed: false, reasonCode: 'prompt_amount_limit_exceeded' };
+    },
+  } }).prepare(intent, CONTEXT);
+  assert.equal(result.status, 'pre_policy_denied');
+  assert.equal(hostOnly.handoff, undefined);
+  assert.equal(hostOnly.droppedSteps, undefined);
+  assert.equal(harness.count('sim'), 3);
+});
+
+test('a chain/account-wide denial is not treated as an individual exclusion', async () => {
+  const { harness, prepare } = setup([]);
+  harness.pre = () => ({ allowed: false, reasonCode: 'unsupported_chain' });
+  const { result, hostOnly } = await prepare();
+  assert.equal(result.status, 'pre_policy_denied');
+  assert.equal(hostOnly.droppedSteps, undefined);
+  assert.equal(harness.count('sim'), 0);
+});
+
 test('when every step fails, nothing is handed off and the failure keeps the original numbering', async () => {
   const { prepare } = setup(['111', '222', '333']);
   const { result, hostOnly } = await prepare();

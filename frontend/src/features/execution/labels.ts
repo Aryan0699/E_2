@@ -21,6 +21,9 @@ const NOTICES: Readonly<Record<string, string>> = {
 };
 
 const REASONS: Readonly<Record<string, string>> = {
+  recipient_blocked: 'The recipient is blocked by your policy.',
+  transaction_limit_exceeded: 'This step exceeds your per-transaction amount limit.',
+  unsupported_operation: 'This operation is not enabled in your policy.',
   // Why the simulation failed a step
   not_enough_eth: 'Not enough ETH for this step (amount plus gas).',
   not_enough_tokens: 'Not enough tokens for this step.',

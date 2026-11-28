@@ -70,7 +70,7 @@ They are built from the fields every step shares, never from the step kind, so n
   1. RESOLVE (once)      resolver.materializeExecutionIntent ──► resolved intent (validated, frozen)
                          throw ──► internal_error · requestId/chainId changed ──► integrity_failed
                          │
-     PRE-BATCH (once)    policyEngine.evaluatePreBatch(resolved intent)
+     PRE-BATCH (run only) policyEngine.evaluatePreBatch(resolved intent)
                          deny ──► pre_policy_denied {stepIndex: null, reasonCode}
                          │
   2. FOR N = 1..steps    (strictly one after another)
@@ -88,8 +88,9 @@ They are built from the fields every step shares, never from the step kind, so n
           deny ──► post_policy_denied {failures}; no handoff, approval or execution
      finally: session.close()  (the fork is destroyed before approval)
                          │
-  prepare() only: a step that failed in simulation (2e) is removed, and 2 runs again on the remaining steps:
+  prepare() only: a simulation failure or explicit item policy denial is removed, and 2 runs again on the remaining steps:
      new cumulative hashes, every policy again, a fresh fork. Repeats until every remaining step passes.
+     Aggregate amount/spending limits then check that final candidate; a denial stops the whole batch.
   prepare() stops here:
      HANDOFF  hostOnly.handoff = {intentHash: hash(checked intent), chainId, simulatedBlock, account,
                                   transactionRequests (one per remaining step), plan}
@@ -109,8 +110,8 @@ Example for 3 steps:
 ```
 resolve
 pre-batch policy on s1..s3
-step 1: [access ∥ pre] → open fork → run s1          → hash ✓ → ok ✓ → post ✓
-step 2: [access ∥ pre] → run s2 (on top of s1)       → hash ✓ → ok ✓ → post ✓
+step 1: [access ∥ pre] → open fork → run s1          → hash ✓ → ok ✓
+step 2: [access ∥ pre] → run s2 (on top of s1)       → hash ✓ → ok ✓
 step 3: [access ∥ pre] → run s3 (on top of s1, s2)   → hash ✓ → ok ✓ → post ✓
 close fork → approval(hash of s1..s3) → wallet: s1 → s2 → s3
 ```
@@ -120,7 +121,9 @@ close fork → approval(hash of s1..s3) → wallet: s1 → s2 → s3
 When the user's wallet signs, a proposal whose step N would fail on chain is not thrown away: `prepare()` removes
 that step and checks the remaining ones again **from scratch**, because removing a step changes the state later
 steps run on and the totals the policies judge. The user then approves the reduced request (its own hash) and sees
-which steps were removed and why. No model is involved: the model proposes once and is told the outcome.
+which steps were removed and why. The orchestrator does this without LLM rebuilds. The chat host separately
+reviews whether construction matched intent before `execute_txn` publishes the stored simulation; see
+[the minimal runtime](../agents/openai-sdk/src/minimal/README.md).
 
 ```
 [1,2,3,4,5]  → step 4 fails (not_enough_eth) → remove 4
@@ -129,7 +132,8 @@ which steps were removed and why. No model is involved: the model proposes once 
 
 | Removed | Not removed: the run stops as before |
 |---|---|
-| a step the simulation says would fail (`simulation_failed` with a `failedStep`) | a policy or access deny: a rule must not be sidestepped by dropping the step it caught |
+| a step the simulation says would fail (`simulation_failed` with a `failedStep`) | an access, chain/account-wide or invalid-policy-data denial |
+| explicit item rules: `recipient_blocked`, `transaction_limit_exceeded`, `unsupported_operation` | an aggregate amount/spending/gas denial; valid items are not removed just to fit a limit |
 | | a simulator error (`errorCode`, possibly retryable) or an integrity failure |
 | | the last remaining step (nothing would be left) |
 | | any step of a request that pins nonces (they must stay consecutive) |
@@ -152,7 +156,7 @@ which steps were removed and why. No model is involved: the model proposes once 
 
 ## Rules
 
-- **Fail closed.** Pre-batch and per-step pre-policy denials stop the loop. Batch gas post-policy runs once after
+- **Fail closed.** Aggregate denials stop the batch. Only explicit item policy denials can be excluded by `prepare()`. Batch gas post-policy runs once after
   the final candidate's steps succeed; a denial prevents approval and wallet execution. Unexpected errors,
   simulator failures and integrity mismatches stop the run.
 - **Decide on outcome only.** The orchestrator reads `outcome.allSucceeded`, `outcome.failedStep` and `intentHash`.

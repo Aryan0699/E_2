@@ -173,7 +173,7 @@ export const tools: ToolDef[] = [
     name: "simulation_result",
     description:
       "Looks up a stored simulation for this user: pass a simulationId from simulate_transaction or a ticketId " +
-      "from propose_transaction. kind is dry_run (never signable) or proposal (has a ticket: follow it with " +
+      "from propose_transaction. kind is dry_run (no ticket yet) or proposal (has a ticket: follow it with " +
       "execution_status). Omit simulationId to list the user's most recent simulations (limit, default 5). " +
       "Statuses and codes only. Read-only.",
     inputSchema: SimulationResultSchema.shape,

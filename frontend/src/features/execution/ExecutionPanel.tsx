@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { claimAutomaticStart } from './automatic-start.js';
 import { formatUnits } from 'viem';
 import { useConnect, useConnection, useConnectors, useSendTransaction, useSwitchChain } from 'wagmi';
 
@@ -59,10 +60,12 @@ export function ExecutionPanel({
   api,
   client,
   ticketId,
+  autoStart = false,
 }: {
   readonly api: ExecutionApi;
   readonly client: RealtimeClient;
   readonly ticketId: string;
+  readonly autoStart?: boolean;
 }) {
   const { update, connected, refused, waitFor } = useTicket(client, ticketId);
   const connection = useConnection();
@@ -71,6 +74,7 @@ export function ExecutionPanel({
   const switchChain = useSwitchChain();
   const send = useSendTransaction();
   const [busy, setBusy] = useState(false);
+  const running = useRef(false);
   const [progress, setProgress] = useState<RunnerProgress>();
   const [outcome, setOutcome] = useState<RunnerOutcome>();
   const now = useNow(1_000);
@@ -83,6 +87,33 @@ export function ExecutionPanel({
     },
     sendTransaction: (parameters) => send.mutateAsync(parameters),
   }), [connection.address, connection.chainId, switchChain, send]);
+
+  const run = useCallback(async (start: TicketUpdate) => {
+    if (running.current) return;
+    running.current = true;
+    setBusy(true);
+    setOutcome(undefined);
+    try {
+      setOutcome(await runTicket(start, { api, wallet, pending: pendingStore, waitFor, onProgress: setProgress }));
+    } finally {
+      running.current = false;
+      setBusy(false);
+      setProgress(undefined);
+    }
+  }, [api, wallet, waitFor]);
+
+  useEffect(() => {
+    if (!autoStart || !update || !connected || busy || update.ticket.status !== 'awaiting_approval'
+      || connection.address?.toLowerCase() !== update.ticket.account.address.toLowerCase()
+      || update.ticket.expiresAt <= Date.now()) return;
+    // Allow the simulation results to render first; StrictMode cleanup cancels an unstarted callback.
+    const timer = window.setTimeout(() => {
+      if (claimAutomaticStart(update.ticket.id)) void run(update).catch((error: unknown) => {
+        setOutcome({ outcome: 'wallet_error', stepIndex: 1, error });
+      });
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [autoStart, update, connected, busy, connection.address, run]);
 
   if (refused === 401) return <Notice tone="warn">Please sign in to review this request.</Notice>;
   if (refused !== undefined) return <Notice tone="warn">{reasonText('ticket_not_found')}</Notice>;
@@ -114,17 +145,6 @@ export function ExecutionPanel({
     : dropped.length > 0 ? `Send the ${passing}` : 'Approve and send';
   // Once something is on chain it cannot be undone: only the rest can be cancelled.
   const cancelLabel = !nothingSent ? 'Cancel the rest' : dropped.length > 0 ? 'Cancel all' : 'Decline';
-
-  async function run(start: TicketUpdate) {
-    setBusy(true);
-    setOutcome(undefined);
-    try {
-      setOutcome(await runTicket(start, { api, wallet, pending: pendingStore, waitFor, onProgress: setProgress }));
-    } finally {
-      setBusy(false);
-      setProgress(undefined);
-    }
-  }
 
   async function reject() {
     setBusy(true);
@@ -197,7 +217,7 @@ export function ExecutionPanel({
 
       {dropped.length > 0 && (
         <p className="notice warn">
-          {dropped.length === 1 ? '1 step' : `${dropped.length} steps`} would fail on chain and {dropped.length === 1 ? 'was' : 'were'} removed;
+          {dropped.length === 1 ? '1 step was' : `${dropped.length} steps were`} excluded by policy or simulation;
           the other {ticket.stepCount === 1 ? 'step was' : `${ticket.stepCount} steps were`} simulated again without {dropped.length === 1 ? 'it' : 'them'}.{' '}
           {ticket.status === 'awaiting_approval' && <>“{sendLabel}” sends only the steps marked ✓; “{cancelLabel}” sends nothing.</>}
         </p>

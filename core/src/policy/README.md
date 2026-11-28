@@ -15,8 +15,11 @@ Pre-batch, pre-policy, and post-policy return the same minimal result:
 
 Every deny or user-approval condition is a failed policy result. Each policy call
 returns the first failed check with its stable code and explanation. The orchestrator
-stops before the loop on a pre-batch denial and stops the loop on a per-step pre-policy
-denial. Post-policy checks the final successfully simulated batch once; a denial prevents
+keeps `run()` all-or-none. For wallet `prepare()`, explicit item denials for blocked recipients,
+per-transaction amounts and unsupported operations may be excluded, preserving order and assuming
+independence. Other access, chain/account and invalid-data failures block preparation. Aggregate
+amount/spending limits check the final executable subset; valid items are never silently removed
+just to fit those limits. Post-policy checks the final successfully simulated batch's gas once; a denial prevents
 approval and wallet execution. Discarded simulation passes are not checked against the gas
 limit. The engine never rewrites the request.
 
