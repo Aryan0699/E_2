@@ -10,13 +10,15 @@ import {
   User,
   MessageSquare,
   SquarePen,
+  ChevronDown,
+  Settings2,
 } from "lucide-react";
 import type { Conversation } from "../types";
 import { useApp } from "../app/AppContext";
 import { parseCurrentRoute, navigateToChat } from "../app/router";
 import { EthMark, ErrorState, Loading, Modal } from "../components/common/UI";
 import { StructuredMessage } from "../components/chat/StructuredMessage";
-import type { ChatBackend } from "../features/chat/backend";
+import type { ChatBackend, TraceEvent } from "../features/chat/backend";
 import { LiveChat } from "../features/chat/LiveChat";
 
 /** The chat talks to the API host: wallet sign-in, then the WebSocket. */
@@ -38,7 +40,15 @@ export function ChatView({ backend, account }: { backend: ChatBackend; account?:
     [error, setError] = useState(""),
     [failed, setFailed] = useState<{ text: string; chatId: string; file?: File }>(),
     [history, setHistory] = useState(false),
-    [progress, setProgress] = useState("");
+    [progress, setProgress] = useState(""),
+    [settingsOpen, setSettingsOpen] = useState(false),
+    [advancedMode, setAdvancedMode] = useState(false),
+    [settingsError, setSettingsError] = useState(""),
+    [activeTurnId, setActiveTurnId] = useState<string>(),
+    [activeTraceAvailable, setActiveTraceAvailable] = useState(false),
+    [openTraceId, setOpenTraceId] = useState<string>(),
+    [traceEvents, setTraceEvents] = useState<Record<string, TraceEvent[]>>({}),
+    [traceError, setTraceError] = useState<Record<string, string>>({});
   // Chats whose messages are on screen (live: loaded when first opened; mock: always).
   const [loaded, setLoaded] = useState<ReadonlySet<string>>(new Set());
   const end = useRef<HTMLDivElement>(null);
@@ -56,6 +66,10 @@ export function ChatView({ backend, account }: { backend: ChatBackend; account?:
     setError("");
     try {
       let list = await backend.list();
+      if (backend.advancedMode) {
+        try { setAdvancedMode(await backend.advancedMode()); }
+        catch (error) { setSettingsError((error as Error).message); }
+      }
       if (!list.length) list = [await backend.create()];
       // Keep messages already fetched: a list reply carries none, and must not wipe history on screen.
       setConversations((prev) =>
@@ -141,6 +155,27 @@ export function ChatView({ backend, account }: { backend: ChatBackend; account?:
       cancelled = true;
     };
   }, [backend, current, loaded, conversations]);
+  useEffect(() => { setOpenTraceId(undefined); }, [current, advancedMode]);
+  useEffect(() => {
+    if (!openTraceId || !current || !backend.watchTrace) return;
+    setTraceError((previous) => ({ ...previous, [openTraceId]: '' }));
+    let cancelled = false;
+    let stop: (() => void) | undefined;
+    void backend.watchTrace(current, openTraceId, (event) => {
+      if (cancelled) return;
+      setTraceEvents((previous) => {
+        const currentEvents = previous[openTraceId] ?? [];
+        if (currentEvents.some((item) => item.id === event.id)) return previous;
+        return { ...previous, [openTraceId]: [...currentEvents, event].sort((a, b) => a.id - b.id) };
+      });
+    }).then((unsubscribe) => {
+      if (cancelled) unsubscribe();
+      else stop = unsubscribe;
+    }).catch((error: unknown) => {
+      if (!cancelled) setTraceError((previous) => ({ ...previous, [openTraceId]: (error as Error).message }));
+    });
+    return () => { cancelled = true; stop?.(); };
+  }, [backend, current, openTraceId]);
   useEffect(() => {
     if (conversation && initialScroll.current) initialScroll.current = false;
     else end.current?.scrollIntoView({ behavior: "smooth", block: "end" });
@@ -217,6 +252,7 @@ export function ChatView({ backend, account }: { backend: ChatBackend; account?:
         ...(uploadId ? { uploadId } : {}),
         idempotencyKey: requestKey.current,
         onProgress: setProgress,
+        onAccepted: (turnId, enabled) => { setActiveTurnId(turnId); setActiveTraceAvailable(enabled); },
       });
       const assistantMessages = messages.filter((m) => m.role !== "user");
       setConversations((list) =>
@@ -242,6 +278,8 @@ export function ChatView({ backend, account }: { backend: ChatBackend; account?:
     } finally {
       setBusy(false);
       setProgress("");
+      setActiveTurnId(undefined);
+      setActiveTraceAvailable(false);
       inFlight.current = false;
     }
   }
@@ -253,6 +291,11 @@ export function ChatView({ backend, account }: { backend: ChatBackend; account?:
         </div>
         <div className="header-actions">
           {account}
+          {backend.setAdvancedMode && (
+            <button className="icon-button" aria-label="Chat settings" title="Chat settings" onClick={() => setSettingsOpen(true)}>
+              <Settings2 size={20} />
+            </button>
+          )}
           <button
             className="icon-button"
             aria-label="Chat history"
@@ -309,6 +352,9 @@ export function ChatView({ backend, account }: { backend: ChatBackend; account?:
                         onReply={(s) => void send(s)}
                       />
                     ))}
+                    {advancedMode && message.role === 'assistant' && message.turnId && message.traceAvailable && (
+                      <TraceToggle turnId={message.turnId} openTraceId={openTraceId} setOpenTraceId={setOpenTraceId} events={traceEvents[message.turnId] ?? []} error={traceError[message.turnId]} />
+                    )}
                   </div>
                 </div>
               ))
@@ -318,11 +364,14 @@ export function ChatView({ backend, account }: { backend: ChatBackend; account?:
                 <div className="avatar agent-avatar">
                   <EthMark />
                 </div>
-                <div className="message-bubble thinking">
-                  <span />
-                  <span />
-                  <span />
-                  {progress || "Preparing your response"}
+                <div className="message-content">
+                  <div className="message-bubble thinking">
+                    <span /><span /><span />
+                    {progress || "Preparing your response"}
+                  </div>
+                  {advancedMode && activeTraceAvailable && activeTurnId && (
+                    <TraceToggle turnId={activeTurnId} openTraceId={openTraceId} setOpenTraceId={setOpenTraceId} events={traceEvents[activeTurnId] ?? []} error={traceError[activeTurnId]} />
+                  )}
                 </div>
               </div>
             )}
@@ -340,6 +389,20 @@ export function ChatView({ backend, account }: { backend: ChatBackend; account?:
           </div>
         )}
       </div>
+      {settingsOpen && (
+        <Modal title="Chat settings" onClose={() => setSettingsOpen(false)}>
+          <label className="advanced-mode-setting">
+            <span><strong>Advanced mode</strong><small>Show live pipeline activity under each assistant reply.</small></span>
+            <input type="checkbox" checked={advancedMode} onChange={async (event) => {
+              const enabled = event.currentTarget.checked;
+              setSettingsError("");
+              try { setAdvancedMode(await backend.setAdvancedMode!(enabled)); }
+              catch (error) { setSettingsError((error as Error).message); }
+            }} />
+          </label>
+          {settingsError && <p className="notice warn">{settingsError}</p>}
+        </Modal>
+      )}
       <div className="composer-wrap">
         {selectedFile && (
           <div className="row">
@@ -480,6 +543,35 @@ export function ChatView({ backend, account }: { backend: ChatBackend; account?:
           </button>
         </Modal>
       )}
+    </div>
+  );
+}
+
+function TraceToggle({ turnId, openTraceId, setOpenTraceId, events, error }: {
+  turnId: string;
+  openTraceId?: string;
+  setOpenTraceId: (turnId: string | undefined) => void;
+  events: TraceEvent[];
+  error?: string;
+}) {
+  const open = openTraceId === turnId;
+  return (
+    <div className="chat-trace">
+      <button type="button" className="chat-trace-toggle" aria-expanded={open} onClick={() => setOpenTraceId(open ? undefined : turnId)}>
+        <ChevronDown size={14} className={open ? 'open' : ''} />
+        {open ? 'Hide activity' : 'View activity'}
+      </button>
+      {open && <div className="chat-trace-events" aria-live="polite">
+        {events.length === 0 && !error && <p className="muted">Loading activity…</p>}
+        {error && <p className="notice warn">Could not load activity: {error}</p>}
+        {events.map((event) => (
+          <div className={`chat-trace-event ${event.status}`} key={event.id}>
+            <div className="chat-trace-heading"><span>{event.label}</span><small>{event.status === 'running' ? 'In progress' : event.status}</small></div>
+            {event.input && <div className="chat-trace-detail"><strong>Input</strong><pre>{event.input}</pre></div>}
+            {event.output && <div className="chat-trace-detail"><strong>Output</strong><pre>{event.output}</pre></div>}
+          </div>
+        ))}
+      </div>}
     </div>
   );
 }

@@ -388,6 +388,60 @@ describe('ChatService.history / cancel', () => {
     assert.throws(() => h.service.history(BOB, CHAT_A, 10), (e) => code(e) === 'CHAT_NOT_FOUND');
   });
 
+  test('history includes turnId, traceAvailable, and blocked replies in chronological order', () => {
+    const blockedTurn = '44444444-4444-4444-8444-444444444444';
+    const tracedTurn = '55555555-5555-4555-8555-555555555555';
+    const untracedTurn = '66666666-6666-4666-8666-666666666666';
+    const service = new ChatService({
+      runtime: {
+        handle: async () => ({ status: 'completed', runId: 'r', text: 'ok' }),
+        cancelWaiting: async () => null,
+        history: () => [
+          { role: 'user', content: 'q1', createdAt: 10, turnId: tracedTurn },
+          { role: 'assistant', content: 'a1', createdAt: 20, turnId: tracedTurn },
+          { role: 'user', content: 'q2', createdAt: 40, turnId: untracedTurn },
+          { role: 'assistant', content: 'a2', createdAt: 50, turnId: untracedTurn },
+        ],
+        close: async () => undefined,
+      },
+      firewall: { run: async (input) => verdict('ALLOW', input) },
+      firewallReady: () => true,
+      runs: new RunRegistry(),
+      vault: { listMappings: () => [] },
+      sessions: {
+        create: () => CHAT_A,
+        assertOwner(chatSessionId, userId) {
+          if (OWNERS.get(chatSessionId) !== userId) throw new HttpError(404, 'CHAT_NOT_FOUND');
+        },
+        list: () => [
+          { id: CHAT_A2, firstMessage: null, messageCount: 0, createdAt: 1, updatedAt: 2 },
+        ],
+      },
+      logger: createLogger({ level: 'fatal', pretty: false, fd: 2 }),
+      limits: { maxTextChars: 100, runTimeoutMs: 5_000, maxRunsPerUser: 5, maxPendingFirewall: 8 },
+      trace: {
+        hasTurn: (_u: string, _s: string, turnId: string) => turnId === tracedTurn,
+        blockedReplies: (_u: string, chatSessionId: string) => (chatSessionId === CHAT_A || chatSessionId === CHAT_A2
+          ? [{ turnId: blockedTurn, content: 'Blocked.', createdAt: 30 }]
+          : []),
+      } as never,
+    });
+
+    const messages = service.history(ALICE, CHAT_A, 10);
+    assert.deepEqual(messages.map((m) => [m.role, m.content, m.turnId, m.traceAvailable]), [
+      ['user', 'q1', tracedTurn, true],
+      ['assistant', 'a1', tracedTurn, true],
+      ['user', '[Message blocked by input firewall]', blockedTurn, undefined],
+      ['assistant', 'Blocked.', blockedTurn, true],
+      ['user', 'q2', untracedTurn, false],
+      ['assistant', 'a2', untracedTurn, false],
+    ]);
+
+    const chats = service.list(ALICE, 10);
+    assert.equal(chats[0]?.title, 'Blocked message');
+    assert.equal(chats[0]?.messageCount, 2);
+  });
+
   test('cancel stops a running turn', async () => {
     const h = harness();
     h.setAgent((_t, _h, { signal }) => new Promise((resolve) => {

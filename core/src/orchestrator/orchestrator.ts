@@ -24,6 +24,7 @@ import {
 } from './orchestrator.result.js';
 import { intentToTransactionRequests } from '../domain/transaction-request.js';
 import { RunTracer, type StageSpan } from './orchestrator.trace.js';
+import { chatTrace, type ChatTraceDetails } from '../chat/chat-trace.js';
 import { buildSimulationDigest } from './simulation-digest.js';
 import { buildSimulationSummary, type SimulationSummary } from './simulation-summary.js';
 import type {
@@ -125,7 +126,19 @@ export class Orchestrator {
     const requestId = safeRequestId(intent?.requestId);
     const runId = this.#newRunId();
     const hostOnly: HostOnlyRecord = { runId, requestId, steps: [] };
-    const trace = new RunTracer(this.#log, this.#now, runId, requestId);
+    let traceOutput: ((event: ChatTraceDetails) => void) | undefined;
+    if (context.turnId) {
+      try {
+        if (chatTrace.hasTurn(context.userId, context.sessionId, context.turnId)) {
+          const turnId = context.turnId;
+          traceOutput = (event) => {
+            try { chatTrace.append(context.userId, context.sessionId, turnId, event); }
+            catch (error) { this.#log?.warn({ err: error, runId }, 'chat trace event unavailable'); }
+          };
+        }
+      } catch (error) { this.#log?.warn({ err: error, runId }, 'chat trace unavailable'); }
+    }
+    const trace = new RunTracer(this.#log, this.#now, runId, requestId, traceOutput);
     const scope = createScope(requestId, hostOnly, trace);
     const started = this.#now();
     trace.runStarted();

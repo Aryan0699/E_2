@@ -19,6 +19,12 @@ export interface FirewallPlaceholder {
   readonly tag: Category;
 }
 
+export interface FirewallStageEvent {
+  readonly stage: string;
+  readonly status: 'running' | 'success' | 'failed';
+  readonly summary: Readonly<Record<string, unknown>>;
+}
+
 export interface FirewallResult {
   readonly traceId: string;
   readonly promptId: string;

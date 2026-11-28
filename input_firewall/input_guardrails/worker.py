@@ -96,7 +96,7 @@ def _log(level: int, msg: str, **fields) -> None:
     logger.log(level, msg, extra={'fields': fields})
 
 
-def _instrument_stages(pipeline) -> None:
+def _instrument_stages(pipeline, channel=None) -> None:
     """Log timing and safe metadata for preparation, classification, and commit."""
     summaries = (
         ('stage1', 'run', 'STAGE_1_CANONICALIZATION', lambda r: {
@@ -119,19 +119,29 @@ def _instrument_stages(pipeline) -> None:
         def run(*args, _original=original, _label=label, _summarize=summarize, **kwargs):
             started = monotonic()
             _log(logging.DEBUG, 'stage started', stage=_label)
+            request_id = getattr(pipeline, '_trace_request_id', None)
+            if channel is not None and request_id is not None:
+                channel.emit('stage.progress', {'request_id': request_id, 'stage': _label, 'status': 'running', 'summary': {}})
             try:
                 result = _original(*args, **kwargs)
             except GuardrailError as exc:
                 _log(logging.WARNING, 'stage failed', stage=_label, reason_code=exc.code,
                      duration_ms=round((monotonic() - started) * 1000, 3))
+                if channel is not None and request_id is not None:
+                    channel.emit('stage.progress', {'request_id': request_id, 'stage': _label, 'status': 'failed', 'summary': {'reason_code': exc.code}})
                 raise
             except Exception as exc:
                 _log(logging.ERROR, 'stage crashed', stage=_label,
                      error_type=type(exc).__name__,
                      duration_ms=round((monotonic() - started) * 1000, 3))
+                if channel is not None and request_id is not None:
+                    channel.emit('stage.progress', {'request_id': request_id, 'stage': _label, 'status': 'failed', 'summary': {'reason_code': 'STAGE_FAILED'}})
                 raise
+            summary = _summarize(result)
             _log(logging.INFO, 'stage completed', stage=_label,
-                 duration_ms=round((monotonic() - started) * 1000, 3), **_summarize(result))
+                 duration_ms=round((monotonic() - started) * 1000, 3), **summary)
+            if channel is not None and request_id is not None:
+                channel.emit('stage.progress', {'request_id': request_id, 'stage': _label, 'status': 'success', 'summary': summary})
             return result
 
         setattr(stage, method, run)
@@ -203,7 +213,7 @@ def _build_pipeline(settings: Settings, worker: WorkerSettings, channel: StdioCh
     else:
         components['injection_classifier'] = {'status': 'lazy'}
 
-    _instrument_stages(pipeline)
+    _instrument_stages(pipeline, channel)
     return pipeline, components
 
 
@@ -223,14 +233,18 @@ def _handle(pipeline, components: dict, message: dict) -> tuple[dict | None, str
         started = monotonic()
         _log(logging.INFO, 'process started', prompt_id=params.get('prompt_id'),
              source=params.get('source'))
-        response = pipeline.process(
-            prompt_id=params.get('prompt_id'),
-            session_id=params.get('session_id'),
-            prompt=params.get('prompt'),
-            source=params.get('source'),
-            user_id=params.get('user_id'),
-            wallet_address=params.get('wallet_address'),
-        )
+        pipeline._trace_request_id = message.get('id')
+        try:
+            response = pipeline.process(
+                prompt_id=params.get('prompt_id'),
+                session_id=params.get('session_id'),
+                prompt=params.get('prompt'),
+                source=params.get('source'),
+                user_id=params.get('user_id'),
+                wallet_address=params.get('wallet_address'),
+            )
+        finally:
+            pipeline._trace_request_id = None
         _log(logging.INFO, 'process finished', prompt_id=response.prompt_id,
              trace_id=response.trace_id, verdict=response.verdict,
              reason_code=response.reason_code, blocking_stage=response.blocking_stage,

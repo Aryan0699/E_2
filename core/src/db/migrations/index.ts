@@ -934,4 +934,23 @@ export const APP_MIGRATIONS: readonly Migration[] = [
         BEGIN SELECT RAISE(ABORT, 'autopay_audit is append-only'); END;
     `),
   },
+  {
+    version: 35,
+    name: 'chat_advanced_trace',
+    up: (db) => db.exec(`
+      ALTER TABLE users ADD COLUMN advanced_mode_enabled INTEGER NOT NULL DEFAULT 0 CHECK (advanced_mode_enabled IN (0, 1));
+      ALTER TABLE agent_messages ADD COLUMN turn_id TEXT;
+      CREATE INDEX agent_messages_turn ON agent_messages(session_id, turn_id, id);
+      CREATE TABLE chat_trace_events (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id TEXT NOT NULL REFERENCES users(user_id),
+        chat_session_id TEXT NOT NULL REFERENCES agent_sessions(id) ON DELETE CASCADE,
+        turn_id TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        payload_json TEXT NOT NULL CHECK (json_valid(payload_json)),
+        created_at INTEGER NOT NULL
+      );
+      CREATE INDEX chat_trace_turn ON chat_trace_events(user_id, chat_session_id, turn_id, id);
+    `),
+  },
 ];

@@ -42,6 +42,7 @@ interface Pending {
   readonly resolve: (value: unknown) => void;
   readonly reject: (error: Error) => void;
   readonly timer: NodeJS.Timeout;
+  readonly onEvent?: (event: { stage: string; status: 'running' | 'success' | 'failed'; summary: Record<string, unknown> }) => void;
 }
 
 type Child = ChildProcessByStdio<Writable, Readable, Readable>;
@@ -134,7 +135,8 @@ export class PythonWorker {
   }
 
   /** Send a request to the worker and validate the result with `schema`. */
-  call<T>(method: string, params: Record<string, unknown>, schema: z.ZodType<T>, timeoutMs: number): Promise<T> {
+  call<T>(method: string, params: Record<string, unknown>, schema: z.ZodType<T>, timeoutMs: number,
+    onEvent?: Pending['onEvent']): Promise<T> {
     if (this.#state !== 'ready' || !this.#child) {
       return Promise.reject(new FirewallError('WORKER_NOT_READY', `Worker is ${this.#state}`));
     }
@@ -147,7 +149,7 @@ export class PythonWorker {
         // A stuck pipeline would block every later request: fail closed and recycle.
         void this.#terminate();
       }, timeoutMs);
-      this.#pending.set(id, { method, resolve, reject, timer });
+      this.#pending.set(id, { method, resolve, reject, timer, ...(onEvent ? { onEvent } : {}) });
       try {
         this.#send({ kind: 'request', id, method, params });
       } catch (error) {
@@ -265,6 +267,17 @@ export class PythonWorker {
       const fatal = FatalEventData.safeParse(message.data);
       this.#fatal = fatal.success ? fatal.data : { component: 'unknown', reason_code: 'UNKNOWN' };
       this.#logger.error(this.#fatal, 'python worker reported a fatal startup error');
+    } else if (message.event === 'stage.progress') {
+      const data = message.data;
+      if (typeof data.request_id === 'string' && typeof data.stage === 'string' &&
+          (data.status === 'running' || data.status === 'success' || data.status === 'failed') &&
+          data.summary !== null && typeof data.summary === 'object' && !Array.isArray(data.summary)) {
+        try {
+          this.#pending.get(data.request_id)?.onEvent?.({ stage: data.stage, status: data.status, summary: data.summary as Record<string, unknown> });
+        } catch (error) {
+          this.#logger.warn({ err: error }, 'firewall stage listener failed');
+        }
+      }
     } else {
       this.#logger.debug({ event: message.event }, 'unhandled worker event');
     }

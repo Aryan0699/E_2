@@ -239,6 +239,23 @@ class ReorderedPipelineTests(unittest.TestCase):
         self.assertEqual(completed[3]['injection_score'], .90)
         self.assertEqual(len(vault.rows), 0)
 
+    def test_worker_emits_live_stage_progress_without_prompt_values(self):
+        pipeline, _, _, _, _ = self.pipeline(.01)
+        class Channel:
+            def __init__(self):
+                self.events = []
+            def emit(self, event, data):
+                self.events.append((event, data))
+        channel = Channel()
+        _instrument_stages(pipeline, channel)
+        pipeline._trace_request_id = 'request-1'
+        pipeline.process('p1', 's1', 'Send 5 ETH to alice.eth', 'USER', 'u1')
+        self.assertTrue(channel.events)
+        self.assertEqual(channel.events[0][1]['stage'], 'STAGE_1_CANONICALIZATION')
+        self.assertEqual(channel.events[0][1]['status'], 'running')
+        self.assertTrue(all(data['request_id'] == 'request-1' for _, data in channel.events))
+        self.assertNotIn('alice.eth', repr(channel.events))
+
     def test_threshold_one_never_blocks_even_at_score_one(self):
         with patch.dict(THRESHOLDS, {Source.USER: (.50, 1.0), Source.EXTERNAL: (.30, 1.0)}):
             for source in ('USER', 'EXTERNAL'):

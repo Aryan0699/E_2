@@ -5,6 +5,11 @@
 
 import { z } from 'zod';
 import type { ChatService } from '../../../chat/chat.service.js';
+import { chatTrace } from '../../../chat/chat-trace.js';
+import { assertChatOwner } from '../../../chat/chat-sessions.js';
+import { isTerminal } from '../../../domain/execution-ticket.js';
+import type { ExecutionService } from '../../../execution/index.js';
+import { hostContextOf } from './ticket.handlers.js';
 import { defineHandler, type MessageHandler } from '../dispatcher.js';
 import { HttpError } from '../../errors.js';
 
@@ -14,11 +19,13 @@ export interface AutopayArmer {
 }
 
 const ChatId = z.uuid();
+const traceKey = (turnId: string) => `chat-trace:${turnId}`;
 
 export function chatHandlers(
   chat: ChatService,
   limits: { readonly maxTextChars: number },
   autopay?: AutopayArmer,
+  execution?: Pick<ExecutionService, 'getTicket'>,
 ): MessageHandler[] {
   return [
     defineHandler({
@@ -82,6 +89,74 @@ export function chatHandlers(
       handle({ conn, session, payload, messageId }) {
         const messages = chat.history(session.userId, payload.chatSessionId, payload.limit);
         conn.send({ type: 'chat.history.result', replyTo: messageId, chatSessionId: payload.chatSessionId, messages });
+      },
+    }),
+
+    defineHandler({
+      type: 'chat.settings.get', allowed: ['user'], schema: z.strictObject({}),
+      handle({ conn, session, messageId }) {
+        conn.send({ type: 'chat.settings.result', replyTo: messageId, advancedMode: chatTrace.enabled(session.userId) });
+      },
+    }),
+    defineHandler({
+      type: 'chat.settings.set', allowed: ['user'], schema: z.strictObject({ advancedMode: z.boolean() }),
+      handle({ conn, session, payload, messageId }) {
+        chatTrace.setEnabled(session.userId, payload.advancedMode);
+        conn.send({ type: 'chat.settings.result', replyTo: messageId, advancedMode: payload.advancedMode });
+      },
+    }),
+    defineHandler({
+      type: 'chat.trace.subscribe', allowed: ['user'],
+      schema: z.strictObject({ chatSessionId: ChatId, turnId: ChatId, after: z.int().min(0).default(0) }),
+      handle({ conn, session, payload, messageId }) {
+        assertChatOwner(payload.chatSessionId, session.userId);
+        const key = traceKey(payload.turnId);
+        if (!conn.hasSubscription(key)) {
+          if (conn.subscriptionCount('chat-trace:') >= 20) throw new Error('Too many open chat traces');
+          let latest = payload.after;
+          const stopLocal = chatTrace.subscribe(session.userId, payload.chatSessionId, payload.turnId, (event) => {
+            conn.send({ type: 'chat.trace', turnId: payload.turnId, event });
+          });
+          // The orchestrator runs in the MCP process and writes to the same encrypted database.
+          // Poll only while this dropdown is open; local chat events still push immediately.
+          const timer = setInterval(() => {
+            try {
+              for (const event of chatTrace.list(session.userId, payload.chatSessionId, payload.turnId, latest)) {
+                latest = event.id;
+                conn.send({ type: 'chat.trace', turnId: payload.turnId, event });
+              }
+            } catch (error) { conn.logger.warn({ err: error }, 'chat trace stream unavailable'); }
+          }, 300);
+          timer.unref();
+          conn.addSubscription(key, () => { clearInterval(timer); stopLocal(); });
+        }
+        const ticketId = chatTrace.ticketId(session.userId, payload.chatSessionId, payload.turnId);
+        if (ticketId && execution) {
+          const snapshot = execution.getTicket(ticketId, hostContextOf(session));
+          if (snapshot.ok) {
+            const latest = snapshot.ticket;
+            if (!isTerminal(latest.status)) {
+              chatTrace.watchTicket(ticketId, { userId: session.userId, sessionId: payload.chatSessionId, turnId: payload.turnId });
+            }
+            const output = `Steps confirmed: ${latest.executedSteps}/${latest.stepCount}${latest.reasonCode ? `; reason: ${latest.reasonCode}` : ''}`;
+            const label = `Transaction ${latest.status.replaceAll('_', ' ')}`;
+            const last = chatTrace.latestExecution(session.userId, payload.chatSessionId, payload.turnId);
+            if (last?.label !== label || last.output !== output) {
+              chatTrace.append(session.userId, payload.chatSessionId, payload.turnId, {
+                kind: 'execution', label, output, ticketId,
+                status: latest.status === 'succeeded' ? 'success' : isTerminal(latest.status) ? 'failed' : 'running',
+              });
+            }
+          }
+        }
+        conn.send({ type: 'chat.trace.snapshot', replyTo: messageId, turnId: payload.turnId, events: chatTrace.list(session.userId, payload.chatSessionId, payload.turnId, payload.after) });
+      },
+    }),
+    defineHandler({
+      type: 'chat.trace.unsubscribe', allowed: ['user'], schema: z.strictObject({ turnId: ChatId }),
+      handle({ conn, payload, messageId }) {
+        conn.removeSubscription(traceKey(payload.turnId));
+        conn.send({ type: 'chat.trace.unsubscribed', replyTo: messageId, turnId: payload.turnId });
       },
     }),
 

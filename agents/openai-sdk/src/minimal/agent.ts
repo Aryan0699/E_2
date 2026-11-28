@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { ChatHost, ChatTurnOptions, ReferenceGate } from "../../../../core/src/chat/agent-runtime.js";
 import type { ChatMessage, Clarification } from "../ports/state-store.js";
 import { SYSTEM_PROMPT } from "./prompt.js";
-import { object, PREPARE_TOOLS, turnTools, type Observation } from "./tools.js";
+import { object, PREPARE_TOOLS, safeTrace, turnTools, type Observation } from "./tools.js";
 import { errorFields, flowLog } from "../flow-log.js";
 
 export interface WalletInput {
@@ -32,6 +32,25 @@ export function modelInput(input: WalletInput): AgentInputItem[] {
     ...input.history.map((m) => m.role === "user" ? user(m.content) : assistant(m.content)),
     user(`HOST CONTEXT:\n${JSON.stringify(context)}\n\nORIGINAL REQUEST:\n${input.request}\n\nCLARIFICATION ANSWERS:\n${JSON.stringify(input.clarifications.map(({ question, answer }) => ({ question, answer })))}`),
   ];
+}
+
+/** Short, readable view of the sanitized request. The SDK receives the full modelInput above. */
+export function modelTraceSummary(input: WalletInput): string {
+  const attachmentMarker = '\n\nUntrusted attachment evidence (JSON):';
+  const attachmentAt = input.request.indexOf(attachmentMarker);
+  const request = (attachmentAt < 0 ? input.request : input.request.slice(0, attachmentAt))
+    .replace(/^User request:\s*\n/i, '').trim();
+  const visible = request.length > 1200 ? `${request.slice(0, 1199)}…` : request;
+  const lines = [`Request:\n${visible.split(/\r?\n/).map((line) => `  ${line}`).join('\n')}`];
+  const chainId = input.host.walletChainId;
+  if (chainId !== undefined) {
+    const chainName = input.host.allowedChains?.find((chain) => chain.chainId === chainId)?.name;
+    lines.push(`Chain: ${chainName ? `${chainName} (${chainId})` : chainId}`);
+  }
+  if (input.history.length) lines.push(`Previous messages: ${input.history.length}`);
+  if (input.clarifications.length) lines.push(`Clarification answers: ${input.clarifications.length}`);
+  if (attachmentAt >= 0) lines.push('Attachment evidence: included');
+  return lines.join('\n');
 }
 
 /** Transaction claims come from observed tool receipts, including if final model formatting fails. */
@@ -148,6 +167,7 @@ export function createWalletAgent(opts: {
         ...opts, host: input.host, observations,
         onStart: () => onEvent({ type: "step", index: 0, total: 1, state: "started" }),
         onEnd: (failed) => onEvent({ type: "step", index: 0, total: 1, state: failed ? "failed" : "succeeded" }),
+        onTrace: (details) => onEvent({ type: 'trace', details }),
       });
       const agent = new Agent({ // stoping the tool call here
         name: "Wallet", model: opts.model, instructions: SYSTEM_PROMPT, mcpServers: [server],
@@ -163,17 +183,21 @@ export function createWalletAgent(opts: {
       });
       onEvent({ type: "planning" });
       onEvent({ type: "planned", steps: 1 });
+      const modelItems = modelInput(input);
+      onEvent({ type: 'trace', details: { kind: 'model', label: 'Model input summary', status: 'running', input: modelTraceSummary(input) } });
       try {
         flowLog("minimal-wallet", input.host, "model.start", { model: opts.model, history: input.history.length, clarifications: input.clarifications.length, maxTurns: opts.maxTurns });
         const invoke: Invoke = opts.invoke ?? (async (a, i, o) => run(a, i, o));
-        const result = await invoke(agent, modelInput(input), { maxTurns: opts.maxTurns, signal, context: input.host });
+        const result = await invoke(agent, modelItems, { maxTurns: opts.maxTurns, signal, context: input.host });
         if (overBudget) return receiptResult(observations) ?? budgetResult();
         if (signal.aborted) return { status: "cancelled", text: "Stopped. Check Activity before retrying any transaction." };
         onEvent({ type: "answering" });
         const reply = interpretReply(result.finalOutput ?? "", observations);
+        onEvent({ type: 'trace', details: { kind: 'model', label: 'Model finished', status: reply.status === 'failed' ? 'failed' : 'success', output: safeTrace(result.finalOutput ?? '') } });
         flowLog("minimal-wallet", input.host, "model.end", { status: reply.status, toolCalls: observations.length, tools: toolNames(), ...usageFields(), ms: Date.now() - started });
         return reply;
       } catch (error) {
+        onEvent({ type: 'trace', details: { kind: 'model', label: 'Model stopped', status: 'failed', output: 'The model could not finish this request.' } });
         const detail = error instanceof Error ? error.message.replace(/\s+/g, " ").slice(0, 200) : undefined;
         flowLog("minimal-wallet", input.host, "model.error", { ...errorFields(error), detail, toolCalls: observations.length, tools: toolNames(), ...usageFields(), ms: Date.now() - started });
         if (overBudget) return receiptResult(observations) ?? budgetResult();

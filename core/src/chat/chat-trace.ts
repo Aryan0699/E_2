@@ -1,0 +1,101 @@
+import { execute, query, queryOne } from '../db/index.js';
+
+/** User-facing events only. Never put vault values, credentials, or raw provider responses here. */
+export interface ChatTraceEvent {
+  readonly id: number;
+  readonly turnId: string;
+  readonly kind: string;
+  readonly label: string;
+  readonly status: 'running' | 'success' | 'warning' | 'failed';
+  readonly input?: string;
+  readonly output?: string;
+  readonly stepIndex?: number;
+  readonly ticketId?: string;
+  readonly createdAt: number;
+}
+
+export type ChatTraceDetails = Omit<ChatTraceEvent, 'id' | 'turnId' | 'createdAt'>;
+const MAX_DETAIL = 4000;
+const trim = (value: string | undefined): string | undefined => value?.slice(0, MAX_DETAIL);
+const listeners = new Map<string, Set<(event: ChatTraceEvent) => void>>();
+const key = (userId: string, sessionId: string, turnId: string) => `${userId}:${sessionId}:${turnId}`;
+let onTicket: ((ticketId: string, scope: { userId: string; sessionId: string; turnId: string }) => void) | undefined;
+
+export const chatTrace = {
+  enabled(userId: string): boolean {
+    return queryOne<{ advanced_mode_enabled: number }>('SELECT advanced_mode_enabled FROM users WHERE user_id = ?', [userId])?.advanced_mode_enabled === 1;
+  },
+  setEnabled(userId: string, enabled: boolean): void {
+    execute('UPDATE users SET advanced_mode_enabled = ? WHERE user_id = ?', [enabled ? 1 : 0, userId]);
+  },
+  start(userId: string, sessionId: string, turnId: string): boolean {
+    if (!this.enabled(userId)) return false;
+    this.append(userId, sessionId, turnId, { kind: 'turn', label: 'Request received', status: 'running' });
+    return true;
+  },
+  append(userId: string, sessionId: string, turnId: string, details: ChatTraceDetails): ChatTraceEvent {
+    const createdAt = Date.now();
+    const payload = {
+      kind: details.kind, label: details.label, status: details.status,
+      ...(details.input === undefined ? {} : { input: trim(details.input)! }),
+      ...(details.output === undefined ? {} : { output: trim(details.output)! }),
+      ...(details.stepIndex === undefined ? {} : { stepIndex: details.stepIndex }),
+      ...(details.ticketId === undefined ? {} : { ticketId: details.ticketId }),
+    };
+    const result = execute(
+      'INSERT INTO chat_trace_events (user_id, chat_session_id, turn_id, kind, payload_json, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+      [userId, sessionId, turnId, details.kind, JSON.stringify(payload), createdAt],
+    );
+    const event: ChatTraceEvent = { id: Number(result.lastInsertRowid), turnId, createdAt, ...payload };
+    for (const listener of listeners.get(key(userId, sessionId, turnId)) ?? []) listener(event);
+    if (details.kind === 'ticket' && details.ticketId) onTicket?.(details.ticketId, { userId, sessionId, turnId });
+    return event;
+  },
+  onTicket(listener: typeof onTicket): void { onTicket = listener; },
+  watchTicket(ticketId: string, scope: { userId: string; sessionId: string; turnId: string }): void {
+    onTicket?.(ticketId, scope);
+  },
+  list(userId: string, sessionId: string, turnId: string, after = 0): ChatTraceEvent[] {
+    const rows = query<{ id: number; payload_json: string; created_at: number }>(
+      'SELECT id, payload_json, created_at FROM chat_trace_events WHERE user_id = ? AND chat_session_id = ? AND turn_id = ? AND id > ? ORDER BY id LIMIT 500',
+      [userId, sessionId, turnId, after],
+    );
+    return rows.map((row) => ({ id: row.id, turnId, createdAt: row.created_at, ...JSON.parse(row.payload_json) as ChatTraceDetails }));
+  },
+  subscribe(userId: string, sessionId: string, turnId: string, listener: (event: ChatTraceEvent) => void): () => void {
+    const id = key(userId, sessionId, turnId);
+    const group = listeners.get(id) ?? new Set();
+    group.add(listener);
+    listeners.set(id, group);
+    return () => { group.delete(listener); if (!group.size) listeners.delete(id); };
+  },
+  hasTurn(userId: string, sessionId: string, turnId: string): boolean {
+    return Boolean(queryOne('SELECT 1 FROM chat_trace_events WHERE user_id = ? AND chat_session_id = ? AND turn_id = ? LIMIT 1', [userId, sessionId, turnId]));
+  },
+  ticketId(userId: string, sessionId: string, turnId: string): string | undefined {
+    const row = queryOne<{ payload_json: string }>(
+      "SELECT payload_json FROM chat_trace_events WHERE user_id = ? AND chat_session_id = ? AND turn_id = ? AND kind = 'ticket' ORDER BY id DESC LIMIT 1",
+      [userId, sessionId, turnId],
+    );
+    return row ? (JSON.parse(row.payload_json) as ChatTraceDetails).ticketId : undefined;
+  },
+  latestExecution(userId: string, sessionId: string, turnId: string): ChatTraceDetails | undefined {
+    const row = queryOne<{ payload_json: string }>(
+      "SELECT payload_json FROM chat_trace_events WHERE user_id = ? AND chat_session_id = ? AND turn_id = ? AND kind = 'execution' ORDER BY id DESC LIMIT 1",
+      [userId, sessionId, turnId],
+    );
+    return row ? JSON.parse(row.payload_json) as ChatTraceDetails : undefined;
+  },
+  blockedReplies(userId: string, sessionId: string): { turnId: string; content: string; createdAt: number }[] {
+    const rows = query<{ turn_id: string; payload_json: string; created_at: number }>(
+      "SELECT turn_id, payload_json, created_at FROM chat_trace_events WHERE user_id = ? AND chat_session_id = ? AND kind = 'reply' ORDER BY id",
+      [userId, sessionId],
+    );
+    return rows.flatMap((row) => {
+      const details = JSON.parse(row.payload_json) as ChatTraceDetails;
+      return details.label === 'Request blocked' && details.output
+        ? [{ turnId: row.turn_id, content: details.output, createdAt: row.created_at }]
+        : [];
+    });
+  },
+};

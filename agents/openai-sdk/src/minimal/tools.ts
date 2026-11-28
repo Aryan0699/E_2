@@ -1,5 +1,5 @@
 import type { MCPServer } from "@openai/agents";
-import type { ChatHost, ReferenceGate } from "../../../../core/src/chat/agent-runtime.js";
+import type { ChatEvent, ChatHost, ReferenceGate } from "../../../../core/src/chat/agent-runtime.js";
 import { withHostMeta, withReferenceGate } from "../adapters/resolving-mcp-server.js";
 import { errorFields, flowLog, toolResultFields } from "../flow-log.js";
 
@@ -34,6 +34,11 @@ export function object(value: unknown): Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
 }
 const resultContent = (value: unknown): Content => [{ type: "text", text: JSON.stringify(value) }];
+export const safeTrace = (value: unknown): string => {
+  const hiddenKeys = /secret|password|private.?key|api.?key|authorization|access.?token|refresh.?token|signature|mnemonic|seed.?phrase/i;
+  const cleaned = JSON.stringify(value, (key, item) => hiddenKeys.test(key) ? '[redacted]' : item);
+  return (cleaned ?? String(value)).replace(/\b0x[0-9a-fA-F]{64}\b/g, '[redacted]').slice(0, 4000);
+};
 function mapStrings(value: unknown, fn: (text: string) => string): unknown {
   if (typeof value === "string") return fn(value);
   if (Array.isArray(value)) return value.map((v) => mapStrings(v, fn));
@@ -59,6 +64,7 @@ export function walletReferences(base: ReferenceGate, host: ChatHost): Reference
 export function turnTools(opts: {
   server: MCPServer; references: ReferenceGate; host: ChatHost; allowedTools: readonly string[];
   observations: Observation[]; onStart(): void; onEnd(failed: boolean): void;
+  onTrace?(details: Extract<ChatEvent, { type: 'trace' }>['details']): void;
 }): MCPServer & { clearBuffer(): void } {
   const { server, host, observations } = opts;
   const allowed = new Set(opts.allowedTools);
@@ -182,7 +188,16 @@ export function turnTools(opts: {
     name: server.name, cacheToolsList: false,
     connect: () => server.connect(), close: async () => {},
     invalidateToolsCache: () => server.invalidateToolsCache(),
-    listTools: async () => (await server.listTools()).filter((t) => allowed.has(t.name)),
+    listTools: async () => (await server.listTools()).filter((t) => allowed.has(t.name)).map((tool) => {
+      if (tool.name !== 'propose_transaction') return tool;
+      const schema = object(tool.inputSchema);
+      const { steps: _steps, ...properties } = object(schema.properties);
+      return { ...tool, inputSchema: {
+        ...schema,
+        properties,
+        required: Array.isArray(schema.required) ? schema.required.filter((field) => field !== 'steps') : [],
+      } as typeof tool.inputSchema };
+    }),
     async callTool(name, args, meta, options) {
       if (!allowed.has(name)) return resultContent({ error: { code: "TOOL_NOT_ALLOWED", message: "This tool is not enabled." } });
       if (BUILDER_TOOLS.has(name)) {
@@ -247,6 +262,7 @@ export function turnTools(opts: {
       const started = Date.now();
       // Args as the model wrote them, before host placeholder resolution (placeholders, not raw values).
       flowLog("minimal-wallet", host, "tool.start", { tool: name, args: JSON.stringify(args ?? {}) });
+      opts.onTrace?.({ kind: 'tool', label: `${name} called`, status: 'running', input: safeTrace(args ?? {}) });
       opts.onStart();
       try {
         const content = await scoped.callTool(name, args, meta, options);
@@ -255,10 +271,27 @@ export function turnTools(opts: {
         const failed = Boolean(r.error) || (PREPARE_TOOLS.has(name) && !["awaiting_signature", "simulation_passed"].includes(String(r.status)));
         observations.push({ tool: name, result, failed });
         flowLog("minimal-wallet", host, failed ? "tool.failed" : "tool.end", { tool: name, ...toolResultFields(result), ms: Date.now() - started });
+        opts.onTrace?.({ kind: 'tool', label: `${name} ${failed ? 'failed' : 'completed'}`, status: failed ? 'failed' : 'success', output: safeTrace(result), ...(typeof r.ticketId === 'string' ? { ticketId: r.ticketId } : {}) });
+        if (name === 'propose_transaction') {
+          const simulation = object(r.simulation);
+          for (const step of Array.isArray(simulation.steps) ? simulation.steps : []) {
+            const report = object(step);
+            opts.onTrace?.({
+              kind: 'simulation', label: `Transaction ${String(report.stepIndex ?? '?')} simulated`,
+              status: report.status === 'success' ? 'success' : 'failed',
+              output: safeTrace(report),
+              ...(typeof report.stepIndex === 'number' ? { stepIndex: report.stepIndex } : {}),
+            });
+          }
+          if (r.status === 'awaiting_signature' && typeof r.ticketId === 'string') {
+            opts.onTrace?.({ kind: 'ticket', label: 'Wallet approval requested', status: 'running', ticketId: r.ticketId, output: 'The prepared transactions are ready for your review.' });
+          }
+        }
         opts.onEnd(failed);
         return content;
       } catch (error) {
         flowLog("minimal-wallet", host, "tool.error", { tool: name, ...errorFields(error), ms: Date.now() - started });
+        opts.onTrace?.({ kind: 'tool', label: `${name} failed`, status: 'failed', output: 'The tool call could not finish.' });
         // Do not expose transport exceptions (potentially URLs/credentials) to the model or chat transcript.
         observations.push({ tool: name, failed: true, result: { error: { code: "TOOL_TRANSPORT_FAILED" } } });
         opts.onEnd(true);

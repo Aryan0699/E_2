@@ -8,6 +8,7 @@ export interface ChatMessage {
   role: MessageRole;
   content: string;
   createdAt: number; // epoch ms
+  turnId?: string;
 }
 
 export interface PlanStep {
@@ -79,7 +80,7 @@ export interface RunMeta {
 export interface StateStore {
   ensureSession(sessionId: string): void;
   /** Only user prompts, final answers, and the agent's questions. Never raw tool output. */
-  appendMessage(sessionId: string, role: MessageRole, content: string, runId?: string): void;
+  appendMessage(sessionId: string, role: MessageRole, content: string, runId?: string, turnId?: string): void;
   /** Last `limit` messages, oldest first. */
   loadRecentMessages(sessionId: string, limit: number): ChatMessage[];
 

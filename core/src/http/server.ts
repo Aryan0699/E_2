@@ -5,6 +5,7 @@ import { Auth } from '../auth.js';
 import type { ChatAgentRuntime, CreateChatAgentRuntime, ReferenceGate } from '../chat/agent-runtime.js';
 import { createReferenceGate } from '../chat/reference-gate.js';
 import { ChatService } from '../chat/chat.service.js';
+import { chatTrace } from '../chat/chat-trace.js';
 import { assertChatOwner, createChatSession, listChatSessions, recoverInterruptedRuns } from '../chat/chat-sessions.js';
 import { initDatabase } from '../db/index.js';
 import type { Logger } from '../logger/logger.js';
@@ -12,6 +13,7 @@ import { ConfigError, loadConfig, setConfig, type AppConfig } from '../config/en
 import { createFirewallContainer } from '../container.js';
 import { closeDatabase } from '../db/index.js';
 import { createConfiguredExecutionVerifier, createExecutionService, createInProcessExecutionEvents } from '../execution/index.js';
+import { isTerminal } from '../domain/execution-ticket.js';
 import { executionTicketStore } from '../repositories/execution-tickets/index.js';
 import { createLogger, setLogger } from '../logger/logger.js';
 import { userPolicyStore } from '../repositories/user-policy.repository.js';
@@ -134,6 +136,7 @@ async function main(): Promise<void> {
     limits: config.chat,
     uploads,
     policy: userPolicyStore,
+    trace: chatTrace,
   });
   // Execution tickets: the service (review, claim, report a step, reject) and the event bus every change is
   // published on (pushed to clients over the WebSocket). Verification is frontend-driven via ticket.verify_step.
@@ -146,6 +149,20 @@ async function main(): Promise<void> {
     logger,
   });
   const execution = { service: executionService, events: executionEvents };
+  const ticketListeners = new Map<string, () => void>();
+  chatTrace.onTicket((ticketId, scope) => {
+    if (ticketListeners.has(ticketId)) return;
+    const stop = executionEvents.subscribe(ticketId, (update) => {
+      if (update.ticket.userId !== scope.userId) return;
+      chatTrace.append(scope.userId, scope.sessionId, scope.turnId, {
+        kind: 'execution', label: `Transaction ${update.ticket.status.replaceAll('_', ' ')}`,
+        status: update.ticket.status === 'succeeded' ? 'success' : isTerminal(update.ticket.status) ? 'failed' : 'running',
+        ticketId, output: `Steps confirmed: ${update.ticket.executedSteps}/${update.ticket.stepCount}${update.ticket.reasonCode ? `; reason: ${update.ticket.reasonCode}` : ''}`,
+      });
+      if (isTerminal(update.ticket.status)) { stop(); ticketListeners.delete(ticketId); }
+    });
+    ticketListeners.set(ticketId, stop);
+  });
 
   // Autopay: the keystore is the only place an autopay key is decrypted, and it lives in this process only.
   const autopayUsers = new DbUserStore();
@@ -219,7 +236,7 @@ async function main(): Promise<void> {
     allowedOrigins: config.http.allowedOrigins,
     maxPayload: config.firewall.maxMessageBytes,
     handlers: [
-      ...chatHandlers(chat, config.chat, autopay?.arming),
+      ...chatHandlers(chat, config.chat, autopay?.arming, executionService),
       ...createTicketHandlers({ service: execution.service, events: execution.events }),
     ],
   });

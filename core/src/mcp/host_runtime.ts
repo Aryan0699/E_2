@@ -132,7 +132,8 @@ export function resolveCallIdentity(fallback: HostIdentity | undefined): HostIde
   const host = currentCallHost();
   if (host) {
     const walletId = host.walletAddress?.toLowerCase() ?? host.userId;
-    const context: HostContext = Object.freeze({ userId: host.userId, sessionId: host.chatSessionId, walletId, source: "USER" });
+    const context: HostContext = Object.freeze({ userId: host.userId, sessionId: host.chatSessionId, walletId, source: "USER",
+      ...(host.turnId ? { turnId: host.turnId } : {}) });
     const account = host.walletAddress
       ? ExecutionAccountSchema.parse({ type: "eoa", address: host.walletAddress.toLowerCase() })
       : undefined;
