@@ -5,6 +5,7 @@ import type {
   ExecutionTicketStatus,
 } from '../domain/execution-ticket.js';
 import type { TransactionRequest } from '../domain/transaction-request.js';
+import type { TokenSpending } from './token-spending.js';
 
 /**
  * Narrow dependency interfaces for the execution service. The service never imports SQLite or an RPC client
@@ -40,6 +41,7 @@ export interface ExecutionTicketStore {
     readonly txHash: string;
     readonly blockNumber: string;
     readonly nonce: number;
+    readonly tokenSpending?: TokenSpending;
     readonly reasonCode?: string;
     readonly now?: number;
   }): void;
@@ -77,6 +79,7 @@ export type MismatchField =
 export type Verification =
   | {
     readonly kind: 'confirmed' | 'reverted';
+    readonly tokenSpending?: TokenSpending;
     /** The mined transaction's hash: differs from the reported one when the wallet replaced it (speed up). */
     readonly txHash: `0x${string}`;
     readonly blockNumber: string;

@@ -13,6 +13,7 @@ import type { TransactionRequest } from '../../domain/transaction-request.js';
 import type { SimulationSummary } from '../../orchestrator/simulation-summary.js';
 import type { StepPlan } from '../../orchestrator/orchestrator.result.js';
 import type { ExecutionTicketStore } from '../../execution/execution.types.js';
+import type { TokenSpending } from '../../execution/token-spending.js';
 import type { HostContext, OrchestratorRun } from '../../orchestrator/index.js';
 import { safeReasonCode } from '../../orchestrator/index.js';
 import { fromJsonString, toJsonString } from '../orchestrator-runs/run-json.js';
@@ -401,6 +402,7 @@ export function settleTicketStep(input: {
   readonly txHash: string;
   readonly blockNumber: string;
   readonly nonce: number;
+  readonly tokenSpending?: TokenSpending;
   readonly reasonCode?: string;
   readonly now?: number;
 }): void {
@@ -408,7 +410,7 @@ export function settleTicketStep(input: {
   const { changes } = execute(
     `UPDATE trxn_status
         SET status = @status, tx_hash = @txHash, block_number = @blockNumber, nonce = @nonce,
-            reason_code = @reasonCode, updated_at = @now
+            reason_code = @reasonCode, token_spending_json = @tokenSpending, updated_at = @now
       WHERE id = (SELECT trxn_id FROM execution_trxn_reference WHERE execution_id = @ticketId AND step_index = @stepIndex)
         AND status = 'submitted'`,
     {
@@ -418,6 +420,7 @@ export function settleTicketStep(input: {
       txHash: input.txHash.toLowerCase(),
       blockNumber: input.blockNumber,
       nonce: input.nonce,
+      tokenSpending: input.status === 'confirmed' && input.tokenSpending !== undefined ? JSON.stringify(input.tokenSpending) : null,
       reasonCode: input.reasonCode === undefined ? null : safeReasonCode(input.reasonCode),
       now,
     },
@@ -428,7 +431,7 @@ export function settleTicketStep(input: {
 export function releaseTicketStep(ticketId: string, stepIndex: number): void {
   execute(
     `UPDATE trxn_status
-        SET status = 'prepared', tx_hash = NULL, block_number = NULL, nonce = NULL, updated_at = ?
+        SET status = 'prepared', tx_hash = NULL, block_number = NULL, nonce = NULL, token_spending_json = NULL, updated_at = ?
       WHERE id = (SELECT trxn_id FROM execution_trxn_reference WHERE execution_id = ? AND step_index = ?)
         AND status = 'submitted'`,
     [Date.now(), ticketId, stepIndex],

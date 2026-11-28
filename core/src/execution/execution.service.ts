@@ -249,7 +249,8 @@ export class ExecutionService {
     const mined = { txHash: verification.txHash, blockNumber: verification.blockNumber, nonce: verification.nonce };
     let response: ExecutionResponse;
     if (verification.kind === 'confirmed') {
-      if (!this.#settle({ ticketId, stepIndex, status: 'confirmed', ...mined, now })) return { outcome: 'skipped' };
+      if (!this.#settle({ ticketId, stepIndex, status: 'confirmed', ...mined,
+        ...(verification.tokenSpending === undefined ? {} : { tokenSpending: verification.tokenSpending }), now })) return { outcome: 'skipped' };
       const last = stepIndex === ticket.stepCount;
       response = this.#move('verify', ticket, {
         from: 'executing',

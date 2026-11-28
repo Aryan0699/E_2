@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
 
-import { closeDatabase, initDatabase } from '../../../src/db/index.js';
+import { closeDatabase, initDatabase, queryOne } from '../../../src/db/index.js';
 import {
   createExecutionService,
   createInProcessExecutionEvents,
@@ -56,7 +56,7 @@ class FakeVerifier {
     this.answers.set(txHash, answers);
   }
 
-  confirmed(txHash: `0x${string}`, overrides: Partial<{ txHash: `0x${string}`; nonce: number }> = {}): Verification {
+  confirmed(txHash: `0x${string}`, overrides: Partial<{ txHash: `0x${string}`; nonce: number; tokenSpending: Record<string, string> }> = {}): Verification {
     this.nonce += 1;
     return { kind: 'confirmed', txHash, blockNumber: '101', nonce: this.nonce, ...overrides };
   }
@@ -119,7 +119,8 @@ test('approve, then three steps: each is recorded at once and settled by verific
 
   for (const stepIndex of [1, 2, 3]) {
     const txHash = hash();
-    verifier.answer(txHash, verifier.confirmed(txHash));
+    const tokenSpending = { '0x3333333333333333333333333333333333333333': String(80 * stepIndex) };
+    verifier.answer(txHash, verifier.confirmed(txHash, { tokenSpending }));
     const { response, verified } = await send(stepIndex, txHash);
     const recorded = expectOk(response);
     assert.equal(recorded.ok && recorded.ticket.executedSteps, stepIndex - 1, 'submit does not wait for the chain');
@@ -128,6 +129,8 @@ test('approve, then three steps: each is recorded at once and settled by verific
     if (verified?.outcome !== 'settled') return;
     assert.equal(verified.ticket.executedSteps, stepIndex);
     assert.equal(verified.ticket.status, stepIndex === 3 ? 'succeeded' : 'executing');
+    const stored = queryOne<{ token_spending_json: string }>('SELECT token_spending_json FROM trxn_status WHERE tx_hash = ?', [txHash]);
+    assert.deepEqual(JSON.parse(stored!.token_spending_json), tokenSpending, 'receipt evidence is persisted with confirmation');
   }
 
   const final = expectOk(service.getTicket(id, CONTEXT));

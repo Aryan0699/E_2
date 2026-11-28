@@ -693,4 +693,13 @@ export const APP_MIGRATIONS: readonly Migration[] = [
       ALTER TABLE user_policy_configs RENAME COLUMN wallet_id TO wallet_address;
     `),
   },
+  {
+    version: 30,
+    name: 'confirmed_token_spending',
+    // NULL means historical receipt evidence was never captured; do not backfill from input ceilings.
+    up: (db) => db.exec(`
+      ALTER TABLE trxn_status ADD COLUMN token_spending_json TEXT
+        CHECK (token_spending_json IS NULL OR json_valid(token_spending_json));
+    `),
+  },
 ];

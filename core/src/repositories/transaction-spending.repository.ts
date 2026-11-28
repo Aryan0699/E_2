@@ -1,7 +1,8 @@
 import { query } from '../db/index.js';
 import type { TransactionHistoryReader } from './policy-usage.repository.js';
-import { ContractCallStepSchema } from '../domain/execution-intent.js';
-import { analyzeTaggedCall } from '../policy/tagged-call.js';
+import { z } from 'zod';
+
+const TokenSpendingSchema = z.record(z.string().regex(/^0x[0-9a-f]{40}$/), z.string().regex(/^(0|[1-9][0-9]*)$/));
 
 interface SpendingRow {
   readonly value: string;
@@ -11,6 +12,7 @@ interface SpendingRow {
   readonly requests_json: string | null;
   readonly intent_steps_json: string | null;
   readonly kept_steps_json: string | null;
+  readonly token_spending_json: string | null;
 }
 
 function total(input: {
@@ -23,7 +25,7 @@ function total(input: {
 }): bigint {
   // Execution timestamps are milliseconds; policy windows are supplied in nanoseconds.
   const rows = query<SpendingRow>(
-    `SELECT t.value, t.to_address, t.data, ref.step_index,
+    `SELECT t.value, t.to_address, t.data, t.token_spending_json, ref.step_index,
             json_extract(r.final_json, '$.handoff.transactionRequests') AS requests_json,
             json_extract(r.final_json, '$.resolvedIntent.steps') AS intent_steps_json,
             json_extract(r.final_json, '$.handoff.plan.keptSteps') AS kept_steps_json
@@ -54,27 +56,30 @@ function total(input: {
     }
     if (input.asset === 'native') {
       if (value !== '0') sum += BigInt(value);
-    } else if (to.toLowerCase() === input.asset.toLowerCase() && data && /^0xa9059cbb[0-9a-fA-F]{128}$/.test(data)) {
-      sum += BigInt(`0x${data.slice(74, 138)}`);
-    } else if (row.intent_steps_json) {
-      // The original intent retains annotations; map compacted execution indexes back through dropped steps.
-      const steps = JSON.parse(row.intent_steps_json);
+      continue;
+    }
+    if (row.token_spending_json !== null) {
+      const spending = TokenSpendingSchema.parse(JSON.parse(row.token_spending_json));
+      const amount = spending[input.asset.toLowerCase()];
+      if (amount !== undefined) {
+        sum += BigInt(amount);
+        continue;
+      }
+    } else {
+      // Backward compatibility for old direct transfers only. Never infer a tagged ceiling as actual spending,
+      // even if the call happens to have a transfer selector. Compacted indexes map through keptSteps.
+      const steps = row.intent_steps_json ? JSON.parse(row.intent_steps_json) : [];
       const kept = row.kept_steps_json ? JSON.parse(row.kept_steps_json) : null;
       const originalIndex = kept?.[row.step_index - 1] ?? row.step_index;
-      const raw = steps[originalIndex - 1];
-      if (raw?.kind !== 'contract_call') continue;
-      const step = ContractCallStepSchema.parse(raw);
-      if (step.to.toLowerCase() !== to.toLowerCase() || step.data.toLowerCase() !== data?.toLowerCase() || step.value !== value) {
-        throw new Error('Stored call annotations do not match confirmed transaction');
+      const hasCeiling = steps[originalIndex - 1]?.call?.parameter_tags?.includes('maximum_amount_transferred');
+      if (!hasCeiling && to.toLowerCase() === input.asset.toLowerCase() && data && /^0xa9059cbb[0-9a-fA-F]{128}$/.test(data)) {
+        sum += BigInt(`0x${data.slice(74, 138)}`);
+        continue;
       }
-      const analysis = analyzeTaggedCall(step);
-      for (const spending of analysis.spending) {
-        if (spending.asset.token.toLowerCase() === input.asset.toLowerCase()) sum += BigInt(spending.amount);
-      }
-      if (analysis.skipped.some((s) => s.check === 'spending_limits')) {
-        // stderr: stdout belongs to the MCP transport when this reader runs in the tool process.
-        console.error('[policy] not_evaluated | check=historical_token_spending reason=incomplete_parameter_tags');
-      }
+    }
+    if (data && data !== '0x') {
+      // Unknown is skipped under best-effort policy, not asserted to be zero. stdout belongs to MCP.
+      console.error('[policy] not_evaluated | check=historical_token_spending reason=receipt_token_evidence_unavailable');
     }
   }
   return sum;
