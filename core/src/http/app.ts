@@ -29,6 +29,7 @@ export interface AppDeps {
   readonly firewall: InputFirewall;
   readonly sockets: SessionSockets;
   readonly uploads: UploadStore;
+  readonly assertUploadChatOwner?: (chatSessionId: string, userId: string) => void;
   readonly policy?: PolicyService;
   /** Running agent turns; shared with whatever starts them, so a user can stop one. */
   readonly runs: RunRegistry;
@@ -96,7 +97,11 @@ export function createApp(deps: AppDeps): Express {
     authRoutes({ auth: deps.auth, sockets: deps.sockets, siweDomain: deps.siweDomain, chainIds: deps.chainIds }),
   );
   // Images and PDFs never go over the WebSocket: upload here, then reference the uploadId in the chat message.
-  app.use('/chat/uploads', uploadRoutes({ auth: deps.auth, uploads: deps.uploads }));
+  app.use('/chat/uploads', uploadRoutes({
+    auth: deps.auth,
+    uploads: deps.uploads,
+    ...(deps.assertUploadChatOwner ? { assertChatOwner: deps.assertUploadChatOwner } : {}),
+  }));
   app.use('/phonebook', phonebookRoutes({ auth: deps.auth, phonebook: new PhonebookService() }));
   if (deps.policy) app.use('/policy', policyRoutes({ auth: deps.auth, policy: deps.policy }));
   // Stop a running prompt, and see which are running (for the Stop button).

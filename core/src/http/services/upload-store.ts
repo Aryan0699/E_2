@@ -6,6 +6,7 @@ export type UploadMimeType = 'image/png' | 'image/jpeg' | 'image/webp' | 'image/
 export interface StoredUpload {
   readonly uploadId: string;
   readonly userId: string;
+  readonly chatSessionId?: string;
   readonly mimeType: UploadMimeType;
   readonly data: Buffer;
   readonly expiresAt: number;
@@ -28,6 +29,7 @@ export interface UploadStoreOptions {
  */
 export class UploadStore {
   readonly #uploads = new Map<string, StoredUpload>();
+  readonly #expiry = new Map<string, NodeJS.Timeout>();
   readonly #ttlMs: number;
   readonly #maxPerUser: number;
   readonly #maxTotalBytes: number;
@@ -41,7 +43,7 @@ export class UploadStore {
     this.#now = options.now ?? Date.now;
   }
 
-  put(userId: string, mimeType: UploadMimeType, data: Buffer): StoredUpload {
+  put(userId: string, mimeType: UploadMimeType, data: Buffer, chatSessionId?: string): StoredUpload {
     this.#sweep();
     let userCount = 0;
     for (const upload of this.#uploads.values()) if (upload.userId === userId) userCount += 1;
@@ -55,12 +57,14 @@ export class UploadStore {
     const upload: StoredUpload = {
       uploadId: randomUUID(),
       userId,
+      ...(chatSessionId ? { chatSessionId } : {}),
       mimeType,
       data,
       expiresAt: this.#now() + this.#ttlMs,
     };
     this.#uploads.set(upload.uploadId, upload);
     this.#totalBytes += data.length;
+    this.#expiry.set(upload.uploadId, setTimeout(() => this.#delete(upload), this.#ttlMs).unref());
     return upload;
   }
 
@@ -69,9 +73,9 @@ export class UploadStore {
    * file can't be replayed into later turns. Unknown, expired and other users'
    * ids all look the same, so ids can't be probed.
    */
-  take(uploadId: string, userId: string): StoredUpload {
+  take(uploadId: string, userId: string, chatSessionId?: string): StoredUpload {
     const upload = this.#uploads.get(uploadId);
-    if (!upload || upload.userId !== userId || upload.expiresAt <= this.#now()) {
+    if (!upload || upload.userId !== userId || upload.chatSessionId !== chatSessionId || upload.expiresAt <= this.#now()) {
       throw new HttpError(404, 'UPLOAD_NOT_FOUND', 'Upload not found or expired');
     }
     this.#delete(upload);
@@ -84,6 +88,9 @@ export class UploadStore {
   }
 
   #delete(upload: StoredUpload): void {
-    if (this.#uploads.delete(upload.uploadId)) this.#totalBytes -= upload.data.length;
+    if (!this.#uploads.delete(upload.uploadId)) return;
+    this.#totalBytes -= upload.data.length;
+    clearTimeout(this.#expiry.get(upload.uploadId));
+    this.#expiry.delete(upload.uploadId);
   }
 }

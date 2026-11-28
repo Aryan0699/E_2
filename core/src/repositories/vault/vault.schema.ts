@@ -10,7 +10,7 @@ import {
 } from './vault.constants.js';
 import { VaultError } from './vault.errors.js';
 
-const MAPPING_COLUMNS = ['user_id', 'session_id', 'wallet_address', 'placeholder', 'value'];
+const MAPPING_COLUMNS = ['user_id', 'session_id', 'wallet_address', 'source', 'placeholder', 'value'];
 const COUNTER_COLUMNS = ['user_id', 'session_id', 'tag', 'next_index'];
 const LEGACY_RESOLUTION_TABLE = 'tool_resolutions';
 
@@ -24,6 +24,7 @@ function mappingTableDdl(): string {
             user_id TEXT NOT NULL COLLATE BINARY,
             session_id TEXT NOT NULL COLLATE BINARY,
             wallet_address TEXT COLLATE BINARY,
+            source TEXT NOT NULL CHECK(source IN ('USER', 'EXTERNAL')),
             placeholder TEXT NOT NULL COLLATE BINARY,
             value TEXT NOT NULL COLLATE BINARY,
             PRIMARY KEY(user_id, session_id, placeholder)
@@ -110,8 +111,9 @@ export function ensureVaultSchema(db: SqliteDatabase, logger: Logger, options: {
       db.exec(mappingTableDdl());
       try {
         for (const table of ['web3_placeholders', 'personal_placeholders']) {
-          db.exec(`INSERT INTO ${PLACEHOLDER_TABLE} (user_id, session_id, wallet_address, placeholder, value)
-                   SELECT user_id, session_id, CASE WHEN source='USER' THEN '' ELSE NULL END,
+          db.exec(`INSERT INTO ${PLACEHOLDER_TABLE} (user_id, session_id, wallet_address, source, placeholder, value)
+                   SELECT user_id, session_id, NULL,
+                          CASE WHEN source='USER' THEN 'USER' ELSE 'EXTERNAL' END,
                           placeholder_name, placeholder_value FROM ${table} ORDER BY created_at, id`);
         }
       } catch (cause) {
@@ -134,8 +136,9 @@ export function ensureVaultSchema(db: SqliteDatabase, logger: Logger, options: {
     }
     if (!options.readonly && version === 6 && sameSet(existing, [PLACEHOLDER_TABLE, COUNTER_TABLE, LEGACY_RESOLUTION_TABLE])) {
       try {
-        db.exec(`INSERT INTO ${PLACEHOLDER_TABLE} (user_id, session_id, wallet_address, placeholder, value)
-                 SELECT user_id, session_id, CASE WHEN source='USER' THEN '' ELSE NULL END,
+        db.exec(`INSERT INTO ${PLACEHOLDER_TABLE} (user_id, session_id, wallet_address, source, placeholder, value)
+                 SELECT user_id, session_id, NULL,
+                        CASE WHEN source='USER' THEN 'USER' ELSE 'EXTERNAL' END,
                         resolved_placeholder, resolved_value FROM ${LEGACY_RESOLUTION_TABLE} ORDER BY id`);
       } catch (cause) {
         throw new VaultError('VAULT_SCHEMA_UNSUPPORTED', { cause });
@@ -144,6 +147,31 @@ export function ensureVaultSchema(db: SqliteDatabase, logger: Logger, options: {
       db.pragma(`user_version=${VAULT_SCHEMA_VERSION}`);
       version = VAULT_SCHEMA_VERSION;
       existing = listTables(db);
+    }
+    if (!options.readonly && version === 7 && sameSet(existing, VAULT_TABLES)) {
+      db.exec(`CREATE TABLE ${PLACEHOLDER_TABLE}_v8 (
+        user_id TEXT NOT NULL COLLATE BINARY,
+        session_id TEXT NOT NULL COLLATE BINARY,
+        wallet_address TEXT COLLATE BINARY,
+        source TEXT NOT NULL CHECK(source IN ('USER', 'EXTERNAL')),
+        placeholder TEXT NOT NULL COLLATE BINARY,
+        value TEXT NOT NULL COLLATE BINARY,
+        PRIMARY KEY(user_id, session_id, placeholder)
+      )`);
+      db.exec(`INSERT INTO ${PLACEHOLDER_TABLE}_v8 (user_id, session_id, wallet_address, source, placeholder, value)
+               SELECT user_id,
+                      session_id,
+                      CASE WHEN wallet_address = '' THEN NULL ELSE wallet_address END,
+                      CASE WHEN wallet_address IS NULL THEN 'EXTERNAL' ELSE 'USER' END,
+                      placeholder,
+                      value
+               FROM ${PLACEHOLDER_TABLE}`);
+      db.exec(`DROP TABLE ${PLACEHOLDER_TABLE}`);
+      db.exec(`ALTER TABLE ${PLACEHOLDER_TABLE}_v8 RENAME TO ${PLACEHOLDER_TABLE}`);
+      db.pragma(`user_version=${VAULT_SCHEMA_VERSION}`);
+      version = VAULT_SCHEMA_VERSION;
+      existing = listTables(db);
+      log.info({ version }, 'vault schema migrated to v8');
     }
     if (!sameSet(existing, VAULT_TABLES) || version !== VAULT_SCHEMA_VERSION) {
       log.error({ tables: [...existing], version }, 'vault schema unsupported');

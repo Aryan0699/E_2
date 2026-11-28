@@ -695,6 +695,14 @@ export const APP_MIGRATIONS: readonly Migration[] = [
   },
   {
     version: 30,
+    name: 'drop_calculator_references',
+    // Calculator number placeholders are now stored directly in the vault's placeholders table.
+    up: (db) => db.exec(`
+      DROP TABLE IF EXISTS calculator_references;
+    `),
+  },
+    {
+    version: 31,
     name: 'confirmed_token_spending',
     // NULL means historical receipt evidence was never captured; do not backfill from input ceilings.
     up: (db) => db.exec(`
@@ -702,4 +710,5 @@ export const APP_MIGRATIONS: readonly Migration[] = [
         CHECK (token_spending_json IS NULL OR json_valid(token_spending_json));
     `),
   },
+
 ];

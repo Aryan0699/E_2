@@ -7,11 +7,12 @@ export interface ChatBackend {
   create(): Promise<Conversation>;
   /** Loads one chat's messages. Absent when list() already returns them. */
   history?(conversationId: string): Promise<Message[]>;
+  upload?(conversationId: string, file: File, signal: AbortSignal): Promise<string>;
   /** Sends one message; resolves with the new messages (the user's, then the reply). Abort = stop the reply. */
   send(
     conversationId: string,
     text: string,
-    options: { signal: AbortSignal; idempotencyKey: string; onProgress?: (label: string) => void },
+    options: { signal: AbortSignal; idempotencyKey: string; uploadId?: string; onProgress?: (label: string) => void },
   ): Promise<Message[]>;
 }
 
@@ -22,6 +23,8 @@ const FINAL = new Set(["chat.answer", "chat.question", "chat.blocked", "chat.err
 /** Progress the server streams while it works (stages only: no prompt text, no tool output). */
 export function progressLabel(event: Record<string, unknown>): string | undefined {
   switch (event["type"]) {
+    case "extracting_document":
+      return "Reading your attachment";
     case "firewall":
       return "Checking your message";
     case "planning":
@@ -65,8 +68,9 @@ function replyContent(final: ServerMessage, warning: string | undefined): Messag
 }
 
 /** The API host over the WebSocket (VITE_CHAT_MODE=live). Every call is scoped to the signed-in user by the server. */
-export function createLiveChatBackend(socket: ChatSocket): ChatBackend {
+export function createLiveChatBackend(socket: ChatSocket, upload?: ChatBackend["upload"]): ChatBackend {
   return {
+    ...(upload ? { upload } : {}),
     async list() {
       const reply = await socket.request("chat.list", { limit: 50 });
       const chats = (reply["chats"] ?? []) as { chatSessionId: string; title: string | null; messageCount: number }[];
@@ -89,7 +93,7 @@ export function createLiveChatBackend(socket: ChatSocket): ChatBackend {
       return messages.map((m) => message(m.role, [{ kind: "text", text: m.content }], m.createdAt));
     },
 
-    async send(conversationId, text, { signal, onProgress }) {
+    async send(conversationId, text, { signal, onProgress, uploadId }) {
       const user = message("user", [{ kind: "text", text }]);
       let warning: string | undefined;
       // Stop = ask the server to cancel; the turn still ends with its own final reply ("Stopped.").
@@ -98,7 +102,7 @@ export function createLiveChatBackend(socket: ChatSocket): ChatBackend {
       try {
         const final = await socket.request(
           "chat.send",
-          { chatSessionId: conversationId, text },
+          { chatSessionId: conversationId, text, ...(uploadId ? { uploadId } : {}) },
           {
             isFinal: (m) => FINAL.has(m.type),
             onMessage: (m) => {

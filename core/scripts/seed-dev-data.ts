@@ -8,7 +8,11 @@
  * DEV ONLY. Never run against a production database.
  */
 import { parseArgs } from 'node:util';
-import { closeDatabase, execute, query, transaction } from '../src/db/index.js';
+import { formatCalcArg } from '../src/chat/reference-gate.js';
+import { getConfig } from '../src/config/env.js';
+import { createVaultContainer } from '../src/container.js';
+import { closeDatabase, execute, initDatabase, query, transaction } from '../src/db/index.js';
+import { getLogger } from '../src/logger/logger.js';
 
 // contract_references: names are stored lowercase (lookups lowercase the input).
 // Real mainnet addresses, so get_sol_code / get_abi return real data.
@@ -22,19 +26,26 @@ const CONTRACTS: ReadonlyArray<{ name: string; address: string; note: string }> 
   { name: 'broken_contract', address: 'not-an-address', note: 'expects REFERENCE_DATA_INVALID' },
 ];
 
-// calculator_references: names are case-sensitive and must match [a-zA-Z_][a-zA-Z0-9_]*.
-const NUMBERS: ReadonlyArray<{ name: string; value: number; note: string }> = [
-  { name: 'a', value: 10, note: '' },
-  { name: 'b', value: 5, note: '' },
-  { name: 'c', value: 2, note: '' },
-  { name: 'zero', value: 0, note: 'division by zero test' },
-  { name: 'negative', value: -7.5, note: '' },
-  { name: 'eth_price_usd', value: 3200.55, note: '' },
-  { name: 'wallet_balance_eth', value: 1.25, note: '' },
-  { name: 'Mixed_Case', value: 42, note: 'case-sensitivity test (mixed_case should NOT be found)' },
+const NUMBERS: ReadonlyArray<{ placeholder: string; value: number; note: string }> = [
+  { placeholder: '<Placeholder_Number1>', value: 10, note: '' },
+  { placeholder: '<Placeholder_Number2>', value: 5, note: '' },
+  { placeholder: '<Placeholder_Number3>', value: 2, note: '' },
+  { placeholder: '<Placeholder_Number4>', value: 0, note: 'division by zero test' },
+  { placeholder: '<Placeholder_Number5>', value: -7.5, note: '' },
+  { placeholder: '<Placeholder_Number6>', value: 3200.55, note: '' },
+  { placeholder: '<Placeholder_Number7>', value: 1.25, note: '' },
+  { placeholder: '<Placeholder_Number8>', value: 42, note: '' },
 ];
 
+const SEED_USER_ID = 'mcp_check';
+const SEED_SESSION_ID = 'mcp_check';
+
 const { values } = parseArgs({ options: { reset: { type: 'boolean', default: false } } });
+
+const config = getConfig();
+const logger = getLogger();
+const vaultContainer = createVaultContainer(config, logger);
+initDatabase({ config, logger, vault: vaultContainer.vault });
 
 try {
   const now = Date.now();
@@ -42,8 +53,13 @@ try {
   if (values.reset) {
     transaction(() => {
       for (const c of CONTRACTS) execute('DELETE FROM contract_references WHERE name = ?', [c.name]);
-      for (const n of NUMBERS) execute('DELETE FROM calculator_references WHERE name = ?', [n.name]);
     });
+    vaultContainer.connector.db
+      .prepare('DELETE FROM placeholders WHERE user_id = ? AND session_id = ?')
+      .run(SEED_USER_ID, SEED_SESSION_ID);
+    vaultContainer.connector.db
+      .prepare('DELETE FROM session_placeholder_counters WHERE user_id = ? AND session_id = ?')
+      .run(SEED_USER_ID, SEED_SESSION_ID);
     console.error('Removed seed rows.');
   } else {
     transaction(() => {
@@ -54,19 +70,25 @@ try {
           { name: c.name.toLowerCase(), address: c.address, now },
         );
       }
-      for (const n of NUMBERS) {
-        execute(
-          `INSERT INTO calculator_references (name, value, created_at, user_id, session_id) VALUES (@name, @value, @now, @userId, @sessionId)
-           ON CONFLICT(user_id, session_id, name) DO UPDATE SET value = excluded.value`,
-          { name: n.name, value: n.value, now, userId: 'mcp_check', sessionId: 'mcp_check' },
-        );
-      }
     });
-    console.error(`Seeded ${CONTRACTS.length} contract references and ${NUMBERS.length} calculator values.`);
+    vaultContainer.vault.importPlaceholders(
+      NUMBERS.map((n) => ({
+        userId: SEED_USER_ID,
+        sessionId: SEED_SESSION_ID,
+        placeholder: n.placeholder,
+        value: formatCalcArg(n.value)!,
+      })),
+    );
+    console.error(`Seeded ${CONTRACTS.length} contract references and ${NUMBERS.length} vault number placeholders.`);
   }
 
   console.table(query('SELECT name, address FROM contract_references ORDER BY name'));
-  console.table(query('SELECT name, value FROM calculator_references ORDER BY name'));
+  console.table(
+    vaultContainer.vault
+      .listMappings({ userId: SEED_USER_ID, sessionId: SEED_SESSION_ID, limit: 100 })
+      .map((r) => ({ placeholder: r.placeholder_name, value: r.placeholder_value, source: r.source })),
+  );
 } finally {
+  vaultContainer.close();
   closeDatabase();
 }

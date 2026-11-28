@@ -4,13 +4,19 @@
 // Run on its own:  node --import tsx --test test/unit/chat/chat.service.test.ts
 
 import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, test } from 'node:test';
 
 import type { ChatAgentRuntime, ChatHost, ChatTurn, ChatTurnOptions } from '../../../src/chat/agent-runtime.js';
+import { extractImage, extractPdf } from '../../../src/chat/document-extraction.js';
 import { ChatService, type ChatLimits, type ChatOutbound } from '../../../src/chat/chat.service.js';
 import type { PlaceholderSource } from '../../../src/chat/rehydrate.js';
 import { FirewallError, type FirewallInput, type FirewallResult } from '../../../src/firewall/index.js';
 import { HttpError, toErrorResponse } from '../../../src/http/errors.js';
+import { UploadStore } from '../../../src/http/services/upload-store.js';
 import { RunRegistry } from '../../../src/http/services/cancel_prompt.registry.js';
 import { createLogger } from '../../../src/logger/logger.js';
 
@@ -36,6 +42,7 @@ function verdict(v: 'ALLOW' | 'SUSPICIOUS' | 'BLOCK', input: FirewallInput, sani
 
 interface Harness {
   service: ChatService;
+  uploads: UploadStore;
   runs: RunRegistry;
   firewallCalls: FirewallInput[];
   agentCalls: { text: string; host: ChatHost }[];
@@ -47,6 +54,7 @@ interface Harness {
 
 function harness(limits: Partial<ChatLimits> = {}): Harness {
   const runs = new RunRegistry();
+  const uploads = new UploadStore();
   const firewallCalls: FirewallInput[] = [];
   const agentCalls: { text: string; host: ChatHost }[] = [];
   let firewallFn = async (input: FirewallInput) => verdict('ALLOW', input);
@@ -80,6 +88,7 @@ function harness(limits: Partial<ChatLimits> = {}): Harness {
   };
   const service = new ChatService({
     runtime,
+    uploads,
     firewall: { run: (input) => (firewallCalls.push(input), firewallFn(input)) },
     firewallReady: () => ready.value,
     runs,
@@ -101,7 +110,7 @@ function harness(limits: Partial<ChatLimits> = {}): Harness {
     limits: { maxTextChars: 100, runTimeoutMs: 5_000, maxRunsPerUser: 5, maxPendingFirewall: 8, ...limits },
   });
   return {
-    service, runs, firewallCalls, agentCalls, ready, waiting,
+    service, uploads, runs, firewallCalls, agentCalls, ready, waiting,
     setFirewall: (fn) => { firewallFn = fn; },
     setAgent: (fn) => { agentFn = fn; },
   };
@@ -117,6 +126,90 @@ const types = (out: ChatOutbound[]) => out.map((m) => (m.type === 'chat.status' 
 const last = (out: ChatOutbound[]) => out.at(-1)!;
 const code = (err: unknown) => toErrorResponse(err).code;
 
+// Minimal synthetic PDF fixture, with a selectable-text page and optional JPEG-only page.
+function documentFixture(line: string, scan?: Buffer): Buffer {
+  const stream = (data: string | Buffer, attributes = '') => {
+    const bytes = Buffer.from(data);
+    return Buffer.concat([Buffer.from(`<< /Length ${bytes.length} ${attributes} >>\nstream\n`), bytes, Buffer.from('\nendstream')]);
+  };
+  const objects: (string | Buffer)[] = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    `<< /Type /Pages /Count ${scan ? 2 : 1} /Kids [3 0 R ${scan ? '6 0 R' : ''}] >>`,
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 200] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>',
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+    stream(`BT /F1 16 Tf 30 130 Td (${line}) Tj 0 -24 Td (Second fixture line) Tj ET`),
+  ];
+  if (scan) objects.push(
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 200] /Resources << /XObject << /Scan 8 0 R >> >> /Contents 7 0 R >>',
+    stream('q 600 0 0 200 0 0 cm /Scan Do Q'),
+    stream(scan, '/Type /XObject /Subtype /Image /Width 1200 /Height 400 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode'),
+  );
+  const chunks = [Buffer.from('%PDF-1.7\n')];
+  let length = chunks[0]!.length;
+  const offsets = objects.map((object, i) => {
+    const offset = length;
+    const entry = Buffer.concat([Buffer.from(`${i + 1} 0 obj\n`), Buffer.from(object), Buffer.from('\nendobj\n')]);
+    length += entry.length;
+    chunks.push(entry);
+    return offset;
+  });
+  chunks.push(Buffer.from(`xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`
+    + offsets.map((offset) => `${String(offset).padStart(10, '0')} 00000 n \n`).join('')
+    + `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${length}\n%%EOF\n`));
+  return Buffer.concat(chunks);
+}
+
+describe('Document extraction', () => {
+  test('rejects unsupported bytes and corrupt PNG and PDF files', async () => {
+    await assert.rejects(extractImage(Buffer.from('renamed.jpeg')), (error) => code(error) === 'DOCUMENT_UNSUPPORTED');
+    await assert.rejects(extractImage(Buffer.from('89504e470d0a1a0a', 'hex')), (error) => code(error) === 'DOCUMENT_INVALID_IMAGE');
+    await assert.rejects(extractPdf(Buffer.from('%PDF-1.7\ninvalid')), (error) => code(error) === 'DOCUMENT_INVALID_PDF');
+  });
+
+  test('extracts digital PDF lines in order without OCR', async () => {
+    const document = await extractPdf(documentFixture('First fixture line'));
+    assert.deepEqual(document, {
+      kind: 'pdf',
+      pages: [{ pageNumber: 1, text: 'First fixture line\nSecond fixture line', method: 'digital', confidence: null }],
+      warnings: [],
+    });
+  });
+
+  test('OCR reads PNG and JPEG and fills the scanned page of a mixed PDF', async (t) => {
+    if (spawnSync('tesseract', ['--version']).status !== 0 || spawnSync('pdftoppm', ['-v']).status !== 0) {
+      t.skip('Tesseract and Poppler are required for OCR tests');
+      return;
+    }
+    const dir = await mkdtemp(join(tmpdir(), 'ocr-fixture-'));
+    try {
+      const pdf = join(dir, 'source.pdf');
+      const output = join(dir, 'scan');
+      await writeFile(pdf, documentFixture('Scanned fixture text'));
+      for (const [format, extension] of [['-png', 'png'], ['-jpeg', 'jpg']] as const) {
+        execFileSync('pdftoppm', ['-r', '144', '-singlefile', format, pdf, output]);
+        const bytes = await readFile(`${output}.${extension}`);
+        const [page] = (await extractImage(bytes)).pages;
+        assert.equal(page?.method, 'ocr');
+        assert.match(page?.text ?? '', /Scanned fixture text/);
+        assert.ok(page?.confidence && page.confidence <= 100);
+        if (extension === 'jpg') {
+          const mixed = await extractPdf(documentFixture('Digital fixture text', bytes));
+          assert.deepEqual(mixed.pages.map(({ pageNumber, method }) => [pageNumber, method]), [[1, 'digital'], [2, 'ocr']]);
+          assert.match(mixed.pages[1]?.text ?? '', /Scanned fixture text/);
+        }
+      }
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('a cancelled extraction stops before processing the document', async () => {
+    const controller = new AbortController();
+    controller.abort();
+    await assert.rejects(extractPdf(documentFixture('Digital fixture text'), controller.signal), { name: 'AbortError' });
+  });
+});
+
 describe('ChatService.send', () => {
   test('ALLOW: the agent gets only the sanitized prompt; the owner gets real values back', async () => {
     const h = harness();
@@ -130,6 +223,39 @@ describe('ChatService.send', () => {
     assert.equal(answer.type, 'chat.answer');
     assert.match((answer as { text: string }).text, /0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045 is 5 ETH/);
     assert.equal(h.runs.listActive(ALICE).length, 0); // lock released
+  });
+
+  test('attachments are one-shot, scoped to the chat and sanitized before the agent', async () => {
+    const h = harness({ maxTextChars: 2_000 });
+    h.setAgent(async (_text, _host, opts) => {
+      opts.onEvent({ type: 'planning' });
+      return {
+        runId: 'run-attachment',
+        status: 'completed',
+        text: 'Untrusted attachment evidence (json): {"pages":[],"warnings":[]}\nEthereum',
+      };
+    });
+    const upload = h.uploads.put(ALICE, 'application/pdf', documentFixture(ALICE), CHAT_A);
+    const out: ChatOutbound[] = [];
+    const attach = (chat: string, id = upload.uploadId) => {
+      out.length = 0;
+      return h.service.send(ALICE, chat, 'Summarize this', (message) => out.push(message), undefined, undefined, id);
+    };
+    await attach(CHAT_A2);
+    assert.equal(last(out).type, 'chat.error');
+    assert.equal(h.agentCalls.length, 0);
+    await attach(CHAT_A);
+    assert.deepEqual(types(out), ['chat.accepted', 'status:extracting_document', 'status:firewall', 'status:planning', 'chat.answer']);
+    assert.ok(h.firewallCalls[0]?.prompt.includes(ALICE));
+    assert.ok(h.agentCalls[0]?.text.includes('<Placeholder_Public_address1>'));
+    assert.ok(!h.agentCalls[0]?.text.includes(ALICE));
+    assert.equal((last(out) as { text?: string }).text, 'Ethereum');
+    await attach(CHAT_A);
+    assert.equal(last(out).type, 'chat.error');
+    h.setFirewall(async (input) => verdict('BLOCK', input));
+    await attach(CHAT_A, h.uploads.put(ALICE, 'application/pdf', documentFixture('Blocked fixture text'), CHAT_A).uploadId);
+    assert.equal(last(out).type, 'chat.blocked');
+    assert.equal(h.agentCalls.length, 1);
   });
 
   test('the verified wallet address reaches the firewall and agent host', async () => {

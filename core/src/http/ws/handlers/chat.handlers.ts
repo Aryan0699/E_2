@@ -36,6 +36,7 @@ export function chatHandlers(chat: ChatService, limits: { readonly maxTextChars:
       schema: z.strictObject({
         chatSessionId: ChatId,
         text: z.string().trim().min(1).max(limits.maxTextChars),
+        uploadId: z.uuid().optional(),
       }),
       async handle({ conn, session, payload, messageId }) {
         // Errors thrown before acceptance reach the dispatcher and go out as a plain `error`.
@@ -46,6 +47,7 @@ export function chatHandlers(chat: ChatService, limits: { readonly maxTextChars:
           (msg) => conn.send({ ...msg, replyTo: messageId }),
           session.address,
           session.chainId,
+          payload.uploadId,
         );
       },
     }),

@@ -4,7 +4,7 @@ import {
   processReferenceExpression,
   type DatabaseClient,
 } from "./calculator_relational.js";
-import { execute, queryOne } from "../../db/index.js";
+import { formatCalcArg } from "../../chat/reference-gate.js";
 import type { ChatScope, ReferenceGate } from "../../chat/agent-runtime.js";
 import { ToolError, throwIfAborted } from "../utils/errors.js";
 import type { ToolContext } from "../define_tool.js";
@@ -29,11 +29,10 @@ export const ReferenceCalculatorSchema = z.object({
 export interface ReferenceCalculatorRuntime {
   readonly gate: Pick<ReferenceGate, "resolveArgs">;
   /**
-   * Reserves the next number placeholder name (<Placeholder_NumberN>) for this chat from the vault's
-   * durable counter (VaultRepository.reserveIndex), so results follow the same schema as firewall
-   * placeholders and never collide with them. The value itself is stored in calculator_references.
+   * Atomically allocates the next <Placeholder_NumberN> from the vault's number counter
+   * and stores the formatted value in the vault's placeholders table.
    */
-  reserveNumberName(scope: ChatScope): string;
+  saveNumberPlaceholder(scope: ChatScope, value: string): string;
   /**
    * Identity for calls that carry no chat scope in `_meta` (MCP Inspector, CLI, mcp:check):
    * MCP_HOST_USER_ID / MCP_HOST_SESSION_ID. Undefined when not set.
@@ -106,35 +105,9 @@ async function fetchPlaceholder(current: ReferenceCalculatorRuntime, scope: Chat
   return value;
 }
 
-/**
- * A calculator result saved in this chat (calculator_references in app.db), or undefined.
- * Results are named like firewall placeholders (<Placeholder_Number7>), so this is checked first:
- * the shared vault counter guarantees a name is either a calculator result or a firewall value, never both.
- */
-export function findCalcResult(scope: ChatScope, name: string): number | undefined {
-  const row = queryOne<{ value: number }>(
-    "SELECT value FROM calculator_references WHERE name = ? AND user_id = ? AND session_id = ?",
-    [name, scope.userId, scope.chatSessionId]
-  );
-  return row ? Number(row.value) : undefined;
-}
-
-// Reserves the result's name from the vault's number counter: <Placeholder_NumberN>.
-function reserveResultName(current: ReferenceCalculatorRuntime, scope: ChatScope): string {
-  try {
-    return current.reserveNumberName(scope);
-  } catch (cause) {
-    throw new ToolError("INTERNAL_ERROR", "Could not save the calculation result.", { cause });
-  }
-}
-
-// A cancelled call stops before reserving a name and before the INSERT, so it never leaves an orphan row.
+// A cancelled call stops before allocating or inserting into the vault.
 const createDb = (current: ReferenceCalculatorRuntime, scope: ChatScope, signal?: AbortSignal): DatabaseClient => ({
   fetch: async (ref) => {
-    // 1. An earlier calculator result in this chat.
-    const saved = findCalcResult(scope, ref);
-    if (saved !== undefined) return saved;
-    // 2. A firewall number placeholder from the user's message (vault, via the reference gate).
     if (isFirewallPlaceholder(ref)) return fetchPlaceholder(current, scope, ref);
     throw notFound(ref, "Use only <Placeholder_NumberN> placeholders from this chat. Do not guess.");
   },
@@ -143,14 +116,17 @@ const createDb = (current: ReferenceCalculatorRuntime, scope: ChatScope, signal?
 
 function storeNumber(current: ReferenceCalculatorRuntime, scope: ChatScope, value: number, signal?: AbortSignal): string {
   throwIfAborted(signal);
-  const name = reserveResultName(current, scope);
-  // An index reserved here but not stored (cancelled now) is only a gap in the numbering.
-  throwIfAborted(signal);
-  execute(
-    "INSERT INTO calculator_references (name, value, created_at, user_id, session_id) VALUES (?, ?, ?, ?, ?)",
-    [name, value, Date.now(), scope.userId, scope.chatSessionId]
-  );
-  return name;
+  const formatted = formatCalcArg(value);
+  if (formatted === null) {
+    throw new ToolError("INTERNAL_ERROR", "Could not save the calculation result.", {
+      cause: new Error("calculation result is not a finite number"),
+    });
+  }
+  try {
+    return current.saveNumberPlaceholder(scope, formatted);
+  } catch (cause) {
+    throw new ToolError("INTERNAL_ERROR", "Could not save the calculation result.", { cause });
+  }
 }
 
 /** The chat this call belongs to: the host's _meta caller, else MCP_HOST_* (undefined if neither). */

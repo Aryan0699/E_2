@@ -57,7 +57,7 @@ import { configureExecutionTransactionsRuntime } from "./mcp_tools/execution_tra
 import { configureProposeTransactionRuntime, createProposeTransactionRuntime } from "./mcp_tools/propose_transaction.js";
 import { configureSimulateTransactionRuntime, createSimulateTransactionRuntime } from "./mcp_tools/simulate_transaction.js";
 import { configureSimulationResultRuntime } from "./mcp_tools/simulation_result.js";
-import { configureReferenceCalculatorRuntime, findCalcResult } from "./mcp_tools/reference_calculator.js";
+import { configureReferenceCalculatorRuntime } from "./mcp_tools/reference_calculator.js";
 import { configureResolveMcpRuntime, productionContactLookup } from "./mcp_tools/resolve.js";
 import { configureExtractRuntime, firewallFailureLevel, logExtractFirewallEvent } from "./mcp_tools/extract.js";
 import { ToolError } from "./utils/errors.js";
@@ -178,7 +178,7 @@ export function configureHostRuntimes(options: HostRuntimeOptions = {}): HostRun
     : undefined;
   configureReferenceCalculatorRuntime({
     gate: calculatorGate,
-    reserveNumberName: calculatorGate.reserveNumberName,
+    saveNumberPlaceholder: calculatorGate.saveNumberPlaceholder,
     getHostScope: () => hostScope,
   });
 
@@ -284,7 +284,7 @@ export function configureHostRuntimes(options: HostRuntimeOptions = {}): HostRun
  * number counter so calculator results are named <Placeholder_NumberN> without colliding with the firewall's.
  */
 function lazyCalculatorGate(): Pick<ReferenceGate, "resolveArgs"> & {
-  reserveNumberName(scope: ChatScope): string;
+  saveNumberPlaceholder(scope: ChatScope, value: string): string;
   close(): void;
 } {
   let built: { container: VaultContainer; gate: ReferenceGate } | undefined;
@@ -293,12 +293,8 @@ function lazyCalculatorGate(): Pick<ReferenceGate, "resolveArgs"> & {
     // stdout carries the MCP protocol: vault logs go to stderr.
     const logger = createLogger(config.log, { service: "mcp", fd: 2 });
     const container = createVaultContainer(config, logger);
-    // Numbers resolve directly from the vault; no ENS lookup is needed (null).
-    // The calculator checks calculator_references itself before calling the gate; passing the lookup
-    // keeps this gate's behaviour identical to the web server's.
     const gate = createReferenceGate({
       vault: container.vault,
-      calcResults: { find: findCalcResult },
     });
     return { container, gate };
   };
@@ -307,13 +303,13 @@ function lazyCalculatorGate(): Pick<ReferenceGate, "resolveArgs"> & {
       built ??= build(); // a failure here surfaces as REFERENCE_LOOKUP_FAILED in the calculator
       return built.gate.resolveArgs(args, scope);
     },
-    reserveNumberName: (scope) => {
+    saveNumberPlaceholder: (scope, value) => {
       built ??= build(); // a failure here surfaces as INTERNAL_ERROR ("Could not save the calculation result.")
-      // Chat calculations come from the user's turn: the USER counter, the same one the firewall uses for the chat.
-      return built.container.vault.reserveIndex(
+      // Chat calculations come from the user's turn: the USER source, the same one the firewall uses for the chat.
+      return built.container.vault.saveNumberPlaceholder(
         { userId: scope.userId, sessionId: scope.chatSessionId, source: "USER" },
-        "number",
-      ).placeholderName;
+        value,
+      );
     },
     close: () => {
       built?.container.close();

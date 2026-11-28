@@ -75,6 +75,7 @@ class SQLiteVault:
             user_id TEXT NOT NULL COLLATE BINARY,
             session_id TEXT NOT NULL COLLATE BINARY,
             wallet_address TEXT COLLATE BINARY,
+            source TEXT NOT NULL CHECK(source IN ('USER', 'EXTERNAL')),
             placeholder TEXT NOT NULL COLLATE BINARY,
             value TEXT NOT NULL COLLATE BINARY,
             PRIMARY KEY(user_id, session_id, placeholder)
@@ -100,9 +101,9 @@ class SQLiteVault:
         if not existing:
             self._create_table()
             self._create_counter_table()
-            self._connection.execute('PRAGMA user_version=7')
+            self._connection.execute('PRAGMA user_version=8')
             existing = set(TABLES)
-            version = 7
+            version = 8
         elif version == 5 and existing == {
             'web3_placeholders', 'personal_placeholders', COUNTER_TABLE, LEGACY_RESOLUTION_TABLE,
         }:
@@ -110,9 +111,9 @@ class SQLiteVault:
             try:
                 for table in ('web3_placeholders', 'personal_placeholders'):
                     self._connection.execute(f'''INSERT INTO placeholders
-                        (user_id, session_id, wallet_address, placeholder, value)
-                        SELECT user_id, session_id,
-                               CASE WHEN source='USER' THEN '' ELSE NULL END,
+                        (user_id, session_id, wallet_address, source, placeholder, value)
+                        SELECT user_id, session_id, NULL,
+                               CASE WHEN source='USER' THEN 'USER' ELSE 'EXTERNAL' END,
                                placeholder_name, placeholder_value
                         FROM {table} ORDER BY created_at, id''')
             except Exception:
@@ -134,22 +135,46 @@ class SQLiteVault:
         if version == 6 and existing == {'placeholders', COUNTER_TABLE, LEGACY_RESOLUTION_TABLE}:
             try:
                 self._connection.execute(f'''INSERT INTO placeholders
-                    (user_id, session_id, wallet_address, placeholder, value)
-                    SELECT user_id, session_id, CASE WHEN source='USER' THEN '' ELSE NULL END,
+                    (user_id, session_id, wallet_address, source, placeholder, value)
+                    SELECT user_id, session_id, NULL,
+                           CASE WHEN source='USER' THEN 'USER' ELSE 'EXTERNAL' END,
                            resolved_placeholder, resolved_value FROM {LEGACY_RESOLUTION_TABLE} ORDER BY id''')
             except Exception:
                 raise GuardrailError('VAULT_SCHEMA_UNSUPPORTED') from None
             self._connection.execute(f'DROP TABLE {LEGACY_RESOLUTION_TABLE}')
-            self._connection.execute('PRAGMA user_version=7')
-            existing, version = set(TABLES), 7
-        if existing != set(TABLES) or version != 7:
+            self._connection.execute('PRAGMA user_version=8')
+            existing, version = set(TABLES), 8
+        if version == 7 and existing == set(TABLES):
+            self._connection.execute('''CREATE TABLE placeholders_v8 (
+                user_id TEXT NOT NULL COLLATE BINARY,
+                session_id TEXT NOT NULL COLLATE BINARY,
+                wallet_address TEXT COLLATE BINARY,
+                source TEXT NOT NULL CHECK(source IN ('USER', 'EXTERNAL')),
+                placeholder TEXT NOT NULL COLLATE BINARY,
+                value TEXT NOT NULL COLLATE BINARY,
+                PRIMARY KEY(user_id, session_id, placeholder)
+            )''')
+            self._connection.execute('''INSERT INTO placeholders_v8
+                (user_id, session_id, wallet_address, source, placeholder, value)
+                SELECT user_id,
+                       session_id,
+                       CASE WHEN wallet_address = '' THEN NULL ELSE wallet_address END,
+                       CASE WHEN wallet_address IS NULL THEN 'EXTERNAL' ELSE 'USER' END,
+                       placeholder,
+                       value
+                FROM placeholders''')
+            self._connection.execute('DROP TABLE placeholders')
+            self._connection.execute('ALTER TABLE placeholders_v8 RENAME TO placeholders')
+            self._connection.execute('PRAGMA user_version=8')
+            existing, version = set(TABLES), 8
+        if existing != set(TABLES) or version != 8:
             raise GuardrailError('VAULT_SCHEMA_UNSUPPORTED')
         self._validate_mapping_tables()
         self._validate_counter_table()
 
     def _validate_mapping_tables(self) -> None:
         expected = {
-            'user_id', 'session_id', 'wallet_address', 'placeholder', 'value',
+            'user_id', 'session_id', 'wallet_address', 'source', 'placeholder', 'value',
         }
         for table in MAPPING_TABLES:
             columns = {row[1] for row in self._connection.execute(f'PRAGMA table_info({table})')}
@@ -245,11 +270,12 @@ class SQLiteVault:
                         placeholder = f'<{PLACEHOLDER_PREFIX[identity.category]}{index}>'
                         self._connection.execute(
                             '''INSERT INTO placeholders
-                                (user_id, session_id, wallet_address, placeholder, value)
-                                VALUES (?,?,?,?,?)''',
+                                (user_id, session_id, wallet_address, source, placeholder, value)
+                                VALUES (?,?,?,?,?,?)''',
                             (
                                 identity.user_id, identity.session_id,
-                                None if identity.source.value == 'EXTERNAL' else (identity.wallet_address or '').lower(),
+                                None if identity.source.value == 'EXTERNAL' else (identity.wallet_address.lower() if identity.wallet_address else None),
+                                identity.source.value,
                                 placeholder, identity.normalized_value,
                             ),
                         )

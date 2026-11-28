@@ -1,9 +1,11 @@
 import type { RequestHandler } from 'express';
+import { z } from 'zod';
 import { HttpError } from '../errors.js';
 import type { UploadMimeType, UploadStore } from '../services/upload-store.js';
 
 export interface UploadControllerDeps {
   readonly uploads: UploadStore;
+  readonly assertChatOwner?: (chatSessionId: string, userId: string) => void;
 }
 
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
@@ -23,7 +25,7 @@ export function sniffFileType(data: Buffer): UploadMimeType | null {
   return null;
 }
 
-export function createUploadController({ uploads }: UploadControllerDeps) {
+export function createUploadController({ uploads, assertChatOwner }: UploadControllerDeps) {
   /**
    * Body is the raw file bytes (fetch(url, { method: 'POST', body: file })).
    * Returns an uploadId the client then puts in its chat message over the WebSocket.
@@ -38,7 +40,19 @@ export function createUploadController({ uploads }: UploadControllerDeps) {
       throw new HttpError(415, 'UNSUPPORTED_MEDIA_TYPE', 'Only PNG, JPEG, WebP, GIF images and PDF files are accepted');
     }
 
-    const stored = uploads.put(req.auth!.session.userId, mimeType, body);
+    const userId = req.auth!.session.userId;
+    const chatSessionId = req.query['chatSessionId'];
+    let scope: string | undefined;
+    if (chatSessionId !== undefined || assertChatOwner) {
+      const chat = z.uuid().safeParse(chatSessionId);
+      if (!chat.success) throw new HttpError(400, 'INVALID_CHAT_ID', 'A valid chat ID is required');
+      assertChatOwner?.(chat.data, userId);
+      if (mimeType === 'image/gif' || mimeType === 'image/webp') {
+        throw new HttpError(415, 'UNSUPPORTED_MEDIA_TYPE', 'Attach a PNG, JPEG, or PDF file');
+      }
+      scope = chat.data;
+    }
+    const stored = uploads.put(userId, mimeType, body, scope);
     res.status(201).json({
       uploadId: stored.uploadId,
       mimeType: stored.mimeType,

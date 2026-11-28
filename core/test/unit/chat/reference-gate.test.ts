@@ -61,9 +61,11 @@ test('tool output masks known addresses inside padded topics and calldata', asyn
 });
 
 test('calculator results and vault numbers both resolve as decimals', async (t) => {
-  const { vault } = setup(t);
-  const gate = createReferenceGate({ vault, calcResults: { find: (_, name) => name === '<Placeholder_Number7>' ? 0.1 + 0.2 : undefined } });
-  assert.deepEqual(await gate.resolveArgs({ x: '<Placeholder_Number7>', y: '<Placeholder_Number1>' }, ALICE),
+  const { vault, gate } = setup(t);
+  const calcRef = vault.saveNumberPlaceholder({ userId: 'alice', sessionId: 'chat-a', source: 'USER' }, formatCalcArg(0.1 + 0.2)!);
+  assert.equal(calcRef, '<Placeholder_Number2>');
+  assert.deepEqual(await gate.resolveArgs({ x: calcRef, y: '<Placeholder_Number1>' }, ALICE),
     { ok: true, args: { x: '0.3', y: '5' } });
+  assert.equal(createRehydrator(vault, ALICE)(`x=${calcRef}`), 'x=0.3');
   assert.equal(formatCalcArg(Infinity), null);
 });

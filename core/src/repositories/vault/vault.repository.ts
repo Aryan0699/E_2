@@ -38,8 +38,8 @@ export class VaultRepository {
     if (!db.readonly) {
       this.#insertMapping = db.prepare(
         `INSERT INTO ${PLACEHOLDER_TABLE}
-         (user_id, session_id, wallet_address, placeholder, value)
-         VALUES (?,?,?,?,?)`,
+         (user_id, session_id, wallet_address, source, placeholder, value)
+         VALUES (?,?,?,?,?,?)`,
       );
       this.#getCounter = db.prepare(
         `SELECT next_index FROM ${COUNTER_TABLE}
@@ -109,7 +109,8 @@ export class VaultRepository {
     this.#insertMapping.run(
       identity.userId,
       identity.sessionId,
-      identity.source === 'EXTERNAL' ? null : (identity.walletAddress ?? '').toLowerCase(),
+      identity.source === 'EXTERNAL' ? null : (identity.walletAddress ? identity.walletAddress.toLowerCase() : null),
+      identity.source,
       placeholderName,
       identity.normalizedValue,
     );
@@ -187,11 +188,73 @@ export class VaultRepository {
       return this.#db.transaction(() => {
         const index = this.#nextIndex(scope, 'public_address');
         const name = `<${PLACEHOLDER_PREFIX.public_address}${index}>`;
-        this.#insertMapping!.run(scope.userId, scope.sessionId, walletAddress.toLowerCase(), name, address.toLowerCase());
+        this.#insertMapping!.run(scope.userId, scope.sessionId, walletAddress.toLowerCase(), scope.source, name, address.toLowerCase());
         return name;
       }).immediate();
     } catch (cause) {
       throw new VaultError('PLACEHOLDER_STORAGE_FAILED', { cause });
+    }
+  }
+
+  /** Atomically allocate a <Placeholder_NumberN> from the number counter and store its value. */
+  saveNumberPlaceholder(scope: ResolutionScope, value: string): string {
+    if (
+      !this.#insertMapping ||
+      !scope.userId?.trim() ||
+      !scope.sessionId?.trim() ||
+      !SOURCES.includes(scope.source) ||
+      typeof value !== 'string' ||
+      value.length === 0
+    ) {
+      throw new VaultError('INVALID_MAPPING_IDENTITY');
+    }
+    try {
+      const placeholderName = this.#db.transaction(() => {
+        const index = this.#nextIndex(scope, 'number');
+        const name = `<${PLACEHOLDER_PREFIX.number}${index}>`;
+        this.#insertMapping!.run(scope.userId, scope.sessionId, null, scope.source, name, value);
+        return name;
+      }).immediate();
+      this.#logger.info({ category: 'number', placeholderName }, 'number placeholder committed');
+      return placeholderName;
+    } catch (error) {
+      if (error instanceof VaultError) throw error;
+      throw new VaultError('PLACEHOLDER_STORAGE_FAILED', { cause: error });
+    }
+  }
+
+  /** Idempotently import pre-allocated USER number placeholders and keep counters consistent. */
+  importPlaceholders(
+    rows: readonly { userId: string; sessionId: string; placeholder: string; value: string }[],
+  ): number {
+    if (rows.length === 0) return 0;
+    if (this.#db.readonly) throw new VaultError('PLACEHOLDER_STORAGE_FAILED');
+    const insert = this.#db.prepare(
+      `INSERT OR IGNORE INTO ${PLACEHOLDER_TABLE}
+       (user_id, session_id, wallet_address, source, placeholder, value)
+       VALUES (?, ?, NULL, 'USER', ?, ?)`,
+    );
+    const bumpCounter = this.#db.prepare(
+      `INSERT INTO ${COUNTER_TABLE} (user_id, session_id, tag, next_index)
+       VALUES (?, ?, 'number', ?)
+       ON CONFLICT(user_id, session_id, tag) DO UPDATE SET next_index = MAX(next_index, excluded.next_index)`,
+    );
+    try {
+      return this.#db.transaction(() => {
+        let inserted = 0;
+        for (const row of rows) {
+          const match = /^<Placeholder_Number([1-9]\d*)>$/.exec(row.placeholder);
+          if (!match || !row.userId.trim() || !row.sessionId.trim() || row.value.length === 0) {
+            throw new VaultError('INVALID_MAPPING_IDENTITY');
+          }
+          inserted += insert.run(row.userId, row.sessionId, row.placeholder, row.value).changes;
+          bumpCounter.run(row.userId, row.sessionId, Number(match[1]) + 1);
+        }
+        return inserted;
+      }).immediate();
+    } catch (error) {
+      if (error instanceof VaultError) throw error;
+      throw new VaultError('PLACEHOLDER_STORAGE_FAILED', { cause: error });
     }
   }
 
@@ -224,7 +287,7 @@ export class VaultRepository {
       wallet_address: filter.walletAddress?.toLowerCase(),
     });
     return this.#query(
-      `SELECT rowid AS id, user_id, session_id, wallet_address, placeholder, value
+      `SELECT rowid AS id, user_id, session_id, wallet_address, source, placeholder, value
        FROM ${PLACEHOLDER_TABLE} ${clause} ORDER BY rowid LIMIT ?`,
       [...params, filter.limit],
     ).map(toMappingRow);
@@ -236,11 +299,11 @@ export class VaultRepository {
     if (unique.length === 0) return [];
     if (unique.length > 512) throw new VaultError('VAULT_QUERY_FAILED');
     return this.#query(
-      `SELECT rowid AS id, user_id, session_id, wallet_address, placeholder, value
+      `SELECT rowid AS id, user_id, session_id, wallet_address, source, placeholder, value
        FROM ${PLACEHOLDER_TABLE}
-       WHERE user_id=? AND session_id=? AND wallet_address IS ${scope.source === 'USER' ? 'NOT NULL' : 'NULL'}
+       WHERE user_id=? AND session_id=? AND source=?
          AND placeholder IN (${unique.map(() => '?').join(',')}) ORDER BY rowid`,
-      [scope.userId, scope.sessionId, ...unique],
+      [scope.userId, scope.sessionId, scope.source, ...unique],
     ).map(toMappingRow);
   }
 
@@ -296,7 +359,7 @@ function toMappingRow(raw: Record<string, unknown>): MappingRow {
     user_id: String(raw['user_id']),
     session_id: String(raw['session_id']),
     wallet_address: raw['wallet_address'] === null ? null : String(raw['wallet_address']),
-    source: raw['wallet_address'] === null ? 'EXTERNAL' : 'USER',
+    source: raw['source'] === 'EXTERNAL' ? 'EXTERNAL' : 'USER',
     placeholder_name: name,
     placeholder_value: String(raw['value']),
     tag: /^<Resolved[1-9]\d*>$/.test(name)

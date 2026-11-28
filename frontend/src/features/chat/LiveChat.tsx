@@ -70,7 +70,23 @@ function LiveChatWithWallet() {
     [token, signOut],
   );
   useEffect(() => () => socket?.close(), [socket]);
-  const backend = useMemo(() => (socket ? createLiveChatBackend(socket) : undefined), [socket]);
+  const backend = useMemo(() => {
+    if (!socket || !token) return undefined;
+    return createLiveChatBackend(socket, async (chatSessionId, file, signal) => {
+      const query = new URLSearchParams({ chatSessionId });
+      const response = await fetch(`${appConfig.apiUrl.replace(/\/$/, "")}/chat/uploads?${query}`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/octet-stream" },
+        body: file,
+        signal,
+      });
+      const result = await response.json().catch(() => undefined);
+      if (!response.ok || typeof result?.uploadId !== "string") {
+        throw new Error(result?.error?.message ?? result?.message ?? "Could not upload the attachment");
+      }
+      return result.uploadId;
+    });
+  }, [socket, token]);
 
   // While Wagmi is reconnecting to the injected wallet on page reload, keep the chat frame with loading spinner
   if (status === "reconnecting" || status === "connecting") {
