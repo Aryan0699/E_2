@@ -85,6 +85,77 @@ test("authenticates first, then routes replies to their request", async () => {
   assert.deepEqual(await listing, [{ id: "c1", title: "New conversation", messages: [], messageCount: 4 }]);
 });
 
+test('advanced mode setting and trace subscription replay live events', async () => {
+  const { backend, connect } = setup();
+  const setting = backend.advancedMode!();
+  const socket = await connect();
+  socket.receive({ type: 'chat.settings.result', replyTo: socket.last('chat.settings.get').id, advancedMode: false });
+  assert.equal(await setting, false);
+  const update = backend.setAdvancedMode!(true);
+  await tick();
+  socket.receive({ type: 'chat.settings.result', replyTo: socket.last('chat.settings.set').id, advancedMode: true });
+  assert.equal(await update, true);
+
+  const seen: number[] = [];
+  const watching = backend.watchTrace!('chat-id', 'turn-id', (event) => seen.push(event.id));
+  await tick();
+  socket.receive({ type: 'chat.trace.snapshot', replyTo: socket.last('chat.trace.subscribe').id, turnId: 'turn-id',
+    events: [{ id: 1, turnId: 'turn-id', kind: 'firewall', label: 'Input firewall', status: 'running', createdAt: 1 }] });
+  const stop = await watching;
+  socket.receive({ type: 'chat.trace', turnId: 'turn-id',
+    event: { id: 2, turnId: 'turn-id', kind: 'firewall', label: 'Input firewall', status: 'success', createdAt: 2 } });
+  assert.deepEqual(seen, [1, 2]);
+  stop();
+  await tick();
+  assert.equal(socket.last('chat.trace.unsubscribe').payload.turnId, 'turn-id');
+});
+
+test('chat history retains the turn link needed to reopen an old reply trace', async () => {
+  const { backend, connect } = setup();
+  const loading = backend.history!('chat-id');
+  const socket = await connect();
+  socket.receive({ type: 'chat.history.result', replyTo: socket.last('chat.history').id, chatSessionId: 'chat-id',
+    messages: [{ role: 'assistant', content: 'Done.', createdAt: 100, turnId: 'turn-1', traceAvailable: true }] });
+  const messages = await loading;
+  assert.equal(messages[0]?.turnId, 'turn-1');
+  assert.equal(messages[0]?.traceAvailable, true);
+});
+
+test('watchTrace resubscribes after a WebSocket drop and receives new events', async () => {
+  const { backend, connect, sockets } = setup();
+  const seen: number[] = [];
+  const watching = backend.watchTrace!('chat-id', 'turn-id', (event) => seen.push(event.id));
+  const s1 = await connect();
+  s1.receive({
+    type: 'chat.trace.snapshot',
+    replyTo: s1.last('chat.trace.subscribe').id,
+    turnId: 'turn-id',
+    events: [{ id: 1, turnId: 'turn-id', kind: 'firewall', label: 'Input firewall', status: 'running', createdAt: 1 }],
+  });
+  const stop = await watching;
+
+  s1.drop(1006);
+  await new Promise((resolve) => setTimeout(resolve, 330));
+  const s2 = await connect();
+  assert.equal(sockets.length, 2);
+  const resub = s2.last('chat.trace.subscribe');
+  assert.deepEqual(resub.payload, { chatSessionId: 'chat-id', turnId: 'turn-id', after: 0 });
+  s2.receive({
+    type: 'chat.trace.snapshot',
+    replyTo: resub.id,
+    turnId: 'turn-id',
+    events: [
+      { id: 1, turnId: 'turn-id', kind: 'firewall', label: 'Input firewall', status: 'running', createdAt: 1 },
+      { id: 2, turnId: 'turn-id', kind: 'firewall', label: 'Input firewall', status: 'success', createdAt: 2 },
+    ],
+  });
+  await tick();
+  assert.deepEqual(seen, [1, 1, 2]);
+  stop();
+  await tick();
+  assert.equal(s2.last('chat.trace.unsubscribe').payload.turnId, 'turn-id');
+});
+
 test("chat.send streams progress and ends with the answer (warning first if the input was suspicious)", async () => {
   const { backend, connect } = setup();
   const labels: string[] = [];

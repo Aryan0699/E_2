@@ -103,22 +103,22 @@ export class CoreDbStateStore implements StateStore {
     );
   }
 
-  appendMessage(sessionId: string, role: MessageRole, content: string, runId?: string): void {
+  appendMessage(sessionId: string, role: MessageRole, content: string, runId?: string, turnId?: string): void {
     execute(
-      `INSERT INTO agent_messages (session_id, run_id, role, content, created_at)
-       VALUES (@sessionId, @runId, @role, @content, @now)`,
-      { sessionId, runId: runId ?? null, role, content, now: Date.now() }
+      `INSERT INTO agent_messages (session_id, run_id, role, content, created_at, turn_id)
+       VALUES (@sessionId, @runId, @role, @content, @now, @turnId)`,
+      { sessionId, runId: runId ?? null, role, content, now: Date.now(), turnId: turnId ?? null }
     );
   }
 
   loadRecentMessages(sessionId: string, limit: number): ChatMessage[] {
     if (limit <= 0) return [];
-    const rows = query<{ role: MessageRole; content: string; created_at: number }>(
-      `SELECT role, content, created_at FROM agent_messages
+    const rows = query<{ role: MessageRole; content: string; created_at: number; turn_id: string | null }>(
+      `SELECT role, content, created_at, turn_id FROM agent_messages
        WHERE session_id = ? ORDER BY id DESC LIMIT ?`,
       [sessionId, limit]
     );
-    return rows.reverse().map((r) => ({ role: r.role, content: r.content, createdAt: r.created_at }));
+    return rows.reverse().map((r) => ({ role: r.role, content: r.content, createdAt: r.created_at, ...(r.turn_id ? { turnId: r.turn_id } : {}) }));
   }
 
   createRun(sessionId: string, userMessage: string, meta?: RunMeta): string {

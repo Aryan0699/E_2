@@ -139,6 +139,33 @@ const EnvSchema = z.object({
   CHAT_MAX_RUNS_PER_USER: positiveInt.max(20).default(2),
   /** Prompts allowed to wait for the (single, serial) firewall worker before new ones are refused. */
   CHAT_MAX_PENDING_FIREWALL: positiveInt.max(100).default(8),
+
+  /** Autopay: a server-held wallet that executes checked tickets without a wallet prompt. Off unless set. */
+  AUTOPAY_ENABLED: z.stringbool().default(false),
+  /** OS credential-store service holding the autopay master key (separate from the database keys). */
+  /**
+   * Where the autopay master key lives. os-keyring: the platform credential store (Windows Credential Manager, macOS
+   * Keychain, Linux Secret Service). file: a 0600 secret file (64 hex chars) for headless servers, e.g. a Docker or
+   * Kubernetes secret mount or systemd LoadCredential.
+   */
+  AUTOPAY_MASTER_KEY_BACKEND: z.enum(['os-keyring', 'file']).default('os-keyring'),
+  AUTOPAY_MASTER_KEY_FILE: z.string().min(1).optional(),
+  AUTOPAY_KEYRING_SERVICE: z.string().min(1).default('wallet-agent/autopay-kek/v1'),
+  /** How long a session id sent with a chat message stays usable, refreshed by each message that carries it. */
+  AUTOPAY_ARM_TTL_MS: positiveInt.max(60 * 60_000).default(15 * 60_000),
+  /** Wrong passphrases per user before passphrase actions lock, and for how long. */
+  AUTOPAY_MAX_PASSPHRASE_FAILURES: positiveInt.max(20).default(5),
+  AUTOPAY_PASSPHRASE_LOCK_MS: positiveInt.default(15 * 60_000),
+  /** Longest one autopay session may stay on. Max 7 days. */
+  AUTOPAY_MAX_SESSION_MS: positiveInt.max(7 * 24 * 60 * 60_000).default(24 * 60 * 60_000),
+  /** Ceilings the user's own budget and per-transaction limit may not exceed, in wei. */
+  AUTOPAY_MAX_BUDGET_WEI: z.string().regex(/^[1-9][0-9]{0,77}$/).default('100000000000000000'),
+  AUTOPAY_MAX_TX_WEI: z.string().regex(/^[1-9][0-9]{0,77}$/).default('50000000000000000'),
+  /** Reserved from the budget per step for gas when the request fixes no gas/fees. */
+  AUTOPAY_GAS_RESERVE_WEI: z.string().regex(/^(0|[1-9][0-9]{0,77})$/).default('2000000000000000'),
+  AUTOPAY_POLL_INTERVAL_MS: positiveInt.min(250).default(2_000),
+  AUTOPAY_STEP_TIMEOUT_MS: positiveInt.default(300_000),
+  AUTOPAY_REVEALS_PER_HOUR: positiveInt.max(10).default(3),
 }).superRefine((env, ctx) => {
   if (env.ORCHESTRATOR_LOG_RAW && env.NODE_ENV === 'production') {
     ctx.addIssue({
@@ -146,6 +173,9 @@ const EnvSchema = z.object({
       path: ['ORCHESTRATOR_LOG_RAW'],
       message: 'must not be enabled in production: it writes private values to logs',
     });
+  }
+  if (env.AUTOPAY_ENABLED && env.AUTOPAY_MASTER_KEY_BACKEND === 'file' && !env.AUTOPAY_MASTER_KEY_FILE) {
+    ctx.addIssue({ code: 'custom', path: ['AUTOPAY_MASTER_KEY_FILE'], message: 'is required when AUTOPAY_MASTER_KEY_BACKEND=file' });
   }
   if (!env.SIMULATOR_ENABLED) return;
   if (env.SIMULATOR_FORK_URL === undefined) {
@@ -240,6 +270,22 @@ export interface AppConfig {
     readonly runTimeoutMs: number;
     readonly maxRunsPerUser: number;
     readonly maxPendingFirewall: number;
+  };
+  readonly autopay: {
+    readonly enabled: boolean;
+    readonly keyringService: string;
+    readonly masterKeyBackend: 'os-keyring' | 'file';
+    readonly masterKeyFile: string | undefined;
+    readonly armTtlMs: number;
+    readonly maxPassphraseFailures: number;
+    readonly passphraseLockMs: number;
+    readonly maxSessionMs: number;
+    readonly maxBudgetWei: bigint;
+    readonly maxTxWei: bigint;
+    readonly gasReserveWei: bigint;
+    readonly pollIntervalMs: number;
+    readonly stepTimeoutMs: number;
+    readonly revealsPerHour: number;
   };
   readonly simulator: {
     readonly enabled: boolean;
@@ -349,6 +395,22 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       runTimeoutMs: e.CHAT_RUN_TIMEOUT_MS,
       maxRunsPerUser: e.CHAT_MAX_RUNS_PER_USER,
       maxPendingFirewall: e.CHAT_MAX_PENDING_FIREWALL,
+    },
+    autopay: {
+      enabled: e.AUTOPAY_ENABLED,
+      keyringService: e.AUTOPAY_KEYRING_SERVICE,
+      masterKeyBackend: e.AUTOPAY_MASTER_KEY_BACKEND,
+      masterKeyFile: e.AUTOPAY_MASTER_KEY_FILE === undefined ? undefined : path.resolve(CORE_ROOT, e.AUTOPAY_MASTER_KEY_FILE),
+      armTtlMs: e.AUTOPAY_ARM_TTL_MS,
+      maxPassphraseFailures: e.AUTOPAY_MAX_PASSPHRASE_FAILURES,
+      passphraseLockMs: e.AUTOPAY_PASSPHRASE_LOCK_MS,
+      maxSessionMs: e.AUTOPAY_MAX_SESSION_MS,
+      maxBudgetWei: BigInt(e.AUTOPAY_MAX_BUDGET_WEI),
+      maxTxWei: BigInt(e.AUTOPAY_MAX_TX_WEI),
+      gasReserveWei: BigInt(e.AUTOPAY_GAS_RESERVE_WEI),
+      pollIntervalMs: e.AUTOPAY_POLL_INTERVAL_MS,
+      stepTimeoutMs: e.AUTOPAY_STEP_TIMEOUT_MS,
+      revealsPerHour: e.AUTOPAY_REVEALS_PER_HOUR,
     },
     log: { level: e.LOG_LEVEL, pretty: e.LOG_PRETTY, fd: e.LOG_DESTINATION === 'stdout' ? (1 as const) : (2 as const) },
     appDb: {

@@ -16,10 +16,10 @@ export function createMinimalRuntime(opts: {
 }): ChatAgentRuntime {
   const { store } = opts;
   const active = new Set<string>();
-  function finish(sessionId: string, runId: string, result: WalletResult): ChatTurn {
+  function finish(sessionId: string, runId: string, result: WalletResult, turnId?: string): ChatTurn {
     if (result.status === "waiting") throw new Error("Waiting results must be persisted with setWaiting");
     store.finishRun(runId, result.status, result.text, result.status === "failed" ? result.text : null);
-    store.appendMessage(sessionId, "assistant", result.text, runId);
+    store.appendMessage(sessionId, "assistant", result.text, runId, turnId);
     return { runId, status: result.status, text: result.text };
   }
   const runtime: ChatAgentRuntime = {
@@ -45,7 +45,7 @@ export function createMinimalRuntime(opts: {
         }
         if (waiting && waiting.plan?.goal !== marker(host)) {
           if (!store.claimWaitingRun(waiting.runId)) return { runId: waiting.runId, status: "failed", text: "That request is already being resumed." };
-          return finish(sessionId, waiting.runId, { status: "cancelled", text: "The agent runtime or connected wallet/chain changed. Please send the full request again." });
+          return finish(sessionId, waiting.runId, { status: "cancelled", text: "The agent runtime or connected wallet/chain changed. Please send the full request again." }, host.turnId);
         }
         // Load before append so the current input is not duplicated in model history.
         const history = store.loadRecentMessages(sessionId, opts.historyLimit);
@@ -66,25 +66,25 @@ export function createMinimalRuntime(opts: {
           store.savePlan(runId, { goal: marker(host), direct_answer: null, clarifying_question: null, reply_verdict: null, steps: [] });
           flowLog("minimal-wallet", host, "run.created", { run: runId.slice(0, 8), history: history.length });
         }
-        store.appendMessage(sessionId, "user", text, runId);
+        store.appendMessage(sessionId, "user", text, runId, host.turnId);
         const result = await opts.agent.execute({ request, history, clarifications, host, options });
         flowLog("minimal-wallet", host, "run.result", { run: runId.slice(0, 8), status: result.status });
-        if (options.signal.aborted) return finish(sessionId, runId, { status: "cancelled", text: "Stopped. Check Activity before retrying any transaction." });
-        if (result.status !== "waiting") return finish(sessionId, runId, result);
+        if (options.signal.aborted) return finish(sessionId, runId, { status: "cancelled", text: "Stopped. Check Activity before retrying any transaction." }, host.turnId);
+        if (result.status !== "waiting") return finish(sessionId, runId, result, host.turnId);
         if (questionsAsked >= opts.clarify.maxQuestions) return finish(sessionId, runId, {
           status: "cancelled", text: "More information is needed. Please send a new request with the recipient, asset, amount, and chain where relevant.",
-        });
+        }, host.turnId);
         store.setWaiting(runId, {
           kind: "planner_question", stepId: null, question: result.text,
           questionsAsked: questionsAsked + 1, reaskCount: 0, clarifications,
         });
-        store.appendMessage(sessionId, "assistant", result.text, runId);
+        store.appendMessage(sessionId, "assistant", result.text, runId, host.turnId);
         flowLog("minimal-wallet", host, "question.saved", { questions: questionsAsked + 1 });
         return { runId, status: "waiting", text: result.text };
       } catch (error) {
         flowLog("minimal-wallet", host, "run.error", errorFields(error));
         if (!runId) return { runId: null, status: "failed", text: "Could not start the agent request." };
-        return finish(sessionId, runId, { status: "failed", text: "The request could not finish. Check Activity before retrying any transaction." });
+        return finish(sessionId, runId, { status: "failed", text: "The request could not finish. Check Activity before retrying any transaction." }, host.turnId);
       } finally {
         active.delete(sessionId);
         flowLog("minimal-wallet", host, "turn.end", { ms: Date.now() - started });

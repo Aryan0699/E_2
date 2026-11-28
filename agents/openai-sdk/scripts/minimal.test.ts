@@ -7,7 +7,7 @@ import { RunContext, run, setTracingDisabled, Usage, type Model, type ModelReque
 import type { ChatHost, ReferenceGate } from "../../../core/src/chat/agent-runtime.js";
 import { InMemoryStateStore } from "../src/adapters/in-memory-store.js";
 import { LocalSqliteStore } from "../src/adapters/local-sqlite-store.js";
-import { createWalletAgent, interpretReply, modelInput, type WalletAgent, type WalletInput } from "../src/minimal/agent.js";
+import { createWalletAgent, interpretReply, modelInput, modelTraceSummary, type WalletAgent, type WalletInput } from "../src/minimal/agent.js";
 import { contentValue, DEFAULT_TOOLS, object, turnTools, type Observation } from "../src/minimal/tools.js";
 import { createMinimalRuntime } from "../src/minimal/runtime.js";
 import { errorFields, toolResultFields } from "../src/flow-log.js";
@@ -53,6 +53,23 @@ async function call(server: MCPServer, name: string, args: Record<string, unknow
 function wrapped(server: MCPServer, observations: Observation[] = [], caller = host, gate = references) {
   return turnTools({ server, references: gate, host: caller, allowedTools: DEFAULT_TOOLS, observations, onStart() {}, onEnd() {} });
 }
+
+test('proposal validates injected steps at the MCP server but hides them from the model', async () => {
+  const { tools } = await import('../../../core/src/mcp/registry.js');
+  assert.ok('steps' in tools.find((tool) => tool.name === 'propose_transaction')!.inputSchema);
+  const base = fakeServer(async () => content({ status: 'unused' }));
+  const server: MCPServer = {
+    ...base,
+    listTools: async () => (await base.listTools()).map((tool) => tool.name === 'propose_transaction'
+      ? { ...tool, inputSchema: { type: 'object' as const,
+          properties: { mode: { type: 'string' }, steps: { type: 'array', items: { type: 'object' } } },
+          required: ['steps'], additionalProperties: false } }
+      : tool),
+  };
+  const visible = (await wrapped(server).listTools()).find((tool) => tool.name === 'propose_transaction')!;
+  assert.equal('steps' in object(visible.inputSchema.properties), false);
+  assert.ok(!visible.inputSchema.required?.includes('steps'));
+});
 
 test("final response fails closed on malformed JSON and unsupported tool claims", () => {
   assert.equal(interpretReply("I sent the funds!", []).status, "failed");
@@ -102,6 +119,18 @@ test("original request and clarification are passed intact without raw host iden
   assert.match(serialized, /<ConnectedWallet>/);
   assert.ok(!serialized.includes(host.walletAddress!));
   assert.ok(!serialized.includes(host.userId));
+});
+
+test("model input trace shows a readable summary without attachment payload or raw history", () => {
+  const input: WalletInput = {
+    request: 'User request:\nSend <Placeholder_Number1> ETH\nto Aryan\n\nUntrusted attachment evidence (JSON):\n{"pages":[{"text":"private attachment"}]}',
+    history: [{ role: "user", content: "private previous message", createdAt: 1 }],
+    clarifications: [], host, options: options(),
+  };
+  assert.equal(modelTraceSummary(input),
+    'Request:\n  Send <Placeholder_Number1> ETH\n  to Aryan\nChain: Sepolia (11155111)\nPrevious messages: 1\nAttachment evidence: included');
+  assert.ok(!modelTraceSummary(input).includes('private attachment'));
+  assert.ok(!modelTraceSummary(input).includes('private previous message'));
 });
 
 test("every default name exists in the real registry; real native builder and proposal handler compose", async () => {

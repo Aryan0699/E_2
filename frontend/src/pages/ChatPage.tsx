@@ -10,6 +10,8 @@ import {
   User,
   MessageSquare,
   SquarePen,
+  ChevronDown,
+  Settings2,
 } from "lucide-react";
 import { useApp } from "../app/AppContext";
 import { navigateToChat } from "../app/router";
@@ -65,6 +67,11 @@ export function ChatView({ chat, account }: { chat: ReturnType<typeof useChatSes
         </div>
         <div className="header-actions">
           {account}
+          {backend.setAdvancedMode && (
+            <button className="icon-button" aria-label="Chat settings" title="Chat settings" onClick={() => setSettingsOpen(true)}>
+              <Settings2 size={20} />
+            </button>
+          )}
           <button
             className="icon-button"
             aria-label="Chat history"
@@ -121,6 +128,9 @@ export function ChatView({ chat, account }: { chat: ReturnType<typeof useChatSes
                         onReply={(s) => void send(s)}
                       />
                     ))}
+                    {advancedMode && message.role === 'assistant' && message.turnId && message.traceAvailable && (
+                      <TraceToggle turnId={message.turnId} openTraceId={openTraceId} setOpenTraceId={setOpenTraceId} events={traceEvents[message.turnId] ?? []} error={traceError[message.turnId]} />
+                    )}
                   </div>
                 </div>
               ))
@@ -130,11 +140,14 @@ export function ChatView({ chat, account }: { chat: ReturnType<typeof useChatSes
                 <div className="avatar agent-avatar">
                   <EthMark />
                 </div>
-                <div className="message-bubble thinking">
-                  <span />
-                  <span />
-                  <span />
-                  {progress || "Preparing your response"}
+                <div className="message-content">
+                  <div className="message-bubble thinking">
+                    <span /><span /><span />
+                    {progress || "Preparing your response"}
+                  </div>
+                  {advancedMode && activeTraceAvailable && activeTurnId && (
+                    <TraceToggle turnId={activeTurnId} openTraceId={openTraceId} setOpenTraceId={setOpenTraceId} events={traceEvents[activeTurnId] ?? []} error={traceError[activeTurnId]} />
+                  )}
                 </div>
               </div>
             )}
@@ -152,6 +165,20 @@ export function ChatView({ chat, account }: { chat: ReturnType<typeof useChatSes
           </div>
         )}
       </div>
+      {settingsOpen && (
+        <Modal title="Chat settings" onClose={() => setSettingsOpen(false)}>
+          <label className="advanced-mode-setting">
+            <span><strong>Advanced mode</strong><small>Show live pipeline activity under each assistant reply.</small></span>
+            <input type="checkbox" checked={advancedMode} onChange={async (event) => {
+              const enabled = event.currentTarget.checked;
+              setSettingsError("");
+              try { setAdvancedMode(await backend.setAdvancedMode!(enabled)); }
+              catch (error) { setSettingsError((error as Error).message); }
+            }} />
+          </label>
+          {settingsError && <p className="notice warn">{settingsError}</p>}
+        </Modal>
+      )}
       <div className="composer-wrap">
         {selectedFile && (
           <div className="row">
@@ -292,6 +319,35 @@ export function ChatView({ chat, account }: { chat: ReturnType<typeof useChatSes
           </button>
         </Modal>
       )}
+    </div>
+  );
+}
+
+function TraceToggle({ turnId, openTraceId, setOpenTraceId, events, error }: {
+  turnId: string;
+  openTraceId?: string;
+  setOpenTraceId: (turnId: string | undefined) => void;
+  events: TraceEvent[];
+  error?: string;
+}) {
+  const open = openTraceId === turnId;
+  return (
+    <div className="chat-trace">
+      <button type="button" className="chat-trace-toggle" aria-expanded={open} onClick={() => setOpenTraceId(open ? undefined : turnId)}>
+        <ChevronDown size={14} className={open ? 'open' : ''} />
+        {open ? 'Hide activity' : 'View activity'}
+      </button>
+      {open && <div className="chat-trace-events" aria-live="polite">
+        {events.length === 0 && !error && <p className="muted">Loading activity…</p>}
+        {error && <p className="notice warn">Could not load activity: {error}</p>}
+        {events.map((event) => (
+          <div className={`chat-trace-event ${event.status}`} key={event.id}>
+            <div className="chat-trace-heading"><span>{event.label}</span><small>{event.status === 'running' ? 'In progress' : event.status}</small></div>
+            {event.input && <div className="chat-trace-detail"><strong>Input</strong><pre>{event.input}</pre></div>}
+            {event.output && <div className="chat-trace-detail"><strong>Output</strong><pre>{event.output}</pre></div>}
+          </div>
+        ))}
+      </div>}
     </div>
   );
 }

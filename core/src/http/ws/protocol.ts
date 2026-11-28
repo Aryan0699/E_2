@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type { ChatHistoryMessage } from '../../chat/agent-runtime.js';
 import type { ChatOutbound, ChatSummary } from '../../chat/chat.service.js';
 import type { TicketUpdate } from '../../execution/execution-events.js';
+import type { ChatTraceEvent } from '../../chat/chat-trace.js';
 
 /** URL path the WebSocket is served on. */
 export const WS_PATH = '/ws';
@@ -85,6 +86,10 @@ export type ChatServerMessage =
   | { readonly type: 'chat.created'; readonly replyTo: string; readonly chatSessionId: string }
   | { readonly type: 'chat.list.result'; readonly replyTo: string; readonly chats: readonly ChatSummary[] }
   | { readonly type: 'chat.history.result'; readonly replyTo: string; readonly chatSessionId: string; readonly messages: readonly ChatHistoryMessage[] }
+  | { readonly type: 'chat.settings.result'; readonly replyTo: string; readonly advancedMode: boolean }
+  | { readonly type: 'chat.trace.snapshot'; readonly replyTo: string; readonly turnId: string; readonly events: readonly ChatTraceEvent[] }
+  | { readonly type: 'chat.trace'; readonly turnId: string; readonly event: ChatTraceEvent }
+  | { readonly type: 'chat.trace.unsubscribed'; readonly replyTo: string; readonly turnId: string }
   | {
     readonly type: 'chat.cancelled';
     readonly replyTo: string;

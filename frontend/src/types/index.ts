@@ -24,6 +24,8 @@ export interface Message {
   role: "user" | "assistant";
   content: MessageContent[];
   timestamp: string;
+  turnId?: string;
+  traceAvailable?: boolean;
 }
 export interface Conversation {
   id: string;

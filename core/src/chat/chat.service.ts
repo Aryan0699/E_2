@@ -9,6 +9,7 @@ import { randomUUID } from 'node:crypto';
 import { extractImage, extractPdf } from './document-extraction.js';
 import type { UploadStore } from '../http/services/upload-store.js';
 import type { FirewallInput, FirewallResult } from '../firewall/index.js';
+import type { FirewallStageEvent } from '../firewall/types.js';
 import { HttpError, toErrorResponse } from '../http/errors.js';
 import type { RunRegistry, FinalRunStatus } from '../http/services/cancel_prompt.registry.js';
 import type { Logger } from '../logger/logger.js';
@@ -16,10 +17,11 @@ import type { AllowedChainInfo, ChatAgentRuntime, ChatEvent, ChatHistoryMessage,
 import type { UserConfigurables } from '../policy/policy.types.js';
 import { createRehydrator, type PlaceholderSource, type RehydrateScope } from './rehydrate.js';
 import type { ChatSummaryRow } from './chat-sessions.js';
+import { chatTrace } from './chat-trace.js';
 
 /** What a turn reports, in order. The WebSocket handler adds `replyTo` and sends each one. */
 export type ChatOutbound =
-  | { readonly type: 'chat.accepted'; readonly turnId: string }
+  | { readonly type: 'chat.accepted'; readonly turnId: string; readonly advancedMode: boolean }
   | { readonly type: 'chat.status'; readonly turnId: string; readonly event: ChatEvent | { readonly type: 'firewall' | 'extracting_document' } }
   | { readonly type: 'chat.warning'; readonly turnId: string; readonly code: 'INPUT_SUSPICIOUS'; readonly message: string }
   | { readonly type: 'chat.blocked'; readonly turnId: string; readonly reasonCode: string; readonly message: string }
@@ -61,7 +63,7 @@ const TITLE_CHARS = 60;
 
 export interface ChatServiceDeps {
   readonly runtime: ChatAgentRuntime;
-  readonly firewall: { run(input: FirewallInput): Promise<FirewallResult> };
+  readonly firewall: { run(input: FirewallInput, onStage?: (event: FirewallStageEvent) => void): Promise<FirewallResult> };
   readonly uploads?: UploadStore;
   /** True once the firewall worker has started; until then turns fail fast with 503. */
   readonly firewallReady: () => boolean;
@@ -71,6 +73,7 @@ export interface ChatServiceDeps {
   readonly logger: Logger;
   readonly limits: ChatLimits;
   readonly policy?: { get(userId: string, walletId: string): UserConfigurables | null };
+  readonly trace?: typeof chatTrace;
 }
 
 export const KNOWN_CHAIN_NAMES: Readonly<Record<number, string>> = {
@@ -173,7 +176,16 @@ export class ChatService {
     // message to the same chat fails here with CHAT_BUSY instead of starting a parallel turn.
     const turnId = randomUUID();
     const { signal: stopSignal } = runs.start(userId, chatSessionId, turnId);
-    emit({ type: 'chat.accepted', turnId });
+    const trace = this.#d.trace;
+    let tracing = false;
+    try { tracing = trace?.start(userId, chatSessionId, turnId) ?? false; }
+    catch (error) { this.#log.warn({ err: error, turnId }, 'chat trace unavailable'); }
+    emit({ type: 'chat.accepted', turnId, advancedMode: tracing });
+    const record = (details: Parameters<typeof chatTrace.append>[3]) => {
+      if (!tracing) return;
+      try { trace!.append(userId, chatSessionId, turnId, details); }
+      catch (error) { this.#log.warn({ err: error, turnId }, 'chat trace event unavailable'); }
+    };
 
     const timeout = AbortSignal.timeout(limits.runTimeoutMs);
     const signal = AbortSignal.any([stopSignal, timeout]);
@@ -188,6 +200,7 @@ export class ChatService {
         if (this.#activeExtractions >= 2) throw new HttpError(503, 'DOCUMENT_BUSY', 'Document processing is busy; try again shortly');
         const upload = this.#d.uploads.take(uploadId, userId, chatSessionId);
         emit({ type: 'chat.status', turnId, event: { type: 'extracting_document' } });
+        record({ kind: 'attachment', label: 'Reading attachment', status: 'running' });
         this.#activeExtractions++;
         const extractionDeadline = AbortSignal.timeout(45_000);
         const extractionSignal = AbortSignal.any([signal, extractionDeadline]);
@@ -196,6 +209,7 @@ export class ChatService {
           if (!document.pages.some((page) => page.text)) {
             throw new HttpError(422, 'DOCUMENT_NO_TEXT', 'No readable text was found in the attachment');
           }
+          record({ kind: 'attachment', label: 'Attachment read', status: 'success', output: `${document.pages.length} page(s) read` });
           const evidence = JSON.stringify({ pages: document.pages, warnings: document.warnings });
           prompt = `User request:\n${text}\n\n${ATTACHMENT_HEADING}\n${evidence}`;
           if (prompt.length > limits.maxTextChars) {
@@ -218,17 +232,25 @@ export class ChatService {
         throw new HttpError(503, 'CHAT_OVERLOADED', 'The server is busy; try again shortly');
       }
       emit({ type: 'chat.status', turnId, event: { type: 'firewall' } });
+      record({ kind: 'firewall', label: 'Input firewall', status: 'running', input: 'Checking the message before it reaches the model' });
       let check: FirewallResult;
       this.#pendingFirewall += 1;
       try {
         check = await this.#d.firewall.run({
           userId, sessionId: chatSessionId, ...(walletAddress ? { walletAddress } : {}),
           prompt, source: 'USER', promptId: turnId,
-        });
+        }, (event) => record({
+          kind: 'firewall_stage', label: event.stage.replaceAll('_', ' ').toLowerCase(), status: event.status,
+          ...(event.status === 'running' ? {} : { output: JSON.stringify(event.summary) }),
+        }));
       } finally {
         this.#pendingFirewall -= 1;
       }
       log.info({ verdict: check.verdict, traceId: check.traceId, reasonCode: check.reasonCode, ms: check.durationMs }, 'firewall verdict');
+      record({
+        kind: 'firewall', label: 'Input firewall', status: check.blocked ? 'failed' : check.verdict === 'SUSPICIOUS' ? 'warning' : 'success',
+        output: `Verdict: ${check.verdict}; reason: ${check.reasonCode}; injection score: ${check.injectionScore ?? 'unavailable'}; flags: ${check.flags.join(', ') || 'none'}; placeholders: ${check.placeholders.map((p) => `${p.placeholder} (${p.tag})`).join(', ') || 'none'}`,
+      });
 
       // The firewall can't be interrupted; honour a stop that arrived while it ran.
       if (signal.aborted) {
@@ -238,6 +260,7 @@ export class ChatService {
       // BLOCK never falls back to the original text.
       if (check.blocked || check.verdict === 'BLOCK' || check.sanitizedPrompt === null) {
         emit({ type: 'chat.blocked', turnId, reasonCode: check.reasonCode, message: BLOCKED_MESSAGE });
+        record({ kind: 'reply', label: 'Request blocked', status: 'failed', output: BLOCKED_MESSAGE });
         final = 'completed';
         return;
       }
@@ -279,7 +302,10 @@ export class ChatService {
           ...(walletChainId !== undefined ? { walletChainId } : {}),
           ...(allowedChains ? { allowedChains } : {}),
         },
-        { signal, onEvent: (event) => emit({ type: 'chat.status', turnId, event }) },
+        { signal, onEvent: (event) => {
+          if (event.type === 'trace') record(event.details);
+          else emit({ type: 'chat.status', turnId, event });
+        } },
       );
 
       if (turn.status === 'cancelled') {
@@ -289,9 +315,11 @@ export class ChatService {
       const rehydrate = this.#rehydrator({ userId, chatSessionId });
       if (turn.status === 'waiting') {
         emit({ type: 'chat.question', turnId, runId: turn.runId, text: rehydrate(displayChatText(turn.text)) });
+        record({ kind: 'reply', label: 'Assistant needs more information', status: 'warning' });
         final = 'completed';
       } else {
         emit({ type: 'chat.answer', turnId, runId: turn.runId, status: turn.status, text: rehydrate(displayChatText(turn.text)) });
+        record({ kind: 'reply', label: 'Assistant reply', status: turn.status === 'completed' ? 'success' : 'failed' });
         final = turn.status === 'completed' ? 'completed' : 'failed';
       }
     } catch (err) {
@@ -302,6 +330,7 @@ export class ChatService {
       const res = toErrorResponse(err);
       if (res.status >= 500) log.error({ err }, 'chat turn failed');
       emit({ type: 'chat.error', turnId, code: res.code, message: res.message });
+      record({ kind: 'error', label: 'Request stopped', status: 'failed', output: `${res.code}: ${res.message}` });
       final = 'failed';
     } finally {
       runs.finish(turnId, final);
@@ -339,12 +368,14 @@ export class ChatService {
   /** The user's chats, most recently active first. Only ever their own (filtered by userId). */
   list(userId: string, limit: number): ChatSummary[] {
     return this.#d.sessions.list(userId, limit).map((row) => {
+      const blocked = this.#d.trace?.blockedReplies(userId, row.id) ?? [];
       let title: string | null = null;
       if (row.firstMessage) {
         const text = this.#rehydrator({ userId, chatSessionId: row.id })(displayChatText(row.firstMessage)).replace(/\s+/g, ' ').trim();
         title = text.length > TITLE_CHARS ? `${text.slice(0, TITLE_CHARS - 1)}…` : text;
       }
-      return { chatSessionId: row.id, title, messageCount: row.messageCount, createdAt: row.createdAt, updatedAt: row.updatedAt };
+      return { chatSessionId: row.id, title: title ?? (blocked.length ? 'Blocked message' : null),
+        messageCount: row.messageCount + blocked.length * 2, createdAt: row.createdAt, updatedAt: row.updatedAt };
     });
   }
 
@@ -352,9 +383,15 @@ export class ChatService {
   history(userId: string, chatSessionId: string, limit: number): ChatHistoryMessage[] {
     this.#d.sessions.assertOwner(chatSessionId, userId);
     const rehydrate = this.#rehydrator({ userId, chatSessionId });
-    return this.#d.runtime
+    const agentMessages = this.#d.runtime
       .history(chatSessionId, limit)
-      .map((m) => ({ role: m.role, content: rehydrate(displayChatText(m.content)), createdAt: m.createdAt }));
+      .map((m) => ({ role: m.role, content: rehydrate(displayChatText(m.content)), createdAt: m.createdAt,
+        ...(m.turnId ? { turnId: m.turnId, traceAvailable: this.#d.trace?.hasTurn(userId, chatSessionId, m.turnId) ?? false } : {}) }));
+    const blocked = (this.#d.trace?.blockedReplies(userId, chatSessionId) ?? []).flatMap((reply): ChatHistoryMessage[] => [
+      { role: 'user', content: '[Message blocked by input firewall]', createdAt: reply.createdAt - 1, turnId: reply.turnId },
+      { role: 'assistant', content: reply.content, createdAt: reply.createdAt, turnId: reply.turnId, traceAvailable: true },
+    ]);
+    return [...agentMessages, ...blocked].sort((a, b) => a.createdAt - b.createdAt).slice(-limit);
   }
 
   /** Real values back for the chat owner: vault placeholders and calculator results. */

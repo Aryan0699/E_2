@@ -10,6 +10,8 @@ import { errorHandler, notFound } from './middleware/error-handler.js';
 import { requestId } from './middleware/request-id.js';
 import { requestLogger } from './middleware/request-logger.js';
 import { authRoutes } from './routes/auth.routes.js';
+import { autopayRoutes } from './routes/autopay.routes.js';
+import type { AutopayService } from '../autopay/index.js';
 import { cancelPromptRoutes } from './routes/cancel_prompt.routes.js';
 import { deleteChatHistoryRoutes } from './routes/delete_chat_history.routes.js';
 import { healthRoutes } from './routes/health.routes.js';
@@ -104,6 +106,7 @@ export function createApp(deps: AppDeps): Express {
     ...(deps.assertUploadChatOwner ? { assertChatOwner: deps.assertUploadChatOwner } : {}),
   }));
   app.use('/phonebook', phonebookRoutes({ auth: deps.auth, phonebook: new PhonebookService() }));
+  if (deps.autopay) app.use('/autopay', autopayRoutes({ auth: deps.auth, autopay: deps.autopay }));
   if (deps.policy) app.use('/policy', policyRoutes({ auth: deps.auth, policy: deps.policy }));
   // Stop a running prompt, and see which are running (for the Stop button).
   app.use('/chat/runs', cancelPromptRoutes({ auth: deps.auth, runs: deps.runs }));

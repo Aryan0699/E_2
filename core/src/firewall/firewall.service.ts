@@ -7,7 +7,7 @@ import { FirewallError } from './errors.js';
 import { ensureInjectionModel } from './modelProvisioner.js';
 import { GuardrailResponse, HealthResult } from './protocol.js';
 import { PythonWorker } from './pythonWorker.js';
-import type { FirewallHealth, FirewallInput, FirewallResult } from './types.js';
+import type { FirewallHealth, FirewallInput, FirewallResult, FirewallStageEvent } from './types.js';
 import { registerVaultBridge } from './vaultBridge.js';
 
 const InputSchema = z.object({
@@ -92,13 +92,13 @@ export class InputFirewall {
    * Run one input through all four stages. BLOCK/SUSPICIOUS are normal results;
    * infrastructure failures (worker crash, timeout, protocol) throw FirewallError.
    */
-  run(input: FirewallInput): Promise<FirewallResult> {
+  run(input: FirewallInput, onStage?: (event: FirewallStageEvent) => void): Promise<FirewallResult> {
     const parsed = InputSchema.safeParse(input);
     if (!parsed.success) {
       return Promise.reject(new FirewallError('INVALID_INPUT', parsed.error.issues.map((i) => i.message).join('; ')));
     }
     const request = { ...parsed.data, promptId: parsed.data.promptId ?? randomUUID() };
-    return this.#enqueue(() => this.#run(request));
+    return this.#enqueue(() => this.#run(request, onStage));
   }
 
   /** Drop Stage-2 cross-turn secret history for a user (and optionally one session). */
@@ -130,7 +130,7 @@ export class InputFirewall {
 
   // ---------------------------------------------------------------- internals
 
-  async #run(request: z.infer<typeof InputSchema> & { promptId: string }): Promise<FirewallResult> {
+  async #run(request: z.infer<typeof InputSchema> & { promptId: string }, onStage?: (event: FirewallStageEvent) => void): Promise<FirewallResult> {
     const log = this.#logger.child({ promptId: request.promptId });
     const started = performance.now();
     log.info({ source: request.source, promptBytes: Buffer.byteLength(request.prompt) }, 'firewall run started');
@@ -151,6 +151,7 @@ export class InputFirewall {
         },
         GuardrailResponse,
         this.#config.requestTimeoutMs,
+        onStage,
       );
     } catch (error) {
       log.error({ err: error, durationMs: Math.round(performance.now() - started) }, 'firewall run failed');

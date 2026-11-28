@@ -21,6 +21,23 @@ const REDACT_PATHS = [
   '*.normalized_value',
   'key',
   '*.key',
+  // Autopay secrets: never logged even if an object holding one is passed by mistake.
+  'privateKey',
+  '*.privateKey',
+  'secret',
+  '*.secret',
+  'authMac',
+  '*.authMac',
+  'signature',
+  '*.signature',
+  'wrappedDek',
+  '*.wrappedDek',
+  'passphrase',
+  '*.passphrase',
+  'autopaySessionId',
+  '*.autopaySessionId',
+  'sessionToken',
+  '*.sessionToken',
 ];
 
 export interface LoggerOptions {
