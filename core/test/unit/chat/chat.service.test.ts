@@ -275,7 +275,7 @@ describe('ChatService.send', () => {
   });
 
   test('attachments are one-shot, scoped to the chat and sanitized before the agent', async () => {
-    const h = harness({ maxTextChars: 2_000 });
+    const h = harness({ maxTextChars: 2_000 }, true);
     h.setAgent(async (_text, _host, opts) => {
       opts.onEvent({ type: 'planning' });
       return {
@@ -301,6 +301,8 @@ describe('ChatService.send', () => {
     assert.ok(h.firewallCalls[1]?.prompt.includes(ALICE));
     assert.ok(h.agentCalls[0]?.text.includes('<Placeholder_Public_address1>'));
     assert.ok(!h.agentCalls[0]?.text.includes(ALICE));
+    assert.equal(h.traceEvents.filter((event) => event.kind === 'firewall_stage' && event.label === 'stage 4 prompt injection').length, 1);
+    assert.equal(h.traceEvents.filter((event) => event.label === 'Attachment firewall').length, 0);
     assert.equal((last(out) as { text?: string }).text, 'Ethereum');
     await attach(CHAT_A);
     assert.equal(last(out).type, 'chat.error');

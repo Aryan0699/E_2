@@ -28,16 +28,16 @@ test/                      node:test suites + Python stub worker fixture
 ```
 InputFirewall.run(input)
   -> PythonWorker (stdio NDJSON) -> input_guardrails.worker
-       Stage 1 canonicalize -> Stage 2 secrets -> Stage 3 injection -> Stage 4 entities
+       Stage 1 canonicalize -> Stage 2 secrets -> Stage 3 entity preparation -> Stage 4 prompt injection
                                                                          |
        vault.resolve  <---------------------------------------------------+
   <- VaultRepository.resolveMappings (one IMMEDIATE transaction, committed)
-       -> placeholders returned to Stage 4 -> sanitized prompt built
+       -> placeholders returned after Stage 4 -> sanitized prompt built
   <- FirewallResult { verdict, sanitizedPrompt, placeholders, ... }
 ```
 
-Python never opens the database. The mapping transaction commits before Stage 4
-builds `sanitized_prompt`, preserving the original atomicity guarantee.
+Python never opens the database. After Stage 4 classifies the input, the mapping
+transaction commits before `sanitized_prompt` is built.
 Protocol: [`contracts/firewall-protocol.schema.json`](../contracts/firewall-protocol.schema.json).
 
 ## Setup

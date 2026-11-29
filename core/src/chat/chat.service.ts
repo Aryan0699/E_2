@@ -330,15 +330,17 @@ export class ChatService {
           userId, sessionId: chatSessionId, prompt: attachmentEvidence,
           source: 'EXTERNAL', promptId: `${turnId}-attachment`,
         };
-        record({ kind: 'firewall', label: 'Attachment firewall', status: 'running', input: 'Checking extracted attachment text as external content' });
         this.#pendingFirewall += 1;
-        try { attachmentCheck = await this.#d.firewall.run(attachmentInput, onFirewallStage); }
+        try { attachmentCheck = await this.#d.firewall.run(attachmentInput); }
         finally { this.#pendingFirewall -= 1; }
         log.info({ verdict: attachmentCheck.verdict, traceId: attachmentCheck.traceId,
           reasonCode: attachmentCheck.reasonCode, source: attachmentCheck.source, ms: attachmentCheck.durationMs }, 'attachment firewall verdict');
-        record({ kind: 'firewall', label: 'Attachment firewall',
+        const attachmentStage = attachmentCheck.blocked && attachmentCheck.blockingStage
+          ? attachmentCheck.blockingStage.replaceAll('_', ' ').toLowerCase()
+          : 'stage 4 prompt injection';
+        record({ kind: 'firewall_stage', label: attachmentStage,
           status: attachmentCheck.blocked ? 'failed' : attachmentCheck.verdict === 'SUSPICIOUS' ? 'warning' : 'success',
-          output: `Source: EXTERNAL; verdict: ${attachmentCheck.verdict}; reason: ${attachmentCheck.reasonCode}; injection score: ${attachmentCheck.injectionScore ?? 'unavailable'}` });
+          output: `User: ${check.verdict} (score ${check.injectionScore ?? 'unavailable'}); attachment (EXTERNAL): ${attachmentCheck.verdict} (score ${attachmentCheck.injectionScore ?? 'unavailable'}); reason: ${attachmentCheck.reasonCode}` });
         if (signal.aborted) { final = this.#emitAborted(emit, turnId, null, timeout.aborted); return; }
         if (attachmentCheck.blocked || attachmentCheck.sanitizedPrompt === null) {
           emit({ type: 'chat.blocked', turnId, reasonCode: attachmentCheck.reasonCode, message: BLOCKED_MESSAGE });
