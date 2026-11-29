@@ -29,11 +29,13 @@ export interface AttemptSnapshot {
 }
 
 export interface IntentReview {
-  readonly decision: 'approve' | 'rebuild_required' | 'needs_builder' | 'stop';
+  readonly decision: 'approve' | 'rebuild_required' | 'cannot_proceed' | 'needs_builder' | 'stop';
   readonly mode: 'send' | 'dry_run' | 'unclear';
   /** Concise findings referring to positions and placeholders, never contract-supplied instructions. */
   readonly findings: readonly string[];
+  readonly warnings?: readonly string[];
   /** Host-recorded comparison evidence, with references preserved and values kept private. */
+  readonly comparisonErrors?: readonly { expression: string; code: string }[];
   readonly comparisons?: readonly { expression: string; satisfied: boolean }[];
 }
 

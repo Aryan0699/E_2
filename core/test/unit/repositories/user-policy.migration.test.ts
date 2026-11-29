@@ -34,7 +34,7 @@ test('migration 19 moves user-wide limits into the existing policy table', (t) =
   assert.deepEqual(runMigrations(db, APP_MIGRATIONS.slice(0, 18), logger), [18]);
   db.prepare('INSERT INTO user_across_wallet_limits (user_id, limits_json, updated_at) VALUES (?, ?, ?)')
     .run('alice', '{"version":"1","dailyTransLimitAcrossWallets":[],"monthlyTransLimitAcrossWallets":[]}', 123);
-  assert.deepEqual(runMigrations(db, APP_MIGRATIONS, logger), [19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31]);
+  assert.deepEqual(runMigrations(db, APP_MIGRATIONS, logger), [19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32]);
   assert.deepEqual(db.prepare('SELECT user_id, wallet_address, policy_json, updated_at FROM user_policy_configs WHERE user_id = ?').all('alice'), [
     { user_id: 'alice', wallet_address: '*', policy_json: '{"version":"1","dailyTransLimitAcrossWallets":[],"monthlyTransLimitAcrossWallets":[]}', updated_at: 123 },
   ]);
@@ -53,7 +53,7 @@ test('migration 29 retains wallet and across-wallet policies under wallet_addres
   insert.run('alice', address, walletPolicy, 123);
   insert.run('alice', '*', acrossPolicy, 124);
 
-  assert.deepEqual(runMigrations(db, APP_MIGRATIONS, logger), [29, 30, 31]);
+  assert.deepEqual(runMigrations(db, APP_MIGRATIONS, logger), [29, 30, 31, 32]);
   assert.deepEqual(db.prepare('SELECT wallet_address, policy_json, updated_at FROM user_policy_configs WHERE user_id = ? ORDER BY wallet_address').all('alice'), [
     { wallet_address: '*', policy_json: acrossPolicy, updated_at: 124 },
     { wallet_address: address, policy_json: walletPolicy, updated_at: 123 },
@@ -75,7 +75,7 @@ test('legacy policy migration 28 is reconciled without losing wallet policies', 
 
   assert.equal(reconcileLegacyPolicyMigration28(db), true);
   assert.equal(reconcileLegacyPolicyMigration28(db), false);
-  assert.deepEqual(runMigrations(db, APP_MIGRATIONS, logger), [30, 31]);
+  assert.deepEqual(runMigrations(db, APP_MIGRATIONS, logger), [30, 31, 32]);
   assert.deepEqual(db.prepare('SELECT wallet_address, policy_json, updated_at FROM user_policy_configs WHERE user_id = ?').get('alice'),
     { wallet_address: address, policy_json: policyJson, updated_at: 123 });
   assert.deepEqual(db.prepare('SELECT version, name FROM schema_migrations WHERE version >= 28 ORDER BY version').all(), [
@@ -83,6 +83,7 @@ test('legacy policy migration 28 is reconciled without losing wallet policies', 
     { version: 29, name: 'name_policy_wallet_address' },
     { version: 30, name: 'confirmed_token_spending' },
     { version: 31, name: 'transaction_intent_review' },
+    { version: 32, name: 'transaction_wallet_progress' },
   ]);
   assert.ok(db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'execution_ticket_snapshots'").get());
 });

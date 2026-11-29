@@ -57,7 +57,7 @@ test('publishes the reviewed stored batch once without another simulation; no ti
 });
 
 test('dry-run review, stop and a construction mismatch cannot publish a ticket', async () => {
-  for (const review of [{ ...approve, mode: 'dry_run' }, { ...approve, decision: 'stop' }, { ...approve, decision: 'rebuild_required' }] as IntentReview[]) {
+  for (const review of [{ ...approve, mode: 'dry_run' }, { ...approve, decision: 'cannot_proceed' }, { ...approve, decision: 'rebuild_required' }] as IntentReview[]) {
     const { workflow, prepare } = fixture();
     const { id, sim } = await prepare();
     workflow.reviewed(id, review);

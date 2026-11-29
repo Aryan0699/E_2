@@ -78,13 +78,14 @@ export function turnTools(opts: {
   request?: string;
   clarifications?: readonly { question: string; answer: string }[];
   onTicket?(ticketId: string): void;
+  onSimulation?(simulationId: string): void;
 }): TurnTools {
   const { server, host, observations } = opts;
   const allowed = new Set(opts.allowedTools);
   if (opts.workflow && !opts.review) throw new Error('A transaction workflow requires an intent reviewer');
   if (opts.workflow) {
     allowed.delete('propose_transaction');
-    if (opts.allowedTools.includes('propose_transaction') || opts.allowedTools.includes('execute_txn')) allowed.add('execute_txn');
+    allowed.delete('execute_txn');
   }
   let proposalAttempted = false;
   let preparationStopped = false;
@@ -98,7 +99,6 @@ export function turnTools(opts: {
   let attemptId: string | undefined;
   let review: IntentReview | undefined;
   let rebuilds = 0;
-  let published: Content | undefined;
   const clear = () => { queue.length = 0; items.length = 0; };
   const dispose = () => {
     disposed = true;
@@ -121,15 +121,13 @@ export function turnTools(opts: {
       return { ...t,
         description: t.name === "simulate_transaction"
           ? opts.workflow
-            ? 'Simulate and review the complete queued batch. Call with {} after all builds. Returns intent review findings, eligibility and exclusions. No ticket is created. On approve for a send request with executable items call execute_txn({}); on rebuild_required rebuild the entire emptied queue; on needs_builder resolve the issue or ask the user; on stop explain the unmet condition without rebuilding.'
+            ? 'Simulate and review the complete queued batch. Call with {} after all builds. Returns intent review findings, eligibility and exclusions. The host automatically publishes approved send results to the wallet; dry runs produce reviewed previews. On rebuild_required rebuild the entire emptied queue; on cannot_proceed report the reason without asking a question. Report advisory warnings and exclusions.'
             : "Dry-run the complete queued batch in build order using the connected wallet and chain. Call with {} after all builds. Runs policy checks and simulation, stores the result, and creates no ticket. Freezes the queue; later builds are rejected."
           : "Propose the complete queued batch in build order using the connected wallet and chain. Call once with {} after all builds. Runs policy checks and simulation and creates a ticket when eligible; the user reviews and signs in their wallet. Report droppedSteps. Never signs or broadcasts. A preceding dry run is optional and is simulated again here.",
         inputSchema: { type: "object" as const, properties: {}, required: [], additionalProperties: false },
       };
       });
-      if (opts.workflow && allowed.has('execute_txn')) tools.push({ name: 'execute_txn',
-        description: 'Hand the current approved send attempt to the wallet UI. Call with {} only, after simulation and intent review approve a send request. The host selects the stored simulation and exact executable subset, creates one ticket without resimulation, and notifies the frontend. Never signs or broadcasts. Dry-run requests cannot execute.',
-        inputSchema: { type: 'object' as const, properties: {}, required: [], additionalProperties: false } });
+
       return tools;
     },
     async callTool(name, args, meta, options) {
@@ -147,26 +145,6 @@ export function turnTools(opts: {
         queue.push(step);
         items.push({ itemId: randomUUID(), position: items.length + 1, tool: name, input: structuredClone(buildInput), transaction: step });
         return resultContent({ status: "queued", queuedCount: queue.length });
-      }
-      if (name === 'execute_txn' && opts.workflow) {
-        if (args && Object.keys(args).length) return toolError('INVALID_INPUT', 'Call execute_txn with {} only. The host selects the approved simulation.');
-        if (published) return published;
-        if (!attemptId || review?.decision !== 'approve' || review.mode !== 'send') return toolError('REVIEW_REQUIRED', 'Simulate and obtain an approved send review before execution.');
-        try {
-          const result = opts.workflow.execute(attemptId);
-          published = resultContent(result);
-          clear();
-          opts.onTicket?.(result.ticketId);
-          return published;
-        } catch (error) {
-          if (!(error instanceof ReviewWorkflowError)) throw error;
-          if (error.code === 'REVIEW_EXPIRED') {
-            opts.workflow.abandon(attemptId);
-            attemptId = undefined;
-            review = undefined;
-          }
-          return toolError(error.code, error.message);
-        }
       }
       if (PREPARE_TOOLS.has(name)) {
         if (args && Object.keys(args).length) return toolError("INVALID_INPUT", "Call this tool with {}. Transactions come from the private build queue; the host supplies wallet and chain.");
@@ -202,19 +180,39 @@ export function turnTools(opts: {
             origins: opts.workflow.origins(referencesIn({ request: opts.request, clarifications: opts.clarifications, inputs: items.map((item) => item.input) })) };
           const packet = await reviewPacket(snapshot, record, (text) => walletReferences(opts.references, host).maskOutput(text, { userId: host.userId, chatSessionId: host.chatSessionId }));
           review = await opts.review!(packet);
+          // Legacy reviewers remain supported, but cannot request clarification or authorize unclear sends.
+          if (review.decision === 'needs_builder' || review.decision === 'stop') review = { ...review, decision: 'cannot_proceed' };
+          if (review.mode === 'unclear') review = { ...review, mode: 'dry_run' };
           if (disposed) return toolError('CANCELLED', 'Review stopped; no execution ticket was created.');
           opts.workflow.reviewed(attemptId, review);
-          if (review.decision === 'rebuild_required' || review.decision === 'needs_builder') {
+          if (review.decision === 'rebuild_required') {
             clear();
             if (review.decision === 'rebuild_required' && rebuilds++ >= 3) {
               preparationStopped = true;
-              review = { decision: 'stop', mode: review.mode, findings: ['Three construction corrections were exhausted. Nothing was proposed.'] };
+              review = { decision: 'cannot_proceed', mode: review.mode, findings: ['Three construction corrections were exhausted. Nothing was proposed.'] };
             } else frozen = false;
           }
-          if (review.decision === 'stop') { clear(); preparationStopped = true; }
+          if (review.decision === 'cannot_proceed') { clear(); preparationStopped = true; }
           if (review.decision === 'approve' && packet.executableCount === 0) { clear(); preparationStopped = true; }
-          return resultContent({ status: 'review_complete', simulationId: r.simulationId, preparationStatus: packet.preparationStatus,
-            executableCount: packet.executableCount, review, droppedSteps: record.final.droppedSteps?.map((item) => ({ stepIndex: item.stepIndex, reasonCode: item.reasonCode })) ?? r.droppedSteps ?? [], simulation: r.simulation ?? {},
+          let execution: Record<string, unknown> = {};
+          if (review.decision === 'approve') {
+            if (review.mode === 'dry_run') opts.onSimulation?.(r.simulationId);
+            if (review.mode === 'send' && packet.executableCount > 0) {
+              try {
+                const result = opts.workflow.execute(attemptId);
+                execution = { ...result };
+                opts.observations.push({ tool: 'execute_txn', result: { ...result, review }, failed: false });
+                clear();
+                opts.onTicket?.(result.ticketId);
+              } catch (error) {
+                if (!(error instanceof ReviewWorkflowError)) throw error;
+                if (error.code === 'REVIEW_EXPIRED') { opts.workflow.abandon(attemptId); attemptId = undefined; review = undefined; }
+                return toolError(error.code, error.message);
+              }
+            }
+          }
+          return resultContent({ ...execution, status: 'review_complete', simulationId: r.simulationId, preparationStatus: packet.preparationStatus,
+            executableCount: packet.executableCount, review, ...(review.decision === 'cannot_proceed' ? { error: { code: 'INTENT_REVIEW_CANNOT_PROCEED' }, message: review.findings.join(' ') } : {}), droppedSteps: record.final.droppedSteps?.map((item) => ({ stepIndex: item.stepIndex, reasonCode: item.reasonCode })) ?? r.droppedSteps ?? [], simulation: r.simulation ?? {},
             outcomes: packet.items.map(({ position, outcome }) => ({ position, ...outcome })),
             ...('reasonCode' in record.result ? { reasonCode: record.result.reasonCode } : {}),
             maximumGasCostWei: packet.maximumGasCostWei });

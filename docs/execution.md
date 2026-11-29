@@ -1,3 +1,19 @@
+<!-- Current minimal runtime behavior; legacy standalone tool details follow. -->
+The minimal chat runtime now uses automatic host handoff after intent review. Prepare-only requests expose an
+owner-only reviewed simulation preview; send requests create a ticket without resimulation. User gas conditions
+are advisory warnings; configured backend policies remain mandatory.
+
+Wallet execution uses a shared Chat/Activity controller and a durable claim before each prompt. REST adds
+`POST /execution/tickets/:id/steps/:n/claim` (`requestId`, `intentHash`), `/skip` (`claimId`) and `/release`
+(`claimId`, `reasonCode`: `chain_switch_failed` or `invalid_transaction_parameters`). Claim returns an opaque
+`claimId`; hash submission includes it. Other views receive waiting state, never a second claim token. Wallet
+rejection skips that item. Submission advances after hash acknowledgement, without waiting for mining.
+
+Items may be `awaiting_wallet` or `skipped` without a hash. `executedSteps` counts confirmations, never a prefix.
+Ticket status `partially_succeeded` means all items have outcomes, some confirmed, and others skipped or failed.
+Cancellation skips only unsent items; every broadcast remains watched. Integrity mismatches stop future prompts.
+Pre-hash reload recovery and contract dependency gating are deferred. An uncertain wallet request stays claimed.
+
 # Execution (user's wallet)
 
 How a checked request gets from the orchestrator to the chain when the **user** holds the keys. The backend never
@@ -21,10 +37,10 @@ the original request, clarification answers, relevant reference origins and per-
 outcomes and gas facts; it receives no chat history or private transaction JSON. It checks intent
 and explicit user conditions, while the backend enforces configured policies.
 
-An approved send proceeds through the host-local `execute_txn({})`. The host selects the current
+An approved send proceeds automatically through trusted host code. The host selects the current
 approved attempt and creates a ticket from its stored executable subset without another simulation.
 The LLM supplies no simulation ID or transaction JSON. Rebuilds start from an empty queue and are
-limited to three corrections. Reviewer ambiguities return to the builder, which owns clarification.
+limited to three corrections. Reviewer failures do not ask questions; builder clarification occurs before simulation.
 
 Migration 31 adds `transaction_attempts` (grouped by `agent_runs.id`) and scoped `reference_origins`.
 Attempts retain their input snapshot, simulation link, review evidence and lifecycle status.
@@ -308,9 +324,9 @@ User calls return `{ ok: true, ticket, steps }` or `{ ok: false, code, retryable
 | `invalid_input` | 400 | malformed hash, step or body |
 | `invalid_state` | 409 | not allowed in the ticket's state (e.g. sending after it ended) |
 | `intent_hash_mismatch` | 409 | the approval names a different intent |
-| `step_out_of_order` | 409 | only step `executedSteps + 1` can be submitted |
+| `step_out_of_order` | 409 | only the next undecided item can be submitted; earlier receipts may be pending |
 | `step_already_submitted` | 409 | the step already has another hash |
-| `step_pending` | 409 | a sent transaction is still waiting; cannot reject under it |
+| `step_pending` | 409 | legacy code retained; current cancellation skips unsent items while broadcasts remain tracked |
 | `tx_hash_reused` | 409 | the hash was already used for another step or ticket |
 | `conflict` | 409 | someone moved the ticket at the same time: read it again (retryable) |
 

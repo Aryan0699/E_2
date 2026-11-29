@@ -45,7 +45,7 @@ export const createChatAgentRuntime: CreateChatAgentRuntime = async ({ logger, r
       maxTokensPerTurn: config.executor.maxTokensPerTurn, server, references, allowedTools: agentTools,
       workflowFor: (input) => createReviewedExecution(input.host, input.taskId ?? input.host.turnId),
     });
-    const modelTools = [...new Set(agentTools.map((name) => name === 'propose_transaction' ? 'execute_txn' : name))];
+    const modelTools = [...new Set(agentTools.filter((name) => name !== 'propose_transaction' && name !== 'execute_txn'))];
     logger.info({ runtime: "minimal-wallet", model: config.openai.model, tools: modelTools }, "chat agent runtime ready");
     flowLog("minimal-wallet", undefined, "ready", { model: config.openai.model, api: config.openai.api, tools: modelTools.length });
     return createMinimalRuntime({ store, agent, historyLimit: config.store.historyLimit, clarify: config.clarify, close: () => tools.close() });

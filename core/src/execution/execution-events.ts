@@ -9,7 +9,7 @@ export interface TicketUpdate {
   readonly steps: readonly ExecutionStepRecord[];
   /**
    * Set when something happened that the state alone does not show: a reported transaction turned out not to be
-   * for this ticket (the step is free again and the right hash can be sent). `txHash` names the transaction it is
+   * for this ticket (further wallet prompts stop; the hash remains recorded). `txHash` names the transaction it is
    * about, so a client can tell it apart from an earlier notice.
    */
   readonly notice?: { readonly stepIndex: number; readonly code: 'tx_not_for_ticket'; readonly txHash: string };

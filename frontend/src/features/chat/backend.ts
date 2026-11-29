@@ -67,7 +67,7 @@ function replyContent(final: ServerMessage, warning: string | undefined): Messag
 }
 
 /** The API host over the WebSocket (VITE_CHAT_MODE=live). Every call is scoped to the signed-in user by the server. */
-export function createLiveChatBackend(socket: ChatSocket, options: { onTicketReady?(ticketId: string): void } = {}): ChatBackend {
+export function createLiveChatBackend(socket: ChatSocket, options: { onTicketReady?(ticketId: string): void; onSimulationReady?(simulationId: string): void } = {}): ChatBackend {
   return {
     async list() {
       const reply = await socket.request("chat.list", { limit: 50 });
@@ -111,6 +111,7 @@ export function createLiveChatBackend(socket: ChatSocket, options: { onTicketRea
                   announced.add(event.ticketId);
                   options.onTicketReady?.(event.ticketId);
                 }
+                if (event?.type === 'simulation_ready' && typeof event.simulationId === 'string') options.onSimulationReady?.(event.simulationId);
                 const label = progressLabel(event);
                 if (label) onProgress?.(label);
               } else if (m.type === "chat.warning") {

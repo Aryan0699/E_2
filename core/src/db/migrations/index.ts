@@ -734,4 +734,33 @@ export const APP_MIGRATIONS: readonly Migration[] = [
       );
     `),
   },
+  {
+    version: 32,
+    name: 'transaction_wallet_progress',
+    up(db) {
+      // Rebuild both sides of the FK together; dropping a referenced table would cascade its references.
+      const schema = (name: string) => (db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?").get(name) as { sql: string }).sql;
+      const indexes = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'index' AND tbl_name IN ('trxn_status', 'execution_trxn_reference') AND sql IS NOT NULL").all() as { sql: string }[];
+      const trxn = schema('trxn_status').replace("'prepared', 'submitted'", "'prepared', 'awaiting_wallet', 'skipped', 'submitted'");
+      const refs = schema('execution_trxn_reference').replace("'succeeded', 'failed'", "'succeeded', 'partially_succeeded', 'failed'");
+      db.exec('CREATE TEMP TABLE wallet_progress_transactions AS SELECT * FROM trxn_status; CREATE TEMP TABLE wallet_progress_refs AS SELECT * FROM execution_trxn_reference; DROP TABLE execution_trxn_reference; DROP TABLE trxn_status;');
+      db.exec(trxn);
+      db.exec('INSERT INTO trxn_status SELECT * FROM wallet_progress_transactions;');
+      db.exec(refs);
+      db.exec('INSERT INTO execution_trxn_reference SELECT * FROM wallet_progress_refs; DROP TABLE wallet_progress_transactions; DROP TABLE wallet_progress_refs;');
+      for (const index of indexes) db.exec(index.sql);
+      db.exec(`CREATE TABLE execution_wallet_claims (
+        chain_id INTEGER NOT NULL,
+        wallet_address TEXT NOT NULL,
+        execution_id TEXT NOT NULL,
+        step_index INTEGER NOT NULL,
+        request_id TEXT NOT NULL,
+        claim_id TEXT NOT NULL UNIQUE,
+        created_at INTEGER NOT NULL,
+        PRIMARY KEY (chain_id, wallet_address),
+        UNIQUE (execution_id, step_index),
+        FOREIGN KEY (execution_id, step_index) REFERENCES execution_trxn_reference(execution_id, step_index) ON DELETE CASCADE
+      );`);
+    },
+  },
 ];

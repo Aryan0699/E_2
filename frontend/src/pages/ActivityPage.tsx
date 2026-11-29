@@ -1,3 +1,4 @@
+import { navigateToTicket } from '../app/router';
 import { useState } from "react";
 import { ArrowUpRight, Filter } from "lucide-react";
 import { useResource } from "../hooks/useResource";
@@ -8,6 +9,7 @@ import { RequireSession } from "../features/auth/RequireSession";
 
 const TONE: Record<string, string> = {
   succeeded: "green",
+  partially_succeeded: "amber",
   failed: "red",
   rejected: "red",
   expired: "amber",
@@ -68,10 +70,10 @@ function Activity() {
 
 function TransactionRow({ t }: { t: TransactionRecord }) {
   return (
-    <a className="activity-row" href={`?ticket=${encodeURIComponent(t.ticketId)}`} title="Open the review screen">
+    <a className="activity-row" href={`?ticket=${encodeURIComponent(t.ticketId)}`} onClick={(event) => { if (event.button === 0 && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) { event.preventDefault(); navigateToTicket(t.ticketId); } }} title="Open the review screen">
       <div>
         <strong>
-          {t.executedSteps}/{t.stepCount} transaction{t.stepCount === 1 ? "" : "s"} · chain {t.chainId}
+          {t.executedSteps}/{t.stepCount} confirmed · {t.steps.filter((step) => step.status === "skipped").length} skipped · {t.steps.filter((step) => step.status === "submitted").length} pending · chain {t.chainId}
         </strong>
         <span className="muted">
           {new Date(t.createdAt).toLocaleString()} · from {shortAddress(t.account.address)}

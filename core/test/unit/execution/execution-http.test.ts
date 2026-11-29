@@ -150,7 +150,7 @@ test('submitting a step answers 202 at once, before the chain has said anything'
   assert.equal(body['ticket']['status'], 'executing');
   assert.equal(body['steps'][0]['status'], 'submitted');
   assert.equal((await post(`${base}/tickets/${id}/steps/3`, { txHash: hash() })).status, 409, 'out of order');
-  assert.equal((await post(`${base}/tickets/${id}/reject`, {})).status, 409, 'cannot reject under a pending step');
+  assert.equal((await post(`${base}/tickets/${id}/reject`, {})).status, 200, 'only unsent steps are cancelled');
 });
 
 test('CORS: only allowed origins get access headers; preflight is answered', async () => {
@@ -178,5 +178,32 @@ test('a step left waiting is resumed by a new watcher (restart)', async () => {
   runtime.watcher.start(); // resumes from the database
   const settled = await bus.until((update) => update['ticket']['executedSteps'] === 1);
   assert.equal(settled['ticket']['executedSteps'], 1);
+  bus.stop();
+});
+
+
+test('HTTP wallet claims skip one item and submit later items before delayed receipts', async () => {
+  const ticket = await newTicket();
+  const path = `${base}/tickets/${ticket.id}`;
+  const bus = watchBus(ticket.id);
+  const first = await (await post(`${path}/steps/1/claim`, { requestId: 'chat-one', intentHash: ticket.intentHash })).json() as any;
+  assert.equal(first.ok, true);
+  assert.equal(first.steps[0].status, 'awaiting_wallet');
+  assert.equal((await post(`${path}/steps/1/claim`, { requestId: 'activity-two', intentHash: ticket.intentHash })).status, 409);
+  const one = hash();
+  assert.equal((await post(`${path}/steps/1`, { txHash: one, claimId: first.claimId })).status, 202);
+  const second = await (await post(`${path}/steps/2/claim`, { requestId: 'chat-two', intentHash: ticket.intentHash })).json() as any;
+  assert.equal(second.ok, true);
+  assert.equal((await post(`${path}/steps/2/skip`, { claimId: second.claimId })).status, 200);
+  const third = await (await post(`${path}/steps/3/claim`, { requestId: 'chat-three', intentHash: ticket.intentHash })).json() as any;
+  const three = hash();
+  assert.equal((await post(`${path}/steps/3`, { txHash: three, claimId: third.claimId })).status, 202);
+  const pending = await (await fetch(path, { headers: OWNER })).json() as any;
+  assert.equal(pending.ticket.executedSteps, 0);
+  assert.deepEqual(pending.steps.map((step: any) => step.status), ['submitted', 'skipped', 'submitted']);
+  answers.set(three, [confirmed(three, 30)]);
+  answers.set(one, [confirmed(one, 10)]);
+  const final = await bus.until((update) => update.ticket.status === 'partially_succeeded');
+  assert.equal(final.ticket.executedSteps, 2);
   bus.stop();
 });

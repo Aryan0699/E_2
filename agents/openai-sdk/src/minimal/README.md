@@ -13,6 +13,23 @@ The agent adapter changes the model-facing build/preparation contracts; the core
 interfaces remain compatible. Migration 31 adds attempt/provenance records; the existing frontend
 wallet runner receives reviewed tickets over the chat event stream.
 
+## Reviewed handoff and wallet progress
+
+Builders return queue acknowledgements only. `simulate_transaction({})` runs simulation and a fresh intent review.
+The builder has no `execute_txn` tool. Host code publishes matching send results from the stored simulation;
+prepare-only results emit `simulation_ready` and are read through `GET /chat/simulations/:id` after approval.
+Construction mistakes return `rebuild_required` (three corrections maximum). The reviewer cannot ask questions:
+unverifiable construction produces `cannot_proceed`. User gas conditions produce advisory warnings, not rebuilds;
+configured policies remain enforced. Other explicit conditions, including all-or-none, remain intent requirements.
+Warnings are persisted in the review and shown before wallet handoff.
+
+Migration 32 adds per-item waiting/skipped states, partial completion, and durable wallet claims. One frontend
+controller owns each ticket across Chat and Activity. It claims each item before opening MetaMask, saves and
+reports its hash, then opens the next prompt without waiting for confirmation. Rejection skips only that item.
+Submitted items are verified independently, including after cancelling the unsent remainder. Claims serialize
+wallet prompts across tabs and do not automatically expire. Recovery of a pre-hash request interrupted by reload
+is deferred: an unresolved claim stays blocked. Contract dependency confirmation gates are also deferred.
+
 ## Start it
 
 Stop the backend currently occupying the API port, then from `E_2`:
@@ -57,25 +74,24 @@ requirements still apply. Changing the agent does not fix failures in those serv
 
 ## Tools
 
-The underlying MCP server still has its existing 15 tools. In the chat agent, the host replaces
-`propose_transaction` with `execute_txn`, so direct proposal cannot bypass intent review:
+The underlying MCP server still has its existing 15 tools. In the chat agent, the host hides
+`propose_transaction` and `execute_txn`; handoff follows approved simulation in trusted code:
 
 ```text
 read_chain, lookup_token, get_abi, get_sol_code, fiat_fetch,
 build_txn, build_smart_txn, reference_calculator, resolve, extract,
-execute_txn, simulate_transaction, simulation_result,
+simulate_transaction, simulation_result,
 execution_status, execution_transactions
 ```
 
 An explicit `MCP_ALLOWED_TOOLS` in `agents/openai-sdk/.env` overrides that list. The runtime
-deduplicates it and validates MCP names at startup. `execute_txn` is supplied locally by the host;
-an existing `propose_transaction` allowlist entry enables this reviewed handoff instead.
+deduplicates it and validates MCP names at startup. execution is not exposed as a model tool. Include `simulate_transaction` in custom allowlists.
 If you copied the older narrow example allowlist, add the existing builders/lookup tools when
 testing transfers. Tools omitted from your list remain unavailable.
 
 Unlike the old offline check's blanket prohibition on builders, this runtime intentionally
 allows the existing unsigned builders so the model does not have to invent calldata. A builder
-result does not authorize execution: `execute_txn` creates a ticket only from the current approved
+result does not authorize execution: trusted host code creates a ticket only from the current approved
 send attempt. `resolve` is available for explicit resolution;
 its input placeholder is preserved because the tool resolves it itself. Ordinary tool calls still
 resolve placeholders automatically. `extract` is available for web pages and JSON APIs; its existing
@@ -98,8 +114,8 @@ Native transfers, exact ERC-20 transfers and arbitrary contract calls use the ex
 Builds and preparation are serialized in invocation order, including asynchronous reference resolution.
 The queue holds at most ten items, and failed builds append nothing. Preparation freezes it: no later
 build can change the batch. Simulation stores a frozen attempt snapshot and its result. Intent review
-returns `approve`, `rebuild_required`, `needs_builder` or `stop`, plus send/dry-run intent and findings.
-An approved send with an eligible subset proceeds through `execute_txn({})`; it publishes the stored
+returns `approve`, `rebuild_required` or `cannot_proceed`, plus send/dry-run intent, findings and warnings.
+An approved send with an eligible subset proceeds through trusted host code, which publishes the stored
 batch without resimulation. A reviewed dry run never creates a ticket.
 
 Publication, review-requested rebuild or terminal preparation failure clears the queue. Invocation completion, clarification,
@@ -129,14 +145,14 @@ approvals; published tickets keep the existing recovery behavior.
 
 The reviewer checks intent, not configured policy. Its only tool is a restricted `reference_calculator`
 that evaluates comparisons with exact rational arithmetic and returns booleans without exposing hidden
-values. Builder conversion/encoding is trusted. A `needs_builder` finding returns to the builder, which
-uses safe lookups or asks the user through the existing waiting-run mechanism.
+values. Builder conversion/encoding is trusted. Only concrete construction mistakes return for correction.
+Reviewer failures cannot trigger user clarification; builder clarification remains available before simulation.
 
-`execute_txn` selects the current attempt from host state, rechecks owner/chat/wallet/chain, review,
+The host selects the current attempt from host state, rechecks owner/chat/wallet/chain, review,
 snapshot integrity, simulation age and policy fingerprint, and atomically creates one ticket. Repeated
 handoffs return that ticket. A stale review requires simulation/review again on the retained batch.
 The frontend receives `ticket_ready`, fetches the ticket, shows all outcomes and starts wallet prompts
-once. Existing HTTP approval/hash reporting, WebSocket progress and chain verification remain in use.
+once. HTTP claims/hash reporting, WebSocket progress and independent chain verification track every item.
 
 The signed-in account is represented to the model as `<ConnectedWallet>`. The host resolves that
 alias and masks it on return. Existing firewall placeholders retain their normal behavior.

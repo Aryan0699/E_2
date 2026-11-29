@@ -48,7 +48,11 @@ const REASONS: Readonly<Record<string, string>> = {
   tx_mismatch_gas: 'The wallet used a different gas limit than approved.',
   tx_mismatch_max_fee_per_gas: 'The wallet used a different fee than approved.',
   tx_mismatch_max_priority_fee_per_gas: 'The wallet used a different priority fee than approved.',
+  test_claim_discarded: 'Old test request discarded.',
   user_rejected: 'You declined this request.',
+  wallet_request_pending: 'A previous wallet request is unresolved; it may not have an open MetaMask popup.',
+  partial_execution: 'Some transactions were skipped or failed. See each item for details.',
+  blocked_after_mismatch: 'Not sent because verification found a different transaction.',
   wallet_rejected: 'You declined in your wallet.',
   ticket_expired: 'This request was not approved in time. Ask the assistant to propose it again.',
   // API refusals
@@ -65,8 +69,9 @@ const REASONS: Readonly<Record<string, string>> = {
 };
 
 const STATUSES: Readonly<Record<TicketStatus, string>> = {
-  awaiting_approval: 'Waiting for your approval',
-  approved: 'Approved, ready to send',
+  awaiting_approval: 'Ready for wallet',
+  partially_succeeded: 'Partially completed',
+  approved: 'Ready to send',
   executing: 'Sending',
   succeeded: 'Done',
   failed: 'Failed',

@@ -4,8 +4,8 @@ import type { TicketStatus } from "../features/execution/types";
 /** One step the user's wallet sent (core: transaction-history.repository TransactionStep). */
 export interface TransactionStep {
   readonly stepIndex: number;
-  readonly txHash: string;
-  readonly status: "submitted" | "confirmed" | "reverted" | "mismatch";
+  readonly txHash: string | null;
+  readonly status: import('../features/execution/types').StepStatus;
   readonly blockNumber: string | null;
   readonly reasonCode: string | null;
   readonly createdAt: number;

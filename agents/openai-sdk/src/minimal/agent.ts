@@ -45,17 +45,18 @@ export function receiptResult(observations: Observation[]): WalletResult | null 
   const proposal = prepared.find((o) => ["propose_transaction", 'execute_txn'].includes(o.tool) && object(o.result).status === "awaiting_signature");
   const latest = proposal ?? prepared.at(-1)!;
   const r = object(latest.result);
+  const warnings = Array.isArray(object(r.review).warnings) ? '\n' + (object(r.review).warnings as string[]).join('\n') : '';
   const dropped = Array.isArray(r.droppedSteps) && r.droppedSteps.length
     ? `\nDropped steps: ${JSON.stringify(r.droppedSteps)}` : "";
   if (!latest.failed && ["propose_transaction", 'execute_txn'].includes(latest.tool) && typeof r.ticketId === "string" && r.ticketId) {
-    if (latest.tool === 'execute_txn') return { status: 'completed', text: `Transaction checks and intent review passed. Follow the transaction panel for wallet confirmations and live execution status.\nTicket: ${r.ticketId}${dropped}` };
-    return { status: "completed", text: `Transaction proposal ready for review in Activity. Approve and sign in your wallet; nothing has been sent.\nTicket: ${r.ticketId}${dropped}` };
+    if (latest.tool === 'execute_txn') return { status: 'completed', text: `Transaction checks and intent review passed. Follow the transaction panel for wallet confirmations and live execution status.\nTicket: ${r.ticketId}${dropped}${warnings}` };
+    return { status: "completed", text: `Transaction proposal ready for review in Activity. Approve and sign in your wallet; nothing has been sent.\nTicket: ${r.ticketId}${dropped}${warnings}` };
   }
   if (r.status === 'review_complete') {
     const review = object(r.review);
-    const findings = Array.isArray(review.findings) ? review.findings.join('\n') : '';
+    const findings = [...(Array.isArray(review.findings) ? review.findings : []), ...(Array.isArray(review.warnings) ? review.warnings : [])].join('\n');
     if (review.decision === 'rebuild_required' || review.decision === 'needs_builder') return null;
-    if (review.decision === 'stop') return { status: 'failed', text: findings || 'The request does not satisfy your stated conditions. Nothing was proposed.' };
+    if (review.decision === 'stop' || review.decision === 'cannot_proceed') return { status: 'failed', text: findings || 'The request does not satisfy your stated conditions. Nothing was proposed.' };
     if (review.decision === 'approve' && review.mode === 'dry_run') return { status: 'completed', text: `Dry-run preparation and intent review completed. Nothing was proposed or sent.\nOutcome: ${String(r.preparationStatus)}${r.reasonCode ? ` (${String(r.reasonCode)})` : ''}. Eligible transactions: ${Number(r.executableCount)}.\nSimulation: ${String(r.simulationId)}${r.maximumGasCostWei ? `\nMaximum simulated gas cost: ${String(r.maximumGasCostWei)} wei.` : ''}${dropped}${findings ? `\n${findings}` : ''}` };
     if (review.decision === 'approve') return { status: 'failed', text: Number(r.executableCount) > 0
       ? 'Intent review passed, but no execution ticket was created. Nothing was sent.'
@@ -141,6 +142,7 @@ export function createWalletAgent(opts: {
         ...opts, host: input.host, observations, signal,
         workflow: opts.workflowFor?.(input), request: input.request, clarifications: input.clarifications,
         review: (packet) => { onEvent({ type: 'reviewing' }); return review(packet, input.host, signal); },
+        onSimulation: (simulationId) => onEvent({ type: 'simulation_ready', simulationId }),
         onTicket: (ticketId) => onEvent({ type: 'ticket_ready', ticketId }),
         onStart: () => onEvent({ type: "step", index: 0, total: 1, state: "started" }),
         onEnd: (failed) => onEvent({ type: "step", index: 0, total: 1, state: failed ? "failed" : "succeeded" }),

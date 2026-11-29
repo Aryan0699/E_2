@@ -17,7 +17,7 @@ const gate: ReferenceGate = {
   async resolveArgs(args) { return { ok: true, args }; },
   async maskOutput(text) { return text.replaceAll(target, '<Placeholder_Public_address1>'); },
 };
-const approve: IntentReview = { decision: 'approve', mode: 'send', findings: [] };
+const approve: IntentReview = { decision: 'approve', mode: 'send', findings: [], warnings: [] };
 const content = (value: unknown) => [{ type: 'text' as const, text: JSON.stringify(value) }];
 const final = (kind: string, text: string) => ({ finalOutput: JSON.stringify({ kind, text, evidence: ['simulate_transaction'] }) });
 const options = () => ({ signal: new AbortController().signal, onEvent() {} });
@@ -118,18 +118,18 @@ test('reviewed send excludes direct proposal, rebuilds an empty batch, and publi
       const tools = agent.mcpServers[0]!;
       const names = (await tools.listTools()).map((t) => t.name);
       assert.ok(!names.includes('propose_transaction'));
-      assert.ok(names.includes('execute_txn'));
-      assert.equal(object(object(await call(tools, 'execute_txn')).error).code, 'REVIEW_REQUIRED');
+      assert.ok(!names.includes('execute_txn'));
+      assert.equal(object(object(await call(tools, 'execute_txn')).error).code, 'TOOL_NOT_ALLOWED');
       await call(tools, 'extract', { url: 'https://example.invalid' });
       await call(tools, 'resolve', { name: '<Placeholder_Contact_name1>' });
       await call(tools, 'reference_calculator', { expression: '<Placeholder_Number1> / 2' });
       await call(tools, 'build_txn', { to: '<Placeholder_Public_address1>', value: '<Placeholder_Number2>' });
       assert.equal(object(object(await call(tools, 'simulate_transaction')).review).decision, 'rebuild_required');
-      assert.equal(object(object(await call(tools, 'execute_txn')).error).code, 'REVIEW_REQUIRED');
+      assert.equal(object(object(await call(tools, 'execute_txn')).error).code, 'TOOL_NOT_ALLOWED');
       assert.deepEqual(await call(tools, 'build_txn', { to: '<Placeholder_Public_address1>', value: '<Placeholder_Number1>' }), { status: 'queued', queuedCount: 1 });
       await call(tools, 'simulate_transaction');
-      assert.equal(object(object(await call(tools, 'execute_txn', { simulationId: 'some-other-simulation' })).error).code, 'INVALID_INPUT');
-      assert.equal(object(await call(tools, 'execute_txn')).ticketId, 'published-once');
+      assert.equal(object(object(await call(tools, 'execute_txn', { simulationId: 'some-other-simulation' })).error).code, 'TOOL_NOT_ALLOWED');
+      assert.equal(object(await call(tools, 'execute_txn')).error && object(object(await call(tools, 'execute_txn')).error).code, 'TOOL_NOT_ALLOWED');
       await call(tools, 'execute_txn');
       return final('proposal', 'Ready');
     },
@@ -149,23 +149,23 @@ test('reviewed send excludes direct proposal, rebuilds an empty batch, and publi
   assert.deepEqual(events, ['published-once']);
 });
 
-test('review findings return to the builder, which can ask the user through the existing waiting flow', async () => {
+test('review failures do not become builder clarification questions', async () => {
   const workflow = new Workflow();
   const agent = createWalletAgent({ model: 'test', maxTurns: 6, references: gate, server: server(), allowedTools: DEFAULT_TOOLS,
     workflowFor: () => workflow,
-    reviewInvoke: async () => ({ finalOutput: JSON.stringify({ decision: 'needs_builder', mode: 'unclear', findings: ['Amount per person or total?'] }) }),
+    reviewInvoke: async () => ({ finalOutput: JSON.stringify({ decision: 'cannot_proceed', mode: 'dry_run', findings: ['Amount per person or total?'] }) }),
     invoke: async (agent) => {
       await call(agent.mcpServers[0]!, 'build_txn', { to: '<Placeholder_Public_address1>', value: '<Placeholder_Number1>' });
       await call(agent.mcpServers[0]!, 'simulate_transaction');
       return final('question', 'Is that amount for each recipient or shared between them?');
     },
   });
-  assert.equal((await agent.execute({ request: 'Send ETH', history: [], clarifications: [], host, options: options() })).status, 'waiting');
+  assert.equal((await agent.execute({ request: 'Send ETH', history: [], clarifications: [], host, options: options() })).status, 'failed');
   assert.equal(workflow.executions, 0);
 });
 
 test('a correctly built dry run cannot hand off and an unmet gas condition does not rebuild', async () => {
-  for (const review of [{ ...approve, mode: 'dry_run' }, { decision: 'stop', mode: 'send', findings: ['Gas exceeds your ceiling.'] }] as IntentReview[]) {
+  for (const review of [{ ...approve, mode: 'dry_run' }, { decision: 'cannot_proceed', mode: 'send', findings: ['Gas exceeds your ceiling.'] }] as IntentReview[]) {
     const workflow = new Workflow();
     const agent = createWalletAgent({ model: 'test', maxTurns: 6, references: gate, server: server(), allowedTools: DEFAULT_TOOLS,
       workflowFor: () => workflow, reviewInvoke: async () => ({ finalOutput: JSON.stringify(review) }),
@@ -173,7 +173,7 @@ test('a correctly built dry run cannot hand off and an unmet gas condition does 
         const tools = agent.mcpServers[0]!;
         await call(tools, 'build_txn', { to: '<Placeholder_Public_address1>', value: '<Placeholder_Number1>' });
         await call(tools, 'simulate_transaction');
-        assert.equal(object(object(await call(tools, 'execute_txn')).error).code, 'REVIEW_REQUIRED');
+        assert.equal(object(object(await call(tools, 'execute_txn')).error).code, 'TOOL_NOT_ALLOWED');
         return final('failure', 'Nothing sent');
       },
     });
@@ -203,16 +203,16 @@ test('at most three construction rebuilds are allowed, and malformed review outp
   await assert.rejects(malformed({}, host, new AbortController().signal));
 });
 
-test('the actual SDK loop completes build -> fresh reviewer -> execute_txn using the virtual handoff tool', async () => {
+test('the actual SDK loop completes build -> fresh reviewer -> automatic host handoff', async () => {
   const workflow = new Workflow();
   let builderCalls = 0;
   let reviewerCalls = 0;
   const builder: Model = {
     async getResponse(): Promise<ModelResponse> {
       const n = ++builderCalls;
-      return { usage: new Usage(), output: n <= 3 ? [{ type: 'function_call', name: ['build_txn', 'simulate_transaction', 'execute_txn'][n - 1]!,
+      return { usage: new Usage(), output: n <= 2 ? [{ type: 'function_call', name: ['build_txn', 'simulate_transaction'][n - 1]!,
         arguments: JSON.stringify(n === 1 ? { to: '<Placeholder_Public_address1>', value: '<Placeholder_Number1>' } : {}), callId: `build-${n}`, status: 'completed' }]
-        : [{ type: 'message', role: 'assistant', status: 'completed', content: [{ type: 'output_text', text: JSON.stringify({ kind: 'proposal', text: 'Ready', evidence: ['execute_txn'] }) }] }] };
+        : [{ type: 'message', role: 'assistant', status: 'completed', content: [{ type: 'output_text', text: JSON.stringify({ kind: 'proposal', text: 'Ready', evidence: ['simulate_transaction'] }) }] }] };
     },
     async *getStreamedResponse() { throw new Error('No streaming'); },
   };
@@ -233,8 +233,65 @@ test('the actual SDK loop completes build -> fresh reviewer -> execute_txn using
     { role: 'assistant', content: 'OLD CHAT HISTORY', createdAt: 0 },
   ], clarifications: [], host, options: options() });
   assert.equal(result.status, 'completed');
-  assert.equal(builderCalls, 4);
+  assert.equal(builderCalls, 3);
   assert.equal(reviewerCalls, 1);
   assert.equal(workflow.executions, 1);
   assert.match(result.text, /published-once/);
+});
+
+test('advisory gas findings publish a matching send without a rebuild or clarification', async () => {
+  const workflow = new Workflow();
+  const warning = 'Item 1 exceeds the gas ceiling; you may reject it in your wallet.';
+  const agent = createWalletAgent({ model: 'test', maxTurns: 6, references: gate, server: server(), allowedTools: DEFAULT_TOOLS,
+    workflowFor: () => workflow,
+    reviewInvoke: async () => ({ finalOutput: JSON.stringify({ ...approve, warnings: [warning] }) }),
+    invoke: async (agent) => {
+      const tools = agent.mcpServers[0]!;
+      await call(tools, 'build_txn', { to: '<Placeholder_Public_address1>', value: '<Placeholder_Number1>' });
+      const receipt = object(await call(tools, 'simulate_transaction'));
+      assert.equal(receipt.ticketId, 'published-once');
+      return final('proposal', 'Ready');
+    },
+  });
+  const result = await agent.execute({ request: 'Send ETH with gas below my ceiling', history: [], clarifications: [], host, options: options() });
+  assert.equal(result.status, 'completed');
+  assert.equal(workflow.executions, 1);
+  assert.equal(workflow.snapshots.length, 1);
+  assert.match(result.text, /exceeds the gas ceiling/);
+});
+
+test('prepare-only emits a reviewed simulation receipt and never publishes a ticket', async () => {
+  const workflow = new Workflow();
+  const events: string[] = [];
+  const agent = createWalletAgent({ model: 'test', maxTurns: 6, references: gate, server: server(), allowedTools: DEFAULT_TOOLS,
+    workflowFor: () => workflow, reviewInvoke: async () => ({ finalOutput: JSON.stringify({ ...approve, mode: 'dry_run' }) }),
+    invoke: async (agent) => {
+      await call(agent.mcpServers[0]!, 'build_txn', { to: '<Placeholder_Public_address1>', value: '<Placeholder_Number1>' });
+      await call(agent.mcpServers[0]!, 'simulate_transaction');
+      return final('simulation', 'Prepared');
+    },
+  });
+  const result = await agent.execute({ request: 'Prepare ETH transfer', history: [], clarifications: [], host,
+    options: { ...options(), onEvent(event) { events.push(event.type); } } });
+  assert.equal(result.status, 'completed');
+  assert.equal(workflow.executions, 0);
+  assert.ok(events.includes('simulation_ready'));
+  assert.ok(!events.includes('ticket_ready'));
+});
+
+test('gas comparisons support exact scientific notation and common exponent syntax without floats', () => {
+  assert.equal(exactComparison('3.75356e13 / 1e18 <= 5e-5'), true);
+  assert.equal(exactComparison('3.75356E13 / 10**18 > 1e-6'), true);
+  assert.equal(exactComparison('9007199254740993e0 > 9007199254740992'), true);
+  assert.throws(() => exactComparison('1e1000000 < 2'));
+});
+
+test('failed comparisons preserve reference-only reason evidence instead of silently losing the cause', async () => {
+  const reviewer = createIntentReviewer({ model: 'test', references: gate, invoke: async (agent) => {
+    const failed = contentValue(await agent.mcpServers[0]!.callTool('reference_calculator', { expression: 'undefined / 10^18 < 1' }));
+    assert.equal(object(object(failed).error).reasonCode, 'UNSUPPORTED_COMPARISON_EXPRESSION');
+    return { finalOutput: JSON.stringify({ ...approve, warnings: ['Gas could not be checked.'] }) };
+  } });
+  const result = await reviewer({}, host, new AbortController().signal);
+  assert.deepEqual(result.comparisonErrors, [{ expression: 'undefined / 10^18 < 1', code: 'UNSUPPORTED_COMPARISON_EXPRESSION' }]);
 });
