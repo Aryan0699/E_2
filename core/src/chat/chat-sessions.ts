@@ -27,6 +27,7 @@ export function assertChatOwner(chatSessionId: string, userId: string): void {
 
 export interface ChatSummaryRow {
   readonly id: string;
+  readonly title?: string | null;
   /** The chat's first user message (sanitized, as stored), or null for an empty chat. */
   readonly firstMessage: string | null;
   readonly messageCount: number;
@@ -37,7 +38,7 @@ export interface ChatSummaryRow {
 /** A user's chats, most recently active first. */
 export function listChatSessions(userId: string, limit: number): ChatSummaryRow[] {
   return query<ChatSummaryRow>(
-    `SELECT s.id,
+    `SELECT s.id, s.title,
             (SELECT m.content FROM agent_messages m WHERE m.session_id = s.id AND m.role = 'user' ORDER BY m.id LIMIT 1) AS firstMessage,
             (SELECT count(*) FROM agent_messages m WHERE m.session_id = s.id) AS messageCount,
             s.created_at AS createdAt,
@@ -48,6 +49,11 @@ export function listChatSessions(userId: string, limit: number): ChatSummaryRow[
       LIMIT ?`,
     [userId, limit],
   );
+}
+
+export function renameChatSession(chatSessionId: string, userId: string, title: string): void {
+  const result = execute('UPDATE agent_sessions SET title = ? WHERE id = ? AND user_id = ?', [title, chatSessionId, userId]);
+  if (!result.changes) throw new HttpError(404, 'CHAT_NOT_FOUND', 'Chat not found');
 }
 
 /**

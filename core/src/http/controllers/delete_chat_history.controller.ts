@@ -27,11 +27,12 @@ const DeleteQuery = z
 
 export interface DeleteChatHistoryControllerDeps {
   readonly history: ChatHistoryRepository;
+  readonly cleanVault?: (userId: string, sessionId: string) => void;
   /** To refuse deleting a chat whose prompt is still running. */
   readonly runs: RunRegistry;
 }
 
-export function createDeleteChatHistoryController({ history, runs }: DeleteChatHistoryControllerDeps) {
+export function createDeleteChatHistoryController({ history, runs, cleanVault }: DeleteChatHistoryControllerDeps) {
   /** DELETE /:sessionId → 200 { sessionId, deleted: {...} } */
   const deleteHistory: RequestHandler = (req, res) => {
     const sessionId = SessionIdParam.parse(req.params['sessionId']);
@@ -48,7 +49,7 @@ export function createDeleteChatHistoryController({ history, runs }: DeleteChatH
       );
     }
 
-    const result = history.deleteSession({ sessionId, userId, includeTransactions });
+    const result = history.deleteSession({ sessionId, userId, includeTransactions }, cleanVault);
     if (result.kind === 'not_found') {
       throw new HttpError(404, DELETE_CHAT_HISTORY_ERRORS.SESSION_NOT_FOUND, 'Chat not found.');
     }

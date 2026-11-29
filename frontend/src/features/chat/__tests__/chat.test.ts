@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { test } from "vitest";
+import { test, vi } from "vitest";
+import { sessionStore } from "../../auth/session";
 
 import type { SocketLike } from "../../realtime/socket";
 import { signInWithAccount } from "../accountSignIn";
@@ -43,6 +44,24 @@ class FakeSocket implements SocketLike {
 }
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+test("deletion targets only the selected conversation and keeps transaction history", async () => {
+  const session = vi.spyOn(sessionStore, "load").mockReturnValue({
+    token: "test-token", address: "0x0000000000000000000000000000000000000001", chainId: 1,
+  } as NonNullable<ReturnType<typeof sessionStore.load>>);
+  const fetcher = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("{}", { status: 200 }));
+  try {
+    await setup().backend.delete("chat/id");
+    assert.equal(fetcher.mock.calls.length, 1);
+    const [url, options] = fetcher.mock.calls[0]!;
+    assert.ok(String(url).endsWith("/chat/sessions/chat%2Fid"));
+    assert.equal(options?.method, "DELETE");
+    assert.equal(new Headers(options?.headers).get("Authorization"), "Bearer test-token");
+  } finally {
+    session.mockRestore();
+    fetcher.mockRestore();
+  }
+});
 
 function setup() {
   const sockets: FakeSocket[] = [];

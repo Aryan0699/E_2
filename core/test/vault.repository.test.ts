@@ -48,6 +48,17 @@ test('creates the v8 six-column schema, encrypted, with restrictive permissions'
   assert.notEqual(fs.readFileSync(dbPath).subarray(0, 15).toString(), 'SQLite format 3');
 });
 
+test('chat cleanup removes only its mappings and counters and can be retried', (t) => {
+  const { vault } = setup(t);
+  vault.resolveMappings([id('number', '5')]);
+  vault.resolveMappings([id('number', '10', { sessionId: 'session-b' })]);
+  vault.resolveMappings([id('number', '15', { userId: 'user-b' })]);
+  vault.deleteChatMappings('user-a', 'session-a');
+  vault.deleteChatMappings('user-a', 'session-a');
+  assert.deepEqual(vault.listMappings({ limit: 10 }).map((row) => row.placeholder_value), ['10', '15']);
+  assert.deepEqual(vault.countRows(), { placeholders: 2, session_placeholder_counters: 2 });
+});
+
 test('allocates per-category indexes and isolates values across prompts', (t) => {
   const { vault } = setup(t);
   const first = vault.resolveMappings([

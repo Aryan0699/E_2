@@ -428,8 +428,9 @@ export class ChatService {
   list(userId: string, limit: number): ChatSummary[] {
     return this.#d.sessions.list(userId, limit).map((row) => {
       const blocked = this.#d.trace?.blockedReplies(userId, row.id) ?? [];
-      let title: string | null = null;
-      if (row.firstMessage) {
+      let title = row.title ?? null;
+      if (title === null && row.firstMessage) {
+        // Restore placeholders before truncating the preview.
         const text = this.#rehydrator({ userId, chatSessionId: row.id })(displayChatText(row.firstMessage)).replace(/\s+/g, ' ').trim();
         title = text.length > TITLE_CHARS ? `${text.slice(0, TITLE_CHARS - 1)}…` : text;
       }

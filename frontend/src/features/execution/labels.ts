@@ -5,8 +5,8 @@ import type { TicketStatus } from './types.js';
 const NOTICES: Readonly<Record<string, string>> = {
   state_not_restored: 'The simulation could not be fully verified.',
   token_balance_unavailable: 'A token balance could not be read during the simulation.',
-  balance_changes_unexplained: 'Your balances moved differently from what the steps say.',
-  eth_change_unexplained: 'Your ETH changed by more or less than the amount sent plus gas.',
+  balance_changes_unexplained: 'The preview couldn’t verify all balance changes.',
+  eth_change_unexplained: 'The preview showed a different ETH change than expected after fees.',
   token_not_contract: 'A token address has no contract: the transfer would move nothing.',
   unexpected_token: 'A token that no step mentions changed your balance.',
   unexpected_token_change: 'A token balance changed differently from what the steps send.',

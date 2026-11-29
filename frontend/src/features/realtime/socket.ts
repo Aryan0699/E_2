@@ -259,10 +259,11 @@ export class RealtimeClient {
       return;
     }
     if (!message || typeof message.type !== "string") return;
-    if (message.type === 'chat.trace') {
+    const replyTo = message["replyTo"];
+    // Push events arrive without a request ID, so they bypass the pending request map.
+    if (replyTo === undefined) {
       for (const listener of this.#pushListeners) listener(message as ServerMessage);
     }
-    const replyTo = message["replyTo"];
     if (typeof replyTo === "string") {
       const chat = this.#chat.get(replyTo);
       if (chat && !chat.send) {

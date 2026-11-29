@@ -32,6 +32,7 @@ export interface AppDeps {
   readonly sockets: SessionSockets;
   readonly uploads: UploadStore;
   readonly assertUploadChatOwner?: (chatSessionId: string, userId: string) => void;
+  readonly cleanChatVault?: (userId: string, sessionId: string) => void;
   readonly policy?: PolicyService;
   /** Running agent turns; shared with whatever starts them, so a user can stop one. */
   readonly runs: RunRegistry;
@@ -113,7 +114,10 @@ export function createApp(deps: AppDeps): Express {
   // Delete a chat's history (and, with ?transactions=true, its transaction records).
   app.use(
     '/chat/sessions',
-    deleteChatHistoryRoutes({ auth: deps.auth, history: chatHistoryRepository, runs: deps.runs }),
+    deleteChatHistoryRoutes({
+      auth: deps.auth, history: chatHistoryRepository, runs: deps.runs,
+      ...(deps.cleanChatVault ? { cleanVault: deps.cleanChatVault } : {}),
+    }),
   );
   // The caller's transaction history, optionally filtered by ?sessionId, ?timestamp, ?limit.
   app.use(

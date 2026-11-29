@@ -4,6 +4,10 @@ import { navigateToChat, parseCurrentRoute } from "../../app/router";
 import type { Conversation } from "../../types";
 import { ChatRequestError } from "../realtime/socket";
 import type { ChatBackend } from "./backend";
+import { ApiError } from "../../services/apiClient";
+
+// A draft stays out of history until the first prompt needs a server chat ID.
+const draft: Conversation = { id: "", title: "New conversation", messages: [] };
 
 export function useChatSession(backend: ChatBackend, visible: boolean) {
   const { route } = useApp();
@@ -13,30 +17,29 @@ export function useChatSession(backend: ChatBackend, visible: boolean) {
       return route.view === "chat" && route.chatId ? route.chatId : "";
     }),
     [loading, setLoading] = useState(true),
-    [creating, setCreating] = useState(false),
     [error, setError] = useState(""),
     [failed, setFailed] = useState<{ text: string; chatId: string; file?: File }>(),
-    [pending, setPending] = useState<{ chatId: string; controller: AbortController; progress: string;
-      turnId?: string; traceAvailable?: boolean }>();
+    [pending, setPending] = useState<{ chatId: string; controller: AbortController; progress: string; turnId?: string; traceAvailable?: boolean }>();
   const [seedReview, setSeedReview] = useState<{ chatId: string; count: number; respond: (approved: boolean) => void }>();
   const seedReviewRef = useRef<{ respond: (approved: boolean) => void } | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const deleteInFlight = useRef(false);
+  const renamed = useRef(new Set<string>());
   // Chats whose messages are on screen (live: loaded when first opened; mock: always).
   const [loaded, setLoaded] = useState<ReadonlySet<string>>(new Set());
   const active = useRef<AbortController | null>(null);
   const upload = useRef<AbortController | null>(null);
   const alive = useRef(false);
-  const busy = creating || pending !== undefined;
-  const conversation = conversations.find((c) => c.id === current);
-  const canSend = !!conversation && (!backend.history || loaded.has(current));
+  const busy = deleting || pending !== undefined;
+  const conversation = current ? conversations.find((c) => c.id === current) : draft;
+  const canSend = !loading && !!conversation && (!current || !backend.history || loaded.has(current));
   const routeChatId = route.view === "chat" ? route.chatId : undefined;
 
   async function load(attempt = 1) {
     setLoading(true);
     setError("");
     try {
-      let list = await backend.list();
-      if (!alive.current) return;
-      if (!list.length) list = [await backend.create()];
+      const list = await backend.list();
       if (!alive.current) return;
       // Keep messages already fetched: a list reply carries none, and must not wipe history on screen.
       setConversations((prev) => {
@@ -51,8 +54,9 @@ export function useChatSession(backend: ChatBackend, visible: boolean) {
       const targetId =
         (routeChatId && list.some((c) => c.id === routeChatId) ? routeChatId : undefined) ??
         (current && list.some((c) => c.id === current) ? current : undefined) ??
-        list[0].id;
+        list[0]?.id ?? "";
       setCurrent(targetId);
+      if (!targetId && route.view === "chat" && route.chatId) navigateToChat(undefined, true);
 
       setError("");
       setLoading(false);
@@ -132,26 +136,57 @@ export function useChatSession(backend: ChatBackend, visible: boolean) {
       cancelled = true;
     };
   }, [backend, current, loaded, hasConversation]);
-  async function newChat() {
-    if (busy || active.current) return;
-    setCreating(true);
+  function openDraft(replace: boolean) {
+    setCurrent("");
     setError("");
+    setFailed(undefined);
+    if (parseCurrentRoute().view === "chat") navigateToChat(undefined, replace);
+  }
+  function newChat() {
+    if (busy || active.current || deleteInFlight.current) return;
+    openDraft(false);
+  }
+  async function deleteChat(chatId: string) {
+    if (busy || loading || active.current || deleteInFlight.current) return false;
+    deleteInFlight.current = true;
+    setDeleting(true);
     try {
-      const c = await backend.create();
-      setLoaded((set) => new Set(set).add(c.id)); // a new chat is empty: nothing to fetch
-      setConversations((list) => [c, ...list]);
-      setCurrent(c.id);
-      if (alive.current && parseCurrentRoute().view === "chat") navigateToChat(c.id, false);
-      setFailed(undefined);
-    } catch (e) {
-      setError((e as Error).message);
+      let refreshList = false;
+      try {
+        await backend.delete(chatId);
+      } catch (error) {
+        if (!(error instanceof ApiError)) throw error;
+        if (error.code === "SESSION_HAS_ACTIVE_RUN") {
+          throw new Error("Stop the current reply before deleting this chat.");
+        }
+        if (error.code !== "SESSION_NOT_FOUND") throw error;
+        refreshList = true;
+      }
+      if (!alive.current) return true;
+      const remaining = conversations.filter((c) => c.id !== chatId);
+      setConversations((list) => list.filter((c) => c.id !== chatId));
+      setLoaded((ids) => new Set([...ids].filter((id) => id !== chatId)));
+      setFailed((value) => value?.chatId === chatId ? undefined : value);
+      setError("");
+      if (conversations[0]?.id === chatId) {
+        openDraft(true);
+        return true;
+      }
+      if (current === chatId) {
+        const next = remaining[0]?.id;
+        setCurrent(next ?? "");
+        if (parseCurrentRoute().view === "chat") navigateToChat(next, true);
+      }
+      if (refreshList) await load();
+      return true;
     } finally {
-      setCreating(false);
+      deleteInFlight.current = false;
+      setDeleting(false);
     }
   }
   async function send(text: string, retry: boolean, file?: File | null) {
     const trimmed = text.trim() || (file ? "Summarize this attachment." : "");
-    if (!trimmed || active.current || !canSend) return;
+    if (!trimmed || active.current || deleteInFlight.current || !canSend) return;
     const controller = new AbortController();
     active.current = controller;
     setPending({ chatId: current, controller, progress: "" });
@@ -161,48 +196,62 @@ export function useChatSession(backend: ChatBackend, visible: boolean) {
       value?.controller === controller ? { ...value, progress } : value,
     );
 
-    if (!retry) {
-      const userMsg = {
-        id: crypto.randomUUID(),
-        role: "user" as const,
-        content: [{ kind: "text" as const, text: trimmed }],
-        timestamp: new Date().toISOString(),
-      };
-      setConversations((list) =>
-        list.map((c) =>
-          c.id === current
-            ? {
-                ...c,
-                title:
-                  c.title === "New conversation" ? trimmed.slice(0, 32) : c.title,
-                messages: [...c.messages, userMsg],
-                messageCount: undefined,
-              }
-            : c,
-        ),
-      );
-    }
-
+    let chatId = current;
     try {
       const { signal } = controller;
+      if (!chatId) {
+        // Attachments are scoped to a chat, so allocate the ID before uploading.
+        const chat = await backend.create();
+        if (!alive.current) return;
+        chatId = chat.id;
+        setLoaded((ids) => new Set(ids).add(chat.id));
+        setConversations((list) => [chat, ...list]);
+        setCurrent(chat.id);
+        if (parseCurrentRoute().view === "chat") navigateToChat(chat.id, true);
+        setPending({ chatId, controller, progress: "" });
+        signal.throwIfAborted();
+      }
+      if (!retry || !current) {
+        const userMsg = {
+          id: crypto.randomUUID(),
+          role: "user" as const,
+          content: [{ kind: "text" as const, text: trimmed }],
+          timestamp: new Date().toISOString(),
+        };
+        setConversations((list) =>
+          list.map((c) =>
+            c.id === chatId
+              ? {
+                  ...c,
+                  title:
+                    c.title === "New conversation" && !renamed.current.has(c.id) ? trimmed.slice(0, 32) : c.title,
+                  messages: [...c.messages, userMsg],
+                  messageCount: undefined,
+                }
+              : c,
+          ),
+        );
+      }
+
       let uploadId: string | undefined;
       if (file && backend.upload) {
         setProgress("Uploading attachment");
         upload.current = controller;
         try {
-          uploadId = await backend.upload(current, file, signal);
+          uploadId = await backend.upload(chatId, file, signal);
         } finally {
           upload.current = null;
         }
         signal.throwIfAborted();
       }
       if (!alive.current) return;
-      const messages = await backend.send(current, trimmed, {
+      const messages = await backend.send(chatId, trimmed, {
         signal,
         ...(uploadId ? { uploadId } : {}),
         onProgress: setProgress,
         onAccepted: (turnId, traceAvailable) => setPending((value) =>
-          value?.controller === controller ? { ...value, turnId, traceAvailable } : value),
+          value?.controller === controller ? { ...value, turnId, traceAvailable } : value,
+        ),
         onSeedReview: (count) => new Promise<boolean>((resolve) => {
           if (signal.aborted) { resolve(false); return; }
           const respond = (approved: boolean) => {
@@ -214,18 +263,16 @@ export function useChatSession(backend: ChatBackend, visible: boolean) {
           const abort = () => respond(false);
           signal.addEventListener('abort', abort, { once: true });
           seedReviewRef.current = { respond };
-          setSeedReview({ chatId: current, count, respond });
+          setSeedReview({ chatId, count, respond });
           setProgress('Waiting for your confirmation');
         }),
       });
       const assistantMessages = messages.filter((m) => m.role !== "user");
       setConversations((list) =>
         list.map((c) =>
-          c.id === current
+          c.id === chatId
             ? {
                 ...c,
-                title:
-                  c.title === "New conversation" ? trimmed.slice(0, 32) : c.title,
                 messages: [...c.messages, ...assistantMessages],
                 messageCount: undefined,
               }
@@ -238,7 +285,7 @@ export function useChatSession(backend: ChatBackend, visible: boolean) {
       if ((e as Error).name !== "AbortError") {
         setError((e as Error).message);
         if (!(e instanceof ChatRequestError) || e.code !== "DELIVERY_UNKNOWN") {
-          setFailed({ text, chatId: current, ...(file ? { file } : {}) });
+          setFailed({ text, chatId, ...(file ? { file } : {}) });
         }
       }
     } finally {
@@ -246,6 +293,11 @@ export function useChatSession(backend: ChatBackend, visible: boolean) {
       active.current = null;
       setPending(undefined);
     }
+  }
+  async function renameChat(chatId: string, title: string) {
+    await backend.rename(chatId, title);
+    renamed.current.add(chatId);
+    setConversations((list) => list.map((c) => c.id === chatId ? { ...c, title } : c));
   }
   function refresh() {
     if (busy) return;
@@ -262,6 +314,6 @@ export function useChatSession(backend: ChatBackend, visible: boolean) {
 
   return {
     conversations, conversation, current, setCurrent, loading, busy, canSend, supportsUpload: !!backend.upload,
-    backend, pending, seedReview, error, setError, failed, setFailed, load, refresh, newChat, send,
+    backend, pending, seedReview, error, setError, failed, setFailed, load, refresh, newChat, send, deleteChat, deleting, renameChat,
   };
 }

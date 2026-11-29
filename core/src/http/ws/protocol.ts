@@ -85,6 +85,7 @@ export type ChatServerMessage =
   | (ChatOutbound & { readonly replyTo: string })
   | { readonly type: 'chat.seed_review.result'; readonly replyTo: string; readonly turnId: string }
   | { readonly type: 'chat.created'; readonly replyTo: string; readonly chatSessionId: string }
+  | { readonly type: 'chat.renamed'; readonly replyTo: string }
   | { readonly type: 'chat.list.result'; readonly replyTo: string; readonly chats: readonly ChatSummary[] }
   | { readonly type: 'chat.history.result'; readonly replyTo: string; readonly chatSessionId: string; readonly messages: readonly ChatHistoryMessage[] }
   | { readonly type: 'chat.settings.result'; readonly replyTo: string; readonly advancedMode: boolean }
