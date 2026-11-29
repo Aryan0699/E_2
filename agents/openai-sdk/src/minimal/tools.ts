@@ -7,9 +7,9 @@ import { errorFields, flowLog, toolResultFields } from "../flow-log.js";
 export const DEFAULT_TOOLS = [
   "read_chain", "lookup_token", "get_abi", "get_sol_code", "fiat_fetch",
   "build_txn", "build_smart_txn", "reference_calculator", "resolve", "extract",
-  "propose_transaction", "simulate_transaction", "simulation_result", "execution_status", "execution_transactions",
+  "propose_transaction", "swap_tokens", "continue_swap", "simulate_transaction", "simulation_result", "execution_status", "execution_transactions",
 ] as const;
-export const PREPARE_TOOLS = new Set(["propose_transaction", "simulate_transaction"]);
+export const PREPARE_TOOLS = new Set(["propose_transaction", "swap_tokens", "continue_swap", "simulate_transaction"]);
 type Content = Awaited<ReturnType<MCPServer["callTool"]>>;
 export interface Observation { tool: string; result: unknown; failed: boolean }
 
@@ -20,6 +20,19 @@ export function contentValue(content: Content): unknown {
 export function object(value: unknown): Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
 }
+// Swap preparation returns its review ticket inside proposal or approval.
+function preparationResult(name: string, value: unknown): unknown {
+  const result = object(value);
+  if (name === "continue_swap") {
+    return { ...result, status: result.status === "ready" ? "awaiting_signature" : result.status };
+  }
+  if (name !== "swap_tokens") return value;
+  if (result.status === "approval_required") {
+    return { ...result, ...object(result.approval), status: "awaiting_signature" };
+  }
+  return { ...result, ...object(result.proposal ?? result.approval) };
+}
+
 const resultContent = (value: unknown): Content => [{ type: "text", text: JSON.stringify(value) }];
 function mapStrings(value: unknown, fn: (text: string) => string): unknown {
   if (typeof value === "string") return fn(value);
@@ -74,12 +87,12 @@ export function turnTools(opts: {
           code: "PREPARATION_STOPPED", message: "A preparation was already stopped or a proposal was attempted. Check Activity before retrying.",
         } });
         // Set before awaiting so even simultaneous model calls cannot duplicate a proposal.
-        if (name === "propose_transaction") proposalAttempted = true;
+        if (["propose_transaction", "swap_tokens", "continue_swap"].includes(name)) proposalAttempted = true;
         preparationInFlight = true;
       }
       try {
         const content = await server.callTool(name, PREPARE_TOOLS.has(name) ? canonicalTransactionArgs(args) : args, meta, options);
-        const r = object(contentValue(content));
+        const r = object(preparationResult(name, contentValue(content)));
         if (PREPARE_TOOLS.has(name) && !["awaiting_signature", "simulation_passed"].includes(String(r.status))) preparationStopped = true;
         return content;
       } catch (error) {
@@ -100,7 +113,7 @@ export function turnTools(opts: {
       opts.onStart();
       try {
         const content = await scoped.callTool(name, args, meta, options);
-        const result = contentValue(content);
+        const result = preparationResult(name, contentValue(content));
         const r = object(result);
         const failed = Boolean(r.error) || (PREPARE_TOOLS.has(name) && !["awaiting_signature", "simulation_passed"].includes(String(r.status)));
         observations.push({ tool: name, result, failed });

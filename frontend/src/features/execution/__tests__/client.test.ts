@@ -3,6 +3,7 @@ import { test } from 'vitest';
 
 import { encodeFunctionData, erc20Abi } from 'viem';
 
+import { swapProgress } from '../labels.js';
 import { ExecutionApiNetworkError, createExecutionApi } from '../api.js';
 import { describeRequest, formatSignedEth, formatTokenChange, toSendParameters } from '../transaction.js';
 import type { SimulationSummary, TransactionRequest } from '../types.js';
@@ -77,4 +78,46 @@ test('signed amounts are formatted with their sign', () => {
   assert.equal(formatSignedEth('-100021000000000000'), '-0.100021 ETH');
   assert.equal(formatSignedEth('0'), '0 ETH');
   assert.equal(formatTokenChange({ token: TOKEN, symbol: null, decimals: 6, change: '2500000' }), '+2.5 0x4444…4444');
+});
+
+test('review identifies approve zero as a revocation and keeps positive approvals as contract calls', () => {
+  const request = { stepIndex: 1, chainId: 11155111, from: ACCOUNT, to: TOKEN, value: '0' };
+  const approval = (amount: bigint) => encodeFunctionData({ abi: erc20Abi, functionName: 'approve', args: [ALICE, amount] });
+  assert.deepEqual(describeRequest({ ...request, data: approval(0n) }, null), {
+    kind: 'approval_revocation', token: TOKEN, spender: ALICE,
+  });
+  assert.equal(describeRequest({ ...request, data: approval(1n) }, null).kind, 'contract_call');
+  assert.equal(describeRequest({ ...request, value: '1', data: approval(0n) }, null).kind, 'contract_call');
+});
+
+test('continuation uses the authenticated execution API and passes only the approval ticket id', async () => {
+  let seen: { url: string; init?: RequestInit } | undefined;
+  const api = createExecutionApi({
+    baseUrl: '/api/execution',
+    headers: () => ({ authorization: 'Bearer session-token' }),
+    fetch: async (url, init) => {
+      seen = { url: String(url), ...(init ? { init } : {}) };
+      return Response.json({ status: 'ready', ticketId: 'swap-ticket' });
+    },
+  });
+  assert.deepEqual(await api.continueSwap!('approval-ticket'), { status: 'ready', ticketId: 'swap-ticket' });
+  assert.equal(seen?.url, '/api/execution/tickets/approval-ticket/continue-swap');
+  assert.equal(seen?.init?.method, 'POST');
+  assert.equal(seen?.init?.credentials, 'include');
+  assert.equal((seen?.init?.headers as Record<string, string>).authorization, 'Bearer session-token');
+  assert.deepEqual(JSON.parse(String(seen?.init?.body)), {});
+});
+
+test('swap progress distinguishes approval, preparation failure, review readiness and chain execution', () => {
+  assert.equal(swapProgress({ state: 'preparing' }).kind, 'preparing');
+  const failure = swapProgress({ state: 'failed', message: 'No funded pool could quote this amount.' });
+  assert.equal(failure.kind, 'failed');
+  assert.match(failure.message, /No funded pool/);
+  const ready = swapProgress({ state: 'ready', ticketId: 'swap', swapStatus: 'awaiting_approval' });
+  assert.equal(ready.kind, 'ready');
+  assert.match(ready.message, /ready.*sign/);
+  assert.equal(swapProgress({ state: 'ready', swapStatus: 'executing' }).kind, 'submitted');
+  assert.equal(swapProgress({ state: 'ready', swapStatus: 'succeeded' }).kind, 'succeeded');
+  assert.equal(swapProgress({ state: 'ready', swapStatus: 'failed' }).kind, 'failed');
+  assert.match(swapProgress({ state: 'ready', swapStatus: 'expired' }).message, /expired/);
 });

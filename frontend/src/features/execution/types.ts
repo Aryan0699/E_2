@@ -98,6 +98,7 @@ export interface Ticket {
   readonly intentHash: Hex;
   readonly chainId: number;
   readonly account: { readonly type: string; readonly address: string };
+  readonly swapContinuation?: SwapContinuation;
   readonly transactionRequests: readonly TransactionRequest[];
   readonly stepCount: number;
   readonly executedSteps: number;
@@ -132,3 +133,17 @@ export interface TicketUpdate {
 export type ApiResult =
   | { readonly ok: true; readonly ticket: Ticket; readonly steps: readonly StepRecord[] }
   | { readonly ok: false; readonly code: string; readonly retryable: boolean; readonly ticket?: Ticket };
+
+export interface SwapContinuationResult {
+  readonly status: 'ready' | 'preparing' | 'failed';
+  readonly ticketId?: string;
+  readonly message?: string;
+}
+
+export interface SwapContinuation {
+  readonly state: 'pending' | 'preparing' | 'ready' | 'failed';
+  readonly ticketId?: string;
+  readonly message?: string;
+  readonly swapStatus?: string;
+  readonly swapReason?: string | null;
+}

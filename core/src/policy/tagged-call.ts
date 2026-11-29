@@ -25,6 +25,47 @@ export function analyzeTaggedCall(step: ContractCallStep): TaggedCallAnalysis {
     return result;
   }
   const args = decodeAnnotatedCall(step.call, step.data);
+
+  // Canonical Uniswap V3 SwapRouter02 exactInputSingle tuple. The token and amount are
+  // decoded from calldata, not trusted from model-supplied labels or side metadata.
+  if (step.call.function_name === 'exactInputSingle'
+    && step.call.input_types.length === 1
+    && step.call.input_types[0] === '(address,address,uint24,address,uint256,uint256,uint160)'
+    && step.call.parameter_tags[0] === 'swap_exact_input_single') {
+    const tuple = args[0];
+    if (!Array.isArray(tuple) || tuple.length !== 7) throw new Error('Invalid exactInputSingle tuple');
+    const tokenIn = String(tuple[0]).toLowerCase();
+    const amountIn = String(tuple[4]);
+    if (!/^0x[0-9a-f]{40}$/.test(tokenIn) || !/^[1-9][0-9]*$/.test(amountIn)) {
+      throw new Error('Invalid exactInputSingle token or amount');
+    }
+    if (BigInt(step.value) > 0n) {
+      // Native ETH input is carried as msg.value while the router calldata uses WETH.
+      // Count it once as native spending, and ensure the two representations agree.
+      if (step.value !== amountIn) throw new Error('Native swap value does not match amountIn');
+    } else {
+      result.spending.push({ asset: { kind: 'erc20', token: tokenIn }, amount: amountIn });
+    }
+    return result;
+  }
+
+  // ERC-20 approve is an allowance grant, not a transfer, but the granted amount
+  // is still bounded by the token's per-transaction spending limit.
+  if (step.call.function_name === 'approve'
+    && step.call.input_types.join(',') === 'address,uint256'
+    && step.call.parameter_tags.join(',') === 'spender_address,approval_amount') {
+    const spender = String(args[0]).toLowerCase();
+    const amount = String(args[1]);
+    if (!/^0x[0-9a-f]{40}$/.test(spender) || !/^(0|[1-9][0-9]*)$/.test(amount)) {
+      throw new Error('Invalid approve spender or amount');
+    }
+    // Zero allowance removes spending permission, including for a blocked spender.
+    if (amount === '0') return result;
+    result.recipients.push(spender);
+    result.spending.push({ asset: { kind: 'erc20', token: step.to.toLowerCase() }, amount });
+    return result;
+  }
+
   const assets: string[] = [];
   const amounts: string[] = [];
   step.call.parameter_tags.forEach((tag, i) => {

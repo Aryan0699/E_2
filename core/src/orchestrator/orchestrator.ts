@@ -342,6 +342,8 @@ export class Orchestrator {
           }
           report = deepFreeze(await session.runStep(stepIndex));
         } catch (error) {
+          // stderr carries diagnostics; stdout is reserved for the MCP protocol.
+          console.error('[simulator] simulation failed', { requestId, stepIndex }, error);
           if (!(error instanceof SimulatorError)) return internal(simulateSpan, 'simulate', stepIndex, error);
           hostOnly.error = error;
           const isStandard = SIMULATOR_ERROR_CODES.includes(error.code);

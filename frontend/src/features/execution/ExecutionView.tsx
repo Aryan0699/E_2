@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useConnect, useConnection, useConnectors } from "wagmi";
 
+import { navigateToTicket } from "../../app/router";
 import { appConfig } from "../../config/env";
 import { useAuthSession } from "../auth/useAuthSession";
 import { RealtimeClient } from "../realtime/socket";
@@ -41,6 +42,18 @@ function SignedInExecution({ onClose }: { onClose?: () => void }) {
   const token = auth.session?.token;
   const [ticketId, setTicketId] = useState(ticketIdFromUrl);
   const [draft, setDraft] = useState("");
+  useEffect(() => {
+    const syncTicket = () => setTicketId(ticketIdFromUrl());
+    window.addEventListener("popstate", syncTicket);
+    return () => window.removeEventListener("popstate", syncTicket);
+  }, []);
+
+  const continueToSwap = useCallback((nextTicketId: string) => {
+    const fromChat = new URLSearchParams(window.location.search).get("fromChat") ?? undefined;
+    navigateToTicket(nextTicketId, fromChat);
+    setTicketId(nextTicketId);
+  }, []);
+
 
   const api = useMemo(
     () =>
@@ -116,7 +129,7 @@ function SignedInExecution({ onClose }: { onClose?: () => void }) {
     <div className="execution-view">
       {back}
       {ticketId ? (
-        <ExecutionPanel key={`${ticketId}:${token}`} api={api} client={client} ticketId={ticketId} />
+        <ExecutionPanel key={`${ticketId}:${token}`} api={api} client={client} ticketId={ticketId} onContinueSwap={continueToSwap} />
       ) : (
         <form
           className="panel"

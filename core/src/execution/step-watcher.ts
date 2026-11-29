@@ -1,3 +1,4 @@
+import type { ExecutionTicket } from '../domain/execution-ticket.js';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 import { getLogger, type Logger } from '../logger/logger.js';
@@ -17,6 +18,7 @@ export interface StepRef {
 export interface StepWatcherDependencies {
   readonly service: { verifyStep(ref: StepRef): Promise<VerifyStepResult> };
   readonly store: Pick<ExecutionTicketStore, 'listPendingSteps'>;
+  readonly onSettled?: (ticket: ExecutionTicket) => Promise<void> | void;
   /** Pause before checking a still-waiting step again (attempt starts at 1). Default: 1s doubling to 30s. */
   readonly retryDelayMs?: (attempt: number) => number;
   /** Defaults to the shared logger; `null` disables logging. Ids, steps and codes only. */
@@ -95,6 +97,13 @@ export class StepWatcher {
         result = await this.#deps.service.verifyStep(ref);
       } catch {
         result = { outcome: 'waiting', code: 'verifier_unavailable' };
+      }
+      if (result.outcome === 'settled' && this.#deps.onSettled) {
+        try {
+          await this.#deps.onSettled(result.ticket);
+        } catch (error) {
+          this.#log?.error({ ...ref, err: error }, 'post-confirmation preparation failed');
+        }
       }
       if (result.outcome !== 'waiting') {
         this.#log?.debug({ ...ref, outcome: result.outcome, attempts: attempt }, 'step watch finished');

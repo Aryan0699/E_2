@@ -55,6 +55,7 @@ import {
 import { configureExecutionStatusRuntime } from "./mcp_tools/execution_status.js";
 import { configureExecutionTransactionsRuntime } from "./mcp_tools/execution_transactions.js";
 import { configureProposeTransactionRuntime, createProposeTransactionRuntime } from "./mcp_tools/propose_transaction.js";
+import { configureSwapTokensRuntime } from "./mcp_tools/swap_tokens.js";
 import { configureSimulateTransactionRuntime, createSimulateTransactionRuntime } from "./mcp_tools/simulate_transaction.js";
 import { configureSimulationResultRuntime } from "./mcp_tools/simulation_result.js";
 import { configureReferenceCalculatorRuntime } from "./mcp_tools/reference_calculator.js";
@@ -65,6 +66,8 @@ import { currentCallHost } from "./host_context.js";
 
 export const TRANSACTION_TOOLS = [
   "propose_transaction",
+  "swap_tokens",
+  "continue_swap",
   "simulate_transaction",
   "simulation_result",
   "execution_status",
@@ -241,6 +244,7 @@ export function configureHostRuntimes(options: HostRuntimeOptions = {}): HostRun
     ticketTtlMs: config.execution.ticketTtlMs,
     execution,
   }));
+  configureSwapTokensRuntime({ getAccount, getChainId, getRpcUrl: (chainId) => config.execution.rpcUrls[chainId] });
   configureSimulateTransactionRuntime(createSimulateTransactionRuntime({ orchestrator, getContext, getAccount, getChainId }));
   configureSimulationResultRuntime({
     getContext,

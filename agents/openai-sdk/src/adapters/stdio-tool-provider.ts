@@ -18,6 +18,7 @@ export interface StdioToolProviderOptions {
    */
   env?: Record<string, string>;
   name?: string;
+  callTimeoutSeconds?: number;
 }
 
 export class StdioToolProvider implements ToolProvider {
@@ -41,7 +42,7 @@ export class StdioToolProvider implements ToolProvider {
       cwd: path.resolve(opts.cwd),
       cacheToolsList: true,
       // The child compiles TypeScript via tsx on start; the SDK's 5 s default is too tight on cold starts.
-      clientSessionTimeoutSeconds: 30,
+      clientSessionTimeoutSeconds: opts.callTimeoutSeconds ?? 30,
       env: { ...keyringEnv, ...opts.env },
       ...(toolFilter ? { toolFilter } : {}),
     });

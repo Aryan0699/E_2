@@ -1,5 +1,7 @@
 import cors from 'cors';
 import express, { type Express } from 'express';
+import type { ChatAgentRuntime } from '../chat/agent-runtime.js';
+import { authenticate } from './middleware/authenticate.js';
 import type { Auth } from '../auth.js';
 import { createExecutionRequestHandler, type ExecutionService } from '../execution/index.js';
 import type { InputFirewall } from '../firewall/index.js';
@@ -26,6 +28,7 @@ import { chatHistoryRepository } from '../repositories/chat-history.repository.j
 
 export interface AppDeps {
   readonly auth: Auth;
+  readonly continueSwap?: ChatAgentRuntime["continueSwap"];
   readonly firewall: InputFirewall;
   readonly sockets: SessionSockets;
   readonly uploads: UploadStore;
@@ -68,6 +71,13 @@ export function createApp(deps: AppDeps): Express {
   // Execution tickets: mounted before the JSON parser, because the handler reads (and size-limits) its own body.
   // Same sign-in as everything else: the Bearer token's session decides whose tickets these are. Live updates are
   // on the WebSocket (ticket.subscribe).
+  if (deps.continueSwap) {
+    app.post('/execution/tickets/:ticketId/continue-swap', authenticate(deps.auth, ['user']), async (req, res) => {
+      const { userId, address } = req.auth!.session;
+      const result = await deps.continueSwap!(String(req.params['ticketId']), { userId, walletAddress: address });
+      res.json(result);
+    });
+  }
   if (deps.execution) {
     app.use(
       '/execution',

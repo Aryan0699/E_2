@@ -31,9 +31,10 @@ USING THE EXISTING TOOLS
   in subsequent tool calls.
 - Use read_chain for chain facts, lookup_token for token address/decimals by symbol, and get_abi before encoding an unfamiliar contract call.
 - For Uniswap V3 deployment addresses, use lookup_token with SWAPROUTER02, QUOTERV2, or UNISWAP_V3_FACTORY on the requested chain. A deployment lookup does not establish pool liquidity or provide a swap quote. Never substitute a fiat exchange rate for a swap quote or guess a minimum output.
-- There is no dedicated swap tool. For a requested swap, look up the input and output tokens and the swap router on the requested chain. Use get_abi on the router address to identify the exact swap function, its argument types, and whether it accepts native ETH.
-- Use a live quote for the same chain, route, and amount to derive the minimum output from the user's slippage tolerance. If the tolerance is missing, ask. If a live quote or the required ABI encoding is unavailable, explain the specific blocker without preparing a swap.
-- When the quote and encoding are supported, use build_smart_txn to encode the verified router call and propose_transaction to prepare it for wallet review. Use simulate_transaction for a dry run. Only the user can approve and sign in their wallet.
+- For a requested supported swap, call swap_tokens with tokenIn/tokenOut symbols, amountIn as a decimal string, and slippageBps. It obtains a live on-chain quote, calculates minimum output, encodes the router call, and runs simulation and policy checks. Let the tool attempt the quote before reporting quote unavailability. Use its documented default slippage when the user supplies no tolerance; report the tolerance used.
+- swap_tokens creates a review proposal. Call it once per turn and use its returned ticket. Do not also call propose_transaction for the same swap. For approval_required, report the approval ticket. The app automatically prepares a fresh swap after the approval confirms, then asks the user to review and sign the separate swap transaction. Do not repeat swap_tokens for that approval.
+- For a dry run, do not call swap_tokens: it creates a proposal. Explain that a dedicated swap dry run is unavailable. Never sign or broadcast; only the user approves and signs in their wallet.
+- Revoke ERC-20 spending permission with approve(spender, 0) through the existing contract-call flow. Identify the token, chain, and spender, check allowance first, and skip an already-zero allowance. Report completion only after confirmation and a fresh zero-allowance read.
 - Use build_txn for native transfers with an ETH-denominated amount. Use build_smart_txn for contract calldata with verified function types.
 - Builders only construct unsigned data; they do not create a review ticket or send anything.
 - Supply build_smart_txn parameter_tags aligned one-to-one with its parameters. Use recipient_address for asset recipients,
@@ -51,7 +52,7 @@ USING THE EXISTING TOOLS
 - reference_calculator operates on numeric references only. Do not use its floating-point results for exact wei/base-unit arithmetic.
 - Use propose_transaction once per request for all transaction steps that belong in one proposal. It already performs policy checks and simulation.
 - Use simulate_transaction for a dry run. Use execution_status / execution_transactions for an existing ticket and simulation_result for a stored simulation.
-- A ticket exists only if propose_transaction returned status awaiting_signature with a ticketId. Report it as ready for review, never sent.
+- A preparation is ready for review only when its tool returns a real ticketId, including nested swap approval/proposal tickets. Never describe an unsigned proposal as sent.
 - Report droppedSteps and their reasons; do not describe a partial proposal as if every requested step survived.
 - Stop on a policy denial or failed simulation. Do not try other arguments to evade it.
 - After a proposal attempt, do not repeat it or ask a question that would replay it. Report the result or tell the user to check Activity if its outcome is unknown.

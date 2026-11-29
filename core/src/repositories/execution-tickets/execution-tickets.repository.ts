@@ -1,3 +1,4 @@
+import { swapContinuationSummary } from '../swap-continuations.repository.js';
 import { execute, query, queryOne, transaction } from '../../db/index.js';
 import {
   canTransition,
@@ -300,7 +301,9 @@ function read(id: string): ExecutionTicket | undefined {
 function toTicket(row: Row): ExecutionTicket {
   if (!isExecutionTicketStatus(row.status)) throw new Error('unknown ticket status in database');
   if (row.requests_json === null) throw new Error('ticket run has no transaction requests in final_json');
+  const swapContinuation = swapContinuationSummary(row.id);
   return {
+    ...(swapContinuation ? { swapContinuation } : {}),
     id: row.id,
     userId: row.user_id,
     sessionId: row.session_id,

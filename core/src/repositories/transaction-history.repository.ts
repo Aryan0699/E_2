@@ -1,3 +1,6 @@
+import { swapContinuationSummary } from './swap-continuations.repository.js';
+import type { ExecutionTicket } from '../domain/execution-ticket.js';
+import { decodeFunctionData, erc20Abi, type Hex } from 'viem';
 import { query, transaction } from '../db/index.js';
 
 /**
@@ -36,6 +39,7 @@ export interface TransactionStep {
 }
 
 export interface TransactionRecord {
+  readonly swapContinuation?: NonNullable<ExecutionTicket['swapContinuation']>;
   readonly ticketId: string;
   readonly sessionId: string;
   readonly requestId: string;
@@ -58,6 +62,7 @@ export interface TransactionHistoryRepository {
 }
 
 interface TicketRow {
+  swap_continuation_json: string | null;
   id: string;
   session_id: string;
   request_id: string;
@@ -97,6 +102,7 @@ const LIST_TICKETS = `
          json_extract(r.final_json, '$.handoff.account.type') AS account_type,
          json_extract(r.final_json, '$.handoff.account.address') AS account_address,
          r.intent_hash,
+         json_extract(r.final_json, '$.swapContinuation') AS swap_continuation_json,
          ref.step_count,
          ref.executed_steps,
          ref.reason_code,
@@ -160,7 +166,10 @@ export const transactionHistoryRepository: TransactionHistoryRepository = {
         stepsByTicket.set(s.ticket_id, list);
       }
 
-      return tickets.map((t) => ({
+      return tickets.map((t) => {
+        const swapContinuation = t.swap_continuation_json ? swapContinuationSummary(t.id) : undefined;
+        return {
+        ...(swapContinuation ? { swapContinuation } : {}),
         ticketId: t.id,
         sessionId: t.session_id,
         requestId: t.request_id,
@@ -175,7 +184,39 @@ export const transactionHistoryRepository: TransactionHistoryRepository = {
         updatedAt: t.updated_at,
         expiresAt: t.expires_at,
         steps: stepsByTicket.get(t.id) ?? [],
-      }));
+        };
+      });
     });
   },
 };
+
+/** Approval candidates from confirmed app transactions; current allowance is read separately. */
+export function listRecordedApprovals(userId: string, account: string, chainId: number) {
+  const rows = query<{ token: string; data: string }>(`
+    SELECT DISTINCT json_extract(req.value, '$.to') AS token,
+                    json_extract(req.value, '$.data') AS data
+      FROM execution_trxn_reference ref
+      JOIN simulation_results r ON r.id = ref.execution_id
+      JOIN trxn_status status ON status.id = ref.trxn_id
+      JOIN json_each(r.final_json, '$.handoff.transactionRequests') req
+        ON CAST(json_extract(req.value, '$.stepIndex') AS INTEGER) = ref.step_index
+     WHERE ref.user_id = ?
+       AND lower(json_extract(r.final_json, '$.handoff.account.address')) = lower(?)
+       AND CAST(json_extract(r.final_json, '$.handoff.chainId') AS INTEGER) = ?
+       AND status.status = 'confirmed'
+       AND lower(substr(json_extract(req.value, '$.data'), 1, 10)) = '0x095ea7b3'
+  `, [userId, account, chainId]);
+  const pairs = new Map<string, { token: string; spender: string }>();
+  for (const row of rows) {
+    try {
+      const decoded = decodeFunctionData({ abi: erc20Abi, data: row.data as Hex });
+      if (decoded.functionName !== 'approve') continue;
+      const token = row.token.toLowerCase();
+      const spender = decoded.args[0].toLowerCase();
+      pairs.set(token + spender, { token, spender });
+    } catch {
+      // Older or malformed records cannot establish an ERC-20 approval.
+    }
+  }
+  return [...pairs.values()];
+}

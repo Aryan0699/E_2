@@ -71,12 +71,12 @@ reading order, which can differ from the visual order on complex layouts.
 
 ## Existing tools only
 
-All 15 currently registered tools are exposed by default, as listed in `tools.ts`:
+All currently registered tools are exposed by default, as listed in `tools.ts`:
 
 ```text
 read_chain, lookup_token, get_abi, get_sol_code, fiat_fetch,
 build_txn, build_smart_txn, reference_calculator, resolve, extract,
-propose_transaction, simulate_transaction, simulation_result,
+propose_transaction, swap_tokens, continue_swap, simulate_transaction, simulation_result,
 execution_status, execution_transactions
 ```
 

@@ -14,6 +14,8 @@ import {
   resetExecutionStatusRuntimeForTests,
 } from "../../src/mcp/mcp_tools/execution_status.js";
 import {
+  proposeTransaction,
+  ProposeTransactionSchema,
   configureProposeTransactionRuntime,
   createProposeTransactionRuntime,
   resetProposeTransactionRuntimeForTests,
@@ -24,6 +26,7 @@ import {
   type OrchestratorRun,
   type UnresolvedExecutionIntent,
 } from "../../src/orchestrator/index.js";
+import { saveSwapContinuation } from '../../src/repositories/swap-continuations.repository.js';
 import { executionTicketStore } from "../../src/repositories/execution-tickets/index.js";
 import { getOrchestratorRun } from "../../src/repositories/orchestrator-runs/index.js";
 import { StaticKeyProvider, testConfig, testLogger } from "../helpers.js";
@@ -324,4 +327,24 @@ test("stopped while saving, without an execution service: still cancelled (ticke
   const result = await proposeWithSignal(controller.signal);
   assert.equal(payload(result)["error"]["code"], "CANCELLED");
   assert.equal(executionTicketStore.get("mcp-run-stop-noexec", Date.now())?.status, "awaiting_approval");
+});
+
+test("continuation metadata commits with its approval ticket, and a failed link rolls back both", async () => {
+  const configure = (id: string) => configureProposeTransactionRuntime(createProposeTransactionRuntime({
+    orchestrator: createOrchestrator({ ...new Harness().dependencies(), newRunId: () => id }),
+    getContext: () => CONTEXT, ticketTtlMs: 60_000, newRequestId: () => "req-1",
+  }));
+  configure("hook-success");
+  const args = ProposeTransactionSchema.parse(MODEL_ARGS);
+  await proposeTransaction(args, {}, (result) => {
+    if (result.status === "awaiting_signature") {
+      saveSwapContinuation(result.ticketId, { tokenIn: "USDC", tokenOut: "LINK", amountIn: "1", slippageBps: 50 });
+    }
+  });
+  assert.equal(executionTicketStore.get("hook-success", Date.now())?.swapContinuation?.state, "pending");
+
+  configure("hook-rollback");
+  await assert.rejects(proposeTransaction(args, {}, () => { throw new Error("link failed"); }), { code: "RUN_NOT_SAVED" });
+  assert.equal(executionTicketStore.get("hook-rollback", Date.now()), undefined);
+  assert.equal(getOrchestratorRun("hook-rollback"), undefined);
 });

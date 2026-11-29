@@ -138,9 +138,17 @@ export class SimulatorStateReader {
         code,
       };
     } catch (cause) {
-      if (cause instanceof SimulatorError) throw cause;
+  console.error('[state-cache] Failed to read account state', {
+    stage,
+    blockNumber: pinnedBlock.toString(),
+    account: plan.account,
+    tokenCount: tokensToRead.length,
+    codeAddressCount: plan.codeAddresses.length,
+    cause,
+  });
       throw stateReadError(stage, cause);
     }
+    
   }
 
   async #readToken(

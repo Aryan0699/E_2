@@ -1,9 +1,11 @@
+import { saveSwapContinuation, claimSwapContinuation, failSwapContinuation } from '../../../src/repositories/swap-continuations.repository.js';
 // Transaction-history feature: the repository against a real encrypted SQLite database,
 // and GET /chat/transactions over real HTTP.
 //
 // Run on its own:  node --import tsx --test test/unit/http/transaction_history.test.ts
 
 import assert from 'node:assert/strict';
+import { encodeFunctionData, erc20Abi } from 'viem';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -19,7 +21,7 @@ import { errorHandler, notFound } from '../../../src/http/middleware/error-handl
 import { requestId } from '../../../src/http/middleware/request-id.js';
 import { transactionHistoryRoutes } from '../../../src/http/routes/transaction_history.routes.js';
 import { createLogger } from '../../../src/logger/logger.js';
-import { transactionHistoryRepository } from '../../../src/repositories/transaction-history.repository.js';
+import { listRecordedApprovals, transactionHistoryRepository } from '../../../src/repositories/transaction-history.repository.js';
 import { StaticKeyProvider } from '../../helpers.js';
 
 const C = { dim: '\x1b[2m', cyan: '\x1b[36m', green: '\x1b[32m', yellow: '\x1b[33m', red: '\x1b[31m', reset: '\x1b[0m' };
@@ -230,4 +232,42 @@ describe('GET /chat/transactions', () => {
       assert.equal(res.json.code, 'VALIDATION_FAILED', q);
     }
   });
+});
+
+test('approval candidates are deduplicated and scoped to confirmed steps, owner, wallet and chain', () => {
+  const owner = '0x0000000000000000000000000000000000000001';
+  const token = '0x0000000000000000000000000000000000000002';
+  const spender = '0x0000000000000000000000000000000000000003';
+  const data = encodeFunctionData({ abi: erc20Abi, functionName: 'approve', args: [spender, 42n] });
+  const add = (userId: string) => {
+    const id = seedTicket(userId, 'chat-approval', T0);
+    execute('UPDATE simulation_results SET final_json = ? WHERE id = ?', [
+      JSON.stringify({ handoff: { chainId: 1, account: { type: 'eoa', address: owner },
+        transactionRequests: [{ stepIndex: 1, to: token, value: '0', data }] } }), id,
+    ]);
+    return id;
+  };
+  add('alice');
+  add('alice');
+  add('bob');
+  const pending = add('alice');
+  execute("UPDATE trxn_status SET status = 'submitted' WHERE id = ?", [pending + '-s1']);
+  // A pending approval with a different spender must not appear.
+  execute("UPDATE simulation_results SET final_json = replace(final_json, ?, ?) WHERE id = ?", [
+    spender.slice(2), '0000000000000000000000000000000000000004', pending,
+  ]);
+  assert.deepEqual(listRecordedApprovals('alice', owner, 1), [{ token, spender }]);
+  assert.deepEqual(listRecordedApprovals('alice', spender, 1), []);
+  assert.deepEqual(listRecordedApprovals('alice', owner, 11155111), []);
+  assert.deepEqual(listRecordedApprovals('mallory', owner, 1), []);
+});
+
+test('Activity history includes persistent swap-preparation errors on the approval ticket', () => {
+  const id = seedTicket('alice', 'chat-swap-status', T0);
+  saveSwapContinuation(id, { tokenIn: 'USDC', tokenOut: 'LINK', amountIn: '1', slippageBps: 50 });
+  const claim = claimSwapContinuation(id)!;
+  failSwapContinuation(id, claim.claimId!, 'The quote service timed out.');
+  const history = list({ userId: 'alice' });
+  assert.equal(history[0]?.swapContinuation?.state, 'failed');
+  assert.equal(history[0]?.swapContinuation?.message, 'The quote service timed out.');
 });

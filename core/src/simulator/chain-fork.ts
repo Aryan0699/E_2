@@ -360,7 +360,8 @@ function normalizeOptions(options: AnvilForkOptions): NormalizedOptions {
 
 function defaultSpawn(command: string, args: readonly string[]): ChildProcess {
   return spawn(command, args, {
-    stdio: 'ignore',
+    //experiment
+   stdio: ['ignore', 'ignore', 'pipe'],
     env: process.env,
   });
 }
@@ -441,8 +442,19 @@ export class AnvilForkProcess {
       throw this.#startupError('The Anvil fork process could not be started.', cause);
     }
     this.#child = child;
+    // Capture Anvil's stderr for debugging.
+child.stderr?.on('data', (chunk: Buffer) => {
+  console.error('[anvil] stderr:', chunk.toString().trim());
+});
     this.#terminal = new Promise((resolve) => {
-      child.once('exit', (code, signal) => resolve({ kind: 'exit', code, signal }));
+      child.once('exit', (code, signal) => {
+          console.error('[anvil] Process exited', {
+    pid: child.pid,
+    code,
+    signal,
+    state: this.#state,
+  });
+        resolve({ kind: 'exit', code, signal });});
       child.once('error', (error) => resolve({ kind: 'error', error }));
     });
     void this.#terminal.then(() => {
@@ -454,6 +466,11 @@ export class AnvilForkProcess {
       this.#state = 'ready';
       return this.#info(child);
     } catch (error) {
+      console.error('[anvil] Starting fork', {
+  pid: this.#child?.pid,
+  rpcUrl: this.rpcUrl,
+  state: this.#state,
+});
       await this.#terminate();
       this.#state = 'crashed';
       if (error instanceof SimulatorError) throw error;
@@ -463,6 +480,11 @@ export class AnvilForkProcess {
 
   async stop(): Promise<void> {
     if (!this.#child || this.#state === 'stopped') return;
+    console.error('[anvil] Stopping fork', {
+    pid: this.#child.pid,
+    rpcUrl: this.rpcUrl,
+    state: this.#state,
+  });
     this.#state = 'stopping';
     await this.#terminate();
     this.#state = 'stopped';

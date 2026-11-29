@@ -87,6 +87,7 @@ export interface ExecutionTicket {
    * was recorded (nothing was dropped then).
    */
   readonly plan: StepPlan | null;
+  readonly swapContinuation?: { readonly state: 'pending' | 'preparing' | 'ready' | 'failed'; readonly ticketId?: string; readonly message?: string; readonly swapStatus?: string; readonly swapReason?: string | null };
   readonly transactionRequests: readonly TransactionRequest[];
   readonly stepCount: number;
   /** Steps confirmed on chain so far. */

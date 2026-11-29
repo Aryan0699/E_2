@@ -38,13 +38,13 @@ export function modelInput(input: WalletInput): AgentInputItem[] {
 export function receiptResult(observations: Observation[]): WalletResult | null {
   const prepared = observations.filter((o) => PREPARE_TOOLS.has(o.tool));
   if (!prepared.length) return null;
-  const proposal = prepared.find((o) => o.tool === "propose_transaction" && object(o.result).status === "awaiting_signature");
+  const proposal = prepared.find((o) => (o.tool === "propose_transaction" || o.tool === "swap_tokens" || o.tool === "continue_swap") && object(o.result).status === "awaiting_signature");
   const latest = proposal ?? prepared.at(-1)!;
   const r = object(latest.result);
   const dropped = Array.isArray(r.droppedSteps) && r.droppedSteps.length
     ? `\nDropped steps: ${JSON.stringify(r.droppedSteps)}` : "";
-  if (!latest.failed && latest.tool === "propose_transaction" && typeof r.ticketId === "string" && r.ticketId) {
-    return { status: "completed", text: `Transaction proposal ready for review in Activity. Approve and sign in your wallet; nothing has been sent.\nTicket: ${r.ticketId}${dropped}` };
+  if (!latest.failed && (latest.tool === "propose_transaction" || latest.tool === "swap_tokens" || latest.tool === "continue_swap") && typeof r.ticketId === "string" && r.ticketId) {
+    return { status: "completed", text: `Transaction proposal ready for review in Activity. Approve and sign in your wallet; nothing has been sent. Submitting this transaction costs network gas in the chain's native currency.\nTicket: ${r.ticketId}${dropped}${latest.tool === "swap_tokens" && typeof r.message === "string" ? "\n" + r.message : ""}` };
   }
   if (!latest.failed && latest.tool === "simulate_transaction" && r.status === "simulation_passed" && typeof r.simulationId === "string") {
     return { status: "completed", text: `Dry run passed. Nothing was proposed or sent.\nSimulation: ${r.simulationId}\n${JSON.stringify(r.simulation ?? {})}${dropped}` };
@@ -134,6 +134,10 @@ export function createWalletAgent(opts: {
         flowLog("minimal-wallet", input.host, "model.start", { model: opts.model, history: input.history.length, clarifications: input.clarifications.length, maxTurns: opts.maxTurns });
         const invoke: Invoke = opts.invoke ?? (async (a, i, o) => run(a, i, o));
         const result = await invoke(agent, modelInput(input), { maxTurns: opts.maxTurns, signal, context: input.host });
+        console.log(
+          "model result:",
+          JSON.stringify(result, null, 2)
+        );
         if (overBudget) return receiptResult(observations) ?? budgetResult();
         if (signal.aborted) return { status: "cancelled", text: "Stopped. Check Activity before retrying any transaction." };
         onEvent({ type: "answering" });

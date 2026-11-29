@@ -41,6 +41,11 @@ export const ERROR_CATALOG = {
     retryable: false,
     hint: "Tell the user this asset symbol is not recognized and ask them to check the spelling. Do not guess a different symbol.",
   },
+  INSUFFICIENT_FUNDS: {
+    category: "conflict",
+    retryable: false,
+    hint: "The connected wallet balance is below the requested amount. Ask the user to reduce the amount or fund the wallet; do not retry with a different amount without user instruction.",
+  },
   RATE_UNAVAILABLE: {
     category: "not_found",
     retryable: false,

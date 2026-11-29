@@ -2,7 +2,7 @@ import { useState } from "react";
 import { ArrowUpRight, Filter } from "lucide-react";
 import { useResource } from "../hooks/useResource";
 import { transactionsService, type TransactionRecord } from "../services/transactionsService";
-import { statusText, reasonText } from "../features/execution/labels";
+import { statusText, reasonText, swapProgress } from "../features/execution/labels";
 import { Badge, Empty, ErrorState, Loading, shortAddress } from "../components/common/UI";
 import { RequireSession } from "../features/auth/RequireSession";
 
@@ -67,8 +67,17 @@ function Activity() {
 }
 
 function TransactionRow({ t }: { t: TransactionRecord }) {
+  const progress = t.status === "succeeded" && t.swapContinuation ? swapProgress(t.swapContinuation) : undefined;
+  const target = t.swapContinuation?.ticketId ?? t.ticketId;
+  const progressTone = progress ? {
+    preparing: "blue", ready: "amber", submitted: "blue", succeeded: "green", failed: "red",
+  }[progress.kind] : undefined;
+  const progressLabel = progress ? {
+    preparing: "Preparing swap", ready: "Swap ready", submitted: "Swap submitted",
+    succeeded: "Swap confirmed", failed: "Swap needs attention",
+  }[progress.kind] : undefined;
   return (
-    <a className="activity-row" href={`?ticket=${encodeURIComponent(t.ticketId)}`} title="Open the review screen">
+    <a className="activity-row" href={`?ticket=${encodeURIComponent(target)}`} title="Open the review screen">
       <div>
         <strong>
           {t.executedSteps}/{t.stepCount} transaction{t.stepCount === 1 ? "" : "s"} · chain {t.chainId}
@@ -77,8 +86,9 @@ function TransactionRow({ t }: { t: TransactionRecord }) {
           {new Date(t.createdAt).toLocaleString()} · from {shortAddress(t.account.address)}
           {t.reasonCode ? ` · ${reasonText(t.reasonCode)}` : ""}
         </span>
+        {progress && <span className={progress.kind === "failed" ? "warn" : "muted"}>{progress.message}</span>}
       </div>
-      <Badge tone={TONE[t.status] ?? "blue"}>{statusText(t.status)}</Badge>
+      <Badge tone={progressTone ?? TONE[t.status] ?? "blue"}>{progressLabel ?? statusText(t.status)}</Badge>
       <ArrowUpRight size={16} />
     </a>
   );

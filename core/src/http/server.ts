@@ -12,6 +12,8 @@ import { ConfigError, loadConfig, setConfig, type AppConfig } from '../config/en
 import { createFirewallContainer } from '../container.js';
 import { closeDatabase } from '../db/index.js';
 import { createConfiguredExecutionVerifier, createExecutionRuntime } from '../execution/index.js';
+import { listPendingSwapContinuations } from '../repositories/swap-continuations.repository.js';
+import type { ExecutionTicket } from '../domain/execution-ticket.js';
 import { executionTicketStore } from '../repositories/execution-tickets/index.js';
 import { createLogger, setLogger } from '../logger/logger.js';
 import { userPolicyStore } from '../repositories/user-policy.repository.js';
@@ -127,9 +129,27 @@ async function main(): Promise<void> {
   // Execution tickets: the service (review, approve, report a step, reject), the event bus every change is published
   // on (pushed to clients over the WebSocket), and the watcher that verifies sent steps on chain in the background.
   initDatabase({ vault: container.vault }); // open (and migrate) the app database before the watcher resumes pending steps
+  let shuttingDown = false;
+  const continuations = new Map<string, Promise<void>>();
+  const resumeSwap = (ticket: ExecutionTicket): Promise<void> => {
+    if (shuttingDown || !runtime.continueSwap || ticket.status !== 'succeeded'
+      || !ticket.swapContinuation || ['ready', 'failed'].includes(ticket.swapContinuation.state)) return Promise.resolve();
+    const existing = continuations.get(ticket.id);
+    if (existing) return existing;
+    logger.info({ ticketId: ticket.id }, 'swap continuation started');
+    const work = runtime.continueSwap(ticket.id, { userId: ticket.userId, walletAddress: ticket.account.address })
+      .then((result) => {
+        logger.info({ approvalTicketId: ticket.id, status: result.status, swapTicketId: result.ticketId, message: result.message }, 'swap continuation finished');
+      })
+      .catch((err: unknown) => logger.error({ ticketId: ticket.id, err }, 'swap continuation failed'))
+      .finally(() => continuations.delete(ticket.id));
+    continuations.set(ticket.id, work);
+    return work;
+  };
   const execution = createExecutionRuntime({
     store: executionTicketStore,
     verifier: createConfiguredExecutionVerifier(config.execution),
+    onSettled: resumeSwap,
   });
 
   const app = createApp({
@@ -146,6 +166,7 @@ async function main(): Promise<void> {
     siweDomain,
     chainIds,
     execution: { service: execution.service },
+    ...(runtime.continueSwap ? { continueSwap: runtime.continueSwap } : {}),
   });
   const server = createServer(app);
   const ws = attachWebSocket(server, {
@@ -178,6 +199,22 @@ async function main(): Promise<void> {
   }
   logger.info({ host: config.http.host, port: config.http.port }, 'http server listening');
   execution.watcher.start();
+  let recovering = false;
+  const recoverSwapContinuations = async () => {
+    if (recovering || shuttingDown || !runtime.continueSwap) return;
+    recovering = true;
+    try {
+      for (const id of listPendingSwapContinuations()) {
+        if (shuttingDown) break;
+        const ticket = executionTicketStore.get(id, Date.now());
+        if (ticket) await resumeSwap(ticket);
+      }
+    } catch (err) {
+      logger.error({ err }, 'swap continuation recovery failed');
+    } finally { recovering = false; }
+  };
+  void recoverSwapContinuations();
+  const continuationTimer = setInterval(() => void recoverSwapContinuations(), 10_000).unref();
 
   // Loading the firewall model can take minutes. Listen first and report progress on
   // /health/ready, instead of leaving the port closed with no way to tell why.
@@ -189,13 +226,13 @@ async function main(): Promise<void> {
     })
     .catch((err: unknown) => logger.error({ err }, 'firewall failed to start; /health/ready will report not_ready'));
 
-  let shuttingDown = false;
   const shutdown = async (signal: NodeJS.Signals) => {
     if (shuttingDown) {
       logger.warn({ signal }, 'second signal; exiting now');
       process.exit(1);
     }
     shuttingDown = true;
+    clearInterval(continuationTimer);
     logger.info({ signal }, 'shutting down');
     setTimeout(() => {
       logger.error('shutdown timed out; exiting');
@@ -214,6 +251,7 @@ async function main(): Promise<void> {
       });
       await runtime.close(); // the agent and its MCP child; leaves the shared app DB open
       await execution.watcher.stop();
+      await Promise.allSettled([...continuations.values()]);
       await container.close(); // stops the Python worker and the vault DB
       closeDatabase(); // last: nothing uses the app DB any more
       logger.info('shutdown complete');

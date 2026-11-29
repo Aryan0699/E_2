@@ -101,3 +101,34 @@ test('stop ends loops that are waiting to retry, and nothing is tracked while st
 test('the default retry delay backs off and is capped', () => {
   assert.deepEqual([1, 2, 3, 6, 20].map(defaultRetryDelayMs), [1_000, 2_000, 4_000, 30_000, 30_000]);
 });
+
+test('confirmation invokes its continuation without a browser or another submitted step', async () => {
+  const ticket = { id: 'approval', status: 'succeeded' } as import('../../../src/domain/execution-ticket.js').ExecutionTicket;
+  const service = fakeService({ 'approval#1': [WAITING, { outcome: 'settled', ticket }] });
+  const continued: string[] = [];
+  const watcher = createStepWatcher({
+    service, store: noPending, logger: null, retryDelayMs: () => 0,
+    onSettled: async (confirmed) => { continued.push(confirmed.id); },
+  });
+  watcher.start();
+  watcher.track({ ticketId: 'approval', stepIndex: 1 });
+  await watcher.idle();
+  assert.deepEqual(continued, ['approval']);
+  assert.deepEqual(service.calls, ['approval#1', 'approval#1']);
+  await watcher.stop();
+});
+
+test('a failed continuation does not repeat verification or undo the confirmation', async () => {
+  const ticket = { id: 'approval', status: 'succeeded' } as import('../../../src/domain/execution-ticket.js').ExecutionTicket;
+  const service = fakeService({ 'approval#1': [{ outcome: 'settled', ticket }] });
+  const watcher = createStepWatcher({
+    service, store: noPending, logger: null,
+    onSettled: async () => { throw new Error('quote unavailable'); },
+  });
+  watcher.start();
+  watcher.track({ ticketId: 'approval', stepIndex: 1 });
+  await watcher.idle();
+  assert.equal(ticket.status, 'succeeded');
+  assert.deepEqual(service.calls, ['approval#1']);
+  await watcher.stop();
+});

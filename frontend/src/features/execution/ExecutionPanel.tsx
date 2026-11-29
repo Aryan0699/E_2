@@ -59,10 +59,12 @@ export function ExecutionPanel({
   api,
   client,
   ticketId,
+  onContinueSwap,
 }: {
   readonly api: ExecutionApi;
   readonly client: RealtimeClient;
   readonly ticketId: string;
+  readonly onContinueSwap?: (ticketId: string) => void;
 }) {
   const { update, connected, refused, waitFor } = useTicket(client, ticketId);
   const connection = useConnection();
@@ -74,6 +76,47 @@ export function ExecutionPanel({
   const [progress, setProgress] = useState<RunnerProgress>();
   const [outcome, setOutcome] = useState<RunnerOutcome>();
   const now = useNow(1_000);
+  const [continuationError, setContinuationError] = useState("");
+  const [continuingSwap, setContinuingSwap] = useState(false);
+  const approvalConfirmed = update?.ticket.status === 'succeeded' && Boolean(update.ticket.swapContinuation);
+  const continuationWalletMatches = connection.address?.toLowerCase() === update?.ticket.account.address.toLowerCase()
+    && connection.chainId === update?.ticket.chainId;
+
+  useEffect(() => {
+    if (!approvalConfirmed || !onContinueSwap) return;
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const started = Date.now();
+    setContinuingSwap(true);
+    setContinuationError("");
+    const resume = async () => {
+      try {
+        const snapshot = await api.getTicket(ticketId);
+        if (cancelled) return;
+        if (!snapshot.ok) throw new Error(reasonText(snapshot.code));
+        const continuation = snapshot.ticket.swapContinuation;
+        if (continuation?.state === 'ready' && continuation.ticketId) {
+          setContinuingSwap(false);
+          onContinueSwap(continuation.ticketId);
+        } else if (continuation?.state === 'failed') {
+          setContinuingSwap(false);
+          setContinuationError(continuation.message ?? 'Swap preparation failed.');
+        } else if (Date.now() - started < 180_000) {
+          timer = setTimeout(() => void resume(), 2_000);
+        } else {
+          setContinuingSwap(false);
+          setContinuationError('Swap preparation is still pending. Check Activity for its status.');
+        }
+      } catch (error) {
+        if (cancelled) return;
+        setContinuingSwap(false);
+        setContinuationError(error instanceof Error ? error.message : 'Could not prepare the swap.');
+      }
+    };
+    void resume();
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [api, ticketId, approvalConfirmed, onContinueSwap]);
+
 
   const wallet = useMemo<WalletPort>(() => ({
     account: () => connection.address,
@@ -144,10 +187,24 @@ export function ExecutionPanel({
         <span className={`live ${connected ? 'on' : 'off'}`} title="Live updates">{connected ? 'live' : 'reconnecting…'}</span>
       </header>
 
+      {ticket.swapContinuation && !final && (
+        <Notice>After this approval confirms, a fresh swap is prepared for your separate review and signature.</Notice>
+      )}
+      {approvalConfirmed && (
+        <Notice tone={continuationError ? "warn" : undefined}>
+          {continuingSwap ? 'Approval confirmed. Getting a fresh quote and checking the swap…' : 'Approval confirmed.'}
+          {!continuationWalletMatches && ' Connect the same wallet on the approval chain to sign the swap.'}
+          {continuationError && <span> {continuationError} </span>}
+        </Notice>
+      )}
       {expiresIn !== undefined && (
         <p className={expiresIn < 60_000 ? 'warn' : 'muted'}>
           {expiresIn > 0 ? `Approve within ${formatDuration(expiresIn)}.` : 'This request has expired.'}
         </p>
+      )}
+
+      {ticket.transactionRequests.some((request) => describeRequest(request, simulation).kind === 'approval_revocation') && (
+        <Notice tone="warn">Revoking a token approval sets the selected spender’s allowance to zero. Submitting the revocation costs network gas in this chain’s native currency, even though no tokens are transferred. It takes effect after confirmation.</Notice>
       )}
 
       <div className="card">
@@ -273,6 +330,7 @@ function StepTitle({ request, simulation }: { readonly request: TransactionReque
     <div className="step-title">
       {description.kind === 'native_transfer' && <>Send {description.amount} to <code title={description.to}>{shortAddress(description.to)}</code></>}
       {description.kind === 'token_transfer' && <>Send {description.amount} {description.symbol ?? <code title={description.token}>{shortAddress(description.token)}</code>} to <code title={description.to}>{shortAddress(description.to)}</code></>}
+      {description.kind === 'approval_revocation' && <>Revoke spending approval for <code title={description.spender}>{shortAddress(description.spender)}</code> on token <code title={description.token}>{shortAddress(description.token)}</code></>}
       {description.kind === 'contract_call' && <>Call <code title={description.to}>{shortAddress(description.to)}</code> ({description.selector}){description.amount !== '0 ETH' && <> with {description.amount}</>}</>}
     </div>
   );

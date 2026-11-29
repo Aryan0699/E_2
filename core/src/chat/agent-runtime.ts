@@ -4,6 +4,7 @@
 // CHAT_AGENT_MODULE with a dynamic import() and checks it exports `createChatAgentRuntime`.
 // That keeps core's build free of agent code and the runtime swappable.
 
+import type { SwapContinuationResult } from '../repositories/swap-continuations.repository.js';
 import type { Logger } from '../logger/logger.js';
 
 /** Firewall verdicts that let a prompt reach the agent (BLOCK never does). */
@@ -93,6 +94,8 @@ export interface ChatAgentRuntime {
   cancelWaiting(chat: ChatScope): Promise<ChatTurn | null>;
   /** Last `limit` messages of a chat, oldest first. */
   history(chatSessionId: string, limit: number): ChatHistoryMessage[];
+  /** Resume a saved swap after its approval confirms; this creates a review ticket only. */
+  continueSwap?(approvalTicketId: string, caller: { userId: string; walletAddress: string }): Promise<SwapContinuationResult>;
   close(): Promise<void>;
 }
 

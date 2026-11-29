@@ -1929,9 +1929,148 @@ strong {
 .permission-feedback.error {
   color: #a63f49;
 }
+.approval-card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+}
+.approval-refresh-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex-shrink: 0;
+  font-size: 12px;
+  padding: 8px 13px;
+}
+.approval-banner {
+  margin-bottom: 12px;
+}
+.approval-status {
+  padding: 16px 0 4px;
+}
+.approval-empty {
+  padding: 18px 16px;
+  border: 1px dashed var(--line);
+  border-radius: 12px;
+  color: var(--muted);
+  font-size: 13px;
+  text-align: center;
+}
+.approval-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 6px;
+}
+.approval-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 18px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #f5f8ff90;
+}
+.approval-main {
+  min-width: 0;
+  flex: 1;
+}
+.approval-title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.approval-token-name {
+  font-size: 14px;
+  color: var(--navy);
+}
+.approval-meta {
+  display: grid;
+  grid-template-columns: 82px minmax(0, 1fr);
+  gap: 6px 12px;
+  margin: 0;
+  font-size: 12px;
+  align-items: center;
+}
+.approval-meta dt {
+  color: var(--muted);
+}
+.approval-meta dd {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  min-width: 0;
+  color: var(--navy);
+  overflow-wrap: anywhere;
+}
+.approval-meta dd code,
+.approval-pending code {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 12px;
+  background: #e7edfa80;
+  padding: 2px 6px;
+  border-radius: 6px;
+}
+.approval-actions {
+  flex-shrink: 0;
+}
+.approval-revoke-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  font-size: 12px;
+  color: #a63f49;
+  border-color: #e4b8be;
+  background: #fff5f6;
+}
+.approval-revoke-btn:hover:not(:disabled) {
+  background: #fde8ea;
+  border-color: #d68b94;
+}
+.approval-pending {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 14px;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #e7edfa55;
+  font-size: 12px;
+}
+.approval-pending-text {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.approval-pending > button {
+  font-size: 12px;
+  padding: 6px 11px;
+}
+.approval-feedback {
+  margin-top: 12px;
+}
 @media (max-width: 680px) {
   .permission-card {
     padding: 17px;
+  }
+  .approval-card-header,
+  .approval-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .approval-revoke-btn {
+    width: 100%;
+    justify-content: center;
   }
   .permission-setting {
     grid-template-columns: 1fr;

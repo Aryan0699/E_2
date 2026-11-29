@@ -1,4 +1,4 @@
-import type { ApiResult, Hex } from './types.js';
+import type { ApiResult, Hex, SwapContinuationResult } from './types.js';
 
 export interface ExecutionApiOptions {
   /** e.g. "/api/execution" (same origin, proxied in dev) or "https://api.example.com/execution". */
@@ -22,6 +22,7 @@ export interface ExecutionApi {
   /** Reports the hash of step `stepIndex`. Answers at once (202); the result arrives as a ticket update. */
   submitStep(ticketId: string, stepIndex: number, txHash: Hex): Promise<ApiResult>;
   reject(ticketId: string, reasonCode?: string): Promise<ApiResult>;
+  continueSwap?(ticketId: string): Promise<SwapContinuationResult>;
   headers(): Readonly<Record<string, string>>;
 }
 
@@ -58,6 +59,23 @@ export function createExecutionApi(options: ExecutionApiOptions): ExecutionApi {
   }
 
   return {
+    async continueSwap(ticketId) {
+      let response: Response;
+      try {
+        response = await doFetch(`${ticketPath(ticketId)}/continue-swap`, {
+          method: 'POST', credentials: 'include',
+          headers: { ...headers(), 'content-type': 'application/json' },
+          body: '{}',
+        });
+      } catch (error) {
+        throw new ExecutionApiNetworkError(error);
+      }
+      const result = await response.json();
+      if (!response.ok || !['ready', 'preparing', 'failed'].includes(result.status)) {
+        throw new Error(result.message ?? 'Could not prepare the swap. Check Activity before retrying.');
+      }
+      return result as SwapContinuationResult;
+    },
     getTicket: (ticketId) => call('GET', ticketPath(ticketId)),
     approve: (ticketId, intentHash) => call('POST', `${ticketPath(ticketId)}/approve`, { intentHash }),
     submitStep: (ticketId, stepIndex, txHash) => call('POST', `${ticketPath(ticketId)}/steps/${stepIndex}`, { txHash }),

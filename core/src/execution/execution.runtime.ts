@@ -2,7 +2,7 @@ import type { Logger } from '../logger/logger.js';
 import { createInProcessExecutionEvents, type ExecutionEvents } from './execution-events.js';
 import { ExecutionService } from './execution.service.js';
 import type { ExecutionTicketStore, ExecutionVerifier } from './execution.types.js';
-import { StepWatcher } from './step-watcher.js';
+import { StepWatcher, type StepWatcherDependencies } from './step-watcher.js';
 
 export interface ExecutionRuntime {
   readonly service: ExecutionService;
@@ -22,6 +22,7 @@ export function createExecutionRuntime(dependencies: {
   readonly events?: ExecutionEvents;
   readonly now?: () => number;
   readonly logger?: Logger | null;
+  readonly onSettled?: StepWatcherDependencies["onSettled"];
   readonly retryDelayMs?: (attempt: number) => number;
 }): ExecutionRuntime {
   const events = dependencies.events ?? createInProcessExecutionEvents();
@@ -37,6 +38,7 @@ export function createExecutionRuntime(dependencies: {
   watcher = new StepWatcher({
     service,
     store: dependencies.store,
+    ...(dependencies.onSettled ? { onSettled: dependencies.onSettled } : {}),
     ...(dependencies.retryDelayMs ? { retryDelayMs: dependencies.retryDelayMs } : {}),
     ...(dependencies.logger === undefined ? {} : { logger: dependencies.logger }),
   });

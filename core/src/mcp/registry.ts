@@ -13,6 +13,7 @@ import { getAbi, GetAbiSchema } from "./mcp_tools/get_abi.js";
 import { readChain, ReadChainSchema, READ_CHAIN_DESCRIPTION } from "./mcp_tools/read_chain.js";
 import { extract, ExtractSchema } from "./mcp_tools/extract.js";
 import { proposeTransaction, ProposeTransactionSchema } from "./mcp_tools/propose_transaction.js";
+import { swapTokens, SwapTokensSchema, continueSwap, ContinueSwapSchema } from "./mcp_tools/swap_tokens.js";
 import { executionStatus, ExecutionStatusSchema } from "./mcp_tools/execution_status.js";
 import { simulateTransaction, SimulateTransactionSchema } from "./mcp_tools/simulate_transaction.js";
 import { simulationResult, SimulationResultSchema } from "./mcp_tools/simulation_result.js";
@@ -145,6 +146,27 @@ export const tools: ToolDef[] = [
       "the stage and reasonCode, never retry with different values to get around a deny.",
     inputSchema: ProposeTransactionSchema.shape,
     handler: proposeTransaction,
+  }),
+  defineTool({
+    name: "swap_tokens",
+    usesDb: true,
+    description:
+      "Prepares a Uniswap V3 exact-input single-hop swap for the connected EOA wallet. " +
+      "Provide token symbols, a decimal amount string, and optional slippage basis points. " +
+      "The backend resolves trusted token/deployment addresses, checks balances, discovers pools, quotes output, " +
+      "checks allowance, and proposes a narrowly scoped approval if needed. The app resumes with continue_swap after confirmation. Call " +
+      "swap_tokens once per new swap request. Every approval/swap is simulated " +
+      "and policy-checked through the existing orchestrator; the wallet policy must enable contract_call. Never provide contract addresses or calldata. " +
+      "Supports ETH or registered ERC-20 input to a registered ERC-20 output; native ETH output and multi-hop swaps are not supported. Does not sign or broadcast.",
+    inputSchema: SwapTokensSchema.shape,
+    handler: swapTokens,
+  }),
+  defineTool({
+    name: "continue_swap",
+    usesDb: true,
+    description: "Resumes the saved swap after its approval ticket is confirmed. Rechecks balance, allowance, pool and a fresh quote, then prepares a separate swap ticket for wallet review. Repeated calls return the existing child ticket. Never signs or broadcasts.",
+    inputSchema: ContinueSwapSchema.shape,
+    handler: continueSwap,
   }),
   defineTool({
     name: "execution_status",

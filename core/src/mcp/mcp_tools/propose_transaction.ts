@@ -2,6 +2,7 @@
 // MCP adapter for Orchestrator.prepare(): the model proposes a transaction; the access layer checks and simulates
 // it; the user approves and signs later in their own wallet. Nothing here approves, signs or sends.
 
+import { transaction } from "../../db/index.js";
 import { randomUUID } from "node:crypto";
 import { parseEther } from "viem";
 import { z } from "zod";
@@ -54,7 +55,7 @@ export interface ProposeTransactionRuntime {
   /** The SIWE-verified chain when the host knows it. It wins over the model's. */
   getChainId?(): Promise<number | undefined> | number | undefined;
   /** Stores the run and, for awaiting_signature, its ticket. Must store both or throw. */
-  record(input: { readonly run: OrchestratorRun; readonly raw: UnresolvedExecutionIntent; readonly context: HostContext }): Promise<void> | void;
+  record(input: { readonly run: OrchestratorRun; readonly raw: UnresolvedExecutionIntent; readonly context: HostContext; readonly onRecorded?: (result: OrchestratorResult) => void }): Promise<void> | void;
   /** Request ids are made by the host so the model cannot reuse or collide them. */
   newRequestId?(): string;
   /**
@@ -95,9 +96,10 @@ export function createProposeTransactionRuntime(options: {
     ...(options.getAccount ? { getAccount: options.getAccount } : {}),
     ...(options.getChainId ? { getChainId: options.getChainId } : {}),
     ...(options.newRequestId ? { newRequestId: options.newRequestId } : {}),
-    record: ({ run, raw, context }) => {
+    record: ({ run, raw, context, onRecorded }) => transaction(() => {
       recordPreparedRun({ run, raw, context, ttlMs: options.ticketTtlMs });
-    },
+      onRecorded?.(run.result);
+    }),
     ...(execution
       ? {
           cancelTicket: (ticketId: string, context: HostContext) => {
@@ -166,6 +168,7 @@ export async function buildProposedIntent(
 export async function proposeTransaction(
   input: ProposeTransactionInput,
   ctx: ToolContext = {},
+  onRecorded?: (result: OrchestratorResult) => void,
 ): Promise<OrchestratorResult> {
   const parsed = ProposeTransactionSchema.safeParse(input);
   if (!parsed.success) throw invalidInput(parsed.error);
@@ -185,7 +188,7 @@ export async function proposeTransaction(
   // (one transaction), so a ticket is either fully stored or not at all.
   throwIfAborted(ctx.signal);
   try {
-    await current.record({ run, raw: intent, context });
+    await current.record({ run, raw: intent, context, ...(onRecorded ? { onRecorded } : {}) });
   } catch (error) {
     throw new ToolError("RUN_NOT_SAVED", "The checks finished but could not be saved; nothing can be approved.", {
       cause: error,

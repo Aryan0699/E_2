@@ -70,6 +70,7 @@ test("transaction receipts override model prose, include dropped steps, and neve
   assert.equal(result.status, "completed");
   assert.match(result.text, /ticket-real/);
   assert.match(result.text, /nothing has been sent/);
+  assert.match(result.text, /costs network gas/);
   assert.match(result.text, /reverted/);
   const denied = interpretReply(reply("answer", "Done"), [{ tool: "propose_transaction", failed: true,
     result: { status: "pre_policy_denied", reasonCode: "LIMIT_EXCEEDED" } }]);
@@ -188,6 +189,35 @@ test("parallel duplicate proposals invoke the existing backend tool once", async
   }));
   await Promise.all([call(server, "propose_transaction"), call(server, "propose_transaction")]);
   assert.equal(calls, 1);
+});
+
+test("swap proposals and approvals preserve tickets and prevent duplicate preparation", async () => {
+  for (const result of [
+    { status: "awaiting_signature", proposal: { status: "awaiting_signature", ticketId: "swap-ticket" } },
+    { status: "approval_required", approval: { ticketId: "approval-ticket" }, message: "Confirm approval before requesting the swap." },
+  ]) {
+    const observations: Observation[] = [];
+    let calls = 0;
+    const server = wrapped(fakeServer(async () => {
+      calls++;
+      await Promise.resolve();
+      return content(result);
+    }), observations);
+    await Promise.all([call(server, "swap_tokens"), call(server, "propose_transaction")]);
+    assert.equal(calls, 1);
+    const response = interpretReply("Invalid model output", observations);
+    assert.equal(response.status, "completed");
+    assert.match(response.text, /Ticket: (swap|approval)-ticket/);
+    if (result.status === "approval_required") assert.match(response.text, /Confirm approval/);
+  }
+  const observations: Observation[] = [];
+  const denied = wrapped(fakeServer(async () => content({
+    status: "approval_blocked", approval: { status: "pre_policy_denied", reasonCode: "DENIED" },
+  })), observations);
+  await call(denied, "swap_tokens");
+  const response = interpretReply("Ready", observations);
+  assert.equal(response.status, "failed");
+  assert.match(response.text, /DENIED/);
 });
 
 test("denied simulation prevents a later proposal; independent users do not share the stop state", async () => {
@@ -317,4 +347,12 @@ test("abort is persisted and does not become a successful turn", async () => {
   const result = await runtime.handle("hello", host, { signal: controller.signal, onEvent() {} });
   assert.equal(result.status, "cancelled");
   assert.equal(store.runs.get(result.runId!)?.status, "cancelled");
+});
+
+test("continued swap receipts retain the review ticket when model formatting fails", async () => {
+  const observations: Observation[] = [];
+  await call(wrapped(fakeServer(async () => content({ status: "ready", ticketId: "continued-swap" })), observations), "continue_swap");
+  const response = interpretReply("Invalid model output", observations);
+  assert.equal(response.status, "completed");
+  assert.match(response.text, /Ticket: continued-swap/);
 });

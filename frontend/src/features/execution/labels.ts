@@ -1,4 +1,4 @@
-import type { TicketStatus } from './types.js';
+import type { TicketStatus, SwapContinuation } from './types.js';
 
 /** Plain-language text for codes the backend sends. Unknown codes are shown as they are, never hidden. */
 
@@ -74,3 +74,24 @@ const STATUSES: Readonly<Record<TicketStatus, string>> = {
 export const noticeText = (code: string): string => NOTICES[code] ?? code;
 export const reasonText = (code: string): string => REASONS[code] ?? code;
 export const statusText = (status: TicketStatus): string => STATUSES[status] ?? status;
+
+/** Progress of the swap linked to an already-confirmed approval. */
+export function swapProgress(continuation: SwapContinuation): {
+  kind: 'preparing' | 'ready' | 'submitted' | 'succeeded' | 'failed';
+  message: string;
+} {
+  if (continuation.state === 'failed') {
+    return { kind: 'failed', message: 'Approval confirmed. Swap preparation failed. ' + (continuation.message ?? 'Open the approval ticket for details.') };
+  }
+  if (continuation.state !== 'ready') {
+    return { kind: 'preparing', message: 'Approval confirmed. Preparing your swap with a fresh quote…' };
+  }
+  if (continuation.swapStatus === 'succeeded') return { kind: 'succeeded', message: 'Your swap is confirmed.' };
+  if (['failed', 'rejected', 'expired'].includes(continuation.swapStatus ?? '')) {
+    const message = continuation.swapStatus === 'failed' ? 'The swap transaction failed.' :
+      continuation.swapStatus === 'expired' ? 'The swap proposal expired before approval.' : 'The swap proposal was declined.';
+    return { kind: 'failed', message: message + (continuation.swapReason ? ' ' + reasonText(continuation.swapReason) : '') };
+  }
+  if (continuation.swapStatus === 'executing') return { kind: 'submitted', message: 'Swap submitted. Waiting for on-chain confirmation.' };
+  return { kind: 'ready', message: 'Your swap is ready. Review the amount, minimum output and gas, then sign in your wallet.' };
+}

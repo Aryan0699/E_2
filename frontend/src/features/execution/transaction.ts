@@ -44,6 +44,7 @@ export type RequestDescription =
     readonly amount: string;
     readonly symbol: string | null;
   }
+  | { readonly kind: 'approval_revocation'; readonly token: string; readonly spender: string }
   | { readonly kind: 'contract_call'; readonly to: string; readonly amount: string; readonly selector: string };
 
 export function describeRequest(request: TransactionRequest, simulation: SimulationSummary | null): RequestDescription {
@@ -51,6 +52,9 @@ export function describeRequest(request: TransactionRequest, simulation: Simulat
   if (request.data === '0x') return { kind: 'native_transfer', to: getAddress(request.to), amount: native };
   try {
     const decoded = decodeFunctionData({ abi: erc20Abi, data: request.data as Hex });
+    if (decoded.functionName === 'approve' && decoded.args[1] === 0n && BigInt(request.value) === 0n) {
+      return { kind: 'approval_revocation', token: getAddress(request.to), spender: getAddress(decoded.args[0]) };
+    }
     if (decoded.functionName === 'transfer' && BigInt(request.value) === 0n) {
       const [recipient, amount] = decoded.args;
       const token = tokenInfo(simulation, request.to);
