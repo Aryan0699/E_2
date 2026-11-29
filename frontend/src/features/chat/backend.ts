@@ -1,10 +1,14 @@
 import type { Conversation, Message, MessageContent } from "../../types";
+import { request } from "../../services/apiClient";
+import { getAutopaySessionId } from "../autopay/sessionId";
 import { ChatRequestError, type RealtimeClient, type ServerMessage } from "../realtime/socket";
 
 /** What the chat page needs from a backend (the API host over its WebSocket; stubs in tests). */
 export interface ChatBackend {
   list(): Promise<Conversation[]>;
   create(): Promise<Conversation>;
+  delete(conversationId: string): Promise<void>;
+  rename(conversationId: string, title: string): Promise<void>;
   /** Loads one chat's messages. Absent when list() already returns them. */
   history?(conversationId: string): Promise<Message[]>;
   advancedMode?(): Promise<boolean>;
@@ -15,7 +19,7 @@ export interface ChatBackend {
   send(
     conversationId: string,
     text: string,
-    options: { signal: AbortSignal; uploadId?: string; onProgress?: (label: string) => void },
+    options: { signal: AbortSignal; uploadId?: string; onProgress?: (label: string) => void; onAccepted?: (turnId: string, traceAvailable: boolean) => void },
   ): Promise<Message[]>;
 }
 
@@ -84,7 +88,7 @@ function replyContent(final: ServerMessage, warning: string | undefined): Messag
 }
 
 /** The API host over the WebSocket (VITE_CHAT_MODE=live). Every call is scoped to the signed-in user by the server. */
-export function createLiveChatBackend(socket: Pick<RealtimeClient, "request">, upload?: ChatBackend["upload"]): ChatBackend {
+export function createLiveChatBackend(socket: Pick<RealtimeClient, "request" | "onPush" | "onConnection" | "connected">, upload?: ChatBackend["upload"]): ChatBackend {
   return {
     ...(upload ? { upload } : {}),
     async advancedMode() {
@@ -118,8 +122,8 @@ export function createLiveChatBackend(socket: Pick<RealtimeClient, "request">, u
           retryTimer = setTimeout(retry, 1000);
         });
       };
-      const removeDisconnect = socket.onDisconnect(() => {
-        if (stopped) return;
+      const removeDisconnect = socket.onConnection((connected) => {
+        if (stopped || connected) return;
         if (retryTimer) clearTimeout(retryTimer);
         retryTimer = setTimeout(retry, 300);
       });
@@ -153,6 +157,12 @@ export function createLiveChatBackend(socket: Pick<RealtimeClient, "request">, u
       const reply = await socket.request("chat.create", {});
       return { id: String(reply["chatSessionId"]), title: NEW_TITLE, messages: [], messageCount: 0 };
     },
+    async delete(conversationId) {
+      await request(`/chat/sessions/${encodeURIComponent(conversationId)}`, "DELETE");
+    },
+    async rename(conversationId, title) {
+      await socket.request("chat.rename", { chatSessionId: conversationId, title });
+    },
 
     async history(conversationId) {
       const reply = await socket.request("chat.history", { chatSessionId: conversationId, limit: 50 });
@@ -166,7 +176,6 @@ export function createLiveChatBackend(socket: Pick<RealtimeClient, "request">, u
       let turnId: string | undefined;
       let traceAvailable = false;
       // Stop = ask the server to cancel; the turn still ends with its own final reply ("Stopped.").
-      let turnId: string | undefined;
       let stopSent = false;
       const stop = () => {
         if (!turnId || stopSent) return;
@@ -176,14 +185,17 @@ export function createLiveChatBackend(socket: Pick<RealtimeClient, "request">, u
       signal.throwIfAborted();
       signal.addEventListener("abort", stop, { once: true });
       try {
+        const autopaySessionId = getAutopaySessionId();
         const final = await socket.request(
           "chat.send",
-          { chatSessionId: conversationId, text, ...(uploadId ? { uploadId } : {}), ...autopayField() },
+          { chatSessionId: conversationId, text, ...(uploadId ? { uploadId } : {}), ...(autopaySessionId ? { autopaySessionId } : {}) },
           {
             isFinal: (m) => FINAL.has(m.type),
             onMessage: (m) => {
               if (m.type === "chat.accepted" && typeof m.turnId === "string") {
                 turnId = m.turnId;
+                traceAvailable = m["advancedMode"] === true;
+                onAccepted?.(turnId, traceAvailable);
                 if (signal.aborted) stop();
               } else if (m.type === "chat.status") {
                 const label = progressLabel(m["event"] as Record<string, unknown>);
@@ -194,7 +206,7 @@ export function createLiveChatBackend(socket: Pick<RealtimeClient, "request">, u
             },
           },
         );
-        return [user, message("assistant", replyContent(final, warning))];
+        return [user, message("assistant", replyContent(final, warning), Date.now(), turnId, traceAvailable)];
       } catch (error) {
         if (error instanceof ChatRequestError && error.code === "DISCONNECTED") {
           throw new ChatRequestError("DELIVERY_UNKNOWN", "Connection lost. Check conversation history for the result.");

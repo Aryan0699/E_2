@@ -84,6 +84,7 @@ export class RealtimeClient {
   /** Message id of a pending subscribe → its ticket, to route an error reply. */
   readonly #pending = new Map<string, string>();
   readonly #connectionListeners = new Set<(connected: boolean) => void>();
+  readonly #pushListeners = new Set<(message: ServerMessage) => void>();
   readonly #verificationReplies = new Map<string, () => void>();
   #submittedListener: ((steps: readonly SubmittedStepRef[], ticketId?: string) => void) | undefined;
   #socket: SocketLike | undefined;
@@ -100,6 +101,11 @@ export class RealtimeClient {
 
   get connected(): boolean {
     return this.#authed;
+  }
+
+  onPush(listener: (message: ServerMessage) => void): () => void {
+    this.#pushListeners.add(listener);
+    return () => { this.#pushListeners.delete(listener); };
   }
 
   request(type: string, payload: unknown, options: ChatRequestOptions = {}): Promise<ServerMessage> {
@@ -250,6 +256,10 @@ export class RealtimeClient {
     }
     if (!message || typeof message.type !== "string") return;
     const replyTo = message["replyTo"];
+    // Push events arrive without a request ID, so they bypass the pending request map.
+    if (replyTo === undefined) {
+      for (const listener of this.#pushListeners) listener(message as ServerMessage);
+    }
     if (typeof replyTo === "string") {
       const chat = this.#chat.get(replyTo);
       if (chat && !chat.send) {

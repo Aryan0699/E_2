@@ -1,39 +1,96 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   ArrowDown,
+  ArrowUp,
   History,
   LoaderCircle,
   Paperclip,
   Plus,
-  Send,
   Square,
   User,
   MessageSquare,
   SquarePen,
   ChevronDown,
   Settings2,
+  Ellipsis,
+  Trash2,
 } from "lucide-react";
 import { useApp } from "../app/AppContext";
 import { navigateToChat } from "../app/router";
 import { EthMark, ErrorState, Loading, Modal } from "../components/common/UI";
 import { StructuredMessage } from "../components/chat/StructuredMessage";
 import type { useChatSession } from "../features/chat/useChatSession";
+import type { TraceEvent } from "../features/chat/backend";
 
 /** The routed chat UI. The authenticated session owns conversation and send state. */
 export function ChatView({ chat, account }: { chat: ReturnType<typeof useChatSession>; account?: ReactNode }) {
   const { recipient, setRecipient } = useApp();
   const {
     conversations, conversation, current, setCurrent, loading, busy, canSend, supportsUpload, pending,
-    error, setError, failed, setFailed, load, refresh,
+    backend, error, setError, failed, setFailed, load, refresh, deleting,
   } = chat;
   const [input, setInput] = useState("");
   const [history, setHistory] = useState(false);
+  const [actionsId, setActionsId] = useState<string>();
+  const [renameTarget, setRenameTarget] = useState<{ id: string; title: string }>();
+  const [renameError, setRenameError] = useState("");
+  const [renaming, setRenaming] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<{ id: string; title: string }>();
+  const [deleteError, setDeleteError] = useState("");
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsError, setSettingsError] = useState("");
+  const [advancedMode, setAdvancedMode] = useState(false);
+  const [openTraceId, setOpenTraceId] = useState<string>();
+  const [traceEvents, setTraceEvents] = useState<Record<string, TraceEvent[]>>({});
+  const [traceError, setTraceError] = useState<Record<string, string>>({});
+  const activeTurnId = pending?.chatId === current ? pending.turnId : undefined;
+  const activeTraceAvailable = pending?.traceAvailable;
+  useEffect(() => {
+    let cancelled = false;
+    void backend.advancedMode?.().then((enabled) => {
+      if (!cancelled) setAdvancedMode(enabled);
+    }).catch(() => undefined);
+    return () => { cancelled = true; };
+  }, [backend]);
+  useEffect(() => { setOpenTraceId(undefined); }, [current, advancedMode]);
+  useEffect(() => {
+    if (!openTraceId || !current || !backend.watchTrace) return;
+    let cancelled = false;
+    let unsubscribe: (() => void) | undefined;
+    void backend.watchTrace(current, openTraceId, (event) => {
+      if (cancelled) return;
+      setTraceEvents((previous) => {
+        const events = previous[openTraceId] ?? [];
+        if (events.some((entry) => entry.id === event.id)) return previous;
+        return { ...previous, [openTraceId]: [...events, event].sort((a, b) => a.id - b.id) };
+      });
+    }).then((stop) => {
+      if (cancelled) stop();
+      else unsubscribe = stop;
+    }).catch((error: Error) => {
+      if (!cancelled) setTraceError((previous) => ({ ...previous, [openTraceId]: error.message }));
+    });
+    return () => { cancelled = true; unsubscribe?.(); };
+  }, [backend, current, openTraceId]);
   const [attachment, setAttachment] = useState<{ chatId: string; file: File }>();
   const selectedFile = attachment?.chatId === current ? attachment.file : undefined;
   const end = useRef<HTMLDivElement>(null);
   const initialScroll = useRef(true);
   const attachmentInput = useRef<HTMLInputElement>(null);
   const composer = useRef<HTMLTextAreaElement>(null);
+  const renameInput = useRef<HTMLInputElement>(null);
+  const renameId = renameTarget?.id;
+  useEffect(() => {
+    if (!renameId) return;
+    renameInput.current?.focus();
+    renameInput.current?.select();
+  }, [renameId]);
+  useEffect(() => {
+    const field = composer.current;
+    if (!field) return;
+    field.style.height = "auto";
+    field.style.height = `${field.scrollHeight}px`;
+  }, [input]);
   const progress = pending?.chatId === current ? pending.progress : "";
   useEffect(() => {
     if (conversation && initialScroll.current) initialScroll.current = false;
@@ -47,9 +104,23 @@ export function ChatView({ chat, account }: { chat: ReturnType<typeof useChatSes
     }
   }, [recipient, setRecipient]);
 
-  async function newChat() {
-    await chat.newChat();
+  function newChat() {
+    chat.newChat();
     setInput("");
+    setAttachment(undefined);
+  }
+  async function confirmDelete() {
+    if (!deleteTarget) return;
+    setDeleteError("");
+    try {
+      if (!await chat.deleteChat(deleteTarget.id)) return;
+      setAttachment((value) => value?.chatId === deleteTarget.id ? undefined : value);
+      if (current === deleteTarget.id || conversations[0]?.id === deleteTarget.id) setInput("");
+      setDeleteTarget(undefined);
+      setHistory(false);
+    } catch (error) {
+      setDeleteError((error as Error).message);
+    }
   }
 
   async function send(text = input, retry = false, file: File | null | undefined = selectedFile) {
@@ -76,7 +147,7 @@ export function ChatView({ chat, account }: { chat: ReturnType<typeof useChatSes
             className="icon-button"
             aria-label="Chat history"
             title="Chat history"
-            onClick={() => setHistory(true)}
+            onClick={() => { setActionsId(undefined); setHistory(true); }}
           >
             <History size={20} />
           </button>
@@ -193,6 +264,26 @@ export function ChatView({ chat, account }: { chat: ReturnType<typeof useChatSes
             void send();
           }}
         >
+          <textarea
+            ref={composer}
+            rows={1}
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            onKeyDown={(e) => {
+              if (
+                e.key === "Enter" &&
+                !e.shiftKey &&
+                !e.nativeEvent.isComposing
+              ) {
+                e.preventDefault();
+                void send();
+              }
+            }}
+            placeholder="Ask your wallet assistant…"
+            aria-label="Message your wallet assistant"
+            disabled={loading}
+          />
+          <div className="composer-tools">
           <button
             className="composer-plus"
             type="button"
@@ -222,31 +313,13 @@ export function ChatView({ chat, account }: { chat: ReturnType<typeof useChatSes
                 }}
               />
               <button className="composer-plus" type="button" aria-label="Attach image or PDF"
-                title="Attach image or PDF" disabled={loading || busy || !current}
+                title="Attach image or PDF" disabled={loading || busy || !canSend}
                 onClick={() => attachmentInput.current?.click()}>
                 <Paperclip size={20} />
               </button>
             </>
           )}
-          <textarea
-            ref={composer}
-            rows={1}
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            onKeyDown={(e) => {
-              if (
-                e.key === "Enter" &&
-                !e.shiftKey &&
-                !e.nativeEvent.isComposing
-              ) {
-                e.preventDefault();
-                void send();
-              }
-            }}
-            placeholder="Ask your wallet assistant…"
-            aria-label="Message your wallet assistant"
-            disabled={loading}
-          />
+          </div>
           {pending ? (
             <button
               className="send-button"
@@ -267,7 +340,7 @@ export function ChatView({ chat, account }: { chat: ReturnType<typeof useChatSes
               {busy ? (
                 <LoaderCircle size={21} className="spin" />
               ) : (
-                <Send size={22} />
+                <ArrowUp size={22} />
               )}
             </button>
           )}
@@ -285,25 +358,93 @@ export function ChatView({ chat, account }: { chat: ReturnType<typeof useChatSes
           </button>
         </div>
       </div>
-      {history && (
+      {renameTarget ? (
+        <Modal title="Rename conversation" onClose={() => { if (!renaming) setRenameTarget(undefined); }}>
+          <form className="chat-rename-form" onSubmit={async (event) => {
+            event.preventDefault();
+            const title = renameTarget.title.trim();
+            if (!title || renaming) return;
+            setRenaming(true);
+            setRenameError("");
+            try {
+              await chat.renameChat(renameTarget.id, title);
+              setRenameTarget(undefined);
+            } catch (error) {
+              setRenameError((error as Error).message);
+            } finally {
+              setRenaming(false);
+            }
+          }}>
+            <label>
+              Conversation name
+              <input ref={renameInput} required maxLength={60} value={renameTarget.title} disabled={renaming}
+                onChange={(event) => setRenameTarget({ ...renameTarget, title: event.target.value })} />
+            </label>
+            {renameError && <p className="notice warn" role="alert">{renameError}</p>}
+            <div className="modal-actions">
+              <button type="button" disabled={renaming} onClick={() => setRenameTarget(undefined)}>Cancel</button>
+              <button type="submit" className="primary" disabled={renaming || !renameTarget.title.trim()}>
+                {renaming ? "Saving…" : "Save"}
+              </button>
+            </div>
+          </form>
+        </Modal>
+      ) : deleteTarget ? (
+        <Modal title="Delete chat?" onClose={() => { if (!deleting) setDeleteTarget(undefined); }}>
+          <p>This permanently deletes “{deleteTarget.title}” and its chat history. Transaction activity will be kept.</p>
+          {deleteError && <p className="notice warn" role="alert">{deleteError}</p>}
+          <div className="modal-actions">
+            <button type="button" disabled={deleting} onClick={() => setDeleteTarget(undefined)}>Cancel</button>
+            <button type="button" className="chat-delete-button" disabled={busy || loading} onClick={() => void confirmDelete()}>
+              {deleting ? "Deleting…" : "Delete chat"}
+            </button>
+          </div>
+        </Modal>
+      ) : history && (
         <Modal title="Your conversations" onClose={() => setHistory(false)}>
           <div className="history-list">
             {conversations.map((c) => (
-              <button
-                key={c.id}
-                className={current === c.id ? "active" : ""}
-                onClick={() => {
-                  setCurrent(c.id);
-                  navigateToChat(c.id, false);
-                  setHistory(false);
-                  setError("");
-                  setFailed(undefined);
-                }}
-              >
-                <MessageSquare size={18} />
-                <span>{c.title}</span>
-                <small>{c.messageCount ?? c.messages.length} messages</small>
-              </button>
+              <div className="history-row" key={c.id}>
+                <button
+                  className={current === c.id ? "active" : ""}
+                  onClick={() => {
+                    setCurrent(c.id);
+                    navigateToChat(c.id, false);
+                    setHistory(false);
+                    setError("");
+                    setFailed(undefined);
+                  }}
+                >
+                  <MessageSquare size={18} />
+                  <span>{c.title}</span>
+                  <small>{c.messageCount ?? c.messages.length} messages</small>
+                </button>
+                <div className="history-menu" onBlur={(event) => {
+                  if (!event.currentTarget.contains(event.relatedTarget)) {
+                    setActionsId((id) => id === c.id ? undefined : id);
+                  }
+                }}>
+                <button type="button" className="history-options" aria-label={`Options for ${c.title}`}
+                  title="Conversation options" aria-expanded={actionsId === c.id}
+                  onClick={() => setActionsId((id) => id === c.id ? undefined : c.id)}>
+                  <Ellipsis size={18} />
+                </button>
+                {actionsId === c.id && (
+                  <div className="history-actions" role="group" aria-label="Conversation actions">
+                    <button type="button" onClick={() => {
+                      setActionsId(undefined);
+                      setRenameError("");
+                      setRenameTarget({ id: c.id, title: c.title.slice(0, 60) });
+                    }}><SquarePen size={15} /> Rename</button>
+                    <button type="button" className="history-delete-action" disabled={busy || loading} onClick={() => {
+                      setActionsId(undefined);
+                      setDeleteError("");
+                      setDeleteTarget(c);
+                    }}><Trash2 size={15} /> Delete</button>
+                  </div>
+                )}
+                </div>
+              </div>
             ))}
           </div>
           <button

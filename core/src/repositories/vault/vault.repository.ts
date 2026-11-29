@@ -281,6 +281,14 @@ export class VaultRepository {
 
   // ---------------------------------------------------------------- queries
 
+  /** Remove one chat's mappings and allocation counters. Safe to retry. */
+  deleteChatMappings(userId: string, sessionId: string): void {
+    this.#db.transaction(() => {
+      this.#db.prepare(`DELETE FROM ${PLACEHOLDER_TABLE} WHERE user_id = ? AND session_id = ?`).run(userId, sessionId);
+      this.#db.prepare(`DELETE FROM ${COUNTER_TABLE} WHERE user_id = ? AND session_id = ?`).run(userId, sessionId);
+    }).immediate();
+  }
+
   listMappings(filter: MappingFilter): MappingRow[] {
     const { clause, params } = whereClause({
       user_id: filter.userId, session_id: filter.sessionId,

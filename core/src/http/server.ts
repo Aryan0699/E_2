@@ -218,6 +218,7 @@ async function main(): Promise<void> {
     sockets,
     uploads,
     assertUploadChatOwner: assertChatOwner,
+    cleanChatVault: (userId, sessionId) => container.vault.deleteChatMappings(userId, sessionId),
     policy,
     runs,
     logger,

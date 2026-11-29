@@ -953,4 +953,9 @@ export const APP_MIGRATIONS: readonly Migration[] = [
       CREATE INDEX chat_trace_turn ON chat_trace_events(user_id, chat_session_id, turn_id, id);
     `),
   },
+  {
+    version: 36,
+    name: 'chat_session_title',
+    up: (db) => db.exec('ALTER TABLE agent_sessions ADD COLUMN title TEXT'),
+  },
 ];

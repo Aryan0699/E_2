@@ -6,7 +6,7 @@
 import { z } from 'zod';
 import type { ChatService } from '../../../chat/chat.service.js';
 import { chatTrace } from '../../../chat/chat-trace.js';
-import { assertChatOwner } from '../../../chat/chat-sessions.js';
+import { assertChatOwner, renameChatSession } from '../../../chat/chat-sessions.js';
 import { isTerminal } from '../../../domain/execution-ticket.js';
 import type { ExecutionService } from '../../../execution/index.js';
 import { hostContextOf } from './ticket.handlers.js';
@@ -35,6 +35,16 @@ export function chatHandlers(
       handle({ conn, session, messageId }) {
         const chatSessionId = chat.createChat(session.userId);
         conn.send({ type: 'chat.created', replyTo: messageId, chatSessionId });
+      },
+    }),
+
+    defineHandler({
+      type: 'chat.rename',
+      allowed: ['user'],
+      schema: z.strictObject({ chatSessionId: ChatId, title: z.string().trim().min(1).max(60) }),
+      handle({ conn, session, payload, messageId }) {
+        renameChatSession(payload.chatSessionId, session.userId, payload.title);
+        conn.send({ type: 'chat.renamed', replyTo: messageId });
       },
     }),
 
