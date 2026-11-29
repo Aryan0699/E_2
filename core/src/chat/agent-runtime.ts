@@ -70,6 +70,8 @@ export interface ReferenceGate {
   resolveArgs(
     args: Record<string, unknown> | null,
     scope: ChatScope,
+    /** The tool being called; selects its literal text fields (e.g. a token name). */
+    toolName?: string,
   ): Promise<{ ok: true; args: Record<string, unknown> | null } | { ok: false; code: string; message: string }>;
   /** Replaces real values this chat knows about with their placeholders. */
   maskOutput(text: string, scope: ChatScope): Promise<string>;

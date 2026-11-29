@@ -100,7 +100,7 @@ export async function simulateTransaction(
   const current = runtime;
 
   const context = await current.getContext();
-  const intent = await buildProposedIntent(parsed.data, current);
+  const intent = await buildProposedIntent(parsed.data, current, context);
   const run = await current.orchestrator.prepare(intent, context);
   // A stop during the checks saves nothing. Saving is a single insert, so it is never left half done.
   throwIfAborted(ctx.signal);

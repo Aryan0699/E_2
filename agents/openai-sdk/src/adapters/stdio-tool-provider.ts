@@ -33,6 +33,7 @@ export class StdioToolProvider implements ToolProvider {
       command: opts.command,
       args: opts.args,
       cwd: path.resolve(opts.cwd),
+      clientSessionTimeoutSeconds: 50,
       cacheToolsList: true,
       ...(opts.env && Object.keys(opts.env).length > 0 ? { env: opts.env } : {}),
       ...(toolFilter ? { toolFilter } : {}),
@@ -40,7 +41,9 @@ export class StdioToolProvider implements ToolProvider {
   }
 
   async connect(): Promise<void> {
+    //console.log("hehehehehehhehehehehxxxxxxxxhehehehehe")
     await this.server.connect();
+    //console.log("finishhehehehehehehxxxxxxxxfinshhhhhhhhhh")
     const tools = await this.listTools();
     const missing = [...this.allowed].filter((n) => !tools.some((t) => t.name === n));
     if (missing.length) console.error(`[tools] warning: allowlisted but not offered by server: ${missing.join(", ")}`);

@@ -6,6 +6,7 @@ import { validateRpcChain } from '../chain-fork.js';
 import { buildEoaSimulationReport } from '../report-adapter.js';
 import { parseIntentForSimulation } from '../request-adapter.js';
 import { SimulatorError } from '../simulator.errors.js';
+import type { IntentCheck } from '../intent-probes.js';
 import type { ObservedAccountState } from '../state-cache.js';
 import type { EoaStepExecution } from './eoa-executor.js';
 import {
@@ -23,6 +24,8 @@ export interface EoaSessionDependencies {
   readonly stateReader: EoaSimulationStateReader;
   readonly executor: EoaSessionStepExecutor;
   readonly chainClient: EoaSimulationChainClient;
+  /** Deployed-contract checks, run after the LAST step of an intent that deploys (see intent-probes.ts). */
+  readonly intentProbe?: (intent: ExecutionIntent) => Promise<readonly IntentCheck[] | undefined>;
 }
 
 export interface EoaSessionOptions {
@@ -120,6 +123,9 @@ export class EoaSimulationSession {
         ...tokenOptions,
       });
 
+      const intentChecks = stepIndex === this.#intent.steps.length && result.status === 'success'
+        ? await this.#dependencies.intentProbe?.(intent)
+        : undefined;
       const report = buildEoaSimulationReport({
         simulationId: this.#simulationIdFactory(),
         intent,
@@ -129,6 +135,7 @@ export class EoaSimulationSession {
         execution,
         stateRestored: true,
         durationMs: Math.max(0, Math.round(this.#now() - started)),
+        ...(intentChecks ? { intentChecks } : {}),
       });
       if (result.status !== 'success' && this.#state === 'open') this.#state = 'stopped';
       return report;

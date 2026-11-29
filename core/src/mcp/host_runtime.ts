@@ -46,6 +46,10 @@ import { configureProposeTransactionRuntime, createProposeTransactionRuntime } f
 import { configureSimulateTransactionRuntime, createSimulateTransactionRuntime } from "./mcp_tools/simulate_transaction.js";
 import { configureSimulationResultRuntime } from "./mcp_tools/simulation_result.js";
 import { ToolError } from "./utils/errors.js";
+import { assertPinnedToolchain } from "../contracts/compile.js";
+import { createContractProbe } from "../contracts/probes.js";
+import { setIntentProbe } from "../simulator/index.js";
+import { configureContractToolRuntime, createContractToolRuntime } from "./mcp_tools/build_contract.js";
 
 export const TRANSACTION_TOOLS = [
   "propose_transaction",
@@ -148,6 +152,13 @@ export function configureHostRuntimes(options: HostRuntimeOptions = {}): HostRun
     hasTicket: (id, context) => execution.getTicket(id, context).ok,
   });
   configureExecutionStatusRuntime({ service: execution, getContext });
+  // Smart contracts: fail closed on toolchain drift; the simulator checks deployed contracts against the request.
+  assertPinnedToolchain();
+  setIntentProbe(createContractProbe());
+  configureContractToolRuntime(createContractToolRuntime({
+    getOwner: () => (identity.account?.address as `0x${string}` | undefined),
+    getHost: () => ({ userId: identity.context.userId, sessionId: identity.context.sessionId }),
+  }, env));
   configureExecutionTransactionsRuntime({ service: execution, getContext });
 
   let closed = false;

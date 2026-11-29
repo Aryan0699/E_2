@@ -19,7 +19,7 @@ class MemoryVault:
         self.rows = {}
         self.counters = {}
 
-    def resolve(self, identities):
+    def resolve(self, identities, **_kwargs):
         result = {}
         prefixes = {
             Category.ETHEREUM_NAME: 'Eth_name',
@@ -231,7 +231,7 @@ class ReorderedPipelineTests(unittest.TestCase):
 
     def test_vault_failure_blocks_after_classification_without_output(self):
         class FailingVault(MemoryVault):
-            def resolve(self, identities):
+            def resolve(self, identities, **_kwargs):
                 raise GuardrailError('PLACEHOLDER_STORAGE_FAILED')
 
         pipeline, _, _, _, audit = self.pipeline(.10)

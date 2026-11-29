@@ -235,8 +235,11 @@ class SQLiteVault:
             identity.category.value,
         )
 
-    def resolve(self, identities: list[MappingIdentity]) -> dict[MappingIdentity, Mapping]:
+    def resolve(self, identities: list[MappingIdentity], *,
+                display_values: dict[MappingIdentity, str] | None = None) -> dict[MappingIdentity, Mapping]:
         """Reuse within one prompt or allocate from durable session counters."""
+        # display_values is accepted for interface compatibility; this legacy in-process
+        # vault keeps its v5 schema and does not store it.
         if len(set(identities)) != len(identities):
             raise GuardrailError('DUPLICATE_MAPPING_IDENTITY')
         if not identities:

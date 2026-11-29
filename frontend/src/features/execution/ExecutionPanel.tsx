@@ -184,6 +184,11 @@ export function ExecutionPanel({
             <dt>Checked at block</dt>
             <dd>{simulation.simulation.blockNumber}</dd>
           </dl>
+          {simulation.simulation.intentChecks && simulation.simulation.intentChecks.length > 0 && (
+            simulation.simulation.intentChecks.every((check) => check.passed)
+              ? <p className="notice">The simulated contract matches your request ({simulation.simulation.intentChecks.length} checks passed).</p>
+              : <p className="warn">The simulated contract does NOT match your request: {simulation.simulation.intentChecks.filter((c) => !c.passed).map((c) => c.id).join(', ')}.</p>
+          )}
           {!simulation.simulation.balanceChangesExplained && (
             <p className="warn">Your balances moved in a way the steps do not explain. Read the notes below carefully.</p>
           )}
@@ -273,6 +278,7 @@ function StepTitle({ request, simulation }: { readonly request: TransactionReque
     <div className="step-title">
       {description.kind === 'native_transfer' && <>Send {description.amount} to <code title={description.to}>{shortAddress(description.to)}</code></>}
       {description.kind === 'token_transfer' && <>Send {description.amount} {description.symbol ?? <code title={description.token}>{shortAddress(description.token)}</code>} to <code title={description.to}>{shortAddress(description.to)}</code></>}
+      {description.kind === 'contract_deploy' && <>Deploy a new contract at <code title={description.creates}>{shortAddress(description.creates)}</code>{description.amount !== '0 ETH' && <> with {description.amount}</>}</>}
       {description.kind === 'contract_call' && <>Call <code title={description.to}>{shortAddress(description.to)}</code> ({description.selector}){description.amount !== '0 ETH' && <> with {description.amount}</>}</>}
     </div>
   );

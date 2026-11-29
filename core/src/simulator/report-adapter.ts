@@ -9,7 +9,7 @@ import {
   type TokenBalance,
 } from '../domain/simulation-report.js';
 import { SimulatorError } from './simulator.errors.js';
-import { decodeErc20TransferData } from './request-adapter.js';
+import { createdAddresses, decodeErc20TransferData } from './request-adapter.js';
 import {
   type ObservedAccountState,
   type ObservedTokenState,
@@ -33,6 +33,9 @@ export const SIMULATION_NOTICES = [
   'recipient_is_delegated', // the recipient is an EIP-7702 delegated wallet: code runs when it receives
   'duplicate_symbol', // different token contracts in this plan report the same symbol (a fake can copy a name)
   'symbol_hidden', // a token's symbol was not a plain short name (e.g. instruction text) and was dropped
+  'contract_created', // a step deployed a contract
+  'created_token', // the account holds a token that this intent created (e.g. an initial supply)
+  'intent_check_failed', // the deployed contract does not match what the user asked for
 ] as const;
 
 export type SimulationNotice = (typeof SIMULATION_NOTICES)[number];
@@ -46,6 +49,8 @@ export interface EoaSimulationReportInput {
   readonly execution: EoaExecutionResult;
   readonly stateRestored: boolean;
   readonly durationMs: number;
+  /** Results of the deployed-contract probes, when the intent deployed something. */
+  readonly intentChecks?: readonly { readonly id: string; readonly passed: boolean }[];
 }
 
 export function buildEoaSimulationReport(input: EoaSimulationReportInput): SimulationReport {
@@ -73,6 +78,8 @@ export function buildEoaSimulationReport(input: EoaSimulationReportInput): Simul
       (step) => step.status === 'reverted' || step.status === 'rejected',
     );
 
+    const intentFailed = input.intentChecks?.some((check) => !check.passed) === true;
+    if (intentFailed) factNotices.add('intent_check_failed');
     const notices: SimulationNotice[] = [];
     if (!input.stateRestored) notices.push('state_not_restored');
     if (!tokenResult.complete) notices.push('token_balance_unavailable');
@@ -93,8 +100,8 @@ export function buildEoaSimulationReport(input: EoaSimulationReportInput): Simul
       },
       account: input.intent.account,
       outcome: {
-        allSucceeded: failedStep === undefined,
-        failedStep: failedStep?.index ?? null,
+        allSucceeded: failedStep === undefined && !intentFailed,
+        failedStep: failedStep?.index ?? (intentFailed ? steps.length : null),
       },
       steps,
       gas: {
@@ -110,6 +117,7 @@ export function buildEoaSimulationReport(input: EoaSimulationReportInput): Simul
         stateRestored: input.stateRestored,
         balanceChangesExplained: balancesExplained,
       },
+      ...(input.intentChecks ? { intentChecks: input.intentChecks.map((c) => ({ id: c.id, passed: c.passed })) } : {}),
       durationMs: input.durationMs,
     });
   } catch (cause) {
@@ -190,9 +198,11 @@ function expectedNativeChange(input: EoaSimulationReportInput): bigint {
     const step = input.intent.steps[offset];
     if (
       result.status === 'success'
-      && step?.kind === 'native_transfer'
+      && step !== undefined
+      && step.kind !== 'erc20_transfer'
       && normalizeAddress(step.to) !== account
     ) {
+      // ETH sent: to a recipient, or into a contract being deployed/set up.
       expected -= BigInt(step.value);
     }
   }
@@ -217,12 +227,17 @@ function buildFactNotices(
     step,
     result: input.execution.steps[offset],
     recipient: normalizeAddress(
-      step.kind === 'native_transfer' ? step.to : decodeErc20TransferData(step.data).recipient,
+      step.kind === 'erc20_transfer' ? decodeErc20TransferData(step.data).recipient : step.to,
     ),
   }));
   const succeeded = steps.filter(({ result }) => result?.status === 'success');
+  // Contracts this intent deploys: their tokens (e.g. a premint to the account) are expected.
+  const created = new Set<string>(createdAddresses(input.intent));
+  if (succeeded.some(({ step }) => step.kind === 'contract_deploy')) notices.add('contract_created');
 
-  for (const { recipient } of steps) {
+  for (const { step, recipient } of steps) {
+    // Deploys call the factory and setup calls target a just-created contract: no recipient.
+    if (step.kind === 'contract_deploy' || step.kind === 'contract_setup') continue;
     if (recipient === account) notices.add('recipient_is_self');
     else if (codeKinds.get(recipient) === 'delegated') notices.add('recipient_is_delegated');
     else if (codeKinds.get(recipient) === 'contract') notices.add('recipient_is_contract');
@@ -251,7 +266,9 @@ function buildFactNotices(
   for (const balance of balances) {
     const token = normalizeAddress(balance.token);
     const change = BigInt(balance.change);
-    if (!namedTokens.has(token)) {
+    if (created.has(token)) {
+      notices.add('created_token');
+    } else if (!namedTokens.has(token)) {
       notices.add('unexpected_token');
     } else {
       let expected = 0n;

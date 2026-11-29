@@ -26,6 +26,8 @@ export const FAILURE_REASONS = [
   'transfer_to_zero_address',
   'token_refused',
   'recipient_refused',
+  'contract_call_failed',
+  'intent_check_failed',
   'node_refused',
   'receipt_timeout',
   'out_of_gas_or_unknown',
@@ -65,6 +67,8 @@ function revertCategory(text: string, kind: StepKind): FailureReason {
   if (/insufficient balance|exceeds balance|transfer amount exceeds/.test(text)) return 'not_enough_tokens';
   // A native transfer only runs the recipient's code.
   if (kind === 'native_transfer') return 'recipient_refused';
+  // The factory reverts when creation fails (address taken, constructor reverted); setup calls revert on bad roles.
+  if (kind === 'contract_deploy' || kind === 'contract_setup') return 'contract_call_failed';
   if (/zero address/.test(text)) return 'transfer_to_zero_address';
   return 'token_refused';
 }

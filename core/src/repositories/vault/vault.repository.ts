@@ -54,8 +54,8 @@ export class VaultRepository {
           ),
           insert: db.prepare(
             `INSERT INTO ${table}
-             (user_id, session_id, prompt_id, source, placeholder_name, placeholder_value, tag, created_at)
-             VALUES (?,?,?,?,?,?,?,?)`,
+             (user_id, session_id, prompt_id, source, placeholder_name, placeholder_value, tag, created_at, display_value)
+             VALUES (?,?,?,?,?,?,?,?,?)`,
           ),
         });
       }
@@ -183,6 +183,7 @@ export class VaultRepository {
       identity.normalizedValue,
       identity.category,
       now,
+      typeof identity.displayValue === 'string' ? identity.displayValue : null,
     );
     return { placeholderName, placeholderValue: identity.normalizedValue, createdAt: now, reused: false };
   }
@@ -194,6 +195,7 @@ export class VaultRepository {
       if (
         ![i.userId, i.sessionId, i.promptId].every((v) => typeof v === 'string' && v.trim().length > 0) ||
         typeof i.normalizedValue !== 'string' ||
+        (i.displayValue !== undefined && i.displayValue !== null && typeof i.displayValue !== 'string') ||
         !SOURCES.includes(i.source) ||
         !CATEGORIES.includes(i.category)
       ) {
@@ -219,7 +221,7 @@ export class VaultRepository {
         prompt_id: filter.promptId,
       });
       const found = this.#query(
-        `SELECT id, user_id, session_id, prompt_id, source, placeholder_name, placeholder_value, tag, created_at
+        `SELECT id, user_id, session_id, prompt_id, source, placeholder_name, placeholder_value, tag, created_at, display_value
          FROM ${table} ${clause} ORDER BY created_at, id LIMIT ?`,
         [...params, filter.limit],
       ) as Omit<MappingRow, 'table'>[];
@@ -265,7 +267,7 @@ export class VaultRepository {
     const rows: MappingRow[] = [];
     for (const table of MAPPING_TABLES) {
       const found = this.#query(
-        `SELECT id, user_id, session_id, prompt_id, source, placeholder_name, placeholder_value, tag, created_at
+        `SELECT id, user_id, session_id, prompt_id, source, placeholder_name, placeholder_value, tag, created_at, display_value
          FROM ${table}
          WHERE user_id=? AND session_id=? AND source=?
            AND placeholder_name IN (${unique.map(() => '?').join(',')})
@@ -275,6 +277,15 @@ export class VaultRepository {
       rows.push(...found.map((row) => ({ table, ...row })));
     }
     return rows;
+  }
+
+  /**
+   * Exact text the user typed for one firewall placeholder of this user/session/source, or
+   * null when unknown (no such mapping, or a row written before display_value existed).
+   */
+  findDisplayValue(scope: ResolutionScope, placeholderName: string): string | null {
+    const row = this.findMappingsByName(scope, [placeholderName])[0];
+    return row?.display_value ?? null;
   }
 
   /**

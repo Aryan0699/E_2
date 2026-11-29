@@ -69,7 +69,8 @@ export function attachWebSocket(server: Server, deps: WebSocketDeps): WebSocketH
       conn.isAlive = true;
     });
     ws.on('message', (data, isBinary) => {
-      dispatcher.dispatch(conn, data, isBinary).catch((err: unknown) => {
+      dispatcher.dispatch(conn, data, isBinary)
+      .catch((err: unknown) => {
         conn.logger.error({ err }, 'ws dispatch crashed');
       });
     });

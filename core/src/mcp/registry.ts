@@ -16,6 +16,7 @@ import { executionStatus, ExecutionStatusSchema } from "./mcp_tools/execution_st
 import { simulateTransaction, SimulateTransactionSchema } from "./mcp_tools/simulate_transaction.js";
 import { simulationResult, SimulationResultSchema } from "./mcp_tools/simulation_result.js";
 import { executionTransactions, ExecutionTransactionsSchema } from "./mcp_tools/execution_transactions.js";
+import { contractToolDefinitions } from "./mcp_tools/build_contract.js";
 
 export const tools: ToolDef[] = [
   defineTool({
@@ -170,4 +171,13 @@ export const tools: ToolDef[] = [
     inputSchema: ExecutionTransactionsSchema.shape,
     handler: executionTransactions,
   }),
+  // Smart-contract tools: build_standard_contract + build_custom_contract (the LLM routes).
+  ...contractToolDefinitions().map((tool) =>
+    defineTool({
+      name: tool.name,
+      usesDb: true,
+      description: tool.description,
+      inputSchema: tool.schema.shape,
+      handler: tool.handler as (args: unknown, ctx: import("./define_tool.js").ToolContext) => Promise<unknown>,
+    })),
 ];

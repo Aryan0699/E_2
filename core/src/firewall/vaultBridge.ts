@@ -25,6 +25,7 @@ export function registerVaultBridge(worker: PythonWorker, vault: VaultRepository
       source: i.source,
       category: i.category,
       normalizedValue: i.normalized_value,
+      displayValue: i.display_value ?? null,
     }));
     log.debug({ count: identities.length, promptId: identities[0]?.promptId }, 'vault.resolve received');
 

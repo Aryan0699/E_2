@@ -94,7 +94,7 @@ export class LocalSqliteStore implements StateStore {
     if (filePath !== ":memory:") fs.mkdirSync(path.dirname(path.resolve(filePath)), { recursive: true });
     this.db = new Database(filePath);
     this.db.pragma("journal_mode = WAL");
-    this.db.pragma("busy_timeout = 5000");
+    this.db.pragma("busy_timeout = 50000");
     this.db.pragma("foreign_keys = ON");
     this.db.exec(SCHEMA);
     this.upgradeOldRunsTable();

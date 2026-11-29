@@ -23,6 +23,8 @@ export interface SimulationSummary {
     readonly failedStep: number | null;
     readonly balanceChangesExplained: boolean;
     readonly notices: readonly string[];
+    /** Deployed-contract checks from the last report (absent for plain transfers). */
+    readonly intentChecks?: readonly { readonly id: string; readonly passed: boolean }[];
   };
   readonly steps: readonly SimulationStepSummary[];
   readonly total: {
@@ -95,6 +97,7 @@ export function buildSimulationSummary(
       failedStep: last.outcome.failedStep,
       balanceChangesExplained: last.checks.balanceChangesExplained,
       notices: [...last.notices],
+      ...(last.intentChecks ? { intentChecks: last.intentChecks.map((c) => ({ id: c.id, passed: c.passed })) } : {}),
     },
     steps,
     total: {

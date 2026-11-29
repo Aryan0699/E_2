@@ -16,6 +16,7 @@ import {
 } from './eoa/eoa-executor.js';
 import { EoaSimulationSession } from './eoa/eoa-session.js';
 import { createEoaSimulatorFromViem } from './eoa/eoa-simulator.js';
+import { runIntentProbe } from './intent-probes.js';
 import { parseIntentForSimulation } from './request-adapter.js';
 import {
   ForkSessionPool,
@@ -398,6 +399,7 @@ export async function startSessionRuntime(
         getChainId: () => clients.publicClient.getChainId(),
         getBlock: (args: { readonly blockNumber: bigint }) => clients.publicClient.getBlock(args),
       },
+      intentProbe: (intent: ExecutionIntent) => runIntentProbe(intent, clients.publicClient),
     };
     return {
       pid: info.pid,

@@ -48,6 +48,8 @@ export interface SimulationSummary {
     readonly failedStep: number | null;
     readonly balanceChangesExplained: boolean;
     readonly notices: readonly string[];
+    /** Deployed-contract checks: does what would be created match the request. Absent for transfers. */
+    readonly intentChecks?: ReadonlyArray<{ readonly id: string; readonly passed: boolean }>;
   };
   readonly steps: ReadonlyArray<{
     readonly step: number;

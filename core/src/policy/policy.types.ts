@@ -1,7 +1,7 @@
 export const ACCOUNT_TYPES = ['eoa', 'simple', 'kernel'] as const;
 export type AccountType = (typeof ACCOUNT_TYPES)[number];
 
-export const OPERATION_KINDS = ['native_transfer', 'erc20_transfer'] as const;
+export const OPERATION_KINDS = ['native_transfer', 'erc20_transfer', 'contract_deploy', 'contract_setup'] as const;
 export type OperationKind = (typeof OPERATION_KINDS)[number];
 
 export type PolicyOutcome = 'ALLOW' | 'USER_APPROVAL' | 'DENY';

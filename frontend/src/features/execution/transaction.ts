@@ -1,4 +1,4 @@
-import { decodeFunctionData, erc20Abi, formatUnits, getAddress, isAddressEqual } from 'viem';
+import { decodeFunctionData, erc20Abi, formatUnits, getAddress, isAddressEqual, getContractAddress } from 'viem';
 
 import type { Hex, SimulationSummary, TokenChange, TransactionRequest } from './types.js';
 
@@ -44,11 +44,22 @@ export type RequestDescription =
     readonly amount: string;
     readonly symbol: string | null;
   }
-  | { readonly kind: 'contract_call'; readonly to: string; readonly amount: string; readonly selector: string };
+  | { readonly kind: 'contract_call'; readonly to: string; readonly amount: string; readonly selector: string }
+  /** A call to the CREATE2 factory: the address is computed here from the request's own bytes. */
+  | { readonly kind: 'contract_deploy'; readonly creates: string; readonly amount: string };
+
+/** The deterministic CREATE2 deployment proxy core deploys every contract through. */
+const CREATE2_FACTORY = '0x4e59b44847b379578588920ca78fbf26c0b4956c';
 
 export function describeRequest(request: TransactionRequest, simulation: SimulationSummary | null): RequestDescription {
   const native = `${formatUnits(BigInt(request.value), 18)} ETH`;
   if (request.data === '0x') return { kind: 'native_transfer', to: getAddress(request.to), amount: native };
+  if (request.to.toLowerCase() === CREATE2_FACTORY && /^0x[0-9a-fA-F]{66,}$/.test(request.data)) {
+    const creates = getContractAddress({
+      opcode: 'CREATE2', from: CREATE2_FACTORY, salt: `0x${request.data.slice(2, 66)}`, bytecode: `0x${request.data.slice(66)}`,
+    });
+    return { kind: 'contract_deploy', creates, amount: native };
+  }
   try {
     const decoded = decodeFunctionData({ abi: erc20Abi, data: request.data as Hex });
     if (decoded.functionName === 'transfer' && BigInt(request.value) === 0n) {

@@ -195,3 +195,7 @@ export type {
   SessionPoolOptions,
   SessionPoolStatus,
 } from './session-pool.js';
+
+export { setIntentProbe, runIntentProbe } from './intent-probes.js';
+export type { IntentCheck, IntentProbe } from './intent-probes.js';
+export { createdAddresses } from './request-adapter.js';

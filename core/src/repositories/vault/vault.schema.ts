@@ -17,8 +17,10 @@ import { VaultError } from './vault.errors.js';
 
 const MAPPING_COLUMNS = [
   'id', 'user_id', 'session_id', 'prompt_id', 'source',
-  'placeholder_name', 'placeholder_value', 'tag', 'created_at',
+  'placeholder_name', 'placeholder_value', 'tag', 'created_at', 'display_value',
 ];
+/** Schema version that added mapping display_value; v5 databases are upgraded in place. */
+const PREVIOUS_SCHEMA_VERSION = 5;
 const COUNTER_COLUMNS = ['user_id', 'session_id', 'source', 'tag', 'next_index'];
 const RESOLUTION_COLUMNS = [
   'id', 'user_id', 'session_id', 'source', 'source_placeholder',
@@ -41,6 +43,7 @@ function mappingTableDdl(table: string, categories: readonly Category[]): string
             placeholder_value TEXT NOT NULL COLLATE BINARY,
             tag TEXT NOT NULL CHECK(tag IN (${allowed(categories)})),
             created_at REAL NOT NULL,
+            display_value TEXT,
             UNIQUE(user_id, session_id, source, tag, placeholder_name),
             UNIQUE(user_id, session_id, prompt_id, source, tag, placeholder_value)
         )`;
@@ -135,8 +138,9 @@ function validate(db: SqliteDatabase): void {
 }
 
 /**
- * Create the v5 schema on an empty database, then validate it. Mirrors
- * SQLiteVault._initialize_schema; never migrates or alters existing tables.
+ * Create the current schema on an empty database, then validate it. The only migration is
+ * v5 -> v6: add the nullable mapping column display_value (exact text the user typed). Any
+ * other version is rejected. Read-only connections never migrate.
  */
 export function ensureVaultSchema(db: SqliteDatabase, logger: Logger, options: { readonly: boolean }): void {
   const log = logger.child({ module: 'vault.schema' });
@@ -153,6 +157,15 @@ export function ensureVaultSchema(db: SqliteDatabase, logger: Logger, options: {
       log.info({ tables: VAULT_TABLES, version }, 'vault schema created');
       validate(db);
       return;
+    }
+    if (sameSet(existing, VAULT_TABLES) && version === PREVIOUS_SCHEMA_VERSION && !options.readonly) {
+      for (const table of MAPPING_TABLES) {
+        const columns = (db.pragma(`table_info(${table})`) as Array<{ name: string }>).map((c) => c.name);
+        if (!columns.includes('display_value')) db.exec(`ALTER TABLE ${table} ADD COLUMN display_value TEXT`);
+      }
+      db.pragma(`user_version=${VAULT_SCHEMA_VERSION}`);
+      version = VAULT_SCHEMA_VERSION;
+      log.info({ from: PREVIOUS_SCHEMA_VERSION, version }, 'vault schema upgraded');
     }
     if (!sameSet(existing, VAULT_TABLES) || version !== VAULT_SCHEMA_VERSION) {
       log.error({ tables: [...existing], version }, 'vault schema unsupported');

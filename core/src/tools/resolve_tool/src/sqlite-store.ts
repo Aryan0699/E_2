@@ -81,7 +81,7 @@ export class SQLiteResolveStore implements ResolveStore {
     mkdirSync(dirname(absolutePath), { recursive: true, mode: 0o700 });
     this.#database = new DatabaseSync(absolutePath);
     this.#database.exec("PRAGMA foreign_keys=ON");
-    this.#database.exec("PRAGMA busy_timeout=5000");
+    this.#database.exec("PRAGMA busy_timeout=50000");
     if (options.initialize ?? true) this.initializeSchema();
   }
 

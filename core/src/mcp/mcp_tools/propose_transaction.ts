@@ -10,6 +10,7 @@ import type { HostContext, OrchestratorResult, OrchestratorRun, UnresolvedExecut
 import { ExecutionAccountSchema, ExecutionStepSchema, type ExecutionAccount } from "../../simulator/index.js";
 import type { ToolContext } from "../define_tool.js";
 import { ToolError, cancelled, invalidInput, throwIfAborted } from "../utils/errors.js";
+import { getArtifact } from "../../contracts/store.js";
 
 /** Reason stored on a ticket that was saved after the user had already stopped the run. */
 export const RUN_CANCELLED_REASON = "run_cancelled";
@@ -17,11 +18,13 @@ export const RUN_CANCELLED_REASON = "run_cancelled";
 // Values may be real (0x addresses, decimal strings) or references such as <Resolved1>; the trusted resolver
 // replaces references, and the orchestrator validates the result strictly. Kinds and account types come from the
 // intent schema, so a new step kind needs no change here.
-const STEP_KINDS = ExecutionStepSchema.options.map((option) => option.shape.kind.value) as [string, ...string[]];
+// Contract kinds are excluded: their data is never taken from the model, only expanded from a stored artifact.
+const STEP_KINDS = ExecutionStepSchema.options.map((option) => option.shape.kind.value)
+  .filter((kind) => kind !== 'contract_deploy' && kind !== 'contract_setup') as [string, ...string[]];
 const ACCOUNT_TYPES = ExecutionAccountSchema.shape.type.options as [string, ...string[]];
 const Value = z.string().trim().min(1).max(256);
 
-const ProposedStepSchema = z.object({
+const TransferStepSchema = z.object({
   kind: z.enum(STEP_KINDS),
   to: Value.describe("Recipient (native_transfer) or token/contract address (other kinds): 0x address or a <ResolvedN> reference."),
   value: Value.describe("Wei as a decimal string (\"0\" for token transfers), or a reference."),
@@ -30,6 +33,14 @@ const ProposedStepSchema = z.object({
   nonce: Value.optional(),
   fees: z.object({ maxFeePerGas: Value, maxPriorityFeePerGas: Value }).strict().optional(),
 }).strict();
+
+/** Deploys a contract built by build_standard_contract / build_custom_contract: the server expands it into the artifact's exact steps. */
+const DeployStepSchema = z.object({
+  kind: z.literal("contract_deploy"),
+  artifactId: z.string().regex(/^ctr-[0-9a-f-]{36}$/).describe("The artifactId returned by the contract tool."),
+}).strict();
+
+const ProposedStepSchema = z.union([DeployStepSchema, TransferStepSchema]);
 
 export const ProposeTransactionSchema = z.object({
   chainId: z.number().int().positive().safe(),
@@ -108,6 +119,7 @@ export function createProposeTransactionRuntime(options: {
 export async function buildProposedIntent(
   input: ProposeTransactionInput,
   host: Pick<ProposeTransactionRuntime, "getAccount" | "newRequestId">,
+  context?: HostContext,
 ): Promise<UnresolvedExecutionIntent> {
   const account = (await host.getAccount?.()) ?? input.account;
   if (!account) {
@@ -121,8 +133,22 @@ export async function buildProposedIntent(
     requestId: host.newRequestId?.() ?? `req-${randomUUID()}`,
     chainId: input.chainId,
     account,
-    steps: input.steps.map((step) => ({ ...step, data: step.data ?? "0x" })),
+    steps: input.steps.flatMap((step) =>
+      "artifactId" in step
+        ? expandArtifact(step.artifactId, input.chainId, account.address, context)
+        : [{ ...step, data: step.data ?? "0x" }]),
   };
+}
+
+/** The stored plan's exact steps. Only the owner's artifact, for the same chain and the same wallet. */
+function expandArtifact(artifactId: string, chainId: number, account: string, context: HostContext | undefined) {
+  const artifact = context ? getArtifact(artifactId, context.userId) : null;
+  if (!artifact) throw new ToolError("INVALID_INPUT", "Unknown contract artifact.", { hint: "Use the artifactId returned by the contract tool in this chat." });
+  if (artifact.chainId !== chainId) throw new ToolError("INVALID_INPUT", "The contract was built for a different chain.");
+  if (artifact.ownerAddress.toLowerCase() !== account.toLowerCase()) {
+    throw new ToolError("INVALID_INPUT", "The contract was built for a different wallet; build it again.");
+  }
+  return artifact.steps.map((s) => ({ kind: s.kind, to: s.to, value: "0", data: s.data }));
 }
 
 /**
@@ -144,7 +170,7 @@ export async function proposeTransaction(
   const current = runtime;
 
   const context = await current.getContext();
-  const intent = await buildProposedIntent(parsed.data, current);
+  const intent = await buildProposedIntent(parsed.data, current, context);
 
   const run = await current.orchestrator.prepare(intent, context);
   // Last point to stop: a stop during the checks saves nothing. Once saving starts it runs to the end

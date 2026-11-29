@@ -236,7 +236,9 @@ export class Orchestrator {
       const failed = outcome.status === 'simulation_failed' && outcome.errorCode === null ? outcome.failedStep : null;
       const reducible = failed !== null && failed >= 1 && failed <= candidate.steps.length
         && candidate.steps.length > 1
-        && candidate.steps.every((step) => step.nonce === undefined);
+        && candidate.steps.every((step) => step.nonce === undefined)
+        // A contract plan is all-or-nothing: dropping e.g. the governor would leave a half-built DAO.
+        && candidate.steps.every((step) => step.kind !== 'contract_deploy' && step.kind !== 'contract_setup');
       if (!reducible || failed === null) return toOriginalNumbering(outcome, kept);
 
       const report = hostOnly.steps.at(-1)?.report;

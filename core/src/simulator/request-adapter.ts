@@ -1,6 +1,6 @@
 import type { Address } from 'viem';
 
-import { parseExecutionIntent, type ExecutionIntent } from '../domain/execution-intent.js';
+import { deployedAddress, parseExecutionIntent, type ExecutionIntent } from '../domain/execution-intent.js';
 import { SimulatorError } from './simulator.errors.js';
 
 /*
@@ -44,7 +44,8 @@ export function buildStateReadPlan(intent: ExecutionIntent): StateReadPlan {
 
   addCode(account);
   for (const step of intent.steps) {
-    if (step.kind === 'native_transfer') {
+    if (step.kind !== 'erc20_transfer') {
+      // Native transfer recipient, the CREATE2 factory, or a contract this intent creates.
       addCode(step.to);
       continue;
     }
@@ -54,6 +55,11 @@ export function buildStateReadPlan(intent: ExecutionIntent): StateReadPlan {
   }
 
   return { account, tokens, codeAddresses };
+}
+
+/** Addresses the intent's contract_deploy steps create, lower-case, in step order. */
+export function createdAddresses(intent: ExecutionIntent): Address[] {
+  return intent.steps.flatMap((step) => (step.kind === 'contract_deploy' ? [deployedAddress(step) as Address] : []));
 }
 
 export function decodeErc20TransferData(data: string): Erc20TransferData {

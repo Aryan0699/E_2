@@ -8,6 +8,8 @@ export interface MappingIdentity {
   readonly source: Source;
   readonly category: Category;
   readonly normalizedValue: string;
+  /** Exact text the user typed (not part of the identity). Optional: older workers omit it. */
+  readonly displayValue?: string | null;
 }
 
 export interface ResolvedMapping {
@@ -30,6 +32,8 @@ export interface MappingRow {
   readonly placeholder_value: string;
   readonly tag: Category;
   readonly created_at: number;
+  /** Exact text the user typed; null for rows written before schema v6 or by older workers. */
+  readonly display_value?: string | null;
 }
 
 /** Row shape of tool_resolutions. */

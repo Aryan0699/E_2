@@ -6,10 +6,20 @@
 import { z } from 'zod';
 import type { ChatService } from '../../../chat/chat.service.js';
 import { defineHandler, type MessageHandler } from '../dispatcher.js';
+import { HttpError } from '../../errors.js';
+
+/** Arms an autopay session id for this user (see core/src/autopay/autopay.arming.ts). Throws if it is not valid. */
+export interface AutopayArmer {
+  arm(userId: string, sessionId: string): void;
+}
 
 const ChatId = z.uuid();
 
-export function chatHandlers(chat: ChatService, limits: { readonly maxTextChars: number }): MessageHandler[] {
+export function chatHandlers(
+  chat: ChatService,
+  limits: { readonly maxTextChars: number },
+  autopay?: AutopayArmer,
+): MessageHandler[] {
   return [
     defineHandler({
       type: 'chat.create',
@@ -36,8 +46,18 @@ export function chatHandlers(chat: ChatService, limits: { readonly maxTextChars:
       schema: z.strictObject({
         chatSessionId: ChatId,
         text: z.string().trim().min(1).max(limits.maxTextChars),
+        // Next to the text, never inside it: the model never sees it. Only the host's autopay signer uses it.
+        autopaySessionId: z.string().regex(/^aps_[A-Za-z0-9_-]{43}$/).optional(),
       }),
       async handle({ conn, session, payload, messageId }) {
+        if (payload.autopaySessionId !== undefined) {
+          if (!autopay) throw new HttpError(404, 'AUTOPAY_DISABLED');
+          try {
+            autopay.arm(session.userId, payload.autopaySessionId);
+          } catch {
+            throw new HttpError(401, 'AUTOPAY_SESSION_INVALID');
+          }
+        }
         // Errors thrown before acceptance reach the dispatcher and go out as a plain `error`.
         await chat.send(session.userId, payload.chatSessionId, payload.text, (msg) => conn.send({ ...msg, replyTo: messageId }));
       },

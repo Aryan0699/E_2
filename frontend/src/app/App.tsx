@@ -30,7 +30,7 @@ export default function App() {
   }, [ticketOpen]);
   useEffect(() => {
     if (!notice) return;
-    const timer = setTimeout(() => setNotice(""), 5000);
+    const timer = setTimeout(() => setNotice(""), 50000);
     return () => clearTimeout(timer);
   }, [notice, setNotice]);
   return (

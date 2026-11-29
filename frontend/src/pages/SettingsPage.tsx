@@ -21,6 +21,7 @@ import {
 } from "../components/common/UI";
 import { apiMode } from "../services/apiClient";
 import { simulateFailure } from "../mocks/adapter";
+import { AutopayPanel } from "../features/autopay/AutopayPanel";
 export function EmergencyPause() {
   const { security, notify } = useApp();
   const [busy, setBusy] = useState(false),
@@ -361,6 +362,12 @@ export function SettingsPage() {
         </button>
       </Section>
       <EmergencyPause />
+      <Section
+        title="Autopay"
+        description="Send the assistant's checked transactions from a small autopay wallet, without a wallet prompt each time, within the limits you set."
+      >
+        <AutopayPanel />
+      </Section>
       <Section title="Transaction preferences">
         {select("gas", "Gas preference", [
           "Economy",

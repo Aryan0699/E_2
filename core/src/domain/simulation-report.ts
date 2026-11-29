@@ -32,7 +32,7 @@ export const SimulationOutcomeSchema = z.object({
 
 export const SimulatedStepSchema = z.object({
   index: z.number().int().min(1).max(10),
-  kind: z.enum(['native_transfer', 'erc20_transfer']),
+  kind: z.enum(['native_transfer', 'erc20_transfer', 'contract_deploy', 'contract_setup']),
   status: z.enum(['success', 'reverted', 'rejected', 'not_run']),
   reasonCode: SimulationReasonCodeSchema.nullable(),
   gasUsed: UintStringSchema,
@@ -136,8 +136,17 @@ export const SimulationReportSchema = z.object({
     'notice codes must be unique',
   ),
   checks: SimulationChecksSchema,
+  /** Deployed-contract checks: does what was created match what the user asked for. Absent for plain transfers. */
+  intentChecks: z.array(z.object({ id: z.string().min(1).max(80), passed: z.boolean() }).strict()).max(100).optional(),
   durationMs: z.number().int().nonnegative(),
 }).strict().superRefine((report, ctx) => {
+  // Every step ran, but the contract it created does not match the request: fails on the last step.
+  const intentFailed = report.intentChecks?.some((check) => !check.passed) === true;
+  if (intentFailed && (report.outcome.allSucceeded || report.outcome.failedStep !== report.steps.length)) {
+    if (!report.steps.some((step) => step.status === 'reverted' || step.status === 'rejected')) {
+      ctx.addIssue({ code: 'custom', path: ['outcome'], message: 'a failed intent check fails the last step' });
+    }
+  }
   report.steps.forEach((step, index) => {
     if (step.index !== index + 1) {
       ctx.addIssue({
@@ -159,7 +168,7 @@ export const SimulationReportSchema = z.object({
         message: 'a successful outcome requires every step to succeed and failedStep to be null',
       });
     }
-  } else if (!failed || report.outcome.failedStep !== failed.index) {
+  } else if (failed ? report.outcome.failedStep !== failed.index : !intentFailed) {
     ctx.addIssue({
       code: 'custom',
       path: ['outcome', 'failedStep'],

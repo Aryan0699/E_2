@@ -11,10 +11,13 @@
 import type { MappingFilter, MappingRow, ResolutionFilter, ResolutionRow, ResolutionScope } from '../repositories/vault/index.js';
 import type { ResolveResponse } from '../tools/resolve_tool/src/types.js';
 import { PLACEHOLDER_PREFIX, type Category } from '../tools/resolve_tool/src/types.js';
+import { LITERAL_FIELDS } from '../contracts/catalog.js';
 import type { ReferenceGate } from './agent-runtime.js';
 
 /** Vault reads the gate needs; VaultRepository satisfies it. */
 export interface ReferenceVault {
+  /** Firewall mappings by placeholder name (for literal fields: their display_value). */
+  findMappingsByName?(scope: ResolutionScope, names: readonly string[]): readonly MappingRow[];
   findResolutions(scope: ResolutionScope, names: readonly string[]): readonly ResolutionRow[];
   listMappings(filter: MappingFilter): MappingRow[];
   listResolutions(filter: ResolutionFilter): ResolutionRow[];
@@ -50,14 +53,50 @@ function replaceStrings(value: unknown, fn: (s: string) => string): unknown {
   return value;
 }
 
+/** Placeholders that are identities, never text: they must not become a token name. */
+const NEVER_LITERAL: ReadonlySet<string> = new Set(['public_address', 'transaction_hash', 'email_id', 'phone_number']);
+
+function getPath(value: unknown, path: string): unknown {
+  return path.split('.').reduce<unknown>((v, key) => (v && typeof v === 'object' ? (v as Record<string, unknown>)[key] : undefined), value);
+}
+
+function setPath(value: Record<string, unknown>, path: string, next: string): Record<string, unknown> {
+  const [head, ...rest] = path.split('.');
+  const child = value[head!];
+  return {
+    ...value,
+    [head!]: rest.length === 0 ? next : setPath((child && typeof child === 'object' ? child : {}) as Record<string, unknown>, rest.join('.'), next),
+  };
+}
+
 const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 export function createReferenceGate(deps: { vault: ReferenceVault; resolver: Resolver }): ReferenceGate {
   const { vault, resolver } = deps;
 
   return {
-    async resolveArgs(args, scope) {
-      if (!args) return { ok: true, args };
+    async resolveArgs(rawArgs, scope, toolName) {
+      if (!rawArgs) return { ok: true, args: rawArgs };
+      // 1. Literal text fields: placeholder -> the exact words the user typed.
+      let args: Record<string, unknown> = rawArgs;
+      for (const path of (toolName ? LITERAL_FIELDS[toolName] : undefined) ?? []) {
+        const text = getPath(args, path);
+        if (typeof text !== 'string' || !TOKEN.test(text)) continue;
+        TOKEN.lastIndex = 0;
+        const names = [...new Set([...text.matchAll(TOKEN)].map((m) => m[0]))];
+        const rows = vault.findMappingsByName?.({ userId: scope.userId, sessionId: scope.chatSessionId, source: 'USER' }, names) ?? [];
+        const byName = new Map(rows.map((row) => [row.placeholder_name, row]));
+        for (const name of names) {
+          const row = byName.get(name);
+          if (row && NEVER_LITERAL.has(row.tag)) {
+            return fail('LITERAL_FIELD_REJECTED', 'An address, email, phone number or transaction hash cannot be used as a contract name or symbol.');
+          }
+          if (!row?.display_value) return fail('LITERAL_VALUE_UNAVAILABLE', `${name} cannot be used as text here; ask the user to type the name again.`);
+        }
+        args = setPath(args, path, text.replace(TOKEN, (token) => byName.get(token)?.display_value ?? token));
+      }
+
+      // 2. Everything else: today's resolution.
       const strings: string[] = [];
       collectStrings(args, strings);
       const tokens = new Set(strings.flatMap((s) => [...s.matchAll(TOKEN)].map((m) => m[0])));

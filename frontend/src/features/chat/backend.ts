@@ -1,6 +1,12 @@
 import { chatService } from "../../services/chatService";
 import type { Conversation, Message, MessageContent } from "../../types";
 import { ChatRequestError, type ChatSocket, type ServerMessage } from "./chatSocket";
+import { getAutopaySessionId } from "../autopay/sessionId";
+
+function autopayField(): { autopaySessionId?: string } {
+  const id = getAutopaySessionId();
+  return id ? { autopaySessionId: id } : {};
+}
 
 /** What the chat page needs from a backend. The mock (demo data) and the live API host both provide it. */
 export interface ChatBackend {
@@ -107,7 +113,8 @@ export function createLiveChatBackend(socket: ChatSocket): ChatBackend {
       try {
         const final = await socket.request(
           "chat.send",
-          { chatSessionId: conversationId, text },
+          // The autopay session id rides next to the text (never in it), so the assistant never sees it.
+          { chatSessionId: conversationId, text, ...autopayField() },
           {
             isFinal: (m) => FINAL.has(m.type),
             onMessage: (m) => {

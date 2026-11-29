@@ -134,7 +134,8 @@ export function toPolicyTask(intent: ExecutionIntent, stepIndex: number): Policy
     chainId: intent.chainId,
     account: intent.account,
   };
-  if (step.kind === 'native_transfer') {
+  if (step.kind !== 'erc20_transfer') {
+    // Native transfer, or a contract deploy/setup: the called address and the ETH it carries.
     return { ...common, recipient: step.to, asset: { kind: 'native' }, amount: step.value };
   }
   const transfer = decodeErc20TransferData(step.data);
