@@ -3,8 +3,10 @@
   "repetitions": 3,
   "executionTimeoutMs": 120000,
   "anvilStartupTimeoutMs": 30000,
+  "anvilShutdownTimeoutMs": 5000,
   "appStartupTimeoutMs": 60000,
   "anvilPort": 8545,
   "appPort": 8787,
   "dataRootDirectory": "./data/workers"
+  "anvilPortBindRetries" :3
 }

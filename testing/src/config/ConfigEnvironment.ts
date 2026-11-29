@@ -13,6 +13,8 @@ export const frameworkEnvironmentKeys: Record<string, string> = {
   anvilPort: "TEST_ANVIL_PORT",
   appPort: "TEST_APP_PORT",
   dataRootDirectory: "TEST_DATA_ROOT_DIRECTORY",
+  anvilShutdownTimeoutMs: "ANVIL_SHUTDOWN_TIMEOUT_MS",
+  anvilPortBindRetries: "ANVIL_PORT_BIND_RETRIES",
 };
 
 export const frameworkEnvironmentParsers: Record<
@@ -23,9 +25,12 @@ export const frameworkEnvironmentParsers: Record<
   repetitions: (value) => Number(value),
   executionTimeoutMs: (value) => Number(value),
   anvilStartupTimeoutMs: (value) => Number(value),
+  anvilShutdownTimeoutMs: (value) => Number(value),
   appStartupTimeoutMs: (value) => Number(value),
   anvilPort: (value) => Number(value),
   appPort: (value) => Number(value),
+  anvilPortBindRetries: (value) => Number(value),
+  
 };
 
 /*

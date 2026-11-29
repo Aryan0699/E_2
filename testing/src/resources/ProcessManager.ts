@@ -1,0 +1,120 @@
+import { spawn } from "node:child_process";
+import type {
+  ChildProcess,
+  SpawnOptions,
+  StdioOptions
+} from "node:child_process";
+
+import type { PlatformAdapter } from "./platforms/PlatformAdapter.js";
+
+export interface ProcessStartOptions {
+  command: string;
+  args: string[];
+  cwd?: string;
+  env?: NodeJS.ProcessEnv;
+  stdio: StdioOptions;
+}
+
+export interface ProcessManagerOptions {
+  platformAdapter: PlatformAdapter;
+}
+
+export class ProcessManager {
+  private readonly platformAdapter: PlatformAdapter;
+
+  constructor(options: ProcessManagerOptions) {
+    this.platformAdapter = options.platformAdapter;
+  }
+
+  async start(
+    options: ProcessStartOptions
+  ): Promise<ChildProcess> {
+    const spawnOptions: SpawnOptions = {
+      ...this.platformAdapter.getSpawnOptions(),
+      stdio: options.stdio,
+      ...(options.cwd !== undefined ? { cwd: options.cwd } : {}),
+      ...(options.env !== undefined ? { env: options.env } : {})
+    };
+
+    const child = spawn(
+      options.command,
+      options.args,
+      spawnOptions
+    );
+
+    return new Promise((resolve, reject) => {
+      child.once("spawn", () => resolve(child));
+      child.once("error", reject);
+    });
+  }
+
+  async stop(
+    child: ChildProcess,
+    gracefulTimeoutMs: number
+  ): Promise<void> {
+    if (
+      child.exitCode !== null ||
+      child.signalCode !== null
+    ) {
+      return;
+    }
+
+    if (
+      !Number.isFinite(gracefulTimeoutMs) ||
+      gracefulTimeoutMs <= 0
+    ) {
+      throw new Error(
+        "Graceful shutdown timeout must be a positive number."
+      );
+    }
+
+    await new Promise<void>((resolve, reject) => {
+      let settled = false;
+
+      const finish = (error?: Error) => {
+        if (settled) {
+          return;
+        }
+
+        settled = true;
+        clearTimeout(timeout);
+        child.removeListener("close", onClose);
+        child.removeListener("error", onError);
+
+        if (error) {
+          reject(error);
+        } else {
+          resolve();
+        }
+      };
+
+      const onClose = () => finish();
+      const onError = (error: Error) => finish(error);
+
+      child.once("close", onClose);
+      child.once("error", onError);
+
+      const timeout = setTimeout(() => {
+        void this.platformAdapter
+          .terminateProcess(child, true)
+          .catch((error: unknown) => {
+            finish(
+              error instanceof Error
+                ? error
+                : new Error(String(error))
+            );
+          });
+      }, gracefulTimeoutMs);
+
+      void this.platformAdapter
+        .terminateProcess(child, false)
+        .catch((error: unknown) => {
+          finish(
+            error instanceof Error
+              ? error
+              : new Error(String(error))
+          );
+        });
+    });
+  }
+}

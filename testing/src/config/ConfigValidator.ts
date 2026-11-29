@@ -1,3 +1,4 @@
+
 export interface ConfigValidationResult {
   valid: boolean;
   errors: string[];
@@ -62,6 +63,28 @@ export class ConfigValidator {
     ) {
       errors.push(
         "anvilStartupTimeoutMs must be a positive integer."
+      );
+    }
+
+    // Validate Anvil port-binding retry count.
+    if (
+      typeof config.anvilPortBindRetries !== "number" ||
+      !Number.isInteger(config.anvilPortBindRetries) ||
+      config.anvilPortBindRetries < 0
+    ) {
+      errors.push(
+        "anvilPortBindRetries must be a non-negative integer."
+      );
+    }
+
+    // Validate Anvil shutdown timeout.
+    if (
+      typeof config.anvilShutdownTimeoutMs !== "number" ||
+      !Number.isInteger(config.anvilShutdownTimeoutMs) ||
+      config.anvilShutdownTimeoutMs < 1
+    ) {
+      errors.push(
+        "anvilShutdownTimeoutMs must be a positive integer."
       );
     }
 
@@ -262,7 +285,8 @@ export class ConfigValidator {
       errors,
     };
   }
-    validateAll(
+
+  validateAll(
     frameworkConfig: Record<string, unknown>,
     environmentConfig: Record<string, unknown>
   ): ConfigValidationResult {
@@ -285,5 +309,4 @@ export class ConfigValidator {
       errors,
     };
   }
-
 }

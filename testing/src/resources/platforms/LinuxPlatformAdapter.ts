@@ -1,0 +1,43 @@
+import type { ChildProcess } from "node:child_process";
+import type { PlatformAdapter } from "./PlatformAdapter.js";
+
+export class LinuxPlatformAdapter implements PlatformAdapter {
+  getSpawnOptions(): { detached: boolean } {
+    return {
+      detached: true
+    };
+  }
+
+    async terminateProcess(
+    child: ChildProcess,
+    force: boolean
+  ): Promise<void> {
+    if (child.exitCode !== null || child.signalCode !== null) {
+      return;
+    }
+
+    if (!child.pid) {
+      throw new Error(
+        "Cannot terminate a process without a valid process ID."
+      );
+    }
+
+    try {
+      process.kill(
+        -child.pid,
+        force ? "SIGKILL" : "SIGTERM"
+      );
+    } catch (error) {
+      if (
+        error instanceof Error &&
+        "code" in error &&
+        error.code === "ESRCH"
+      ) {
+        return;
+      }
+
+      throw error;
+    }
+  }
+
+}
