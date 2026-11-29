@@ -63,7 +63,7 @@ def main() -> int:
         if params.get('prompt') == '__CRASH_WORKER__':
             os._exit(9)
         request = Request.validate(params['prompt_id'], params['session_id'], params['prompt'],
-                                   params['source'], params['user_id'])
+                                   params['source'], params['user_id'], params.get('wallet_address'))
         trace = uuid4().hex
         try:
             prepared = stage4.run(request, stage1.run(request.prompt))

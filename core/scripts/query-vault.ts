@@ -3,9 +3,8 @@
  *
  *   npm run db:query                                  # row counts + all mappings
  *   npm run db:query -- --user u1 --session s1        # filter mappings
- *   npm run db:query -- --table web3_placeholders
- *   npm run db:query -- --resolutions
- *   npm run db:query -- --sql "SELECT tag, count(*) n FROM personal_placeholders GROUP BY tag"
+ *   npm run db:query -- --table placeholders
+ *   npm run db:query -- --sql "SELECT placeholder, value FROM placeholders"
  */
 import { parseArgs } from 'node:util';
 import { loadConfig } from '../src/config/env.js';
@@ -19,9 +18,8 @@ const { values } = parseArgs({
     app: { type: 'boolean', default: false },
     user: { type: 'string', short: 'u' },
     session: { type: 'string', short: 's' },
-    prompt: { type: 'string' },
+    wallet: { type: 'string', short: 'w' },
     table: { type: 'string', short: 't' },
-    resolutions: { type: 'boolean', default: false },
     sql: { type: 'string' },
     limit: { type: 'string', default: '200' },
     json: { type: 'boolean', default: false },
@@ -82,28 +80,14 @@ function main(): number {
     }
     const diag = connector.diagnostics();
     print('vault', [{ ...diag, tables: diag.tables.join(','), ...vault.countRows() }]);
-    if (values.resolutions) {
-      print(
-        'tool_resolutions',
-        vault.listResolutions({
-          ...(values.user ? { userId: values.user } : {}),
-          ...(values.session ? { sessionId: values.session } : {}),
-          limit,
-        }),
-      );
-      return 0;
-    }
     const rows = vault.listMappings({
       ...(values.table && isMappingTable(values.table) ? { table: values.table } : {}),
       ...(values.user ? { userId: values.user } : {}),
       ...(values.session ? { sessionId: values.session } : {}),
-      ...(values.prompt ? { promptId: values.prompt } : {}),
+      ...(values.wallet ? { walletAddress: values.wallet } : {}),
       limit,
     });
-    print(
-      'mappings',
-      rows.map((r) => ({ ...r, created_at: new Date(r.created_at * 1000).toISOString() })),
-    );
+    print('mappings', rows);
     return 0;
   } catch (error) {
     logger.error({ err: error }, 'vault query failed');

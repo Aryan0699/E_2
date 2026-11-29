@@ -1,7 +1,8 @@
 // mcp_tools/simulate_transaction.ts
 // Dry run of Orchestrator.prepare(): the same policy checks and private-fork simulation as propose_transaction, but
 // nothing is handed to the user's wallet. The run is stored in simulation_results; no execution ticket is created,
-// so nothing from this tool can ever be approved or signed.
+// so this tool alone never makes a signable request. The trusted chat host may publish this exact stored
+// result later, only after intent review approves a send request.
 
 import { z } from "zod";
 
@@ -38,6 +39,8 @@ export interface SimulateTransactionRuntime {
   getContext(): Promise<HostContext> | HostContext;
   /** The user's own account when the host knows it. It wins over the model's. */
   getAccount?(): Promise<ExecutionAccount | undefined> | ExecutionAccount | undefined;
+  /** The SIWE-verified chain when the host knows it. It wins over the model's. */
+  getChainId?(): Promise<number | undefined> | number | undefined;
   /** Stores the run in simulation_results only. Returns the simulationId. */
   save(input: { readonly run: OrchestratorRun; readonly raw: UnresolvedExecutionIntent; readonly context: HostContext }): Promise<string> | string;
   newRequestId?(): string;
@@ -60,12 +63,14 @@ export function createSimulateTransactionRuntime(options: {
   readonly orchestrator: SimulateTransactionRuntime["orchestrator"];
   readonly getContext: SimulateTransactionRuntime["getContext"];
   readonly getAccount?: SimulateTransactionRuntime["getAccount"];
+  readonly getChainId?: SimulateTransactionRuntime["getChainId"];
   readonly newRequestId?: () => string;
 }): SimulateTransactionRuntime {
   return {
     orchestrator: options.orchestrator,
     getContext: options.getContext,
     ...(options.getAccount ? { getAccount: options.getAccount } : {}),
+    ...(options.getChainId ? { getChainId: options.getChainId } : {}),
     ...(options.newRequestId ? { newRequestId: options.newRequestId } : {}),
     save: ({ run, raw, context }) => saveSimulationResult({ run, raw, context }),
   };

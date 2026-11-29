@@ -1,6 +1,8 @@
+import { randomUUID } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 
 import { getLogger, type Logger } from '../../logger/logger.js';
+import { causeChain } from '../../mcp/utils/errors.js';
 import type { HostContext } from '../../orchestrator/index.js';
 import type { ExecutionErrorCode, ExecutionResponse, ExecutionService } from '../execution.service.js';
 
@@ -19,7 +21,7 @@ import type { ExecutionErrorCode, ExecutionResponse, ExecutionService } from '..
  * POST bodies must be JSON (`content-type: application/json`), which a plain HTML form cannot send cross-site.
  */
 export interface ExecutionHttpOptions {
-  readonly service: Pick<ExecutionService, 'getTicket' | 'approve' | 'submitStep' | 'reject'>;
+  readonly service: Pick<ExecutionService, 'getTicket' | 'approve' | 'submitStep' | 'reject' | 'claimWallet' | 'finishWallet'>;
   /** The caller's trusted context from the host's session (cookie, bearer token…), or undefined to refuse. */
   readonly authenticate: (request: IncomingMessage) => Promise<HostContext | undefined> | HostContext | undefined;
   /** Path prefix, e.g. "/api/execution". Default "". */
@@ -49,9 +51,10 @@ export const STATUS_BY_CODE: Readonly<Record<ExecutionErrorCode, number>> = {
   tx_hash_reused: 409,
   tx_not_for_ticket: 422,
   conflict: 409,
+  wallet_request_pending: 409,
 };
 
-const ROUTE = /^\/tickets\/([A-Za-z0-9._:-]{1,128})(?:\/(approve|reject|steps\/([1-9][0-9]?)))?$/;
+const ROUTE = /^\/tickets\/([A-Za-z0-9._:-]{1,128})(?:\/(approve|reject|steps\/([1-9][0-9]?)(?:\/(claim|skip|release))?))?$/;
 
 class HttpError extends Error {
   constructor(readonly status: number, readonly code: string) {
@@ -67,16 +70,21 @@ export function createExecutionRequestHandler(options: ExecutionHttpOptions): Ex
   const log = logger?.child({ module: 'execution.http' });
 
   const handler = ((request: IncomingMessage, response: ServerResponse) => {
-    void handle(request, response).catch((error: unknown) => {
+    const requestId = randomUUID();
+    void handle(request, response, requestId).catch((error: unknown) => {
       const status = error instanceof HttpError ? error.status : 500;
       const code = error instanceof HttpError ? error.code : 'internal_error';
-      if (status === 500) log?.error({ errorName: error instanceof Error ? error.name : typeof error }, 'request failed');
-      if (!response.headersSent) sendJson(response, status, { ok: false, code, retryable: status >= 500 });
+      if (status >= 500) {
+        log?.error({ requestId, code, err: error, causes: causeChain(error) }, 'request failed');
+      } else {
+        log?.warn({ requestId, status, code }, 'request rejected');
+      }
+      if (!response.headersSent) sendJson(response, status, { ok: false, code, retryable: status >= 500, requestId });
       else response.end();
     });
   }) as ExecutionRequestHandler;
 
-  async function handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
+  async function handle(request: IncomingMessage, response: ServerResponse, _requestId: string): Promise<void> {
     const url = new URL(request.url ?? '/', 'http://localhost');
     applyCors(request, response);
     if (!url.pathname.startsWith(`${base}/`)) throw new HttpError(404, 'not_found');
@@ -92,7 +100,7 @@ export function createExecutionRequestHandler(options: ExecutionHttpOptions): Ex
       return;
     }
 
-    const [, ticketId = '', action, step] = match;
+    const [, ticketId = '', action, step, stepAction] = match;
     const route = action === undefined ? 'ticket' : action.startsWith('steps/') ? 'step' : action;
     const method = route === 'ticket' ? 'GET' : 'POST';
     if (request.method !== method) throw new HttpError(405, 'method_not_allowed');
@@ -105,6 +113,8 @@ export function createExecutionRequestHandler(options: ExecutionHttpOptions): Ex
     if (route === 'ticket') return reply(response, options.service.getTicket(ticketId, context), 200);
 
     const body = await readJson(request);
+    if (route === 'step' && stepAction === 'claim') return reply(response, options.service.claimWallet(ticketId, { stepIndex: Number(step), requestId: body['requestId'] as string, intentHash: body['intentHash'] as string }, context), 200);
+    if (route === 'step' && (stepAction === 'skip' || stepAction === 'release')) return reply(response, options.service.finishWallet(ticketId, { stepIndex: Number(step), claimId: body['claimId'] as string, action: stepAction, ...(typeof body['reasonCode'] === 'string' ? { reasonCode: body['reasonCode'] } : {}) }, context), 200);
     switch (route) {
       case 'approve':
         return reply(response, options.service.approve(ticketId, { intentHash: body['intentHash'] as string }, context), 200);
@@ -119,7 +129,7 @@ export function createExecutionRequestHandler(options: ExecutionHttpOptions): Ex
       default:
         return reply(
           response,
-          options.service.submitStep(ticketId, { stepIndex: Number(step), txHash: body['txHash'] as string }, context),
+          options.service.submitStep(ticketId, { stepIndex: Number(step), txHash: body['txHash'] as string, ...(typeof body['claimId'] === 'string' ? { claimId: body['claimId'] } : {}) }, context),
           202,
         );
     }
@@ -127,7 +137,7 @@ export function createExecutionRequestHandler(options: ExecutionHttpOptions): Ex
 
   function reply(response: ServerResponse, result: ExecutionResponse, okStatus: number): void {
     if (result.ok) {
-      sendJson(response, okStatus, { ok: true, ticket: result.ticket, steps: result.steps });
+      sendJson(response, okStatus, { ok: true, ticket: result.ticket, steps: result.steps, ...(result.claimId ? { claimId: result.claimId } : {}) });
       return;
     }
     sendJson(response, STATUS_BY_CODE[result.code] ?? 400, {
@@ -135,6 +145,7 @@ export function createExecutionRequestHandler(options: ExecutionHttpOptions): Ex
       code: result.code,
       retryable: result.retryable,
       ...(result.ticket ? { ticket: result.ticket } : {}),
+      ...(result.blockingTicket ? { blockingTicket: result.blockingTicket } : {}),
     });
   }
 

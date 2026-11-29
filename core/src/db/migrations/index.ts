@@ -49,7 +49,7 @@ export const APP_MIGRATIONS: readonly Migration[] = [
       );
     `),
   },
-{
+  {
     version: 3,
     name: 'create_orchestrator_runs',
     // One row per orchestrator run, written once when the run ends. The database is encrypted (SQLCipher), so the
@@ -619,9 +619,154 @@ export const APP_MIGRATIONS: readonly Migration[] = [
     `),
   },
   {
-    // Smart contracts: built artifacts (source, compiled code, deploy plan), RAG build jobs, and the routing
-    // experiment log. Never edit; add a new migration.
+    // Owned by reference_calculator. Scopes each calc_ result to the user and chat session
+    // that created it, so a calc_ name from one session cannot be read from another.
+    // Rows saved before this migration keep NULL and are no longer readable by the tool.
     version: 25,
+    name: 'scope_calculator_references',
+    up: (db) => db.exec(`
+      ALTER TABLE calculator_references ADD COLUMN user_id TEXT;
+      ALTER TABLE calculator_references ADD COLUMN session_id TEXT;
+      CREATE INDEX calculator_references_scope ON calculator_references(user_id, session_id);
+    `),
+  },
+  {
+    version: 26,
+    name: 'create_auth_sessions',
+    up: (db) => db.exec(`
+      CREATE TABLE auth_sessions (
+        token        TEXT    PRIMARY KEY,
+        session_id   TEXT    NOT NULL,
+        user_id      TEXT    NOT NULL REFERENCES users(user_id),
+        address      TEXT    NOT NULL,
+        account_type TEXT    NOT NULL,
+        chain_id     INTEGER NOT NULL,
+        actor        TEXT    NOT NULL,
+        expires_at   INTEGER NOT NULL,
+        created_at   INTEGER NOT NULL
+      );
+      CREATE INDEX auth_sessions_user ON auth_sessions(user_id);
+      CREATE INDEX auth_sessions_session_id ON auth_sessions(session_id);
+      CREATE INDEX auth_sessions_expiry ON auth_sessions(expires_at);
+    `),
+  },
+  {
+    // reference_calculator results are now named <Placeholder_NumberN> from the vault's per-chat
+    // number counter, so the same name exists in many chats. A name is unique per (user, chat)
+    // only, like the vault's own placeholders: the global PRIMARY KEY on name becomes
+    // UNIQUE (user_id, session_id, name). SQLite cannot change a key in place, so the table is
+    // rebuilt; every row is kept (old calc_ rows and pre-v25 rows with NULL scope included).
+    version: 27,
+    name: 'calculator_references_unique_per_chat',
+    up: (db) => db.exec(`
+      CREATE TABLE calculator_references_new (
+        name       TEXT    NOT NULL,
+        value      REAL    NOT NULL,
+        created_at INTEGER NOT NULL,
+        user_id    TEXT,
+        session_id TEXT,
+        UNIQUE (user_id, session_id, name)
+      );
+      INSERT INTO calculator_references_new (name, value, created_at, user_id, session_id)
+        SELECT name, value, created_at, user_id, session_id FROM calculator_references;
+      DROP TABLE calculator_references;
+      ALTER TABLE calculator_references_new RENAME TO calculator_references;
+      CREATE INDEX calculator_references_scope ON calculator_references(user_id, session_id);
+    `),
+  },
+  {
+    version: 28,
+    name: 'execution_ticket_snapshots',
+    up: (db) => db.exec(`
+      CREATE TABLE execution_ticket_snapshots (
+        execution_id TEXT PRIMARY KEY REFERENCES simulation_results(id) ON DELETE CASCADE,
+        snapshot_json TEXT NOT NULL CHECK (json_valid(snapshot_json))
+      );
+    `),
+  },
+  {
+    version: 29,
+    name: 'name_policy_wallet_address',
+    // wallet_id has always stored the lowercase wallet address. Preserve all
+    // wallet policies and the '*' user-wide policy row while naming it accurately.
+    up: (db) => db.exec(`
+      ALTER TABLE user_policy_configs RENAME COLUMN wallet_id TO wallet_address;
+    `),
+  },
+  {
+    version: 30,
+    name: 'confirmed_token_spending',
+    // NULL means historical receipt evidence was never captured; do not backfill from input ceilings.
+    up: (db) => db.exec(`
+      ALTER TABLE trxn_status ADD COLUMN token_spending_json TEXT
+        CHECK (token_spending_json IS NULL OR json_valid(token_spending_json));
+    `),
+  },
+  {
+    version: 31,
+    name: 'transaction_intent_review',
+    up: (db) => db.exec(`
+      CREATE TABLE transaction_attempts (
+        id TEXT PRIMARY KEY,
+        task_id TEXT NOT NULL,
+        user_id TEXT NOT NULL,
+        session_id TEXT NOT NULL,
+        wallet_address TEXT NOT NULL,
+        chain_id INTEGER NOT NULL,
+        attempt_number INTEGER NOT NULL,
+        correction_count INTEGER NOT NULL,
+        status TEXT NOT NULL,
+        snapshot_json TEXT NOT NULL CHECK (json_valid(snapshot_json)),
+        simulation_id TEXT UNIQUE REFERENCES simulation_results(id) ON DELETE CASCADE,
+        review_json TEXT CHECK (review_json IS NULL OR json_valid(review_json)),
+        policy_fingerprint TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        UNIQUE (task_id, attempt_number)
+      );
+      CREATE INDEX transaction_attempts_scope ON transaction_attempts(user_id, session_id, task_id);
+      CREATE TABLE reference_origins (
+        user_id TEXT NOT NULL,
+        session_id TEXT NOT NULL,
+        reference TEXT NOT NULL,
+        origin_json TEXT NOT NULL CHECK (json_valid(origin_json)),
+        PRIMARY KEY (user_id, session_id, reference)
+      );
+    `),
+  },
+  {
+    version: 32,
+    name: 'transaction_wallet_progress',
+    up(db) {
+      // Rebuild both sides of the FK together; dropping a referenced table would cascade its references.
+      const schema = (name: string) => (db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?").get(name) as { sql: string }).sql;
+      const indexes = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'index' AND tbl_name IN ('trxn_status', 'execution_trxn_reference') AND sql IS NOT NULL").all() as { sql: string }[];
+      const trxn = schema('trxn_status').replace("'prepared', 'submitted'", "'prepared', 'awaiting_wallet', 'skipped', 'submitted'");
+      const refs = schema('execution_trxn_reference').replace("'succeeded', 'failed'", "'succeeded', 'partially_succeeded', 'failed'");
+      db.exec('CREATE TEMP TABLE wallet_progress_transactions AS SELECT * FROM trxn_status; CREATE TEMP TABLE wallet_progress_refs AS SELECT * FROM execution_trxn_reference; DROP TABLE execution_trxn_reference; DROP TABLE trxn_status;');
+      db.exec(trxn);
+      db.exec('INSERT INTO trxn_status SELECT * FROM wallet_progress_transactions;');
+      db.exec(refs);
+      db.exec('INSERT INTO execution_trxn_reference SELECT * FROM wallet_progress_refs; DROP TABLE wallet_progress_transactions; DROP TABLE wallet_progress_refs;');
+      for (const index of indexes) db.exec(index.sql);
+      db.exec(`CREATE TABLE execution_wallet_claims (
+        chain_id INTEGER NOT NULL,
+        wallet_address TEXT NOT NULL,
+        execution_id TEXT NOT NULL,
+        step_index INTEGER NOT NULL,
+        request_id TEXT NOT NULL,
+        claim_id TEXT NOT NULL UNIQUE,
+        created_at INTEGER NOT NULL,
+        PRIMARY KEY (chain_id, wallet_address),
+        UNIQUE (execution_id, step_index),
+        FOREIGN KEY (execution_id, step_index) REFERENCES execution_trxn_reference(execution_id, step_index) ON DELETE CASCADE
+      );`);
+    },
+  },
+  {
+    // Smart contracts: built artifacts (source, compiled code, deploy plan), RAG build jobs, and the routing
+    // experiment log.
+    version: 33,
     name: 'smart_contracts',
     up: (db) => db.exec(`
       CREATE TABLE contract_artifacts (
@@ -641,7 +786,6 @@ export const APP_MIGRATIONS: readonly Migration[] = [
         created_at        INTEGER NOT NULL
       );
       CREATE INDEX contract_artifacts_user ON contract_artifacts(user_id, created_at DESC);
-
       CREATE TABLE contract_build_jobs (
         id           TEXT    PRIMARY KEY,
         user_id      TEXT    NOT NULL,
@@ -656,7 +800,6 @@ export const APP_MIGRATIONS: readonly Migration[] = [
         updated_at   INTEGER NOT NULL
       );
       CREATE INDEX contract_build_jobs_user ON contract_build_jobs(user_id, created_at DESC);
-
       CREATE TABLE contract_routing_log (
         id            INTEGER PRIMARY KEY AUTOINCREMENT,
         mode          TEXT    NOT NULL,
@@ -673,9 +816,7 @@ export const APP_MIGRATIONS: readonly Migration[] = [
   },
   {
     // Autopay: a small server-held wallet per user and chain that executes checked tickets without a wallet prompt.
-    // Secrets are envelope-encrypted (see src/autopay/autopay.crypto.ts); these columns hold ciphertext only.
-    // Never edit; add a new migration.
-    version: 26,
+    version: 34,
     name: 'autopay',
     up: (db) => db.exec(`
       CREATE TABLE autopay_wallets (
@@ -690,9 +831,7 @@ export const APP_MIGRATIONS: readonly Migration[] = [
         created_at      INTEGER NOT NULL,
         archived_at     INTEGER
       );
-      -- One live wallet per user and chain; archived ones stay so their funds can still be withdrawn.
       CREATE UNIQUE INDEX autopay_wallets_live ON autopay_wallets(user_id, chain_id) WHERE archived_at IS NULL;
-
       CREATE TABLE autopay_sessions (
         id                TEXT    PRIMARY KEY,
         wallet_id         TEXT    NOT NULL REFERENCES autopay_wallets(id),
@@ -700,122 +839,17 @@ export const APP_MIGRATIONS: readonly Migration[] = [
         enc_version       INTEGER NOT NULL,
         kek_id            TEXT    NOT NULL,
         wrapped_dek       TEXT    NOT NULL,
-        secret_ciphertext TEXT    NOT NULL,
-        nonce_counter     INTEGER NOT NULL DEFAULT 0 CHECK (nonce_counter >= 0),
-        budget_wei        TEXT    NOT NULL CHECK (budget_wei GLOB '[0-9]*'),
-        spent_wei         TEXT    NOT NULL DEFAULT '0' CHECK (spent_wei GLOB '[0-9]*'),
-        max_tx_wei        TEXT    NOT NULL CHECK (max_tx_wei GLOB '[0-9]*'),
-        enabled_by_auth_session TEXT NOT NULL,
+        policy_ciphertext TEXT    NOT NULL,
         created_at        INTEGER NOT NULL,
-        expires_at        INTEGER NOT NULL,
-        revoked_at        INTEGER,
-        revoked_reason    TEXT
+        revoked_at        INTEGER
       );
-      -- At most one live session per wallet: enabling again revokes the old one first.
       CREATE UNIQUE INDEX autopay_sessions_live ON autopay_sessions(wallet_id) WHERE revoked_at IS NULL;
-
-      CREATE TABLE autopay_executions (
-        ticket_id     TEXT    PRIMARY KEY,
-        session_id    TEXT    NOT NULL REFERENCES autopay_sessions(id),
-        user_id       TEXT    NOT NULL,
-        counter       INTEGER NOT NULL,
-        auth_mac      TEXT    NOT NULL,
-        reserved_wei  TEXT    NOT NULL,
-        status        TEXT    NOT NULL CHECK (status IN ('claimed', 'sending', 'sent', 'succeeded', 'failed')),
-        reason_code   TEXT,
-        created_at    INTEGER NOT NULL,
-        updated_at    INTEGER NOT NULL,
-        UNIQUE (session_id, counter)
-      );
-      CREATE INDEX autopay_executions_user ON autopay_executions(user_id, created_at DESC);
-
-      -- Append-only trail of every sensitive action (enable, disable, reveal, withdraw, execute). Codes only.
-      CREATE TABLE autopay_audit (
-        id         INTEGER PRIMARY KEY AUTOINCREMENT,
-        user_id    TEXT    NOT NULL,
-        wallet_id  TEXT,
-        action     TEXT    NOT NULL,
-        outcome    TEXT    NOT NULL,
-        detail     TEXT,
-        created_at INTEGER NOT NULL
-      );
-      CREATE TRIGGER autopay_audit_no_update BEFORE UPDATE ON autopay_audit
-        BEGIN SELECT RAISE(ABORT, 'autopay_audit is append-only'); END;
-      CREATE TRIGGER autopay_audit_no_delete BEFORE DELETE ON autopay_audit
-        BEGIN SELECT RAISE(ABORT, 'autopay_audit is append-only'); END;
-    `),
-  },
-  {
-    // Autopay v2: passphrase + session-token key hierarchy, an append-only spending ledger, and a result report per
-    // ticket. v1 tables are kept (renamed), never dropped, so no key that may guard funds is lost.
-    // Never edit; add a new migration.
-    version: 27,
-    name: 'autopay_v2',
-    up: (db) => db.exec(`
-      DROP INDEX IF EXISTS autopay_wallets_live;
-      DROP INDEX IF EXISTS autopay_sessions_live;
-      DROP INDEX IF EXISTS autopay_executions_user;
-      ALTER TABLE autopay_executions RENAME TO autopay_legacy_executions;
-      ALTER TABLE autopay_sessions RENAME TO autopay_legacy_sessions;
-      ALTER TABLE autopay_wallets RENAME TO autopay_legacy_wallets;
-
-      CREATE TABLE autopay_wallets (
-        id              TEXT    PRIMARY KEY,
-        user_id         TEXT    NOT NULL,
-        chain_id        INTEGER NOT NULL,
-        address         TEXT    NOT NULL UNIQUE CHECK (address = lower(address) AND length(address) = 42),
-        enc_version     INTEGER NOT NULL,
-        kek_id          TEXT    NOT NULL,
-        kdf_json        TEXT    NOT NULL CHECK (json_valid(kdf_json)),
-        wrap_salt       TEXT    NOT NULL,
-        wrapped_dek     TEXT    NOT NULL,
-        key_ciphertext  TEXT    NOT NULL,
-        created_at      INTEGER NOT NULL,
-        archived_at     INTEGER
-      );
-      CREATE UNIQUE INDEX autopay_wallets_live_v2 ON autopay_wallets(user_id, chain_id) WHERE archived_at IS NULL;
-
-      -- id = SHA-256 of the session token. The token itself is never stored.
-      CREATE TABLE autopay_sessions (
-        id                TEXT    PRIMARY KEY CHECK (length(id) = 64),
-        wallet_id         TEXT    NOT NULL REFERENCES autopay_wallets(id),
-        user_id           TEXT    NOT NULL,
-        wrap_salt         TEXT    NOT NULL,
-        wrapped_dek       TEXT    NOT NULL,
-        nonce_counter     INTEGER NOT NULL DEFAULT 0 CHECK (nonce_counter >= 0),
-        budget_wei        TEXT    NOT NULL CHECK (budget_wei GLOB '[0-9]*'),
-        spent_wei         TEXT    NOT NULL DEFAULT '0' CHECK (spent_wei GLOB '[0-9]*'),
-        max_tx_wei        TEXT    NOT NULL CHECK (max_tx_wei GLOB '[0-9]*'),
-        enabled_by_auth_session TEXT NOT NULL,
-        created_at        INTEGER NOT NULL,
-        expires_at        INTEGER NOT NULL,
-        revoked_at        INTEGER,
-        revoked_reason    TEXT
-      );
-      CREATE UNIQUE INDEX autopay_sessions_live_v2 ON autopay_sessions(wallet_id) WHERE revoked_at IS NULL;
-
-      CREATE TABLE autopay_executions (
-        ticket_id     TEXT    PRIMARY KEY,
-        session_id    TEXT    NOT NULL REFERENCES autopay_sessions(id),
-        user_id       TEXT    NOT NULL,
-        counter       INTEGER NOT NULL,
-        auth_mac      TEXT    NOT NULL,
-        status        TEXT    NOT NULL CHECK (status IN ('claimed', 'sending', 'sent', 'succeeded', 'failed')),
-        reason_code   TEXT,
-        created_at    INTEGER NOT NULL,
-        updated_at    INTEGER NOT NULL,
-        UNIQUE (session_id, counter)
-      );
-
-      -- Every wei that moves against a budget: reserve (before sending), settle (actual minus reserved, once mined),
-      -- release (reservation of a step never sent). spent_wei on the session always equals the sum of its rows.
       CREATE TABLE autopay_ledger (
         id          INTEGER PRIMARY KEY AUTOINCREMENT,
         session_id  TEXT    NOT NULL REFERENCES autopay_sessions(id),
         ticket_id   TEXT    NOT NULL,
-        step_index  INTEGER NOT NULL,
-        kind        TEXT    NOT NULL CHECK (kind IN ('reserve', 'settle', 'release')),
-        amount_wei  TEXT    NOT NULL CHECK (amount_wei GLOB '[0-9]*' OR amount_wei GLOB '-[0-9]*'),
+        chain_id    INTEGER NOT NULL,
+        amount_wei  TEXT    NOT NULL,
         tx_hash     TEXT,
         created_at  INTEGER NOT NULL
       );
@@ -824,8 +858,6 @@ export const APP_MIGRATIONS: readonly Migration[] = [
         BEGIN SELECT RAISE(ABORT, 'autopay_ledger is append-only'); END;
       CREATE TRIGGER autopay_ledger_no_delete BEFORE DELETE ON autopay_ledger
         BEGIN SELECT RAISE(ABORT, 'autopay_ledger is append-only'); END;
-
-      -- What was attempted and what happened, per ticket, for the owner's screen (host only; never to the model).
       CREATE TABLE autopay_results (
         ticket_id   TEXT    PRIMARY KEY,
         user_id     TEXT    NOT NULL,

@@ -89,6 +89,24 @@ function observed(
   };
 }
 
+test('reports payable contract calls without ERC-20 decoding or claiming complete effect coverage', () => {
+  const callIntent = ExecutionIntentSchema.parse({ ...intent, steps: [
+    { kind: 'contract_call', to: token, value: '1000', data: '0xd0e30db0' },
+  ] });
+  const report = buildEoaSimulationReport({
+    simulationId: 'sim-call', intent: callIntent, baseFeePerGas: 1n,
+    before: { ...observed(1_000_000n, 0n, 100n), tokens: [] },
+    after: { ...observed(957_000n, 0n, 101n), tokens: [] },
+    execution: { steps: [{ ...successfulExecution.steps[0]!, kind: 'contract_call' }] },
+    stateRestored: true, durationMs: 10,
+  });
+  assert.equal(report.outcome.allSucceeded, true);
+  assert.equal(report.steps[0]?.kind, 'contract_call');
+  assert.equal(report.checks.balanceChangesExplained, false);
+  assert.ok(report.notices.includes('contract_effects_not_fully_checked'));
+  assert.ok(!report.notices.includes('eth_change_unexplained'));
+});
+
 test('builds a valid factual report with gas and explained balance changes', () => {
   const report = buildEoaSimulationReport({
     simulationId: 'sim-1',

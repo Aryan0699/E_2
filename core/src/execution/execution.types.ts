@@ -5,6 +5,7 @@ import type {
   ExecutionTicketStatus,
 } from '../domain/execution-ticket.js';
 import type { TransactionRequest } from '../domain/transaction-request.js';
+import type { TokenSpending } from './token-spending.js';
 
 /**
  * Narrow dependency interfaces for the execution service. The service never imports SQLite or an RPC client
@@ -31,19 +32,24 @@ export interface ExecutionTicketStore {
     readonly ticketId: string;
     readonly stepIndex: number;
     readonly txHash: string;
+    readonly claimId?: string;
     readonly now?: number;
   }): 'claimed' | 'same' | 'step_taken' | 'hash_used';
   settleStep(input: {
     readonly ticketId: string;
     readonly stepIndex: number;
-    readonly status: Exclude<ExecutionStepStatus, 'submitted'>;
+    readonly status: 'confirmed' | 'reverted' | 'mismatch' | 'failed';
     readonly txHash: string;
-    readonly blockNumber: string;
-    readonly nonce: number;
+    readonly blockNumber: string | null;
+    readonly nonce: number | null;
+    readonly tokenSpending?: TokenSpending;
     readonly reasonCode?: string;
     readonly now?: number;
   }): void;
   releaseStep(ticketId: string, stepIndex: number): void;
+  claimWallet(ticket: ExecutionTicket, stepIndex: number, requestId: string, now: number): { claimId: string } | { blockingTicket: { ticketId: string; stepIndex: number } } | undefined;
+  finishWallet(ticketId: string, stepIndex: number, claimId: string, action: 'skip' | 'release', now: number): boolean;
+  skipPrepared(ticketId: string, reasonCode: string, now: number): void;
 }
 
 export interface VerifyInput {
@@ -77,6 +83,7 @@ export type MismatchField =
 export type Verification =
   | {
     readonly kind: 'confirmed' | 'reverted';
+    readonly tokenSpending?: TokenSpending;
     /** The mined transaction's hash: differs from the reported one when the wallet replaced it (speed up). */
     readonly txHash: `0x${string}`;
     readonly blockNumber: string;

@@ -8,6 +8,9 @@ export interface StageOutcome {
   readonly decision: TraceDecision;
   readonly reasonCode?: string;
   readonly errorCode?: string;
+  readonly status?: string;
+  readonly error?: unknown;
+  readonly originalErrorCode?: string;
 }
 
 /** One stage in progress. `finish` is idempotent: only the first call is logged. */
@@ -33,6 +36,10 @@ export class RunTracer {
     this.#log = log;
     this.#now = now;
     this.#ids = { runId, requestId };
+  }
+
+  get ids(): { readonly runId: string; readonly requestId: string } {
+    return this.#ids;
   }
 
   runStarted(): void {
@@ -77,7 +84,29 @@ export class RunTracer {
         const durationMs = Math.max(0, Math.round(this.#now() - started));
         if (finished) return durationMs;
         finished = true;
-        const line = { ...where, ...outcome, durationMs };
+        const { error, ...restOutcome } = outcome;
+        let errorFields: { errorName?: string; errorCode?: string } = {};
+        if (error !== undefined && error !== null) {
+          if (error instanceof Error) {
+            errorFields = {
+              errorName: error.name || 'Error',
+              ...('code' in error && typeof (error as { code?: unknown }).code === 'string'
+                ? { errorCode: (error as { code: string }).code }
+                : {}),
+            };
+          } else if (typeof error === 'object') {
+            const errObj = error as Record<string, unknown>;
+            errorFields = {
+              errorName: typeof errObj.name === 'string' ? errObj.name : 'Object',
+              ...(typeof errObj.code === 'string' ? { errorCode: errObj.code } : {}),
+            };
+          } else {
+            errorFields = {
+              errorName: typeof error,
+            };
+          }
+        }
+        const line = { ...where, ...restOutcome, ...errorFields, durationMs };
         if (outcome.decision === 'error') this.#log?.warn(line, 'stage finished');
         else this.#log?.info(line, 'stage finished');
         return durationMs;

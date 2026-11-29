@@ -45,7 +45,14 @@ export function getContact(userId: string, name: string): PhonebookContact | und
     'SELECT name, address, created_at, updated_at FROM phonebook_contacts WHERE user_id = ? AND name = ?',
     [userId, name],
   );
-  return row && toContact(row);
+  if (row) return toContact(row);
+  // A spoken or typed contact name may differ only in case. Do not guess if
+  // multiple saved names share the same case-insensitive spelling.
+  const matches = query<Row>(
+    'SELECT name, address, created_at, updated_at FROM phonebook_contacts WHERE user_id = ? AND name = ? COLLATE NOCASE LIMIT 2',
+    [userId, name],
+  );
+  return matches.length === 1 ? toContact(matches[0]!) : undefined;
 }
 
 /** Returns false if the user already has a contact with this name. */

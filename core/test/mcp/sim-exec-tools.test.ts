@@ -9,6 +9,7 @@ import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { closeDatabase, initDatabase } from "../../src/db/index.js";
 import { createExecutionService, type Verification } from "../../src/execution/index.js";
 import { configureHostRuntimes, readHostIdentity } from "../../src/mcp/host_runtime.js";
+import { HOST_META_KEY } from "../../src/mcp/host_context.js";
 import { tools } from "../../src/mcp/registry.js";
 import { resetExecutionStatusRuntimeForTests } from "../../src/mcp/mcp_tools/execution_status.js";
 import {
@@ -283,11 +284,80 @@ test("host identity comes only from the environment, and is required", () => {
   assert.equal(identity.account?.type, "eoa");
 });
 
-test("without host identity the transaction tools stay unconfigured", async () => {
-  const host = configureHostRuntimes({ env: {} });
-  assert.equal(host.enabled, false);
-  const result = await tool("execution_transactions").run({ ticketId: "exec-1" });
-  assert.equal(payload(result)["error"]["code"], "INTERNAL_ERROR");
+test("without a caller (no _meta host, no MCP_HOST_*) every transaction call fails closed", async () => {
+  const host = configureHostRuntimes({
+    env: { ...process.env, APP_DB_PATH: path.join(dir, "app.db") },
+    prepare: async () => {
+      throw new Error("must not be reached");
+    },
+    execution: service(),
+  });
+  assert.equal(host.enabled, true, String(host.reason));
+  assert.equal(host.fallbackIdentity, false);
+  for (const [name, args] of [
+    ["execution_transactions", { ticketId: "exec-1" }],
+    ["simulate_transaction", MODEL_ARGS],
+    ["simulation_result", {}],
+  ] as const) {
+    const result = await tool(name).run(args);
+    assert.equal(result.isError, true, name);
+    assert.equal(payload(result)["error"]["code"], "INTERNAL_ERROR", name);
+  }
+});
+
+test("each call acts for the signed-in user in its _meta, never another", async () => {
+  configureHostRuntimes({
+    env: { ...process.env, APP_DB_PATH: path.join(dir, "app.db") },
+    prepare: async () => {
+      throw new Error("must not be reached");
+    },
+    execution: service(),
+  });
+  const as = (userId: string) => ({
+    _meta: { [HOST_META_KEY]: { userId, chatSessionId: CONTEXT.sessionId, turnId: "turn-1" } },
+  });
+
+  // exec-1 belongs to CONTEXT.userId (proposed earlier in this file).
+  const owner = await tool("execution_transactions").run({ ticketId: "exec-1" }, as(CONTEXT.userId) as never);
+  assert.ok(!owner.isError, JSON.stringify(payload(owner)));
+  assert.equal(payload(owner)["transactions"].length, 3);
+
+  const other = await tool("execution_transactions").run({ ticketId: "exec-1" }, as("someone-else") as never);
+  assert.equal(payload(other)["error"]["code"], "TICKET_NOT_FOUND");
+
+  // A malformed host is refused, not treated as "no host".
+  const broken = await tool("execution_transactions").run(
+    { ticketId: "exec-1" },
+    { _meta: { [HOST_META_KEY]: { userId: "" } } } as never,
+  );
+  assert.equal(payload(broken)["error"]["code"], "INTERNAL_ERROR");
+});
+
+test("the signed-in wallet and chain in _meta override the model's proposal", async () => {
+  const seen: Array<{ account: unknown; chainId: unknown; context: HostContext }> = [];
+  configureHostRuntimes({
+    env: { ...process.env, APP_DB_PATH: path.join(dir, "app.db") },
+    prepare: async (intent, context) => {
+      seen.push({ account: intent["account"], chainId: intent.chainId, context });
+      throw new Error("stop after recording");
+    },
+    execution: service(),
+  });
+  const wallet = "0x2222222222222222222222222222222222222222";
+  await tool("simulate_transaction").run(MODEL_ARGS, {
+    _meta: {
+      [HOST_META_KEY]: {
+        userId: "user-9",
+        chatSessionId: "chat-9",
+        walletAddress: wallet,
+        walletChainId: 11155111,
+      },
+    },
+  } as never);
+  assert.equal(seen.length, 1);
+  assert.deepEqual(seen[0]!.account, { type: "eoa", address: wallet }, "the signed-in wallet wins over the model's");
+  assert.equal(seen[0]!.chainId, 11155111, "the signed-in chain wins over the model's");
+  assert.deepEqual(seen[0]!.context, { userId: "user-9", sessionId: "chat-9", walletId: wallet, source: "USER" });
 });
 
 test("with host identity every transaction tool is configured with the host's context", async () => {

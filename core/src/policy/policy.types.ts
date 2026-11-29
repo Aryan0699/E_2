@@ -1,7 +1,7 @@
 export const ACCOUNT_TYPES = ['eoa', 'simple', 'kernel'] as const;
 export type AccountType = (typeof ACCOUNT_TYPES)[number];
 
-export const OPERATION_KINDS = ['native_transfer', 'erc20_transfer', 'contract_deploy', 'contract_setup'] as const;
+export const OPERATION_KINDS = ['native_transfer', 'erc20_transfer', 'contract_deploy', 'contract_setup', 'contract_call'] as const;
 export type OperationKind = (typeof OPERATION_KINDS)[number];
 
 export type PolicyOutcome = 'ALLOW' | 'USER_APPROVAL' | 'DENY';
@@ -47,13 +47,17 @@ export interface PolicyTask {
   readonly asset: PolicyAsset;
   /** Atomic units, encoded as an unsigned decimal string. */
   readonly amount: string;
+  /** Model-tagged recipients and token amounts, validated against the encoded call. */
+  readonly additionalRecipients?: readonly string[];
+  readonly additionalSpending?: readonly { readonly asset: PolicyAsset; readonly amount: string }[];
   readonly autopay?: AutopayRequest;
 }
 
 export interface PolicyRequest {
   readonly requestId: string;
   readonly userId: string;
-  readonly walletId: string;
+  /** Account address selected for this transaction, normalized for wallet-scoped lookups. */
+  readonly walletAddress: string;
   readonly tasks: readonly PolicyTask[];
 }
 
@@ -69,10 +73,16 @@ export interface GasLimit {
   readonly amount: string;
 }
 
+export interface CustomChain {
+  readonly name: string;
+  readonly chainId: number;
+}
+
 export interface UserConfigurables {
   readonly version: '1';
   readonly supportedOperations: readonly OperationKind[];
   readonly allowedChains: readonly number[];
+  readonly customChains?: readonly CustomChain[] | undefined;
   readonly maximumTransactionAmounts: readonly AssetLimit[];
   readonly maximumPromptAmounts?: readonly AssetLimit[];
   readonly maximumGasCosts: readonly GasLimit[];

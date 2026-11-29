@@ -23,6 +23,7 @@ import {
   Modal,
   shortAddress,
 } from "../components/common/UI";
+import { RequireSession } from "../features/auth/RequireSession";
 
 const blank: Omit<Contact, "id"> = {
   name: "",
@@ -38,6 +39,14 @@ const blankBlock = {
 };
 
 export function PhonebookPage() {
+  return (
+    <RequireSession page="Phonebook">
+      <Phonebook />
+    </RequireSession>
+  );
+}
+
+function Phonebook() {
   const { setPage, setRecipient, notify } = useApp();
   const { data, setData, error, loading, reload } = useResource(
     phonebookService.list,

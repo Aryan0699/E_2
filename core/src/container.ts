@@ -75,7 +75,7 @@ export function createFirewallContainer(config: AppConfig, logger: Logger, optio
   };
 }
 
-/** Reference resolver backed by the vault's tool_resolutions table. */
+/** Reference resolver backed by the unified placeholder vault. */
 export function createReferenceResolver(vault: VaultRepository, tokens: TokenConfig): ReferenceResolver {
   return new ReferenceResolver(vault, tokens);
 }

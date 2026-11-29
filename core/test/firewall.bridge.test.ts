@@ -32,26 +32,28 @@ test('stage 4 placeholders are persisted by core and returned as a safe prompt',
   const first = await firewall.run({
     userId: 'u1',
     sessionId: 's1',
+    walletAddress: '0x1111111111111111111111111111111111111111',
     promptId: 'p1',
     prompt: 'Send 5 ETH to alice.eth and 10 USDC to bob.eth',
   });
   assert.equal(first.verdict, 'ALLOW');
-  assert.equal(first.sanitizedPrompt, 'Send <Number1> ETH to <Eth_name1> and <Number2> USDC to <Eth_name2>');
-  assert.deepEqual(first.placeholders.map((p) => p.placeholder).sort(), ['<Eth_name1>', '<Eth_name2>', '<Number1>', '<Number2>']);
+  assert.equal(first.sanitizedPrompt, 'Send <Placeholder_Number1> ETH to <Placeholder_Eth_name1> and <Placeholder_Number2> USDC to <Placeholder_Eth_name2>');
+  assert.deepEqual(first.placeholders.map((p) => p.placeholder).sort(), ['<Placeholder_Eth_name1>', '<Placeholder_Eth_name2>', '<Placeholder_Number1>', '<Placeholder_Number2>']);
 
-  const second = await firewall.run({ userId: 'u1', sessionId: 's1', promptId: 'p2', prompt: 'Now send 5 more to alice.eth' });
-  assert.equal(second.sanitizedPrompt, 'Now send <Number3> more to <Eth_name3>');
+  const second = await firewall.run({ userId: 'u1', sessionId: 's1', walletAddress: '0x1111111111111111111111111111111111111111', promptId: 'p2', prompt: 'Now send 5 more to alice.eth' });
+  assert.equal(second.sanitizedPrompt, 'Now send <Placeholder_Number3> more to <Placeholder_Eth_name3>');
 
   const rows = vault.listMappings({ userId: 'u1', sessionId: 's1', limit: 100 });
+  assert.ok(rows.every((r) => r.wallet_address === '0x1111111111111111111111111111111111111111'));
   assert.deepEqual(
-    rows.map((r) => [r.table, r.placeholder_name, r.placeholder_value, r.tag, r.prompt_id]).sort(),
+    rows.map((r) => [r.table, r.placeholder_name, r.placeholder_value, r.tag]).sort(),
     [
-      ['personal_placeholders', '<Number1>', '5', 'number', 'p1'],
-      ['personal_placeholders', '<Number2>', '10', 'number', 'p1'],
-      ['personal_placeholders', '<Number3>', '5', 'number', 'p2'],
-      ['web3_placeholders', '<Eth_name1>', 'alice.eth', 'ethereum_name', 'p1'],
-      ['web3_placeholders', '<Eth_name2>', 'bob.eth', 'ethereum_name', 'p1'],
-      ['web3_placeholders', '<Eth_name3>', 'alice.eth', 'ethereum_name', 'p2'],
+      ['placeholders', '<Placeholder_Eth_name1>', 'alice.eth', 'ethereum_name'],
+      ['placeholders', '<Placeholder_Eth_name2>', 'bob.eth', 'ethereum_name'],
+      ['placeholders', '<Placeholder_Eth_name3>', 'alice.eth', 'ethereum_name'],
+      ['placeholders', '<Placeholder_Number1>', '5', 'number'],
+      ['placeholders', '<Placeholder_Number2>', '10', 'number'],
+      ['placeholders', '<Placeholder_Number3>', '5', 'number'],
     ],
   );
 });
@@ -66,7 +68,7 @@ test('a crashed worker fails the in-flight request and is restarted on the next 
   assert.equal((await firewall.health()).worker, 'crashed');
 
   const result = await firewall.run({ userId: 'u1', sessionId: 's1', prompt: 'pay 7 to dave.eth' });
-  assert.equal(result.sanitizedPrompt, 'pay <Number1> to <Eth_name1>');
+  assert.equal(result.sanitizedPrompt, 'pay <Placeholder_Number1> to <Placeholder_Eth_name1>');
 });
 
 test('missing interpreter is reported with a clear startup error', async (t) => {

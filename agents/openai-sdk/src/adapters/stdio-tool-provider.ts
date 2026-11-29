@@ -28,6 +28,12 @@ export class StdioToolProvider implements ToolProvider {
     if (opts.allowedTools.length === 0) throw new Error("StdioToolProvider needs a non-empty allowlist");
     this.allowed = new Set(opts.allowedTools);
     const toolFilter = createMCPToolStaticFilter({ allowed: opts.allowedTools });
+    // The MCP child needs the same Linux session bus to open the encrypted app database.
+    const keyringEnv: Record<string, string> = {};
+    for (const name of ["DBUS_SESSION_BUS_ADDRESS", "XDG_RUNTIME_DIR"] as const) {
+      const value = process.env[name];
+      if (value) keyringEnv[name] = value;
+    }
     this.server = new MCPServerStdio({
       name: opts.name ?? "wallet-tools",
       command: opts.command,
@@ -35,7 +41,9 @@ export class StdioToolProvider implements ToolProvider {
       cwd: path.resolve(opts.cwd),
       clientSessionTimeoutSeconds: 50,
       cacheToolsList: true,
-      ...(opts.env && Object.keys(opts.env).length > 0 ? { env: opts.env } : {}),
+      // The child compiles TypeScript via tsx on start; the SDK's 5 s default is too tight on cold starts.
+      clientSessionTimeoutSeconds: 30,
+      env: { ...keyringEnv, ...opts.env },
       ...(toolFilter ? { toolFilter } : {}),
     });
   }

@@ -76,6 +76,7 @@ class EntityReplacementStage:
                 request.source,
                 span.category,
                 span.normalized_value,
+                request.wallet_address,
             )
 
         try:

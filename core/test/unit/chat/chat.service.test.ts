@@ -23,7 +23,7 @@ const OWNERS = new Map([[CHAT_A, ALICE], [CHAT_A2, ALICE], [CHAT_B, BOB]]);
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-function verdict(v: 'ALLOW' | 'SUSPICIOUS' | 'BLOCK', input: FirewallInput, sanitized = input.prompt.replace(/0x[0-9a-fA-F]{40}/g, '<Public_address1>')): FirewallResult {
+function verdict(v: 'ALLOW' | 'SUSPICIOUS' | 'BLOCK', input: FirewallInput, sanitized = input.prompt.replace(/0x[0-9a-fA-F]{40}/g, '<Placeholder_Public_address1>')): FirewallResult {
   const blocked = v === 'BLOCK';
   return {
     traceId: `trace-${input.promptId}`, promptId: input.promptId!, sessionId: input.sessionId, userId: input.userId,
@@ -52,7 +52,7 @@ function harness(limits: Partial<ChatLimits> = {}): Harness {
   let firewallFn = async (input: FirewallInput) => verdict('ALLOW', input);
   let agentFn = async (text: string, _host: ChatHost, opts: ChatTurnOptions): Promise<ChatTurn> => {
     opts.onEvent({ type: 'planning' });
-    return { status: 'completed', runId: 'run-1', text: `balance of <Public_address1> is 5 ETH (asked: ${text})` };
+    return { status: 'completed', runId: 'run-1', text: `balance of <Placeholder_Public_address1> is 5 ETH (asked: ${text})` };
   };
   const ready = { value: true };
   const waiting = new Set<string>();
@@ -63,21 +63,20 @@ function harness(limits: Partial<ChatLimits> = {}): Harness {
     },
     async cancelWaiting({ chatSessionId }) {
       if (!waiting.delete(chatSessionId)) return null;
-      return { status: 'cancelled', runId: 'run-w', text: 'Cancelled <Public_address1>' };
+      return { status: 'cancelled', runId: 'run-w', text: 'Cancelled <Placeholder_Public_address1>' };
     },
     history: () => [
-      { role: 'user', content: 'balance of <Public_address1>?', createdAt: 1 },
+      { role: 'user', content: 'balance of <Placeholder_Public_address1>?', createdAt: 1 },
       { role: 'assistant', content: 'it has 5 ETH', createdAt: 2 },
     ],
     close: async () => undefined,
   };
   const vault: PlaceholderSource = {
     listMappings: (f) => (f.userId === ALICE && f.sessionId === CHAT_A
-      ? [{ table: 'web3_placeholders', id: 1, user_id: ALICE, session_id: CHAT_A, prompt_id: 'p', source: 'USER',
-        placeholder_name: '<Public_address1>', placeholder_value: '0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045',
-        tag: 'public_address', created_at: 1 }]
+      ? [{ table: 'placeholders', id: 1, user_id: ALICE, session_id: CHAT_A, wallet_address: '', source: 'USER',
+        placeholder_name: '<Placeholder_Public_address1>', placeholder_value: '0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045',
+        tag: 'public_address' }]
       : []),
-    listResolutions: () => [],
   };
   const service = new ChatService({
     runtime,
@@ -92,7 +91,7 @@ function harness(limits: Partial<ChatLimits> = {}): Harness {
       },
       list: (userId) => [...OWNERS].filter(([, owner]) => owner === userId).map(([id], i) => ({
         id,
-        firstMessage: i === 0 ? `balance of <Public_address1>? ${'x'.repeat(80)}` : null,
+        firstMessage: i === 0 ? `balance of <Placeholder_Public_address1>? ${'x'.repeat(80)}` : null,
         messageCount: i === 0 ? 2 : 0,
         createdAt: 1,
         updatedAt: 2 - i,
@@ -125,12 +124,23 @@ describe('ChatService.send', () => {
     assert.deepEqual(types(out), ['chat.accepted', 'status:firewall', 'status:planning', 'chat.answer']);
     assert.equal(h.firewallCalls[0]!.sessionId, CHAT_A); // vault scope = chat
     assert.equal(h.firewallCalls[0]!.promptId, (out[0] as { turnId: string }).turnId); // promptId = turnId
-    assert.equal(h.agentCalls[0]!.text, 'balance of <Public_address1>?'); // no raw address reached the agent
+    assert.equal(h.agentCalls[0]!.text, 'balance of <Placeholder_Public_address1>?'); // no raw address reached the agent
     assert.deepEqual(h.agentCalls[0]!.host.firewall.verdict, 'ALLOW');
     const answer = last(out);
     assert.equal(answer.type, 'chat.answer');
     assert.match((answer as { text: string }).text, /0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045 is 5 ETH/);
     assert.equal(h.runs.listActive(ALICE).length, 0); // lock released
+  });
+
+  test('the verified wallet address reaches the firewall and agent host', async () => {
+    const h = harness();
+    const out: ChatOutbound[] = [];
+    const wallet = '0x1111111111111111111111111111111111111111';
+    await h.service.send(ALICE, CHAT_A, 'send one ETH', (message) => out.push(message), wallet, 31337);
+    assert.equal(last(out).type, 'chat.answer');
+    assert.equal(h.firewallCalls[0]?.walletAddress, wallet);
+    assert.equal(h.agentCalls[0]?.host.walletAddress, wallet);
+    assert.equal(h.agentCalls[0]?.host.walletChainId, 31337);
   });
 
   test('SUSPICIOUS: warns and continues; the agent sees the verdict', async () => {
@@ -218,7 +228,7 @@ describe('ChatService.send', () => {
 
   test('agent asks a question → chat.question (rehydrated)', async () => {
     const h = harness();
-    h.setAgent(async () => ({ status: 'waiting', runId: 'run-q', text: 'Use <Public_address1> as the sender?' }));
+    h.setAgent(async () => ({ status: 'waiting', runId: 'run-q', text: 'Use <Placeholder_Public_address1> as the sender?' }));
     const out = await send(h, ALICE, CHAT_A, 'send some eth');
     assert.deepEqual(last(out), {
       type: 'chat.question', turnId: (out[0] as { turnId: string }).turnId, runId: 'run-q',

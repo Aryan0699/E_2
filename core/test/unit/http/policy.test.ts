@@ -30,7 +30,8 @@ const session = (userId: string, walletId = FIRST_WALLET): Session => ({
 const auth = {
   authenticate(token: string) {
     if (token === 'alice-wallet2') return session('alice', SECOND_WALLET);
-    if (token !== 'alice' && token !== 'bob') throw new AuthError('TOKEN_INVALID');
+    if (token === 'carol-wallet2') return session('carol', SECOND_WALLET);
+    if (token !== 'alice' && token !== 'bob' && token !== 'carol' && token !== 'dave') throw new AuthError('TOKEN_INVALID');
     return session(token);
   },
 } as unknown as Auth;
@@ -95,10 +96,10 @@ test('user-wide limits are shared by this user’s wallets and isolated from ano
   assert.deepEqual(await (await fetch(`${base}/across-wallets`, { headers: headers('alice') })).json(), {
     limits: { ...expected, monthlyTransLimitAcrossWallets: [{ chainId: 31337, asset: 'native', amount: '100' }] },
   });
-  const globalRow = queryOne<{ wallet_id: string }>(
-    'SELECT wallet_id FROM user_policy_configs WHERE user_id = ? AND wallet_id = ?', ['alice', '*'],
+  const globalRow = queryOne<{ wallet_address: string }>(
+    'SELECT wallet_address FROM user_policy_configs WHERE user_id = ? AND wallet_address = ?', ['alice', '*'],
   );
-  assert.deepEqual(globalRow, { wallet_id: '*' });
+  assert.deepEqual(globalRow, { wallet_address: '*' });
   assert.equal(queryOne<{ total: number }>(
     "SELECT count(*) AS total FROM sqlite_master WHERE type = 'table' AND name = 'user_across_wallet_limits'",
   )?.total, 0);
@@ -114,7 +115,7 @@ test('an invalid user-wide update returns a reason and leaves saved limits intac
     ] }),
   });
   assert.equal(failed.status, 422);
-  assert.equal((await failed.json() as { success: boolean; policyId: number }).policyId, 19);
+  assert.equal((await failed.json() as { success: boolean; policyId: number }).policyId, 0);
   assert.deepEqual(await (await fetch(`${base}/across-wallets`, { headers: headers('alice') })).json(), before);
 });
 
@@ -137,18 +138,31 @@ test('partial across-wallet updates cannot put monthly below daily', async () =>
   }
 });
 
-test('first PUT requires a complete policy and saves it only after validation', async () => {
+test('first PUT accepts one optional permission and later accepts the full policy', async () => {
   assert.deepEqual(await (await get('alice')).json(), { policy: null });
-  const incomplete = await put('alice', { allowedChains: [31337] });
-  assert.equal(incomplete.status, 422);
-  assert.equal((await incomplete.json() as { success: boolean }).success, false);
-  assert.deepEqual(await (await get('alice')).json(), { policy: null });
+  const initial = await put('alice', { allowedChains: [31337] });
+  assert.equal(initial.status, 200);
+  assert.deepEqual(await (await get('alice')).json(), { policy: {
+    version: '1', supportedOperations: [], allowedChains: [31337], maximumTransactionAmounts: [],
+    maximumPromptAmounts: [], maximumGasCosts: [], dailySpendingLimits: [], monthlySpendingLimits: [],
+  } });
 
   const saved = await put('alice', fullPolicy);
   assert.equal(saved.status, 200);
   assert.equal((await saved.json() as { success: boolean }).success, true);
   assert.deepEqual(await (await get('alice')).json(), { policy: { version: '1', ...fullPolicy } });
   assert.deepEqual(await (await get('bob')).json(), { policy: null });
+});
+
+test('first save of allowed operations fills other fields without restricting them', async () => {
+  assert.deepEqual(await (await get('carol')).json(), { policy: null });
+  const response = await put('carol', { supportedOperations: ['native_transfer'] });
+  assert.equal(response.status, 200);
+  assert.deepEqual(await (await get('carol')).json(), { policy: {
+    version: '1', supportedOperations: ['native_transfer'], allowedChains: [],
+    maximumTransactionAmounts: [], maximumPromptAmounts: [], maximumGasCosts: [],
+    dailySpendingLimits: [], monthlySpendingLimits: [],
+  } });
 });
 
 test('one user has separate policies for two authenticated wallets', async () => {
@@ -213,29 +227,32 @@ test('valid partial PUT changes only supplied fields; autopay cannot be enabled'
   assert.equal((await put('alice', { autopay: { enabled: true, maximumTransactionAmount: '1' } })).status, 400);
 });
 
-test('the adapter reads the saved user policy and denies users without one', async () => {
+test('the adapter reads saved permissions and allows users without a policy', async () => {
   const engine = createPolicyEngineAdapter({
     getUserPolicy: userPolicyStore.get,
     getAcrossWalletLimits: acrossWalletPolicyStore.get,
     phoneBook: { version: '1', blocked: [] },
     history: { sumSince: () => 0n, sumAcrossWalletsSince: () => 0n },
   });
-  const intent = () => ExecutionIntentSchema.parse({
+  const intent = (walletAddress = FIRST_WALLET) => ExecutionIntentSchema.parse({
     version: '1', requestId: 'policy-http-test', chainId: 31337,
-    account: { type: 'eoa', address: '0x1111111111111111111111111111111111111111' },
+    account: { type: 'eoa', address: walletAddress },
     steps: [{ kind: 'native_transfer', to: '0x2222222222222222222222222222222222222222', value: '9', data: '0x' }],
   });
   const context = (userId: string, walletId = FIRST_WALLET) => ({ userId, walletId, sessionId: 's', source: 'USER' });
   assert.deepEqual(await engine.evaluatePreBatch!(intent(), context('alice')), { allowed: true });
-  assert.deepEqual(await engine.evaluatePreBatch!(intent(), context('alice', SECOND_WALLET)), { allowed: true });
-  assert.deepEqual(await engine.evaluatePreBatch!(intent(), context('alice', '0x4444444444444444444444444444444444444444')), {
-    allowed: false, reasonCode: 'policy_not_configured',
-    message: 'Set up your policy before making a transaction.', policyId: 0,
+  assert.deepEqual(await engine.evaluatePreBatch!(intent(SECOND_WALLET), context('alice', SECOND_WALLET)), { allowed: true });
+  assert.deepEqual(await engine.evaluatePreBatch!(intent('0x4444444444444444444444444444444444444444'), context('alice', '0x4444444444444444444444444444444444444444')), { allowed: true });
+  assert.deepEqual(await engine.evaluatePreBatch!(intent(), context('bob')), { allowed: true });
+  assert.deepEqual(await engine.evaluatePreSimulation({ stepIndex: 1, resolvedIntent: intent() }, context('bob')), { allowed: true });
+  const blockedWithoutPolicy = createPolicyEngineAdapter({
+    getUserPolicy: userPolicyStore.get,
+    getAcrossWalletLimits: acrossWalletPolicyStore.get,
+    getPhoneBook: () => ({ version: '1', blocked: [{ address: '0x2222222222222222222222222222222222222222', reason: 'blocked' }] }),
   });
-  assert.deepEqual(await engine.evaluatePreBatch!(intent(), context('bob')), {
-    allowed: false, reasonCode: 'policy_not_configured',
-    message: 'Set up your policy before making a transaction.', policyId: 0,
-  });
+  const blocked = await blockedWithoutPolicy.evaluatePreSimulation({ stepIndex: 1, resolvedIntent: intent() }, context('bob'));
+  assert.equal(blocked.allowed, false);
+  if (!blocked.allowed) assert.equal(blocked.reasonCode, 'recipient_blocked');
   assert.equal((await put('alice', {
     maximumTransactionAmounts: [{ chainId: 31337, asset: 'native', amount: '8' }],
     maximumPromptAmounts: [{ chainId: 31337, asset: 'native', amount: '8' }],
@@ -245,7 +262,7 @@ test('the adapter reads the saved user policy and denies users without one', asy
   if (!denied.allowed) assert.equal(denied.policyId, 1);
   const sameIntent = intent();
   assert.equal((await engine.evaluatePreBatch!(sameIntent, context('alice'))).allowed, false);
-  assert.equal((await engine.evaluatePreBatch!(sameIntent, context('alice', SECOND_WALLET))).allowed, true);
+  assert.equal((await engine.evaluatePreBatch!(intent(SECOND_WALLET), context('alice', SECOND_WALLET))).allowed, true);
 
   const globalDeny = createPolicyEngineAdapter({
     getUserPolicy: userPolicyStore.get,
@@ -253,7 +270,81 @@ test('the adapter reads the saved user policy and denies users without one', asy
     phoneBook: { version: '1', blocked: [] },
     history: { sumSince: () => 0n, sumAcrossWalletsSince: () => 20n },
   });
-  const acrossDecision = await globalDeny.evaluatePreBatch!(intent(), context('alice', SECOND_WALLET));
+  const acrossDecision = await globalDeny.evaluatePreBatch!(intent(SECOND_WALLET), context('alice', SECOND_WALLET));
   assert.equal(acrossDecision.allowed, false);
   if (!acrossDecision.allowed) assert.equal(acrossDecision.policyId, 24);
+});
+
+test('a single limit can be saved, validated against a later limit, and cleared', async () => {
+  assert.deepEqual(await (await get('bob')).json(), { policy: null });
+  const prompt = [{ chainId: 31337, asset: 'native', amount: '10000000000000000' }];
+  assert.equal((await put('bob', { maximumPromptAmounts: prompt })).status, 200);
+  assert.deepEqual((await (await get('bob')).json() as { policy: { maximumPromptAmounts: unknown } }).policy.maximumPromptAmounts, prompt);
+  const invalid = await put('bob', { dailySpendingLimits: [{ chainId: 31337, asset: 'native', amount: '1' }] });
+  assert.equal(invalid.status, 422);
+  assert.equal((await invalid.json() as { policyId: number }).policyId, 16);
+  assert.deepEqual((await (await get('bob')).json() as { policy: { dailySpendingLimits: unknown } }).policy.dailySpendingLimits, []);
+  assert.equal((await put('bob', { maximumPromptAmounts: [] })).status, 200);
+  assert.deepEqual((await (await get('bob')).json() as { policy: { maximumPromptAmounts: unknown } }).policy.maximumPromptAmounts, []);
+});
+
+test('custom chain names and IDs are stored together and invalid metadata is rejected', async () => {
+  const saved = await put('bob', {
+    allowedChains: [1, 31337], customChains: [{ name: 'Local chain', chainId: 31337 }],
+  });
+  assert.equal(saved.status, 200);
+  const expected = (await (await get('bob')).json() as { policy: { allowedChains: number[]; customChains: unknown } }).policy;
+  assert.deepEqual(expected.allowedChains, [1, 31337]);
+  assert.deepEqual(expected.customChains, [{ name: 'Local chain', chainId: 31337 }]);
+
+  const invalid = await put('bob', { customChains: [{ name: 'Wrong ID', chainId: 42161 }] });
+  assert.equal(invalid.status, 422);
+  assert.equal((await invalid.json() as { policyId: number }).policyId, 19);
+  assert.deepEqual((await (await get('bob')).json() as { policy: { customChains: unknown } }).policy.customChains, expected.customChains);
+
+  assert.equal((await put('bob', { allowedChains: [1] })).status, 200);
+  assert.deepEqual((await (await get('bob')).json() as { policy: { customChains: unknown } }).policy.customChains, []);
+});
+
+test('monthly across-wallet cap checks every wallet and rejects changes from either PUT route', async () => {
+  const limit = (amount: string) => [{ chainId: 31337, asset: 'native', amount }];
+  assert.equal((await put('carol', {
+    maximumTransactionAmounts: limit('8'), maximumPromptAmounts: limit('10'),
+    dailySpendingLimits: limit('12'), monthlySpendingLimits: limit('20'),
+  })).status, 200);
+  assert.equal((await put('carol-wallet2', { dailySpendingLimits: limit('15'), monthlySpendingLimits: limit('20') })).status, 200);
+
+  const tooLow = await fetch(`${base}/across-wallets`, {
+    method: 'PUT', headers: headers('carol'), body: JSON.stringify({ monthlyTransLimitAcrossWallets: limit('14') }),
+  });
+  assert.equal(tooLow.status, 422);
+  const rejection = await tooLow.json() as { policyId: number; reason: string };
+  assert.equal(rejection.policyId, 30);
+  assert.match(rejection.reason, new RegExp(SECOND_WALLET));
+  assert.deepEqual(await (await fetch(`${base}/across-wallets`, { headers: headers('carol') })).json(), { limits: null });
+
+  assert.equal((await fetch(`${base}/across-wallets`, {
+    method: 'PUT', headers: headers('carol'), body: JSON.stringify({ monthlyTransLimitAcrossWallets: limit('15') }),
+  })).status, 200);
+  const walletBefore = await (await get('carol')).json();
+  const walletRejected = await put('carol', { dailySpendingLimits: limit('16') });
+  assert.equal(walletRejected.status, 422);
+  assert.equal((await walletRejected.json() as { policyId: number }).policyId, 30);
+  assert.deepEqual(await (await get('carol')).json(), walletBefore);
+});
+
+test('monthly wallet cap rejects a higher prompt or transaction cap on first save', async () => {
+  const limit = (amount: string) => [{ chainId: 31337, asset: 'native', amount }];
+  const prompt = await put('dave', { maximumPromptAmounts: limit('10'), monthlySpendingLimits: limit('9') });
+  assert.equal(prompt.status, 422);
+  assert.equal((await prompt.json() as { policyId: number }).policyId, 28);
+  assert.deepEqual(await (await get('dave')).json(), { policy: null });
+
+  const transaction = await put('dave', { maximumTransactionAmounts: limit('10'), monthlySpendingLimits: limit('9') });
+  assert.equal(transaction.status, 422);
+  assert.equal((await transaction.json() as { policyId: number }).policyId, 29);
+  assert.deepEqual(await (await get('dave')).json(), { policy: null });
+  assert.equal((await put('dave', {
+    maximumTransactionAmounts: limit('10'), maximumPromptAmounts: limit('10'), monthlySpendingLimits: limit('10'),
+  })).status, 200);
 });

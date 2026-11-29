@@ -15,10 +15,11 @@ for (const tool of tools) {
   );
 }
 
-// Trusted host context for the orchestrator, simulation and execution tools (stderr only: stdout carries the protocol).
-const host = configureHostRuntimes();
+// Orchestrator, simulation and execution tools: the caller comes with each call (stderr only: stdout is the protocol).
+const host = configureHostRuntimes({ warmUpFirewall: true });
 if (host.enabled) {
-  console.error(`wallet-tools: transaction tools enabled (${TRANSACTION_TOOLS.join(", ")})`);
+  const who = host.fallbackIdentity ? "per-call user, else MCP_HOST_*" : "per-call signed-in user only";
+  console.error(`wallet-tools: transaction tools enabled (${TRANSACTION_TOOLS.join(", ")}; identity: ${who})`);
 } else {
   console.error(`wallet-tools: transaction tools disabled: ${host.reason}`);
 }

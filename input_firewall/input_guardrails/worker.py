@@ -140,8 +140,8 @@ def _instrument_stages(pipeline) -> None:
 def _build_pipeline(settings: Settings, worker: WorkerSettings, channel: StdioChannel):
     """Construct components one by one so a failure names the exact component."""
     from input_guardrails.adapters.entity_detector.presidio_detector import PresidioDetector
-    from input_guardrails.adapters.injection_classifier.horizon_classifier import (
-        HorizonInjectionClassifier,
+    from input_guardrails.adapters.injection_classifier.prompt_guard_classifier import (
+        PromptGuardClassifier,
     )
     from input_guardrails.audit.audit_logger import AuditLogger
     from input_guardrails.core.pipeline import GuardrailPipeline
@@ -168,7 +168,7 @@ def _build_pipeline(settings: Settings, worker: WorkerSettings, channel: StdioCh
         return value
 
     try:
-        classifier = step('injection_classifier', lambda: HorizonInjectionClassifier(settings))
+        classifier = step('injection_classifier', lambda: PromptGuardClassifier(settings))
         detector = step('entity_detector', lambda: PresidioDetector(settings))
         audit = step('audit_logger', lambda: AuditLogger(settings))
         vault = step('vault', lambda: IpcVault(
@@ -229,6 +229,7 @@ def _handle(pipeline, components: dict, message: dict) -> tuple[dict | None, str
             prompt=params.get('prompt'),
             source=params.get('source'),
             user_id=params.get('user_id'),
+            wallet_address=params.get('wallet_address'),
         )
         _log(logging.INFO, 'process finished', prompt_id=response.prompt_id,
              trace_id=response.trace_id, verdict=response.verdict,
@@ -260,13 +261,38 @@ def main() -> int:
     os.dup2(2, 1)
     sys.stdout = sys.stderr
 
+    # Windows: loading native extension DLLs (numpy/spaCy) deadlocks while another
+    # thread is blocked in a synchronous read on the stdin pipe. Load them before the
+    # channel's reader thread starts. Missing modules are reported later by the components.
+    if sys.platform == 'win32':
+        for name in ('numpy', 'spacy', 'presidio_analyzer', 'torch', 'transformers'):
+            try:
+                __import__(name)
+            except Exception:
+                pass
+
     requests: queue.Queue = queue.Queue()
 
     def on_close(reason: str) -> None:
         _log(logging.INFO, 'ipc channel closed', reason=reason)
         requests.put(None)
 
-    channel = StdioChannel(sys.stdin.buffer, protocol_out,
+    protocol_in = sys.stdin.buffer
+    if sys.platform == 'win32':
+        # Windows: a child process (the model worker, started via multiprocessing) inherits
+        # the std handles and freezes at startup on the stdin pipe while our reader thread
+        # has a blocking read pending on it. Read the protocol from a private, non-inheritable
+        # duplicate and point the process's real stdin (fd 0 and the Win32 std handle) at NUL.
+        import ctypes
+        import msvcrt
+        protocol_in = os.fdopen(os.dup(0), 'rb')
+        null_fd = os.open(os.devnull, os.O_RDONLY)
+        os.dup2(null_fd, 0)
+        os.close(null_fd)
+        ctypes.windll.kernel32.SetStdHandle(-10, msvcrt.get_osfhandle(0))  # STD_INPUT_HANDLE
+        sys.stdin = open(os.devnull, 'r')
+
+    channel = StdioChannel(protocol_in, protocol_out,
                            max_message_bytes=worker_settings.max_message_bytes,
                            on_request=requests.put, on_close=on_close)
     channel.start()

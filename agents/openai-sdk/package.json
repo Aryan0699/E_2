@@ -8,13 +8,7 @@
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "start": "node --env-file-if-exists=.env --import tsx src/index.ts",
-    "test:step1": "node --env-file-if-exists=.env --import tsx scripts/step1-hello.ts",
-    "test:step2": "node --env-file-if-exists=.env --import tsx scripts/step2-executor.ts",
-    "test:step3": "node --env-file-if-exists=.env --import tsx scripts/step3-planner.ts",
-    "test:step4": "node --env-file-if-exists=.env --import tsx scripts/step4-orchestrator.ts",
-    "test:step5": "node --env-file-if-exists=.env --import tsx scripts/step5-sqlite.ts",
-    "test:offline": "node --env-file-if-exists=.env --import tsx scripts/offline-checks.ts"
+    "test:minimal": "node --import tsx scripts/minimal.test.ts"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.2",

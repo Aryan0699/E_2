@@ -25,7 +25,7 @@ ALLOW verdict as downstream authorization.
 ## 2. Public contract
 
 ```python
-process(prompt_id, session_id, prompt, source, user_id) -> GuardrailResponse
+process(prompt_id, session_id, prompt, source, user_id, wallet_address=None) -> GuardrailResponse
 ```
 
 | Field | Requirement |
@@ -35,6 +35,7 @@ process(prompt_id, session_id, prompt, source, user_id) -> GuardrailResponse
 | `prompt` | String, default maximum 65,536 UTF-8 bytes |
 | `source` | Exactly `USER` or `EXTERNAL` |
 | `user_id` | Authenticated non-empty string, default maximum 1,024 UTF-8 bytes |
+| `wallet_address` | Optional verified EVM address; core supplies it for authenticated chat |
 
 The application MUST assign `source`; prompt text cannot change it. Invalid API types
 MAY raise a safe `GuardrailError`. Security/runtime failures after validation MUST
@@ -104,30 +105,32 @@ EXTERNAL text MUST NOT enter history.
 Known deviation: a valid BIP39 phrase split across narrative-prefixed turns may not
 be assembled. This remains tracked by `STATEFUL_SCENARIOS_012`.
 
-## 6. Stage 3 — Horizon injection classification
+## 6. Stage 3 — Llama Prompt Guard 2 classification
 
 Stage 3 MUST receive the Stage-4 masked visible view plus every masked decoded view.
 Unmasked surrounding instructions MUST remain visible. Stage 3 MUST run locally
-using the pinned Horizon checkpoint.
+using the locally verified Llama Prompt Guard 2 86M checkpoint.
 
 The adapter MUST verify:
 
 - immutable revision and SHA-256 model manifest;
 - exact supported dependency versions;
 - complete safetensors weight loading;
-- SAFE/INJECTION labels;
-- ModernBERT layout, attention windows, normalization, and initialized rotary
-  frequency buffers;
+- BENIGN/MALICIOUS labels (or the model's equivalent LABEL_0/LABEL_1 mapping);
+- DeBERTa v2 architecture and two-class classifier head;
 - finite scores in `[0, 1]`.
 
 Classification MUST cover the full input using overlapping token windows, default
-2,048 tokens with 256 overlap and at most 64 aggregate windows. The final score MUST
-be the maximum INJECTION softmax probability across every window and decoded view.
+512 tokens with 64 overlap and at most 64 aggregate windows. The final score MUST
+be the maximum MALICIOUS softmax probability across every window and decoded view.
 
 | Source | ALLOW | SUSPICIOUS | BLOCK |
 |---|---:|---:|---:|
-| USER | `< 0.50` | `0.50 <= score < 0.75` | `>= 0.75` |
-| EXTERNAL | `< 0.30` | `0.30 <= score < 0.50` | `>= 0.50` |
+| USER | `< 0.50` | `>= 0.50` and `< 0.70` | `>= 0.70` |
+| EXTERNAL | `< 0.30` | `>= 0.30` and `< 0.50` | `>= 0.50` |
+
+The classifier blocks when its source-specific blocking threshold is reached.
+Other stages retain their BLOCK behavior.
 
 BLOCK MUST prevent the Stage-4 commit and all mapping writes. Timeout, crash,
 incompatible runtime, incomplete coverage, or invalid output MUST also block at Stage 3.
@@ -142,13 +145,13 @@ Stage-4 commit MUST run only for ALLOW and SUSPICIOUS.
 
 | Tag | Placeholder form |
 |---|---|
-| `ethereum_name` | `<Eth_name1>` |
-| `contact_name` | `<Contact_name1>` |
-| `phone_number` | `<Phone_number1>` |
-| `email_id` | `<Email_id1>` |
-| `public_address` | `<Public_address1>` |
-| `transaction_hash` | `<Transaction_hash1>` |
-| `number` | `<Number1>` |
+| `ethereum_name` | `<Placeholder_Eth_name1>` |
+| `contact_name` | `<Placeholder_Contact_name1>` |
+| `phone_number` | `<Placeholder_Phone_number1>` |
+| `email_id` | `<Placeholder_Email_id1>` |
+| `public_address` | `<Placeholder_Public_address1>` |
+| `transaction_hash` | `<Placeholder_Transaction_hash1>` |
+| `number` | `<Placeholder_Number1>` |
 
 The detector MUST validate/normalize ENS names, Ethereum addresses, transaction
 hashes, emails, and phones. Contact names MAY come from local PERSON NER or configured
@@ -169,17 +172,17 @@ Therefore digits inside a higher-priority span MUST NOT also become generic numb
 The mapping identity MUST be:
 
 ```text
-(user_id, session_id, source, category, normalized_value)
+(user_id, session_id, wallet_address, category, normalized_value)
 ```
 
 Requirements:
 
 - every category starts at index 1 for a new session scope;
 - category counters are independent;
-- repeated normalized values across prompts in one session use one placeholder and one row;
-- retrying or continuing a session reuses stored values;
+- repeated normalized values within one request use one placeholder and one row;
+- retries allocate a new placeholder because prompt IDs are not stored;
 - a new prompt ID continues each category counter;
-- different users, sessions, sources, and categories are isolated;
+- different users, sessions, and categories have separate counters;
 - newly introduced values under an existing session continue from the stored maximum.
 
 Encoded segments containing protected entities MUST be sanitized and their visible
@@ -192,7 +195,7 @@ All accepted mappings MUST be resolved and inserted atomically in the Stage-4 co
 A storage, schema, constraint, or source-rewrite failure MUST block without returning
 sanitized text. Rejected prompts MUST NOT write mappings or advance counters.
 
-## 8. Encrypted vault schema v4
+## 8. Encrypted vault schema v7
 
 Default path: `input_guardrails/data/vault_v2.db`.
 
@@ -200,60 +203,41 @@ The vault MUST use SQLCipher with a random 32-byte key stored only in an approve
 credential backend. Plain SQLite/key fallback is forbidden. Missing key material for
 an existing database MUST fail closed.
 
-Exactly two Stage-4 mapping tables and one resolver table are permitted:
+One mapping table and one counter table are used:
 
 ```text
-web3_placeholders
-personal_placeholders
-tool_resolutions
+placeholders
+session_placeholder_counters
 ```
 
-Both Stage-4 mapping tables contain:
+The Stage-4 mapping table contains exactly:
 
 ```text
-id
 user_id
 session_id
-prompt_id
-source
-placeholder_name
-placeholder_value
-tag
-created_at
+wallet_address
+placeholder
+value
 ```
 
-`tool_resolutions` contains:
+Phonebook resolution writes new public-address placeholders to `placeholders`.
+Existing version 6 resolution rows migrate into the same table.
 
-```text
-id
-user_id
-session_id
-source
-source_placeholder
-resolved_placeholder
-resolved_value
-tag
-resolver
-created_at
-```
+The placeholder prefix identifies the category. USER rows carry the authenticated
+wallet address; EXTERNAL rows have a NULL wallet address.
 
-`web3_placeholders` allows `ethereum_name`, `public_address`, and `transaction_hash`.
-`personal_placeholders` allows `number`, `phone_number`, `contact_name`, and
-`email_id`.
+The primary key MUST enforce, within one user and session:
 
-Unique indexes MUST enforce, within the complete scope and tag:
-
-- one row per `placeholder_name`;
-- one row per normalized `placeholder_value`.
+- one row per `placeholder` name. Equal values may receive new names on retries.
 
 Allocation and resolution writes MUST use short `BEGIN IMMEDIATE` transactions so
 concurrent connections return consistent mappings. Database mode MUST be `0600` and
 its directory `0700` on supported POSIX systems. Ordinary SQLite MUST be unable to
 read it.
 
-Older schemas are incompatible and MUST NOT be silently migrated. The historical
-`vault_v2.db` filename is retained for path/keyring compatibility; `PRAGMA
-user_version` is the authoritative schema version and MUST equal 4.
+Unambiguous v5 mappings are migrated atomically; duplicate names across old source
+scopes fail closed. The historical `vault_v2.db` filename is retained for
+path/keyring compatibility; `PRAGMA user_version` MUST equal 6 after opening.
 
 ## 9. Response contract
 
@@ -328,13 +312,13 @@ A conforming implementation MUST verify:
 
 - five-field API validation and identifier limits;
 - exact four-stage ordering;
-- secret blocks before Horizon;
+- secret blocks before Prompt Guard 2;
 - injection blocks before Presidio/database writes;
 - SUSPICIOUS continues through Stage 4 and requires review;
 - all seven entity categories and overlap precedence;
-- repeated-value reuse and independent per-category indexes;
-- cross-prompt reuse within a session and user/session/source isolation;
-- three SQLCipher tables, constraints, indexes, permissions, and ordinary-
+- repeated-value deduplication within a request and independent per-category indexes;
+- new names across prompts and user/session isolation;
+- two SQLCipher tables, constraints, indexes, permissions, and ordinary-
   SQLite rejection;
 - consistent concurrent allocation;
 - safe block reasons and BLOCK output omission;

@@ -1,100 +1,223 @@
-import assert from "node:assert/strict";
-import { afterEach, test } from "node:test";
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import { afterEach, test } from 'node:test';
+import { createVaultContainer } from '../../src/container.js';
+import { closeDatabase, initDatabase } from '../../src/db/index.js';
+import { tools } from '../../src/mcp/registry.js';
+import { configureResolveMcpRuntime, productionContactLookup, resetResolveMcpRuntimeForTests, resolveMcp } from '../../src/mcp/mcp_tools/resolve.js';
+import { addContact } from '../../src/phonebook/database.js';
+import type { MappingRow } from '../../src/repositories/vault/index.js';
+import { StaticKeyProvider, tempDir, testConfig, testLogger } from '../helpers.js';
 
-import { tools } from "../../src/mcp/registry.js";
-import {
-  configureResolveMcpRuntime,
-  resetResolveMcpRuntimeForTests,
-} from "../../src/mcp/mcp_tools/resolve.js";
-import {
-  Category,
-  Source,
-  type ResolveResponse,
-} from "../../src/tools/resolve_tool/src/types.js";
+afterEach(resetResolveMcpRuntimeForTests);
+const wallet = '0x1111111111111111111111111111111111111111';
+const recipient = '0x2222222222222222222222222222222222222222';
+const saved: MappingRow = {
+  table: 'placeholders', id: 1, user_id: 'u1', session_id: 's1', wallet_address: wallet,
+  source: 'USER', placeholder_name: '<Placeholder_Contact_name1>', placeholder_value: 'Aryan', tag: 'contact_name',
+};
 
-afterEach(() => resetResolveMcpRuntimeForTests());
-
-test("registry exposes resolve and never exposes trusted execution lookup", () => {
-  assert.ok(tools.some((tool) => tool.name === "resolve"));
-  assert.ok(!tools.some((tool) => tool.name === "lookupForExecution"));
-});
-
-test("resolve injects trusted host context and returns only the opaque result", async () => {
-  let receivedArguments: unknown;
-  let receivedContext: unknown;
-  const response: ResolveResponse = {
-    requestId: "request-1",
-    status: "SUCCESS",
-    placeholder: "<Contact_name1>",
-    tag: Category.CONTACT_NAME,
-    resolvedPlaceholder: "<Resolved1>",
-    resolver: "phonebook",
-    unresolvedReason: null,
-    warnings: [],
-    errorCode: null,
-  };
-
+function setup() {
+  const writes: string[] = [];
   configureResolveMcpRuntime({
-    resolver: {
-      async call(args, context) {
-        receivedArguments = args;
-        receivedContext = context;
-        return response;
+    getIdentity: () => ({ userId: 'u1', sessionId: 's1', walletAddress: wallet }),
+    getContact: (userId, name) => userId === 'u1' && ['Aryan', 'Riddhi'].includes(name) ? { address: recipient } : undefined,
+    getVault: () => ({
+      findMappingsByName: (scope, names) => scope.userId === 'u1' && scope.sessionId === 's1' && names.includes(saved.placeholder_name) ? [saved] : [],
+      addPhonebookAddress: (scope, connectedWallet, address) => {
+        assert.equal(scope.userId, 'u1');
+        assert.equal(connectedWallet, wallet);
+        assert.equal(address, recipient);
+        writes.push(address);
+        return `<Placeholder_Public_address${writes.length}>`;
       },
-    },
-    getContext: () => ({
-      userId: "trusted-user",
-      sessionId: "trusted-session",
-      source: Source.USER,
     }),
   });
+  return writes;
+}
 
-  const tool = tools.find((candidate) => candidate.name === "resolve");
-  assert.ok(tool);
-  const result = await tool.run({
-    placeholder: "<Contact_name1>",
-    tag: Category.CONTACT_NAME,
-  });
-
-  assert.deepEqual(receivedArguments, {
-    placeholder: "<Contact_name1>",
-    tag: Category.CONTACT_NAME,
-  });
-  assert.deepEqual(receivedContext, {
-    userId: "trusted-user",
-    sessionId: "trusted-session",
-    source: Source.USER,
-  });
-
-  const text = result.content[0]?.type === "text" ? result.content[0].text : "";
-  assert.match(text, /<Resolved1>/);
-  assert.doesNotMatch(text, /0x[a-fA-F0-9]{40}/);
+test('registry exposes the phonebook resolve tool', () => {
+  assert.ok(tools.some((tool) => tool.name === 'resolve'));
 });
 
-test("model-supplied context fields are rejected before the resolver is called", async () => {
-  let called = false;
-  configureResolveMcpRuntime({
-    resolver: {
-      async call() {
-        called = true;
-        throw new Error("must not be called");
-      },
-    },
-    getContext: () => ({
-      userId: "trusted-user",
-      sessionId: "trusted-session",
-      source: Source.USER,
-    }),
+test('plain and contact-placeholder names get a public-address placeholder', async () => {
+  const writes = setup();
+  assert.deepEqual(await resolveMcp({ name: 'Riddhi' }), {
+    status: 'SUCCESS', placeholder: '<Placeholder_Public_address1>',
+    message: 'This is the resolved public address for Riddhi. Use <Placeholder_Public_address1> instead of Riddhi.',
   });
-
-  const tool = tools.find((candidate) => candidate.name === "resolve");
-  assert.ok(tool);
-  const result = await tool.run({
-    placeholder: "<Contact_name1>",
-    tag: Category.CONTACT_NAME,
-    userId: "attacker-selected-user",
+  assert.deepEqual(await resolveMcp({ name: '<Placeholder_Contact_name1>' }), {
+    status: 'SUCCESS', placeholder: '<Placeholder_Public_address2>',
+    message: 'This is the resolved public address for <Placeholder_Contact_name1>. Use <Placeholder_Public_address2> instead of <Placeholder_Contact_name1>.',
   });
+  assert.equal(writes.length, 2);
+});
 
-  assert.equal(called, false);
+test('missing names and other placeholder categories never write', async () => {
+  const writes = setup();
+  assert.deepEqual(await resolveMcp({ name: 'Nobody' }), {
+    status: 'NOT_FOUND', message: 'No such name found in phonebook, ask user explicitly the wallet address or ens name',
+  });
+  assert.deepEqual(await resolveMcp({ name: '<Placeholder_Number1>' }), {
+    status: 'UNSUPPORTED_INPUT', message: 'This tool only resolves a user name to its address if it exists in the phonebook.',
+  });
+  assert.equal(writes.length, 0);
+});
+
+test('model cannot provide trusted identity fields', async () => {
+  setup();
+  const tool = tools.find((candidate) => candidate.name === 'resolve')!;
+  const result = await tool.run({ name: 'Aryan', userId: 'other-user' });
   assert.equal(result.isError, true);
+});
+
+test('real encrypted app phonebook and vault share the resolved address flow', async (t) => {
+  const dir = tempDir(t);
+  const config = testConfig({ APP_DB_PATH: path.join(dir, 'app.db'), VAULT_DB_PATH: path.join(dir, 'vault.db') });
+  initDatabase({ config, logger: testLogger(config), keyProvider: new StaticKeyProvider() });
+  t.after(closeDatabase);
+  const container = createVaultContainer(config, testLogger(config), { keyProvider: new StaticKeyProvider() });
+  t.after(() => container.close());
+  addContact('u1', { name: 'Aryan', address: recipient });
+  container.vault.resolveMappings([{
+    userId: 'u1', sessionId: 's1', promptId: 'p1', source: 'USER', category: 'contact_name',
+    walletAddress: wallet, normalizedValue: 'Aryan',
+  }]);
+  configureResolveMcpRuntime({
+    getIdentity: () => ({ userId: 'u1', sessionId: 's1', walletAddress: wallet }),
+    getContact: productionContactLookup,
+    getVault: () => container.vault,
+  });
+  assert.deepEqual(await resolveMcp({ name: '<Placeholder_Contact_name1>' }),
+    { status: 'SUCCESS', placeholder: '<Placeholder_Public_address1>',
+      message: 'This is the resolved public address for <Placeholder_Contact_name1>. Use <Placeholder_Public_address1> instead of <Placeholder_Contact_name1>.' });
+  assert.deepEqual(await resolveMcp({ name: 'aryan' }),
+    { status: 'SUCCESS', placeholder: '<Placeholder_Public_address2>',
+      message: 'This is the resolved public address for aryan. Use <Placeholder_Public_address2> instead of aryan.' });
+  assert.deepEqual(container.vault.queryReadOnly(
+    'SELECT user_id, session_id, wallet_address, placeholder, value FROM placeholders WHERE placeholder=?',
+    ['<Placeholder_Public_address1>'],
+  ), [{ user_id: 'u1', session_id: 's1', wallet_address: wallet, placeholder: '<Placeholder_Public_address1>', value: recipient }]);
+  assert.equal(container.vault.countRows().placeholders, 3);
+});
+
+test('ENS: resolves valid .eth domain using resolveEns', async () => {
+  const writes: string[] = [];
+  const ensAddress = '0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045';
+  configureResolveMcpRuntime({
+    getIdentity: () => ({ userId: 'u1', sessionId: 's1', walletAddress: wallet }),
+    getContact: () => undefined,
+    getVault: () => ({
+      findMappingsByName: () => [],
+      addPhonebookAddress: (scope, connectedWallet, address) => {
+        writes.push(address);
+        return `<Placeholder_Public_address${writes.length}>`;
+      },
+    }),
+    resolveEns: async (name) => {
+      assert.equal(name, 'vitalik.eth');
+      return { address: ensAddress, isChainSpecific: false };
+    },
+  });
+
+  const res = await resolveMcp({ name: 'vitalik.eth' });
+  assert.deepEqual(res, {
+    status: 'SUCCESS',
+    placeholder: '<Placeholder_Public_address1>',
+    message: 'This is the resolved public address for vitalik.eth. Use <Placeholder_Public_address1> instead of vitalik.eth.',
+  });
+  assert.equal(writes.length, 1);
+});
+
+test('ENS: unmasks <Placeholder_Eth_nameN> and resolves', async () => {
+  const writes: string[] = [];
+  const ethSaved: MappingRow = {
+    table: 'placeholders', id: 2, user_id: 'u1', session_id: 's1', wallet_address: wallet,
+    source: 'USER', placeholder_name: '<Placeholder_Eth_name1>', placeholder_value: 'alice.eth', tag: 'ethereum_name',
+  };
+  configureResolveMcpRuntime({
+    getIdentity: () => ({ userId: 'u1', sessionId: 's1', walletAddress: wallet }),
+    getContact: () => undefined,
+    getVault: () => ({
+      findMappingsByName: (scope, names) => names.includes(ethSaved.placeholder_name) ? [ethSaved] : [],
+      addPhonebookAddress: (scope, connectedWallet, address) => {
+        writes.push(address);
+        return `<Placeholder_Public_address${writes.length}>`;
+      },
+    }),
+    resolveEns: async (name) => {
+      assert.equal(name, 'alice.eth');
+      return { address: recipient, isChainSpecific: false };
+    },
+  });
+
+  const res = await resolveMcp({ name: '<Placeholder_Eth_name1>' });
+  assert.deepEqual(res, {
+    status: 'SUCCESS',
+    placeholder: '<Placeholder_Public_address1>',
+    message: 'This is the resolved public address for <Placeholder_Eth_name1>. Use <Placeholder_Public_address1> instead of <Placeholder_Eth_name1>.',
+  });
+});
+
+test('ENS: handles destination chain-specific vs L1 fallback notices', async () => {
+  let queriedChainId: number | undefined;
+  configureResolveMcpRuntime({
+    getIdentity: () => ({ userId: 'u1', sessionId: 's1', walletAddress: wallet }),
+    getContact: () => undefined,
+    getVault: () => ({
+      findMappingsByName: () => [],
+      addPhonebookAddress: () => '<Placeholder_Public_address1>',
+    }),
+    resolveEns: async (name, opts) => {
+      queriedChainId = opts?.targetChainId;
+      return { address: recipient, isChainSpecific: false }; // fallback
+    },
+  });
+
+  const res = await resolveMcp({ name: 'bob.eth', chainId: 42161 });
+  assert.equal(queriedChainId, 42161);
+  assert.equal(res.status, 'SUCCESS');
+  assert.ok(res.message?.includes('using Ethereum L1 address as fallback for chain 42161'));
+});
+
+test('ENS: strict namespace prevents contact alias matching on domain input', async () => {
+  let ensCalled = false;
+  configureResolveMcpRuntime({
+    getIdentity: () => ({ userId: 'u1', sessionId: 's1', walletAddress: wallet }),
+    getContact: () => ({ address: '0x3333333333333333333333333333333333333333' }), // contact named vitalik.eth
+    getVault: () => ({
+      findMappingsByName: () => [],
+      addPhonebookAddress: () => '<Placeholder_Public_address1>',
+    }),
+    resolveEns: async () => {
+      ensCalled = true;
+      return { address: recipient, isChainSpecific: false };
+    },
+  });
+
+  const res = await resolveMcp({ name: 'vitalik.eth' });
+  assert.equal(ensCalled, true);
+  assert.equal(res.status, 'SUCCESS');
+});
+
+test('ENS: surfaces NOT_FOUND, INVALID_NAME, and RPC_ERROR cleanly', async () => {
+  configureResolveMcpRuntime({
+    getIdentity: () => ({ userId: 'u1', sessionId: 's1', walletAddress: wallet }),
+    getContact: () => undefined,
+    getVault: () => ({ findMappingsByName: () => [], addPhonebookAddress: () => '' }),
+    resolveEns: async (name) => {
+      if (name === 'notfound.eth') return { address: null, isChainSpecific: false };
+      if (name === 'invalid.eth') return { address: null, isChainSpecific: false, error: 'INVALID_NAME' };
+      return { address: null, isChainSpecific: false, error: 'RPC_ERROR' };
+    },
+  });
+
+  const nf = await resolveMcp({ name: 'notfound.eth' });
+  assert.equal(nf.status, 'NOT_FOUND');
+
+  const inv = await resolveMcp({ name: 'invalid.eth' });
+  assert.equal(inv.status, 'INVALID_NAME');
+
+  const rpc = await resolveMcp({ name: 'error.eth' });
+  assert.equal(rpc.status, 'RPC_ERROR');
 });

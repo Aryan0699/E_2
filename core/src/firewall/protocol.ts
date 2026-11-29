@@ -72,6 +72,7 @@ export const VaultResolveParams = z.object({
         normalized_value: z.string(),
         /** Exact text the user typed; optional because older workers do not send it. */
         display_value: z.string().max(256).optional(),
+        wallet_address: z.string().nullable().optional(),
       }),
     )
     .max(4096),

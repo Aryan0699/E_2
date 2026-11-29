@@ -9,12 +9,13 @@ export type TicketStatus =
   | 'awaiting_approval'
   | 'approved'
   | 'executing'
+  | 'partially_succeeded'
   | 'succeeded'
   | 'failed'
   | 'rejected'
   | 'expired';
 
-export const FINAL_STATUSES: ReadonlySet<TicketStatus> = new Set(['succeeded', 'failed', 'rejected', 'expired']);
+export const FINAL_STATUSES: ReadonlySet<TicketStatus> = new Set(['partially_succeeded', 'succeeded', 'failed', 'rejected', 'expired']);
 
 /** contracts/transaction-request.schema.json */
 export interface TransactionRequest {
@@ -103,6 +104,8 @@ export interface Ticket {
   readonly transactionRequests: readonly TransactionRequest[];
   readonly stepCount: number;
   readonly executedSteps: number;
+  readonly warnings?: readonly string[];
+  readonly progress?: Readonly<{ prepared: number; awaitingWallet: number; submitted: number; confirmed: number; skipped: number; failed: number }>;
   readonly reasonCode: string | null;
   readonly simulation: SimulationSummary | null;
   readonly plan: StepPlan | null;
@@ -112,11 +115,11 @@ export interface Ticket {
   readonly updatedAt: number;
 }
 
-export type StepStatus = 'submitted' | 'confirmed' | 'reverted' | 'mismatch';
+export type StepStatus = 'prepared' | 'awaiting_wallet' | 'skipped' | 'submitted' | 'confirmed' | 'reverted' | 'mismatch' | 'failed';
 
 export interface StepRecord {
   readonly stepIndex: number;
-  readonly txHash: Hex;
+  readonly txHash: Hex | null;
   readonly status: StepStatus;
   readonly blockNumber: string | null;
   readonly nonce: number | null;
@@ -132,5 +135,5 @@ export interface TicketUpdate {
 }
 
 export type ApiResult =
-  | { readonly ok: true; readonly ticket: Ticket; readonly steps: readonly StepRecord[] }
-  | { readonly ok: false; readonly code: string; readonly retryable: boolean; readonly ticket?: Ticket };
+  | { readonly ok: true; readonly ticket: Ticket; readonly steps: readonly StepRecord[]; readonly claimId?: string }
+  | { readonly ok: false; readonly code: string; readonly retryable: boolean; readonly ticket?: Ticket; readonly blockingTicket?: { readonly ticketId: string; readonly stepIndex: number } };

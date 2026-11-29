@@ -1,4 +1,3 @@
-import { chatService } from "../../services/chatService";
 import type { Conversation, Message, MessageContent } from "../../types";
 import { ChatRequestError, type ChatSocket, type ServerMessage } from "./chatSocket";
 import { getAutopaySessionId } from "../autopay/sessionId";
@@ -8,11 +7,11 @@ function autopayField(): { autopaySessionId?: string } {
   return id ? { autopaySessionId: id } : {};
 }
 
-/** What the chat page needs from a backend. The mock (demo data) and the live API host both provide it. */
+/** What the chat page needs from a backend (the API host over its WebSocket; stubs in tests). */
 export interface ChatBackend {
   list(): Promise<Conversation[]>;
   create(): Promise<Conversation>;
-  /** Loads one chat's messages. Absent when list() already returns them (mock). */
+  /** Loads one chat's messages. Absent when list() already returns them. */
   history?(conversationId: string): Promise<Message[]>;
   /** Sends one message; resolves with the new messages (the user's, then the reply). Abort = stop the reply. */
   send(
@@ -21,14 +20,6 @@ export interface ChatBackend {
     options: { signal: AbortSignal; idempotencyKey: string; onProgress?: (label: string) => void },
   ): Promise<Message[]>;
 }
-
-/** Demo data, unchanged behaviour (VITE_CHAT_MODE=mock). */
-export const mockChatBackend: ChatBackend = {
-  list: () => chatService.list(),
-  create: () => chatService.create(),
-  send: async (conversationId, text, { signal, idempotencyKey }) =>
-    (await chatService.send({ conversationId, message: text }, { signal, idempotencyKey })).messages,
-};
 
 const NEW_TITLE = "New conversation";
 /** A chat.send ends with exactly one of these. */
@@ -47,6 +38,8 @@ export function progressLabel(event: Record<string, unknown>): string | undefine
       return `Step ${Number(event["index"]) + 1} of ${event["total"]}${event["state"] === "started" ? "" : event["state"] === "failed" ? " failed" : " done"}`;
     case "answering":
       return "Writing the answer";
+    case 'reviewing':
+      return 'Checking transactions against your request';
     case "resumed":
       return "Continuing with your answer";
     case "previous_question_expired":
@@ -80,7 +73,7 @@ function replyContent(final: ServerMessage, warning: string | undefined): Messag
 }
 
 /** The API host over the WebSocket (VITE_CHAT_MODE=live). Every call is scoped to the signed-in user by the server. */
-export function createLiveChatBackend(socket: ChatSocket): ChatBackend {
+export function createLiveChatBackend(socket: ChatSocket, options: { onTicketReady?(ticketId: string): void; onSimulationReady?(simulationId: string): void } = {}): ChatBackend {
   return {
     async list() {
       const reply = await socket.request("chat.list", { limit: 50 });
@@ -107,6 +100,7 @@ export function createLiveChatBackend(socket: ChatSocket): ChatBackend {
     async send(conversationId, text, { signal, onProgress }) {
       const user = message("user", [{ kind: "text", text }]);
       let warning: string | undefined;
+      const announced = new Set<string>();
       // Stop = ask the server to cancel; the turn still ends with its own final reply ("Stopped.").
       const stop = () => void socket.request("chat.cancel", { chatSessionId: conversationId }).catch(() => undefined);
       signal.addEventListener("abort", stop, { once: true });
@@ -119,7 +113,13 @@ export function createLiveChatBackend(socket: ChatSocket): ChatBackend {
             isFinal: (m) => FINAL.has(m.type),
             onMessage: (m) => {
               if (m.type === "chat.status") {
-                const label = progressLabel(m["event"] as Record<string, unknown>);
+                const event = m['event'] as Record<string, unknown>;
+                if (event?.type === 'ticket_ready' && typeof event.ticketId === 'string' && !announced.has(event.ticketId)) {
+                  announced.add(event.ticketId);
+                  options.onTicketReady?.(event.ticketId);
+                }
+                if (event?.type === 'simulation_ready' && typeof event.simulationId === 'string') options.onSimulationReady?.(event.simulationId);
+                const label = progressLabel(event);
                 if (label) onProgress?.(label);
               } else if (m.type === "chat.warning") {
                 warning = String(m["message"]);

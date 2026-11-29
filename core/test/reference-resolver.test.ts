@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { Category, ResolutionRow, ResolutionScope } from '../src/repositories/vault/index.js';
+import type { Category, MappingRow, ResolutionScope } from '../src/repositories/vault/index.js';
 import {
   ReferenceResolver,
   toBaseUnits,
@@ -26,34 +26,33 @@ const context: ResolutionContext = {
 };
 
 let nextId = 1;
-const row = (name: string, value: string, tag: Category, scope: ResolutionScope = context): ResolutionRow => ({
+const row = (name: string, value: string, tag: Category, scope: ResolutionScope = context): MappingRow => ({
+  table: 'placeholders',
   id: nextId++,
   user_id: scope.userId,
   session_id: scope.sessionId,
+  wallet_address: scope.source === 'USER' ? '' : null,
   source: scope.source,
-  source_placeholder: `<src${name}>`,
-  resolved_placeholder: name,
-  resolved_value: value,
+  placeholder_name: name,
+  placeholder_value: value,
   tag,
-  resolver: 'test',
-  created_at: 0,
 });
 
 /** In-memory stand-in for VaultRepository.findResolutions with the same scoping. */
-function fakeLookup(rows: ResolutionRow[]): ResolutionLookup {
+function fakeLookup(rows: MappingRow[]): ResolutionLookup {
   return {
-    findResolutions: (scope, names) =>
+    findMappingsByName: (scope, names) =>
       rows.filter(
         (r) =>
           r.user_id === scope.userId &&
           r.session_id === scope.sessionId &&
           r.source === scope.source &&
-          names.includes(r.resolved_placeholder),
+          names.includes(r.placeholder_name),
       ),
   };
 }
 
-function resolver(rows: ResolutionRow[]) {
+function resolver(rows: MappingRow[]) {
   return new ReferenceResolver(fakeLookup(rows), TOKENS);
 }
 
@@ -180,7 +179,7 @@ test('rejects tokens not configured for the chain', async () => {
 });
 
 test('surfaces lookup failures with a stable code', async () => {
-  const failing = new ReferenceResolver({ findResolutions: () => { throw new Error('db down'); } }, TOKENS);
+  const failing = new ReferenceResolver({ findMappingsByName: () => { throw new Error('db down'); } }, TOKENS);
   await rejectsWith(
     failing.resolve({ chainId: 1, steps: [{ kind: 'native_transfer', to: '<Resolved1>', amount: '<Resolved2>' }] }, context),
     'REFERENCE_LOOKUP_FAILED',

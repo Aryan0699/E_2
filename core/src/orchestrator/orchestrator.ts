@@ -145,6 +145,7 @@ export class Orchestrator {
       result = checked.status === 'checked' ? await finish(scope, checked) : checked;
     } catch (error) {
       // Defensive: every stage handles its own errors, so this is a bug in the orchestrator itself.
+      this.#log?.error({ ...trace.ids, err: error }, 'orchestrator unhandled crash');
       hostOnly.error = error;
       result = { status: 'internal_error', requestId, stage: 'resolve', stepIndex: null };
     }
@@ -184,9 +185,9 @@ export class Orchestrator {
     }
     resolveSpan.finish({ decision: 'allow' });
 
-    // A complete-prompt limit must run once on all resolved steps, before any
-    // individual step is simulated. The detailed result stays host-only.
-    if (this.#deps.policyEngine.evaluatePreBatch) {
+    // In-process run() keeps its all-or-none pre-batch contract. prepare() evaluates aggregate
+    // limits after exclusions, once the final executable candidate has been established.
+    if (!options.dropFailedSteps && this.#deps.policyEngine.evaluatePreBatch) {
       const batchSpan = trace.stage('pre_policy');
       let batchDecision;
       try {
@@ -212,8 +213,8 @@ export class Orchestrator {
    * again from the start: access, policies and a fresh simulation, because removing a step changes both the state
    * later steps run on and the totals the policies judge. Repeats until every remaining step passes.
    *
-   * Only simulation failures of a step are removed. Everything else still stops the run: a policy or access deny
-   * (a rule must not be sidestepped by dropping the step it caught), a simulator error, an integrity failure. A
+   * Simulation failures and explicit per-item policy denials can be removed. Aggregate rules never select extra
+   * items to drop. Access, chain/account, invalid-policy, simulator and integrity failures still stop the run. A
    * request whose steps pin nonces cannot be reduced (the nonces must stay consecutive), nor can a request with a
    * single step left. Step numbers in every result are the proposal's original ones.
    */
@@ -231,9 +232,31 @@ export class Orchestrator {
     for (;;) {
       const outcome = await this.#checkSteps(candidate, context, scope);
       if (outcome.status === 'checked') {
+        // Aggregate limits concern the final executable subset, never an arbitrary prefix or discarded items.
+        if (this.#deps.policyEngine.evaluatePreBatch) {
+          const span = trace.stage('pre_policy');
+          let decision;
+          try {
+            decision = await attempt(() => this.#deps.policyEngine.evaluatePreBatch!(candidate, context));
+          } catch (error) {
+            return scope.internal(span, 'pre_policy', null, error);
+          }
+          hostOnly.preBatchPolicy = decision;
+          if (decision?.allowed !== true) {
+            const reasonCode = scope.deny(span, decision);
+            return { status: 'pre_policy_denied', requestId: scope.requestId, stage: 'pre_policy', stepIndex: null,
+              reasonCode, ...policyMessage(decision) };
+          }
+          span.finish({ decision: 'allow' });
+        }
         return { ...outcome, plan: { originalStepCount, keptSteps: kept, droppedSteps: dropped } };
       }
-      const failed = outcome.status === 'simulation_failed' && outcome.errorCode === null ? outcome.failedStep : null;
+      // Only explicit item rules are skippable. Access, malformed policy data, chain/account restrictions,
+      // infrastructure failures and aggregate denials still stop the batch.
+      const itemDenied = outcome.status === 'pre_policy_denied' && outcome.stepIndex !== null
+        && ['recipient_blocked', 'transaction_limit_exceeded', 'unsupported_operation'].includes(outcome.reasonCode);
+      const failed = outcome.status === 'simulation_failed' && outcome.errorCode === null ? outcome.failedStep
+        : itemDenied && outcome.status === 'pre_policy_denied' ? outcome.stepIndex : null;
       const reducible = failed !== null && failed >= 1 && failed <= candidate.steps.length
         && candidate.steps.length > 1
         && candidate.steps.every((step) => step.nonce === undefined)
@@ -247,7 +270,8 @@ export class Orchestrator {
       const removed: DroppedStep = {
         stepIndex: kept[failed - 1] ?? failed,
         kind: step?.kind ?? 'unknown',
-        reasonCode: typeof simulatedStep?.reasonCode === 'string' ? safeReasonCode(simulatedStep.reasonCode) : 'step_failed',
+        reasonCode: itemDenied && outcome.status === 'pre_policy_denied' ? outcome.reasonCode
+          : typeof simulatedStep?.reasonCode === 'string' ? safeReasonCode(simulatedStep.reasonCode) : 'step_failed',
         to: step?.to ?? '',
         value: step?.value ?? '0',
         data: step?.data ?? '0x',
@@ -256,7 +280,8 @@ export class Orchestrator {
           : null,
       };
       dropped.push(removed);
-      (hostOnly.droppedSteps ??= []).push({ ...removed, ...(report ? { report } : {}) });
+      const policy = itemDenied ? hostOnly.steps.at(-1)?.prePolicy : undefined;
+      (hostOnly.droppedSteps ??= []).push({ ...removed, ...(report ? { report } : {}), ...(policy ? { policy } : {}) });
       candidate = deepFreeze({ ...candidate, steps: candidate.steps.filter((_, offset) => offset !== failed - 1) });
       kept = kept.filter((_, offset) => offset !== failed - 1);
       trace.stepDropped({ stepIndex: removed.stepIndex, reasonCode: removed.reasonCode, remainingSteps: kept.length });
@@ -276,7 +301,6 @@ export class Orchestrator {
 
     // Steps, strictly one after another.
     const reports: SimulationReport[] = [];
-    const postPolicyFailures: Array<{ stepIndex: number; reasonCode: string; message?: string; policyId?: number }> = [];
     let session: SimulationSessionPort | undefined;
     try {
       for (let stepIndex = 1; stepIndex <= resolved.steps.length; stepIndex += 1) {
@@ -345,8 +369,14 @@ export class Orchestrator {
         } catch (error) {
           if (!(error instanceof SimulatorError)) return internal(simulateSpan, 'simulate', stepIndex, error);
           hostOnly.error = error;
-          const errorCode = SIMULATOR_ERROR_CODES.includes(error.code) ? error.code : 'INTERNAL_ERROR';
-          simulateSpan.finish({ decision: 'error', errorCode });
+          const isStandard = SIMULATOR_ERROR_CODES.includes(error.code);
+          const errorCode = isStandard ? error.code : 'INTERNAL_ERROR';
+          simulateSpan.finish({
+            decision: 'error',
+            errorCode,
+            ...(!isStandard ? { originalErrorCode: error.code } : {}),
+            error,
+          });
           return {
             status: 'simulation_failed',
             requestId,
@@ -379,25 +409,32 @@ export class Orchestrator {
         }
         simulateSpan.finish({ decision: 'allow' });
 
-        // f. Post-policy on the facts.
-        const postSpan = trace.stage('post_policy', stepIndex);
-        let postPolicy;
-        try {
-          postPolicy = await attempt(() => this.#deps.policyEngine.evaluatePostSimulation(
-            { stepIndex, resolvedIntent: resolved, cumulativeIntent, report },
-            context,
-          ));
-        } catch (error) {
-          return internal(postSpan, 'post_policy', stepIndex, error);
+        // f. The active post-policy is a batch gas limit: evaluate only once all candidate steps succeed.
+        // A failed pass is discarded by prepare(), so its prefix gas must not determine the surviving batch.
+        if (stepIndex === resolved.steps.length) {
+          const postSpan = trace.stage('post_policy', stepIndex);
+          let postPolicy;
+          try {
+            postPolicy = await attempt(() => this.#deps.policyEngine.evaluatePostSimulation(
+              { stepIndex, resolvedIntent: resolved, cumulativeIntent, report },
+              context,
+            ));
+          } catch (error) {
+            return internal(postSpan, 'post_policy', stepIndex, error);
+          }
+          step.postPolicy = postPolicy;
+          if (postPolicy?.allowed !== true) {
+            const reasonCode = deny(postSpan, postPolicy);
+            hostOnly.fullIntentHash = hashExecutionIntent(resolved);
+            step.durationMs = Math.max(0, Math.round(this.#now() - stepStarted));
+            // Keep the existing result envelope; stepIndex locates the final report, not an offending item.
+            return {
+              status: 'post_policy_denied', requestId, stage: 'post_policy', stepIndex, reasonCode,
+              ...policyMessage(postPolicy), failures: [{ stepIndex, reasonCode, ...policyMessage(postPolicy) }],
+            };
+          }
+          postSpan.finish({ decision: 'allow' });
         }
-        step.postPolicy = postPolicy;
-        if (postPolicy?.allowed !== true) {
-          const reasonCode = deny(postSpan, postPolicy);
-          postPolicyFailures.push({ stepIndex, reasonCode, ...policyMessage(postPolicy) });
-          step.durationMs = Math.max(0, Math.round(this.#now() - stepStarted));
-          continue;
-        }
-        postSpan.finish({ decision: 'allow' });
         step.durationMs = Math.max(0, Math.round(this.#now() - stepStarted));
       }
     } finally {
@@ -420,17 +457,6 @@ export class Orchestrator {
           durationMs: Math.max(0, Math.round(this.#now() - closeStarted)),
         });
       }
-    }
-
-    // Every post-policy denial was collected; any one of them stops the run, for prepare() and run() alike.
-    if (postPolicyFailures.length > 0) {
-      // The stored run names the full request these decisions were about.
-      hostOnly.fullIntentHash = hashExecutionIntent(resolved);
-      const first = postPolicyFailures[0]!;
-      return {
-        status: 'post_policy_denied', requestId, stage: 'post_policy',
-        stepIndex: first.stepIndex, reasonCode: first.reasonCode, ...policyMessage(first), failures: postPolicyFailures,
-      };
     }
 
     const identity = resolved.steps.map((_, offset) => offset + 1);
@@ -606,7 +632,7 @@ function createScope(requestId: string, hostOnly: HostOnlyRecord, trace: RunTrac
     trace,
     internal: (span, stage, stepIndex, error) => {
       hostOnly.error = error;
-      span.finish({ decision: 'error' });
+      span.finish({ decision: 'error', status: 'internal_error', error });
       return { status: 'internal_error', requestId, stage, stepIndex };
     },
     integrity: (span, stage, stepIndex, check) => {

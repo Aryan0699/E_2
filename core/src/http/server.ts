@@ -4,20 +4,19 @@ import { createPublicClient, http } from 'viem';
 import { Auth } from '../auth.js';
 import type { ChatAgentRuntime, CreateChatAgentRuntime, ReferenceGate } from '../chat/agent-runtime.js';
 import { createReferenceGate } from '../chat/reference-gate.js';
-import { createVaultResolver, ensLookup } from '../chat/vault-resolver.js';
 import { ChatService } from '../chat/chat.service.js';
 import { assertChatOwner, createChatSession, listChatSessions, recoverInterruptedRuns } from '../chat/chat-sessions.js';
 import { initDatabase } from '../db/index.js';
 import type { Logger } from '../logger/logger.js';
 import { ConfigError, loadConfig, setConfig, type AppConfig } from '../config/env.js';
 import { createFirewallContainer } from '../container.js';
-import { closeDatabase, getDb } from '../db/index.js';
+import { closeDatabase, getDb, query, queryOne } from '../db/index.js';
 import { createConfiguredExecutionVerifier, createExecutionRuntime } from '../execution/index.js';
 import { executionTicketStore } from '../repositories/execution-tickets/index.js';
 import { createLogger, setLogger } from '../logger/logger.js';
 import { userPolicyStore } from '../repositories/user-policy.repository.js';
 import { acrossWalletPolicyStore } from '../repositories/across-wallet-policy.repository.js';
-import { DbUserStore } from '../users/database.js';
+import { DbSessionStore, DbUserStore } from '../users/database.js';
 import { createApp } from './app.js';
 import { RunRegistry } from './services/cancel_prompt.registry.js';
 import { UploadStore } from './services/upload-store.js';
@@ -107,6 +106,7 @@ async function main(): Promise<void> {
     client: createPublicClient({ transport: http(rpcUrl) }),
     sessionTtlMs: config.auth.sessionTtlMs,
     users: new DbUserStore(),
+    sessions: new DbSessionStore(),
     ...loginLimits(),
   });
   const sockets = new SessionSockets();
@@ -114,13 +114,19 @@ async function main(): Promise<void> {
   const policy = createPolicyService(userPolicyStore, acrossWalletPolicyStore);
   // One shared instance: the stop routes and (later) the chat handler that starts runs must use the same one.
   const runs = new RunRegistry();
-  // Tool calls see real values only through this gate: placeholder → resolve step (writes the
-  // vault's tool_resolutions; ENS names via mainnet RPC) → value; tool output is masked again.
-  const resolver = createVaultResolver(container.vault, ensLookup(config.execution.rpcUrls[1]));
-  // While autopay is on, proposals are made from the autopay wallet (host-side; the model cannot choose or avoid it).
-  const references = withAutopayAccount(createReferenceGate({ vault: container.vault, resolver }), {
-    repository: autopayRepository,
-    enabled: config.autopay.enabled,
+  // The gate reads saved placeholders from the vault and masks known tool output values.
+  // reference_calculator results (<Placeholder_NumberN> in calculator_references) resolve straight from app.db.
+  const references = createReferenceGate({
+    vault: container.vault,
+    calcResults: {
+      find: ({ userId, chatSessionId }, name) => {
+        const row = queryOne<{ value: number }>(
+          'SELECT value FROM calculator_references WHERE name = ? AND user_id = ? AND session_id = ?',
+          [name, userId, chatSessionId],
+        );
+        return row ? Number(row.value) : undefined;
+      },
+    },
   });
 
   // Starts the agent (and its MCP tool server child) before accepting connections.
@@ -132,9 +138,17 @@ async function main(): Promise<void> {
     firewallReady: () => firewallReady,
     runs,
     vault: container.vault,
+    calcResults: {
+      listCalcResults: ({ userId, chatSessionId }) =>
+        query<{ name: string; value: number }>(
+          'SELECT name, value FROM calculator_references WHERE user_id = ? AND session_id = ?',
+          [userId, chatSessionId],
+        ),
+    },
     sessions: { create: (userId) => createChatSession(userId), assertOwner: assertChatOwner, list: listChatSessions },
     logger,
     limits: config.chat,
+    policy: userPolicyStore,
   });
   // Execution tickets: the service (review, approve, report a step, reject), the event bus every change is published
   // on (pushed to clients over the WebSocket), and the watcher that verifies sent steps on chain in the background.

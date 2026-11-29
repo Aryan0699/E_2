@@ -1,6 +1,12 @@
 import { z } from 'zod';
 
-import { AddressSchema, IntentHashSchema, UintStringSchema } from './execution-intent.js';
+import {
+  AddressSchema,
+  ExecutionAccountSchema,
+  IntentHashSchema,
+  UintStringSchema,
+  type ExecutionAccount,
+} from './execution-intent.js';
 
 const SIGNED_INT_PATTERN = /^(0|[1-9][0-9]*|-[1-9][0-9]*)$/;
 const REASON_CODE_PATTERN = /^[a-z][a-z0-9_]{0,63}$/;
@@ -20,10 +26,7 @@ export const SimulatedChainSchema = z.object({
   baseFeePerGas: UintStringSchema,
 }).strict();
 
-export const SimulatedAccountSchema = z.object({
-  type: z.enum(['eoa', 'simple', 'kernel']),
-  address: AddressSchema,
-}).strict();
+export const SimulatedAccountSchema = ExecutionAccountSchema;
 
 export const SimulationOutcomeSchema = z.object({
   allSucceeded: z.boolean(),
@@ -32,7 +35,7 @@ export const SimulationOutcomeSchema = z.object({
 
 export const SimulatedStepSchema = z.object({
   index: z.number().int().min(1).max(10),
-  kind: z.enum(['native_transfer', 'erc20_transfer', 'contract_deploy', 'contract_setup']),
+  kind: z.enum(['native_transfer', 'erc20_transfer', 'contract_deploy', 'contract_setup', 'contract_call']),
   status: z.enum(['success', 'reverted', 'rejected', 'not_run']),
   reasonCode: SimulationReasonCodeSchema.nullable(),
   gasUsed: UintStringSchema,
@@ -78,11 +81,16 @@ export const GasSummarySchema = z.object({
   }
 });
 
-export const BalanceSchema = z.object({
+const BalanceFields = {
   before: UintStringSchema,
   after: UintStringSchema,
   change: SignedIntStringSchema,
-}).strict().superRefine((balance, ctx) => {
+};
+
+function checkBalanceMath(
+  balance: { before: string; after: string; change: string },
+  ctx: z.RefinementCtx,
+): void {
   if (BigInt(balance.after) - BigInt(balance.before) !== BigInt(balance.change)) {
     ctx.addIssue({
       code: 'custom',
@@ -90,24 +98,16 @@ export const BalanceSchema = z.object({
       message: 'change must equal after minus before',
     });
   }
-});
+}
+
+export const BalanceSchema = z.object(BalanceFields).strict().superRefine(checkBalanceMath);
 
 export const TokenBalanceSchema = z.object({
   token: AddressSchema,
   symbol: z.string().regex(SAFE_SYMBOL_PATTERN).nullable(),
   decimals: z.number().int().min(0).max(255).nullable(),
-  before: UintStringSchema,
-  after: UintStringSchema,
-  change: SignedIntStringSchema,
-}).strict().superRefine((balance, ctx) => {
-  if (BigInt(balance.after) - BigInt(balance.before) !== BigInt(balance.change)) {
-    ctx.addIssue({
-      code: 'custom',
-      path: ['change'],
-      message: 'change must equal after minus before',
-    });
-  }
-});
+  ...BalanceFields,
+}).strict().superRefine(checkBalanceMath);
 
 export const AccountStateSchema = z.object({
   native: BalanceSchema,
@@ -201,7 +201,7 @@ export const SimulationReportSchema = z.object({
 });
 
 export type SimulatedChain = z.infer<typeof SimulatedChainSchema>;
-export type SimulatedAccount = z.infer<typeof SimulatedAccountSchema>;
+export type SimulatedAccount = ExecutionAccount;
 export type SimulationOutcome = z.infer<typeof SimulationOutcomeSchema>;
 export type SimulatedStep = z.infer<typeof SimulatedStepSchema>;
 export type GasSummary = z.infer<typeof GasSummarySchema>;

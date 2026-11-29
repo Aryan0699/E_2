@@ -17,6 +17,7 @@ function options(t: Parameters<typeof tempDir>[0], extra: Record<string, string>
     FIREWALL_MODEL_DOWNLOAD_MODULE: 'fake_download_models',
     FIREWALL_MODEL_REVISION: REVISION,
     INPUT_GUARDRAILS_MODEL_PATH: modelDir,
+    INPUT_GUARDRAILS_CLASSIFIER_BACKEND: 'horizon',
     ...extra,
   });
   const env: Record<string, string> = { PATH: process.env['PATH'] ?? '', ...config.firewall.passthroughEnv };

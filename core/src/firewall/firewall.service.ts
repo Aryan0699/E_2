@@ -13,6 +13,7 @@ import { registerVaultBridge } from './vaultBridge.js';
 const InputSchema = z.object({
   userId: z.string().trim().min(1),
   sessionId: z.string().trim().min(1),
+  walletAddress: z.string().regex(/^0x[0-9a-fA-F]{40}$/).optional(),
   prompt: z.string(),
   source: z.enum(SOURCES).default('USER'),
   promptId: z.string().trim().min(1).optional(),
@@ -69,7 +70,9 @@ export class InputFirewall {
         pythonBin: deps.config.pythonBin,
         module: deps.config.workerModule,
         cwd: deps.config.projectDir,
-        env: this.#env,
+        env: process.env.HF_TOKEN
+          ? { ...this.#env, HF_TOKEN: process.env.HF_TOKEN }
+          : this.#env,
         startupTimeoutMs: deps.config.startupTimeoutMs,
         shutdownTimeoutMs: deps.config.shutdownTimeoutMs,
         maxMessageBytes: deps.config.maxMessageBytes,
@@ -144,6 +147,7 @@ export class InputFirewall {
           prompt: request.prompt,
           source: request.source,
           user_id: request.userId,
+          wallet_address: request.walletAddress ?? null,
         },
         GuardrailResponse,
         this.#config.requestTimeoutMs,
@@ -155,15 +159,9 @@ export class InputFirewall {
 
     const result = toResult(response, Math.round(performance.now() - started));
     const summary = {
-      traceId: result.traceId,
-      verdict: result.verdict,
-      reasonCode: result.reasonCode,
-      blockingStage: result.blockingStage,
-      requiresReview: result.requiresReview,
-      injectionScore: result.injectionScore,
+      firewallOutput: result,
       placeholderCount: result.placeholders.length,
-      flags: result.flags,
-      durationMs: result.durationMs,
+      placeholderTypes: [...new Set(result.placeholders.map((item) => item.tag))].sort(),
     };
     if (result.blocked) log.warn(summary, 'firewall run blocked');
     else if (result.requiresReview) log.warn(summary, 'firewall run passed with review required');

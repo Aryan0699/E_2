@@ -1,10 +1,28 @@
+# Historical validation record
+
+The results below used the earlier Horizon checkpoint. They do not establish
+detection accuracy or threshold behavior for Llama Prompt Guard 2.
+
+Unified five-column vault check (2026-11-25):
+
+- SQLCipher schema v7 has one `placeholders` mapping table with exactly
+  `user_id`, `session_id`, `wallet_address`, `placeholder`, and `value`.
+- Authenticated wallet addresses pass from chat through the firewall worker to
+  the vault; EXTERNAL mappings use NULL. Old v5 USER rows migrate with an empty
+  address because v5 did not record a wallet.
+- All 33 Python firewall tests passed, including real Horizon integration,
+  wallet storage, and v5 migration checks.
+- Core typechecking and the focused vault, firewall bridge, and chat service
+  test files passed. The full core suite has nine pre-existing policy HTTP test
+  failures because initial policy PUTs require fields those tests leave optional.
+
 Reordered pipeline v2 checks actually executed (2026-11-14):
 
 - Public API changed to `prompt_id, session_id, prompt, source, user_id`.
 - Stage 3 runs verified local Horizon before entity replacement. BLOCK stops before
   Presidio/storage; SUSPICIOUS continues to Stage 4 with `requires_review=True`.
 - Stage 4 recognizes seven categories including generic numbers and uses session-scoped
-  indexed placeholders such as `<Eth_name1>` and `<Number1>`.
+  indexed placeholders such as `<Placeholder_Eth_name1>` and `<Placeholder_Number1>`.
 - SQLCipher schema v4 has `web3_placeholders`, `personal_placeholders`, and
   `tool_resolutions`,
   scoped by user/session/source/tag. The default is `vault_v2.db`.

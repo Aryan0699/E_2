@@ -37,7 +37,7 @@ export type OrchestratorResult =
     readonly status: 'pre_policy_denied';
     readonly requestId: string;
     readonly stage: 'pre_policy';
-    /** Null when the complete prompt fails before the step loop. */
+    /** Null for an aggregate batch denial, including prepare()'s final surviving subset. */
     readonly stepIndex: number | null;
     readonly reasonCode: string;
     readonly message?: string;
@@ -65,11 +65,12 @@ export type OrchestratorResult =
     readonly status: 'post_policy_denied';
     readonly requestId: string;
     readonly stage: 'post_policy';
+    /** Final report's step (original numbering), not an individually denied transaction. */
     readonly stepIndex: number;
     readonly reasonCode: string;
     readonly message?: string;
     readonly policyId?: number;
-    /** All post-policy denials; later steps are still simulated. */
+    /** Batch post-policy denial, kept as a list for compatibility with stored results and clients. */
     readonly failures: readonly { readonly stepIndex: number; readonly reasonCode: string; readonly message?: string; readonly policyId?: number }[];
   }
   | {
@@ -132,6 +133,7 @@ export interface HostStepRecord {
   prePolicy?: PrePolicyDecision;
   cumulativeIntentHash?: IntentHash;
   report?: SimulationReport;
+  /** Batch decision, recorded only on the final successfully simulated step. */
   postPolicy?: Decision;
   durationMs?: number;
 }
@@ -153,7 +155,7 @@ export interface HostOnlyRecord {
   /** prepare() only: what the user's wallet is asked to approve and sign. */
   handoff?: ExecutionHandoff;
   /** prepare() only: steps removed after failing in simulation, with the report that showed the failure. */
-  droppedSteps?: Array<DroppedStep & { readonly report?: SimulationReport }>;
+  droppedSteps?: Array<DroppedStep & { readonly report?: SimulationReport; readonly policy?: PrePolicyDecision }>;
   approval?: Approval;
   wallet?: WalletResult;
   /** The unexpected error behind an internal_error or simulation_failed result. */
@@ -161,7 +163,7 @@ export interface HostOnlyRecord {
 }
 
 /**
- * A proposal step removed before the handoff because it failed in simulation. Original numbering. HOST ONLY: holds
+ * A proposal step excluded by simulation or an explicit per-item policy. Original numbering. HOST ONLY: holds
  * the step's real recipient and amount so the user can see what was removed; the model gets stepIndex and
  * reasonCode only.
  */

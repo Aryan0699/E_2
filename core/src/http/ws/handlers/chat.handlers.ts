@@ -59,7 +59,14 @@ export function chatHandlers(
           }
         }
         // Errors thrown before acceptance reach the dispatcher and go out as a plain `error`.
-        await chat.send(session.userId, payload.chatSessionId, payload.text, (msg) => conn.send({ ...msg, replyTo: messageId }));
+        await chat.send(
+          session.userId,
+          payload.chatSessionId,
+          payload.text,
+          (msg) => conn.send({ ...msg, replyTo: messageId }),
+          session.address,
+          session.chainId,
+        );
       },
     }),
 

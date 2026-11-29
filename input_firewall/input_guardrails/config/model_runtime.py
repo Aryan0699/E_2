@@ -1,7 +1,7 @@
-"""Tested runtime for the real Horizon/ModernBERT adapter, not alternate models."""
+"""Pinned runtime for the local Llama Prompt Guard 2 classifier."""
 from types import MappingProxyType
 
-HORIZON_RUNTIME_VERSIONS = MappingProxyType({
+MODEL_RUNTIME_VERSIONS = MappingProxyType({
     'transformers': '5.17.0',
     'huggingface-hub': '1.33.0',
     'tokenizers': '0.23.3',

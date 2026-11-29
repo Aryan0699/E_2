@@ -126,15 +126,15 @@ const EnvSchema = z.object({
     .optional(),
   /** RPC used to verify smart-account (EIP-1271/6492) signatures. */
   AUTH_RPC_URL: httpUrl.optional(),
-  /** How long a login lasts. Sessions are in memory, so a restart still logs everyone out. Max 7 days. */
+  /** How long a persistent login remains valid across browser and server restarts. Max 7 days. */
   AUTH_SESSION_TTL_MS: positiveInt.max(7 * 24 * 60 * 60_000).default(12 * 60 * 60_000),
 
   /** Module that implements the chat agent runtime (core/src/chat/agent-runtime.ts). Relative to core/. */
-  CHAT_AGENT_MODULE: z.string().min(1).default('../agents/openai-sdk/src/chat-runtime.ts'),
+  CHAT_AGENT_MODULE: z.string().min(1).default('../agents/openai-sdk/src/minimal/chat-runtime.ts'),
   /** Longest chat message accepted, in characters. */
   CHAT_MAX_TEXT_CHARS: positiveInt.max(60_000).default(8_000),
   /** A whole turn (firewall + agent) is aborted after this long. */
-  CHAT_RUN_TIMEOUT_MS: positiveInt.default(180_000),
+  CHAT_RUN_TIMEOUT_MS: positiveInt.default(300_000),
   /** Turns one user may have running at once, across all their chats. */
   CHAT_MAX_RUNS_PER_USER: positiveInt.max(20).default(2),
   /** Prompts allowed to wait for the (single, serial) firewall worker before new ones are refused. */

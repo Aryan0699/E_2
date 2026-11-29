@@ -13,6 +13,7 @@ import {
 import type { TransactionHistoryReader } from '../../repositories/policy-usage.repository.js';
 import { decodeErc20TransferData, type ExecutionIntent, type SimulationReport } from '../../simulator/index.js';
 import type { Decision, HostContext, PolicyEngine } from '../orchestrator.types.js';
+import { analyzeTaggedCall, type SkippedParameterCheck } from '../../policy/tagged-call.js';
 
 /** HOST ONLY: the policy engine's full result, including its human-readable message. */
 export interface PolicyDecisionRecord {
@@ -23,17 +24,18 @@ export interface PolicyDecisionRecord {
 }
 
 export interface PolicyEngineAdapterOptions {
+  readonly onNotEvaluated?: (record: SkippedParameterCheck & { readonly stepIndex: number }) => void;
   /** Fixed policy for CLI/tests. */
   readonly user?: UserConfigurables;
   /** Database-backed policy lookup for authenticated requests. */
-  readonly getUserPolicy?: (userId: string, walletId: string) => UserConfigurables | null;
+  readonly getUserPolicy?: (userId: string, walletAddress: string) => UserConfigurables | null;
   /** User-wide limits must be supplied alongside database-backed wallet policies. */
   readonly getAcrossWalletLimits?: (userId: string) => AcrossWalletLimits | null;
   /** Fixed user-wide limits for CLI/tests. */
   readonly acrossWallets?: AcrossWalletLimits;
   readonly phoneBook?: PhoneBook;
   /** Dynamic phonebook lookup for authenticated requests (e.g. from database). */
-  readonly getPhoneBook?: (userId: string, walletId: string) => PhoneBook;
+  readonly getPhoneBook?: (userId: string, walletAddress: string) => PhoneBook;
   /** Required when rolling 24-hour limits are configured. */
   readonly history?: TransactionHistoryReader;
   readonly nowNs?: () => bigint;
@@ -48,7 +50,7 @@ export interface PolicyEngineAdapterOptions {
  *
  * - Pre-policy for step N checks step N as a one-task batch. Every pre-policy rule is per task, so this is the same
  *   decision the batch check would make for that task.
- * - Post-policy for step N checks the report for steps 1..N, so the last step checks the whole batch.
+ * - Post-policy is called once with the final candidate's cumulative report and checks the whole batch's gas.
  * - The engine's raw reason stays host-only. A fixed message associated with its code is returned to the caller.
  * - Every failure is a deny, including the engine's USER_APPROVAL findings (e.g. TRANSACTION_LIMIT_EXCEEDED): its
  *   result has no severity yet, so the orchestrator cannot tell them apart and fails closed.
@@ -57,21 +59,39 @@ export function createPolicyEngineAdapter(options: PolicyEngineAdapterOptions): 
   if (!options.user && !options.getUserPolicy) throw new Error('A policy source is required');
   if (options.getUserPolicy && !options.getAcrossWalletLimits) throw new Error('A user-wide policy source is required');
   // Keep one policy snapshot per resolved intent and trusted identity pair.
-  const snapshots = new WeakMap<ExecutionIntent, Map<string, UserConfigurables | null>>();
-  const userFor = (intent: ExecutionIntent, context: HostContext): UserConfigurables | null => {
+  const snapshots = new WeakMap<ExecutionIntent, Map<string, UserConfigurables>>();
+  const logged = new WeakMap<ExecutionIntent, Set<number>>();
+  const logSkipped = (intent: ExecutionIntent, indexes: readonly number[]) => {
+    const seen = logged.get(intent) ?? new Set<number>();
+    logged.set(intent, seen);
+    for (const stepIndex of indexes) {
+      if (seen.has(stepIndex)) continue;
+      seen.add(stepIndex);
+      const step = intent.steps[stepIndex - 1];
+      if (step?.kind !== 'contract_call') continue;
+      for (const record of analyzeTaggedCall(step).skipped) {
+        const event = { ...record, stepIndex };
+        if (options.onNotEvaluated) options.onNotEvaluated(event);
+        else console.error(`[policy] not_evaluated | step=${stepIndex} check=${record.check} reason=${record.reason}${record.parameterIndex === undefined ? '' : ` parameter=${record.parameterIndex}`}`);
+      }
+    }
+  };
+  const unrestricted: UserConfigurables = {
+    version: '1', supportedOperations: [], allowedChains: [], maximumTransactionAmounts: [],
+    maximumPromptAmounts: [], maximumGasCosts: [], dailySpendingLimits: [], monthlySpendingLimits: [],
+    autopay: { enabled: false, maximumTransactionAmount: '0' },
+  };
+  const userFor = (intent: ExecutionIntent, context: HostContext): UserConfigurables => {
     if (options.user) return options.user;
-    const key = JSON.stringify([context.userId, context.walletId.toLowerCase()]);
+    const walletAddress = intent.account.address.toLowerCase();
+    const key = JSON.stringify([context.userId, walletAddress]);
     const byIdentity = snapshots.get(intent);
-    if (byIdentity?.has(key)) return byIdentity.get(key) ?? null;
-    const policy = options.getUserPolicy!(context.userId, context.walletId);
+    if (byIdentity?.has(key)) return byIdentity.get(key)!;
+    const policy = options.getUserPolicy!(context.userId, walletAddress) ?? unrestricted;
     if (byIdentity) byIdentity.set(key, policy);
     else snapshots.set(intent, new Map([[key, policy]]));
     return policy;
   };
-  const missingPolicy = (stage: PolicyDecisionRecord['stage'], stepIndex: number | null, requestId: string) =>
-    decide(stage, stepIndex, requestId, {
-      success: false, reason: 'POLICY_NOT_CONFIGURED: Set up your policy before making a transaction.', policyId: 0,
-    });
   const decide = (
     stage: PolicyDecisionRecord['stage'],
     stepIndex: number | null,
@@ -86,25 +106,24 @@ export function createPolicyEngineAdapter(options: PolicyEngineAdapterOptions): 
 
   return {
     async evaluatePreBatch(resolvedIntent, context: HostContext) {
+      logSkipped(resolvedIntent, resolvedIntent.steps.map((_, i) => i + 1));
       const user = userFor(resolvedIntent, context);
-      if (!user) return missingPolicy('pre_policy', null, resolvedIntent.requestId);
       const request = toPolicyRequest(resolvedIntent, context, resolvedIntent.steps.map((_, offset) => offset + 1));
       const acrossWallets = options.acrossWallets ?? options.getAcrossWalletLimits?.(context.userId) ?? null;
       return decide('pre_policy', null, resolvedIntent.requestId, evaluateBatchLimits(request, user, options.history, options.nowNs?.(), acrossWallets));
     },
     async evaluatePreSimulation({ stepIndex, resolvedIntent }, context: HostContext) {
+      logSkipped(resolvedIntent, [stepIndex]);
       const user = userFor(resolvedIntent, context);
-      if (!user) return missingPolicy('pre_policy', stepIndex, resolvedIntent.requestId);
       const request = toPolicyRequest(resolvedIntent, context, [stepIndex]);
       const phoneBook =
-        options.getPhoneBook?.(context.userId, context.walletId) ??
+        options.getPhoneBook?.(context.userId, resolvedIntent.account.address.toLowerCase()) ??
         options.phoneBook ??
         { version: '1', blocked: [] };
       return decide('pre_policy', stepIndex, resolvedIntent.requestId, evaluatePrePolicy(request, user, phoneBook));
     },
     async evaluatePostSimulation({ stepIndex, resolvedIntent, cumulativeIntent, report }, context: HostContext) {
       const user = userFor(resolvedIntent, context);
-      if (!user) return missingPolicy('post_policy', stepIndex, cumulativeIntent.requestId);
       const request = toPolicyRequest(cumulativeIntent, context, cumulativeIntent.steps.map((_, offset) => offset + 1));
       return decide('post_policy', stepIndex, cumulativeIntent.requestId, evaluatePostPolicy(request, toPolicyReport(report), user));
     },
@@ -120,33 +139,38 @@ export function toPolicyRequest(
   return {
     requestId: intent.requestId,
     userId: context.userId,
-    walletId: context.walletId,
+    walletAddress: intent.account.address.toLowerCase(),
     tasks: stepIndexes.map((stepIndex) => toPolicyTask(intent, stepIndex)),
   };
 }
 
 export function toPolicyTask(intent: ExecutionIntent, stepIndex: number): PolicyTask {
   const step = intent.steps[stepIndex - 1];
-  if (!step) throw new Error('step index out of range');
+  if (!step) throw new Error(`Missing step ${stepIndex}`);
   const common = {
-    taskId: `step-${stepIndex}`,
-    kind: step.kind,
+    taskId: `${intent.requestId}:${stepIndex}`,
     chainId: intent.chainId,
     account: intent.account,
   };
-  if (step.kind !== 'erc20_transfer') {
-    // Native transfer, or a contract deploy/setup: the called address and the ETH it carries.
+  if (step.kind === 'contract_call') {
+    const tagged = analyzeTaggedCall(step);
+    return {
+      ...common, recipient: step.to, asset: { kind: 'native' }, amount: step.value,
+      ...(tagged.recipients.length ? { additionalRecipients: tagged.recipients } : {}),
+      ...(tagged.spending.length ? { additionalSpending: tagged.spending } : {}),
+    };
+  }
+  if (step.kind === 'native_transfer' || step.kind === 'contract_deploy' || step.kind === 'contract_setup') {
     return { ...common, recipient: step.to, asset: { kind: 'native' }, amount: step.value };
   }
   const transfer = decodeErc20TransferData(step.data);
   return {
     ...common,
-    recipient: transfer.recipient,
+    recipient: transfer?.to ?? step.to,
     asset: { kind: 'erc20', token: step.to },
-    amount: transfer.amount.toString(),
+    amount: transfer?.amount.toString() ?? '0',
   };
 }
-
 /**
  * The policy engine keeps its own copy of the report type, where `entryPointDeposit` is required-but-nullable while
  * the simulator may omit it. Same data, normalized.
@@ -194,7 +218,6 @@ const POLICY_MESSAGES: Readonly<Record<string, string>> = {
   gas_limit_exceeded: 'The simulated maximum gas cost exceeds your configured limit.',
   invalid_gas_report: 'The simulation contains an invalid gas value.',
   invalid_daily_spending_data: 'Daily spending could not be evaluated safely.',
-  policy_not_configured: 'Set up your policy before making a transaction.',
 };
 
 export function policyReasonMessage(reasonCode: string): string {

@@ -1,3 +1,4 @@
+import { simulationRoutes } from './routes/simulation.routes.js';
 import cors from 'cors';
 import express, { type Express } from 'express';
 import type { Auth } from '../auth.js';
@@ -40,7 +41,7 @@ export interface AppDeps {
   readonly siweDomain: string;
   readonly chainIds: readonly number[];
   /** Execution tickets (review, approve, report a step, reject). Omitted: no /execution routes. */
-  readonly execution?: { readonly service: Pick<ExecutionService, 'getTicket' | 'approve' | 'submitStep' | 'reject'> };
+  readonly execution?: { readonly service: Pick<ExecutionService, 'getTicket' | 'approve' | 'claimWallet' | 'finishWallet' | 'submitStep' | 'reject'> };
   /** Autopay (server-held wallet). Omitted: no /autopay routes. */
   readonly autopay?: AutopayService;
 }
@@ -94,6 +95,7 @@ export function createApp(deps: AppDeps): Express {
   // Only parses Content-Type: application/json, so file uploads pass through untouched.
   app.use(express.json({ limit: '32kb' }));
 
+  app.use('/chat/simulations', simulationRoutes(deps.auth));
   app.use('/health', healthRoutes({ firewall: deps.firewall }));
   app.use(
     '/auth',

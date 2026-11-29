@@ -1,287 +1,175 @@
 import assert from 'node:assert/strict';
 import { test } from 'vitest';
+import { ExecutionApiNetworkError, type ExecutionApi } from '../api';
+import { runTicket, pendingKey, isUserRejection, type PendingHashStore, type WalletPort } from '../runner';
+import { executionController } from '../controller';
+import type { ApiResult, Hex, StepRecord, Ticket, TicketUpdate } from '../types';
 
-import { ExecutionApiNetworkError, type ExecutionApi } from '../api.js';
-import {
-  isUserRejection,
-  pendingKey,
-  runTicket,
-  type PendingHashStore,
-  type RunnerDependencies,
-  type WalletPort,
-} from '../runner.js';
-import type { SendParameters } from '../transaction.js';
-import type { ApiResult, Hex, StepRecord, Ticket, TicketUpdate } from '../types.js';
-
-const ACCOUNT = '0x1111111111111111111111111111111111111111';
-const ALICE = '0x2222222222222222222222222222222222222222';
-const BOB = '0x3333333333333333333333333333333333333333';
-
-function baseTicket(overrides: Partial<Ticket> = {}): Ticket {
-  return {
-    id: 't1',
-    requestId: 'r1',
-    status: 'awaiting_approval',
-    intentHash: `0x${'ab'.repeat(32)}`,
-    chainId: 31337,
-    account: { type: 'eoa', address: ACCOUNT },
-    transactionRequests: [
-      { stepIndex: 1, chainId: 31337, from: ACCOUNT, to: ALICE, value: '100', data: '0x' },
-      { stepIndex: 2, chainId: 31337, from: ACCOUNT, to: BOB, value: '200', data: '0x', nonce: '7' },
-    ],
-    stepCount: 2,
-    executedSteps: 0,
-    reasonCode: null,
-    simulation: null,
-    plan: null,
-    expiresAt: Date.now() + 60_000,
-    createdAt: 0,
-    updatedAt: 0,
-    ...overrides,
-  };
-}
-
-/**
- * An in-memory stand-in for the execution API + SSE: approve and submit change the ticket like the server does,
- * and "the chain" settles each submitted step with the answer queued for its hash (default: confirmed).
- */
-class FakeBackend {
-  ticket: Ticket;
-  steps: StepRecord[] = [];
-  readonly calls: string[] = [];
-  readonly chainAnswers = new Map<string, 'confirmed' | 'reverted' | 'not_for_ticket' | 'pending'>();
-  failReports = 0;
-  #waiters: Array<{ predicate: (u: TicketUpdate) => boolean; resolve: (u: TicketUpdate) => void }> = [];
-  /** The last update pushed to the client, as useTicket keeps it (notices included). */
-  #latest: TicketUpdate | undefined;
-
-  constructor(ticket: Ticket = baseTicket()) {
-    this.ticket = ticket;
-  }
-
-  get update(): TicketUpdate {
-    return { ticket: this.ticket, steps: [...this.steps] };
-  }
-
-  #ok(): ApiResult {
-    return { ok: true, ticket: this.ticket, steps: [...this.steps] };
-  }
-
-  #publish(update: TicketUpdate = this.update): void {
-    this.#latest = update;
-    for (const waiter of [...this.#waiters]) {
-      if (waiter.predicate(update)) {
-        this.#waiters = this.#waiters.filter((other) => other !== waiter);
-        waiter.resolve(update);
-      }
-    }
-  }
-
-  waitFor = (predicate: (u: TicketUpdate) => boolean): Promise<TicketUpdate> => {
-    const latest = this.#latest ?? this.update;
-    if (predicate(latest)) return Promise.resolve(latest);
-    return new Promise((resolve) => this.#waiters.push({ predicate, resolve }));
-  };
-
-  readonly api: ExecutionApi = {
-    getTicket: async () => this.#ok(),
-    approve: async (_id, intentHash) => {
-      this.calls.push('approve');
-      if (intentHash !== this.ticket.intentHash) return { ok: false, code: 'intent_hash_mismatch', retryable: false };
-      this.ticket = { ...this.ticket, status: 'approved' };
-      return this.#ok();
+const account = '0x1111111111111111111111111111111111111111';
+const hash = (n: number): Hex => `0x${n.toString(16).padStart(64, '0')}`;
+let fixtureId = 0;
+function fixture() {
+  let ticket: Ticket = { id: `runner-${++fixtureId}`, requestId: 'r', status: 'awaiting_approval', intentHash: hash(99), chainId: 1,
+    account: { type: 'eoa', address: account }, stepCount: 3, executedSteps: 0, reasonCode: null, simulation: null, plan: null,
+    createdAt: 0, updatedAt: 0, expiresAt: Date.now() + 60000,
+    transactionRequests: [1, 2, 3].map((stepIndex) => ({ stepIndex, chainId: 1, from: account, to: account, value: String(stepIndex), data: '0x' })) };
+  let steps: StepRecord[] = [];
+  const sent: number[] = [];
+  const calls: string[] = [];
+  const rejected = new Set<number>();
+  const memory = new Map<string, string>();
+  const pending: PendingHashStore = { get: (key) => memory.get(key) ?? null, set: (key, value) => { memory.set(key, value); }, remove: (key) => { memory.delete(key); } };
+  const ok = (): ApiResult => ({ ok: true, ticket, steps: [...steps] });
+  let claimsLost = 0;
+  let reportsLost = 0;
+  let walletError: unknown;
+  let firstWallet: (() => Promise<Hex>) | undefined;
+  const requestIds: string[] = [];
+  const api: ExecutionApi = {
+    getTicket: async () => ok(), approve: async () => { throw new Error('No separate approval'); }, headers: () => ({}),
+    claimWallet: async (_id, stepIndex, requestId) => {
+      calls.push(`claim:${stepIndex}`); requestIds.push(requestId);
+      ticket = { ...ticket, status: 'approved' };
+      if (!steps.some((step) => step.stepIndex === stepIndex)) steps.push({ stepIndex, status: 'awaiting_wallet', txHash: null, blockNumber: null, nonce: null, reasonCode: null });
+      if (claimsLost-- > 0) throw new ExecutionApiNetworkError(new Error('lost claim response'));
+      return { ...ok(), claimId: `claim-${stepIndex}` } as ApiResult;
     },
-    submitStep: async (_id, stepIndex, txHash) => {
-      this.calls.push(`submit:${stepIndex}:${txHash}`);
-      if (this.failReports > 0) {
-        this.failReports -= 1;
-        throw new ExecutionApiNetworkError(new Error('offline'));
-      }
-      if (stepIndex !== this.ticket.executedSteps + 1) return { ok: false, code: 'step_out_of_order', retryable: false };
-      this.steps = [...this.steps.filter((s) => s.stepIndex !== stepIndex), { stepIndex, txHash, status: 'submitted', blockNumber: null, nonce: null, reasonCode: null }];
-      this.ticket = { ...this.ticket, status: 'executing' };
-      const response = this.#ok();
-      queueMicrotask(() => this.#settle(stepIndex, txHash));
-      return response;
+    submitStep: async (_id, stepIndex, txHash, claimId) => {
+      calls.push(`submit:${stepIndex}`);
+      assert.equal(claimId, `claim-${stepIndex}`);
+      steps = steps.map((step) => step.stepIndex === stepIndex ? { ...step, status: 'submitted', txHash } : step);
+      ticket = { ...ticket, status: 'executing' };
+      if (reportsLost-- > 0) throw new ExecutionApiNetworkError(new Error('lost submit response'));
+      return ok();
     },
-    reject: async (_id, reasonCode) => {
-      this.calls.push(`reject:${reasonCode}`);
-      this.ticket = { ...this.ticket, status: 'rejected', reasonCode: reasonCode ?? 'user_rejected' };
-      return this.#ok();
+    finishWallet: async (_id, stepIndex, claimId, action) => {
+      calls.push(`${action}:${stepIndex}`); assert.equal(claimId, `claim-${stepIndex}`);
+      steps = steps.map((step) => step.stepIndex === stepIndex ? { ...step, status: action === 'skip' ? 'skipped' : 'prepared' } : step);
+      return ok();
     },
-    headers: () => ({}),
+    reject: async () => { throw new Error('Individual rejection must not reject ticket'); },
   };
-
-  #settle(stepIndex: number, txHash: Hex): void {
-    const answer = this.chainAnswers.get(txHash) ?? 'confirmed';
-    if (answer === 'pending') return;
-    if (answer === 'not_for_ticket') {
-      this.steps = this.steps.filter((s) => s.stepIndex !== stepIndex);
-      this.#publish({ ...this.update, notice: { stepIndex, code: 'tx_not_for_ticket', txHash } });
-      return;
-    }
-    this.steps = this.steps.map((s) => (s.stepIndex === stepIndex ? { ...s, status: answer, blockNumber: '5' } : s));
-    this.ticket = answer === 'confirmed'
-      ? { ...this.ticket, executedSteps: stepIndex, status: stepIndex === this.ticket.stepCount ? 'succeeded' : 'executing' }
-      : { ...this.ticket, status: 'failed', reasonCode: 'tx_reverted' };
-    this.#publish();
-  }
-
-  /** Settles a step left pending earlier. */
-  confirmLater(stepIndex: number, txHash: Hex): void {
-    this.chainAnswers.set(txHash, 'confirmed');
-    this.#settle(stepIndex, txHash);
-  }
+  const wallet: WalletPort = { account: () => account, chainId: () => 1, switchChain: async () => {},
+    sendTransaction: async (parameters) => {
+      const n = Number(parameters.value); sent.push(n);
+      if (walletError) throw walletError;
+      if (rejected.has(n)) throw { code: 4001 };
+      return firstWallet && n === 1 ? firstWallet() : hash(n);
+    } };
+  const deps = { api, wallet, pending, waitFor: async (): Promise<TicketUpdate> => { throw new Error('Must not wait for receipt'); }, sleep: async () => {} };
+  return { deps, api, wallet, pending, sent, calls, rejected, requestIds,
+    get update(): TicketUpdate { return { ticket, steps }; },
+    set claimsLost(n: number) { claimsLost = n; }, set reportsLost(n: number) { reportsLost = n; },
+    set walletError(error: unknown) { walletError = error; }, set firstWallet(fn: () => Promise<Hex>) { firstWallet = fn; },
+    addStep(step: StepRecord) { steps.push(step); } };
 }
 
-class FakeWallet implements WalletPort {
-  readonly sent: SendParameters[] = [];
-  readonly switched: number[] = [];
-  connected: Hex | undefined = ACCOUNT;
-  chain: number | undefined = 31337;
-  fail: unknown;
-  #count = 0;
-
-  account = () => this.connected;
-  chainId = () => this.chain;
-  switchChain = async (chainId: number) => {
-    this.switched.push(chainId);
-    this.chain = chainId;
-  };
-  sendTransaction = async (parameters: SendParameters): Promise<Hex> => {
-    if (this.fail) throw this.fail;
-    this.sent.push(parameters);
-    this.#count += 1;
-    return `0x${this.#count.toString(16).padStart(64, '0')}`;
-  };
-}
-
-function memoryStore(): PendingHashStore & { data: Map<string, string> } {
-  const data = new Map<string, string>();
-  return { data, get: (k) => data.get(k) ?? null, set: (k, v) => void data.set(k, v), remove: (k) => void data.delete(k) };
-}
-
-function deps(backend: FakeBackend, wallet: FakeWallet, pending = memoryStore()): RunnerDependencies {
-  return { api: backend.api, wallet, pending, waitFor: backend.waitFor, sleep: async () => undefined };
-}
-
-test('approves, then sends every step unchanged, one at a time, until succeeded', async () => {
-  const backend = new FakeBackend();
-  const wallet = new FakeWallet();
-  const outcome = await runTicket(backend.update, deps(backend, wallet));
-  assert.equal(outcome.outcome, 'succeeded');
-  assert.deepEqual(backend.calls.map((call) => call.split(':').slice(0, 2).join(':')), ['approve', 'submit:1', 'submit:2']);
-  assert.deepEqual(wallet.sent.map((p) => [p.to, p.value, p.nonce]), [
-    ['0x2222222222222222222222222222222222222222', 100n, undefined],
-    ['0x3333333333333333333333333333333333333333', 200n, 7],
-  ]);
-  assert.equal(wallet.sent[0]?.account, '0x1111111111111111111111111111111111111111');
+test('opens all prompts after hash acknowledgement while all earlier receipts are pending', async () => {
+  const f = fixture();
+  const outcome = await runTicket(f.update, f.deps);
+  assert.equal(outcome.outcome, 'submitted');
+  assert.deepEqual(f.sent, [1, 2, 3]);
+  assert.deepEqual(f.calls, ['claim:1', 'submit:1', 'claim:2', 'submit:2', 'claim:3', 'submit:3']);
+  assert.equal(f.update.ticket.executedSteps, 0);
 });
 
-test('the wrong connected account sends nothing', async () => {
-  const backend = new FakeBackend();
-  const wallet = new FakeWallet();
-  wallet.connected = '0x9999999999999999999999999999999999999999';
-  const outcome = await runTicket(backend.update, deps(backend, wallet));
-  assert.equal(outcome.outcome, 'wrong_account');
-  assert.equal(backend.calls.length, 0);
-  assert.equal(wallet.sent.length, 0);
+for (const rejectedStep of [1, 2, 3]) test(`wallet rejection of item ${rejectedStep} only skips that item`, async () => {
+  const f = fixture(); f.rejected.add(rejectedStep);
+  assert.equal((await runTicket(f.update, f.deps)).outcome, 'submitted');
+  assert.deepEqual(f.sent, [1, 2, 3]);
+  assert.equal(f.update.steps.find((step) => step.stepIndex === rejectedStep)?.status, 'skipped');
+  assert.equal(f.update.steps.filter((step) => step.status === 'submitted').length, 2);
 });
 
-test('the wallet is switched to the request chain first', async () => {
-  const backend = new FakeBackend();
-  const wallet = new FakeWallet();
-  wallet.chain = 1;
-  await runTicket(backend.update, deps(backend, wallet));
-  assert.deepEqual(wallet.switched, [31337]);
+test('lost claim responses reuse one request ID before opening the wallet', async () => {
+  const f = fixture(); f.claimsLost = 1;
+  await runTicket(f.update, f.deps);
+  assert.equal(f.requestIds[0], f.requestIds[1]);
+  assert.deepEqual(f.sent, [1, 2, 3]);
 });
 
-test('declining in the wallet rejects the ticket; another wallet error does not', async () => {
-  const declined = new FakeBackend();
-  const wallet = new FakeWallet();
-  wallet.fail = Object.assign(new Error('User rejected the request.'), { name: 'TransactionExecutionError', cause: { code: 4001 } });
-  assert.equal((await runTicket(declined.update, deps(declined, wallet))).outcome, 'rejected_in_wallet');
-  assert.ok(declined.calls.includes('reject:wallet_rejected'));
-
-  const broken = new FakeBackend();
-  const flaky = new FakeWallet();
-  flaky.fail = new Error('internal JSON-RPC error');
-  const outcome = await runTicket(broken.update, deps(broken, flaky));
-  assert.equal(outcome.outcome, 'wallet_error');
-  assert.ok(!broken.calls.some((call) => call.startsWith('reject')));
+test('lost submit acknowledgement reports the same hash without sending it twice', async () => {
+  const f = fixture(); f.reportsLost = 1;
+  await runTicket(f.update, f.deps);
+  assert.deepEqual(f.sent, [1, 2, 3]);
+  assert.equal(f.calls.filter((call) => call === 'submit:1').length, 2);
 });
 
-test('if the hash cannot be reported, it is kept, and running again reports it instead of sending twice', async () => {
-  const backend = new FakeBackend();
-  const wallet = new FakeWallet();
-  const pending = memoryStore();
-  backend.failReports = 99;
-  const first = await runTicket(backend.update, { ...deps(backend, wallet, pending), reportAttempts: 3 });
-  assert.equal(first.outcome, 'report_failed');
-  assert.equal(wallet.sent.length, 1);
-  assert.ok(pending.data.get(pendingKey('t1', 1)), 'the sent hash is kept');
-
-  backend.failReports = 0; // back online, e.g. after a reload
-  const second = await runTicket(backend.update, deps(backend, wallet, pending));
-  assert.equal(second.outcome, 'succeeded');
-  assert.equal(wallet.sent.length, 2, 'step 1 was not sent again: only step 2 was');
-  assert.equal(pending.data.size, 0);
+test('existing submitted items are skipped without receipt waits', async () => {
+  const f = fixture();
+  f.addStep({ stepIndex: 1, status: 'submitted', txHash: hash(1), blockNumber: null, nonce: null, reasonCode: null });
+  await runTicket(f.update, f.deps);
+  assert.deepEqual(f.sent, [2, 3]);
 });
 
-test('a step the backend already has is waited for, never sent again', async () => {
-  const backend = new FakeBackend(baseTicket({ status: 'executing' }));
-  const hash = `0x${'aa'.repeat(32)}` as Hex;
-  backend.steps = [{ stepIndex: 1, txHash: hash, status: 'submitted', blockNumber: null, nonce: null, reasonCode: null }];
-  const wallet = new FakeWallet();
-  const running = runTicket(backend.update, deps(backend, wallet));
-  await new Promise((resolve) => setImmediate(resolve));
-  assert.equal(wallet.sent.length, 0, 'waiting on the chain, not on the wallet');
-  backend.confirmLater(1, hash);
-  assert.equal((await running).outcome, 'succeeded');
-  assert.equal(wallet.sent.length, 1, 'only step 2 was sent');
+test('saved hashes are reported using their saved claim instead of opening another prompt', async () => {
+  const f = fixture();
+  f.addStep({ stepIndex: 1, status: 'awaiting_wallet', txHash: null, blockNumber: null, nonce: null, reasonCode: null });
+  f.pending.set(pendingKey(f.update.ticket.id, 1), hash(1));
+  f.pending.set(`${pendingKey(f.update.ticket.id, 1)}:claim`, 'claim-1');
+  await runTicket(f.update, f.deps);
+  assert.deepEqual(f.sent, [2, 3]);
 });
 
-test('a reverted step ends the run as failed', async () => {
-  const backend = new FakeBackend();
-  const wallet = new FakeWallet();
-  backend.chainAnswers.set(`0x${(1).toString(16).padStart(64, '0')}`, 'reverted');
-  const outcome = await runTicket(backend.update, deps(backend, wallet));
-  assert.equal(outcome.outcome, 'failed');
-  assert.equal(outcome.outcome === 'failed' && outcome.ticket.reasonCode, 'tx_reverted');
-  assert.equal(wallet.sent.length, 1);
+test('an outstanding claim blocks a competing view without opening the wallet', async () => {
+  const f = fixture();
+  f.addStep({ stepIndex: 1, status: 'awaiting_wallet', txHash: null, blockNumber: null, nonce: null, reasonCode: null });
+  assert.equal((await runTicket(f.update, f.deps)).outcome, 'refused');
+  assert.deepEqual(f.sent, []);
 });
 
-test('a transaction the backend says is not this step stops the run', async () => {
-  const backend = new FakeBackend();
-  const wallet = new FakeWallet();
-  backend.chainAnswers.set(`0x${(1).toString(16).padStart(64, '0')}`, 'not_for_ticket');
-  assert.deepEqual(await runTicket(backend.update, deps(backend, wallet)), { outcome: 'not_for_ticket', stepIndex: 1 });
+test('uncertain wallet errors keep the claim and stop future prompts', async () => {
+  const f = fixture(); f.walletError = new Error('Disconnected after wallet request');
+  assert.equal((await runTicket(f.update, f.deps)).outcome, 'wallet_error');
+  assert.equal(f.update.steps[0]?.status, 'awaiting_wallet');
+  assert.deepEqual(f.sent, [1]);
+  assert.ok(!f.calls.includes('release:1'));
 });
 
-test('a refused approval sends nothing', async () => {
-  const backend = new FakeBackend();
-  const wallet = new FakeWallet();
-  const start = { ...backend.update, ticket: { ...backend.ticket, intentHash: `0x${'cd'.repeat(32)}` as Hex } };
-  const outcome = await runTicket(start, deps(backend, wallet));
-  assert.deepEqual(outcome, { outcome: 'refused', code: 'intent_hash_mismatch' });
-  assert.equal(wallet.sent.length, 0);
+test('chain-switch failure releases the pre-send claim', async () => {
+  const f = fixture(); f.wallet.chainId = () => 2; f.wallet.switchChain = async () => { throw new Error('wrong chain'); };
+  assert.equal((await runTicket(f.update, f.deps)).outcome, 'wallet_error');
+  assert.equal(f.update.steps[0]?.status, 'prepared');
+  assert.deepEqual(f.sent, []);
 });
 
-test('user rejection is recognised anywhere in the error cause chain', () => {
-  assert.ok(isUserRejection({ name: 'UserRejectedRequestError' }));
-  assert.ok(isUserRejection({ cause: { cause: { code: 4001 } } }));
-  assert.ok(!isUserRejection(new Error('nope')));
-  assert.ok(!isUserRejection(undefined));
+test('Chat and Activity share one running promise even while MetaMask is unanswered', async () => {
+  const f = fixture();
+  let finish!: (hash: Hex) => void;
+  f.firstWallet = () => new Promise((resolve) => { finish = resolve; });
+  const first = executionController.run(f.update, f.deps);
+  const second = executionController.run(f.update, f.deps);
+  assert.equal(first, second);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.deepEqual(f.sent, [1]);
+  assert.equal(executionController.get(f.update.ticket.id).busy, true);
+  finish(hash(1));
+  await first;
+  assert.deepEqual(f.sent, [1, 2, 3]);
+  assert.equal(executionController.get(f.update.ticket.id).busy, false);
 });
 
-test('an older notice about another hash does not end a new attempt', async () => {
-  const backend = new FakeBackend(baseTicket({ status: 'approved' }));
-  const wallet = new FakeWallet();
-  const stale: TicketUpdate = { ...backend.update, notice: { stepIndex: 1, code: 'tx_not_for_ticket', txHash: `0x${'ee'.repeat(32)}` } };
-  const outcome = await runTicket(stale, {
-    ...deps(backend, wallet),
-    // The client still holds the stale notice as its latest update when the new attempt starts waiting.
-    waitFor: (predicate) => (predicate(stale) ? Promise.resolve(stale) : backend.waitFor(predicate)),
-  });
-  assert.equal(outcome.outcome, 'succeeded');
+test('recognizes nested user rejection codes', () => {
+  assert.equal(isUserRejection({ cause: { code: 4001 } }), true);
+  assert.equal(isUserRejection({ code: -32000 }), false);
+});
+
+test('known local wallet validation errors release the claim so another attempt can start', async () => {
+  const f = fixture();
+  f.walletError = { name: 'TransactionExecutionError', cause: { name: 'ConnectorNotConnectedError' } };
+  assert.equal((await runTicket(f.update, f.deps)).outcome, 'wallet_error');
+  assert.equal(f.update.steps[0]?.status, 'prepared');
+  assert.ok(f.calls.includes('release:1'));
+  assert.ok(!f.calls.includes('submit:1'));
+  f.walletError = undefined;
+  assert.equal((await runTicket(f.update, f.deps)).outcome, 'submitted');
+});
+
+test('a different ticket holding the wallet claim is surfaced without starting another prompt', async () => {
+  const f = fixture();
+  f.api.claimWallet = async () => ({ ok: false, code: 'wallet_request_pending', retryable: false, blockingTicket: { ticketId: 'old-ticket', stepIndex: 2 } });
+  const outcome = await runTicket(f.update, f.deps);
+  assert.equal(outcome.outcome, 'refused');
+  if (outcome.outcome === 'refused') assert.deepEqual(outcome.blockingTicket, { ticketId: 'old-ticket', stepIndex: 2 });
+  assert.deepEqual(f.sent, []);
 });

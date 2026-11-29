@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useConnection, useSignMessage } from "wagmi";
 
 import { appConfig } from "../../config/env";
@@ -18,9 +18,17 @@ export interface AuthSessionState {
 export function useAuthSession(): AuthSessionState {
   const { address, chainId } = useConnection();
   const { signMessageAsync } = useSignMessage();
-  const [stored, setStored] = useState<AuthSession | undefined>(() => sessionStore.load());
+  const [stored, setStored] = useState<AuthSession | undefined>(() => sessionStore.load(address, chainId));
   const [signingIn, setSigningIn] = useState(false);
   const [error, setError] = useState<string>();
+
+  useEffect(() => {
+    if (address) {
+      setStored(sessionStore.activate(address, chainId));
+    } else {
+      setStored(undefined);
+    }
+  }, [address, chainId]);
 
   const run = useCallback(async () => {
     if (!address || chainId === undefined) {
@@ -52,12 +60,13 @@ export function useAuthSession(): AuthSessionState {
   }, [address, chainId, signMessageAsync]);
 
   const signOut = useCallback(() => {
-    sessionStore.clear();
+    if (address) sessionStore.clear(address, chainId);
+    else sessionStore.clear();
     setStored(undefined);
-  }, []);
+  }, [address, chainId]);
 
   return {
-    session: sessionFits(stored, address) ? stored : undefined,
+    session: sessionFits(stored, address, chainId) ? stored : undefined,
     signingIn,
     error,
     signIn: run,

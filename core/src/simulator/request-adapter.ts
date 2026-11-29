@@ -45,7 +45,6 @@ export function buildStateReadPlan(intent: ExecutionIntent): StateReadPlan {
   addCode(account);
   for (const step of intent.steps) {
     if (step.kind !== 'erc20_transfer') {
-      // Native transfer recipient, the CREATE2 factory, or a contract this intent creates.
       addCode(step.to);
       continue;
     }

@@ -12,21 +12,22 @@ design in which entity replacement ran before injection classification.
 The calling application supplies:
 
 ```python
-process(prompt_id, session_id, prompt, source, user_id)
+process(prompt_id, session_id, prompt, source, user_id, wallet_address=None)
 ```
 
 | Field | Meaning | Important behavior |
 |---|---|---|
-| `prompt_id` | ID of this logical prompt | Stored as origin/audit metadata; changing it does not reset session placeholder counters |
+| `prompt_id` | ID of this logical prompt | Used in response/audit; the five-column mapping table does not store it |
 | `session_id` | Conversation/session boundary | Separates Stage-2 cross-turn history and vault mappings |
 | `prompt` | Untrusted text to inspect | The only field passed through the four content stages |
 | `source` | Exactly `USER` or `EXTERNAL` | Selects injection thresholds; EXTERNAL text is excluded from split-secret history |
 | `user_id` | Application user boundary | Separates history, aliases, and vault mappings |
+| `wallet_address` | Verified connected wallet | Stored with USER placeholder mappings when supplied |
 
 The caller supplies stable IDs. The pipeline does not authenticate them or establish
 ownership; those checks remain the calling application's responsibility.
 
-`Request.validate()` in `core/types.py` validates the five values and converts source
+`Request.validate()` in `core/types.py` validates these values and converts source
 to `USER` or `EXTERNAL`. `GuardrailPipeline.process()` checks identifier bounds and
 acquires a non-blocking one-request gate.
 
@@ -35,12 +36,12 @@ Request
   -> Stage 1 Canonicalization
   -> Stage 2 Secret detection
   -> Stage 4 Presidio/entity detection + temporary masking (no write)
-  -> Stage 3 Horizon classification of masked views
+  -> Stage 3 Prompt Guard 2 classification of masked views
   -> Stage 4 indexed replacement + encrypted write, only for ALLOW/SUSPICIOUS
   -> GuardrailResponse + audit event
 ```
 
-A Stage-2 secret block never reaches Horizon. A Stage-3 injection block follows
+A Stage-2 secret block never reaches Prompt Guard 2. A Stage-3 injection block follows
 entity detection but never creates a mapping. Both ALLOW and SUSPICIOUS reach the commit;
 SUSPICIOUS retains `requires_review=True`.
 
@@ -48,7 +49,7 @@ SUSPICIOUS retains `requires_review=True`.
 |---|---|---|
 | API validation or busy-instance failure | Return BLOCK with a safe reason | No |
 | Stage 1 failure/limit | Return BLOCK | No |
-| Stage 2 detects a secret or fails | Return BLOCK; Horizon is not called | No |
+| Stage 2 detects a secret or fails | Return BLOCK; Prompt Guard 2 is not called | No |
 | Stage 4 preparation fails | Return BLOCK before classification | No |
 | Stage 3 returns BLOCK or fails | Return BLOCK with score and detected tags in logs | No |
 | Stage 3 returns SUSPICIOUS | Commit mappings and mark the response for review | Yes, if commit succeeds |
@@ -65,7 +66,7 @@ independently serialize allocation when multiple instances share a vault.
 `create_guardrail()` in `main.py` composes:
 
 1. `Settings`, including model/database/log paths and resource limits;
-2. `HorizonInjectionClassifier`, loaded lazily unless warmed explicitly;
+2. `PromptGuardClassifier`, loaded lazily unless warmed explicitly;
 3. `PresidioDetector`, using the local spaCy PERSON model;
 4. `SQLiteVault`, opened through SQLCipher with an OS-keyring key;
 5. `AuditLogger`, writing restricted metadata-only JSONL;
@@ -153,12 +154,12 @@ EXTERNAL inputs never enter history.
 The known narrative-prefix split-mnemonic gap remains and is documented by the one
 current smoke FAIL.
 
-## 5. Stage 3 — Horizon injection classification
+## 5. Stage 3 — Llama Prompt Guard 2 classification
 
 Files:
 
 - `stages/stage3_injection_detection.py`;
-- `adapters/injection_classifier/horizon_classifier.py`;
+- `adapters/injection_classifier/prompt_guard_classifier.py`;
 - `adapters/injection_classifier/runtime_validation.py`.
 
 Stage 3 receives temporary category-masked text, including decoded views:
@@ -168,11 +169,10 @@ Stage 3 receives temporary category-masked text, including decoded views:
 ```
 
 The persistent spawned worker verifies the pinned manifest, runtime versions, full
-weight loading, label mapping, ModernBERT configuration, layer layout, attention
-windows, normalization, and actual rotary-frequency buffers.
+weight loading, label mapping, DeBERTa v2 configuration, and a two-class head.
 
-Each view is tokenized into at most 2,048-token windows with 256-token overlap. The
-maximum INJECTION softmax probability across all windows/views becomes the request
+Each view is tokenized into at most 512-token windows with 64-token overlap. The
+maximum MALICIOUS softmax probability across all windows/views becomes the request
 score. No per-token probability is returned.
 
 The temporary markers contain category names but no entity values or session indexes.
@@ -182,11 +182,12 @@ are allocated only after the model accepts the prompt.
 Thresholds:
 
 ```text
-USER:     suspicious 0.50, block 0.75
+USER:     suspicious 0.50, block 0.70
 EXTERNAL: suspicious 0.30, block 0.50
 ```
 
-BLOCK raises `INJECTION_BLOCK`, retaining the actual score in the response. ALLOW and
+When a blocking threshold below `1.0` is configured, BLOCK raises
+`INJECTION_BLOCK`, retaining the actual score in the response. ALLOW and
 SUSPICIOUS continue to the Stage-4 commit.
 
 ## 6. Stage 4 — entity replacement
@@ -212,13 +213,13 @@ number
 
 | Category tag | Placeholder format | Vault table |
 |---|---|---|
-| `ethereum_name` | `<Eth_name1>` | `web3_placeholders` |
-| `public_address` | `<Public_address1>` | `web3_placeholders` |
-| `transaction_hash` | `<Transaction_hash1>` | `web3_placeholders` |
-| `contact_name` | `<Contact_name1>` | `personal_placeholders` |
-| `phone_number` | `<Phone_number1>` | `personal_placeholders` |
-| `email_id` | `<Email_id1>` | `personal_placeholders` |
-| `number` | `<Number1>` | `personal_placeholders` |
+| `ethereum_name` | `<Placeholder_Eth_name1>` | `placeholders` |
+| `public_address` | `<Placeholder_Public_address1>` | `placeholders` |
+| `transaction_hash` | `<Placeholder_Transaction_hash1>` | `placeholders` |
+| `contact_name` | `<Placeholder_Contact_name1>` | `placeholders` |
+| `phone_number` | `<Placeholder_Phone_number1>` | `placeholders` |
+| `email_id` | `<Placeholder_Email_id1>` | `placeholders` |
+| `number` | `<Placeholder_Number1>` | `placeholders` |
 
 ENS uses ENSIP-15 and allowed suffixes. Mixed-case addresses require checksum.
 Phones normalize to E.164. Emails normalize without DNS. Contact names use local
@@ -234,7 +235,7 @@ ENS -> email -> address -> hash -> phone -> contact -> number
 Stage-4 preparation builds ordered mapping identities from clean text and decoded
 segments, rejects unsafe nested/source relationships, and masks each detected span
 without storage. After Stage 3 returns ALLOW or SUSPICIOUS, `vault.resolve()` atomically
-reuses or allocates every mapping. The returned names are inserted into visible/decoded
+allocates every mapping. The returned names are inserted into visible/decoded
 views; encoded protected sources become `<REDACTED_ENCODED>`.
 
 Example:
@@ -242,13 +243,12 @@ Example:
 ```text
 Send 5 ETH to alice.eth and 10 USDC to bob.eth
 
-Send <Number1> ETH to <Eth_name1> and <Number2> USDC to <Eth_name2>
+Send <Placeholder_Number1> ETH to <Placeholder_Eth_name1> and <Placeholder_Number2> USDC to <Placeholder_Eth_name2>
 ```
 
-Every category has an independent counter. Repeated normalized values share one
-placeholder within the complete session scope. A new prompt ID continues all counters
-when the user, session, and source are unchanged. Schema v4 intentionally provides
-cross-prompt placeholder reuse and has no TTL-based reuse.
+Every category has an independent counter per user and session. Repeated normalized
+values within a request share a placeholder. Later prompts, including retries,
+receive new names because the five-column table has no prompt ID.
 
 Persistence happens only in the Stage-4 commit, after Stage 3 returns ALLOW or
 SUSPICIOUS. Rejected prompts do not allocate indexes or write mappings.
@@ -258,48 +258,36 @@ does not return partially sanitized output.
 
 ## 7. Vault schema
 
-`SQLiteVault` uses schema version 4. The two Stage-4 mapping tables remain, and a
-third encrypted table stores tool-resolution mappings.
+`SQLiteVault` uses schema version 7. One five-column mapping table stores every
+input-firewall and phonebook-resolved placeholder. The counter remains separate.
 
 ```text
-web3_placeholders:
-  ethereum_name, public_address, transaction_hash
+placeholders:
+  all seven input-firewall categories
 
-personal_placeholders:
-  number, phone_number, contact_name, email_id
+session_placeholder_counters:
+  next index per user, session, category
 
-tool_resolutions:
-  source placeholder -> <ResolvedN> -> trusted resolved value
 ```
 
 Stage-4 mapping table columns:
 
 ```text
-id, user_id, session_id, prompt_id, source,
-placeholder_name, placeholder_value, tag, created_at
+user_id, session_id, wallet_address, placeholder, value
 ```
 
-`tool_resolutions` columns are:
+The mapping table primary key enforces one placeholder name per user and session.
+USER rows store the lowercase authenticated wallet address; EXTERNAL rows store
+NULL. Legacy USER rows migrate with an empty wallet address because v5 did not
+store one. Legacy resolution rows migrate into `placeholders` before the old
+table is removed.
 
-```text
-id, user_id, session_id, source, source_placeholder,
-resolved_placeholder, resolved_value, tag, resolver, created_at
-```
-
-Two unique composite indexes on each Stage-4 mapping table enforce one placeholder
-name and one normalized value inside `(user_id, session_id, source, tag)`.
-The resolution table similarly makes source and resolved placeholders unique inside
-`(user_id, session_id, source)`.
-
-The normalized value is queried directly with bound SQL parameters. Equal values in
-different scopes do not collide, and each table constrains tags to its allowed
-categories. Rows do not expire automatically in schema v4; retention and deletion
-require an explicit application policy.
+The normalized value is stored directly with bound SQL parameters. Rows do not
+expire automatically; retention and deletion require an explicit application policy.
 
 `BEGIN IMMEDIATE` serializes session allocation across independent connections. The
-transaction reads existing values, finds the maximum index for each category, inserts
-missing rows, and returns the canonical mappings. Concurrent retries therefore return
-the same stored name.
+transaction advances category counters, inserts mappings, and returns their names.
+Concurrent retries receive distinct names.
 
 SQLCipher encrypts database/rollback pages. Temporary SQLite storage is in memory,
 WAL is disabled, directory mode is `0700`, and database mode is `0600`.
@@ -331,10 +319,10 @@ Abbreviated ALLOW response:
   "blocked": false,
   "requires_review": false,
   "reason_code": "SCAN_COMPLETE",
-  "sanitized_prompt": "Send <Number1> ETH to <Eth_name1>",
+  "sanitized_prompt": "Send <Placeholder_Number1> ETH to <Placeholder_Eth_name1>",
   "placeholders": [
-    {"placeholder": "<Number1>", "tag": "number"},
-    {"placeholder": "<Eth_name1>", "tag": "ethereum_name"}
+    {"placeholder": "<Placeholder_Number1>", "tag": "number"},
+    {"placeholder": "<Placeholder_Eth_name1>", "tag": "ethereum_name"}
   ]
 }
 ```
@@ -370,7 +358,7 @@ security verdict.
 | `config/thresholds.py` | Stage-3 source thresholds |
 | `stages/stage1_canonicalization.py` | Unicode/decoding |
 | `stages/stage2_secret_detection.py` | Secret and session-history checks |
-| `stages/stage3_injection_detection.py` | Horizon score-to-verdict logic |
+| `stages/stage3_injection_detection.py` | Prompt Guard 2 score-to-verdict logic |
 | `stages/stage4_entity_replacement.py` | Entity replacement and immediate persistence |
 | `adapters/injection_classifier/` | Local verified model worker |
 | `adapters/entity_detector/` | Presidio and deterministic validators |
@@ -396,19 +384,19 @@ Coverage includes:
 - Stage-4 detection before Stage 3, with no storage on a Stage-3 block;
 - SUSPICIOUS continuation and persistence;
 - five response identifiers and safe block reason;
-- real Horizon safe/injection end-to-end paths;
+- real Prompt Guard 2 safe/injection end-to-end paths;
 - five real model runtime/configuration drift checks;
 - all seven real detector categories;
 - number overlap prevention;
 - repeated normalized value reuse;
-- three-table SQLCipher schema, indexes, encryption, and permissions;
-- per-category indexing, cross-prompt reuse, and user/session/source isolation;
+- two-table SQLCipher schema, indexes, encryption, and permissions;
+- per-category indexing, new names across prompts, and user/session isolation;
 - constraint rejection and concurrent connection consistency;
 - v1 schema rejection without modification.
 
 The deterministic classifier used by three orchestration unit tests is test-only and
 does not claim classifier accuracy. Two integration tests and the smoke runner use the
-real local Horizon model.
+real local Prompt Guard 2 model.
 
 ### Real runtime checks
 
@@ -419,7 +407,7 @@ real local Horizon model.
 
 The completed vault check reported SQLCipher 4.20, zero integrity errors, schema
 version 4, three expected tables, `0600`/`0700` permissions, keyring round trip, and
-ordinary-SQLite rejection. Runtime initialization passed at pinned revision
+ordinary-SQLite rejection. Historical Horizon runtime initialization passed at pinned revision
 `fc071c5754f8cf2edce9dc1d7fd3513ef9287007` with Transformers 5.17.0.
 
 ### Supplied 71-case compatibility run
@@ -464,7 +452,7 @@ export INPUT_GUARDRAILS_LOG_PATH=/tmp/input_guardrails_reproduction/guardrails.j
   --output /tmp/input_guardrails_reproduction/smoke
 ```
 
-The local Horizon directory must already contain the pinned, manifest-checked model;
+The local Prompt Guard 2 directory must already contain the manifest-checked model;
 request handling does not silently download it. The OS keyring must be unlocked and
 use an approved secure backend. A new isolated database path receives a separate
 keyring account label and key.

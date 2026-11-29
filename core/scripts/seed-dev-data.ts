@@ -56,9 +56,9 @@ try {
       }
       for (const n of NUMBERS) {
         execute(
-          `INSERT INTO calculator_references (name, value, created_at) VALUES (@name, @value, @now)
-           ON CONFLICT(name) DO UPDATE SET value = excluded.value`,
-          { name: n.name, value: n.value, now },
+          `INSERT INTO calculator_references (name, value, created_at, user_id, session_id) VALUES (@name, @value, @now, @userId, @sessionId)
+           ON CONFLICT(user_id, session_id, name) DO UPDATE SET value = excluded.value`,
+          { name: n.name, value: n.value, now, userId: 'mcp_check', sessionId: 'mcp_check' },
         );
       }
     });

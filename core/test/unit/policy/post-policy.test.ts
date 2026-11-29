@@ -24,7 +24,7 @@ function request(amount = '10'): PolicyRequest {
   return {
     requestId: 'r1',
     userId: 'u1',
-    walletId: 'wallet-1',
+    walletAddress: account,
     tasks: [
       {
         taskId: 't1',
@@ -112,4 +112,11 @@ test('does not revalidate request, chain, account, step count, order, or operati
   const noGasLimitOnChainOne = { ...config, maximumGasCosts: [] };
   const result = evaluatePostPolicy(input, trustedReport, noGasLimitOnChainOne);
   assert.deepEqual(result, { success: true, reason: 'success', policyId: null });
+});
+
+test('an unset gas cap skips gas policy evaluation', () => {
+  const simulation = report();
+  const unchecked = { ...simulation, gas: { ...simulation.gas, maximum: 'unavailable' } };
+  const noGasCap = { ...config, maximumGasCosts: [] };
+  assert.deepEqual(evaluatePostPolicy(request(), unchecked, noGasCap), { success: true, reason: 'success', policyId: null });
 });

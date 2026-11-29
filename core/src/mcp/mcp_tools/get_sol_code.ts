@@ -3,7 +3,7 @@ import { getConfig } from "../../config/env.js";
 import { z } from "zod";
 import { ToolError, cancelled, invalidInput, withTimeout } from "../utils/errors.js";
 import type { ToolContext } from "../define_tool.js";
-import { getContractAddress } from "../../tools/contract_reference.js";
+import { getContractAddress } from "./contract_reference.js";
 
 const ETHERSCAN_URL = "https://api.etherscan.io/v2/api";
 // From HTTP_TIMEOUT_MS (config/env.ts); read per call so tests can override it.

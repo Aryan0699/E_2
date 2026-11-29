@@ -1,8 +1,24 @@
+<!-- Current minimal runtime behavior; legacy standalone tool details follow. -->
+The minimal chat runtime now uses automatic host handoff after intent review. Prepare-only requests expose an
+owner-only reviewed simulation preview; send requests create a ticket without resimulation. User gas conditions
+are advisory warnings; configured backend policies remain mandatory.
+
+Wallet execution uses a shared Chat/Activity controller and a durable claim before each prompt. REST adds
+`POST /execution/tickets/:id/steps/:n/claim` (`requestId`, `intentHash`), `/skip` (`claimId`) and `/release`
+(`claimId`, `reasonCode`: `chain_switch_failed` or `invalid_transaction_parameters`). Claim returns an opaque
+`claimId`; hash submission includes it. Other views receive waiting state, never a second claim token. Wallet
+rejection skips that item. Submission advances after hash acknowledgement, without waiting for mining.
+
+Items may be `awaiting_wallet` or `skipped` without a hash. `executedSteps` counts confirmations, never a prefix.
+Ticket status `partially_succeeded` means all items have outcomes, some confirmed, and others skipped or failed.
+Cancellation skips only unsent items; every broadcast remains watched. Integrity mismatches stop future prompts.
+Pre-hash reload recovery and contract dependency gating are deferred. An uncertain wallet request stays claimed.
+
 # Execution (user's wallet)
 
 How a checked request gets from the orchestrator to the chain when the **user** holds the keys. The backend never
-signs for the user and never sees their wallet: it hands over unsigned transactions, the user approves and signs in
-their own wallet (browser or mobile), and the backend checks what actually landed on chain.
+signs for the user and never sees their private key: it hands over unsigned transactions, the user approves and signs
+in their own wallet (browser or mobile), and the backend checks what actually landed on chain.
 
 Code: [`core/src/domain/execution-ticket.ts`](../core/src/domain/execution-ticket.ts) (states and rules),
 [`core/src/domain/transaction-request.ts`](../core/src/domain/transaction-request.ts) (unsigned transactions),
@@ -13,6 +29,100 @@ Tests: [`core/test/unit/execution/`](../core/test/unit/execution/),
 [`core/test/unit/repositories/execution-tickets.repository.test.ts`](../core/test/unit/repositories/execution-tickets.repository.test.ts),
 [`core/test/integration/execution/`](../core/test/integration/execution/) (real chain)
 
+## Reviewed chat execution
+
+The minimal chat runtime uses `build_txn` / `build_smart_txn` to fill a private queue, then
+`simulate_transaction({})` to store a preparation and run a fresh intent review. The reviewer sees
+the original request, clarification answers, relevant reference origins and per-item source inputs,
+outcomes and gas facts; it receives no chat history or private transaction JSON. It checks intent
+and explicit user conditions, while the backend enforces configured policies.
+
+An approved send proceeds automatically through trusted host code. The host selects the current
+approved attempt and creates a ticket from its stored executable subset without another simulation.
+The LLM supplies no simulation ID or transaction JSON. Rebuilds start from an empty queue and are
+limited to three corrections. Reviewer failures do not ask questions; builder clarification occurs before simulation.
+
+Migration 31 adds `transaction_attempts` (grouped by `agent_runs.id`) and scoped `reference_origins`.
+Attempts retain their input snapshot, simulation link, review evidence and lifecycle status.
+Ownership, wallet/chain, current-attempt, freshness, policy fingerprint and snapshot-integrity checks
+guard handoff. Superseded attempts cannot publish; repeated publication returns the same ticket.
+
+After durable ticket creation the chat stream sends `chat.status` with
+`event: {type: "ticket_ready", ticketId}`. The frontend loads the existing ticket stream, displays
+simulation results and exclusions, and starts wallet confirmations once per ticket. A wallet that
+requires a user gesture can use the displayed send button. Hash reporting and backend verification
+continue through the existing HTTP/WebSocket execution flow. Standalone MCP/CLI tools retain their
+existing explicit transaction-input contracts.
+
+## Arbitrary contract calls
+
+Use `kind: "contract_call"` with the existing `propose_transaction` or
+`simulate_transaction` tool. Set `to` to the target address, `value` to a normalized
+decimal wei string (including `"0"`), and `data` to `0x`-prefixed, whole-byte hex
+calldata, at most 20,000 characters. Empty calldata is allowed for fallback/receive
+calls. Contract deployment without a target address is not supported.
+
+Enable **Arbitrary contract call** in Permissions first (`supportedOperations` must
+explicitly include `contract_call`). Existing transfer policies are not silently
+expanded. ERC-20 transfer validation stays strict; other functions must not be
+labelled `erc20_transfer`.
+
+Policy checks cover the direct target, attached ETH, configured chain and gas limits,
+plus understood model-tagged inputs as described below. They do not prove every
+contract's internal recipients, token spending or allowances.
+Simulation includes `contract_effects_not_fully_checked` and does not claim fully
+explained balances for these calls. A successful simulation is not a safety guarantee:
+approvals, NFTs and state changes without recognized events may not appear in the
+balance summary. Review the contract and calldata before signing. Human approval,
+intent hashing and verification of the wallet's submitted transaction remain required.
+
+### Parameter tags (best-effort policy mode)
+
+`build_smart_txn` accepts `parameter_tags`, one string per entry in `parameters`.
+For `transfer(address,uint256)`, use `["recipient_address", "amount_transferred"]`.
+Supported roles are `recipient_address`, `amount_transferred`,
+`maximum_amount_transferred`, and `asset_address`. `spender_address`,
+`approval_amount`, `other`, and unknown well-formed tags are not policy-enforced.
+Missing tags remain backward compatible and default to `other` in the builder.
+
+The builder returns `{to, value, data, call}`. Copy `call` unchanged into the
+existing proposal/simulation step. It carries the function name, input types and
+tags, not a second copy of the arguments. The backend validates canonical calldata
+decoding and reads the actual values from those bytes. Annotations are included in
+the intent hash. Malformed ABI data, tag-count mismatches and incompatible known
+tag types are rejected; unsupported semantic roles are not structural errors.
+
+Tagged scalar recipients are checked against blocked addresses. A single tagged
+outgoing amount (exact or maximum, in atomic units) plus one tagged token address
+is checked against transaction, prompt and rolling wallet/across-wallet limits.
+For a direct `transfer(address,uint256)` the target supplies the token when there
+is no asset argument. Missing assets or multiple amounts/assets are not guessed.
+Attached ETH is checked independently. Arrays/tuples are supported by the encoder
+but semantic tags currently apply only to scalar address/uint inputs; use `other`
+for unsupported structures. Quote large integers inside JSON arrays/tuples.
+
+Skipped semantic checks are logged as `status=not_evaluated`, with step/parameter
+indexes and fixed check/reason codes, without argument values. Logs alone do not
+block a call. No per-check skipped-results UI is added. Known policy violations
+still block. The existing broad simulation warning remains.
+
+Maximum tagged amounts are used as ceilings before execution, never as measured
+historical spending. On confirmation, the backend stores per-token net wallet
+debits from ERC-20 `Transfer` receipt events in `trxn_status.token_spending_json`.
+For example, a ceiling of 100 with an observed debit of 80 adds 80 to history.
+Same-transaction refunds reduce that debit; incoming-only amounts cannot offset
+spending in other transactions. Self-transfers count zero.
+
+Missing receipt evidence (including older arbitrary calls) logs `not_evaluated`
+with `reason=receipt_token_evidence_unavailable` and is skipped without blocking.
+Old direct ERC-20 transfers without receipt evidence retain calldata-based history,
+except when tagged as a maximum. No ceiling-based backfill is performed.
+These totals rely on contract-emitted events, not independently verified balance
+changes: nonstandard tokens, misleading events and unobserved effects can leave
+history incomplete. This mode trusts LLM role assertions before execution; it is
+not a guarantee of comprehensive token/recipient enforcement and does not add
+atomic spending reservations or execution-time on-chain guards.
+
 ## Status
 
 | Part | State |
@@ -22,10 +132,10 @@ Tests: [`core/test/unit/execution/`](../core/test/unit/execution/),
 | Execution service: approve, submit step, reject | Done |
 | On-chain verification of each sent transaction (EOA) | Done (viem, read-only), in the background (StepWatcher) |
 | Smart-account (`simple`, `kernel`) verification | Not built yet: needs its own verifier |
-| MCP tools for the agent: `propose_transaction`, `simulate_transaction`, `simulation_result`, `execution_status`, `execution_transactions` | Done; configured by the MCP server from the host's `MCP_HOST_*` identity (see below) |
+| MCP tools for the agent: `propose_transaction`, `simulate_transaction`, `simulation_result`, `execution_status`, `execution_transactions` | Implemented; chat identity arrives per call in trusted metadata, with `MCP_HOST_*` only as a CLI fallback. Live policy composition is not final |
 | HTTP routes for the client | Done: mounted in the API host (`npm run http`) under `/execution` |
 | Live updates | Done: the API host's WebSocket (`ticket.subscribe`), shared with the rest of the app |
-| Sign-in | Done: Sign-In with Ethereum on the API host; the Bearer token authorizes REST and the WebSocket |
+| Sign-in | Done for Chat: account/password followed by SIWE; the Bearer token authorizes REST and WebSocket. Direct ticket entry still needs the same account flow |
 | Client: sign in, review screen, approve, send each step from the user's wallet, live progress | Done: [`frontend/`](../frontend/README.md) (`src/features/execution`, `auth`, `realtime`; React + Wagmi) |
 
 ## Flow
@@ -53,7 +163,7 @@ way to approve its own proposal.
 ## Ticket
 
 One ticket per `awaiting_signature` run. Its id is the run's `runId`, which is also the `ticketId` the model
-receives and the id of the run's `orchestrator_runs` row.
+receives and the id of the run's `simulation_results` row.
 
 ```
 awaiting_approval ──approve──► approved ──first tx submitted──► executing ──all confirmed──► succeeded
@@ -92,13 +202,12 @@ transitionExecutionTicket(ticketId, { from: 'awaiting_approval', to: 'approved' 
 
 ### Storage
 
-Tables `execution_tickets` (migration 8) and `execution_ticket_steps` (migration 9: one row per step with the
-transaction hash, status, block and nonce; a hash is unique across all tickets) in the encrypted app database.
+Migration 24 renamed `orchestrator_runs` to `simulation_results` and replaced the former ticket/result tables with
+`trxn_status` and `execution_trxn_reference`.
 
-**A ticket keeps no JSON of its own.** The orchestrator stores exactly two JSON values per run in `orchestrator_runs`:
-`raw_json` (the intent as received) and `final_json` (the whole run record, result included). The ticket row holds
-only status and progress; on read it joins its run (`execution_tickets.id = orchestrator_runs.id`) and takes, with
-`json_extract`, the three parts it needs from `final_json`:
+**A ticket keeps no separate JSON copy.** `simulation_results` stores `raw_json` (the intent as received) and
+`final_json` (the whole preparation record and result). Ticket reads join `execution_trxn_reference.execution_id`
+to `simulation_results.id` and extract these fields:
 
 | Ticket field | From `final_json` |
 |---|---|
@@ -106,35 +215,20 @@ only status and progress; on read it joins its run (`execution_tickets.id = orch
 | `plan` | `$.handoff.plan`: `{ originalStepCount, keptSteps, droppedSteps }` ([orchestrator.md](orchestrator.md#removing-failed-steps-prepare-only)) |
 | `simulation` | `$.simulation`: the per-step simulation summary from prepare, shown on the review screen |
 
-So a ticket needs its stored run: `createExecutionTicket` refuses an unsaved run (`run_not_saved`); use
-`recordPreparedRun`. The requests hold the user's real addresses and amounts: show them to that user, never to the
-model. Migration 13 moved older tickets' copies into their run and dropped `requests_json`, `simulation_json` and
-`plan_json`.
+So a ticket needs its stored preparation run: `createExecutionTicket` refuses an unsaved run (`run_not_saved`);
+use `recordPreparedRun`. The requests hold the user's real addresses and amounts: show them to that user, never to
+the model.
 
-| Column | Holds |
+| Table | Holds |
 |---|---|
-| `id` | the run's `runId` (= `ticketId`, = `orchestrator_runs.id`) |
-| `user_id`, `session_id`, `request_id` | owner and request |
-| `status` | one of the states above |
-| `intent_hash` | hash of the full resolved intent: the user approves exactly this |
-| `chain_id`, `account_type`, `account_address` | where and from which account the wallet must send |
-| `step_count`, `executed_steps` | steps to send, steps confirmed on chain |
-| `reason_code` | why it ended (failed, rejected, expired); null otherwise |
-| `simulated_block` | the block the simulation forked from (migration 9); a transaction mined at or before it is not for this ticket |
-| `created_at`, `updated_at`, `expires_at` | unix milliseconds |
+| `simulation_results` | immutable preparation/policy/simulation record and handoff JSON; despite the name, includes proposals and dry runs |
+| `trxn_status` | one prepared/submitted/verified transaction step: request fields, hash, receipt status, gas and balance metadata |
+| `execution_trxn_reference` | execution-to-step link plus repeated aggregate ownership, status, counts, reason, expiry and timestamps |
 
 ### Results
 
-`execution_results` (migration 14) holds one row per **finished** execution. It is written in the same transaction
-that moves the ticket into a final state (`succeeded`, `failed`, `rejected`, `expired`, including expiry on read),
-so a finished ticket always has its result and a running one never does. Rows are never updated.
-
-| Column | Holds |
-|---|---|
-| `ticket_id` | the execution id (= `ticketId` = `orchestrator_runs.id`) |
-| `status` | the final status |
-| `result_json` | the outcome: `ticketId`, `requestId`, `status`, `reasonCode`, `chainId`, `account`, `intentHash`, `stepCount`, `executedSteps`, `steps[]` (`stepIndex`, `txHash`, `status`, `blockNumber`, `nonce`, `reasonCode`), `createdAt`, `finishedAt` |
-| `created_at` | unix milliseconds: when it finished |
+Final results are now derived from `execution_trxn_reference` and `trxn_status`; migration 24 drops the old
+`execution_results` snapshot table.
 
 ```ts
 import { getExecutionResult, listExecutionResults } from './repositories/execution-tickets/index.js';
@@ -143,7 +237,12 @@ getExecutionResult(ticketId);                          // undefined while still 
 listExecutionResults({ status: 'failed', limit: 20 }); // newest first
 ```
 
-`result_json` holds the user's real address: show it to the ticket's owner, never to the model.
+The derived result holds the user's real address and transaction hashes: show it to the ticket's owner, never to the model.
+
+> Migration warning: the v24 legacy-data conversion is incomplete. It omits pending tickets with no submitted
+> step, omits unsubmitted steps from partial executions, uses the sender as migrated `to_address`, and writes
+> migrated `value` as `0`. See [the architecture audit](repository-architecture-audit.md#h3-correct-migration-24-before-shipping-an-upgrade)
+> before upgrading a non-disposable database.
 
 ## Agent tools (MCP)
 
@@ -170,8 +269,15 @@ user's ticket answers `TICKET_NOT_FOUND`, and another user's simulation `SIMULAT
 ### Configuring the tools
 
 The MCP server (`core/src/mcp/server.ts`) configures all five at startup through
-[`host_runtime.ts`](../core/src/mcp/host_runtime.ts), from the environment of the process that spawns it. Without a
-user and session they stay unconfigured and fail closed (`INTERNAL_ERROR`); the read-only tools are unaffected.
+[`host_runtime.ts`](../core/src/mcp/host_runtime.ts). **Who the caller is comes with each call**: the agent host
+puts the signed-in chat user (`userId`, `chatSessionId`, `walletAddress`, `turnId`) in the MCP request's `_meta` under
+`wallet-agent/host` ([`host_context.ts`](../core/src/mcp/host_context.ts); written by `withHostMeta` in
+`agents/openai-sdk/src/adapters/resolving-mcp-server.ts`). The model controls only tool arguments, never `_meta`, so
+it cannot pick whose identity a call runs under. The signed-in wallet is the account a proposal is made for. A call
+with no host falls back to `MCP_HOST_*` (single-user hosts such as the CLI); with neither it fails closed
+(`INTERNAL_ERROR`), and a malformed host is refused rather than ignored.
+
+Environment fallback (CLI only):
 
 | Variable | | |
 |---|---|---|
@@ -181,11 +287,14 @@ user and session they stay unconfigured and fail closed (`INTERNAL_ERROR`); the 
 | `MCP_HOST_ACCOUNT_ADDRESS`, `MCP_HOST_ACCOUNT_TYPE` | optional | the connected wallet (`eoa` default); wins over the model's `account` |
 | `MCP_POLICY_FILE`, `MCP_PHONE_BOOK_FILE` | optional | policy files (default `config/user-configurables.json`, `config/phone-book.json`) |
 
-The agent (`agents/openai-sdk`) forwards these `MCP_HOST_*` variables from its own environment to the server; its
-CLI fills `MCP_HOST_SESSION_ID` with the chat session. Add the tools to `MCP_ALLOWED_TOOLS` to offer them to the
-model. The simulator forks start on the first propose/simulate call and need `SIMULATOR_ENABLED`,
+The agent's CLI forwards these `MCP_HOST_*` variables to the server and fills `MCP_HOST_SESSION_ID` with its
+session; the chat (`npm run http`) needs none of them. Add the tools to `MCP_ALLOWED_TOOLS` to offer them to the
+model. The source-code default allowlist is currently broader than `.env.example` and fails `test:offline`; fix
+that drift before production. The simulator forks start on the first propose/simulate call and need `SIMULATOR_ENABLED`,
 `SIMULATOR_FORK_URL` and `SIMULATOR_CHAIN_ID`. As in `npm run orchestrate`, the resolver and access layer are
-development stand-ins: steps must hold real `0x` addresses and wei values until the real resolver is wired.
+development stand-ins inside the transaction orchestrator. Live chat resolves placeholders at the agent tool gate,
+but the orchestrator access layer still allows every step and the policy runtime still loads files rather than the
+database-backed settings exposed by the UI.
 
 Another host can configure the runtimes itself with the same functions (`configureProposeTransactionRuntime`,
 `configureSimulateTransactionRuntime`, `configureSimulationResultRuntime`, `configureExecutionStatusRuntime`,
@@ -215,9 +324,9 @@ User calls return `{ ok: true, ticket, steps }` or `{ ok: false, code, retryable
 | `invalid_input` | 400 | malformed hash, step or body |
 | `invalid_state` | 409 | not allowed in the ticket's state (e.g. sending after it ended) |
 | `intent_hash_mismatch` | 409 | the approval names a different intent |
-| `step_out_of_order` | 409 | only step `executedSteps + 1` can be submitted |
+| `step_out_of_order` | 409 | only the next undecided item can be submitted; earlier receipts may be pending |
 | `step_already_submitted` | 409 | the step already has another hash |
-| `step_pending` | 409 | a sent transaction is still waiting; cannot reject under it |
+| `step_pending` | 409 | legacy code retained; current cancellation skips unsent items while broadcasts remain tracked |
 | `tx_hash_reused` | 409 | the hash was already used for another step or ticket |
 | `conflict` | 409 | someone moved the ticket at the same time: read it again (retryable) |
 
@@ -248,15 +357,18 @@ wait for the receipt (EXECUTION_RECEIPT_TIMEOUT_MS per check; follows a replacem
 ```
 
 The "after the simulated block" check and the one-use hash stop an old transaction, or someone else's, being
-presented as proof of a step. Each hash is recorded in `execution_ticket_steps`; a replaced transaction is recorded
+presented as proof of a step. Each hash is recorded in `trxn_status`; a replaced transaction is recorded
 under the hash that was mined. The verifier is a port (`ExecutionVerifier`); this one is for EOAs, and a smart
 account (`simple`, `kernel`) needs its own, chosen by `ticket.account.type`, without changing the service.
 
 ## HTTP and WebSocket (API host)
 
-Tickets are served by the API host (`core/src/http`, `npm run http`), with the same sign-in as the rest of the app:
-the client signs in with its wallet (SIWE: `GET /auth/nonce`, `POST /auth/login`) and gets a Bearer token. A
-signed-in user's `userId` is their wallet address in lowercase, so a ticket is visible to the wallet it was made for.
+Tickets are served by the API host (`core/src/http`, `npm run http`), with the same intended sign-in as the rest of
+the app: optional `POST /auth/signup`, then `POST /auth/login` with username/password, `GET /auth/nonce`, and
+`POST /auth/siwe` with the short-lived `loginToken` and wallet signature. The Bearer session contains a random
+account `userId` plus the linked wallet address. Ticket ownership is checked by `userId`, while the proposal account
+is the signed-in wallet. The direct ticket screen still calls the obsolete wallet-only client when no Chat session
+exists; unify that entry point before release.
 
 **Commands are HTTP** ([`createExecutionRequestHandler`](../core/src/execution/http/execution-http.ts), a plain
 `(req, res)` handler the host mounts at `/execution`, before its JSON body parser):

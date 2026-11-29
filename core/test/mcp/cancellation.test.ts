@@ -14,7 +14,11 @@ import { loadConfig, setConfig } from "../../src/config/env.js";
 import { closeDatabase, execute, initDatabase, queryOne } from "../../src/db/index.js";
 import { createLogger } from "../../src/logger/logger.js";
 import { defineTool, type ToolDef } from "../../src/mcp/define_tool.js";
-import { referenceCalculator } from "../../src/mcp/mcp_tools/reference_calculator.js";
+import {
+  configureReferenceCalculatorRuntime,
+  referenceCalculator,
+  resetReferenceCalculatorRuntimeForTests,
+} from "../../src/mcp/mcp_tools/reference_calculator.js";
 import {
   configureResolveMcpRuntime,
   resetResolveMcpRuntimeForTests,
@@ -32,7 +36,7 @@ import {
   listToolAborts,
   recordToolAbort,
 } from "../../src/repositories/tool-aborts.repository.js";
-import { extractContent } from "../../src/tools/extract/extract.js";
+import { extractContent } from "../../src/mcp/mcp_tools/extract/extract.js";
 import { StaticKeyProvider } from "../helpers.js";
 
 // ─── Setup ───────────────────────────────────────────────────────────────────
@@ -287,37 +291,53 @@ test("extract does not launch a browser for an already-cancelled call", async ()
 
 // ─── Tools: stop before writing ──────────────────────────────────────────────
 
-test("reference_calculator writes no row when cancelled before saving", async () => {
+test("reference_calculator writes no row when cancelled before saving", async (t) => {
+  // Raw numbers are not accepted: a stub gate resolves two firewall placeholders.
+  const values: Record<string, string> = { "<Placeholder_Number1>": "1", "<Placeholder_Number2>": "2" };
+  let reserved = 0; // stands in for the vault's number counter
+  configureReferenceCalculatorRuntime({
+    gate: {
+      resolveArgs: async (args) => ({ ok: true as const, args: { value: values[String(args?.["value"])] ?? null } }),
+    },
+    reserveNumberName: () => `<Placeholder_Number${100 + ++reserved}>`,
+    getHostScope: () => ({ userId: "u1", chatSessionId: "s1" }),
+  });
+  t.after(() => resetReferenceCalculatorRuntimeForTests());
+
   const count = () => queryOne<{ n: number }>("SELECT count(*) AS n FROM calculator_references")!.n;
   const before = count();
   const controller = new AbortController();
   controller.abort("stop");
   await assert.rejects(
-    referenceCalculator({ expression: "1 + 2" }, { signal: controller.signal }),
+    referenceCalculator({ expression: "<Placeholder_Number1> + <Placeholder_Number2>" }, { signal: controller.signal }),
     (e: unknown) => e instanceof ToolError && e.code === "CANCELLED",
   );
   assert.equal(count(), before);
+  assert.equal(reserved, 0, "a cancelled call does not use up a placeholder index");
 
   // Not cancelled: the row is written as before.
-  await referenceCalculator({ expression: "1 + 2" }, { signal: new AbortController().signal });
+  await referenceCalculator({ expression: "<Placeholder_Number1> + <Placeholder_Number2>" }, { signal: new AbortController().signal });
   assert.equal(count(), before + 1);
+  assert.equal(reserved, 1);
 });
 
 test("resolve does not start the resolver for a cancelled call", async () => {
   let called = false;
   configureResolveMcpRuntime({
-    resolver: {
-      async call() {
+    getVault: () => ({
+      findMappingsByName: () => [],
+      addPhonebookAddress() {
         called = true;
         throw new Error("must not be called");
       },
-    },
-    getContext: () => ({ userId: "u1", sessionId: "s1", source: "USER" }) as never,
+    }),
+    getContact: () => ({ address: '0x2222222222222222222222222222222222222222' }),
+    getIdentity: () => ({ userId: 'u1', sessionId: 's1', walletAddress: '0x1111111111111111111111111111111111111111' }),
   });
   const controller = new AbortController();
   controller.abort("stop");
   await assert.rejects(
-    resolveMcp({ placeholder: "<Contact_name1>", tag: "contact_name" }, { signal: controller.signal }),
+    resolveMcp({ name: "Aryan" }, { signal: controller.signal }),
     (e: unknown) => e instanceof ToolError && e.code === "CANCELLED",
   );
   assert.equal(called, false);
@@ -325,9 +345,18 @@ test("resolve does not start the resolver for a cancelled call", async () => {
 
 // ─── Abort records ───────────────────────────────────────────────────────────
 
-test("exactly the five database tools are marked usesDb", () => {
+test("tools that use the database are marked usesDb", () => {
   const dbTools = tools.filter((t) => t.usesDb).map((t) => t.name).sort();
-  assert.deepEqual(dbTools, ["build_smart_txn", "build_txn", "get_sol_code", "reference_calculator", "resolve"]);
+  assert.deepEqual(dbTools, [
+    "build_smart_txn",
+    "build_txn",
+    "get_sol_code",
+    "propose_transaction",
+    "read_chain",
+    "reference_calculator",
+    "resolve",
+    "simulate_transaction",
+  ]);
 });
 
 test("an aborted database tool is printed and stored in tool_aborts", async (t) => {

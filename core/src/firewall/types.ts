@@ -5,6 +5,8 @@ import type { WorkerState } from './pythonWorker.js';
 export interface FirewallInput {
   readonly userId: string;
   readonly sessionId: string;
+  /** Verified wallet address associated with this chat turn. */
+  readonly walletAddress?: string;
   readonly prompt: string;
   /** Assigned by the application, never by the prompt. Defaults to USER. */
   readonly source?: Source;

@@ -1,6 +1,7 @@
 // Shared domain contracts (re-exported so consumers can import everything simulator-related from here).
 export {
   AddressSchema,
+  ContractCallStepSchema,
   Erc20TransferStepSchema,
   ExecutionAccountSchema,
   ExecutionFeesSchema,
@@ -15,6 +16,7 @@ export {
   parseExecutionIntent,
 } from '../domain/execution-intent.js';
 export type {
+  ContractCallStep,
   Erc20TransferStep,
   ExecutionAccount,
   ExecutionFees,

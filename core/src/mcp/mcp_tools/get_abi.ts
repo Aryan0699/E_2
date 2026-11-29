@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { extractContractAbi } from "../../tools/get_abi_fetch_standalone.js";
+import { extractContractAbi } from "./get_abi_fetch_standalone.js";
 import type { ToolContext } from "../define_tool.js";
 
 export const GetAbiSchema = z.object({

@@ -15,13 +15,18 @@ Pre-batch, pre-policy, and post-policy return the same minimal result:
 
 Every deny or user-approval condition is a failed policy result. Each policy call
 returns the first failed check with its stable code and explanation. The orchestrator
-stops before the loop on a pre-batch denial and stops the loop on a per-step pre-policy
-denial. It records post-policy denials and continues later steps; any post-policy
-denial prevents approval and wallet execution. The engine never rewrites the request.
+keeps `run()` all-or-none. For wallet `prepare()`, explicit item denials for blocked recipients,
+per-transaction amounts and unsupported operations may be excluded, preserving order and assuming
+independence. Other access, chain/account and invalid-data failures block preparation. Aggregate
+amount/spending limits check the final executable subset; valid items are never silently removed
+just to fit those limits. Post-policy checks the final successfully simulated batch's gas once; a denial prevents
+approval and wallet execution. Discarded simulation passes are not checked against the gas
+limit. The engine never rewrites the request.
 
 The orchestrator's final `result` also includes a `message` for each pre-batch,
-pre-policy, or post-policy denial. Post-policy `failures` include a message for
-each denied step. These are fixed user-facing messages selected by reason code;
+pre-policy, or post-policy denial. Post-policy `failures` retains a single batch denial;
+its step index identifies the final cumulative report, not an individually denied item.
+These are fixed user-facing messages selected by reason code;
 the raw policy reason stays with the host because it may include a private
 phone-book note. Denied orchestrator results and each post-policy failure also
 carry the same `policyId`. A passing policy call has `policyId: null` because no
@@ -167,25 +172,38 @@ post-policy does not revalidate that grouping.
 
 The HTTP server stores policies in `user_policy_configs` in the existing encrypted
 application database (`APP_DB_PATH`, default `core/data/app.db`). Each row is keyed
-by `(user_id, wallet_id)`. The API takes both from the authenticated session; callers
+by `(user_id, wallet_address)`. The API takes both from the authenticated session; callers
 cannot choose either ID in a policy request. Migration 16 creates the table, and
-migration 17 adds the wallet key. Existing rows are assigned a wallet ID from their
-old user ID, which was the wallet address. A reserved `wallet_id = '*'` row stores
+migration 17 adds the wallet key; migration 29 names the column `wallet_address`
+without changing saved rows. A local build previously used version 28 for this
+rename; startup reconciles that exact schema with the wallet-handoff version 28
+before running the normal migrations. Older rows retain the wallet address derived from their
+old user ID. A reserved `wallet_address = '*'` row stores
 the user-wide limits; real wallet policy rows use wallet addresses. Current
 sign-in supplies the account's stable user ID and the linked wallet address.
 
 - `GET /policy` requires a user session and returns `{ "policy": null }` until
   that user has saved a policy for the authenticated wallet. Afterwards it returns
   that wallet's saved policy, excluding the inactive autopay field.
-- The first `PUT /policy` requires `supportedOperations`, `allowedChains`,
-  `maximumTransactionAmounts`, `maximumPromptAmounts`, `maximumGasCosts`,
-  `dailySpendingLimits`, and `monthlySpendingLimits`. Amounts are decimal strings
-  in atomic units; an empty limit array means no cap of that kind.
+- Every policy is optional. The first `PUT /policy` may set just one field;
+  missing fields default to empty arrays. Empty `supportedOperations` permits the
+  existing transfer operations; `contract_call` always requires explicit inclusion.
+  For contract calls, recipient/amount checks cover the direct target, attached ETH,
+  and unambiguous scalar inputs identified by model-supplied parameter tags. Unknown
+  semantics are logged `not_evaluated` and skipped; approvals and untagged/internal
+  effects are not enforced. See `docs/execution.md` for the best-effort tagging contract.
+  Empty `allowedChains`
+  imposes no user-configured restriction, and an empty limit
+  array means no cap of that kind. Amounts are decimal strings in atomic units.
+- `allowedChains` stores numeric chain IDs used by pre-policy checks. Optional
+  `customChains` entries store a display name and its matching `chainId` in the
+  same `policy_json` row. Each custom chain ID must also be in `allowedChains`.
+  Removing an allowed chain removes its saved custom name. No new table is used.
 - Later `PUT /policy` requests may contain only changed fields. The server merges
   them with the stored policy and validates the complete candidate, including the
   cap relationships listed below. A valid update returns HTTP 200 with
   `{ "success": true, "policy": ... }`.
-- A missing initial field or cap relationship violation returns HTTP 422 with
+- A cap relationship violation returns HTTP 422 with
   `{ "success": false, "reason": "...", "policyId": 19 }` (or the relevant
   relationship policy ID). The previous row remains unchanged. Invalid JSON
   shapes return HTTP 400 through the shared HTTP error handler.
@@ -198,21 +216,28 @@ sign-in supplies the account's stable user ID and the linked wallet address.
   `{ "chainId": 1, "asset": "native", "amount": "100" }` entries. The first
   update defaults omitted arrays to empty; later updates preserve them.
   These settings are shared by all wallets under the authenticated `userId`
-  and stored in `user_policy_configs` with reserved `wallet_id = '*'`.
+  and stored in `user_policy_configs` with reserved `wallet_address = '*'`.
   Migration 19 moves any earlier user-wide rows from the separate limits table
   into this table and removes that table. Duplicate limits
   for a chain and asset return HTTP 422 without changing the saved row.
   A matching monthly limit below the daily limit also returns HTTP 422 with
   policy ID `27`; the previous row stays unchanged.
 
-The orchestrator policy adapter can read the saved policy with
+The orchestrator policy adapter reads the saved policy with
 `getUserPolicy: userPolicyStore.get`. The trusted host context supplies both
-`userId` and `walletId`; the adapter reads that pair once per resolved intent and
-denies a transaction if it has no policy. Rolling spending queries also include
+`userId` and the resolved transaction account address; the adapter reads that pair once per resolved intent and
+uses unrestricted user settings if it has no policy. Rolling spending queries also include
 both IDs. Database-backed adapters must also receive
 `getAcrossWalletLimits: acrossWalletPolicyStore.get` so user-wide caps are checked.
-The HTTP server does not currently create the transaction proposal
-runtime; its startup path only serves the policy API.
+The transaction proposal runtime reads these same saved settings from the
+application database. The Permissions page accepts native amounts in ETH and
+converts them to wei before calling the policy API. Token limits use base units.
+Rolling spending checks read confirmed transfers from `trxn_status`, joined to
+the trusted execution reference and account in `simulation_results`. Those
+tables store millisecond timestamps; the repository converts the policy's
+nanosecond window bounds to milliseconds before querying.
+For confirmed rows migrated from older execution tables, the spending reader
+recovers the original transfer value from the stored handoff request.
 
 The legacy local files remain available for CLI runs and test fixtures:
 
@@ -245,6 +270,12 @@ returns `{ success: false, reason: 'CODE: explanation' }` on the first violation
    when both are configured for the same chain and asset (policy ID `26`).
 5. Across wallets, `monthlyTransLimitAcrossWallets` must be at least
    `dailyTransLimitAcrossWallets` for the same chain and asset (policy ID `27`).
+6. A wallet's monthly limit must also be at least its per-prompt limit (policy ID `28`)
+   and its per-transaction limit (policy ID `29`) when matching limits are configured.
+7. The across-wallet monthly limit must be at least each wallet's matching daily
+   (policy ID `30`), per-prompt (policy ID `31`), and per-transaction limit
+   (policy ID `32`). Both policy PUT routes check these relationships against all
+   saved wallets for the authenticated user before committing an update.
 
 Equal caps pass. A missing cap is not treated as zero. Token addresses match
 case-insensitively. The HTTP policy service calls these validators on the merged

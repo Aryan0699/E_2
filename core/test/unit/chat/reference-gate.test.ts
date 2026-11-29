@@ -1,102 +1,69 @@
-// References in tool calls, on a real (temporary, encrypted) firewall vault:
-// placeholder → resolve step → tool_resolutions → real value in; real value → placeholder out.
-//
-// Run on its own:  node --import tsx --test test/unit/chat/reference-gate.test.ts
-
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { test } from 'node:test';
-
 import { createRehydrator } from '../../../src/chat/rehydrate.js';
-import { createReferenceGate } from '../../../src/chat/reference-gate.js';
-import { createVaultResolver } from '../../../src/chat/vault-resolver.js';
+import { createReferenceGate, formatCalcArg } from '../../../src/chat/reference-gate.js';
 import { createVaultContainer } from '../../../src/container.js';
 import { StaticKeyProvider, tempDir, testConfig, testLogger } from '../../helpers.js';
 
 const ALICE = { userId: 'alice', chatSessionId: 'chat-a' };
 const BOB = { userId: 'bob', chatSessionId: 'chat-b' };
-const ADDR = '0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045';
-const ENS_ADDR = '0x1111111111111111111111111111111111111111';
+const ADDRESS = '0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045';
 
 function setup(t: Parameters<typeof tempDir>[0]) {
   const config = testConfig({ VAULT_DB_PATH: path.join(tempDir(t), 'private', 'vault.db') });
   const container = createVaultContainer(config, testLogger(config), { keyProvider: new StaticKeyProvider() });
   t.after(() => container.close());
   const vault = container.vault;
-  // What the firewall would have stored for Alice's prompt "send 5 to 0xd8dA… and alice.eth".
   vault.resolveMappings([
-    { userId: 'alice', sessionId: 'chat-a', promptId: 'p1', source: 'USER', category: 'public_address', normalizedValue: ADDR },
-    { userId: 'alice', sessionId: 'chat-a', promptId: 'p1', source: 'USER', category: 'ethereum_name', normalizedValue: 'alice.eth' },
+    { userId: 'alice', sessionId: 'chat-a', promptId: 'p1', source: 'USER', category: 'public_address', normalizedValue: ADDRESS },
     { userId: 'alice', sessionId: 'chat-a', promptId: 'p1', source: 'USER', category: 'number', normalizedValue: '5' },
     { userId: 'alice', sessionId: 'chat-a', promptId: 'p1', source: 'USER', category: 'contact_name', normalizedValue: 'mom' },
   ]);
-  const ensCalls: string[] = [];
-  const resolver = createVaultResolver(vault, async (name) => (ensCalls.push(name), name === 'alice.eth' ? ENS_ADDR : null));
-  return { vault, gate: createReferenceGate({ vault, resolver }), ensCalls };
+  return { vault, gate: createReferenceGate({ vault }) };
 }
 
-test('placeholders in tool args become real values; tool_resolutions gets one row each', async (t) => {
-  const { vault, gate, ensCalls } = setup(t);
-  const res = await gate.resolveArgs(
-    { operation: 'account_read', address: '<Public_address1>', note: 'compare with <Eth_name1>', chain_id: 1 },
-    ALICE,
-  );
-  assert.deepEqual(res, {
-    ok: true,
-    args: { operation: 'account_read', address: ADDR, note: `compare with ${ENS_ADDR.toLowerCase()}`, chain_id: 1 },
-  });
-  assert.deepEqual(ensCalls, ['alice.eth']);
-  const rows = vault.listResolutions({ userId: 'alice', sessionId: 'chat-a', limit: 10 });
-  assert.deepEqual(rows.map((r) => [r.source_placeholder, r.resolved_placeholder, r.resolver]), [
-    ['<Public_address1>', '<Resolved1>', 'vault_direct'],
-    ['<Eth_name1>', '<Resolved2>', 'ens'],
-  ]);
-
-  // Idempotent: resolving again reuses the rows; <ResolvedN> refs work too.
-  const again = await gate.resolveArgs({ a: '<Public_address1>', b: '<Resolved2>' }, ALICE);
-  assert.deepEqual(again, { ok: true, args: { a: ADDR, b: ENS_ADDR.toLowerCase() } });
-  assert.equal(vault.listResolutions({ limit: 10 }).length, 2);
-});
-
-test("another user's placeholders and references don't resolve", async (t) => {
-  const { gate } = setup(t);
-  await gate.resolveArgs({ address: '<Public_address1>' }, ALICE); // creates <Resolved1> for Alice
-  const viaPlaceholder = await gate.resolveArgs({ address: '<Public_address1>' }, BOB);
-  assert.equal(viaPlaceholder.ok, false);
-  const viaResolved = await gate.resolveArgs({ address: '<Resolved1>' }, BOB);
-  assert.deepEqual(viaResolved, { ok: false, code: 'REFERENCE_NOT_FOUND', message: '<Resolved1> is not a known reference in this chat.' });
-});
-
-test('unresolvable values stop the tool call with an error for the model', async (t) => {
-  const { gate } = setup(t);
-  const contact = await gate.resolveArgs({ to: '<Contact_name1>' }, ALICE); // no address book yet
-  assert.equal(contact.ok, false);
-  assert.match(!contact.ok ? contact.message : '', /NO_TRUSTED_RESOLUTION/);
-  const unknown = await gate.resolveArgs({ to: '<Public_address9>' }, ALICE);
-  assert.match(!unknown.ok ? unknown.message : '', /PLACEHOLDER_NOT_FOUND/);
-});
-
-test('args without placeholders pass through untouched', async (t) => {
-  const { gate } = setup(t);
-  const args = { address: ADDR, list: [1, 'x'], nested: { a: '<not a placeholder>' } };
-  assert.deepEqual(await gate.resolveArgs(args, ALICE), { ok: true, args });
-});
-
-test('tool output is masked: real values back to the placeholders the model knows', async (t) => {
-  const { gate } = setup(t);
-  await gate.resolveArgs({ a: '<Eth_name1>' }, ALICE);
-  const output = JSON.stringify({ address: ADDR.toLowerCase(), owner: ENS_ADDR, balance: '5000000000000000000', n: 5 });
-  const masked = await gate.maskOutput(output, ALICE);
-  assert.equal(masked, JSON.stringify({ address: '<Public_address1>', owner: '<Eth_name1>', balance: '5000000000000000000', n: 5 }));
-  // Bob's chat knows none of these values.
-  assert.equal(await gate.maskOutput(output, BOB), output);
-});
-
-test('rehydrate (owner only) restores placeholders and resolved refs', async (t) => {
+test('tool arguments read saved placeholders without writing a resolution row', async (t) => {
   const { vault, gate } = setup(t);
-  await gate.resolveArgs({ a: '<Eth_name1>' }, ALICE);
-  const forAlice = createRehydrator(vault, ALICE);
-  assert.equal(forAlice('send <Number1> ETH to <Eth_name1> (<Resolved1>), not <Public_address7>'),
-    `send 5 ETH to alice.eth (${ENS_ADDR.toLowerCase()}), not <Public_address7>`);
-  assert.equal(createRehydrator(vault, BOB)('to <Eth_name1>'), 'to <Eth_name1>');
+  assert.deepEqual(await gate.resolveArgs({ to: '<Placeholder_Public_address1>', amount: '<Placeholder_Number1>' }, ALICE),
+    { ok: true, args: { to: ADDRESS, amount: '5' } });
+  assert.deepEqual(vault.countRows(), { placeholders: 3, session_placeholder_counters: 3 });
+  assert.equal((await gate.resolveArgs({ to: '<Placeholder_Public_address1>' }, BOB)).ok, false);
+  assert.deepEqual(await gate.resolveArgs({ to: '<Placeholder_Public_address9>' }, ALICE),
+    { ok: false, code: 'REFERENCE_NOT_FOUND', message: '<Placeholder_Public_address9> is not a known reference in this chat.' });
+});
+
+test('phonebook address uses the same public-address counter and is dereferenced', async (t) => {
+  const { vault, gate } = setup(t);
+  const name = vault.addPhonebookAddress({ userId: 'alice', sessionId: 'chat-a', source: 'USER' }, ADDRESS, ADDRESS);
+  assert.equal(name, '<Placeholder_Public_address2>');
+  assert.deepEqual(await gate.resolveArgs({ to: name }, ALICE), { ok: true, args: { to: ADDRESS.toLowerCase() } });
+  assert.equal(createRehydrator(vault, ALICE)(name), ADDRESS.toLowerCase());
+  assert.equal(createRehydrator(vault, BOB)(name), name);
+});
+
+test('tool output masks known addresses for the model', async (t) => {
+  const { gate } = setup(t);
+  assert.equal(await gate.maskOutput(`to ${ADDRESS.toLowerCase()}`, ALICE), 'to <Placeholder_Public_address1>');
+  assert.equal(await gate.maskOutput(`to ${ADDRESS}`, BOB), `to ${ADDRESS}`);
+});
+
+test('tool output masks known addresses inside padded topics and calldata', async (t) => {
+  const { gate } = setup(t);
+  const bare = ADDRESS.slice(2);
+  const topic = `0x000000000000000000000000${bare.toLowerCase()}`;
+  assert.equal(await gate.maskOutput(topic, ALICE), '0x000000000000000000000000<Placeholder_Public_address1>');
+  const calldata = `0xa9059cbb000000000000000000000000${bare}${'0'.repeat(63)}1`;
+  assert.equal(await gate.maskOutput(calldata, ALICE), `0xa9059cbb000000000000000000000000<Placeholder_Public_address1>${'0'.repeat(63)}1`);
+  // Same 40 hex inside a longer unrelated hex value is left alone.
+  const unrelated = `0x1${bare}`;
+  assert.equal(await gate.maskOutput(unrelated, ALICE), unrelated);
+});
+
+test('calculator results and vault numbers both resolve as decimals', async (t) => {
+  const { vault } = setup(t);
+  const gate = createReferenceGate({ vault, calcResults: { find: (_, name) => name === '<Placeholder_Number7>' ? 0.1 + 0.2 : undefined } });
+  assert.deepEqual(await gate.resolveArgs({ x: '<Placeholder_Number7>', y: '<Placeholder_Number1>' }, ALICE),
+    { ok: true, args: { x: '0.3', y: '5' } });
+  assert.equal(formatCalcArg(Infinity), null);
 });

@@ -4,24 +4,16 @@ import type { SimulationSummary } from '../orchestrator/simulation-summary.js';
 import type { StepPlan } from '../orchestrator/orchestrator.result.js';
 
 /**
- * An execution ticket is the checked request waiting for the user's own wallet: created when prepare() ends with
- * `awaiting_signature`, then moved forward only by the user (approve, sign, reject) and by on-chain verification.
- *
- *   awaiting_approval ──approve──► approved ──first tx submitted──► executing ──all confirmed──► succeeded
- *          │                          │                                 │
- *          ├──reject──► rejected ◄────┴──────────wallet reject──────────┤
- *          │                                                            └──mismatch / revert──► failed
- *          └──past expiresAt──► expired
- *
- * A ticket expires only while it waits for approval: the user must not approve a stale simulation. Once approved,
- * the wallet may already be sending, so the ticket stays open until verification settles it: a transaction that
- * landed must always be tracked, because mined steps cannot be undone (and re-proposing could pay twice).
+ * A reviewed wallet handoff. Each item is independently claimed, submitted, skipped and verified.
+ * Signing advances on hash acknowledgement; receipt order never serves as a cursor.
+ * Final status is emitted only after all items have outcomes and all submitted hashes settle.
  */
 export const EXECUTION_TICKET_STATUSES = [
   'awaiting_approval',
   'approved',
   'executing',
   'succeeded',
+  'partially_succeeded',
   'failed',
   'rejected',
   'expired',
@@ -32,8 +24,9 @@ export type ExecutionTicketStatus = (typeof EXECUTION_TICKET_STATUSES)[number];
 const TRANSITIONS: Readonly<Record<ExecutionTicketStatus, readonly ExecutionTicketStatus[]>> = {
   awaiting_approval: ['approved', 'rejected', 'expired'],
   approved: ['executing', 'rejected'],
-  executing: ['executing', 'succeeded', 'failed', 'rejected'],
+  executing: ['executing', 'succeeded', 'partially_succeeded', 'failed', 'rejected'],
   succeeded: [],
+  partially_succeeded: [],
   failed: [],
   rejected: [],
   expired: [],
@@ -89,8 +82,10 @@ export interface ExecutionTicket {
   readonly plan: StepPlan | null;
   readonly transactionRequests: readonly TransactionRequest[];
   readonly stepCount: number;
-  /** Steps confirmed on chain so far. */
+  /** Count confirmed on chain; never a submission cursor. */
   readonly executedSteps: number;
+  readonly warnings?: readonly string[];
+  readonly progress?: Readonly<{ prepared: number; awaitingWallet: number; submitted: number; confirmed: number; skipped: number; failed: number }>;
   /** Why the ticket ended (failed / rejected / expired); null otherwise. Stable lower_snake_case code. */
   readonly reasonCode: string | null;
   /** Unix milliseconds. */
@@ -99,14 +94,14 @@ export interface ExecutionTicket {
   readonly expiresAt: number;
 }
 
-export type ExecutionStepStatus = 'submitted' | 'confirmed' | 'reverted' | 'mismatch';
+export type ExecutionStepStatus = 'prepared' | 'awaiting_wallet' | 'skipped' | 'submitted' | 'confirmed' | 'reverted' | 'mismatch' | 'failed';
 
 /** HOST ONLY. The transaction the user's wallet sent for one step, and what the chain says about it. */
 export interface ExecutionStepRecord {
   readonly ticketId: string;
   readonly stepIndex: number;
   /** Lowercase. The replacement's hash when the wallet replaced (e.g. sped up) the transaction. */
-  readonly txHash: string;
+  readonly txHash: string | null;
   /** submitted = waiting for the chain; mismatch = the account sent something other than the request. */
   readonly status: ExecutionStepStatus;
   readonly blockNumber: string | null;

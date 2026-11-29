@@ -9,7 +9,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "node --env-file-if-exists=.env --import tsx --test 'test/**/*.test.ts'",
+    "test": "node --env-file-if-exists=.env --import tsx --test \"test/**/*.test.ts\"",
     "firewall:run": "node --env-file-if-exists=.env --import tsx scripts/run-firewall.ts",
     "db:query": "node --env-file-if-exists=.env --import tsx scripts/query-vault.ts",
     "sim": "node --env-file-if-exists=.env --import tsx scripts/simulate.ts",
@@ -17,7 +17,9 @@
     "test:sim-e2e": "cross-env RUN_SIMULATOR_E2E=1 node --env-file-if-exists=.env --import tsx --test \"test/integration/simulator/*.test.ts\"",
     "test:execution-e2e": "cross-env RUN_EXECUTION_E2E=1 node --env-file-if-exists=.env --import tsx --test \"test/integration/execution/*.test.ts\"",
     "db:seed": "node --env-file-if-exists=.env --import tsx scripts/seed-dev-data.ts",
+    "vault:seed-test": "node --env-file-if-exists=.env --import tsx scripts/seed-test-placeholders.ts",
     "http": "node --env-file-if-exists=.env --import tsx src/http/server.ts",
+    "http:minimal": "node --env-file-if-exists=.env --import tsx scripts/start-minimal-chat.ts",
     "chat:client": "node --env-file-if-exists=.env --import tsx scripts/chat-client.ts",
     "propose": "node --env-file-if-exists=.env --import tsx scripts/propose.ts",
     "policy": "node --env-file-if-exists=.env --import tsx scripts/policy.ts",
@@ -32,6 +34,7 @@
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.2",
+    "@mozilla/readability": "^0.6.0",
     "@napi-rs/keyring": "^2.1.2",
     "@openzeppelin/contracts": "5.7.0",
     "@openzeppelin/contracts-upgradeable": "5.7.0",

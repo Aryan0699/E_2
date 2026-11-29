@@ -38,8 +38,8 @@ class GuardrailPipeline:
         self._closed = False
         self._audit_key = secrets.token_bytes(32)
 
-    def process(self, prompt_id, session_id, prompt, source, user_id):
-        request = Request.validate(prompt_id, session_id, prompt, source, user_id)
+    def process(self, prompt_id, session_id, prompt, source, user_id, wallet_address=None):
+        request = Request.validate(prompt_id, session_id, prompt, source, user_id, wallet_address)
         for value, limit, code in (
             (request.user_id, self.settings.max_user_id_bytes, 'USER_ID_BYTE_LIMIT'),
             (request.session_id, self.settings.max_session_id_bytes, 'SESSION_ID_BYTE_LIMIT'),
@@ -134,6 +134,7 @@ class GuardrailPipeline:
                        'block_threshold': THRESHOLDS[request.source][1],
                        'entity_tags': sorted(counts), 'entity_counts': counts,
                        'placeholder_count': len(metadata),
+                       'placeholder_types': sorted({item['tag'] for item in metadata}),
                        'vault_committed': prepared is not None,
                        'duration_ms': round((monotonic() - started) * 1000, 3),
                    }})

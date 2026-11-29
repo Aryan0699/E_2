@@ -1,7 +1,7 @@
 // mcp_tools/build_txn.ts
 import { z } from "zod";
 import { ToolError, invalidInput } from "../utils/errors.js";
-import { getContractAddress } from "../../tools/contract_reference.js";
+import { getContractAddress } from "./contract_reference.js";
 
 const WEI_PER_ETH = 10n ** 18n;
 const ADDRESS_REGEX = /^0x[a-fA-F0-9]{40}$/;
@@ -84,6 +84,7 @@ export async function buildTxn(input: BuildTxnInput): Promise<TxnObject> {
       details: [{ field: "value", issue: "must be greater than 0" }],
     });
   }
+  const hexWei = "0x" + wei.toString(16);
 
-  return { to: address, value: "0x" + wei.toString(16) };
+  return { to: address, value: hexWei };
 }

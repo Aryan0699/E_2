@@ -44,21 +44,15 @@ class IpcVault:
         if len(scope) != 1:
             raise GuardrailError('MAPPING_SCOPE_MISMATCH')
 
-        payload = []
-        for i in identities:
-            item = {
-                'user_id': i.user_id,
-                'session_id': i.session_id,
-                'prompt_id': i.prompt_id,
-                'source': i.source.value,
-                'category': Category(i.category).value,
-                'normalized_value': i.normalized_value,
-            }
-            display = (display_values or {}).get(i)
-            # Exact text the user typed; storage only, never part of the identity.
-            if isinstance(display, str) and 0 < len(display) <= _MAX_DISPLAY_CHARS:
-                item['display_value'] = display
-            payload.append(item)
+        payload = [{
+            'user_id': i.user_id,
+            'session_id': i.session_id,
+            'prompt_id': i.prompt_id,
+            'source': i.source.value,
+            'category': Category(i.category).value,
+            'normalized_value': i.normalized_value,
+            'wallet_address': i.wallet_address,
+        } for i in identities]
         started = monotonic()
         logger.info('vault.resolve request', extra={'fields': {'identity_count': len(payload)}})
         try:

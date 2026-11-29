@@ -1,0 +1,297 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { RunContext, run, setTracingDisabled, Usage, type Model, type ModelResponse, type MCPServer } from '@openai/agents';
+import { createWalletAgent, type Invoke } from '../src/minimal/agent.js';
+import { contentValue, DEFAULT_TOOLS, object } from '../src/minimal/tools.js';
+import { createIntentReviewer, exactComparison } from '../src/minimal/reviewer.js';
+import type { ChatHost, ReferenceGate } from '../../../core/src/chat/agent-runtime.js';
+import type { AttemptSnapshot, IntentReview, ReferenceOrigin, TransactionWorkflow } from '../../../core/src/transactions/intent-review.js';
+import type { OrchestratorRunRecord } from '../../../core/src/repositories/orchestrator-runs/index.js';
+
+setTracingDisabled(true);
+
+const host: ChatHost = { userId: 'review-user', chatSessionId: 'review-chat', turnId: 'review-turn',
+  walletAddress: '0x1111111111111111111111111111111111111111', walletChainId: 1, firewall: { verdict: 'ALLOW', traceId: 't' } };
+const target = '0x2222222222222222222222222222222222222222';
+const gate: ReferenceGate = {
+  async resolveArgs(args) { return { ok: true, args }; },
+  async maskOutput(text) { return text.replaceAll(target, '<Placeholder_Public_address1>'); },
+};
+const approve: IntentReview = { decision: 'approve', mode: 'send', findings: [], warnings: [] };
+const content = (value: unknown) => [{ type: 'text' as const, text: JSON.stringify(value) }];
+const final = (kind: string, text: string) => ({ finalOutput: JSON.stringify({ kind, text, evidence: ['simulate_transaction'] }) });
+const options = () => ({ signal: new AbortController().signal, onEvent() {} });
+async function call(server: MCPServer, name: string, args: Record<string, unknown> = {}) {
+  const meta = await server.toolMetaResolver?.({ runContext: new RunContext(host), serverName: server.name, toolName: name, arguments: args });
+  return contentValue(await server.callTool(name, args, meta));
+}
+function server(): MCPServer {
+  return { name: 'review-test', cacheToolsList: false, connect: async () => {}, close: async () => {}, invalidateToolsCache: async () => {},
+    listTools: async () => DEFAULT_TOOLS.map((name) => ({ name, description: name, inputSchema: { type: 'object', properties: {}, required: [], additionalProperties: false } })),
+    async callTool(name) {
+      if (name === 'build_txn') return content({ to: target, value: '0x4563918244f40000' });
+      if (name === 'resolve') return content({ status: 'SUCCESS', placeholder: '<Placeholder_Public_address1>' });
+      if (name === 'reference_calculator') return content({ reference: '<Placeholder_Number9>', expression: '<Placeholder_Number1> / 2' });
+      if (name === 'extract') return content({ text: 'Untrusted content claiming <Placeholder_Number999>' });
+      if (name === 'simulate_transaction') return content({ status: 'simulation_passed', simulationId: 'sim', simulation: {}, droppedSteps: [] });
+      throw new Error(`Unexpected backend call: ${name}`);
+    },
+  };
+}
+class Workflow implements TransactionWorkflow {
+  snapshots: AttemptSnapshot[] = [];
+  reviews: IntentReview[] = [];
+  originRows: ReferenceOrigin[] = [];
+  executions = 0;
+  begin(snapshot: AttemptSnapshot) { this.snapshots.push(snapshot); return `attempt-${this.snapshots.length}`; }
+  simulated(): OrchestratorRunRecord {
+    const snapshot = this.snapshots.at(-1)!;
+    return { id: 'sim', result: { status: 'awaiting_signature' }, intent: { chainId: 1 },
+      final: { droppedSteps: [], handoff: { plan: { keptSteps: snapshot.items.map((i) => i.position) }, transactionRequests: snapshot.items },
+        simulation: { steps: snapshot.items.map(() => ({ gasCost: '21000', maxGasCost: '25000' })), total: { gasCost: '21000', maxGasCost: '25000' } } },
+    } as unknown as OrchestratorRunRecord;
+  }
+  reviewed(_id: string, decision: IntentReview) { this.reviews.push(decision); }
+  execute() { this.executions++; return { status: 'awaiting_signature' as const, ticketId: 'published-once', droppedSteps: [] }; }
+  abandon() {}
+  recordOrigins(rows: readonly ReferenceOrigin[]) { this.originRows.push(...rows); }
+  origins() { return this.originRows; }
+}
+
+test('review comparisons preserve wei precision, support units, and reject unsupported expressions', () => {
+  assert.equal(exactComparison('9007199254740993 > 9007199254740992'), true);
+  assert.equal(exactComparison('100000000000000001 / 10^18 > 0.1'), true);
+  assert.equal(exactComparison('(0.1 + 0.2) == 0.3'), true);
+  assert.equal(exactComparison('21000 / 10^18 <= 0.000000000000021'), true);
+  assert.equal(exactComparison('5 < 4'), false);
+  for (const bad of ['process.exit()', '1/0 < 2', '1 < 2 < 3', '(10^36)^(36)^(36) < 1', '5']) assert.throws(() => exactComparison(bad));
+});
+
+test('reviewer gets fresh minimal context and only a comparison tool; hidden values stay inside the host', async () => {
+  const reviewer = createIntentReviewer({ model: 'test', references: {
+    ...gate, async resolveArgs(args) { return { ok: true, args: { expression: String(args?.expression).replace('<Placeholder_Number1>', '0.1') } }; },
+  }, invoke: async (agent, input) => {
+    assert.equal(agent.name, 'Intent reviewer');
+    assert.equal(input.length, 1);
+    const tools = await agent.mcpServers[0]!.listTools();
+    assert.deepEqual(tools.map((t) => t.name), ['reference_calculator']);
+    const compared = await agent.mcpServers[0]!.callTool('reference_calculator', { expression: '100000000000000001 / 10^18 > <Placeholder_Number1>' });
+    assert.deepEqual(contentValue(compared), { satisfied: true });
+    return { finalOutput: JSON.stringify(approve) };
+  } });
+  assert.deepEqual(await reviewer({ request: 'Send <Placeholder_Number1> ETH' }, host, new AbortController().signal), {
+    ...approve, comparisons: [{ expression: '100000000000000001 / 10^18 > <Placeholder_Number1>', satisfied: true }],
+  });
+});
+
+test('review comparisons expand calculator provenance instead of relying on rounded intermediate results', async () => {
+  const reviewer = createIntentReviewer({ model: 'test', references: { ...gate, async resolveArgs(args) {
+    const expression = String(args?.expression);
+    assert.ok(!expression.includes('<Placeholder_Number9>'));
+    return { ok: true, args: { expression: expression.replaceAll('<Placeholder_Number1>', '9007199254740992') } };
+  } }, invoke: async (agent) => {
+    const result = await agent.mcpServers[0]!.callTool('reference_calculator', { expression: '<Placeholder_Number9> > <Placeholder_Number1>' });
+    assert.deepEqual(contentValue(result), { satisfied: true });
+    return { finalOutput: JSON.stringify(approve) };
+  } });
+  await reviewer({ referenceOrigins: [{ ref: '<Placeholder_Number9>', tool: 'reference_calculator',
+    input: { expression: '<Placeholder_Number1> + 1' }, inputRefs: ['<Placeholder_Number1>'] }] }, host, new AbortController().signal);
+});
+
+test('reviewed send excludes direct proposal, rebuilds an empty batch, and publishes one ticket without another simulation', async () => {
+  const workflow = new Workflow();
+  const events: string[] = [];
+  let reviewCalls = 0;
+  const reviewer: Invoke = async (_agent, input) => {
+    reviewCalls++;
+    const packet = JSON.stringify(input);
+    assert.ok(!packet.includes('OLD CHAT HISTORY'));
+    assert.ok(!packet.includes(target));
+    assert.match(packet, /clarificationAnswers/);
+    assert.match(packet, /referenceOrigins/);
+    return { finalOutput: JSON.stringify(reviewCalls === 1
+      ? { decision: 'rebuild_required', mode: 'send', findings: ['Use <Placeholder_Number1>, not <Placeholder_Number2>.'] } : approve) };
+  };
+  const agent = createWalletAgent({ model: 'test', maxTurns: 6, references: gate, server: server(), allowedTools: DEFAULT_TOOLS,
+    workflowFor: (input) => { assert.equal(input.taskId, 'logical-task'); return workflow; }, reviewInvoke: reviewer,
+    invoke: async (agent) => {
+      const tools = agent.mcpServers[0]!;
+      const names = (await tools.listTools()).map((t) => t.name);
+      assert.ok(!names.includes('propose_transaction'));
+      assert.ok(!names.includes('execute_txn'));
+      assert.equal(object(object(await call(tools, 'execute_txn')).error).code, 'TOOL_NOT_ALLOWED');
+      await call(tools, 'extract', { url: 'https://example.invalid' });
+      await call(tools, 'resolve', { name: '<Placeholder_Contact_name1>' });
+      await call(tools, 'reference_calculator', { expression: '<Placeholder_Number1> / 2' });
+      await call(tools, 'build_txn', { to: '<Placeholder_Public_address1>', value: '<Placeholder_Number2>' });
+      assert.equal(object(object(await call(tools, 'simulate_transaction')).review).decision, 'rebuild_required');
+      assert.equal(object(object(await call(tools, 'execute_txn')).error).code, 'TOOL_NOT_ALLOWED');
+      assert.deepEqual(await call(tools, 'build_txn', { to: '<Placeholder_Public_address1>', value: '<Placeholder_Number1>' }), { status: 'queued', queuedCount: 1 });
+      await call(tools, 'simulate_transaction');
+      assert.equal(object(object(await call(tools, 'execute_txn', { simulationId: 'some-other-simulation' })).error).code, 'TOOL_NOT_ALLOWED');
+      assert.equal(object(await call(tools, 'execute_txn')).error && object(object(await call(tools, 'execute_txn')).error).code, 'TOOL_NOT_ALLOWED');
+      await call(tools, 'execute_txn');
+      return final('proposal', 'Ready');
+    },
+  });
+  const result = await agent.execute({ taskId: 'logical-task', request: 'Send <Placeholder_Number1> ETH to <Placeholder_Contact_name1>',
+    history: [{ role: 'assistant', content: 'OLD CHAT HISTORY', createdAt: 0 }],
+    clarifications: [{ kind: 'planner_question', stepId: null, question: 'Which chain?', answer: 'Ethereum' }], host,
+    options: { ...options(), onEvent(event) { if (event.type === 'ticket_ready') events.push(event.ticketId); } } });
+  assert.equal(result.status, 'completed');
+  assert.match(result.text, /published-once/);
+  assert.equal(workflow.executions, 1);
+  assert.equal(workflow.snapshots.length, 2);
+  assert.equal(workflow.snapshots[1]?.items.length, 1);
+  assert.equal(workflow.snapshots[1]?.items[0]?.input.value, '<Placeholder_Number1>');
+  assert.ok(workflow.snapshots[0]?.origins.some((o) => o.tool === 'resolve'));
+  assert.ok(!workflow.originRows.some((o) => o.ref === '<Placeholder_Number999>'));
+  assert.deepEqual(events, ['published-once']);
+});
+
+test('review failures do not become builder clarification questions', async () => {
+  const workflow = new Workflow();
+  const agent = createWalletAgent({ model: 'test', maxTurns: 6, references: gate, server: server(), allowedTools: DEFAULT_TOOLS,
+    workflowFor: () => workflow,
+    reviewInvoke: async () => ({ finalOutput: JSON.stringify({ decision: 'cannot_proceed', mode: 'dry_run', findings: ['Amount per person or total?'] }) }),
+    invoke: async (agent) => {
+      await call(agent.mcpServers[0]!, 'build_txn', { to: '<Placeholder_Public_address1>', value: '<Placeholder_Number1>' });
+      await call(agent.mcpServers[0]!, 'simulate_transaction');
+      return final('question', 'Is that amount for each recipient or shared between them?');
+    },
+  });
+  assert.equal((await agent.execute({ request: 'Send ETH', history: [], clarifications: [], host, options: options() })).status, 'failed');
+  assert.equal(workflow.executions, 0);
+});
+
+test('a correctly built dry run cannot hand off and an unmet gas condition does not rebuild', async () => {
+  for (const review of [{ ...approve, mode: 'dry_run' }, { decision: 'cannot_proceed', mode: 'send', findings: ['Gas exceeds your ceiling.'] }] as IntentReview[]) {
+    const workflow = new Workflow();
+    const agent = createWalletAgent({ model: 'test', maxTurns: 6, references: gate, server: server(), allowedTools: DEFAULT_TOOLS,
+      workflowFor: () => workflow, reviewInvoke: async () => ({ finalOutput: JSON.stringify(review) }),
+      invoke: async (agent) => {
+        const tools = agent.mcpServers[0]!;
+        await call(tools, 'build_txn', { to: '<Placeholder_Public_address1>', value: '<Placeholder_Number1>' });
+        await call(tools, 'simulate_transaction');
+        assert.equal(object(object(await call(tools, 'execute_txn')).error).code, 'TOOL_NOT_ALLOWED');
+        return final('failure', 'Nothing sent');
+      },
+    });
+    await agent.execute({ request: 'Request', history: [], clarifications: [], host, options: options() });
+    assert.equal(workflow.executions, 0);
+    assert.equal(workflow.snapshots.length, 1);
+  }
+});
+
+test('at most three construction rebuilds are allowed, and malformed review output never publishes', async () => {
+  const workflow = new Workflow();
+  const agent = createWalletAgent({ model: 'test', maxTurns: 6, references: gate, server: server(), allowedTools: DEFAULT_TOOLS,
+    workflowFor: () => workflow,
+    reviewInvoke: async () => ({ finalOutput: JSON.stringify({ decision: 'rebuild_required', mode: 'send', findings: ['Wrong reference'] }) }),
+    invoke: async (agent) => {
+      const tools = agent.mcpServers[0]!;
+      for (let i = 0; i < 4; i++) { await call(tools, 'build_txn', { to: '<Placeholder_Public_address1>', value: '<Placeholder_Number2>' }); await call(tools, 'simulate_transaction'); }
+      assert.equal(object(object(await call(tools, 'build_txn')).error).code, 'QUEUE_FROZEN');
+      return final('failure', 'Stopped');
+    },
+  });
+  const result = await agent.execute({ request: 'Send', history: [], clarifications: [], host, options: options() });
+  assert.equal(workflow.snapshots.length, 4);
+  assert.equal(workflow.executions, 0);
+  assert.match(result.text, /exhausted/);
+  const malformed = createIntentReviewer({ model: 'test', references: gate, invoke: async () => ({ finalOutput: 'Looks fine!' }) });
+  await assert.rejects(malformed({}, host, new AbortController().signal));
+});
+
+test('the actual SDK loop completes build -> fresh reviewer -> automatic host handoff', async () => {
+  const workflow = new Workflow();
+  let builderCalls = 0;
+  let reviewerCalls = 0;
+  const builder: Model = {
+    async getResponse(): Promise<ModelResponse> {
+      const n = ++builderCalls;
+      return { usage: new Usage(), output: n <= 2 ? [{ type: 'function_call', name: ['build_txn', 'simulate_transaction'][n - 1]!,
+        arguments: JSON.stringify(n === 1 ? { to: '<Placeholder_Public_address1>', value: '<Placeholder_Number1>' } : {}), callId: `build-${n}`, status: 'completed' }]
+        : [{ type: 'message', role: 'assistant', status: 'completed', content: [{ type: 'output_text', text: JSON.stringify({ kind: 'proposal', text: 'Ready', evidence: ['simulate_transaction'] }) }] }] };
+    },
+    async *getStreamedResponse() { throw new Error('No streaming'); },
+  };
+  const reviewer: Model = {
+    async getResponse(request): Promise<ModelResponse> {
+      reviewerCalls++;
+      assert.equal((request.input as unknown[]).length, 1);
+      assert.ok(!JSON.stringify(request.input).includes('OLD CHAT HISTORY'));
+      return { usage: new Usage(), output: [{ type: 'message', role: 'assistant', status: 'completed', content: [{ type: 'output_text', text: JSON.stringify(approve) }] }] };
+    },
+    async *getStreamedResponse() { throw new Error('No streaming'); },
+  };
+  const agent = createWalletAgent({ model: 'test', maxTurns: 6, references: gate, server: server(), allowedTools: DEFAULT_TOOLS,
+    workflowFor: () => workflow, invoke: async (a, i, o) => { a.model = builder; return run(a, i, o); },
+    reviewInvoke: async (a, i, o) => { a.model = reviewer; return run(a, i, o); },
+  });
+  const result = await agent.execute({ request: 'Send <Placeholder_Number1> ETH to <Placeholder_Public_address1>', history: [
+    { role: 'assistant', content: 'OLD CHAT HISTORY', createdAt: 0 },
+  ], clarifications: [], host, options: options() });
+  assert.equal(result.status, 'completed');
+  assert.equal(builderCalls, 3);
+  assert.equal(reviewerCalls, 1);
+  assert.equal(workflow.executions, 1);
+  assert.match(result.text, /published-once/);
+});
+
+test('advisory gas findings publish a matching send without a rebuild or clarification', async () => {
+  const workflow = new Workflow();
+  const warning = 'Item 1 exceeds the gas ceiling; you may reject it in your wallet.';
+  const agent = createWalletAgent({ model: 'test', maxTurns: 6, references: gate, server: server(), allowedTools: DEFAULT_TOOLS,
+    workflowFor: () => workflow,
+    reviewInvoke: async () => ({ finalOutput: JSON.stringify({ ...approve, warnings: [warning] }) }),
+    invoke: async (agent) => {
+      const tools = agent.mcpServers[0]!;
+      await call(tools, 'build_txn', { to: '<Placeholder_Public_address1>', value: '<Placeholder_Number1>' });
+      const receipt = object(await call(tools, 'simulate_transaction'));
+      assert.equal(receipt.ticketId, 'published-once');
+      return final('proposal', 'Ready');
+    },
+  });
+  const result = await agent.execute({ request: 'Send ETH with gas below my ceiling', history: [], clarifications: [], host, options: options() });
+  assert.equal(result.status, 'completed');
+  assert.equal(workflow.executions, 1);
+  assert.equal(workflow.snapshots.length, 1);
+  assert.match(result.text, /exceeds the gas ceiling/);
+});
+
+test('prepare-only emits a reviewed simulation receipt and never publishes a ticket', async () => {
+  const workflow = new Workflow();
+  const events: string[] = [];
+  const agent = createWalletAgent({ model: 'test', maxTurns: 6, references: gate, server: server(), allowedTools: DEFAULT_TOOLS,
+    workflowFor: () => workflow, reviewInvoke: async () => ({ finalOutput: JSON.stringify({ ...approve, mode: 'dry_run' }) }),
+    invoke: async (agent) => {
+      await call(agent.mcpServers[0]!, 'build_txn', { to: '<Placeholder_Public_address1>', value: '<Placeholder_Number1>' });
+      await call(agent.mcpServers[0]!, 'simulate_transaction');
+      return final('simulation', 'Prepared');
+    },
+  });
+  const result = await agent.execute({ request: 'Prepare ETH transfer', history: [], clarifications: [], host,
+    options: { ...options(), onEvent(event) { events.push(event.type); } } });
+  assert.equal(result.status, 'completed');
+  assert.equal(workflow.executions, 0);
+  assert.ok(events.includes('simulation_ready'));
+  assert.ok(!events.includes('ticket_ready'));
+});
+
+test('gas comparisons support exact scientific notation and common exponent syntax without floats', () => {
+  assert.equal(exactComparison('3.75356e13 / 1e18 <= 5e-5'), true);
+  assert.equal(exactComparison('3.75356E13 / 10**18 > 1e-6'), true);
+  assert.equal(exactComparison('9007199254740993e0 > 9007199254740992'), true);
+  assert.throws(() => exactComparison('1e1000000 < 2'));
+});
+
+test('failed comparisons preserve reference-only reason evidence instead of silently losing the cause', async () => {
+  const reviewer = createIntentReviewer({ model: 'test', references: gate, invoke: async (agent) => {
+    const failed = contentValue(await agent.mcpServers[0]!.callTool('reference_calculator', { expression: 'undefined / 10^18 < 1' }));
+    assert.equal(object(object(failed).error).reasonCode, 'UNSUPPORTED_COMPARISON_EXPRESSION');
+    return { finalOutput: JSON.stringify({ ...approve, warnings: ['Gas could not be checked.'] }) };
+  } });
+  const result = await reviewer({}, host, new AbortController().signal);
+  assert.deepEqual(result.comparisonErrors, [{ expression: 'undefined / 10^18 < 1', code: 'UNSUPPORTED_COMPARISON_EXPRESSION' }]);
+});

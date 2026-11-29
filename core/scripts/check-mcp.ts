@@ -3,7 +3,11 @@
  * client would, lists the tools, and calls each one with a known input.
  *
  *   npm run db:seed      # first, so the DB-backed checks have data
+ *   npm run vault:seed-test -- --user mcp_check --session mcp_check   # <Placeholder_Number1>=10, <Placeholder_Number2>=5
  *   npm run mcp:check
+ *
+ * The server runs as host user/session "mcp_check" (override with MCP_HOST_USER_ID /
+ * MCP_HOST_SESSION_ID), so reference_calculator can read those placeholders.
  *
  * PASS = got the expected result or error code. Network tools need internet
  * access and the matching keys in core/.env.
@@ -22,9 +26,15 @@ let failed = 0;
 const mark = (ok: boolean) => (ok ? (passed++, 'PASS') : (failed++, 'FAIL'));
 
 const client = new Client({ name: 'check-mcp', version: '1.0.0' });
+const env: Record<string, string> = {};
+for (const [k, v] of Object.entries(process.env)) if (v !== undefined) env[k] = v;
+env['MCP_HOST_USER_ID'] ||= 'mcp_check';
+env['MCP_HOST_SESSION_ID'] ||= 'mcp_check';
+
 const transport = new StdioClientTransport({
   command: process.execPath,
   args: ['--env-file-if-exists=.env', '--import', 'tsx', 'src/mcp/server.ts'],
+  env,
   stderr: 'ignore',
 });
 
@@ -66,12 +76,16 @@ await call('db', 'build_smart_txn', {
 }, 'OK');
 await call('db', 'get_sol_code', { contract_address: 'broken_contract' }, 'REFERENCE_DATA_INVALID');
 
-console.log('\n4. Database (calculator_references: read + write)');
-const first = await call('db', 'reference_calculator', { expression: '(a+b)*c' }, 'OK');
+console.log('\n4. Database (reference_calculator: vault placeholders + calculator_references)');
+const first = await call('db', 'reference_calculator', { expression: '(<Placeholder_Number1> + <Placeholder_Number2>) * <Placeholder_Number1>' }, 'OK');
 let ref = '';
 try { ref = JSON.parse(first).reference; } catch { /* first call failed */ }
-if (ref) await call('db', 'reference_calculator', { expression: `${ref} * 2` }, 'OK');
-await call('db', 'reference_calculator', { expression: 'no_such_name + 1' }, 'REFERENCE_NOT_FOUND');
+if (ref) await call('db', 'reference_calculator', { expression: `${ref} - <Placeholder_Number2>` }, 'OK');
+await call('db', 'reference_calculator', { expression: '<Placeholder_Number1> > <Placeholder_Number2>' }, 'OK');
+await call('db', 'reference_calculator', { expression: '<Placeholder_Number999> + <Placeholder_Number1>' }, 'REFERENCE_NOT_FOUND');
+// Old calc_ result names are no longer references: rejected before any lookup.
+await call('db', 'reference_calculator', { expression: 'calc_0000000000000000 + <Placeholder_Number1>' }, 'INVALID_INPUT');
+await call('db', 'reference_calculator', { expression: '10 + 5' }, 'INVALID_INPUT');
 
 console.log('\n5. Logic only (no DB, no network)');
 await call('logic', 'build_txn', { to: USDC, value: '0.5' }, 'OK');

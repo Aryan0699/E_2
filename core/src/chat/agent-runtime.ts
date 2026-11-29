@@ -9,6 +9,11 @@ import type { Logger } from '../logger/logger.js';
 /** Firewall verdicts that let a prompt reach the agent (BLOCK never does). */
 export type PassedVerdict = 'ALLOW' | 'SUSPICIOUS';
 
+export interface AllowedChainInfo {
+  readonly chainId: number;
+  readonly name: string;
+}
+
 /**
  * Who is asking, from the verified session and the firewall. Never from the client
  * payload or the model. Passed to the agent per turn so tool calls can be scoped to it.
@@ -19,10 +24,19 @@ export interface ChatHost {
   /** One per chat.send (RunRegistry id). Also the firewall promptId. */
   readonly turnId: string;
   readonly firewall: { readonly verdict: PassedVerdict; readonly traceId: string };
+  /** The wallet the user signed in with (SIWE); the account transaction tools act for. */
+  readonly walletAddress?: string;
+  /** The chain verified by SIWE; transaction tools use it instead of a model-supplied chain. */
+  readonly walletChainId?: number;
+  /** Chains permitted by user policy with their human-readable names. */
+  readonly allowedChains?: readonly AllowedChainInfo[];
 }
 
 /** Progress of a turn. Stages only: never prompt text, tool arguments or tool output. */
 export type ChatEvent =
+  | { readonly type: 'simulation_ready'; readonly simulationId: string }
+  | { readonly type: 'ticket_ready'; readonly ticketId: string }
+  | { readonly type: 'reviewing' }
   | { readonly type: 'planning' }
   | { readonly type: 'planned'; readonly steps: number }
   | { readonly type: 'step'; readonly index: number; readonly total: number; readonly state: 'started' | 'succeeded' | 'failed' }
@@ -62,7 +76,7 @@ export interface ChatScope {
 
 /**
  * Host-side reference handling for tool calls. The model only ever sees placeholders
- * (<Public_address1>, <Resolved1>); the gate swaps in real values on the way into a tool
+ * (<Placeholder_Public_address1>, <Resolved1>); the gate swaps in real values on the way into a tool
  * and masks them again on the way out.
  */
 export interface ReferenceGate {

@@ -5,7 +5,7 @@ A local input-security pipeline with four checks and a deferred vault commit:
 1. Unicode canonicalization and bounded decoding;
 2. deterministic secret detection;
 3. Presidio/entity detection and temporary masking without storage;
-4. local Horizon prompt-injection classification of the masked visible and decoded views.
+4. local Llama Prompt Guard 2 classification of the masked visible and decoded views.
 
 Only ALLOW and SUSPICIOUS results commit indexed placeholders to the encrypted vault.
 
@@ -27,24 +27,69 @@ Documentation:
 python3 -m venv .venv
 .venv/bin/python -m pip install 'torch==2.15.0' --index-url https://download.pytorch.org/whl/cpu
 .venv/bin/python -m pip install -e .
-# Optional when run through core: core downloads the pinned model on first start.
-.venv/bin/python -m input_guardrails.scripts.download_models --revision fc071c5754f8cf2edce9dc1d7fd3513ef9287007
+# Optional when run through core: core downloads the model on first start.
+.venv/bin/python -m input_guardrails.scripts.download_models
 .venv/bin/python -m input_guardrails.scripts.check_vault
 .venv/bin/python -m input_guardrails.scripts.check_runtime
 ```
 
-Run these commands from `input_firewall/`. Installing the project in editable mode
-uses `requirements.txt` through `pyproject.toml`, so there is one dependency source
-instead of a separate package-install step. That includes the spaCy
-`en_core_web_sm` model, which is pinned as a wheel URL in `requirements.txt`.
+Run these commands from `input_firewall/`. Install CPU-only PyTorch first: it is
+required by Prompt Guard 2 but is intentionally absent from `requirements.txt`, because a
+generic PyTorch requirement can download CUDA-related packages. Installing only
+`requirements.txt` or running only `pip install -e .` does not install PyTorch and
+is not a complete firewall setup. The project uses `requirements.txt` through
+`pyproject.toml` for its remaining dependencies, including the pinned spaCy
+`en_core_web_sm` wheel.
 
-The Horizon checkpoint (~1.2 GB) is not a Python package. It is installed to
-`input_guardrails/data/models/horizon/` with a SHA-256 manifest. When the pipeline
-is started through `core`, a missing checkpoint is downloaded automatically at the
-revision pinned by `FIREWALL_MODEL_REVISION` (see `core/.env.example`).
+The Llama Prompt Guard 2 86M checkpoint is not a Python package. Accept access to
+the gated [Meta model](https://huggingface.co/meta-llama/Llama-Prompt-Guard-2-86M)
+and run `hf auth login` or provide `HF_TOKEN` before downloading. It is installed
+to `input_guardrails/data/models/llama-prompt-guard-2-86m/` with a SHA-256
+manifest. When started through `core`, a missing checkpoint is downloaded
+automatically. Set `FIREWALL_MODEL_REVISION` to pin a known commit if needed.
 
 The vault requires an approved, unlocked OS credential backend: Linux Secret Service,
 macOS Keychain, or Windows Credential Vault. There is no plaintext key fallback.
+
+### Windows setup notes
+
+The commands above use POSIX paths. On Windows (PowerShell), use the venv's
+`Scripts` folder instead of `bin`:
+
+```powershell
+py -3 -m venv .venv
+.venv\Scripts\python.exe -m pip install "torch==2.15.0" --index-url https://download.pytorch.org/whl/cpu
+.venv\Scripts\python.exe -m pip install -e .
+.venv\Scripts\python.exe -m input_guardrails.scripts.download_models
+.venv\Scripts\python.exe -m input_guardrails.scripts.check_vault
+.venv\Scripts\python.exe -m input_guardrails.scripts.check_runtime
+```
+
+Things to take care of:
+
+- **Point core at the Windows interpreter.** In `core/.env` set
+  `FIREWALL_PYTHON_BIN=../input_firewall/.venv/Scripts/python.exe`. The default
+  `.venv/bin/python` does not exist on Windows and core fails with `PYTHON_NOT_FOUND`.
+- **Vault file-mode check is skipped.** `check_vault` requires `0o600`/`0o700` on
+  Linux/macOS. Windows has no POSIX mode bits (Python always reports `0o666`/`0o777`
+  and `chmod` cannot tighten them), so the check reports `"mode_check": "SKIPPED_ON_WINDOWS"`.
+  Protection there comes from the user-profile ACL plus SQLCipher encryption with the
+  key held in Windows Credential Manager. Keep the project under your own user profile,
+  and do not place it in a folder shared with other accounts.
+- **Native libraries load before stdio IPC starts.** On Windows, loading native extension
+  DLLs (numpy/spaCy) can deadlock while another thread is blocked reading the stdin pipe.
+  `input_guardrails.worker` therefore imports them before starting its IPC reader thread.
+  Keep that ordering if you change the worker's startup.
+- **Child processes must not inherit the stdin pipe.** The same blocked read also freezes
+  the model subprocess (multiprocessing) at startup, which shows up as an endless
+  `injection model loading` and `/health/ready` stuck on `starting`. On Windows the worker
+  reads IPC from a private, non-inheritable duplicate of stdin and points the real stdin
+  at `NUL` before spawning anything.
+- **Expect slow cold starts.** The first start after install or reboot can take 30 s or
+  more while Defender scans the venv. Keeping the project outside OneDrive-synced
+  folders (e.g. `C:\dev\`) speeds this up noticeably.
+- **Encoding of `.env` files.** Save them as UTF-8 *without* BOM. Windows PowerShell
+  5.1's `Set-Content -Encoding utf8` writes a BOM, which corrupts the first variable.
 
 ## Public API
 
@@ -63,6 +108,7 @@ def main():
             prompt="Send 0.5 ETH to alice.eth",
             source="USER",
             user_id="user-789",
+            wallet_address="0x1111111111111111111111111111111111111111",
         )
         print(result.to_dict())
         guardrail.clear_user_context("user-789", "session-456")
@@ -94,7 +140,7 @@ The intended wrapper flow is:
 
 ```text
 user input
-  -> Python process(prompt_id, session_id, prompt, source, user_id)
+  -> Python process(prompt_id, session_id, prompt, source, user_id, wallet_address)
   -> BLOCK: stop; use safe reason metadata only
   -> SUSPICIOUS: hold sanitized_prompt for review
   -> ALLOW: pass sanitized_prompt to the next core policy/LLM boundary
@@ -112,7 +158,7 @@ from resolve_tool import ResolveContext, ResolveTool
 resolver = ResolveTool(guardrail.vault, providers=trusted_providers)
 resolved = resolver.call(
     {
-        "prompt": "Send <Number1> ETH to <Contact_name1>",
+        "prompt": "Send <Placeholder_Number1> ETH to <Placeholder_Contact_name1>",
         "other_info": None,
     },
     context=ResolveContext.validate(user_id, session_id, "USER"),
@@ -139,16 +185,19 @@ session_id)` and retained only in bounded process RAM; EXTERNAL text never enter
 
 ### Stage 3 — injection classification
 
-The verified local Horizon model classifies temporarily masked visible and decoded
-views after entity detection. It uses overlapping token windows and the maximum INJECTION
-probability.
+The verified local Llama Prompt Guard 2 model classifies temporarily masked visible
+and decoded views after entity detection. It uses overlapping token windows and
+the maximum MALICIOUS probability.
 
 | Source | SUSPICIOUS | BLOCK |
 |---|---:|---:|
-| USER | `>= 0.50` | `>= 0.75` |
+| USER | `>= 0.50` | `>= 0.70` |
 | EXTERNAL | `>= 0.30` | `>= 0.50` |
 
-BLOCK stops before any mapping write. SUSPICIOUS deliberately
+The `INPUT_GUARDRAILS_INJECTION_THRESHOLD` environment override sets both warning
+and block thresholds for both sources; leave it unset to use the table above.
+Other firewall stages can still block invalid input or secrets. BLOCK stops before any mapping
+write. SUSPICIOUS deliberately
 continues to the vault commit, returns sanitized text, persists mappings, and sets
 `requires_review=True` for later application logic.
 
@@ -173,38 +222,40 @@ Recognizes seven categories:
 Specific entities take priority over generic numbers, so digits inside a phone,
 address, hash, email, ENS name, or contact span are not replaced twice.
 
-Each category starts at index 1 for each session scope. Repeated normalized values in
-later prompts in the same session reuse their placeholder:
+Each category starts at index 1 for each session scope. Repeated normalized values
+within one prompt share a placeholder; later prompts receive new names:
 
 ```text
 Send 5 ETH to alice.eth and 10 USDC to bob.eth
 ->
-Send <Number1> ETH to <Eth_name1> and <Number2> USDC to <Eth_name2>
+Send <Placeholder_Number1> ETH to <Placeholder_Eth_name1> and <Placeholder_Number2> USDC to <Placeholder_Eth_name2>
 ```
 
-Another `prompt_id` continues the session counter. A new `(user_id, session_id,
-source)` scope starts each category at 1.
+Another `prompt_id` continues the session counter. A new `(user_id, session_id)`
+scope starts each category at 1. Retries allocate new names because prompt IDs are
+not stored in the five-column mapping table.
 
-## Encrypted vault v4
+## Encrypted vault v7
 
 Default database: `input_guardrails/data/vault_v2.db`.
 
-The SQLCipher database has two Stage-4 mapping tables and one tool-resolution table:
+The SQLCipher database has two tables:
 
-- `web3_placeholders`: `ethereum_name`, `public_address`, `transaction_hash`;
-- `personal_placeholders`: `number`, `phone_number`, `contact_name`, `email_id`.
-- `tool_resolutions`: encrypted source-placeholder to `<ResolvedN>` mappings.
+- `placeholders`: every input-firewall category;
+- `session_placeholder_counters`: next number per user, session, and category;
 
-Each row stores `user_id`, `session_id`, origin `prompt_id`, `source`, `placeholder_name`,
-normalized `placeholder_value`, category `tag`, and creation time. Unique indexes
-enforce one name and one normalized value per session scope. Allocation and insertion
-are atomic across concurrent connections. The vault implements the standalone
-resolver's store methods (`lookup_placeholders`, `persist_resolutions`, and
-`lookup_resolved`) without importing the resolver package.
+The `placeholders` table has exactly `user_id`, `session_id`, `wallet_address`,
+`placeholder`, and `value`. Authenticated USER rows store the lowercase wallet
+address; EXTERNAL rows use NULL. Pre-v6 USER rows migrate with an empty wallet
+address because the old schema did not record it. Names are unique per user and
+session, and allocation and insertion are atomic across concurrent connections.
+Phonebook resolution also saves `<Placeholder_Public_addressN>` in `placeholders`
+using the same session counter. Version 6 vaults migrate old `<ResolvedN>` rows
+into `placeholders` before `tool_resolutions` is removed.
 
-Prompt-scoped schemas are intentionally not migrated automatically because two
-different prompts may already assign the same placeholder name to different values.
-Start with a fresh v4 vault after preserving any required legacy data separately.
+Unambiguous v5 vaults migrate atomically. A v5 vault with the same placeholder name
+assigned to different USER and EXTERNAL values cannot fit this schema and fails
+closed without losing its old tables.
 
 ## Response behavior
 
@@ -232,8 +283,8 @@ entity values, spans, credentials, or encryption keys.
 - safetensors 0.8.0.
 
 Model artifacts are pinned by SHA-256 manifest. Runtime loading verifies weights,
-labels, ModernBERT layout, attention windows, normalization, and initialized rotary
-frequency buffers before the worker reports ready.
+the two-class label mapping, and the DeBERTa v2 configuration before the worker
+reports ready.
 
 ## Tests
 
@@ -244,7 +295,7 @@ Run all implemented tests:
 ```
 
 Current implemented result: **18 passed**. This includes two end-to-end tests with the
-real Horizon model, real Presidio detector, and real SQLCipher.
+real Prompt Guard 2 model, real Presidio detector, and real SQLCipher.
 
 Run the supplied 71-case suite:
 
