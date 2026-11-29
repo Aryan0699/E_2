@@ -1,3 +1,4 @@
+
 import type { FrameworkConfig } from "../config/FrameworkConfig.js";
 import type { EnvironmentConfig } from "../config/EnvironmentConfig.js";
 import type { InstanceContext } from "../models/InstanceContext.js";
@@ -23,6 +24,10 @@ export class InstanceManager implements TestCaseDispatcher {
   private readonly instanceProvider: WorkerInstanceProvider;
 
   constructor(options: InstanceManagerOptions) {
+    if (!options?.instanceProvider) {
+      throw new Error("A worker instance provider is required.");
+    }
+
     this.instanceProvider = options.instanceProvider;
   }
 
@@ -36,7 +41,7 @@ export class InstanceManager implements TestCaseDispatcher {
     });
 
     if (
-      !instance.id?.trim() ||
+      !instance?.id?.trim() ||
       !instance.workerId?.trim() ||
       instance.status !== "ready"
     ) {
@@ -49,7 +54,7 @@ export class InstanceManager implements TestCaseDispatcher {
   }
 
   async releaseInstance(instance: InstanceContext): Promise<void> {
-    if (!instance?.id?.trim()) {
+    if (!instance?.id?.trim() || !instance.workerId?.trim()) {
       throw new Error("A valid worker instance is required for release.");
     }
 
@@ -80,18 +85,34 @@ export class InstanceManager implements TestCaseDispatcher {
     frameworkConfig: FrameworkConfig;
     environmentConfig: EnvironmentConfig;
   }): Promise<TestRun> {
-    return this.withInstance(
+    const initialInstance = await this.acquireInstance(
       input.frameworkConfig,
       input.environmentConfig,
-      async (instance) => {
-        const output = await input.testExecutor.executeTestCase({
-          testCase: input.testCase,
-          testRun: input.testRun,
-          workerId: instance.workerId,
-        });
-
-        return output.testRun;
-      },
     );
+
+    let currentInstance = initialInstance;
+
+    try {
+      const output = await input.testExecutor.executeTestCase({
+        testCase: input.testCase,
+        testRun: input.testRun,
+        instance: currentInstance,
+      });
+
+      if (
+        !output.instance?.id?.trim() ||
+        output.instance.workerId !== initialInstance.workerId
+      ) {
+        throw new Error(
+          "Test executor returned an invalid or mismatched refreshed worker instance.",
+        );
+      }
+
+      currentInstance = output.instance;
+
+      return output.testRun;
+    } finally {
+      await this.releaseInstance(currentInstance);
+    }
   }
 }

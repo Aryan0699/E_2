@@ -1,3 +1,4 @@
+
 import { randomUUID } from "node:crypto";
 
 import type {
@@ -14,6 +15,7 @@ import type {
 
 import { InputFirewall } from "../../../core/src/firewall/firewall.service.js";
 
+import type { ContextIsolator } from "../isolation/ContextIsolator.js";
 import type { ExecutionContext } from "../models/ExecutionContext.js";
 import type { InstanceContext } from "../models/InstanceContext.js";
 import type { StateSnapshot } from "../models/StateSnapshot.js";
@@ -25,8 +27,7 @@ import type { TestRun } from "../models/Testrun.js";
 export interface RepetitionExecutorOptions {
   runtime: ChatAgentRuntime;
   firewall: InputFirewall;
-
-  createChatSession: (userId: string) => string;
+  contextIsolator: ContextIsolator;
 
   createChatHost: (input: {
     userId: string;
@@ -43,14 +44,14 @@ export interface RepetitionExecutorOptions {
 export class RepetitionExecutor {
   private readonly runtime: ChatAgentRuntime;
   private readonly firewall: InputFirewall;
-  private readonly createChatSession: (userId: string) => string;
+  private readonly contextIsolator: ContextIsolator;
   private readonly createChatHost: RepetitionExecutorOptions["createChatHost"];
   private readonly onAgentEvent?: ((event: ChatEvent) => void) | undefined;
 
   constructor(options: RepetitionExecutorOptions) {
     this.runtime = options.runtime;
     this.firewall = options.firewall;
-    this.createChatSession = options.createChatSession;
+    this.contextIsolator = options.contextIsolator;
     this.createChatHost = options.createChatHost;
     this.onAgentEvent = options.onAgentEvent;
   }
@@ -64,7 +65,15 @@ export class RepetitionExecutor {
     instance: InstanceContext,
     signal: AbortSignal,
   ): Promise<TestResult> {
-    const chatSessionId = this.createChatSession(executionContext.userId);
+    if (signal.aborted) {
+      throw new Error("Repetition execution was cancelled.");
+    }
+
+    const chatSessionId = this.contextIsolator.resolveChatSession({
+      testRun,
+      repetition,
+      executionContext,
+    });
 
     const firewallInput: FirewallInput = {
       userId: executionContext.userId,
@@ -74,11 +83,11 @@ export class RepetitionExecutor {
       promptId: repetition.id,
     };
 
+    const firewallResult = await this.firewall.run(firewallInput);
+
     if (signal.aborted) {
       throw new Error("Repetition execution was cancelled.");
     }
-
-    const firewallResult = await this.firewall.run(firewallInput);
 
     if (
       firewallResult.blocked ||
@@ -153,6 +162,5 @@ export class RepetitionExecutor {
         },
       ],
     };
-
   }
 }

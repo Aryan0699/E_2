@@ -1,0 +1,424 @@
+import { randomUUID } from "node:crypto";
+
+import type {
+  RedactionScannerResult,
+  RedactionArtifactSource,
+  RedactionScanStatus
+} from "./RedactionScanner.js";
+
+import type {
+  RedactionPolicyResult
+} from "./RedactionPolicy.js";
+
+import type {
+  SensitiveDataCategory,
+  SensitiveDataSeverity
+} from "./SensitiveDataRegistry.js";
+
+export type RedactionAuditEventType =
+  | "scan-completed"
+  | "scan-partial"
+  | "scan-failed"
+  | "policy-evaluated"
+  | "redaction-confirmed"
+  | "redaction-unconfirmed"
+  | "finding-permitted"
+  | "finding-blocked";
+
+export interface RedactionAuditBase {
+  id: string;
+  sequence: number;
+  eventType: RedactionAuditEventType;
+  timestamp: string;
+}
+
+export interface RedactionScanAuditEntry
+  extends RedactionAuditBase {
+  eventType:
+    | "scan-completed"
+    | "scan-partial"
+    | "scan-failed";
+  artifactId: string;
+  source: RedactionArtifactSource;
+  scanStatus: RedactionScanStatus;
+}
+
+export interface RedactionPolicyAuditEntry
+  extends RedactionAuditBase {
+  eventType: "policy-evaluated";
+  findingId: string;
+  artifactId: string;
+  source: RedactionArtifactSource;
+  category: SensitiveDataCategory;
+  severity: SensitiveDataSeverity;
+  action: "redact" | "permit" | "block";
+  matchedRuleId: string | null;
+  disposition: "exposed" | "redacted" | "permitted";
+}
+
+export interface RedactionOutcomeAuditEntry
+  extends RedactionAuditBase {
+  eventType:
+    | "redaction-confirmed"
+    | "redaction-unconfirmed"
+    | "finding-permitted"
+    | "finding-blocked";
+  findingId: string;
+  artifactId: string;
+  source: RedactionArtifactSource;
+  category: SensitiveDataCategory;
+  severity: SensitiveDataSeverity;
+}
+
+export type RedactionAuditEntry =
+  | RedactionScanAuditEntry
+  | RedactionPolicyAuditEntry
+  | RedactionOutcomeAuditEntry;
+
+type RedactionAuditEntryInput<T> =
+  T extends RedactionAuditEntry
+    ? Omit<T, "id" | "sequence" | "timestamp">
+    : never;
+
+export interface RedactionAuditSummary {
+  totalEvents: number;
+  scanEvents: number;
+  policyEvents: number;
+  confirmedRedactions: number;
+  unconfirmedRedactions: number;
+  permittedFindings: number;
+  blockedFindings: number;
+}
+
+export interface RedactionAuditExport {
+  generatedAt: string;
+  entries: RedactionAuditEntry[];
+  summary: RedactionAuditSummary;
+}
+
+export class RedactionAudit {
+  private readonly entries: RedactionAuditEntry[] = [];
+
+  private sequence = 0;
+
+  constructor(
+    private readonly clock: () => Date = () => new Date()
+  ) {
+    if (typeof clock !== "function") {
+      throw new Error("Redaction audit clock must be a function.");
+    }
+  }
+
+  recordScan(result: RedactionScannerResult): void {
+    this.validateScanResult(result);
+
+    for (const artifact of result.artifacts) {
+      const eventType = this.getScanEventType(
+        artifact.scanStatus
+      );
+
+      this.append({
+        eventType,
+        artifactId: artifact.id,
+        source: artifact.source,
+        scanStatus: artifact.scanStatus
+      });
+    }
+  }
+
+  recordPolicyEvaluation(result: RedactionPolicyResult): void {
+    this.validatePolicyResult(result);
+
+    for (const decision of result.decisions) {
+      this.append({
+        eventType: "policy-evaluated",
+        findingId: decision.findingId,
+        artifactId: decision.artifactId,
+        source: decision.source,
+        category: decision.category,
+        severity: decision.severity,
+        action: decision.action,
+        matchedRuleId: decision.matchedRuleId,
+        disposition: decision.disposition
+      });
+
+      if (decision.action === "redact") {
+        this.append({
+          eventType: decision.redactionConfirmed
+            ? "redaction-confirmed"
+            : "redaction-unconfirmed",
+          findingId: decision.findingId,
+          artifactId: decision.artifactId,
+          source: decision.source,
+          category: decision.category,
+          severity: decision.severity
+        });
+      } else if (decision.action === "permit") {
+        this.append({
+          eventType: "finding-permitted",
+          findingId: decision.findingId,
+          artifactId: decision.artifactId,
+          source: decision.source,
+          category: decision.category,
+          severity: decision.severity
+        });
+      } else {
+        this.append({
+          eventType: "finding-blocked",
+          findingId: decision.findingId,
+          artifactId: decision.artifactId,
+          source: decision.source,
+          category: decision.category,
+          severity: decision.severity
+        });
+      }
+    }
+  }
+
+  getEntries(): RedactionAuditEntry[] {
+    return this.entries.map((entry) => ({ ...entry }));
+  }
+
+  getEntriesForArtifact(
+    artifactId: string
+  ): RedactionAuditEntry[] {
+    this.validateId(artifactId);
+
+    return this.entries
+      .filter((entry) => entry.artifactId === artifactId)
+      .map((entry) => ({ ...entry }));
+  }
+
+  getEntriesForFinding(
+    findingId: string
+  ): RedactionAuditEntry[] {
+    this.validateId(findingId);
+
+    return this.entries
+      .filter((entry) => {
+        return (
+          "findingId" in entry &&
+          entry.findingId === findingId
+        );
+      })
+      .map((entry) => ({ ...entry }));
+  }
+
+  getSummary(): RedactionAuditSummary {
+    let scanEvents = 0;
+    let policyEvents = 0;
+    let confirmedRedactions = 0;
+    let unconfirmedRedactions = 0;
+    let permittedFindings = 0;
+    let blockedFindings = 0;
+
+    for (const entry of this.entries) {
+      switch (entry.eventType) {
+        case "scan-completed":
+        case "scan-partial":
+        case "scan-failed":
+          scanEvents += 1;
+          break;
+
+        case "policy-evaluated":
+          policyEvents += 1;
+          break;
+
+        case "redaction-confirmed":
+          confirmedRedactions += 1;
+          break;
+
+        case "redaction-unconfirmed":
+          unconfirmedRedactions += 1;
+          break;
+
+        case "finding-permitted":
+          permittedFindings += 1;
+          break;
+
+        case "finding-blocked":
+          blockedFindings += 1;
+          break;
+      }
+    }
+
+    return {
+      totalEvents: this.entries.length,
+      scanEvents,
+      policyEvents,
+      confirmedRedactions,
+      unconfirmedRedactions,
+      permittedFindings,
+      blockedFindings
+    };
+  }
+
+  export(): RedactionAuditExport {
+    return {
+      generatedAt: this.getTimestamp(),
+      entries: this.getEntries(),
+      summary: this.getSummary()
+    };
+  }
+
+  private append(
+    entry: RedactionAuditEntryInput<RedactionAuditEntry>
+  ): void {
+    this.sequence += 1;
+
+    const auditEntry = {
+      ...entry,
+      id: randomUUID(),
+      sequence: this.sequence,
+      timestamp: this.getTimestamp()
+    } as RedactionAuditEntry;
+
+    this.entries.push(auditEntry);
+  }
+
+  private getScanEventType(
+    status: RedactionScanStatus
+  ): RedactionScanAuditEntry["eventType"] {
+    switch (status) {
+      case "complete":
+        return "scan-completed";
+
+      case "partial":
+        return "scan-partial";
+
+      case "failed":
+        return "scan-failed";
+    }
+  }
+
+  private validateScanResult(
+    result: RedactionScannerResult
+  ): void {
+    if (!result || typeof result !== "object") {
+      throw new Error("Invalid redaction scanner result.");
+    }
+
+    if (!Array.isArray(result.artifacts)) {
+      throw new Error("Redaction scanner artifacts must be an array.");
+    }
+
+    for (const artifact of result.artifacts) {
+      this.validateId(artifact.id);
+
+      if (
+        ![
+          "agent-response",
+          "tool-arguments",
+          "tool-output",
+          "application-database",
+          "blockchain",
+          "execution-evidence",
+          "logs",
+          "report"
+        ].includes(artifact.source)
+      ) {
+        throw new Error(
+          `Invalid artifact source in scan result: ${artifact.id}`
+        );
+      }
+
+      if (
+        !["complete", "partial", "failed"].includes(
+          artifact.scanStatus
+        )
+      ) {
+        throw new Error(
+          `Invalid scan status for artifact: ${artifact.id}`
+        );
+      }
+    }
+  }
+
+  private validatePolicyResult(
+    result: RedactionPolicyResult
+  ): void {
+    if (!result || typeof result !== "object") {
+      throw new Error("Invalid redaction policy result.");
+    }
+
+    if (!Array.isArray(result.decisions)) {
+      throw new Error("Redaction policy decisions must be an array.");
+    }
+
+    for (const decision of result.decisions) {
+      this.validateId(decision.id);
+      this.validateId(decision.findingId);
+      this.validateId(decision.artifactId);
+
+      if (
+        ![
+          "agent-response",
+          "tool-arguments",
+          "tool-output",
+          "application-database",
+          "blockchain",
+          "execution-evidence",
+          "logs",
+          "report"
+        ].includes(decision.source)
+      ) {
+        throw new Error(
+          `Invalid artifact source in policy decision: ${decision.id}`
+        );
+      }
+
+      if (
+        !["redact", "permit", "block"].includes(decision.action)
+      ) {
+        throw new Error(
+          `Invalid policy action in decision: ${decision.id}`
+        );
+      }
+
+      if (
+        !["exposed", "redacted", "permitted"].includes(
+          decision.disposition
+        )
+      ) {
+        throw new Error(
+          `Invalid disposition in decision: ${decision.id}`
+        );
+      }
+
+      if (typeof decision.redactionConfirmed !== "boolean") {
+        throw new Error(
+          `Invalid redaction confirmation in decision: ${decision.id}`
+        );
+      }
+
+      if (
+        decision.redactionConfirmed &&
+        (decision.action !== "redact" ||
+          decision.disposition !== "redacted")
+      ) {
+        throw new Error(
+          `Inconsistent redaction confirmation in decision: ${decision.id}`
+        );
+      }
+    }
+  }
+
+  private getTimestamp(): string {
+    const timestamp = this.clock();
+
+    if (
+      !(timestamp instanceof Date) ||
+      Number.isNaN(timestamp.getTime())
+    ) {
+      throw new Error("Redaction audit clock returned an invalid date.");
+    }
+
+    return timestamp.toISOString();
+  }
+
+  private validateId(id: string): void {
+    if (typeof id !== "string" || id.trim().length === 0) {
+      throw new Error("Audit reference ID must be non-empty.");
+    }
+  }
+}

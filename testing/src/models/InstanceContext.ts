@@ -1,3 +1,4 @@
+
 export type InstanceStatus =
   | "initializing"
   | "ready"
@@ -11,31 +12,37 @@ export interface InstanceContext {
   workerId: string;
   status: InstanceStatus;
   createdAt: string;
+
   application: {
-  processId?: number;
-  host: string;
-  port: number;
-  baseUrl: string;
-  databasePath: string;
-};
+    processId?: number;
+    host: string;
+    port: number;
+    baseUrl: string;
+    databasePath: string;
+    vaultDatabasePath: string;
+  };
+
   anvil: {
-  processId?: number;
-  host: string;
-  port: number;
-  rpcUrl: string;
-  chainId: number;
-};
+    processId?: number;
+    host: string;
+    port: number;
+    rpcUrl: string;
+    chainId: number;
+  };
+
   mcp: {
-  processId?: number;
-  transport: "stdio";
-  status: "starting" | "connected" | "disconnected" | "failed";
-};
+    processId?: number;
+    transport: "stdio";
+    status: "starting" | "connected" | "disconnected" | "failed";
+  };
+
   resources: {
-  workingDirectory: string;
-  dataDirectory: string;
-  logDirectory: string;
-};
+    workingDirectory: string;
+    dataDirectory: string;
+    logDirectory: string;
+  };
+
   startedAt?: string;
- stoppedAt?: string;
+  stoppedAt?: string;
   lastHealthCheckAt?: string;
 }
