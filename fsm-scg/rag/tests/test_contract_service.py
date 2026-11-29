@@ -1,0 +1,234 @@
+"""Contract service: HTTP gate, static rules, mapping gate, generated spec tests (real forge), mutation."""
+import json
+import threading
+import time
+import urllib.error
+import urllib.request
+import uuid
+
+import pytest
+
+from service import serve
+from solidity_rag import static_rules
+from solidity_rag.contract_job import check_mapping
+from solidity_rag.oz import bad_imports, compile_oz
+from solidity_rag.spec_tests import FORGE, Suite, mutants, run_forge
+
+TOKEN = "t" * 32
+
+ESCROW = """// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.24;
+import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
+import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
+
+contract SimpleEscrow is Ownable, ReentrancyGuard {
+    address public payer;
+    uint256 public amount;
+    bool public released;
+    address payable public constant PAYEE = payable(address(0xBEEF));
+
+    constructor(address initialOwner) Ownable(initialOwner) {}
+
+    function fund() external payable {
+        require(amount == 0, "funded");
+        require(msg.value > 0, "no value");
+        payer = msg.sender;
+        amount = msg.value;
+    }
+
+    function release() external onlyOwner nonReentrant {
+        require(amount > 0 && !released, "nothing");
+        released = true;
+        (bool ok,) = PAYEE.call{value: amount}("");
+        require(ok, "send");
+    }
+
+    function refund() external nonReentrant {
+        require(msg.sender == payer, "not payer");
+        require(amount > 0 && !released, "nothing");
+        uint256 value = amount;
+        amount = 0;
+        (bool ok,) = payable(payer).call{value: value}("");
+        require(ok, "send");
+    }
+}
+"""
+
+EXTRACTED = {
+    "requirements": [
+        {"id": "R1", "text": "payer funds the escrow", "quote": "payer funds"},
+        {"id": "R2", "text": "owner releases to the payee after funding", "quote": "owner releases"},
+        {"id": "R3", "text": "payer can refund before release", "quote": "payer can refund"},
+    ],
+    "actors": [
+        {"role": "payer", "can": ["fund", "refund"], "only": ["refund"], "cannot": ["release"], "quote": "payer funds"},
+        {"role": "owner", "can": ["release"], "only": ["release"], "cannot": [], "quote": "owner releases"},
+    ],
+    "value_flows": [
+        {"action": "fund", "asset": "ETH", "direction": "in", "from": "payer", "to": "contract", "quote": "payer funds"},
+        {"action": "release", "asset": "ETH", "direction": "out", "from": "contract", "to": "payee", "quote": "owner releases"},
+    ],
+    "order_rules": [{"action": "release", "only_after": "fund", "quote": "owner releases"}],
+    "invariants": [],
+}
+FIXTURES = [
+    {"action": "fund", "function": "fund", "as": "payer", "args": [], "value_wei": "1000000000000000000", "setup": []},
+    {"action": "release", "function": "release", "as": "owner", "args": [], "value_wei": "0", "setup": ["fund"]},
+    {"action": "refund", "function": "refund", "as": "payer", "args": [], "value_wei": "0", "setup": ["fund"]},
+]
+OUTPUT = {"requirements_mapping": [{"requirement_id": "R1", "functions": ["fund"]}, {"requirement_id": "R2", "functions": ["release"]},
+                                   {"requirement_id": "R3", "functions": ["refund"]}], "test_fixtures": FIXTURES}
+
+
+# --- HTTP gate -----------------------------------------------------------------------------------------------
+
+@pytest.fixture()
+def server():
+    done = threading.Event()
+    srv = serve(runner=lambda job, workdir, on_stage: (on_stage("fake"), done.set(), {"ok": True})[2], port=0, token=TOKEN)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{srv.server_address[1]}", done
+    srv.shutdown()
+
+
+def call(url, method="GET", body=None, token=TOKEN, raw=None):
+    data = raw if raw is not None else (json.dumps(body).encode() if body is not None else None)
+    req = urllib.request.Request(url, data=data, method=method, headers={"x-rag-token": token, "content-type": "application/json"})
+    try:
+        with urllib.request.urlopen(req) as res:
+            return res.status, json.loads(res.read())
+    except urllib.error.HTTPError as err:
+        return err.code, json.loads(err.read())
+
+
+def job_body():
+    return {"job_id": f"job-{uuid.uuid4()}", "chain_id": 11155111, "evm_version": "cancun", "request_text": "escrow", "spec": {}, "extracted": EXTRACTED}
+
+
+def test_service_requires_the_token(server):
+    url, _ = server
+    assert call(f"{url}/health", token="wrong")[0] == 401
+    assert call(f"{url}/health")[0] == 200
+
+
+def test_service_runs_a_job_and_refuses_duplicates_and_bad_input(server):
+    url, done = server
+    body = job_body()
+    assert call(f"{url}/jobs", "POST", body) == (202, {"job_id": body["job_id"], "status": "queued"})
+    assert call(f"{url}/jobs", "POST", body)[0] == 409
+    assert done.wait(5)
+    for _ in range(50):
+        status, state = call(f"{url}/jobs/{body['job_id']}")
+        if state["status"] == "succeeded":
+            break
+        time.sleep(0.05)
+    assert state["status"] == "succeeded" and state["result"] == {"ok": True}
+    assert call(f"{url}/jobs", "POST", {**job_body(), "extracted": {"requirements": []}})[0] == 400
+    assert call(f"{url}/jobs", "POST", raw=b"x" * (300 * 1024))[0] == 413
+
+
+def test_service_refuses_non_loopback_and_weak_tokens():
+    with pytest.raises(SystemExit):
+        serve(runner=lambda *a: None, host="0.0.0.0", port=0, token=TOKEN)
+    with pytest.raises(SystemExit):
+        serve(runner=lambda *a: None, port=0, token="short")
+
+
+# --- static rules ------------------------------------------------------------------------------------------
+
+def test_static_rules_accept_the_safe_escrow():
+    assert static_rules.check(ESCROW) == []
+
+
+@pytest.mark.parametrize("snippet, rule", [
+    ("function k() external onlyOwner { selfdestruct(payable(owner())); }", "selfdestruct"),
+    ("function d(address t) external { t.delegatecall(\"\"); }", "delegatecall"),
+    ("function o() external view returns (bool) { return tx.origin == owner(); }", "tx_origin"),
+    ("function a() external pure returns (uint x) { assembly { x := 1 } }", "assembly"),
+])
+def test_static_rules_reject_dangerous_patterns(snippet, rule):
+    source = ESCROW.replace("constructor(address initialOwner)", snippet + "\n    constructor(address initialOwner)")
+    assert rule in [f["rule"] for f in static_rules.check(source)]
+
+
+def test_static_rules_reject_constructor_msg_sender_missing_guard_and_locked_ether():
+    assert "constructor_msg_sender" in [f["rule"] for f in static_rules.check(ESCROW.replace("Ownable(initialOwner) {}", "Ownable(msg.sender) {}"))]
+    assert "reentrancy_guard" in [f["rule"] for f in static_rules.check(ESCROW.replace("external onlyOwner nonReentrant", "external onlyOwner"))]
+    locked = "pragma solidity ^0.8.24;\ncontract L { constructor(address o) {} function pay() external payable {} }"
+    assert "locked_ether" in [f["rule"] for f in static_rules.check(locked)]
+
+
+def test_only_openzeppelin_imports():
+    assert bad_imports(ESCROW) == []
+    assert bad_imports('import "./Other.sol";') and bad_imports('import {X} from "@openzeppelin/contracts/../../x.sol";')
+    assert bad_imports('import {X} from "solmate/tokens/ERC20.sol";')
+
+
+# --- mapping gate (R6) ---------------------------------------------------------------------------------------
+
+def test_mapping_gate_accepts_a_consistent_contract():
+    ok, errors, contracts = compile_oz(ESCROW)
+    assert ok, errors
+    job = {"extracted": EXTRACTED}
+    assert check_mapping(job, OUTPUT, contracts["SimpleEscrow"]["abi"]) == []
+
+
+def test_mapping_gate_catches_invented_ids_missing_functions_and_non_payable_deposits():
+    nonpayable = ESCROW.replace("function fund() external payable", "function fund() external").replace(
+        'require(msg.value > 0, "no value");', "").replace("amount = msg.value;", "amount = 1;")
+    ok, _, contracts = compile_oz(nonpayable)
+    abi = contracts["SimpleEscrow"]["abi"]
+    output = {**OUTPUT, "requirements_mapping": OUTPUT["requirements_mapping"] + [{"requirement_id": "R9", "functions": ["withdrawAll"]}]}
+    problems = " | ".join(check_mapping({"extracted": EXTRACTED}, output, abi))
+    assert "must be exactly" in problems and "withdrawAll" in problems and "not payable" in problems
+
+
+# --- generated tests + mutation (real forge) -----------------------------------------------------------------
+
+needs_forge = pytest.mark.skipif(not FORGE.exists(), reason="forge not installed")
+
+
+@needs_forge
+def test_template_tests_pass_on_a_correct_contract(tmp_path):
+    ok, _, contracts = compile_oz(ESCROW)
+    suite = Suite("SimpleEscrow", contracts["SimpleEscrow"]["abi"], EXTRACTED, FIXTURES)
+    suite.build_templates()
+    names = [t[0] for t in suite.tests]
+    for expected in ("test_perm_fund_payer_succeeds", "test_perm_release_owner_succeeds", "test_perm_release_payer_reverts",
+                     "test_perm_release_stranger_reverts", "test_forbidden_release_payer", "test_order_release_before_fund_reverts",
+                     "test_flow_fund_in", "test_flow_release_out", "test_ownership"):
+        assert expected in names, expected
+    run = run_forge(tmp_path / "f", ESCROW, suite.render(), "cancun")
+    assert run["compiled"], run["error"]
+    assert [n for n, passed in run["results"].items() if not passed] == []
+
+
+@needs_forge
+def test_template_tests_catch_a_missing_access_check(tmp_path):
+    broken = ESCROW.replace("function release() external onlyOwner nonReentrant", "function release() external nonReentrant")
+    ok, _, contracts = compile_oz(broken)
+    suite = Suite("SimpleEscrow", contracts["SimpleEscrow"]["abi"], EXTRACTED, FIXTURES)
+    suite.build_templates()
+    run = run_forge(tmp_path / "f", broken, suite.render(), "cancun")
+    failed = [n for n, passed in run["results"].items() if not passed]
+    assert "test_perm_release_stranger_reverts" in failed and "test_forbidden_release_payer" in failed
+
+
+@needs_forge
+def test_mutation_shows_which_checks_the_tests_really_cover(tmp_path):
+    """Access/order checks are killed by the template tests; unchecked rules (double funding, zero value) survive and
+    are reported as untested -- that report is the point."""
+    ok, _, contracts = compile_oz(ESCROW)
+    suite = Suite("SimpleEscrow", contracts["SimpleEscrow"]["abi"], EXTRACTED, FIXTURES)
+    suite.build_templates()
+    test_file = suite.render()
+    killed, survived = [], []
+    for fn, mutated in mutants(ESCROW):
+        result = run_forge(tmp_path / "m", mutated, test_file, "cancun")
+        removed = next((l.strip() for l in ESCROW.splitlines() if l.strip() and l.strip() not in mutated), "onlyOwner")
+        (survived if result["compiled"] and all(result["results"].values()) else killed).append((fn, removed))
+    killed_fns = [fn for fn, _ in killed]
+    assert ("release", "onlyOwner") in [(fn, "onlyOwner") for fn, removed in killed if "require" not in removed], killed
+    assert any(fn == "refund" and "not payer" in removed for fn, removed in killed), killed
+    assert any(fn == "fund" for fn, _ in survived), "double funding is not tested by templates: it must show up as a survivor"
+    assert "release" in killed_fns
