@@ -31,7 +31,7 @@ export class AutopayArming {
    * Checks the token belongs to a live session of this user and holds it. Throws TOKEN_INVALID otherwise (a wrong
    * token also disarms whatever was held, so guessing costs the user's autopay window).
    */
-  arm(userId: string, token: string): void {
+  arm(userId: string, token: string): { sessionId: string; walletId: string; chainId: number } {
     this.#sweep();
     let raw: Buffer;
     try {
@@ -48,11 +48,19 @@ export class AutopayArming {
       this.disarm(userId);
       throw new AutopayCryptoError('TOKEN_INVALID');
     }
+    const wallet = this.#repo.walletById(session.walletId);
+    const live = wallet && this.#repo.liveSession(wallet.id, now);
+    if (!wallet || wallet.userId !== userId || wallet.archivedAt !== null || live?.id !== sessionId) {
+      raw.fill(0);
+      this.disarm(userId);
+      throw new AutopayCryptoError('TOKEN_INVALID');
+    }
+    const authorization = { sessionId, walletId: wallet.id, chainId: wallet.chainId };
     const held = this.#armed.get(userId);
     if (held && held.sessionId === sessionId) {
       raw.fill(0);
       held.expiresAt = Math.min(now + this.#ttlMs, session.expiresAt);
-      return;
+      return authorization;
     }
     this.disarm(userId);
     this.#armed.set(userId, {
@@ -62,6 +70,7 @@ export class AutopayArming {
       armedAt: now,
       expiresAt: Math.min(now + this.#ttlMs, session.expiresAt),
     });
+    return authorization;
   }
 
   disarm(userId: string): void {

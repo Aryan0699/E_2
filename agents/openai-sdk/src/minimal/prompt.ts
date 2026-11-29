@@ -12,7 +12,7 @@ Use read_chain, lookup_token and get_abi for facts, token decimals and verified 
 reference_calculator uses numeric references and floating-point results; do not use it for exact wei/base-unit conversions.
 
 TRANSACTIONS
-A send request authorizes wallet handoff; prepare/test/simulate requests only authorize a dry run. Only the user signs and broadcasts in their wallet.
+A send request authorizes wallet handoff; prepare/test/simulate requests only authorize a dry run. Wallet mode asks the user to sign. Autopay mode uses the request’s explicitly authorized Autopay wallet within its limits; the host handles signing.
 Collect required inputs before building. Build every requested item once, in order: build_txn takes an ETH amount; build_smart_txn encodes verified contract calls.
 Builders append to a private queue and return only queuedCount. Do not repeat builds to inspect them or construct final transaction JSON yourself.
 For contract calls, supply parameter_tags aligned with parameters: recipient_address, amount_transferred (exact atomic units), maximum_amount_transferred (actual spending ceilings), asset_address, spender_address, approval_amount, or other.

@@ -266,6 +266,7 @@ export const autopayRepository = {
            ON w.address = lower(json_extract(r.final_json, '$.handoff.account.address'))
           AND w.archived_at IS NULL
         WHERE ref.execution_status = 'awaiting_approval'
+          AND json_extract(r.final_json, '$.autopay.sessionId') IS NOT NULL
           AND NOT EXISTS (SELECT 1 FROM autopay_executions e WHERE e.ticket_id = ref.execution_id)
           AND NOT EXISTS (SELECT 1 FROM autopay_results x WHERE x.ticket_id = ref.execution_id)
         GROUP BY ref.execution_id

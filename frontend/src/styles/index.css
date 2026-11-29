@@ -743,7 +743,23 @@ strong {
 }
 .composer-tools {
   display: flex;
+  align-items: center;
+  flex-wrap: wrap;
   gap: 6px;
+}
+.composer-autopay {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: 6px;
+  color: #65738e;
+  font-size: 12px;
+  cursor: pointer;
+}
+.composer-autopay input {
+  width: auto;
+  margin: 0;
+  accent-color: #7c99db;
 }
 .composer-plus {
   width: 35px;

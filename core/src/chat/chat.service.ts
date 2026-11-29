@@ -13,7 +13,7 @@ import type { FirewallStageEvent } from '../firewall/types.js';
 import { HttpError, toErrorResponse } from '../http/errors.js';
 import type { RunRegistry, FinalRunStatus } from '../http/services/cancel_prompt.registry.js';
 import type { Logger } from '../logger/logger.js';
-import type { AllowedChainInfo, ChatAgentRuntime, ChatEvent, ChatHistoryMessage, ChatScope, ChatTurnStatus } from './agent-runtime.js';
+import type { PromptExecution, AllowedChainInfo, ChatAgentRuntime, ChatEvent, ChatHistoryMessage, ChatScope, ChatTurnStatus } from './agent-runtime.js';
 import type { UserConfigurables } from '../policy/policy.types.js';
 import { createRehydrator, type PlaceholderSource, type RehydrateScope } from './rehydrate.js';
 import type { ChatSummaryRow } from './chat-sessions.js';
@@ -190,6 +190,7 @@ export class ChatService {
     /** The SIWE-verified chain, so tools cannot act on a model-selected chain. */
     walletChainId?: number,
     uploadId?: string,
+    execution?: PromptExecution,
   ): Promise<void> {
     const { runs, limits } = this.#d;
     this.#d.sessions.assertOwner(chatSessionId, userId);
@@ -374,6 +375,7 @@ export class ChatService {
           userId,
           chatSessionId,
           turnId,
+          ...execution,
           firewall: { verdict, traceId: attachmentCheck?.traceId ?? check.traceId },
           ...(walletAddress ? { walletAddress } : {}),
           ...(walletChainId !== undefined ? { walletChainId } : {}),

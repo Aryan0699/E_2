@@ -102,7 +102,7 @@ export interface ProposeTransactionRuntime {
   /** Authenticated host context; never populated from MCP arguments. */
   getContext(): Promise<HostContext> | HostContext;
   /** The user's own account when the host knows it (e.g. the connected wallet). */
-  getAccount?(): Promise<ExecutionAccount | undefined> | ExecutionAccount | undefined;
+  getAccount?(chainId?: number): Promise<ExecutionAccount | undefined> | ExecutionAccount | undefined;
   /** The SIWE-verified chain when the host knows it. */
   getChainId?(): Promise<number | undefined> | number | undefined;
   /** Stores the run and, for awaiting_signature, its ticket. Must store both or throw. */
@@ -172,20 +172,20 @@ export async function buildProposedIntent(
   input: ProposeTransactionInput,
   host: Pick<ProposeTransactionRuntime, "getAccount" | "getChainId" | "newRequestId">,
 ): Promise<UnresolvedExecutionIntent> {
-  const hostAccount = await host.getAccount?.();
+  const hostChainId = await host.getChainId?.();
+  const chainId = input.chainId ?? hostChainId;
+  const hostAccount = await host.getAccount?.(chainId);
   if (
     hostAccount &&
     input.account &&
     (input.account.address.toLowerCase() !== hostAccount.address.toLowerCase() ||
       input.account.type !== hostAccount.type)
   ) {
-    throw new ToolError("INVALID_INPUT", "Requested account does not match the connected wallet.", {
-      details: [{ field: "account", issue: "does not match connected wallet" }],
+    throw new ToolError("INVALID_INPUT", "Requested account does not match the server-selected execution wallet.", {
+      details: [{ field: "account", issue: "does not match server-selected execution wallet" }],
     });
   }
   const account = hostAccount ?? input.account;
-  const hostChainId = await host.getChainId?.();
-  const chainId = input.chainId ?? hostChainId;
   if (!account) {
     throw new ToolError("INVALID_INPUT", "No account to send from.", {
       details: [{ field: "account", issue: "required when the app has no connected wallet" }],

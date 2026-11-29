@@ -51,6 +51,8 @@ export function isExecutionTicketStatus(value: unknown): value is ExecutionTicke
 
 /** HOST ONLY: holds the user's real addresses and amounts (in `transactionRequests`). */
 export interface ExecutionTicket {
+  readonly executionMode?: 'wallet' | 'autopay';
+  readonly autopaySessionRef?: string | null;
   /** The orchestrator run's runId: one run hands off at most one ticket. */
   readonly id: string;
   /** Owner. Only this user's session may move the ticket. */

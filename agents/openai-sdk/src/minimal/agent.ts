@@ -30,6 +30,7 @@ export function modelInput(input: WalletInput): AgentInputItem[] {
   const context = {
     connectedWallet: host.walletAddress ? "<ConnectedWallet>" : null,
     connectedChainId: host.walletChainId ?? null,
+    executionMode: host.executionMode ?? 'wallet',
     allowedChains: host.allowedChains ?? [],
   };
   return [
@@ -193,7 +194,7 @@ export function createWalletAgent(opts: {
         workflowFor: opts.workflowFor ? (host) => opts.workflowFor!({ ...input, host }) : undefined, request: input.request, clarifications: input.clarifications,
         review: (packet) => { onEvent({ type: 'reviewing' }); return review(packet, input.host, signal); },
         onSimulation: (simulationId) => onEvent({ type: 'simulation_ready', simulationId }),
-        onTicket: (ticketId) => onEvent({ type: 'ticket_ready', ticketId }),
+        onTicket: (ticketId, executionMode) => onEvent({ type: 'ticket_ready', ticketId, executionMode }),
         onStart: () => onEvent({ type: "step", index: 0, total: 1, state: "started" }),
         onEnd: (failed) => onEvent({ type: "step", index: 0, total: 1, state: failed ? "failed" : "succeeded" }),
         onTrace: (details) => onEvent({ type: 'trace', details }),

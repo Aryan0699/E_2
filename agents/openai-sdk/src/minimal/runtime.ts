@@ -6,7 +6,7 @@ import { errorFields, flowLog } from "../flow-log.js";
 
 // Persist a runtime/context marker in existing plan_json. No synthetic plan steps or new tables.
 function marker(host: ChatHost): string {
-  const identity = [host.userId, host.walletAddress?.toLowerCase() ?? "", host.walletChainId ?? null];
+  const identity = [host.userId, host.walletAddress?.toLowerCase() ?? "", host.walletChainId ?? null, host.executionMode ?? 'wallet', host.autopaySessionRef ?? null];
   return `minimal-wallet-v1:${createHash("sha256").update(JSON.stringify(identity)).digest("hex")}`;
 }
 
@@ -45,7 +45,7 @@ export function createMinimalRuntime(opts: {
         }
         if (waiting && waiting.plan?.goal !== marker(host)) {
           if (!store.claimWaitingRun(waiting.runId)) return { runId: waiting.runId, status: "failed", text: "That request is already being resumed." };
-          return finish(sessionId, waiting.runId, { status: "cancelled", text: "The agent runtime or connected wallet/chain changed. Please send the full request again." }, host.turnId);
+          return finish(sessionId, waiting.runId, { status: "cancelled", text: "The agent runtime or connected wallet/chain or request execution mode changed. Please send the full request again." }, host.turnId);
         }
         // Load before append so the current input is not duplicated in model history.
         const history = store.loadRecentMessages(sessionId, opts.historyLimit);

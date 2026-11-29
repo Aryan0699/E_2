@@ -18,8 +18,10 @@ export function useChatSession(backend: ChatBackend, visible: boolean) {
     }),
     [loading, setLoading] = useState(true),
     [error, setError] = useState(""),
-    [failed, setFailed] = useState<{ text: string; chatId: string; file?: File }>(),
+    [failed, setFailed] = useState<{ text: string; chatId: string; file?: File; executionMode?: 'wallet' | 'autopay' }>(),
     [pending, setPending] = useState<{ chatId: string; controller: AbortController; progress: string; turnId?: string; traceAvailable?: boolean }>();
+  const [autopayEnabled, setAutopayEnabled] = useState(false);
+  useEffect(() => { setAutopayEnabled(false); }, [current]);
   const [seedReview, setSeedReview] = useState<{ chatId: string; count: number; respond: (approved: boolean) => void }>();
   const seedReviewRef = useRef<{ respond: (approved: boolean) => void } | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -189,6 +191,7 @@ export function useChatSession(backend: ChatBackend, visible: boolean) {
     if (!trimmed || active.current || deleteInFlight.current || !canSend) return;
     const controller = new AbortController();
     active.current = controller;
+    const executionMode = retry && failed?.chatId === current ? failed.executionMode ?? 'wallet' : autopayEnabled ? 'autopay' : 'wallet';
     setPending({ chatId: current, controller, progress: "" });
     setError("");
     setFailed(undefined);
@@ -246,7 +249,7 @@ export function useChatSession(backend: ChatBackend, visible: boolean) {
       }
       if (!alive.current) return;
       const messages = await backend.send(chatId, trimmed, {
-        signal,
+        signal, executionMode,
         ...(uploadId ? { uploadId } : {}),
         onProgress: setProgress,
         onAccepted: (turnId, traceAvailable) => setPending((value) =>
@@ -268,6 +271,7 @@ export function useChatSession(backend: ChatBackend, visible: boolean) {
         }),
       });
       const assistantMessages = messages.filter((m) => m.role !== "user");
+      setAutopayEnabled(executionMode === 'autopay' && assistantMessages.some((message) => message.content.some((part) => part.kind === "clarification")));
       setConversations((list) =>
         list.map((c) =>
           c.id === chatId
@@ -282,10 +286,11 @@ export function useChatSession(backend: ChatBackend, visible: boolean) {
       setError("");
       return true;
     } catch (e) {
+      setAutopayEnabled(false);
       if ((e as Error).name !== "AbortError") {
         setError((e as Error).message);
         if (!(e instanceof ChatRequestError) || e.code !== "DELIVERY_UNKNOWN") {
-          setFailed({ text, chatId, ...(file ? { file } : {}) });
+          setFailed({ text, chatId, executionMode, ...(file ? { file } : {}) });
         }
       }
     } finally {
@@ -313,6 +318,7 @@ export function useChatSession(backend: ChatBackend, visible: boolean) {
   }
 
   return {
+    autopayEnabled, setAutopayEnabled, supportsAutopay: !!backend.supportsAutopay,
     conversations, conversation, current, setCurrent, loading, busy, canSend, supportsUpload: !!backend.upload,
     backend, pending, seedReview, error, setError, failed, setFailed, load, refresh, newChat, send, deleteChat, deleting, renameChat,
   };

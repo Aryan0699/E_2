@@ -120,7 +120,7 @@ async function main(): Promise<void> {
   // One shared instance: the stop routes and (later) the chat handler that starts runs must use the same one.
   const runs = new RunRegistry();
   // The gate reads saved placeholders from the vault and masks known tool output values.
-  // While autopay is on, proposals are made from the autopay wallet (host-side; the model cannot choose or avoid it).
+  // Only explicitly opted-in requests use their authorized Autopay wallet; ordinary requests keep the connected wallet.
   const references = withAutopayAccount(createReferenceGate({
     vault: container.vault,
   }), { repository: autopayRepository, enabled: config.autopay.enabled });

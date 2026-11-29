@@ -5,6 +5,7 @@ import { ChatRequestError, type RealtimeClient, type ServerMessage } from "../re
 
 /** What the chat page needs from a backend (the API host over its WebSocket; stubs in tests). */
 export interface ChatBackend {
+  readonly supportsAutopay?: boolean;
   list(): Promise<Conversation[]>;
   create(): Promise<Conversation>;
   delete(conversationId: string): Promise<void>;
@@ -19,7 +20,7 @@ export interface ChatBackend {
   send(
     conversationId: string,
     text: string,
-    options: { signal: AbortSignal; uploadId?: string; onProgress?: (label: string) => void;
+    options: { signal: AbortSignal; executionMode?: 'wallet' | 'autopay'; uploadId?: string; onProgress?: (label: string) => void;
       onAccepted?: (turnId: string, traceAvailable: boolean) => void;
       onSeedReview?: (seedWordCount: number) => Promise<boolean> },
   ): Promise<Message[]>;
@@ -92,8 +93,9 @@ function replyContent(final: ServerMessage, warning: string | undefined): Messag
 }
 
 /** The API host over the WebSocket (VITE_CHAT_MODE=live). Every call is scoped to the signed-in user by the server. */
-export function createLiveChatBackend(socket: Pick<RealtimeClient, "request" | "onPush" | "onConnection" | "connected">, upload?: ChatBackend["upload"], events?: { onTicketReady?: (id: string, chatId: string) => void; onSimulationReady?: (id: string, chatId: string) => void }): ChatBackend {
+export function createLiveChatBackend(socket: Pick<RealtimeClient, "request" | "onPush" | "onConnection" | "connected">, upload?: ChatBackend["upload"], events?: { onTicketReady?: (id: string, chatId: string, mode: 'wallet' | 'autopay') => void; onSimulationReady?: (id: string, chatId: string) => void }): ChatBackend {
   return {
+    supportsAutopay: true,
     ...(upload ? { upload } : {}),
     async advancedMode() {
       const reply = await socket.request('chat.settings.get', {});
@@ -174,7 +176,7 @@ export function createLiveChatBackend(socket: Pick<RealtimeClient, "request" | "
       return messages.map((m) => message(m.role, [{ kind: "text", text: m.content }], m.createdAt, m.turnId, m.traceAvailable));
     },
 
-    async send(conversationId, text, { signal, onProgress, onAccepted, onSeedReview, uploadId }) {
+    async send(conversationId, text, { signal, onProgress, onAccepted, onSeedReview, uploadId, executionMode = 'wallet' }) {
       const user = message("user", [{ kind: "text", text }]);
       let warning: string | undefined;
       let turnId: string | undefined;
@@ -190,10 +192,11 @@ export function createLiveChatBackend(socket: Pick<RealtimeClient, "request" | "
       signal.throwIfAborted();
       signal.addEventListener("abort", stop, { once: true });
       try {
-        const autopaySessionId = getAutopaySessionId();
+        const autopaySessionId = executionMode === 'autopay' ? getAutopaySessionId() : undefined;
+        if (executionMode === 'autopay' && !autopaySessionId) throw new ChatRequestError('AUTOPAY_SESSION_REQUIRED', 'Enable Autopay in Permissions before using it for this request.');
         const final = await socket.request(
           "chat.send",
-          { chatSessionId: conversationId, text, ...(uploadId ? { uploadId } : {}), ...(autopaySessionId ? { autopaySessionId } : {}) },
+          { chatSessionId: conversationId, text, executionMode, ...(uploadId ? { uploadId } : {}), ...(autopaySessionId ? { autopaySessionId } : {}) },
           {
             isFinal: (m) => FINAL.has(m.type),
             onMessage: (m) => {
@@ -204,7 +207,7 @@ export function createLiveChatBackend(socket: Pick<RealtimeClient, "request" | "
                 if (signal.aborted) stop();
               } else if (m.type === "chat.status") {
                 const event = m["event"] as Record<string, unknown>;
-                if (event?.type === 'ticket_ready' && typeof event.ticketId === 'string') events?.onTicketReady?.(event.ticketId, conversationId);
+                if (event?.type === 'ticket_ready' && typeof event.ticketId === 'string') events?.onTicketReady?.(event.ticketId, conversationId, event.executionMode === 'autopay' ? 'autopay' : 'wallet');
                 if (event?.type === 'simulation_ready' && typeof event.simulationId === 'string') events?.onSimulationReady?.(event.simulationId, conversationId);
                 const label = progressLabel(event);
                 if (label) onProgress?.(label);

@@ -1,5 +1,5 @@
 // autopay.executor.ts
-// Runs, without a wallet prompt, checked tickets whose sending account is a live autopay wallet, and only while the
+// Runs explicitly opted-in checked tickets without a wallet prompt, with their authorized live autopay wallet, and only while the
 // user's session token is armed (it came with the user's own message; see autopay.arming.ts).
 //
 // Same path as the browser wallet (per step: claim → authorize → sign → submit → verify on chain), plus:
@@ -76,7 +76,7 @@ export class AutopayExecutor {
     try {
       for (const ticketId of (this.#d.candidates ?? ((n) => this.#d.repository.listCandidateTicketIds(n)))(20)) {
         const ticket = this.#d.store.get(ticketId, this.#now());
-        if (!ticket || ticket.status !== 'awaiting_approval') continue;
+        if (!ticket || ticket.status !== 'awaiting_approval' || ticket.executionMode !== 'autopay' || !ticket.autopaySessionRef) continue;
         const wallet = this.#d.repository.walletByAddress(ticket.account.address);
         if (!wallet || this.#busyWallets.has(wallet.id)) continue;
         this.#busyWallets.add(wallet.id);
@@ -102,9 +102,9 @@ export class AutopayExecutor {
     if (refusal) return this.#decline(ticket, wallet, report, refusal, null, context);
 
     const session = repository.liveSession(wallet.id, this.#now());
-    if (!session) return; // autopay off: the ticket waits for the user's own wallet, like any other
+    if (!session || session.id !== ticket.autopaySessionRef) return; // Never switch a ticket to another session or the user's wallet.
     const tokenRaw = arming.tokenFor(wallet.userId, session.id, ticket.createdAt);
-    if (!tokenRaw) return; // no session id came with the user's message: leave it for the user's wallet
+    if (!tokenRaw) return; // The signer is not armed; keep the ticket paused without opening a user-wallet prompt.
 
     try {
       // Budget: per step within the per-transaction limit; the whole ticket within what is left.

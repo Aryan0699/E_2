@@ -84,7 +84,7 @@ export function turnTools(opts: {
   review?(packet: unknown): Promise<IntentReview>;
   request?: string;
   clarifications?: readonly { question: string; answer: string }[];
-  onTicket?(ticketId: string): void;
+  onTicket?(ticketId: string, mode: 'wallet' | 'autopay'): void;
   onSimulation?(simulationId: string): void;
   onTrace?(details: Extract<ChatEvent, { type: 'trace' }>['details']): void;
 }): TurnTools {
@@ -103,7 +103,7 @@ export function turnTools(opts: {
   function lockContext(args: Record<string, unknown> | null): Content | undefined {
     const chainId = typeof args?.chainId === 'number' ? args.chainId : undefined;
     const accountAddress = typeof args?.account === 'string' ? args.account : typeof object(args?.account).address === 'string' ? String(object(args?.account).address) : undefined;
-    if (accountAddress && accountAddress.toLowerCase() !== host.walletAddress?.toLowerCase()) return toolError('ACCOUNT_NOT_OWNED', 'The requested account must match the connected wallet.');
+    if (accountAddress && accountAddress.toLowerCase() !== opts.host.walletAddress?.toLowerCase()) return toolError('ACCOUNT_NOT_OWNED', 'The requested account must match the connected wallet.');
     if (lockedContext && chainId !== undefined && chainId !== lockedContext.chainId) return toolError('CONFLICTING_EXECUTION_CONTEXT', 'Do not change the execution chain within a batch.');
     if (!lockedContext) {
       if (chainId !== undefined && (allowedChainSet ? !allowedChainSet.has(chainId) : chainId !== host.walletChainId)) return toolError('UNSUPPORTED_CHAIN', 'The requested chain is not allowed.');
@@ -184,7 +184,8 @@ export function turnTools(opts: {
         const contextError = lockContext(args);
         if (contextError) return contextError;
         const accountArgs = await opts.references.resolveArgs({ steps: structuredClone(queue), chainId: host.walletChainId,
-          account: { type: 'eoa', address: host.walletAddress } }, { userId: host.userId, chatSessionId: host.chatSessionId });
+          account: { type: 'eoa', address: opts.host.walletAddress } }, { userId: host.userId, chatSessionId: host.chatSessionId,
+          ...(host.executionMode ? { executionMode: host.executionMode } : {}), ...(host.autopaySessionRef ? { autopaySessionRef: host.autopaySessionRef } : {}) });
         if (!accountArgs.ok) return toolError(accountArgs.code, accountArgs.message);
         const effective = object(accountArgs.args);
         const address = object(effective.account).address;
@@ -242,8 +243,8 @@ export function turnTools(opts: {
                 execution = { ...result };
                 opts.observations.push({ tool: 'execute_txn', result: { ...result, review }, failed: false });
                 clear();
-                opts.onTrace?.({ kind: 'ticket', label: 'Reviewed transactions ready for wallet confirmation', status: 'running', ticketId: result.ticketId });
-                opts.onTicket?.(result.ticketId);
+                opts.onTrace?.({ kind: 'ticket', label: host.executionMode === 'autopay' ? 'Reviewed transactions ready for Autopay' : 'Reviewed transactions ready for wallet confirmation', status: 'running', ticketId: result.ticketId });
+                opts.onTicket?.(result.ticketId, host.executionMode ?? 'wallet');
               } catch (error) {
                 if (!(error instanceof ReviewWorkflowError)) throw error;
                 if (error.code === 'REVIEW_EXPIRED') { workflow.abandon(attemptId); attemptId = undefined; review = undefined; }

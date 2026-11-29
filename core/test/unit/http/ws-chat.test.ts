@@ -10,7 +10,7 @@ import { after, before, describe, test } from 'node:test';
 import WebSocket from 'ws';
 
 import { AuthError, type Auth, type Session } from '../../../src/auth.js';
-import type { ChatAgentRuntime } from '../../../src/chat/agent-runtime.js';
+import type { ChatAgentRuntime, ChatHost } from '../../../src/chat/agent-runtime.js';
 import { ChatService } from '../../../src/chat/chat.service.js';
 import { HttpError } from '../../../src/http/errors.js';
 import { RunRegistry } from '../../../src/http/services/cancel_prompt.registry.js';
@@ -34,9 +34,14 @@ const fakeAuth = {
 
 const owners = new Map<string, string>();
 let nextChat = 0;
+const receivedHosts = new Map<string, ChatHost>();
+const armed: string[] = [];
+const AUTOPAY_TOKEN = `aps_${'a'.repeat(43)}`;
+const AUTOPAY_REF = 'ab'.repeat(32);
 
 const runtime: ChatAgentRuntime = {
-  async handle(text, _host, { onEvent }) {
+  async handle(text, host, { onEvent }) {
+    receivedHosts.set(text, host);
     onEvent({ type: 'planning' });
     onEvent({ type: 'planned', steps: 1 });
     return { status: 'completed', runId: 'run-1', text: `echo: ${text}` };
@@ -104,7 +109,11 @@ describe('chat over /ws', () => {
     server = createServer();
     handle = attachWebSocket(server, {
       auth: fakeAuth, sockets: new SessionSockets(), logger, allowedOrigins: [], maxPayload: 64 * 1024,
-      handlers: chatHandlers(chat, { maxTextChars: 50 }),
+      handlers: chatHandlers(chat, { maxTextChars: 50 }, { arm(userId, token) {
+        if (token !== AUTOPAY_TOKEN) throw new Error('invalid token');
+        armed.push(userId);
+        return { sessionId: AUTOPAY_REF, walletId: 'auto-wallet', chainId: 1 };
+      } }),
     });
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
     url = `ws://127.0.0.1:${(server.address() as AddressInfo).port}/ws`;
@@ -151,6 +160,39 @@ describe('chat over /ws', () => {
       assert.equal(err.type, 'error');
       assert.equal(err['code'], 'VALIDATION_FAILED');
     }
+    ws.close();
+  });
+
+  test('Autopay is opt-in and only its non-secret binding reaches the runtime', async () => {
+    const { ws, inbox } = await connect(url);
+    ws.send(JSON.stringify({ id: 'a', type: 'auth', payload: { token: 'tok-alice' } }));
+    await waitFor(inbox, (m) => m.type === 'auth.ok');
+    ws.send(JSON.stringify({ id: 'c', type: 'chat.create', payload: {} }));
+    const created = await waitFor(inbox, (m) => m.type === 'chat.created');
+    const send = (id: string, extra: Record<string, unknown>) => ws.send(JSON.stringify({ id, type: 'chat.send', payload: {
+      chatSessionId: created['chatSessionId'], text: id, ...extra,
+    } }));
+
+    const before = armed.length;
+    send('manual-with-token', { autopaySessionId: AUTOPAY_TOKEN });
+    await waitFor(inbox, (m) => m.type === 'chat.answer' && m.replyTo === 'manual-with-token');
+    assert.equal(armed.length, before);
+    assert.equal(receivedHosts.get('manual-with-token')?.executionMode, undefined);
+    assert.equal(receivedHosts.get('manual-with-token')?.walletAddress, ALICE);
+
+    send('missing-token', { executionMode: 'autopay' });
+    assert.equal((await waitFor(inbox, (m) => m.replyTo === 'missing-token'))['code'], 'AUTOPAY_SESSION_REQUIRED');
+    send('invalid-token', { executionMode: 'autopay', autopaySessionId: `aps_${'b'.repeat(43)}` });
+    assert.equal((await waitFor(inbox, (m) => m.replyTo === 'invalid-token'))['code'], 'AUTOPAY_SESSION_INVALID');
+
+    send('explicit-autopay', { executionMode: 'autopay', autopaySessionId: AUTOPAY_TOKEN });
+    await waitFor(inbox, (m) => m.type === 'chat.answer' && m.replyTo === 'explicit-autopay');
+    const host = receivedHosts.get('explicit-autopay')!;
+    assert.equal(host.executionMode, 'autopay');
+    assert.equal(host.autopaySessionRef, AUTOPAY_REF);
+    assert.equal(host.walletAddress, ALICE, 'authentication retains the UI wallet');
+    assert.ok(!JSON.stringify(host).includes(AUTOPAY_TOKEN));
+    assert.equal(armed.length, before + 1);
     ws.close();
   });
 

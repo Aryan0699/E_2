@@ -1,5 +1,5 @@
 // The autopay session id: the only thing that lets the server unlock the autopay wallet. Kept for this browser tab
-// only (sessionStorage is cleared when the tab closes) and sent next to each chat message, never inside its text, so
+// only (sessionStorage is cleared when the tab closes) and sent only with explicitly opted-in chat requests, never inside the text, so
 // the assistant never sees it.
 
 const KEY = "autopay.sessionId";

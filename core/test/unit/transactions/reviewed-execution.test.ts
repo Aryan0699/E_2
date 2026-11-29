@@ -26,17 +26,18 @@ const host: ChatHost = { userId: CONTEXT.userId, chatSessionId: CONTEXT.sessionI
   walletAddress: RESOLVED.account.address, walletChainId: RESOLVED.chainId, firewall: { verdict: 'ALLOW', traceId: 'trace' } };
 const approve: IntentReview = { decision: 'approve', mode: 'send', findings: [] };
 let count = 0;
-function fixture() {
+function fixture(execution: Pick<ChatHost, 'executionMode' | 'autopaySessionRef'> = {}) {
   const n = ++count;
   const harness = new Harness();
-  const workflow = createReviewedExecution(host, `task-${n}`, { ttlMs: 60_000 });
+  const workflow = createReviewedExecution({ ...host, ...execution }, `task-${n}`, { ttlMs: 60_000 });
+  const context = { ...CONTEXT, ...execution };
   const snapshot: AttemptSnapshot = { request: 'Send <Placeholder_Number1> ETH to each recipient', clarifications: [], origins: [],
     items: RESOLVED.steps.map((transaction, i) => ({ itemId: `item-${i}`, position: i + 1, tool: 'build_txn',
       input: { to: `<Placeholder_Public_address${i + 1}>`, value: '<Placeholder_Number1>' }, transaction })) };
   const prepare = async () => {
     const id = workflow.begin(snapshot);
-    const run = await createOrchestrator({ ...harness.dependencies(), newRunId: () => `sim-${n}-${Date.now()}-${Math.random()}` }).prepare(UNRESOLVED, CONTEXT);
-    const sim = saveSimulationResult({ run, raw: UNRESOLVED, context: CONTEXT });
+    const run = await createOrchestrator({ ...harness.dependencies(), newRunId: () => `sim-${n}-${Date.now()}-${Math.random()}` }).prepare(UNRESOLVED, context);
+    const sim = saveSimulationResult({ run, raw: UNRESOLVED, context });
     workflow.simulated(id, sim);
     return { id, sim, run };
   };
@@ -54,6 +55,31 @@ test('publishes the reviewed stored batch once without another simulation; no ti
   assert.equal(harness.count('sim'), 3);
   assert.equal(getExecutionTicket(sim)?.transactionRequests.length, 3);
   assert.equal(queryOne<{ n: number }>('SELECT count(*) AS n FROM execution_trxn_reference WHERE execution_id = ?', [sim])?.n, 3);
+});
+
+test('reviewed tickets retain the explicit execution mode and authorized session from simulation', async () => {
+  const sessionRef = 'ab'.repeat(32);
+  const optedIn = fixture({ executionMode: 'autopay', autopaySessionRef: sessionRef });
+  const { id, sim } = await optedIn.prepare();
+  optedIn.workflow.reviewed(id, approve);
+  optedIn.workflow.execute(id);
+  const ticket = getExecutionTicket(sim)!;
+  assert.equal(ticket.executionMode, 'autopay');
+  assert.equal(ticket.autopaySessionRef, sessionRef);
+
+  const manual = fixture();
+  const normal = await manual.prepare();
+  manual.workflow.reviewed(normal.id, approve);
+  manual.workflow.execute(normal.id);
+  assert.equal(getExecutionTicket(normal.sim)?.executionMode, 'wallet');
+  assert.equal(getExecutionTicket(normal.sim)?.autopaySessionRef, null);
+
+  const tampered = fixture({ executionMode: 'autopay', autopaySessionRef: sessionRef });
+  const changed = await tampered.prepare();
+  tampered.workflow.reviewed(changed.id, approve);
+  execute("UPDATE simulation_results SET final_json = json_set(final_json, '$.autopay.sessionId', ?) WHERE id = ?", ['cd'.repeat(32), changed.sim]);
+  assert.throws(() => tampered.workflow.execute(changed.id), /matching stored simulation/);
+  assert.equal(getExecutionTicket(changed.sim), undefined);
 });
 
 test('dry-run review, stop and a construction mismatch cannot publish a ticket', async () => {

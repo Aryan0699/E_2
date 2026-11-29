@@ -25,6 +25,10 @@ import { closeDatabase, execute, initDatabase, query, queryOne } from '../../../
 import type { ReferenceGate } from '../../../src/chat/agent-runtime.js';
 import type { ExecutionTicket } from '../../../src/domain/execution-ticket.js';
 import { StaticKeyProvider, testConfig, testLogger } from '../../helpers.js';
+import { configureHostRuntimes } from '../../../src/mcp/host_runtime.js';
+import { HOST_META_KEY } from '../../../src/mcp/host_context.js';
+import { tools } from '../../../src/mcp/registry.js';
+import { resetProposeTransactionRuntimeForTests } from '../../../src/mcp/mcp_tools/propose_transaction.js';
 
 const CHAIN = 11155111;
 const PASS = 'correct horse battery staple';
@@ -192,6 +196,7 @@ test('arming: only a live session of the same user, only for tickets proposed af
 
 function ticketFor(id: string, from: string, userId: string, values: string[], createdAt: number): ExecutionTicket {
   return {
+    executionMode: 'autopay', autopaySessionRef: autopayRepository.liveSession(autopayRepository.walletByAddress(from)?.id ?? '', now)?.id ?? null,
     id, userId, sessionId: 'chat', requestId: `req-${id}`, status: 'awaiting_approval', plan: null, intentHash: `0x${'11'.repeat(32)}` as never,
     chainId: CHAIN, account: { type: 'eoa', address: from }, simulatedBlock: '99',
     simulation: {
@@ -262,6 +267,64 @@ test('executor: no armed session id → nothing is signed', async () => {
   await h.executor.tick();
   assert.equal(sent.length, before);
   assert.deepEqual(h.calls, []);
+});
+
+test('executor: a normal wallet ticket never auto-signs, even with the same account and an armed session', async () => {
+  const u = await armedUser('manual-ticket');
+  const before = sent.length;
+  const manual = harness({ ...ticketFor('manual', u.wallet.address, u.actor.userId, ['1'], now), executionMode: 'wallet', autopaySessionRef: null });
+  await manual.executor.tick();
+  assert.deepEqual(manual.calls, []);
+  assert.equal(sent.length, before);
+  const stale = harness({ ...ticketFor('stale', u.wallet.address, u.actor.userId, ['1'], now), autopaySessionRef: 'ff'.repeat(32) });
+  await stale.executor.tick();
+  assert.deepEqual(stale.calls, []);
+  assert.equal(sent.length, before, 'a different session cannot authorize this ticket');
+});
+
+test('real MCP validation selects the authorized prompt wallet while preserving the signed-in identity', async (t) => {
+  t.mock.method(Date, 'now', () => now);
+  const u = await armedUser('mcp-account');
+  const sessionRef = u.session().id;
+  const seen: Array<{ account: unknown; context: unknown }> = [];
+  configureHostRuntimes({
+    env: { APP_DB_PATH: path.join(dir, 'app.db'), AUTOPAY_ENABLED: 'true', LOG_LEVEL: 'fatal' },
+    prepare: async (intent, context) => {
+      seen.push({ account: intent.account, context });
+      throw new Error('stop after validation');
+    },
+  });
+  t.after(() => resetProposeTransactionRuntimeForTests());
+  const simulate = tools.find((tool) => tool.name === 'simulate_transaction')!;
+  const run = async (executionMode: 'wallet' | 'autopay', account?: string, ref = sessionRef, chainId = CHAIN) => {
+    const result = await simulate.run({ chainId, steps: [{ kind: 'native_transfer', to: u.actor.address, value: '1' }],
+      ...(account ? { account: { type: 'eoa', address: account } } : {}),
+    }, { _meta: { [HOST_META_KEY]: {
+      userId: u.actor.userId, chatSessionId: 'mcp-chat', walletAddress: u.actor.address, walletChainId: CHAIN,
+      executionMode, autopaySessionRef: ref,
+    } } } as never);
+    const first = result.content[0];
+    assert.ok(first?.type === 'text');
+    return JSON.parse(first.text) as { error?: { code: string } };
+  };
+
+  await run('wallet', u.actor.address);
+  await run('autopay', u.wallet.address);
+  await run('autopay');
+  assert.equal(seen.length, 3, 'all three requests reach preparation without an account mismatch');
+  assert.deepEqual(seen.map((entry) => entry.account), [
+    { type: 'eoa', address: u.actor.address }, { type: 'eoa', address: u.wallet.address }, { type: 'eoa', address: u.wallet.address },
+  ]);
+  assert.deepEqual(seen[1]?.context, { userId: u.actor.userId, sessionId: 'mcp-chat', walletId: u.actor.address,
+    source: 'USER', executionMode: 'autopay', autopaySessionRef: u.session().id });
+
+  assert.equal((await run('wallet', u.wallet.address)).error?.code, 'INVALID_INPUT');
+  assert.equal((await run('autopay', u.actor.address)).error?.code, 'INVALID_INPUT');
+  assert.equal((await run('autopay', undefined, 'ff'.repeat(32))).error?.code, 'AUTOPAY_SESSION_INVALID');
+  assert.equal((await run('autopay', undefined, u.session().id, 1)).error?.code, 'AUTOPAY_SESSION_INVALID');
+  u.service.disable(u.actor, CHAIN);
+  assert.equal((await run('autopay', undefined)).error?.code, 'AUTOPAY_SESSION_INVALID');
+  assert.equal(seen.length, 3, 'invalid contexts never reach preparation or fall back to the UI wallet');
 });
 
 test('executor: success — signs without a prompt, charges actual gas, ledger matches, report says what happened', async () => {
@@ -367,7 +430,7 @@ test('the reference gate sends proposals from the autopay wallet only while it i
   const inner: ReferenceGate = { resolveArgs: async (args) => ({ ok: true, args }), maskOutput: async (text) => text };
   const gate = withAutopayAccount(inner, { repository: autopayRepository, enabled: true, now: () => now });
   const u = await armedUser('lena');
-  const scope = { userId: u.actor.userId, chatSessionId: 'chat-1' };
+  const scope = { userId: u.actor.userId, chatSessionId: 'chat-1', executionMode: 'autopay' as const, autopaySessionRef: u.session().id };
   const modelAccount = { type: 'eoa', address: `0x${'55'.repeat(20)}` };
   const on = await gate.resolveArgs({ chainId: CHAIN, account: modelAccount, steps: [] }, scope);
   assert.ok(on.ok);
@@ -382,6 +445,8 @@ test('the reference gate sends proposals from the autopay wallet only while it i
   assert.deepEqual(other.args!['account'], modelAccount);
   u.service.disable(u.actor, CHAIN);
   const off = await gate.resolveArgs({ chainId: CHAIN, account: modelAccount, steps: [] }, scope);
-  assert.ok(off.ok);
-  assert.deepEqual(off.args!['account'], modelAccount);
+  assert.equal(off.ok, false);
+  const manual = await gate.resolveArgs({ chainId: CHAIN, account: modelAccount, steps: [] }, {userId:u.actor.userId,chatSessionId:'chat-1'});
+  assert.ok(manual.ok);
+  assert.deepEqual(manual.args!['account'],modelAccount);
 });

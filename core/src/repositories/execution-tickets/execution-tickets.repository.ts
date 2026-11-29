@@ -47,6 +47,7 @@ interface Row {
   requests_json: string | null;
   simulation_json: string | null;
   plan_json: string | null;
+  autopay_session_ref: string | null;
 }
 
 /**
@@ -70,7 +71,8 @@ const SELECT_TICKET = `SELECT ref.execution_id AS id,
        ref.expires_at,
        json_extract(r.final_json, '$.handoff.transactionRequests') AS requests_json,
        json_extract(r.final_json, '$.simulation') AS simulation_json,
-       json_extract(r.final_json, '$.handoff.plan') AS plan_json
+       json_extract(r.final_json, '$.handoff.plan') AS plan_json,
+       json_extract(r.final_json, '$.autopay.sessionId') AS autopay_session_ref
   FROM execution_trxn_reference ref
   JOIN simulation_results r ON r.id = ref.execution_id`;
 
@@ -311,6 +313,8 @@ function toTicket(row: Row): ExecutionTicket {
     chainId: row.chain_id,
     account: { type: row.account_type, address: row.account_address },
     simulatedBlock: row.simulated_block,
+    executionMode: row.autopay_session_ref ? 'autopay' : 'wallet',
+    autopaySessionRef: row.autopay_session_ref ?? null,
     simulation: row.simulation_json === null ? null : fromJsonString<SimulationSummary>(row.simulation_json),
     plan: row.plan_json ? fromJsonString(row.plan_json) : null,
     warnings: (() => { if (!queryOne("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'transaction_attempts'")) return []; const rowReview = queryOne<{ review_json: string }>("SELECT review_json FROM transaction_attempts WHERE simulation_id = ? AND status = 'published'", [row.id]); return rowReview ? JSON.parse(rowReview.review_json).warnings ?? [] : []; })(),

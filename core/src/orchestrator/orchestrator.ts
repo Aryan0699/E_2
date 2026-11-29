@@ -127,7 +127,10 @@ export class Orchestrator {
   ): Promise<OrchestratorRun> {
     const requestId = safeRequestId(intent?.requestId);
     const runId = this.#newRunId();
-    const hostOnly: HostOnlyRecord = { runId, requestId, steps: [] };
+    const hostOnly: HostOnlyRecord = {
+      runId, requestId, steps: [],
+      ...(context.executionMode === 'autopay' && context.autopaySessionRef ? { autopay: { sessionId: context.autopaySessionRef } } : {}),
+    };
     let traceOutput: ((event: ChatTraceDetails) => void) | undefined;
     if (context.turnId) {
       try {

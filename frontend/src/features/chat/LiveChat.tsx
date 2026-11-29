@@ -74,7 +74,7 @@ function LiveChatWithWallet({ visible, execution }: { visible: boolean; executio
       }
       return result.uploadId;
     }, {
-      onTicketReady: (id, chatId) => { executionController.requestStart(id); navigateToTicket(id, chatId); },
+      onTicketReady: (id, chatId, mode) => { if (mode !== 'autopay') executionController.requestStart(id); navigateToTicket(id, chatId); },
       onSimulationReady: (simulationId, chatId) => setPreviews((previous) => ({ ...previous, [chatId]: { simulationId, token } })),
     });
   }, [socket, token]);
@@ -196,10 +196,13 @@ function LiveChatWithWallet({ visible, execution }: { visible: boolean; executio
 function ChatSession({ backend, visible, account, previews, token }: { backend: ChatBackend; visible: boolean; account: ReactNode; previews: ReviewedPreviews; token: string }) {
   const chat = useChatSession(backend, visible);
   const preview = chat.current ? previews[chat.current] : undefined;
-  return visible ? <>
-    {preview?.token === token && <SimulationPreview simulationId={preview.simulationId} token={token} />}
-    <ChatView chat={chat} account={account} />
-  </> : null;
+  return visible ? <ChatView
+    chat={chat}
+    account={account}
+    simulationPreview={preview?.token === token
+      ? <SimulationPreview key={preview.simulationId} simulationId={preview.simulationId} token={token} />
+      : undefined}
+  /> : null;
 }
 
 function WalletMenu({

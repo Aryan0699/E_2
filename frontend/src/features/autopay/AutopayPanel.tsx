@@ -19,7 +19,7 @@ const short = (value: string) => (value.length > 14 ? `${value.slice(0, 8)}…${
 
 /**
  * Autopay mode. Turning it on asks for a passphrase and gives a session id (shown once). While this tab holds that id,
- * it is sent with each chat message and the assistant's checked transactions are sent from the autopay wallet
+ * it is sent only with chat requests explicitly selecting Autopay; their checked transactions use the autopay wallet
  * without a wallet prompt, within the budget set here. Each one gets a result card below.
  */
 export function AutopayPanel() {
@@ -190,7 +190,7 @@ export function AutopayPanel() {
 
       {fresh && (
         <div className="notice" role="status">
-          <p>Your autopay session id. It is shown only now; this tab keeps it until you close it. To use autopay in another tab, paste it there.</p>
+          <p>Your Autopay session ID is shown only now. This tab keeps it until you close it. Select “Use Autopay for this request” in chat for each request you want it to handle.</p>
           <code style={{ wordBreak: "break-all", userSelect: "all" }}>{fresh}</code>{" "}
           <button onClick={() => void navigator.clipboard?.writeText(fresh)}>Copy</button>{" "}
           <button onClick={() => setFresh(undefined)}>Done</button>

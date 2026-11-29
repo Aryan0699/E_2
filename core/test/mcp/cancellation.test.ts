@@ -351,6 +351,7 @@ test("tools that use the database are marked usesDb", () => {
     "read_chain",
     "reference_calculator",
     "resolve",
+    "simulate_transaction",
   ]);
 });
 

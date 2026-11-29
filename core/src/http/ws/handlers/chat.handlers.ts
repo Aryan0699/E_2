@@ -4,6 +4,7 @@
 // ctx.session, never from the payload.
 
 import { z } from 'zod';
+import type { PromptExecution } from '../../../chat/agent-runtime.js';
 import type { ChatService } from '../../../chat/chat.service.js';
 import { chatTrace } from '../../../chat/chat-trace.js';
 import { assertChatOwner, renameChatSession } from '../../../chat/chat-sessions.js';
@@ -15,7 +16,7 @@ import { HttpError } from '../../errors.js';
 
 /** Arms an autopay session id for this user (see core/src/autopay/autopay.arming.ts). Throws if it is not valid. */
 export interface AutopayArmer {
-  arm(userId: string, sessionId: string): void;
+  arm(userId: string, sessionId: string): { sessionId: string; walletId: string; chainId: number };
 }
 
 const ChatId = z.uuid();
@@ -63,16 +64,22 @@ export function chatHandlers(
       schema: z.strictObject({
         chatSessionId: ChatId,
         // Next to the text, never inside it: the model never sees it. Only the host's autopay signer uses it.
+        executionMode: z.enum(['wallet', 'autopay']).default('wallet'),
         autopaySessionId: z.string().regex(/^aps_[A-Za-z0-9_-]{43}$/).optional(),
         text: z.string().trim().min(1).max(limits.maxTextChars),
         uploadId: z.uuid().optional(),
       }),
       async handle({ conn, session, payload, messageId }) {
-        if (payload.autopaySessionId !== undefined) {
-          if (!autopay) throw new HttpError(404, 'AUTOPAY_DISABLED');
+        let execution: PromptExecution | undefined;
+        if (payload.executionMode === 'autopay') {
+          if (!payload.autopaySessionId) throw new HttpError(400, 'AUTOPAY_SESSION_REQUIRED', 'Enable Autopay and provide its session ID for this request.');
+          if (!autopay) throw new HttpError(503, 'AUTOPAY_DISABLED');
           try {
-            autopay.arm(session.userId, payload.autopaySessionId);
-          } catch {
+            const authorized = autopay.arm(session.userId, payload.autopaySessionId);
+            if (authorized.chainId !== session.chainId) throw new HttpError(400, 'AUTOPAY_CHAIN_MISMATCH', 'Use an Autopay session for the connected network.');
+            execution = { executionMode: 'autopay', autopaySessionRef: authorized.sessionId };
+          } catch (error) {
+            if (error instanceof HttpError) throw error;
             throw new HttpError(401, 'AUTOPAY_SESSION_INVALID');
           }
         }
@@ -85,6 +92,7 @@ export function chatHandlers(
           session.address,
           session.chainId,
           payload.uploadId,
+          execution,
         );
       },
     }),

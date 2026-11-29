@@ -116,7 +116,7 @@ export function ExecutionPanel({
   }), []);
 
   useEffect(() => {
-    if (!update || !connected || busy || FINAL_STATUSES.has(update.ticket.status) ||
+    if (!update || update.ticket.executionMode === 'autopay' || !connected || busy || FINAL_STATUSES.has(update.ticket.status) ||
         connection.address?.toLowerCase() !== update.ticket.account.address.toLowerCase()) return;
     if (executionController.takeStart(ticketId) && claimAutomaticStart(ticketId)) {
       void executionController.run(update, { api, wallet, pending: pendingStore, waitFor });
@@ -137,6 +137,7 @@ export function ExecutionPanel({
   const awaitingSignature = ticket.status === 'awaiting_approval';
   const expiresIn = awaitingSignature ? Math.max(0, ticket.expiresAt - now) : undefined;
   const canAct = !final && expiresIn !== 0;
+  const canWalletSign = canAct && ticket.executionMode !== 'autopay';
   const simulation = ticket.simulation;
   const network = appConfig.chains.find((chain) => chain.id === ticket.chainId)?.name ?? `Network ${ticket.chainId}`;
   const notices = new Set(simulation?.simulation.notices);
@@ -211,7 +212,7 @@ export function ExecutionPanel({
             </time>
           )}
         </div>
-        {canAct && (connection.address ? (
+        {canWalletSign && (connection.address ? (
           !rightAccount && <p className="warn">
             Connected: <code>{shortAddress(connection.address)}</code>. Switch to the signing wallet to continue.
           </p>
@@ -265,6 +266,7 @@ export function ExecutionPanel({
 
       {!!ticket.warnings?.length && <ul className="notice warn">{ticket.warnings.map((warning, index) => <li key={index}>{warning}</li>)}</ul>}
       <p className="muted">{steps.filter((step) => step.status === 'confirmed').length} confirmed · {steps.filter((step) => step.status === 'submitted').length} pending · {steps.filter((step) => step.status === 'skipped').length} skipped</p>
+      {ticket.executionMode === 'autopay' && !final && <Notice>Autopay is handling this request within your configured limits.</Notice>}
       <TransactionSteps ticket={ticket} records={steps}
         waitingForWalletStep={busy && progress?.phase === 'waiting_for_wallet' ? progress.stepIndex : undefined} />
 
@@ -273,7 +275,7 @@ export function ExecutionPanel({
       {canAct && progress && <Notice>{progressText(progress)}</Notice>}
       {canAct && outcome && <OutcomeNotice outcome={outcome} />}
 
-      {canAct && signingStep?.attemptId && progress?.phase !== 'waiting_for_wallet' && (
+      {canWalletSign && signingStep?.attemptId && progress?.phase !== 'waiting_for_wallet' && (
         <form className="card" onSubmit={(event) => { event.preventDefault(); void recover(); }}>
           <label htmlFor="recovery-hash">Transaction hash from wallet activity</label>
           <input id="recovery-hash" value={recoveryHash} onChange={(event) => setRecoveryHash(event.target.value)}
@@ -284,14 +286,14 @@ export function ExecutionPanel({
 
       {canAct && (
         <div className="row actions">
-          <button
+          {canWalletSign && <button
             type="button"
             className="primary"
             disabled={busy || !rightAccount || (signingStep !== undefined && !keptHash) || (expiresIn !== undefined && expiresIn <= 0)}
             onClick={() => void run(update)}
           >
             {sendLabel}
-          </button>
+          </button>}
           <button type="button" disabled={busy || signingStep !== undefined} onClick={() => void reject()}>
             {cancelLabel}
           </button>

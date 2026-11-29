@@ -21,8 +21,8 @@ const approve: IntentReview = { decision: 'approve', mode: 'send', findings: [],
 const content = (value: unknown) => [{ type: 'text' as const, text: JSON.stringify(value) }];
 const final = (kind: string, text: string) => ({ finalOutput: JSON.stringify({ kind, text, evidence: ['simulate_transaction'] }) });
 const options = () => ({ signal: new AbortController().signal, onEvent() {} });
-async function call(server: MCPServer, name: string, args: Record<string, unknown> = {}) {
-  const meta = await server.toolMetaResolver?.({ runContext: new RunContext(host), serverName: server.name, toolName: name, arguments: args });
+async function call(server: MCPServer, name: string, args: Record<string, unknown> = {}, callHost = host) {
+  const meta = await server.toolMetaResolver?.({ runContext: new RunContext(callHost), serverName: server.name, toolName: name, arguments: args });
   return contentValue(await server.callTool(name, args, meta));
 }
 function server(): MCPServer {
@@ -298,12 +298,18 @@ test('failed comparisons preserve reference-only reason evidence instead of sile
 
 test('trusted autopay account selection binds the review workflow and the simulated account together', async () => {
   const autopayAddress = '0x3333333333333333333333333333333333333333';
+  const autopayHost: ChatHost = { ...host, executionMode: 'autopay', autopaySessionRef: 'ab'.repeat(32) };
   const workflow = new Workflow();
   const bound: ChatHost[] = [];
   const raw = server();
   let simulatedAccount: unknown;
+  let reviews = 0;
+  const bases: unknown[] = [];
   const agent = createWalletAgent({ model: 'test', maxTurns: 6, allowedTools: DEFAULT_TOOLS,
-    references: { ...gate, async resolveArgs(args) {
+    references: { ...gate, async resolveArgs(args, scope) {
+      assert.equal(scope.executionMode, 'autopay');
+      assert.equal(scope.autopaySessionRef, autopayHost.autopaySessionRef);
+      if (Array.isArray(args?.steps)) bases.push(args.account);
       return { ok: true, args: Array.isArray(args?.steps) ? { ...args, account: { type: 'eoa', address: autopayAddress } } : args };
     } },
     server: { ...raw, async callTool(name, args, meta, options) {
@@ -311,16 +317,25 @@ test('trusted autopay account selection binds the review workflow and the simula
       return raw.callTool(name, args, meta, options);
     } },
     workflowFor: (input) => { bound.push(input.host); return workflow; },
-    reviewInvoke: async () => ({ finalOutput: JSON.stringify(approve) }),
+    reviewInvoke: async () => ({ finalOutput: JSON.stringify(reviews++ === 0
+      ? { ...approve, decision: 'rebuild_required', findings: ['Correct the construction'] } : approve) }),
     invoke: async (builder) => {
-      await call(builder.mcpServers[0]!, 'build_txn', { to: '<Placeholder_Public_address1>', value: '5' });
-      await call(builder.mcpServers[0]!, 'simulate_transaction');
+      const tools = builder.mcpServers[0]!;
+      for (let i = 0; i < 2; i++) {
+        const built = await call(tools, 'build_txn', { to: '<Placeholder_Public_address1>', value: '5', account: host.walletAddress }, autopayHost);
+        assert.equal(object(built).status, 'queued');
+        await call(tools, 'simulate_transaction', {}, autopayHost);
+      }
       return final('proposal', 'Ready');
     },
   });
-  const result = await agent.execute({ request: 'Send 5 ETH', history: [], clarifications: [], host, options: options() });
+  const events: unknown[] = [];
+  const result = await agent.execute({ request: 'Send 5 ETH', history: [], clarifications: [], host: autopayHost,
+    options: { signal: new AbortController().signal, onEvent: (event) => events.push(event) } });
   assert.equal(result.status, 'completed');
   assert.equal(workflow.executions, 1);
   assert.equal(bound.at(-1)?.walletAddress, autopayAddress);
   assert.deepEqual(simulatedAccount, { type: 'eoa', address: autopayAddress });
+  assert.deepEqual(bases, [{ type: 'eoa', address: host.walletAddress }, { type: 'eoa', address: host.walletAddress }]);
+  assert.ok(events.some((event) => object(event).type === 'ticket_ready' && object(event).executionMode === 'autopay'));
 });

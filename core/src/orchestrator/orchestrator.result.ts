@@ -139,6 +139,8 @@ export interface HostStepRecord {
  * Never pass any of it to the model, its tools' output, or logs.
  */
 export interface HostOnlyRecord {
+  /** Explicit prompt opt-in, with a non-secret authorized session reference. */
+  autopay?: { readonly sessionId: string };
   /** Same runId as in the trace logs. */
   readonly runId: string;
   readonly requestId: string;

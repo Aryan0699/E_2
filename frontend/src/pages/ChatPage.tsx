@@ -20,16 +20,19 @@ import { navigateToChat } from "../app/router";
 import { EthMark, ErrorState, Loading, Modal } from "../components/common/UI";
 import { StructuredMessage } from "../components/chat/StructuredMessage";
 import type { useChatSession } from "../features/chat/useChatSession";
+import { getAutopaySessionId, onAutopaySessionId } from "../features/autopay/sessionId";
 import type { TraceEvent } from "../features/chat/backend";
 
 /** The routed chat UI. The authenticated session owns conversation and send state. */
-export function ChatView({ chat, account }: { chat: ReturnType<typeof useChatSession>; account?: ReactNode }) {
+export function ChatView({ chat, account, simulationPreview }: { chat: ReturnType<typeof useChatSession>; account?: ReactNode; simulationPreview?: ReactNode }) {
   const { recipient, setRecipient } = useApp();
   const {
     conversations, conversation, current, setCurrent, loading, busy, canSend, supportsUpload, pending, seedReview,
     backend, error, setError, failed, setFailed, load, refresh, deleting,
   } = chat;
   const [input, setInput] = useState("");
+  const [autopayAvailable, setAutopayAvailable] = useState(() => !!getAutopaySessionId());
+  useEffect(() => onAutopaySessionId((id) => setAutopayAvailable(!!id)), []);
   const [history, setHistory] = useState(false);
   const [actionsId, setActionsId] = useState<string>();
   const [renameTarget, setRenameTarget] = useState<{ id: string; title: string }>();
@@ -247,6 +250,7 @@ export function ChatView({ chat, account }: { chat: ReturnType<typeof useChatSes
                 }}
               />
             )}
+            {simulationPreview && <div className="execution-view" aria-label="Reviewed simulation results">{simulationPreview}</div>}
             <div ref={end} />
           </div>
         )}
@@ -299,6 +303,11 @@ export function ChatView({ chat, account }: { chat: ReturnType<typeof useChatSes
             disabled={loading}
           />
           <div className="composer-tools">
+          {chat.supportsAutopay && <label className="composer-autopay" title={autopayAvailable ? 'Use your authorized Autopay wallet for this request only' : 'Enable Autopay in Permissions first'}>
+            <input type="checkbox" checked={chat.autopayEnabled} disabled={busy || !autopayAvailable}
+              onChange={(event) => chat.setAutopayEnabled(event.target.checked)} />
+            Use Autopay for this request
+          </label>}
           <button
             className="composer-plus"
             type="button"

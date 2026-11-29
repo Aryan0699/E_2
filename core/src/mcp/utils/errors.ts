@@ -31,6 +31,11 @@ export type ErrorCategory =
   | "internal";      // 500: a bug or bad data on our side
 
 export const ERROR_CATALOG = {
+  AUTOPAY_SESSION_INVALID: {
+    category: "conflict",
+    retryable: false,
+    hint: "Tell the user this request needs an active Autopay session for its network. Do not switch execution wallets or rebuild unchanged transactions automatically.",
+  },
     RESULT_SAVE_FAILED: {
     category: "upstream_error",
     retryable: true,

@@ -84,6 +84,7 @@ export interface SimulationSummary {
 }
 
 export interface Ticket {
+  readonly executionMode?: 'wallet' | 'autopay';
   readonly id: string;
   readonly requestId: string;
   readonly status: TicketStatus;

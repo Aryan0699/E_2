@@ -219,3 +219,15 @@ Manual checks in the UI:
 
 Use your configured test network and policies for transaction checks. Real model quality and the
 firewall/RPC/simulator/wallet path must be verified with your running services.
+
+## Per-request Autopay
+
+Enabling an Autopay session in Permissions makes it available; normal chat requests still use the connected wallet.
+Select **Use Autopay for this request** in the chat composer to use the authorized Autopay wallet for that request.
+The selection resets when the request finishes and remains selected while answering its clarification questions.
+Prepare-only requests remain dry runs in either mode.
+
+`chat.send` defaults to `executionMode: "wallet"`. Opted-in requests send `executionMode: "autopay"` and the session token
+as a separate payload field. The backend validates ownership, network and session validity, then passes only the mode
+and non-secret session reference to trusted tools. Simulation and its ticket retain that binding. The executor skips
+ordinary tickets and never switches an Autopay ticket to a different session or wallet. The token stays out of model input.

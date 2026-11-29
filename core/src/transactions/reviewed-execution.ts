@@ -36,6 +36,7 @@ export function createReviewedExecution(host: ChatHost, taskId: string, options:
   const saved = (row: Row): OrchestratorRunRecord => {
     const record = row.simulation_id ? getSimulationResult(row.simulation_id) : undefined;
     if (!record || !record.intent || record.userId !== host.userId || record.sessionId !== host.chatSessionId
+      || record.final.autopay?.sessionId !== (host.executionMode === 'autopay' ? host.autopaySessionRef : undefined)
       || record.intent?.account.address.toLowerCase() !== wallet || record.intent.chainId !== host.walletChainId) {
       return fail('SIMULATION_NOT_FOUND', 'The current attempt has no matching stored simulation.');
     }
