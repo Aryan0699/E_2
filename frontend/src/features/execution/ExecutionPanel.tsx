@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { formatUnits } from 'viem';
 import { useConnect, useConnection, useConnectors, usePublicClient, useSendTransaction, useSwitchChain } from 'wagmi';
+import { appConfig } from '../../config/env';
 
 import type { RealtimeClient } from '../realtime/socket';
 import type { ExecutionApi } from './api.js';
@@ -124,10 +125,16 @@ export function ExecutionPanel({
   const validRecoveryHash = /^0x[0-9a-fA-F]{64}$/.test(recoveryHash.trim());
   const expected = ticket.account.address;
   const rightAccount = connection.address?.toLowerCase() === expected.toLowerCase();
-  const expiresIn = ticket.status === 'awaiting_approval' ? Math.max(0, ticket.expiresAt - now) : undefined;
+  const awaitingSignature = ticket.status === 'awaiting_approval';
+  const expiresIn = awaitingSignature ? Math.max(0, ticket.expiresAt - now) : undefined;
   const simulation = ticket.simulation;
+  const network = appConfig.chains.find((chain) => chain.id === ticket.chainId)?.name ?? `Network ${ticket.chainId}`;
+  const balanceWarning = simulation && !simulation.simulation.balanceChangesExplained;
+  const notices = simulation?.simulation.notices.filter((code) => code !== 'balance_changes_unexplained') ?? [];
+  const plainNotices = notices.filter((code) => noticeText(code) !== code);
+  const hasOtherNotice = plainNotices.length < notices.length;
   const nothingSent = ticket.executedSteps === 0 && steps.length === 0;
-  const sendLabel = ticket.status !== 'awaiting_approval' ? 'Continue sending' : 'Approve and send';
+  const sendLabel = awaitingSignature ? 'Open wallet to sign' : 'Continue sending';
   // Once something is on chain it cannot be undone: only the rest can be cancelled.
   const cancelLabel = !nothingSent ? 'Cancel the rest' : 'Decline';
 
@@ -180,9 +187,15 @@ export function ExecutionPanel({
     <section className="panel">
       <header className="panel-header">
         <h1>Review transaction</h1>
-        <span className={`badge badge-${ticket.status}`}>{statusText(ticket.status)}</span>
-        <span className={`live ${connected ? 'on' : 'off'}`} title="Live updates">{connected ? 'live' : 'reconnecting…'}</span>
+        <span className={`badge badge-${ticket.status}`}>
+          {awaitingSignature && expiresIn !== 0 ? 'Waiting for your signature' : statusText(expiresIn === 0 ? 'expired' : ticket.status)}
+        </span>
+        {!connected && <span className="live off">Reconnecting…</span>}
       </header>
+
+      {awaitingSignature && expiresIn !== 0 && (
+        <p className="muted">Review the amounts and recipients below. Confirm in your wallet to send.</p>
+      )}
 
       {expiresIn !== undefined && (
         <p className={expiresIn < 60_000 ? 'warn' : 'muted'}>
@@ -192,7 +205,7 @@ export function ExecutionPanel({
 
       <div className="card">
         <h2>Wallet</h2>
-        <p>Must be sent from <code title={expected}>{shortAddress(expected)}</code> on chain {ticket.chainId}.</p>
+        <p>Pay from <code title={expected}>{shortAddress(expected)}</code> on {network}.</p>
         {connection.address ? (
           <p className={rightAccount ? 'ok' : 'warn'}>
             Connected: <code title={connection.address}>{shortAddress(connection.address)}</code>
@@ -212,42 +225,40 @@ export function ExecutionPanel({
 
       {simulation && (
         <div className="card">
-          <h2>What the simulation found</h2>
-          {simulation.originalOutcomes && (
+          <h2>Estimated wallet changes</h2>
+          {simulation.originalOutcomes?.some((step) => step.executableStep === null) && (
             <ul>
-              {simulation.originalOutcomes.map((step) => (
+              {simulation.originalOutcomes.filter((step) => step.executableStep === null).map((step) => (
                 <li key={step.step}>
-                  Requested step {step.step}: {step.status}
-                  {step.reasonCode && ` (${step.reasonCode})`}
-                  {step.executableStep === null ? ' · excluded from wallet review' : ` · wallet step ${step.executableStep}`}
+                  Step {step.step} will be skipped.
+                  {step.reasonCode && reasonText(step.reasonCode) !== step.reasonCode && ` ${reasonText(step.reasonCode)}`}
                 </li>
               ))}
             </ul>
           )}
           <dl className="grid">
-            <dt>Your ETH</dt>
-            <dd>{formatSignedEth(simulation.total.nativeChange)} <span className="muted">(gas included)</span></dd>
+            <dt>ETH change</dt>
+            <dd>{formatSignedEth(simulation.total.nativeChange)} <span className="muted">(fees included)</span></dd>
             {simulation.total.tokenChanges.map((change) => (
               <TotalRow key={change.token} label={change.symbol ?? shortAddress(change.token)} value={formatTokenChange(change)} />
             ))}
-            <dt>Gas</dt>
+            <dt>Network fee</dt>
             <dd>~{formatUnits(BigInt(simulation.total.gasCost), 18)} ETH <span className="muted">(at most {formatUnits(BigInt(simulation.total.maxGasCost), 18)})</span></dd>
-            <dt>Checked at block</dt>
-            <dd>{simulation.simulation.blockNumber}</dd>
           </dl>
-          {!simulation.simulation.balanceChangesExplained && (
-            <p className="warn">The simulation could not verify all balance changes. Review the notes below before signing.</p> // disclaimer kind of 
+          {balanceWarning && (
+            <p className="warn">The preview couldn’t verify all balance changes. Review the amounts and recipients before signing.</p>
           )}
-          {simulation.simulation.notices.length > 0 && (
+          {(plainNotices.length > 0 || hasOtherNotice) && (
             <ul className="notices">
-              {simulation.simulation.notices.map((code) => <li key={code}>{noticeText(code)}</li>)}
+              {plainNotices.map((code) => <li key={code}>{noticeText(code)}</li>)}
+              {hasOtherNotice && <li>The preview flagged an additional issue. See Technical details.</li>}
             </ul>
           )}
         </div>
       )}
 
       <div className="card">
-        <h2>Simulation, step by step</h2>
+        <h2>What you’ll approve</h2>
         <ol className="steps">
           {ticket.transactionRequests.map((request) => {
             const record = steps.find((step) => step.stepIndex === request.stepIndex);
@@ -255,9 +266,11 @@ export function ExecutionPanel({
             return (
               <li key={request.stepIndex} value={request.stepIndex}>
                 <StepTitle request={request} simulation={simulation} />
-                {simulated && <div className="ok">✓ Simulated: {formatSignedEth(simulated.nativeChange)}{simulated.tokenChanges.map((change) => `, ${formatTokenChange(change)}`).join('')}</div>}
-                <StepState record={record} done={request.stepIndex <= ticket.executedSteps}
-                  waitingForWallet={busy && progress?.phase === 'waiting_for_wallet' && progress.stepIndex === request.stepIndex} />
+                {ticket.status !== 'awaiting_approval' && simulated && <div className="ok">✓ Simulated: {formatSignedEth(simulated.nativeChange)}{simulated.tokenChanges.map((change) => `, ${formatTokenChange(change)}`).join('')}</div>}
+                {(record || ticket.status !== 'awaiting_approval') && (
+                  <StepState record={record} done={request.stepIndex <= ticket.executedSteps}
+                    waitingForWallet={busy && progress?.phase === 'waiting_for_wallet' && progress.stepIndex === request.stepIndex} />
+                )}
               </li>
             );
           })}
@@ -297,6 +310,8 @@ export function ExecutionPanel({
       <details className="muted">
         <summary>Technical details</summary>
         <p>Request {ticket.requestId} · ticket {ticket.id}</p>
+        {simulation && <p>Preview checked at block {simulation.simulation.blockNumber}.</p>}
+        {hasOtherNotice && <p>Additional preview notices: {notices.filter((code) => noticeText(code) === code).join(', ')}.</p>}
         <p>You approve exactly this checked request: <code className="wrap">{ticket.intentHash}</code></p>
       </details>
     </section>

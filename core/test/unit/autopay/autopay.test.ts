@@ -101,6 +101,8 @@ test('file master key: must be 64 hex and (on POSIX) private', (t) => {
   if (process.platform !== 'win32') {
     fs.chmodSync(file, 0o644);
     assert.throws(() => new FileMasterKey(file).getKey(), { code: 'KEK_FILE_INSECURE' });
+    // Restore private permissions so the next assertion reaches key parsing.
+    fs.chmodSync(file, 0o600);
   } else {
     t.diagnostic('permission check is POSIX-only');
   }
