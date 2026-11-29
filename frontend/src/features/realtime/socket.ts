@@ -84,6 +84,7 @@ export class RealtimeClient {
   /** Message id of a pending subscribe → its ticket, to route an error reply. */
   readonly #pending = new Map<string, string>();
   readonly #connectionListeners = new Set<(connected: boolean) => void>();
+  readonly #pushListeners = new Set<(message: ServerMessage) => void>();
   readonly #verificationReplies = new Map<string, () => void>();
   #submittedListener: ((steps: readonly SubmittedStepRef[], ticketId?: string) => void) | undefined;
   #socket: SocketLike | undefined;
@@ -188,6 +189,15 @@ export class RealtimeClient {
     return () => this.#connectionListeners.delete(listener);
   }
 
+  onPush(listener: (message: ServerMessage) => void): () => void {
+    this.#pushListeners.add(listener);
+    return () => this.#pushListeners.delete(listener);
+  }
+
+  onDisconnect(listener: () => void): () => void {
+    return this.onConnection((connected) => { if (!connected) listener(); });
+  }
+
   /** Closes the socket and stops reconnecting (sign-out, page leaving). */
   close(): void {
     this.#stopped = true;
@@ -249,6 +259,9 @@ export class RealtimeClient {
       return;
     }
     if (!message || typeof message.type !== "string") return;
+    if (message.type === 'chat.trace') {
+      for (const listener of this.#pushListeners) listener(message as ServerMessage);
+    }
     const replyTo = message["replyTo"];
     if (typeof replyTo === "string") {
       const chat = this.#chat.get(replyTo);

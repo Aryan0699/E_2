@@ -11,7 +11,7 @@ from uuid import uuid4
 
 from input_guardrails.config.settings import Settings
 from input_guardrails.config.thresholds import THRESHOLDS
-from input_guardrails.core.enums import Verdict
+from input_guardrails.core.enums import Source, Verdict
 from input_guardrails.core.exceptions import GuardrailError
 from input_guardrails.core.interfaces import AuditLogger, EntityDetector, InjectionClassifier, Vault
 from input_guardrails.core.types import AuditEvent, Request
@@ -38,7 +38,8 @@ class GuardrailPipeline:
         self._closed = False
         self._audit_key = secrets.token_bytes(32)
 
-    def process(self, prompt_id, session_id, prompt, source, user_id, wallet_address=None):
+    def process(self, prompt_id, session_id, prompt, source, user_id, wallet_address=None,
+                seed_review_approved=False):
         request = Request.validate(prompt_id, session_id, prompt, source, user_id, wallet_address)
         for value, limit, code in (
             (request.user_id, self.settings.max_user_id_bytes, 'USER_ID_BYTE_LIMIT'),
@@ -59,14 +60,15 @@ class GuardrailPipeline:
                 'PIPELINE_BUSY', set(), None, None,
             )
         try:
-            return self._process(request)
+            return self._process(request, seed_review_approved=seed_review_approved)
         finally:
             self._gate.release()
 
-    def _process(self, request: Request):
+    def _process(self, request: Request, *, seed_review_approved=False):
         trace_id, started = uuid4().hex, monotonic()
         stage, flags, prepared, plan, score = 'API', set(), None, None, None
         verdict, reason = Verdict.BLOCK, 'PIPELINE_CLOSED'
+        seed_word_count = 0
 
         def check_deadline() -> None:
             if monotonic() - started > self.settings.request_timeout_seconds:
@@ -81,10 +83,13 @@ class GuardrailPipeline:
             check_deadline()
 
             stage = 'STAGE_2'
-            secret = self.stage2.run(request, canonical)
+            secret = self.stage2.run(request, canonical, seed_review_approved=seed_review_approved)
+            seed_word_count = secret.seed_word_count
             flags.update(secret.flags)
             if secret.stop or secret.detected:
                 raise GuardrailError(secret.reason_code)
+            if request.source == Source.USER and seed_word_count >= 12 and not seed_review_approved:
+                raise GuardrailError('SEED_WORD_REVIEW_REQUIRED')
             check_deadline()
 
             stage = 'STAGE_4_PREPARE'
@@ -112,16 +117,18 @@ class GuardrailPipeline:
             verdict, reason = Verdict.BLOCK, 'PIPELINE_FAILED'
         return self._finish(
             request, trace_id, started, stage, verdict, reason, flags, prepared, score, plan=plan,
+            seed_word_count=seed_word_count,
         )
 
     def _reference(self, value: str) -> str:
         return hmac.new(self._audit_key, value.encode('utf-8'), hashlib.sha256).hexdigest()
 
     def _finish(self, request, trace_id, started, stage, verdict, reason, flags, prepared, score,
-                *, plan: EntityPlan | None = None):
+                *, plan: EntityPlan | None = None, seed_word_count: int = 0):
         response = self._responses.build(
             request, trace_id, verdict, flags, reason_code=reason,
             blocking_stage=stage, score=score, prepared=prepared,
+            seed_word_count=seed_word_count,
         )
         metadata = prepared.placeholders if prepared is not None else ()
         counts = plan.entity_counts if plan is not None else {}
@@ -130,6 +137,7 @@ class GuardrailPipeline:
                        'trace_id': trace_id, 'source': request.source.value,
                        'stage_reached': stage, 'verdict': verdict.value,
                        'reason_code': reason, 'injection_score': score,
+                       'seed_word_count': seed_word_count,
                        'suspicious_threshold': THRESHOLDS[request.source][0],
                        'block_threshold': THRESHOLDS[request.source][1],
                        'entity_tags': sorted(counts), 'entity_counts': counts,

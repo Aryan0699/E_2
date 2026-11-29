@@ -11,6 +11,7 @@ class GuardrailResponse:
     verdict: str
     blocked: bool
     requires_review: bool
+    seed_word_count: int
     risk: str
     flags: tuple[str, ...]
     reason_code: str

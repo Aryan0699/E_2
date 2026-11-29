@@ -18,16 +18,44 @@ import { navigateToChat } from "../app/router";
 import { EthMark, ErrorState, Loading, Modal } from "../components/common/UI";
 import { StructuredMessage } from "../components/chat/StructuredMessage";
 import type { useChatSession } from "../features/chat/useChatSession";
+import type { TraceEvent } from "../features/chat/backend";
 
 /** The routed chat UI. The authenticated session owns conversation and send state. */
 export function ChatView({ chat, account }: { chat: ReturnType<typeof useChatSession>; account?: ReactNode }) {
   const { recipient, setRecipient } = useApp();
   const {
-    conversations, conversation, current, setCurrent, loading, busy, canSend, supportsUpload, pending,
+    backend, conversations, conversation, current, setCurrent, loading, busy, canSend, supportsUpload, pending, seedReview,
     error, setError, failed, setFailed, load, refresh,
   } = chat;
   const [input, setInput] = useState("");
   const [history, setHistory] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [advancedMode, setAdvancedMode] = useState(false);
+  const [settingsError, setSettingsError] = useState('');
+  const [openTraceId, setOpenTraceId] = useState<string>();
+  const [traceEvents, setTraceEvents] = useState<Record<string, TraceEvent[]>>({});
+  const [traceError, setTraceError] = useState<Record<string, string>>({});
+  const activeTurnId = pending?.turnId;
+  const activeTraceAvailable = pending?.traceAvailable;
+  useEffect(() => {
+    if (!backend.advancedMode) return;
+    void backend.advancedMode().then(setAdvancedMode).catch((error: unknown) => setSettingsError(String(error)));
+  }, [backend]);
+  useEffect(() => {
+    if (!openTraceId || !current || !backend.watchTrace) return;
+    let stopped = false;
+    let unsubscribe: (() => void) | undefined;
+    void backend.watchTrace(current, openTraceId, (event) => {
+      if (stopped) return;
+      setTraceEvents((previous) => {
+        const events = previous[openTraceId] ?? [];
+        return events.some((item) => item.id === event.id) ? previous :
+          { ...previous, [openTraceId]: [...events, event].sort((a, b) => a.id - b.id) };
+      });
+    }).then((stop) => { if (stopped) stop(); else unsubscribe = stop; })
+      .catch((error: unknown) => setTraceError((previous) => ({ ...previous, [openTraceId]: String(error) })));
+    return () => { stopped = true; unsubscribe?.(); };
+  }, [backend, current, openTraceId]);
   const [attachment, setAttachment] = useState<{ chatId: string; file: File }>();
   const selectedFile = attachment?.chatId === current ? attachment.file : undefined;
   const end = useRef<HTMLDivElement>(null);
@@ -148,6 +176,21 @@ export function ChatView({ chat, account }: { chat: ReturnType<typeof useChatSes
                   {advancedMode && activeTraceAvailable && activeTurnId && (
                     <TraceToggle turnId={activeTurnId} openTraceId={openTraceId} setOpenTraceId={setOpenTraceId} events={traceEvents[activeTurnId] ?? []} error={traceError[activeTurnId]} />
                   )}
+                </div>
+              </div>
+            )}
+            {seedReview?.chatId === current && (
+              <div className="message-row assistant">
+                <div className="avatar agent-avatar"><EthMark /></div>
+                <div className="message-content">
+                  <div className="seed-review-box" role="alertdialog" aria-label="Seed word confirmation">
+                    <strong>Possible recovery words detected</strong>
+                    <p>{seedReview.count} possible seed words were detected. Continuing may send these words to the assistant. Other safety checks still apply. Do you want to continue?</p>
+                    <div className="seed-review-actions">
+                      <button type="button" onClick={() => seedReview.respond(false)}>No, stop</button>
+                      <button type="button" className="primary" onClick={() => seedReview.respond(true)}>Yes, continue</button>
+                    </div>
+                  </div>
                 </div>
               </div>
             )}

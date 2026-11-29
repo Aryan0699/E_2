@@ -102,7 +102,8 @@ def _instrument_stages(pipeline, channel=None) -> None:
         ('stage1', 'run', 'STAGE_1_CANONICALIZATION', lambda r: {
             'flags': sorted(r.flags), 'decoded_segments': len(r.decoded_segments)}),
         ('stage2', 'run', 'STAGE_2_SECRET_DETECTION', lambda r: {
-            'secret_detected': r.detected, 'stop': r.stop, 'reason_code': r.reason_code}),
+            'secret_detected': r.detected, 'stop': r.stop, 'reason_code': r.reason_code,
+            'seed_word_count': r.seed_word_count}),
         ('stage4', 'prepare', 'STAGE_4_ENTITY_PREPARATION', lambda r: {
             'entity_tags': sorted(r.entity_counts), 'entity_counts': r.entity_counts,
             'vault_committed': False}),
@@ -242,6 +243,7 @@ def _handle(pipeline, components: dict, message: dict) -> tuple[dict | None, str
                 source=params.get('source'),
                 user_id=params.get('user_id'),
                 wallet_address=params.get('wallet_address'),
+                seed_review_approved=params.get('seed_review_approved') is True,
             )
         finally:
             pipeline._trace_request_id = None

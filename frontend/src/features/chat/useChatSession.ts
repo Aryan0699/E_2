@@ -16,7 +16,10 @@ export function useChatSession(backend: ChatBackend, visible: boolean) {
     [creating, setCreating] = useState(false),
     [error, setError] = useState(""),
     [failed, setFailed] = useState<{ text: string; chatId: string; file?: File }>(),
-    [pending, setPending] = useState<{ chatId: string; controller: AbortController; progress: string }>();
+    [pending, setPending] = useState<{ chatId: string; controller: AbortController; progress: string;
+      turnId?: string; traceAvailable?: boolean }>();
+  const [seedReview, setSeedReview] = useState<{ chatId: string; count: number; respond: (approved: boolean) => void }>();
+  const seedReviewRef = useRef<{ respond: (approved: boolean) => void } | null>(null);
   // Chats whose messages are on screen (live: loaded when first opened; mock: always).
   const [loaded, setLoaded] = useState<ReadonlySet<string>>(new Set());
   const active = useRef<AbortController | null>(null);
@@ -75,6 +78,7 @@ export function useChatSession(backend: ChatBackend, visible: boolean) {
     alive.current = true;
     return () => {
       alive.current = false;
+      seedReviewRef.current?.respond(false);
       upload.current?.abort();
     };
   }, []);
@@ -197,6 +201,22 @@ export function useChatSession(backend: ChatBackend, visible: boolean) {
         signal,
         ...(uploadId ? { uploadId } : {}),
         onProgress: setProgress,
+        onAccepted: (turnId, traceAvailable) => setPending((value) =>
+          value?.controller === controller ? { ...value, turnId, traceAvailable } : value),
+        onSeedReview: (count) => new Promise<boolean>((resolve) => {
+          if (signal.aborted) { resolve(false); return; }
+          const respond = (approved: boolean) => {
+            signal.removeEventListener('abort', abort);
+            seedReviewRef.current = null;
+            setSeedReview(undefined);
+            resolve(approved);
+          };
+          const abort = () => respond(false);
+          signal.addEventListener('abort', abort, { once: true });
+          seedReviewRef.current = { respond };
+          setSeedReview({ chatId: current, count, respond });
+          setProgress('Waiting for your confirmation');
+        }),
       });
       const assistantMessages = messages.filter((m) => m.role !== "user");
       setConversations((list) =>
@@ -222,6 +242,7 @@ export function useChatSession(backend: ChatBackend, visible: boolean) {
         }
       }
     } finally {
+      seedReviewRef.current?.respond(false);
       active.current = null;
       setPending(undefined);
     }
@@ -241,6 +262,6 @@ export function useChatSession(backend: ChatBackend, visible: boolean) {
 
   return {
     conversations, conversation, current, setCurrent, loading, busy, canSend, supportsUpload: !!backend.upload,
-    pending, error, setError, failed, setFailed, load, refresh, newChat, send,
+    backend, pending, seedReview, error, setError, failed, setFailed, load, refresh, newChat, send,
   };
 }

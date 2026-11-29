@@ -164,7 +164,7 @@ test("chat.send streams progress and ends with the answer (warning first if the 
   const req = s.last("chat.send");
   assert.deepEqual(req.payload, { chatSessionId: "c1", text: "balance?" });
   for (const m of [
-    { type: "chat.accepted", turnId: "t" },
+    { type: "chat.accepted", turnId: "t", advancedMode: true },
     { type: "chat.status", turnId: "t", event: { type: "firewall" } },
     { type: "chat.warning", turnId: "t", code: "INPUT_SUSPICIOUS", message: "careful" },
     { type: "chat.status", turnId: "t", event: { type: "step", index: 0, total: 2, state: "started" } },
@@ -173,7 +173,29 @@ test("chat.send streams progress and ends with the answer (warning first if the 
   const [user, reply] = await sending;
   assert.deepEqual(user!.content, [{ kind: "text", text: "balance?" }]);
   assert.deepEqual(reply!.content, [{ kind: "warning", text: "careful" }, { kind: "text", text: "5 ETH" }]);
+  assert.equal(reply!.turnId, 't');
+  assert.equal(reply!.traceAvailable, true);
   assert.deepEqual(labels, ["Checking your message", "Step 1 of 2"]);
+});
+
+test('seed-word review sends the user decision for the same turn before the final reply', async () => {
+  const { backend, connect } = setup();
+  const counts: number[] = [];
+  const sending = backend.send('c1', 'numbered words', {
+    signal: new AbortController().signal,
+    onSeedReview: async (count) => { counts.push(count); return true; },
+  });
+  const socket = await connect();
+  const send = socket.last('chat.send');
+  socket.receive({ type: 'chat.accepted', replyTo: send.id, turnId: 'turn-1' });
+  socket.receive({ type: 'chat.seed_review', replyTo: send.id, turnId: 'turn-1', seedWordCount: 12 });
+  await tick();
+  assert.deepEqual(counts, [12]);
+  const decision = socket.last('chat.seed_review');
+  assert.deepEqual(decision.payload, { chatSessionId: 'c1', turnId: 'turn-1', approved: true });
+  socket.receive({ type: 'chat.seed_review.result', replyTo: decision.id, turnId: 'turn-1' });
+  socket.receive({ type: 'chat.answer', replyTo: send.id, turnId: 'turn-1', runId: 'r', status: 'completed', text: 'Done' });
+  assert.deepEqual((await sending)[1]!.content, [{ kind: 'text', text: 'Done' }]);
 });
 
 test("question, blocked and chat.error map to the page's message kinds", async () => {
@@ -186,8 +208,12 @@ test("question, blocked and chat.error map to the page's message kinds", async (
 
   const b = backend.send("c1", "seed words…", { signal });
   await tick();
+  s.receive({ type: 'chat.accepted', replyTo: s.last('chat.send').id, turnId: 't', advancedMode: true });
   s.receive({ type: "chat.blocked", replyTo: s.last("chat.send").id, turnId: "t", reasonCode: "SECRET", message: "Blocked." });
-  assert.deepEqual((await b)[1]!.content, [{ kind: "warning", text: "Blocked." }]);
+  const blockedReply = (await b)[1]!;
+  assert.deepEqual(blockedReply.content, [{ kind: "warning", text: "Blocked." }]);
+  assert.equal(blockedReply.turnId, 't');
+  assert.equal(blockedReply.traceAvailable, true);
 
   const e = backend.send("c1", "hi", { signal });
   await tick();

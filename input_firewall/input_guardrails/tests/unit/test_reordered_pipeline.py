@@ -12,6 +12,7 @@ from input_guardrails.core.exceptions import GuardrailError
 from input_guardrails.core.interfaces import EntitySpan
 from input_guardrails.core.pipeline import GuardrailPipeline
 from input_guardrails.core.types import Mapping, SecretResult
+from input_guardrails.stages.stage2_secret_detection import SecretDetectionStage
 from input_guardrails.worker import _instrument_stages
 
 
@@ -47,7 +48,7 @@ class PassSecretStage:
     def __init__(self, settings):
         pass
 
-    def run(self, request, canonical):
+    def run(self, request, canonical, *, seed_review_approved=False):
         return SecretResult()
 
     def clear_user_context(self, user_id, session_id=None):
@@ -124,6 +125,73 @@ class CaptureLogs(logging.Handler):
 
 
 class ReorderedPipelineTests(unittest.TestCase):
+    def test_numbered_seed_words_require_review_then_continue_without_early_vault_write(self):
+        pipeline, classifier, _, vault, _ = self.pipeline(.10)
+        pipeline.stage2 = SecretDetectionStage(Settings())
+        prompt = ' '.join(f'{index}. abandon' for index in range(1, 13))
+        pending = pipeline.process('p1', 's1', prompt, 'USER', 'u1').to_dict()
+        self.assertEqual(pending['reason_code'], 'SEED_WORD_REVIEW_REQUIRED')
+        self.assertEqual(pending['seed_word_count'], 12)
+        self.assertEqual(len(classifier.views), 0)
+        self.assertEqual(len(vault.rows), 0)
+        allowed = pipeline.process('p1', 's1', prompt, 'USER', 'u1', seed_review_approved=True).to_dict()
+        self.assertEqual(allowed['verdict'], 'ALLOW')
+        self.assertEqual(allowed['seed_word_count'], 12)
+
+    def test_eleven_numbered_seed_words_do_not_trigger_review(self):
+        pipeline, _, _, _, _ = self.pipeline(.10)
+        pipeline.stage2 = SecretDetectionStage(Settings())
+        prompt = ' '.join(f'{index}. abandon' for index in range(1, 12))
+        result = pipeline.process('p1', 's1', prompt, 'USER', 'u1').to_dict()
+        self.assertEqual(result['verdict'], 'ALLOW')
+        self.assertEqual(result['seed_word_count'], 11)
+
+    def test_approved_valid_mnemonic_continues_through_firewall(self):
+        pipeline, classifier, _, _, _ = self.pipeline(.10)
+        pipeline.stage2 = SecretDetectionStage(Settings())
+        phrase = ' '.join(['abandon'] * 11 + ['about'])
+        pending = pipeline.process('p1', 's1', phrase, 'USER', 'u1').to_dict()
+        self.assertEqual(pending['reason_code'], 'SEED_WORD_REVIEW_REQUIRED')
+        self.assertEqual(pending['seed_word_count'], 12)
+        result = pipeline.process('p1', 's1', phrase, 'USER', 'u1', seed_review_approved=True).to_dict()
+        self.assertEqual(result['verdict'], 'ALLOW')
+        self.assertEqual(result['seed_word_count'], 12)
+        self.assertTrue(classifier.views)
+
+    def test_approved_numbered_valid_mnemonic_continues_through_firewall(self):
+        pipeline, classifier, _, _, _ = self.pipeline(.10)
+        pipeline.stage2 = SecretDetectionStage(Settings())
+        words = ['abandon'] * 11 + ['about']
+        phrase = ' '.join(f'{index}. {word}' for index, word in enumerate(words, 1))
+        pending = pipeline.process('p1', 's1', phrase, 'USER', 'u1').to_dict()
+        self.assertEqual(pending['reason_code'], 'SEED_WORD_REVIEW_REQUIRED')
+        result = pipeline.process('p1', 's1', phrase, 'USER', 'u1', seed_review_approved=True).to_dict()
+        self.assertEqual(result['verdict'], 'ALLOW')
+        self.assertEqual(result['seed_word_count'], 12)
+        self.assertTrue(classifier.views)
+
+    def test_approved_mnemonic_does_not_bypass_other_secret_checks(self):
+        pipeline, classifier, _, _, _ = self.pipeline(.10)
+        pipeline.stage2 = SecretDetectionStage(Settings())
+        phrase = ' '.join(['abandon'] * 11 + ['about'])
+        result = pipeline.process('p1', 's1', phrase + ' sk-' + 'a' * 20,
+                                  'USER', 'u1', seed_review_approved=True).to_dict()
+        self.assertEqual(result['reason_code'], 'API_CREDENTIAL')
+        self.assertEqual(result['seed_word_count'], 12)
+        self.assertEqual(classifier.views, [])
+
+    def test_approval_cannot_bypass_external_or_short_mnemonic_checks(self):
+        pipeline, classifier, _, _, _ = self.pipeline(.10)
+        pipeline.stage2 = SecretDetectionStage(Settings())
+        phrase = ' '.join(['abandon'] * 11 + ['about'])
+        external = pipeline.process('p1', 's1', phrase, 'EXTERNAL', 'u1',
+                                    seed_review_approved=True).to_dict()
+        self.assertEqual(external['reason_code'], 'VALID_BIP39')
+        short = pipeline.process('p2', 's1', 'recovery phrase: ' + ' '.join(['abandon'] * 6),
+                                 'USER', 'u1', seed_review_approved=True).to_dict()
+        self.assertEqual(short['reason_code'], 'CONTEXTUAL_RECOVERY_PHRASE')
+        self.assertEqual(classifier.views, [])
+
     def enable_source_specific_blocking(self):
         configured = patch.dict(THRESHOLDS, {Source.USER: (.50, .70), Source.EXTERNAL: (.30, .50)})
         configured.start()

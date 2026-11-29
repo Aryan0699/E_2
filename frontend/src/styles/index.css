@@ -3086,3 +3086,7 @@ strong {
 .chat-trace-detail { margin-top: .35rem; }
 .chat-trace-detail strong { display: block; font-size: 11px; font-weight: 600; color: var(--muted); }
 .chat-trace-detail pre { margin: .1rem 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-size: 12px; }
+.seed-review-box { border: 1px solid var(--line); border-radius: 17px; background: var(--card); padding: 16px 20px; font-size: 14px; line-height: 1.6; max-width: 640px; }
+.seed-review-box p { color: var(--muted); margin: 8px 0 14px; }
+.seed-review-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.seed-review-actions button { padding: 8px 14px; font-size: 12px; }

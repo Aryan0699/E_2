@@ -1,6 +1,7 @@
 """Local deterministic secret scanning. Sensitive values never enter result objects."""
 import json
 import re
+from dataclasses import replace
 from collections import deque
 from threading import RLock
 from input_guardrails.config.settings import Settings
@@ -36,7 +37,7 @@ class SecretDetectionStage:
             for i in range(len(tokens) - length + 1):
                 run = tokens[i:i + length]
                 # Do not bridge unrelated sentences or arbitrary non-word content.
-                if any(re.search(r'[^\s,\-]', text[a.end():b.start()])
+                if any(not re.fullmatch(r'[\s,\-]*(?:\d{1,2}[.)][\s,\-]*)?', text[a.end():b.start()])
                        for a, b in zip(run, run[1:])):
                     continue
                 phrase = [t.group() for t in run]
@@ -57,10 +58,11 @@ class SecretDetectionStage:
                     last = token.end()
         return None
 
-    def _scan(self, text: str) -> SecretResult:
-        phrase = self._phrase(text)
-        if phrase:
-            return blocked(phrase, 'mnemonic')
+    def _scan(self, text: str, *, allow_mnemonic=False) -> SecretResult:
+        if not allow_mnemonic:
+            phrase = self._phrase(text)
+            if phrase:
+                return blocked(phrase, 'mnemonic')
         for code, pattern in PATTERNS.items():
             if pattern.search(text):
                 return blocked(code, 'credential')
@@ -82,13 +84,13 @@ class SecretDetectionStage:
                         return blocked('KEYSTORE_JSON', 'keystore')
         return SecretResult()
 
-    def run(self, request: Request, normalized: Canonicalized) -> SecretResult:
+    def run(self, request: Request, normalized: Canonicalized, *, seed_review_approved=False) -> SecretResult:
         # Serialize context transitions, including same-user concurrent requests.
         with self._lock:
             if self._closed:
                 return blocked('CONTEXT_CLOSED')
             try:
-                return self._run(request, normalized)
+                return self._run(request, normalized, seed_review_approved=seed_review_approved)
             except GuardrailError as exc:
                 return blocked(exc.code)
             except Exception:
@@ -96,14 +98,23 @@ class SecretDetectionStage:
                 # No exception text is returned or logged.
                 return blocked('SECRET_SCAN_FAILED')
 
-    def _run(self, request: Request, normalized: Canonicalized) -> SecretResult:
+    def _run(self, request: Request, normalized: Canonicalized, *, seed_review_approved=False) -> SecretResult:
         views = [normalized.scan_text] + [s.text for s in normalized.decoded_segments]
+        # Each view may represent the same content after decoding: count the largest
+        # view, never add duplicates. Repeated words in one view still count.
+        seed_word_count = max((sum(word in self._words for word in re.findall(r'\b[a-z]+\b', view.lower()))
+                               for view in views), default=0)
+        # Review applies only to this user prompt. Other secrets and external
+        # content always retain their usual checks.
+        if request.source == Source.USER and seed_word_count >= 12 and not seed_review_approved:
+            return SecretResult(seed_word_count=seed_word_count)
+        allow_mnemonic = request.source == Source.USER and seed_review_approved and seed_word_count >= 12
         for view in views:
-            result = self._scan(view)
+            result = self._scan(view, allow_mnemonic=allow_mnemonic)
             if result.stop:
-                return result
+                return replace(result, seed_word_count=seed_word_count)
         if request.source == Source.EXTERNAL:
-            return SecretResult()
+            return SecretResult(seed_word_count=seed_word_count)
         if len(request.user_id.encode('utf-8')) > self.settings.max_user_id_bytes:
             return blocked('USER_ID_BYTE_LIMIT')
         history_key = (request.user_id, request.session_id)
@@ -122,7 +133,7 @@ class SecretDetectionStage:
                             and not re.search(r'[.!?;{}<>]', remainder))
             if continuation:
                 run.append(turn)
-                if len(run) > 1:
+                if len(run) > 1 and not allow_mnemonic:
                     code = self._phrase('\n'.join(run))
                     if code:
                         return blocked('CROSS_TURN_' + code, 'mnemonic')
@@ -137,7 +148,7 @@ class SecretDetectionStage:
             return blocked('USER_CONTEXT_BYTE_LIMIT')
         self._history[history_key] = updated
         self._bytes += new_size - old_size
-        return SecretResult()
+        return SecretResult(seed_word_count=seed_word_count)
 
     def clear_user_context(self, user_id: str, session_id: str | None = None) -> None:
         with self._lock:
