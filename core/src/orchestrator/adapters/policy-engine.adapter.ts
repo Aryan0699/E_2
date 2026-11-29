@@ -148,7 +148,8 @@ export function toPolicyTask(intent: ExecutionIntent, stepIndex: number): Policy
   const step = intent.steps[stepIndex - 1];
   if (!step) throw new Error(`Missing step ${stepIndex}`);
   const common = {
-    taskId: `${intent.requestId}:${stepIndex}`,
+    taskId: `step-${stepIndex}`,
+    kind: step.kind,
     chainId: intent.chainId,
     account: intent.account,
   };
@@ -166,9 +167,9 @@ export function toPolicyTask(intent: ExecutionIntent, stepIndex: number): Policy
   const transfer = decodeErc20TransferData(step.data);
   return {
     ...common,
-    recipient: transfer?.to ?? step.to,
+    recipient: transfer.recipient,
     asset: { kind: 'erc20', token: step.to },
-    amount: transfer?.amount.toString() ?? '0',
+    amount: transfer.amount.toString(),
   };
 }
 /**

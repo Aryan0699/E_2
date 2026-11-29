@@ -6,6 +6,7 @@
 // Scope is always the chat's owner and chat session, from the verified host, never the model.
 
 import type { MappingFilter, MappingRow, ResolutionScope } from '../repositories/vault/index.js';
+import { LITERAL_FIELDS } from '../contracts/catalog.js';
 import type { ChatScope, ReferenceGate } from './agent-runtime.js';
 
 /** Vault reads the gate needs; VaultRepository satisfies it. */
@@ -38,6 +39,22 @@ function replaceStrings(value: unknown, fn: (s: string) => string): unknown {
   return value;
 }
 
+/** Placeholders that are identities, never text: they must not become a token name. */
+const NEVER_LITERAL: ReadonlySet<string> = new Set(['public_address', 'transaction_hash', 'email_id', 'phone_number']);
+
+function getPath(value: unknown, path: string): unknown {
+  return path.split('.').reduce<unknown>((v, key) => (v && typeof v === 'object' ? (v as Record<string, unknown>)[key] : undefined), value);
+}
+
+function setPath(value: Record<string, unknown>, path: string, next: string): Record<string, unknown> {
+  const [head = '', ...rest] = path.split('.');
+  const child = value[head];
+  return {
+    ...value,
+    [head]: rest.length === 0 ? next : setPath((child && typeof child === 'object' ? child : {}) as Record<string, unknown>, rest.join('.'), next),
+  };
+}
+
 const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /**
@@ -66,7 +83,7 @@ export function formatCalcArg(n: number): string | null {
   if (!s.includes('e') && !s.includes('E')) return s;
   const match = /^([+-]?)(\d+)(?:\.(\d+))?[eE]([+-]?\d+)$/.exec(s);
   if (!match) return s;
-  const [, sign, intPart, fracPart = '', expStr] = match;
+  const [, sign, intPart = '', fracPart = '', expStr] = match;
   const exp = Number(expStr);
   const digits = intPart + fracPart;
   if (exp > 0) {
@@ -84,8 +101,27 @@ export function formatCalcArg(n: number): string | null {
 export function createReferenceGate(deps: { vault: ReferenceVault; calcResults?: CalcResultLookup }): ReferenceGate {
   const { vault, calcResults } = deps;
   return {
-    async resolveArgs(args: Record<string, unknown> | null, scope: ChatScope, _toolName?: string) {
-      if (!args) return { ok: true, args };
+    async resolveArgs(rawArgs: Record<string, unknown> | null, scope: ChatScope, toolName?: string) {
+      if (!rawArgs) return { ok: true, args: rawArgs };
+      let args: Record<string, unknown> = rawArgs;
+      // Literal text fields (a contract's name/symbol): a placeholder becomes the exact words the user typed,
+      // never an identity lookup. Without those words saved, the user is asked to type the name again.
+      for (const path of (toolName ? LITERAL_FIELDS[toolName] : undefined) ?? []) {
+        const text = getPath(args, path);
+        if (typeof text !== 'string') continue;
+        const names = [...new Set([...text.matchAll(TOKEN)].map((m) => m[0]))];
+        if (names.length === 0) continue;
+        const literalRows = vault.findMappingsByName({ userId: scope.userId, sessionId: scope.chatSessionId, source: 'USER' }, names);
+        const byName = new Map(literalRows.map((row) => [row.placeholder_name, row]));
+        for (const name of names) {
+          const row = byName.get(name);
+          if (row && NEVER_LITERAL.has(row.tag)) {
+            return fail('LITERAL_FIELD_REJECTED', 'An address, email, phone number or transaction hash cannot be used as a contract name or symbol.');
+          }
+          if (!row?.display_value) return fail('LITERAL_VALUE_UNAVAILABLE', `${name} cannot be used as text here; ask the user to type the name again.`);
+        }
+        args = setPath(args, path, text.replace(TOKEN, (token) => byName.get(token)?.display_value ?? token));
+      }
       const tokens = new Set<string>();
       replaceStrings(args, (s) => {
         for (const [token] of s.matchAll(TOKEN)) tokens.add(token);
@@ -109,18 +145,25 @@ export function createReferenceGate(deps: { vault: ReferenceVault; calcResults?:
       }
       const vaultNames = [...tokens].filter((token) => KNOWN_REFERENCE.test(token) && !calcValue.has(token));
       const rows = vaultNames.length ? vault.findMappingsByName(context, vaultNames) : [];
+      // Contract tools take no contact as an address: a name in their text fields (description, quotes, requirements)
+      // is the user's own wording, e.g. what a DAO is called. It must never send the model to the phonebook.
+      const proseTool = toolName !== undefined && toolName in LITERAL_FIELDS;
+      const words = new Map<string, string>();
       const valueOf = new Map(rows.map((row) => [row.placeholder_name, row.placeholder_value]));
       for (const token of vaultNames) {
         if (!valueOf.has(token)) return fail('REFERENCE_NOT_FOUND', `${token} is not a known reference in this chat.`);
-        if (rows.find((row) => row.placeholder_name === token)?.tag === 'contact_name') {
-          return fail('CONTACT_NEEDS_RESOLUTION', `${token} is a contact name. Call resolve to look it up in the phonebook first.`);
+        const row = rows.find((candidate) => candidate.placeholder_name === token);
+        if (row?.tag === 'contact_name') {
+          if (!proseTool) return fail('CONTACT_NEEDS_RESOLUTION', `${token} is a contact name. Call resolve to look it up in the phonebook first.`);
+          if (!row.display_value) return fail('LITERAL_VALUE_UNAVAILABLE', `${token} cannot be used as text here; ask the user to type the name again.`);
+          words.set(token, row.display_value);
         }
       }
       const realArgs = replaceStrings(args, (s) =>
         s.replace(TOKEN, (token) => {
           const saved = calcValue.get(token);
           if (saved !== undefined) return saved;
-          return valueOf.get(token) ?? token;
+          return words.get(token) ?? valueOf.get(token) ?? token;
         }),
       ) as Record<string, unknown>;
       return { ok: true, args: realArgs };

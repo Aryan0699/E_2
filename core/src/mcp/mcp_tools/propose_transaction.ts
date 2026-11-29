@@ -1,5 +1,5 @@
-// propose_transaction.ts
-// An MCP tool that turns a model's transaction proposal into an execution run. The orchestrator checks and prepares
+// mcp_tools/propose_transaction.ts
+// MCP adapter for Orchestrator.prepare(): the model proposes a transaction; the access layer checks and simulates
 // it; the user approves and signs later in their own wallet. Nothing here approves, signs or sends.
 
 import { randomUUID } from "node:crypto";
@@ -21,7 +21,7 @@ export const RUN_CANCELLED_REASON = "run_cancelled";
 // replaces references, and the orchestrator validates the result strictly. Kinds and account types come from the
 // intent schema, so a new step kind needs no change here.
 const STEP_KINDS = ExecutionStepSchema.options.map((option) => option.shape.kind.value)
-  .filter((kind) => kind !== 'contract_deploy' && kind !== 'contract_setup') as [string, ...string[]];
+  .filter((kind) => kind !== "contract_deploy" && kind !== "contract_setup") as [string, ...string[]];
 const ACCOUNT_TYPES = ExecutionAccountSchema.shape.type.options as [string, ...string[]];
 const Value = z.string().trim().min(1).max(256);
 
@@ -50,14 +50,14 @@ export const ProposeTransactionSchema = z.object({
   account: z.object({ type: z.enum(ACCOUNT_TYPES), address: Value }).strict().optional()
     .describe("The user's account. Omit when the app already knows the connected wallet."),
   steps: z.array(ProposedStepSchema).min(1).max(10)
-    .describe("The steps to execute in order. Must not be empty."),
+    .describe("Transactions in the order they must happen; each runs on top of the previous ones."),
 }).strict();
 
 export type ProposeTransactionInput = z.infer<typeof ProposeTransactionSchema>;
 
 export interface ProposeTransactionRuntime {
   readonly orchestrator: { prepare(intent: UnresolvedExecutionIntent, context: HostContext): Promise<OrchestratorRun> };
-  /** The calling user and session, from the server that hosts this tool (never the model). */
+  /** Authenticated host context; never populated from MCP arguments. */
   getContext(): Promise<HostContext> | HostContext;
   /** The user's own account when the host knows it (e.g. the connected wallet). It wins over the model's. */
   getAccount?(): Promise<ExecutionAccount | undefined> | ExecutionAccount | undefined;
@@ -68,22 +68,26 @@ export interface ProposeTransactionRuntime {
   /** Request ids are made by the host so the model cannot reuse or collide them. */
   newRequestId?(): string;
   /**
-   * Whether the user already stopped this run. Checked just before saving, so a run the user stopped during
-   * simulation is still cancelled and never reaches awaiting_signature.
+   * Voids a ticket that was saved after the call was cancelled, so it can never be signed. Must throw if the ticket
+   * could not be voided. Without it, a ticket saved after a stop stays signable.
    */
-  isCancelled?(context: HostContext): Promise<boolean> | boolean;
-  /** Marks a saved ticket cancelled so the WebSocket and execution service decline it. */
-  markCancelled?(ticketId: string, reason: string): Promise<void> | void;
+  cancelTicket?(ticketId: string, context: HostContext): Promise<void> | void;
 }
 
 let runtime: ProposeTransactionRuntime | undefined;
 
+/** Called by the trusted composition layer before the tool is used. */
 export function configureProposeTransactionRuntime(configured: ProposeTransactionRuntime): void {
   runtime = configured;
 }
 
+/** Test-only reset. */
+export function resetProposeTransactionRuntimeForTests(): void {
+  runtime = undefined;
+}
+
+/** The usual runtime: records with recordPreparedRun (orchestrator_runs + execution_tickets, one transaction). */
 export function createProposeTransactionRuntime(options: {
-  readonly execution: Pick<ExecutionService, "createTicket" | "markTicketCancelled">;
   readonly orchestrator: ProposeTransactionRuntime["orchestrator"];
   readonly getContext: ProposeTransactionRuntime["getContext"];
   readonly getAccount?: ProposeTransactionRuntime["getAccount"];
@@ -91,8 +95,10 @@ export function createProposeTransactionRuntime(options: {
   /** config.execution.ticketTtlMs */
   readonly ticketTtlMs: number;
   readonly newRequestId?: () => string;
-  readonly isCancelled?: ProposeTransactionRuntime["isCancelled"];
+  /** Used to reject a ticket saved after the call was cancelled. */
+  readonly execution?: Pick<ExecutionService, "reject">;
 }): ProposeTransactionRuntime {
+  const { execution } = options;
   return {
     orchestrator: options.orchestrator,
     getContext: options.getContext,
@@ -101,18 +107,15 @@ export function createProposeTransactionRuntime(options: {
     ...(options.newRequestId ? { newRequestId: options.newRequestId } : {}),
     record: ({ run, raw, context }) => {
       recordPreparedRun({ run, raw, context, ttlMs: options.ticketTtlMs });
-      if (run.result.status === "awaiting_signature" && run.result.ticketId) {
-        options.execution.createTicket({
-          ticketId: run.result.ticketId,
-          run,
-          raw,
-          context,
-          ttlMs: options.ticketTtlMs,
-        });
-      }
     },
-    ...(options.isCancelled ? { isCancelled: options.isCancelled } : {}),
-    ...(options.execution.markTicketCancelled ? { markCancelled: (id, r) => options.execution.markTicketCancelled(id, r) } : {}),
+    ...(execution
+      ? {
+          cancelTicket: (ticketId: string, context: HostContext) => {
+            const response = execution.reject(ticketId, { reasonCode: RUN_CANCELLED_REASON }, context);
+            if (!response.ok) throw new Error(`Could not void ticket ${ticketId}: ${response.code}`);
+          },
+        }
+      : {}),
   };
 }
 
@@ -151,12 +154,12 @@ export async function buildProposedIntent(
       const resolvedValue =
         typeof step.value === "string" && step.value.includes(".")
           ? (() => {
-            try {
-              return parseEther(step.value).toString();
-            } catch {
-              return step.value;
-            }
-          })()
+              try {
+                return parseEther(step.value).toString();
+              } catch {
+                return step.value;
+              }
+            })()
           : step.value;
       return [{
         ...step,
@@ -201,16 +204,25 @@ export async function proposeTransaction(
 
   const run = await current.orchestrator.prepare(intent, context);
   // Last point to stop: a stop during the checks saves nothing. Once saving starts it runs to the end
-  // so the run row, the ticket and the cache stay consistent.
+  // (one transaction), so a ticket is either fully stored or not at all.
   throwIfAborted(ctx.signal);
-
-  await current.record({ run, raw: intent, context });
-
-  // A stop requested while the orchestrator was saving: mark the saved ticket cancelled so clients don't sign it.
-  if (await current.isCancelled?.(context)) {
-    if (run.result.ticketId) await current.markCancelled?.(run.result.ticketId, RUN_CANCELLED_REASON);
-    throw cancelled();
+  try {
+    await current.record({ run, raw: intent, context });
+  } catch (error) {
+    throw new ToolError("RUN_NOT_SAVED", "The checks finished but could not be saved; nothing can be approved.", {
+      cause: error,
+    });
   }
 
+  // Stopped while saving: the caller will be told CANCELLED, so the ticket must not stay signable.
+  if (ctx.signal?.aborted && run.result.status === "awaiting_signature") {
+    const { ticketId } = run.result;
+    try {
+      await current.cancelTicket?.(ticketId, context);
+    } catch (error) {
+      console.error(JSON.stringify({ level: "error", event: "cancelled_ticket_not_voided", ticketId, error: String(error) }));
+    }
+    throw cancelled(ctx.signal.reason);
+  }
   return run.result;
 }

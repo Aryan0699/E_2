@@ -257,8 +257,11 @@ export function configureHostRuntimes(options: HostRuntimeOptions = {}): HostRun
   assertPinnedToolchain();
   setIntentProbe(createContractProbe());
   configureContractToolRuntime(createContractToolRuntime({
-    getOwner: () => (identity.account?.address as `0x${string}` | undefined),
-    getHost: () => ({ userId: identity.context.userId, sessionId: identity.context.sessionId }),
+    getOwner: () => (resolveCallIdentity(fallback).account?.address as `0x${string}` | undefined),
+    getHost: () => {
+      const { userId, sessionId } = resolveCallIdentity(fallback).context;
+      return { userId, sessionId };
+    },
   }, env));
   configureExecutionTransactionsRuntime({ service: execution, getContext });
 

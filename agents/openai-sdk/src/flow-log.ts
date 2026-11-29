@@ -34,6 +34,6 @@ export function toolResultFields(value: unknown): Fields {
     const r = parsed as Record<string, unknown>;
     if (Array.isArray(r.content)) return toolResultFields(r.content);
     const error = r.error && typeof r.error === "object" ? r.error as Record<string, unknown> : {};
-    return { status: token(r.status), code: token(error.code) ?? token(r.reasonCode) ?? token(r.errorCode) };
+    return { status: token(r.status), code: token(error.code) ?? token(r.code) ?? token(r.reasonCode) ?? token(r.errorCode) };
   } catch { return {}; }
 }

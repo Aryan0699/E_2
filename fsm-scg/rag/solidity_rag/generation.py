@@ -111,15 +111,11 @@ Return one JSON object only (no Markdown fences) with exactly these fields: stat
 
 
 def _client(generation_config: dict[str, Any]) -> OpenAI:
-    provider = generation_config.get("provider", "groq").lower()
-    key_variable = {"groq": "GROQ_API_KEY", "xai": "XAI_API_KEY"}.get(provider)
-    if key_variable is None:
-        raise RuntimeError(f"Unsupported generation provider: {provider}")
-    key = os.getenv(key_variable)
+    key = os.getenv("CONTRACT_LLM_API_KEY")
     if not key:
-        raise RuntimeError(f"{key_variable} is required and must be supplied through the environment.")
-    defaults = {"groq": "https://api.groq.com/openai/v1", "xai": "https://api.x.ai/v1"}
-    return OpenAI(api_key=key, base_url=generation_config.get("base_url", defaults[provider]))
+        raise RuntimeError("CONTRACT_LLM_API_KEY is required and must be supplied through the environment.")
+    base_url = os.getenv("CONTRACT_LLM_BASE_URL") or generation_config.get("base_url") or "https://api.openai.com/v1"
+    return OpenAI(api_key=key, base_url=base_url)
 
 
 def _chat_json(messages: list[dict[str, str]], generation_config: dict[str, Any]) -> tuple[str | None, str | None]:
@@ -128,23 +124,34 @@ def _chat_json(messages: list[dict[str, str]], generation_config: dict[str, Any]
     client = _client(generation_config)
     attempts = int(generation_config.get("max_attempts", 4))
     last_error = None
+    # Sampling parameters a model refused (e.g. "only the default temperature is supported"): dropped for later calls.
+    params: dict[str, Any] = {
+        "temperature": generation_config["temperature"], "top_p": generation_config["top_p"],
+        "max_completion_tokens": generation_config["max_tokens"],
+    }
     for attempt in range(1, attempts + 1):
         try:
             response = client.chat.completions.create(
                 model=generation_config["model"], messages=messages,
-                temperature=generation_config["temperature"], top_p=generation_config["top_p"],
-                max_completion_tokens=generation_config["max_tokens"],
+                **params,
                 response_format={"type": "json_object"},
                 # Older OpenAI SDKs do not accept Groq reasoning controls as named
                 # Python arguments. extra_body passes them through unchanged.
+                # Only Groq understands these; other OpenAI-compatible endpoints may reject them.
                 extra_body={
                     "reasoning_effort": generation_config.get("reasoning_effort", "low"),
                     "reasoning_format": generation_config.get("reasoning_format", "hidden"),
-                },
+                } if "groq" in str(client.base_url) else None,
             )
             return response.choices[0].message.content or "", None
         except OpenAIError as exc:
             last_error = str(exc)
+            rejected = [p for p in ("temperature", "top_p") if p in params and f"'{p}'" in last_error and "400" in last_error]
+            if rejected:
+                for p in rejected:
+                    params.pop(p)
+                print(f"[generation] provider rejected {rejected}; retrying without them", flush=True)
+                continue
             # A per-DAY quota will not clear within the retry window: stop at once so the
             # runner can pause and leave the remaining cases for --resume.
             if "per day" in last_error or "(TPD)" in last_error or "(RPD)" in last_error:

@@ -63,6 +63,7 @@ export function createContractToolRuntime(options: Pick<ContractToolRuntime, 'ge
       rag: ragClientFromEnv(env),
       requireIntentCheck: env['CONTRACT_INTENT_CHECK'] !== 'off',
       allowRagOnMainnet: env['CONTRACT_RAG_MAINNET'] === 'on',
+      pollWaitMs: Number(env['CONTRACT_POLL_WAIT_MS'] || 60_000),
     },
     readUserRequest: currentUserRequest,
   };
@@ -126,7 +127,7 @@ const SPEC_RULES =
   'Fill the spec from the user\'s words only: every feature/param needs "quote" = the user\'s exact words (keep placeholders ' +
   'like <Number1> verbatim). Put EVERY requirement no listed feature/param means EXACTLY into extra_requirements: never drop one, ' +
   'never stretch a feature to fit (read each NOT list). name/symbol exactly as the user wrote them. Results: built -> follow "next"; ' +
-  'needs_fix -> correct the spec and call again; needs_clarification -> ask the user the question; generating -> call again with jobId later.';
+  'needs_fix -> correct the spec and call again; needs_clarification -> ask the user the question; generating -> immediately call again with the jobId (each call waits), repeating until built or failed.';
 
 export function contractToolDefinitions() {
   return [

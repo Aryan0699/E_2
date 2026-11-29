@@ -32,6 +32,8 @@ export interface PipelineDeps {
   readonly requireIntentCheck: boolean;
   /** Custom (unaudited) contracts on mainnets need an explicit opt-in. */
   readonly allowRagOnMainnet: boolean;
+  /** How long one poll call may wait for a running RAG job before answering "generating" (default 0 = no wait). */
+  readonly pollWaitMs?: number;
 }
 
 export interface BuildRequest {
@@ -84,8 +86,8 @@ export function fillPlaceholders<T>(value: T, values: Readonly<Record<string, st
 
 const NEXT_BUILT = 'Tell the user what will be created (type and features), then call propose_transaction with steps ' +
   '[{"kind":"contract_deploy","artifactId":"<artifactId>"}] so it is simulated and the user can approve it in their app.';
-const NEXT_GENERATING = 'A custom contract is being generated and tested (this takes minutes). Tell the user, then call ' +
-  'the same tool again later with {"jobId":"<jobId>"} to get the result.';
+const NEXT_GENERATING = 'A custom contract is being generated and tested (this takes minutes). Now call ' +
+  'the same tool again right away with only {"chainId":<chainId>,"jobId":"<jobId>"}; each call waits for the job. Keep calling until it returns built or failed; do not end your turn or ask the user to wait.';
 
 export async function buildContract(req: BuildRequest, deps: PipelineDeps): Promise<BuildResult> {
   try {
@@ -177,10 +179,16 @@ export async function pollRagJob(input: { jobId: string; userId: string; owner: 
   if (job.artifactId) return builtFromArtifact(job.artifactId, input.userId);
   if (!deps.rag) return { status: 'failed', code: 'CUSTOM_CONTRACTS_UNAVAILABLE', message: 'Custom contract generation is not configured on this server.' };
 
-  const remote = await deps.rag.status(input.jobId);
+  // Wait here (not in the model, which has no timer) until the job finishes or the wait budget runs out.
+  const deadline = Date.now() + (deps.pollWaitMs ?? 0);
+  let remote = await deps.rag.status(input.jobId);
+  while ((remote.status === 'queued' || remote.status === 'running') && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 3000));
+    remote = await deps.rag.status(input.jobId);
+  }
   if (remote.status === 'queued' || remote.status === 'running') {
     saveJob({ ...job, status: remote.status, stage: remote.stage });
-    return { status: 'generating', jobId: input.jobId, next: `Still working (stage: ${remote.stage ?? 'queued'}). Check again later.` };
+    return { status: 'generating', jobId: input.jobId, next: `Still working (stage: ${remote.stage ?? 'queued'}). Call this tool again right now with the same {"jobId":"${input.jobId}"}. Keep calling until it returns built or failed; do not end your turn.` };
   }
   if (remote.status === 'failed' || !remote.result) {
     saveJob({ ...job, status: 'failed', stage: remote.stage, failure: remote.failure });

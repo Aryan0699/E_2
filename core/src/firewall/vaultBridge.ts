@@ -26,6 +26,7 @@ export function registerVaultBridge(worker: PythonWorker, vault: VaultRepository
       category: i.category,
       normalizedValue: i.normalized_value,
       ...(i.wallet_address !== undefined ? { walletAddress: i.wallet_address } : {}),
+      ...(i.display_value !== undefined ? { displayValue: i.display_value } : {}),
     }));
     log.debug({ count: identities.length, promptId: identities[0]?.promptId }, 'vault.resolve received');
 

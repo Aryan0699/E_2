@@ -2,6 +2,7 @@ import type { MCPServer } from "@openai/agents";
 import { randomUUID } from 'node:crypto';
 import type { ChatHost, ReferenceGate } from "../../../../core/src/chat/agent-runtime.js";
 import { ExecutionStepSchema, type ExecutionStep } from "../../../../core/src/domain/execution-intent.js";
+import { getArtifact } from "../../../../core/src/contracts/store.js";
 import { withHostMeta, withReferenceGate } from "../adapters/resolving-mcp-server.js";
 import { errorFields, flowLog, toolResultFields } from "../flow-log.js";
 import { ReviewWorkflowError, referencesIn, type IntentReview, type QueuedItem, type TransactionWorkflow } from '../../../../core/src/transactions/intent-review.js';
@@ -10,11 +11,13 @@ import { reviewPacket } from './reviewer.js';
 // Existing registry names; the agent adapter supplies its own queue-facing contract.
 export const DEFAULT_TOOLS = [
   "read_chain", "lookup_token", "get_abi", "get_sol_code", "fiat_fetch",
-  "build_txn", "build_smart_txn", "reference_calculator", "resolve", "extract",
+  "build_txn", "build_smart_txn", "build_standard_contract", "build_custom_contract", "reference_calculator", "resolve", "extract",
   "propose_transaction", "simulate_transaction", "simulation_result", "execution_status", "execution_transactions",
 ] as const;
 export const PREPARE_TOOLS = new Set(["propose_transaction", "simulate_transaction", "execute_txn"]);
 const BUILD_TOOLS = new Set(["build_txn", "build_smart_txn"]);
+/** Design a contract; a built one is queued as its deploy steps, like any other builder. */
+const CONTRACT_TOOLS = new Set(["build_standard_contract", "build_custom_contract"]);
 const MAX_QUEUED_TRANSACTIONS = 10;
 type Content = Awaited<ReturnType<MCPServer["callTool"]>>;
 export interface Observation { tool: string; result: unknown; failed: boolean }
@@ -38,9 +41,10 @@ function mapStrings(value: unknown, fn: (text: string) => string): unknown {
 /** Turn-local alias: the wallet is available to tools without entering model context. */
 export function walletReferences(base: ReferenceGate, host: ChatHost): ReferenceGate {
   return {
-    resolveArgs: (args, scope) => base.resolveArgs(
+    resolveArgs: (args, scope, toolName) => base.resolveArgs(
       mapStrings(args, (s) => host.walletAddress ? s.replaceAll("<ConnectedWallet>", host.walletAddress) : s) as typeof args,
       scope,
+      toolName,
     ),
     async maskOutput(text, scope) {
       const masked = await base.maskOutput(text, scope);
@@ -91,15 +95,22 @@ export function turnTools(opts: {
   let preparationStopped = false;
   let preparationInFlight = false;
   let frozen = false;
+  // Set when a build/prepare call threw (timeout, transport): the queue was discarded, not prepared.
+  let interrupted = false;
+  const frozenError = () => interrupted
+    ? toolError("BUILD_INTERRUPTED", "The previous build was interrupted before it finished, so this request's queue was discarded. Nothing was queued or prepared. Tell the user to start a new request to try again; do not retry here.")
+    : toolError("QUEUE_FROZEN", "Preparation already started. No more transactions can be added in this invocation.");
   let disposed = false;
   let mutations: Promise<unknown> = Promise.resolve();
   const queue: ExecutionStep[] = [];
+  /** What is sent to the server on preparation: builder steps as built, a contract as one artifact reference. */
+  const payload: unknown[] = [];
   const items: QueuedItem[] = [];
   let buildInput: Record<string, unknown> = {};
   let attemptId: string | undefined;
   let review: IntentReview | undefined;
   let rebuilds = 0;
-  const clear = () => { queue.length = 0; items.length = 0; };
+  const clear = () => { queue.length = 0; payload.length = 0; items.length = 0; };
   const dispose = () => {
     disposed = true;
     clear();
@@ -133,8 +144,39 @@ export function turnTools(opts: {
     async callTool(name, args, meta, options) {
       if (!allowed.has(name)) return resultContent({ error: { code: "TOOL_NOT_ALLOWED", message: "This tool is not enabled." } });
       if (disposed) return toolError("CANCELLED", "This invocation has ended; its transaction queue was discarded.");
+      if (CONTRACT_TOOLS.has(name)) {
+        if (frozen) return frozenError();
+        const content = await server.callTool(name, args, meta, options);
+        if (disposed) return toolError("CANCELLED", "The request stopped; no contract was queued.");
+        const built = object(contentValue(content));
+        // needs_fix / needs_clarification / generating / failed go back to the model unchanged.
+        if (built.error || built.status !== "built" || typeof built.artifactId !== "string") return content;
+        if (!host.walletAddress || host.walletChainId === undefined) return toolError("CONNECTED_WALLET_REQUIRED", "Connect your wallet and chain before deploying a contract.");
+        const artifact = getArtifact(built.artifactId, host.userId);
+        if (!artifact || artifact.chainId !== Number(host.walletChainId) || artifact.ownerAddress.toLowerCase() !== host.walletAddress.toLowerCase()) {
+          return toolError("INVALID_BUILDER_RESULT", "The built contract does not match your connected wallet and chain. Nothing was queued.");
+        }
+        if (queue.length + artifact.steps.length > MAX_QUEUED_TRANSACTIONS) return toolError("QUEUE_FULL", "A request may contain at most 10 transactions.");
+        const steps: ExecutionStep[] = [];
+        for (const planned of artifact.steps) {
+          const parsed = ExecutionStepSchema.safeParse({ kind: planned.kind, to: planned.to, value: "0", data: planned.data });
+          if (!parsed.success) return toolError("INVALID_BUILDER_RESULT", "The contract's deploy plan is not a valid transaction. Nothing was queued.");
+          steps.push(parsed.data);
+        }
+        const input = structuredClone(buildInput);
+        steps.forEach((step, index) => {
+          queue.push(step);
+          items.push({ itemId: randomUUID(), position: items.length + 1, tool: name, input: { ...input, deployStep: `${index + 1}/${steps.length}` }, transaction: step });
+        });
+        payload.push({ kind: "contract_deploy", artifactId: built.artifactId });
+        return resultContent({
+          status: "queued", queuedCount: queue.length, artifactId: built.artifactId, origin: built.origin, contractType: built.contractType,
+          features: built.features, upgradeable: built.upgradeable, deploySteps: steps.length,
+          next: "The contract is queued for deployment. Briefly note what will be created, then call simulate_transaction({}) after any other builds. Do not call propose_transaction.",
+        });
+      }
       if (BUILD_TOOLS.has(name)) {
-        if (frozen) return toolError("QUEUE_FROZEN", "Preparation already started. No more transactions can be added in this invocation.");
+        if (frozen) return frozenError();
         if (queue.length >= MAX_QUEUED_TRANSACTIONS) return toolError("QUEUE_FULL", "A request may contain at most 10 transactions.");
         const content = await server.callTool(name, args, meta, options);
         if (disposed) return toolError("CANCELLED", "The request stopped; no transaction was queued.");
@@ -143,6 +185,7 @@ export function turnTools(opts: {
         const step = transactionStep(name, receipt);
         if (!step) return toolError("INVALID_BUILDER_RESULT", "The builder did not return a valid unsigned transaction. Nothing was queued.");
         queue.push(step);
+        payload.push(step);
         items.push({ itemId: randomUUID(), position: items.length + 1, tool: name, input: structuredClone(buildInput), transaction: step });
         return resultContent({ status: "queued", queuedCount: queue.length });
       }
@@ -165,7 +208,7 @@ export function turnTools(opts: {
       }
       try {
         const content = await server.callTool(name, PREPARE_TOOLS.has(name) ? {
-          steps: structuredClone(queue),
+          steps: structuredClone(payload),
         } : args, meta, options);
         const r = object(contentValue(content));
         if (opts.workflow && name === 'simulate_transaction' && attemptId && typeof r.simulationId === 'string') {
@@ -247,20 +290,21 @@ export function turnTools(opts: {
               : ['to', 'value', 'function_name', 'input_types', 'output_types', 'parameters', 'parameter_tags'];
             buildInput = structuredClone(Object.fromEntries(fields.filter((key) => args && key in args).map((key) => [key, args![key]])));
           }
+          if (CONTRACT_TOOLS.has(name)) buildInput = structuredClone(args ?? {});
           return scoped.callTool(name, args, meta, options);
         };
         // Reserve order before placeholder resolution, which can itself be asynchronous.
         // Lookups remain independent; only builders and preparation mutate this queue.
         let pending: Promise<Content>;
-        if (BUILD_TOOLS.has(name) || PREPARE_TOOLS.has(name)) {
+        if (BUILD_TOOLS.has(name) || CONTRACT_TOOLS.has(name) || PREPARE_TOOLS.has(name)) {
           pending = mutations.then(invoke);
           mutations = pending.catch(() => {});
         } else pending = invoke();
         const content = await pending;
         const result = contentValue(content);
         const r = object(result);
-        const failed = Boolean(r.error) || (PREPARE_TOOLS.has(name) && !["awaiting_signature", "simulation_passed", 'review_complete'].includes(String(r.status)));
-        if (opts.workflow && !failed && !BUILD_TOOLS.has(name) && !PREPARE_TOOLS.has(name)) {
+        const failed = Boolean(r.error) || (CONTRACT_TOOLS.has(name) && r.status === "failed") || (PREPARE_TOOLS.has(name) && !["awaiting_signature", "simulation_passed", 'review_complete'].includes(String(r.status)));
+        if (opts.workflow && !failed && !BUILD_TOOLS.has(name) && !CONTRACT_TOOLS.has(name) && !PREPARE_TOOLS.has(name)) {
           const inputRefs = referencesIn(args);
           // Only fields populated by trusted reference producers qualify. Arbitrary web/ABI text must not
           // plant origin records merely by containing strings that look like future placeholders.
@@ -279,10 +323,11 @@ export function turnTools(opts: {
         opts.onEnd(failed);
         return content;
       } catch (error) {
-        if (BUILD_TOOLS.has(name) || PREPARE_TOOLS.has(name)) {
+        if (BUILD_TOOLS.has(name) || CONTRACT_TOOLS.has(name) || PREPARE_TOOLS.has(name)) {
           // A transport or masking exception leaves the model uncertain whether the operation completed.
           // Discard this invocation's batch rather than allow a retry to duplicate an unseen queued item.
           frozen = true;
+          interrupted = true;
           preparationStopped = true;
           clear();
           if (attemptId) opts.workflow?.abandon(attemptId);

@@ -39,10 +39,10 @@ export class StdioToolProvider implements ToolProvider {
       command: opts.command,
       args: opts.args,
       cwd: path.resolve(opts.cwd),
-      clientSessionTimeoutSeconds: 50,
       cacheToolsList: true,
-      // The child compiles TypeScript via tsx on start; the SDK's 5 s default is too tight on cold starts.
-      clientSessionTimeoutSeconds: 30,
+      // The child compiles TypeScript via tsx on start (the SDK's 5 s default is too tight on cold starts), and
+      // contract builds call an LLM and a compiler inside one tool call.
+      clientSessionTimeoutSeconds: Number(process.env.MCP_CLIENT_TIMEOUT_SECONDS) || 180,
       env: { ...keyringEnv, ...opts.env },
       ...(toolFilter ? { toolFilter } : {}),
     });

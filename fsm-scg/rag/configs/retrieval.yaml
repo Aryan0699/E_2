@@ -1,14 +1,10 @@
-embedding_model: Qwen/Qwen3-Embedding-0.6B
-# Qwen3-Embedding format: queries are wrapped as "Instruct: {task}<newline>Query:{query}";
-# documents are embedded as raw text with no instruction and no prefix.
-embedding_query_instruction: Given a Solidity smart-contract development question, retrieve relevant Solidity source code, documentation, EIP specifications and security guidance that answer it
-embedding_dimension: 1024
-# Longest corpus chunk is ~2.3k Qwen tokens; 2560 avoids truncation and fits a 6 GB GPU.
-embedding_max_seq_length: 2560
-embedding_batch_size: 8
+embedding_model: BAAI/bge-base-en-v1.5
+embedding_dimension: 768
+embedding_query_instruction: null
+embedding_query_prefix: "Represent this sentence for searching relevant passages: "
 pinecone:
-  index_name: solidity-rag-chunks
-  namespace: solidity_rag_chunks
+  index_name: solidity-rag-bge
+  namespace: solidity_rag_chunks__5b36ed0d9fe4
   metric: cosine
   cloud: aws
   region: us-east-1
@@ -18,11 +14,9 @@ dense_candidates: 20
 bm25_candidates: 20
 rrf_k: 60
 top_k: 5
-# --- Phase 1: hybrid_multi mode (E1 dense / E2 hybrid above are unchanged) ---
-# Only the embedding model + BM25 are used; no reranker or other model.
-max_subqueries: 6            # spec sections + named-identifier query
-multi_dense_candidates: 20   # per query (full spec and each section)
+max_subqueries: 6
+multi_dense_candidates: 20
 multi_bm25_candidates: 20
-full_query_weight: 2         # full-spec lists count twice in RRF (domain anchor -> precision)
-max_chunks_per_document: 2   # duplicate-document control
+full_query_weight: 2
+max_chunks_per_document: 2
 context_token_budget: 6000

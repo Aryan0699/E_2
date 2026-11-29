@@ -38,8 +38,8 @@ export class VaultRepository {
     if (!db.readonly) {
       this.#insertMapping = db.prepare(
         `INSERT INTO ${PLACEHOLDER_TABLE}
-         (user_id, session_id, wallet_address, placeholder, value)
-         VALUES (?,?,?,?,?)`,
+         (user_id, session_id, wallet_address, placeholder, value, display_value)
+         VALUES (?,?,?,?,?,?)`,
       );
       this.#getCounter = db.prepare(
         `SELECT next_index FROM ${COUNTER_TABLE}
@@ -112,6 +112,7 @@ export class VaultRepository {
       identity.source === 'EXTERNAL' ? null : (identity.walletAddress ?? '').toLowerCase(),
       placeholderName,
       identity.normalizedValue,
+      identity.source === 'EXTERNAL' ? null : (identity.displayValue ?? null),
     );
     return { placeholderName, placeholderValue: identity.normalizedValue, createdAt: now, reused: false };
   }
@@ -224,7 +225,7 @@ export class VaultRepository {
       wallet_address: filter.walletAddress?.toLowerCase(),
     });
     return this.#query(
-      `SELECT rowid AS id, user_id, session_id, wallet_address, placeholder, value
+      `SELECT rowid AS id, user_id, session_id, wallet_address, placeholder, value, display_value
        FROM ${PLACEHOLDER_TABLE} ${clause} ORDER BY rowid LIMIT ?`,
       [...params, filter.limit],
     ).map(toMappingRow);
@@ -236,7 +237,7 @@ export class VaultRepository {
     if (unique.length === 0) return [];
     if (unique.length > 512) throw new VaultError('VAULT_QUERY_FAILED');
     return this.#query(
-      `SELECT rowid AS id, user_id, session_id, wallet_address, placeholder, value
+      `SELECT rowid AS id, user_id, session_id, wallet_address, placeholder, value, display_value
        FROM ${PLACEHOLDER_TABLE}
        WHERE user_id=? AND session_id=? AND wallet_address IS ${scope.source === 'USER' ? 'NOT NULL' : 'NULL'}
          AND placeholder IN (${unique.map(() => '?').join(',')}) ORDER BY rowid`,
@@ -299,6 +300,7 @@ function toMappingRow(raw: Record<string, unknown>): MappingRow {
     source: raw['wallet_address'] === null ? 'EXTERNAL' : 'USER',
     placeholder_name: name,
     placeholder_value: String(raw['value']),
+    display_value: raw['display_value'] == null ? null : String(raw['display_value']),
     tag: /^<Resolved[1-9]\d*>$/.test(name)
       ? (/^0x[0-9a-fA-F]{40}$/.test(String(raw['value'])) ? 'public_address' : 'number')
       : categoryForPlaceholder(name),

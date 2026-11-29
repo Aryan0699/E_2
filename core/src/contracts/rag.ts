@@ -163,7 +163,7 @@ export async function extractRequirements(llm: JsonLlm, userText: string): Promi
       const classification = (text(p, 'classification') as DeploymentParam['classification']) || 'DEPLOYMENT_CONFIG';
       const role = text(p, 'role');
       if (name && name !== 'initialOwner') {
-        deployment_config.push({ name, type, classification, role: role || undefined });
+        deployment_config.push({ name, type, classification, ...(role ? { role } : {}) });
       }
     }
   }

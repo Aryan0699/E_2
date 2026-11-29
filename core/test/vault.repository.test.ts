@@ -26,14 +26,14 @@ const id = (category: MappingIdentity['category'], normalizedValue: string, over
   ...over,
 });
 
-test('creates the v7 five-column schema, encrypted, with restrictive permissions', (t) => {
+test('creates the v8 six-column schema, encrypted, with restrictive permissions', (t) => {
   const { dbPath, container, keys } = setup(t);
   const diag = container.connector.diagnostics();
   assert.equal(diag.cipher, 'sqlcipher');
-  assert.equal(diag.schemaVersion, 7);
+  assert.equal(diag.schemaVersion, 8);
   assert.deepEqual(diag.tables, ['placeholders', 'session_placeholder_counters']);
   assert.deepEqual((container.connector.db.pragma('table_info(placeholders)') as Array<{name: string}>).map((r) => r.name),
-    ['user_id', 'session_id', 'wallet_address', 'placeholder', 'value']);
+    ['user_id', 'session_id', 'wallet_address', 'placeholder', 'value', 'display_value']);
   // POSIX permission modes do not exist on Windows (always reported as 0o666); checked everywhere else.
   if (process.platform !== 'win32') {
     assert.equal(diag.databaseMode, '0o600');
@@ -148,7 +148,7 @@ test('migrates unambiguous v5 mappings without dropping values', (t) => {
   container.close();
   const reopened = createVaultContainer(config, testLogger(config), { keyProvider: new StaticKeyProvider() });
   t.after(() => reopened.close());
-  assert.equal(reopened.connector.diagnostics().schemaVersion, 7);
+  assert.equal(reopened.connector.diagnostics().schemaVersion, 8);
   assert.deepEqual(reopened.vault.queryReadOnly('SELECT wallet_address, placeholder, value FROM placeholders'), [
     { wallet_address: '', placeholder: '<Placeholder_Number1>', value: '10.0' },
   ]);
@@ -177,7 +177,7 @@ test('v6 resolution rows migrate into placeholders before the old table is dropp
   container.close();
   const migrated = createVaultContainer(config, testLogger(config), { keyProvider: new StaticKeyProvider() });
   t.after(() => migrated.close());
-  assert.equal(migrated.connector.diagnostics().schemaVersion, 7);
+  assert.equal(migrated.connector.diagnostics().schemaVersion, 8);
   assert.deepEqual(migrated.connector.diagnostics().tables, ['placeholders', 'session_placeholder_counters']);
   assert.equal(migrated.vault.findMappingsByName({ userId: 'u', sessionId: 's', source: 'USER' }, ['<Resolved1>'])[0]?.placeholder_value,
     '0x2222222222222222222222222222222222222222');
@@ -287,4 +287,37 @@ test('reserveIndex fails closed on a read-only vault', (t) => {
     () => ro.vault.reserveIndex(SCOPE_A, 'number'),
     (e: unknown) => e instanceof VaultError && e.code === 'PLACEHOLDER_STORAGE_FAILED',
   );
+});
+
+test('keeps the words the user typed for their own placeholders, never for external ones', (t) => {
+  const { vault } = setup(t);
+  vault.resolveMappings([
+    id('contact_name', 'shreya', { displayValue: 'Shreya' }),
+    id('number', '5'),
+  ]);
+  vault.resolveMappings([id('public_address', '0xabc0000000000000000000000000000000000001', { source: 'EXTERNAL', promptId: 'p-ext', displayValue: 'ignored' })]);
+  const scope = { userId: 'user-a', sessionId: 'session-a', source: 'USER' as const };
+  const rows = vault.findMappingsByName(scope, ['<Placeholder_Contact_name1>', '<Placeholder_Number1>']);
+  assert.deepEqual(rows.map((r) => [r.placeholder_name, r.display_value]), [
+    ['<Placeholder_Contact_name1>', 'Shreya'],
+    ['<Placeholder_Number1>', null],
+  ]);
+  const external = vault.findMappingsByName({ ...scope, source: 'EXTERNAL' }, ['<Placeholder_Public_address1>']);
+  assert.equal(external[0]?.display_value, null);
+});
+
+test('a v7 vault gains display_value in place without losing rows', (t) => {
+  const { config, container } = setup(t);
+  const db = container.connector.db;
+  db.exec(`INSERT INTO placeholders (user_id, session_id, wallet_address, placeholder, value)
+    VALUES ('u','s','','<Placeholder_Number1>','10');
+    ALTER TABLE placeholders DROP COLUMN display_value;
+    PRAGMA user_version=7;`);
+  container.close();
+  const migrated = createVaultContainer(config, testLogger(config), { keyProvider: new StaticKeyProvider() });
+  t.after(() => migrated.close());
+  assert.equal(migrated.connector.diagnostics().schemaVersion, 8);
+  assert.deepEqual(migrated.vault.queryReadOnly('SELECT placeholder, value, display_value FROM placeholders'), [
+    { placeholder: '<Placeholder_Number1>', value: '10', display_value: null },
+  ]);
 });

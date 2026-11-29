@@ -54,7 +54,7 @@ uv run python -m scripts.run_hard_cases --csv ..\dataset.csv --prefix hard20_v1 
 ## 4. Generate and verify only after retrieval is accepted
 
 ```powershell
-$env:GROQ_API_KEY = "your-new-key"
+$env:CONTRACT_LLM_API_KEY = "your-key"   # or leave unset: the service also reads core/.env
 uv run python -m scripts.run_full_evaluation --cases data\evaluation\generation_cases.jsonl
 ```
 

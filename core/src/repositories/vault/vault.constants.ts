@@ -2,7 +2,8 @@
  * Mirrors input_guardrails.core.enums and adapters/storage/sqlite_vault.py.
  * Changing any of these changes the on-disk contract shared with Python.
  */
-export const VAULT_SCHEMA_VERSION = 7;
+/** v8 adds placeholders.display_value (the exact words the user typed, for literal text fields). */
+export const VAULT_SCHEMA_VERSION = 8;
 
 export const SOURCES = ['USER', 'EXTERNAL'] as const;
 export type Source = (typeof SOURCES)[number];

@@ -25,6 +25,8 @@ from dotenv import load_dotenv
 from solidity_rag.util import ROOT
 
 load_dotenv(ROOT / ".env", override=False)
+# The contract LLM (CONTRACT_LLM_*) is configured once, in core's env; reuse it here.
+load_dotenv(ROOT.parent.parent / "core" / ".env", override=False)
 
 MAX_BODY = 256 * 1024
 JOB_ID = re.compile(r"^job-[0-9a-f-]{36}$")
@@ -158,6 +160,8 @@ def default_runner():
     from solidity_rag.retrieval import Retriever
     retriever = Retriever(ROOT / "configs" / "retrieval.yaml")
     generator = generator_config()
+    if os.environ.get("CONTRACT_LLM_MODEL"):
+        generator = {**generator, "model": os.environ["CONTRACT_LLM_MODEL"]}
     return lambda job, workdir, on_stage: run_job(job, retriever, generator, workdir, on_stage)
 
 

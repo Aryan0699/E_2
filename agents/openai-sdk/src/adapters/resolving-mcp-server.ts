@@ -151,6 +151,8 @@ export function withReferenceGate(inner: MCPServer, gate: ReferenceGate): MCPSer
     ...(inner.toolFilter ? { toolFilter: inner.toolFilter } : {}),
 
     toolMetaResolver: hostMeta,
+    // listTools below rewrites schemas on every call, so the SDK must not cache this wrapper's list.
+    cacheToolsList: false,
 
     connect: () => inner.connect(),
     close: () => inner.close(),
