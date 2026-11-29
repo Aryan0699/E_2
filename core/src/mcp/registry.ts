@@ -1,3 +1,4 @@
+import { SimulateTransactionSchema, simulateTransaction } from "./mcp_tools/simulate_transaction.js";
 // registry.ts
 // Every tool the server exposes. To add a tool, add one defineTool(...) entry.
 
@@ -36,7 +37,8 @@ export const tools: ToolDef[] = [
       "Builds an unsigned Ethereum transaction that calls a smart contract function. " +
       "First call get_abi for the exact function name and types, then pass them here " +
       "with the argument values. 'to' is a 0x address or a registered reference. " +
-      "Returns JSON with 'to', 'data' and 'value'. Do NOT use for plain ETH transfers. " +
+      "Pass parameter_tags aligned with parameters: recipient_address, amount_transferred, maximum_amount_transferred, asset_address, spender_address, approval_amount, other. " +
+      "Returns JSON with 'to', 'data', 'value', and 'call'. Copy call unchanged into the proposal/simulation step. Quote integers inside JSON arrays/tuples. Do NOT use for plain ETH transfers. " +
       "Does not sign or broadcast.",
     inputSchema: BuildSmartTxnSchema.shape,
     handler: buildSmartTxn,
@@ -129,6 +131,12 @@ export const tools: ToolDef[] = [
     handler: extract,
   }),
   defineTool({
+    name: "simulate_transaction", usesDb: true,
+    description: "Simulate prepared transactions without creating a wallet ticket. The reviewed chat host supplies the private queue.",
+    inputSchema: SimulateTransactionSchema.shape,
+    handler: (args, ctx) => simulateTransaction(args, ctx),
+  }),
+  defineTool({
     name: "propose_transaction",
     usesDb: true,
     description:
@@ -154,7 +162,7 @@ export const tools: ToolDef[] = [
     name: "simulation_result",
     description:
       "Looks up a stored simulation for this user: pass a simulationId from simulate_transaction or a ticketId " +
-      "from propose_transaction. kind is dry_run (never signable) or proposal (has a ticket: follow it with " +
+      "from propose_transaction. kind is dry_run (no ticket yet) or proposal (has a ticket: follow it with " +
       "execution_status). Omit simulationId to list the user's most recent simulations (limit, default 5). " +
       "Statuses and codes only. Read-only.",
     inputSchema: SimulationResultSchema.shape,

@@ -9,12 +9,13 @@ export type TicketStatus =
   | 'awaiting_approval'
   | 'approved'
   | 'executing'
+  | 'partially_succeeded'
   | 'succeeded'
   | 'failed'
   | 'rejected'
   | 'expired';
 
-export const FINAL_STATUSES: ReadonlySet<TicketStatus> = new Set(['succeeded', 'failed', 'rejected', 'expired']);
+export const FINAL_STATUSES: ReadonlySet<TicketStatus> = new Set(['partially_succeeded', 'succeeded', 'failed', 'rejected', 'expired']);
 
 /** contracts/transaction-request.schema.json */
 export interface TransactionRequest {
@@ -91,6 +92,9 @@ export interface Ticket {
   readonly chainId: number;
   readonly account: { readonly type: string; readonly address: string };
   readonly transactionRequests: readonly TransactionRequest[];
+  readonly warnings?: readonly string[];
+  readonly plan?: { readonly originalStepCount: number; readonly keptSteps: readonly number[]; readonly droppedSteps: readonly { readonly stepIndex: number; readonly reasonCode: string }[] } | null;
+  readonly progress?: { readonly prepared: number; readonly awaitingWallet: number; readonly submitted: number; readonly confirmed: number; readonly skipped: number; readonly failed: number };
   readonly stepCount: number;
   readonly executedSteps: number;
   readonly reasonCode: string | null;
@@ -101,7 +105,7 @@ export interface Ticket {
   readonly updatedAt: number;
 }
 
-export type StepStatus = 'claiming' | 'signing' | 'submitted' | 'confirmed' | 'reverted' | 'mismatch';
+export type StepStatus = 'prepared' | 'skipped' | 'failed' | 'claiming' | 'signing' | 'submitted' | 'confirmed' | 'reverted' | 'mismatch';
 
 export interface StepRecord {
   readonly attemptId?: string | null;

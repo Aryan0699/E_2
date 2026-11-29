@@ -183,11 +183,11 @@ function OperationsEditor({ values, disabled, onSave }: { values: readonly strin
   const { feedback, clear, run } = useSettingFeedback();
   useEffect(() => setSelected([...values]), [values]);
   return <div className="permission-setting">
-    <div className="permission-setting-title"><h3>Allowed operations</h3><small>Leave both unchecked for no operation restriction.</small></div>
+    <div className="permission-setting-title"><h3>Allowed operations</h3><small>Leave all unchecked to allow transfers. Contract calls require explicit enablement; internal token spending, approvals and recipients are not fully checked.</small></div>
     <div className="permission-controls">
-      {(["native_transfer", "erc20_transfer"] as const).map((operation) => <label className="permission-choice" key={operation}>
+      {(["native_transfer", "erc20_transfer", "contract_call"] as const).map((operation) => <label className="permission-choice" key={operation}>
         <input type="checkbox" checked={selected.includes(operation)} onChange={(event) => { clear(); setSelected((current) => event.target.checked ? [...current, operation] : current.filter((item) => item !== operation)); }} />
-        {operation === "native_transfer" ? "ETH transfer" : "Token transfer"}
+        {operation === "native_transfer" ? "ETH transfer" : operation === "erc20_transfer" ? "Token transfer" : "Arbitrary contract call"}
       </label>)}
       <button type="button" className="primary" disabled={disabled} onClick={() => { void run(() => onSave(selected)); }}>Save operations</button>
     </div>

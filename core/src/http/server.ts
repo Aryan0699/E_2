@@ -1,3 +1,4 @@
+import { StepWatcher } from '../execution/step-watcher.js';
 import { createServer } from 'node:http';
 import { pathToFileURL } from 'node:url';
 import { createPublicClient, http } from 'viem';
@@ -144,12 +145,16 @@ async function main(): Promise<void> {
   // published on (pushed to clients over the WebSocket). Verification is frontend-driven via ticket.verify_step.
   initDatabase({ vault: container.vault });
   const executionEvents = createInProcessExecutionEvents();
+  let stepWatcher: StepWatcher | undefined;
   const executionService = createExecutionService({
+    onStepSubmitted: (ref) => stepWatcher?.track(ref),
     store: executionTicketStore,
     verifier: createConfiguredExecutionVerifier(config.execution),
     events: executionEvents,
     logger,
   });
+  stepWatcher = new StepWatcher({ service: executionService, store: executionTicketStore, logger });
+  stepWatcher.start();
   const execution = { service: executionService, events: executionEvents };
   const ticketListeners = new Map<string, () => void>();
   chatTrace.onTicket((ticketId, scope) => {
@@ -256,6 +261,7 @@ async function main(): Promise<void> {
   } catch (err) {
     // e.g. port already in use: release the agent, the vault DB and the app DB before exiting.
     await ws.close();
+    await stepWatcher?.stop();
     await runtime.close();
     await container.close();
     closeDatabase();
@@ -298,6 +304,7 @@ async function main(): Promise<void> {
         server.close(() => resolve());
         server.closeIdleConnections();
       });
+      await stepWatcher?.stop();
       await runtime.close(); // the agent and its MCP child; leaves the shared app DB open
       await container.close(); // stops the Python worker and the vault DB
       closeDatabase(); // last: nothing uses the app DB any more

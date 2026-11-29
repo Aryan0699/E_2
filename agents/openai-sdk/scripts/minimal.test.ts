@@ -160,9 +160,9 @@ test("every default name exists in the real registry; real native builder and pr
       return result.content as Awaited<ReturnType<MCPServer["callTool"]>>;
     }));
     const built = object(contentValue(await call(server, "build_txn", { to: "<ConnectedWallet>", value: "1.000000000000000001" })));
-    assert.equal(built.status, "built");
-    assert.equal(built.stepIndex, 1);
-    assert.equal(built.kind, "native_transfer");
+    assert.equal(built.status, "queued");
+    assert.equal(built.queuedCount, 1);
+    assert.equal(built.to, undefined);
     const result = object(contentValue(await call(server, "propose_transaction", { mode: "propose" })));
     assert.equal(observedValue, "1000000000000000001");
     assert.equal(result.reasonCode, "TEST_POLICY_DENIAL");
@@ -266,19 +266,19 @@ test("multi-step builder ordering, callId deduplication, and explicit chain vali
   const server = wrapped(raw, [], scopedHost);
 
   // Deduplicated retry with same callId does not append a duplicate step.
-  await server.callTool("build_txn", { to: "<ConnectedWallet>", value: "0.1", chainId: 8453 }, { callId: "c1" });
-  await server.callTool("build_txn", { to: "<ConnectedWallet>", value: "0.1", chainId: 8453 }, { callId: "c1" });
+  await server.callTool("build_txn", { to: "<ConnectedWallet>", value: "0.1", chainId: 8453 }, { __wallet_agent_host: scopedHost, callId: "c1" });
+  await server.callTool("build_txn", { to: "<ConnectedWallet>", value: "0.1", chainId: 8453 }, { __wallet_agent_host: scopedHost, callId: "c1" });
   // Conflicting chainId mid-turn is rejected.
   const conflict = object(contentValue(await call(server, "build_txn", { to: "<ConnectedWallet>", value: "0.2", chainId: 11155111 })));
   assert.equal(object(conflict.error).code, "CONFLICTING_EXECUTION_CONTEXT");
   // Reset with clean turn to test multi-step ordering.
   const clean = wrapped(raw, [], scopedHost);
   await Promise.all([
-    clean.callTool("build_txn", { to: "<ConnectedWallet>", value: "0.1", chainId: 8453 }, { callId: "s1" }),
-    clean.callTool("build_txn", { to: "<ConnectedWallet>", value: "0.2" }, { callId: "s2" }),
+    clean.callTool("build_txn", { to: "<ConnectedWallet>", value: "0.1", chainId: 8453 }, { __wallet_agent_host: scopedHost, callId: "s1" }),
+    clean.callTool("build_txn", { to: "<ConnectedWallet>", value: "0.2" }, { __wallet_agent_host: scopedHost, callId: "s2" }),
   ]);
   const res = object(contentValue(await call(clean, "propose_transaction", { mode: "propose" })));
-  assert.equal(res.ticketId, "multi-ticket");
+  assert.equal(res.ticketId, "multi-ticket", JSON.stringify(res));
   assert.deepEqual(proposedSteps.map((s) => s.value), ["100", "200"]);
 });
 
@@ -440,7 +440,7 @@ test("turnTools strips steps from propose_transaction schema, blocks LLM-supplie
   const seenProposals: Array<unknown[]> = [];
   const base = fakeServer(async (name, args) => {
     if (name === "build_txn") {
-      return content({ kind: "native_transfer", to: String(args?.to), value: String(args?.value), data: "0x" });
+      return content({ kind: "native_transfer", to: String(args?.to), value: "100", data: "0x" });
     }
     if (name === "propose_transaction") {
       seenProposals.push((args?.steps as unknown[]) ?? []);
@@ -475,7 +475,7 @@ test("turnTools strips steps from propose_transaction schema, blocks LLM-supplie
   // 2. Single-step proposal injects 1 built step.
   await call(singleTurn, "build_txn", { to: "<ConnectedWallet>", value: "0.0001" });
   const singleRes = object(contentValue(await call(singleTurn, "propose_transaction", { mode: "propose" })));
-  assert.equal(singleRes.ticketId, "ticket-1");
+  assert.equal(singleRes.ticketId, "ticket-1", JSON.stringify(singleRes));
   assert.equal(seenProposals[0]?.length, 1);
 
   // 3. Multi-step proposal injects 2 built steps in order.

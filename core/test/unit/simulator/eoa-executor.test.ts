@@ -125,6 +125,18 @@ class FakeEoaClient implements EoaExecutionClient {
   }
 }
 
+test('sends arbitrary payable calldata unchanged to the simulation client', async () => {
+  const client = new FakeEoaClient();
+  const intent = ExecutionIntentSchema.parse({ ...executionIntent(), steps: [
+    { kind: 'contract_call', to: token, value: '123', data: '0xd0e30db0' },
+  ] });
+  const result = await new EoaExecutor(client).execute(intent);
+  assert.equal(result.steps[0]?.status, 'success');
+  assert.deepEqual(client.requests[0], {
+    account: sender.toLowerCase(), to: token.toLowerCase(), value: 123n, data: '0xd0e30db0', nonce: 7,
+  });
+});
+
 test('executes ordered EOA steps with validated sequential nonces', async () => {
   const client = new FakeEoaClient();
   const result = await new EoaExecutor(client).execute(executionIntent());

@@ -16,7 +16,7 @@ export type ExecutionErrorCode =
   | 'invalid_state'
   /** The approval names a different intent than the one that was checked. */
   | 'intent_hash_mismatch'
-  /** Steps are sent strictly in order: only step executedSteps + 1 can be submitted. */
+  /** Submit only the next undecided item in order; earlier receipts may still be pending. */
   | 'step_out_of_order'
   /** This step already has a different transaction recorded. */
   | 'step_already_submitted'
@@ -30,7 +30,8 @@ export type ExecutionErrorCode =
   | 'tx_pending'
   | 'verifier_unavailable'
   /** Someone else moved the ticket at the same time: read it again. */
-  | 'conflict';
+  | 'conflict'
+  | 'wallet_request_pending';
 
 const RETRYABLE: ReadonlySet<ExecutionErrorCode> = new Set(['conflict', 'tx_pending', 'verifier_unavailable']);
 
@@ -82,6 +83,7 @@ export interface ExecutionServiceDependencies {
   readonly logger?: Logger | null;
   /** Every ticket change is published here (e.g. to WebSocket subscribers). */
   readonly events?: ExecutionEvents;
+  readonly onStepSubmitted?: (ref: { ticketId: string; stepIndex: number }) => void;
 }
 
 /**
@@ -106,9 +108,11 @@ export class ExecutionService {
   readonly #now: () => number;
   readonly #log: Logger | undefined;
   readonly #events: ExecutionEvents | undefined;
+  readonly #onStepSubmitted: ExecutionServiceDependencies['onStepSubmitted'];
 
   constructor(dependencies: ExecutionServiceDependencies) {
     this.#events = dependencies.events;
+    this.#onStepSubmitted = dependencies.onStepSubmitted;
     this.#store = dependencies.store;
     this.#verifier = dependencies.verifier;
     this.#now = dependencies.now ?? (() => Date.now());
@@ -128,18 +132,21 @@ export class ExecutionService {
    * transaction is still waiting for the chain, because it may yet be mined.
    */
   reject(ticketId: string, input: { readonly reasonCode?: string }, context: HostContext): ExecutionResponse {
-    return this.#store.atomic(() => this.#reject(ticketId, input, context));
+    const response = this.#store.atomic(() => this.#reject(ticketId, input, context));
+    this.#publish(response);
+    return response;
   }
 
   #reject(ticketId: string, input: { readonly reasonCode?: string }, context: HostContext): ExecutionResponse {
     const ticket = this.#owned(ticketId, context);
     if (!ticket) return this.#fail('reject', ticketId, 'ticket_not_found');
     if (isTerminal(ticket.status)) return this.#fail('reject', ticketId, 'invalid_state', ticket);
-    if (this.#store.listSteps(ticket.id).some((step) => step.status === 'submitted' || step.status === 'signing')) {
+    if (this.#store.listSteps(ticket.id).some((step) => step.status === 'claiming' || step.status === 'signing')) {
       return this.#fail('reject', ticketId, 'step_pending', ticket);
     }
     const reasonCode = input?.reasonCode === undefined ? 'user_rejected' : safeReasonCode(input.reasonCode);
-    return this.#move('reject', ticket, { from: ticket.status, to: 'rejected', reasonCode });
+    this.#store.skipPrepared(ticketId, reasonCode, this.#now());
+    return this.#ok(this.#refreshTicket(ticketId));
   }
 
   /**
@@ -165,7 +172,8 @@ export class ExecutionService {
     if (ticket.status !== 'awaiting_approval' && ticket.status !== 'approved' && ticket.status !== 'executing') {
       return this.#fail('claim', ticketId, 'invalid_state', ticket, stepIndex);
     }
-    if (stepIndex !== ticket.executedSteps + 1 || stepIndex > ticket.stepCount) {
+    if (this.#store.listSteps(ticketId).some((step) => step.status === 'mismatch')) return this.#fail('claim', ticketId, 'invalid_state', ticket, stepIndex);
+    if (stepIndex !== this.#nextIndex(ticket) || stepIndex > ticket.stepCount) {
       return this.#fail('claim', ticketId, 'step_out_of_order', ticket, stepIndex);
     }
     const request = ticket.transactionRequests[stepIndex - 1];
@@ -173,11 +181,13 @@ export class ExecutionService {
       return this.#fail('claim', ticketId, 'invalid_state', ticket, stepIndex);
     }
 
+    if (this.#store.listSteps(ticketId).some((step) => step.status === 'skipped') && ticket.transactionRequests.some((item) => item.nonce !== undefined)) return this.#fail('claim', ticketId, 'invalid_state', ticket);
     const attemptId = randomUUID();
     const claim = this.#store.claimForBroadcast({
       ticketId: ticket.id, stepIndex, attemptId, now: this.#now(),
       ...(typeof input.replaces === 'string' ? { replaces: input.replaces } : {}),
     });
+    if (claim === 'wallet_busy') return this.#fail('claim', ticketId, 'wallet_request_pending', ticket, stepIndex);
     if (claim === 'step_taken') return this.#fail('claim', ticketId, 'step_already_submitted', ticket, stepIndex);
 
     this.#log?.info({ ticketId: ticket.id, action: 'claim', stepIndex, status: ticket.status }, 'execution step claimed');
@@ -190,8 +200,8 @@ export class ExecutionService {
         const ticket = this.#owned(ticketId, context);
         if (!ticket) return this.#fail('authorize', ticketId, 'ticket_not_found');
         if (this.#now() >= ticket.expiresAt) return this.#fail('authorize', ticketId, 'ticket_expired', ticket);
-        if (isTerminal(ticket.status)) return this.#fail('authorize', ticketId, 'invalid_state', ticket);
-        if (input.stepIndex !== ticket.executedSteps + 1 || typeof input.attemptId !== 'string' ||
+        if (isTerminal(ticket.status) || this.#store.listSteps(ticketId).some((step) => step.status === 'mismatch')) return this.#fail('authorize', ticketId, 'invalid_state', ticket);
+        if (input.stepIndex !== this.#nextIndex(ticket) || typeof input.attemptId !== 'string' ||
           !this.#store.authorizeWallet(ticketId, input.stepIndex, input.attemptId)) {
           return this.#fail('authorize', ticketId, 'conflict', ticket);
         }
@@ -225,12 +235,14 @@ export class ExecutionService {
         if (!input.attemptId || !this.#store.releaseAttempt(ticket.id, stepIndex, input.attemptId, input.walletRejected === true)) {
           return this.#fail('release', ticketId, 'invalid_state', ticket, stepIndex);
         }
+        const integrity = this.#store.listSteps(ticketId).find((step) => step.status === 'mismatch');
+        if (integrity) {
+          this.#store.skipPrepared(ticketId, integrity.reasonCode ?? 'tx_mismatch', this.#now());
+          return this.#ok(this.#refreshTicket(ticketId));
+        }
         if (!input.walletRejected) return this.#ok(this.#store.get(ticket.id, this.#now()) ?? ticket);
-        const rejected = this.#store.transition(ticket.id, {
-          from: 'executing', to: 'rejected', reasonCode: 'wallet_rejected', now: this.#now(),
-        });
-        if (!rejected) throw new Error('wallet rejection transition failed');
-        return this.#ok(rejected);
+        this.#store.skipPrepared(ticketId, 'wallet_rejected', this.#now(), stepIndex);
+        return this.#ok(this.#refreshTicket(ticketId));
       });
       this.#publish(response);
       return response;
@@ -255,11 +267,13 @@ export class ExecutionService {
       return this.#fail('submit', ticketId, 'invalid_input', ticket);
     }
     const txHash = input.txHash.toLowerCase() as `0x${string}`;
+    if (this.#store.listSteps(ticketId).some((step) => step.stepIndex === stepIndex && step.txHash === txHash)) return this.#ok(ticket);
+    if (this.#store.listSteps(ticketId).some((step) => step.stepIndex === stepIndex && step.txHash !== null)) return this.#fail('submit', ticketId, 'step_already_submitted', ticket, stepIndex);
     if (ticket.status === 'expired') return this.#fail('submit', ticketId, 'ticket_expired', ticket);
     if (ticket.status !== 'executing') {
       return this.#fail('submit', ticketId, 'invalid_state', ticket);
     }
-    if (stepIndex !== ticket.executedSteps + 1 || stepIndex > ticket.stepCount) {
+    if (stepIndex !== this.#nextIndex(ticket) || stepIndex > ticket.stepCount) {
       return this.#fail('submit', ticketId, 'step_out_of_order', ticket, stepIndex);
     }
     const request = ticket.transactionRequests[stepIndex - 1];
@@ -275,6 +289,7 @@ export class ExecutionService {
     this.#log?.info({ ticketId: ticket.id, action: 'submit', stepIndex, status: ticket.status }, 'execution step submitted');
     const response = this.#ok(ticket);
     this.#publish(response);
+    this.#onStepSubmitted?.({ ticketId, stepIndex });
     return response;
   }
 
@@ -314,9 +329,9 @@ export class ExecutionService {
     if (verification.kind === 'unavailable') return { outcome: 'waiting', code: 'verifier_unavailable' };
 
     // Steps of one account are mined in nonce order: step N must come after step N-1.
-    const previous = this.#store.listSteps(ticketId).find((record) => record.stepIndex === stepIndex - 1);
+    const peers = this.#store.listSteps(ticketId).filter((record) => record.stepIndex !== stepIndex && record.nonce !== null);
     const outOfOrder = verification.kind !== 'not_for_ticket'
-      && previous?.nonce !== null && previous?.nonce !== undefined && verification.nonce <= previous.nonce;
+      && peers.some((peer) => peer.stepIndex < stepIndex ? peer.nonce! >= verification.nonce : peer.nonce! <= verification.nonce);
     if (verification.kind === 'not_for_ticket' || outOfOrder) {
       const released = this.#store.atomic(() => {
         const current = this.#store.listSteps(ticketId).find((record) => record.stepIndex === stepIndex);
@@ -355,7 +370,7 @@ export class ExecutionService {
     const hash = txHash.toLowerCase() as `0x${string}`;
     const request = ticket.transactionRequests[stepIndex - 1];
     const step = this.#store.listSteps(ticketId).find((record) => record.stepIndex === stepIndex);
-    if (ticket.status !== 'executing' || ticket.executedSteps + 1 !== stepIndex || !request ||
+    if (ticket.status !== 'executing' || this.#nextIndex(ticket) !== stepIndex || !request ||
         ticket.simulatedBlock === null || step?.status !== 'signing' || step.attemptId !== attemptId) {
       return this.#fail('recover', ticketId, 'invalid_state', ticket, stepIndex);
     }
@@ -369,11 +384,11 @@ export class ExecutionService {
     try {
       const result = this.#store.atomic(() => {
         const current = this.#owned(ticketId, context);
-        if (!current || current.status !== 'executing' || current.executedSteps !== stepIndex - 1) {
+        if (!current || current.status !== 'executing' || this.#nextIndex(current) !== stepIndex) {
           return this.#fail('recover', ticketId, 'conflict', current, stepIndex);
         }
-        const previous = this.#store.listSteps(ticketId).find((record) => record.stepIndex === stepIndex - 1);
-        if (previous?.nonce != null && verification.nonce <= previous.nonce) {
+        const peers = this.#store.listSteps(ticketId).filter((record) => record.stepIndex !== stepIndex && record.nonce !== null);
+        if (peers.some((peer) => peer.stepIndex < stepIndex ? verification.nonce <= peer.nonce! : verification.nonce >= peer.nonce!)) {
           return this.#fail('recover', ticketId, 'tx_not_for_ticket', current, stepIndex);
         }
         const claim = this.#store.claimStep({ ticketId, stepIndex, attemptId, txHash: hash, now: this.#now() });
@@ -396,13 +411,30 @@ export class ExecutionService {
     this.#store.settleStep({
       ticketId: ticket.id, stepIndex, status: verification.kind, expectedHash,
       txHash: verification.txHash, blockNumber: verification.blockNumber, nonce: verification.nonce, now,
-      ...(confirmed ? {} : { reasonCode }),
+      ...(confirmed ? { ...(verification.tokenSpending === undefined ? {} : { tokenSpending: verification.tokenSpending }) } : { reasonCode }),
     });
-    const moved = this.#store.transition(ticket.id, {
-      from: 'executing', to: confirmed ? (stepIndex === ticket.stepCount ? 'succeeded' : 'executing') : 'failed',
-      ...(confirmed ? { executedSteps: stepIndex } : { reasonCode }), now,
-    });
-    if (!moved) throw new Error('step settlement transition failed');
+    if (verification.kind === 'mismatch') this.#store.skipPrepared(ticket.id, reasonCode, now);
+    return this.#refreshTicket(ticket.id);
+  }
+
+  #nextIndex(ticket: ExecutionTicket): number {
+    const steps = this.#store.listSteps(ticket.id);
+    return ticket.transactionRequests.find((request) => !steps.some((step) => step.stepIndex === request.stepIndex && !['claiming', 'signing'].includes(step.status)))?.stepIndex ?? ticket.stepCount + 1;
+  }
+
+  #refreshTicket(id: string): ExecutionTicket {
+    const ticket = this.#store.get(id, this.#now())!;
+    const steps = this.#store.listSteps(id);
+    const confirmed = steps.filter((step) => step.status === 'confirmed').length;
+    const settled = steps.length === ticket.stepCount && steps.every((step) => !['claiming', 'signing', 'submitted'].includes(step.status));
+    const integrity = steps.find((step) => step.status === 'mismatch');
+    const status = settled ? integrity ? 'failed' : confirmed === ticket.stepCount ? 'succeeded' : confirmed > 0 ? 'partially_succeeded' : steps.every((step) => step.status === 'skipped') ? 'rejected' : 'failed' : ticket.status;
+    if (isTerminal(ticket.status)) return ticket;
+    const moved = status !== ticket.status || ticket.status === 'executing' ? this.#store.transition(id, {
+      from: ticket.status, to: status, executedSteps: confirmed, now: this.#now(),
+      ...(settled && status !== 'succeeded' ? { reasonCode: integrity?.reasonCode ?? (status === 'rejected' ? steps.find((step) => step.reasonCode)?.reasonCode ?? 'user_rejected' : 'partial_execution') } : {}),
+    }) : ticket;
+    if (!moved) throw new Error('execution progress conflict');
     return moved;
   }
 
@@ -448,7 +480,12 @@ export class ExecutionService {
   }
 
   #ok(ticket: ExecutionTicket): ExecutionResponse {
-    return { ok: true, ticket, steps: this.#store.listSteps(ticket.id) };
+    const steps = this.#store.listSteps(ticket.id);
+    const count = (...statuses: string[]) => steps.filter((step) => statuses.includes(step.status)).length;
+    return { ok: true, ticket: { ...ticket, progress: {
+      confirmed: count('confirmed'), submitted: count('submitted'), awaitingWallet: count('claiming', 'signing'),
+      skipped: count('skipped'), failed: count('reverted', 'mismatch', 'failed'), prepared: ticket.stepCount - steps.length,
+    } }, steps };
   }
 
   #fail(

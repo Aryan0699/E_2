@@ -1,6 +1,10 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { formatUnits } from 'viem';
-import { useConnect, useConnection, useConnectors, usePublicClient, useSendTransaction, useSwitchChain } from 'wagmi';
+import { useConnect, useConnection, useConnectors } from 'wagmi';
+import { getAccount, getPublicClient, sendTransaction, switchChain } from 'wagmi/actions';
+import { wagmiConfig } from '../wallet/wagmi';
+import { executionController } from './controller';
+import { claimAutomaticStart } from './automatic-start';
 import { appConfig } from '../../config/env';
 import { CopyButton } from '../../components/common/UI';
 
@@ -8,7 +12,7 @@ import type { RealtimeClient } from '../realtime/socket';
 import type { ExecutionApi } from './api.js';
 import { TransactionSteps } from './TransactionSteps.js';
 import { noticeText, reasonText, statusText } from './labels.js';
-import { pendingKey, runTicket, type PendingHashStore, type RunnerOutcome, type RunnerProgress, type WalletPort } from './runner.js';
+import { pendingKey, type PendingHashStore, type RunnerOutcome, type RunnerProgress, type WalletPort } from './runner.js';
 import { compactAmount, formatSignedEth, formatTokenChange, shortAddress } from './transaction.js';
 import {
   FINAL_STATUSES,
@@ -67,28 +71,24 @@ export function ExecutionPanel({
   const connection = useConnection();
   const connectors = useConnectors();
   const connect = useConnect();
-  const switchChain = useSwitchChain();
-  const publicClient = usePublicClient({ chainId: update?.ticket.chainId });
-  const send = useSendTransaction();
-  const [busy, setBusy] = useState(false);
-  const [progress, setProgress] = useState<RunnerProgress>();
-  const [outcome, setOutcome] = useState<RunnerOutcome>();
-  const review = useRef<AbortController | undefined>(undefined);
-  useLayoutEffect(() => {
-    const controller = new AbortController();
-    review.current = controller;
-    return () => controller.abort();
-  }, [ticketId]);
+  const [localBusy, setBusy] = useState(false);
+  const [localOutcome, setOutcome] = useState<RunnerOutcome>();
+  const shared = useSyncExternalStore(executionController.subscribe, () => executionController.get(ticketId), () => executionController.get(ticketId));
+  const busy = localBusy || shared.busy;
+  const progress = shared.progress;
+  const outcome = localOutcome ?? shared.outcome;
   const [recoveryHash, setRecoveryHash] = useState('');
   const now = useNow(1_000);
 
   const wallet = useMemo<WalletPort>(() => ({
-    account: () => connection.address,
-    chainId: () => connection.chainId,
+    account: () => wagmiConfig ? getAccount(wagmiConfig).address : undefined,
+    chainId: () => wagmiConfig ? getAccount(wagmiConfig).chainId : undefined,
     switchChain: async (chainId) => {
-      await switchChain.mutateAsync({ chainId });
+      if (!wagmiConfig) throw new Error('Wallet unavailable');
+      await switchChain(wagmiConfig, { chainId });
     },
     preflight: async (parameters) => {
+      const publicClient = wagmiConfig && getPublicClient(wagmiConfig, { chainId: parameters.chainId });
       if (!publicClient) throw new Error('No RPC client for the execution chain.');
       const [balance, pendingNonce, chainId, gas, fees] = await Promise.all([
         publicClient.getBalance({ address: parameters.account }),
@@ -109,8 +109,19 @@ export function ExecutionPanel({
         throw new Error('Invalid pending nonce.');
       }
     },
-    sendTransaction: (parameters) => send.mutateAsync(parameters),
-  }), [connection.address, connection.chainId, switchChain, publicClient, send]);
+    sendTransaction: (parameters) => {
+      if (!wagmiConfig) throw new Error('Wallet unavailable');
+      return sendTransaction(wagmiConfig, parameters);
+    },
+  }), []);
+
+  useEffect(() => {
+    if (!update || !connected || busy || FINAL_STATUSES.has(update.ticket.status) ||
+        connection.address?.toLowerCase() !== update.ticket.account.address.toLowerCase()) return;
+    if (executionController.takeStart(ticketId) && claimAutomaticStart(ticketId)) {
+      void executionController.run(update, { api, wallet, pending: pendingStore, waitFor });
+    }
+  }, [update, connected, busy, connection.address, ticketId, api, wallet, waitFor]);
 
   if (refused === 401) return <Notice tone="warn">Please sign in to review this request.</Notice>;
   if (refused !== undefined) return <Notice tone="warn">{reasonText('ticket_not_found')}</Notice>;
@@ -118,8 +129,7 @@ export function ExecutionPanel({
 
   const { ticket, steps } = update;
   const final = FINAL_STATUSES.has(ticket.status);
-  const pendingStep = steps.some((step) => step.status === 'submitted');
-  const signingStep = steps.find((step) => step.status === 'signing' && step.stepIndex === ticket.executedSteps + 1);
+  const signingStep = steps.find((step) => step.status === 'signing');
   const keptHash = signingStep && pendingStore.get(pendingKey(ticket.id, signingStep.stepIndex));
   const validRecoveryHash = /^0x[0-9a-fA-F]{64}$/.test(recoveryHash.trim());
   const expected = ticket.account.address;
@@ -146,16 +156,9 @@ export function ExecutionPanel({
   const cancelLabel = !nothingSent ? 'Cancel the rest' : 'Decline';
 
   async function run(start: TicketUpdate) {
-    const reviewSignal = review.current?.signal;
-    if (busy || !reviewSignal || reviewSignal.aborted) return;
-    setBusy(true);
+    if (busy) return;
     setOutcome(undefined);
-    try {
-      setOutcome(await runTicket(start, { api, wallet, pending: pendingStore, waitFor, reviewSignal, onProgress: setProgress }));
-    } finally {
-      setBusy(false);
-      setProgress(undefined);
-    }
+    await executionController.run(start, { api, wallet, pending: pendingStore, waitFor });
   }
 
   async function reject() {
@@ -260,6 +263,8 @@ export function ExecutionPanel({
         </>
       )}
 
+      {!!ticket.warnings?.length && <ul className="notice warn">{ticket.warnings.map((warning, index) => <li key={index}>{warning}</li>)}</ul>}
+      <p className="muted">{steps.filter((step) => step.status === 'confirmed').length} confirmed · {steps.filter((step) => step.status === 'submitted').length} pending · {steps.filter((step) => step.status === 'skipped').length} skipped</p>
       <TransactionSteps ticket={ticket} records={steps}
         waitingForWalletStep={busy && progress?.phase === 'waiting_for_wallet' ? progress.stepIndex : undefined} />
 
@@ -287,7 +292,7 @@ export function ExecutionPanel({
           >
             {sendLabel}
           </button>
-          <button type="button" disabled={busy || pendingStep || signingStep !== undefined} onClick={() => void reject()}>
+          <button type="button" disabled={busy || signingStep !== undefined} onClick={() => void reject()}>
             {cancelLabel}
           </button>
         </div>
@@ -324,6 +329,8 @@ function Notice({ children, tone }: { readonly children: React.ReactNode; readon
 
 function OutcomeNotice({ outcome }: { readonly outcome: RunnerOutcome }) {
   switch (outcome.outcome) {
+    case 'submitted':
+      return <Notice>Wallet requests completed. Pending transactions are tracked in Activity.</Notice>;
     case 'paused':
       return null;
     case 'succeeded':

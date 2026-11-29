@@ -367,3 +367,24 @@ test("reconnecting never replays a sent prompt", async () => {
   second.receive({ type: "chat.history.result", replyTo: second.last("chat.history").id, messages: [] });
   assert.deepEqual(await history, []);
 });
+
+
+test('reviewed preview and ticket events preserve the request conversation and ignore other requests', async () => {
+  const { chat, connect } = setup();
+  const previews: string[][] = [];
+  const tickets: string[][] = [];
+  const backend = createLiveChatBackend(chat, undefined, {
+    onSimulationReady: (id, chatId) => previews.push([id,chatId]),
+    onTicketReady: (id, chatId) => tickets.push([id,chatId]),
+  });
+  const pending = backend.send('preview-chat','Prepare transfers',{signal:new AbortController().signal});
+  const socket = await connect();
+  const request = socket.last('chat.send');
+  socket.receive({type:'chat.status',replyTo:'other-request',event:{type:'simulation_ready',simulationId:'wrong'}});
+  socket.receive({type:'chat.status',replyTo:request.id,event:{type:'simulation_ready',simulationId:'sim-preview'}});
+  socket.receive({type:'chat.status',replyTo:request.id,event:{type:'ticket_ready',ticketId:'ticket-preview'}});
+  socket.receive({type:'chat.answer',replyTo:request.id,text:'Prepared'});
+  await pending;
+  assert.deepEqual(previews,[['sim-preview','preview-chat']]);
+  assert.deepEqual(tickets,[['ticket-preview','preview-chat']]);
+});

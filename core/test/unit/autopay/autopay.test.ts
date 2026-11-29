@@ -192,7 +192,7 @@ test('arming: only a live session of the same user, only for tickets proposed af
 
 function ticketFor(id: string, from: string, userId: string, values: string[], createdAt: number): ExecutionTicket {
   return {
-    id, userId, sessionId: 'chat', requestId: `req-${id}`, status: 'awaiting_approval', intentHash: `0x${'11'.repeat(32)}` as never,
+    id, userId, sessionId: 'chat', requestId: `req-${id}`, status: 'awaiting_approval', plan: null, intentHash: `0x${'11'.repeat(32)}` as never,
     chainId: CHAIN, account: { type: 'eoa', address: from }, simulatedBlock: '99',
     simulation: {
       simulation: { chainId: CHAIN, blockNumber: '99', forkPid: null, steps: values.length, allSucceeded: true, failedStep: null, balanceChangesExplained: true, notices: [] },
@@ -208,6 +208,7 @@ function harness(ticket: ExecutionTicket, revertStep?: number) {
   let current = ticket;
   const calls: string[] = [];
   const pending = new Map<number, string>();
+  const settled = new Map<number, 'confirmed' | 'reverted'>();
   const ok = () => ({ ok: true as const, ticket: current, steps: [...pending].map(([stepIndex, attemptId]) => ({ stepIndex, attemptId }) as never) });
   const executor = new AutopayExecutor({
     service: {
@@ -221,6 +222,7 @@ function harness(ticket: ExecutionTicket, revertStep?: number) {
         return ok();
       },
       verifyStep: async ({ stepIndex }) => {
+        settled.set(stepIndex, stepIndex === revertStep ? 'reverted' : 'confirmed');
         current = stepIndex === revertStep
           ? { ...current, status: 'failed', reasonCode: 'tx_reverted' }
           : { ...current, executedSteps: stepIndex, status: stepIndex === current.stepCount ? 'succeeded' : 'executing' };
@@ -229,7 +231,7 @@ function harness(ticket: ExecutionTicket, revertStep?: number) {
       reject: (_id, input) => { calls.push(`reject:${input.reasonCode}`); current = { ...current, status: 'rejected' }; return ok(); },
       getTicket: () => ok(),
     },
-    store: { get: () => current, listSteps: () => [] },
+    store: { get: () => current, listSteps: () => [...settled].map(([stepIndex,status]) => ({ ticketId:ticket.id,stepIndex,status,txHash:null,blockNumber:null,nonce:null,reasonCode:null,createdAt:now,updatedAt:now })) },
     keystore,
     arming,
     repository: autopayRepository,

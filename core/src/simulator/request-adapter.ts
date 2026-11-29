@@ -44,7 +44,7 @@ export function buildStateReadPlan(intent: ExecutionIntent): StateReadPlan {
 
   addCode(account);
   for (const step of intent.steps) {
-    if (step.kind === 'native_transfer') {
+    if (step.kind !== 'erc20_transfer') {
       addCode(step.to);
       continue;
     }
@@ -54,8 +54,6 @@ export function buildStateReadPlan(intent: ExecutionIntent): StateReadPlan {
       addCode(decodeErc20TransferData(step.data).recipient);
       continue;
     }
-    // contract_call
-    addCode(step.to);
   }
 
   return { account, tokens, codeAddresses };

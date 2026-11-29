@@ -5,6 +5,7 @@
 import { randomUUID } from "node:crypto";
 import { parseEther } from "viem";
 import { z } from "zod";
+import { CallAnnotationsSchema } from '../../domain/call-annotations.js';
 
 import { ContractCallStepSchema } from "../../domain/execution-intent.js";
 import { recordPreparedRun, type ExecutionService } from "../../execution/index.js";
@@ -32,6 +33,7 @@ const ProposedStepTransportSchema = z.object({
   to: Value.describe("Recipient (native_transfer) or token/contract address (other kinds): 0x address or a saved public-address placeholder."),
   value: Value.describe("Wei as a decimal string (\"0\" for token transfers), or a reference."),
   data: CalldataInput.optional().describe(calldataDescription),
+  call: CallAnnotationsSchema.optional(),
   gas: Value.optional(),
   nonce: Value.optional(),
   fees: z.object({ maxFeePerGas: Value, maxPriorityFeePerGas: Value }).strict().optional(),
@@ -201,8 +203,7 @@ export async function buildProposedIntent(
     requestId: host.newRequestId?.() ?? `req-${randomUUID()}`,
     chainId,
     account,
-    //added console log to show the value received and the interpreted value
-    steps: input.steps.map((step, index) => {
+    steps: input.steps.map((step) => {
       const resolvedValue =
         typeof step.value === "string" && step.value.includes(".")
           ? (() => {
@@ -212,9 +213,7 @@ export async function buildProposedIntent(
                 return step.value;
               }
             })()
-            //added console log to show the value received and the interpreted value
           : step.value;
-      console.error(`[propose/simulate] Step ${index + 1} value received: "${step.value}" -> interpreted as: "${resolvedValue}" wei`);
       return {
         ...step,
         value: resolvedValue,

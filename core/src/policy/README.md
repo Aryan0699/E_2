@@ -15,13 +15,18 @@ Pre-batch, pre-policy, and post-policy return the same minimal result:
 
 Every deny or user-approval condition is a failed policy result. Each policy call
 returns the first failed check with its stable code and explanation. The orchestrator
-stops before the loop on a pre-batch denial and stops the loop on a per-step pre-policy
-denial. It records post-policy denials and continues later steps; any post-policy
-denial prevents approval and wallet execution. The engine never rewrites the request.
+keeps `run()` all-or-none. For wallet `prepare()`, explicit item denials for blocked recipients,
+per-transaction amounts and unsupported operations may be excluded, preserving order and assuming
+independence. Other access, chain/account and invalid-data failures block preparation. Aggregate
+amount/spending limits check the final executable subset; valid items are never silently removed
+just to fit those limits. Post-policy checks the final successfully simulated batch's gas once; a denial prevents
+approval and wallet execution. Discarded simulation passes are not checked against the gas
+limit. The engine never rewrites the request.
 
 The orchestrator's final `result` also includes a `message` for each pre-batch,
-pre-policy, or post-policy denial. Post-policy `failures` include a message for
-each denied step. These are fixed user-facing messages selected by reason code;
+pre-policy, or post-policy denial. Post-policy `failures` retains a single batch denial;
+its step index identifies the final cumulative report, not an individually denied item.
+These are fixed user-facing messages selected by reason code;
 the raw policy reason stays with the host because it may include a private
 phone-book note. Denied orchestrator results and each post-policy failure also
 carry the same `policyId`. A passing policy call has `policyId: null` because no
@@ -191,8 +196,14 @@ sign-in supplies the account's stable user ID and the linked wallet address.
   `POLICY_PASSWORD_REQUIRED`; the existing policy stays unchanged. Logout or
   server restart clears the unlock. GET routes do not require it.
 - Every policy is optional. The first `PUT /policy` may set just one field;
-  missing fields default to empty arrays. Empty `supportedOperations` and
-  `allowedChains` impose no user-configured restriction, and an empty limit
+  missing fields default to empty arrays. Empty `supportedOperations` permits the
+  existing transfer operations; `contract_call` always requires explicit inclusion.
+  For contract calls, recipient/amount checks cover the direct target, attached ETH,
+  and unambiguous scalar inputs identified by model-supplied parameter tags. Unknown
+  semantics are logged `not_evaluated` and skipped; approvals and untagged/internal
+  effects are not enforced. See `docs/execution.md` for the best-effort tagging contract.
+  Empty `allowedChains`
+  imposes no user-configured restriction, and an empty limit
   array means no cap of that kind. Amounts are decimal strings in atomic units.
 - `allowedChains` stores numeric chain IDs used by pre-policy checks. Optional
   `customChains` entries store a display name and its matching `chainId` in the

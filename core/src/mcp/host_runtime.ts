@@ -64,6 +64,7 @@ import { currentCallHost } from "./host_context.js";
 
 export const TRANSACTION_TOOLS = [
   "propose_transaction",
+  "simulate_transaction",
   "simulation_result",
   "execution_status",
   "execution_transactions",
@@ -427,6 +428,7 @@ function lazyOrchestrator(config: AppConfig, logger: Logger) {
           })),
         }),
         history: transactionSpendingRepository,
+        onNotEvaluated: (record) => log.info(record, 'policy check not_evaluated'),
         // Raw policy reasons can hold private phone-book notes: codes only, host side.
         onDecision: ({ stage, stepIndex, result }) => {
           if (!result.success) log.info({ stage, stepIndex }, "policy denied a step");

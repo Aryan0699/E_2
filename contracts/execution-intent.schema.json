@@ -19,6 +19,17 @@
     }
   },
   "$defs": {
+    "callAnnotations": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["function_name", "input_types", "parameter_tags"],
+      "description": "Model-supplied roles aligned with input types. Runtime validates role types, array lengths and canonical decoding against calldata. Unknown semantics are logged and skipped.",
+      "properties": {
+        "function_name": { "type": "string", "pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$", "maxLength": 128 },
+        "input_types": { "type": "array", "maxItems": 128, "items": { "type": "string", "minLength": 1, "maxLength": 1024 } },
+        "parameter_tags": { "type": "array", "maxItems": 128, "items": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,63}$" } }
+      }
+    },
     "address": {
       "type": "string",
       "pattern": "^0x[0-9a-fA-F]{40}$"
@@ -77,6 +88,7 @@
       "required": ["kind", "to", "value", "data"],
       "properties": {
         "kind": { "const": "erc20_transfer" },
+        "call": { "$ref": "#/$defs/callAnnotations" },
         "to": {
           "$ref": "#/$defs/address",
           "description": "ERC-20 token contract address."
@@ -92,10 +104,26 @@
         "nonce": { "$ref": "#/$defs/uint" }
       }
     },
+    "contractCall": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "to", "value", "data"],
+      "properties": {
+        "kind": { "const": "contract_call" },
+        "call": { "$ref": "#/$defs/callAnnotations" },
+        "to": { "$ref": "#/$defs/address" },
+        "value": { "$ref": "#/$defs/uint" },
+        "data": { "type": "string", "pattern": "^0x(?:[0-9a-fA-F]{2})*$", "maxLength": 20000 },
+        "gas": { "$ref": "#/$defs/positiveUint" },
+        "fees": { "$ref": "#/$defs/fees" },
+        "nonce": { "$ref": "#/$defs/uint" }
+      }
+    },
     "step": {
       "oneOf": [
         { "$ref": "#/$defs/nativeTransfer" },
-        { "$ref": "#/$defs/erc20Transfer" }
+        { "$ref": "#/$defs/erc20Transfer" },
+        { "$ref": "#/$defs/contractCall" }
       ]
     }
   }

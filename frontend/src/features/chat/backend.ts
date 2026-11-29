@@ -55,6 +55,8 @@ export function progressLabel(event: Record<string, unknown>): string | undefine
       return Number(event["steps"]) > 0 ? `Planned ${event["steps"]} step(s)` : "Writing the answer";
     case "step":
       return `Step ${Number(event["index"]) + 1} of ${event["total"]}${event["state"] === "started" ? "" : event["state"] === "failed" ? " failed" : " done"}`;
+    case "reviewing":
+      return "Reviewing transaction intent";
     case "answering":
       return "Writing the answer";
     case "resumed":
@@ -90,7 +92,7 @@ function replyContent(final: ServerMessage, warning: string | undefined): Messag
 }
 
 /** The API host over the WebSocket (VITE_CHAT_MODE=live). Every call is scoped to the signed-in user by the server. */
-export function createLiveChatBackend(socket: Pick<RealtimeClient, "request" | "onPush" | "onConnection" | "connected">, upload?: ChatBackend["upload"]): ChatBackend {
+export function createLiveChatBackend(socket: Pick<RealtimeClient, "request" | "onPush" | "onConnection" | "connected">, upload?: ChatBackend["upload"], events?: { onTicketReady?: (id: string, chatId: string) => void; onSimulationReady?: (id: string, chatId: string) => void }): ChatBackend {
   return {
     ...(upload ? { upload } : {}),
     async advancedMode() {
@@ -201,7 +203,10 @@ export function createLiveChatBackend(socket: Pick<RealtimeClient, "request" | "
                 onAccepted?.(turnId, traceAvailable);
                 if (signal.aborted) stop();
               } else if (m.type === "chat.status") {
-                const label = progressLabel(m["event"] as Record<string, unknown>);
+                const event = m["event"] as Record<string, unknown>;
+                if (event?.type === 'ticket_ready' && typeof event.ticketId === 'string') events?.onTicketReady?.(event.ticketId, conversationId);
+                if (event?.type === 'simulation_ready' && typeof event.simulationId === 'string') events?.onSimulationReady?.(event.simulationId, conversationId);
+                const label = progressLabel(event);
                 if (label) onProgress?.(label);
               } else if (m.type === "chat.warning") {
                 warning = String(m["message"]);

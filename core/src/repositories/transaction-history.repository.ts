@@ -1,3 +1,4 @@
+import type { ExecutionStepStatus, ExecutionTicketStatus } from '../domain/execution-ticket.js';
 import { query, transaction } from '../db/index.js';
 
 /**
@@ -26,8 +27,8 @@ export interface ListTransactionsInput {
 
 export interface TransactionStep {
   readonly stepIndex: number;
-  readonly txHash: string;
-  readonly status: 'submitted' | 'confirmed' | 'reverted' | 'mismatch';
+  readonly txHash: string | null;
+  readonly status: ExecutionStepStatus;
   readonly blockNumber: string | null;
   readonly nonce: number | null;
   readonly reasonCode: string | null;
@@ -39,7 +40,7 @@ export interface TransactionRecord {
   readonly ticketId: string;
   readonly sessionId: string;
   readonly requestId: string;
-  readonly status: 'awaiting_approval' | 'approved' | 'executing' | 'succeeded' | 'failed' | 'rejected' | 'expired';
+  readonly status: ExecutionTicketStatus;
   readonly chainId: number;
   readonly account: { readonly type: string; readonly address: string };
   readonly intentHash: string;
@@ -129,7 +130,7 @@ const LIST_STEPS = `
     FROM execution_trxn_reference ref
     JOIN trxn_status s ON s.id = ref.trxn_id
    WHERE ref.execution_id IN (SELECT value FROM json_each(@ticketIds))
-     AND s.tx_hash IS NOT NULL
+     AND (s.tx_hash IS NOT NULL OR s.status IN ('awaiting_wallet', 'skipped', 'failed'))
    ORDER BY ref.execution_id, ref.step_index`;
 
 export const transactionHistoryRepository: TransactionHistoryRepository = {

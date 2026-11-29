@@ -8,6 +8,7 @@ import { compactAmount, describeRequest } from '../transaction.js';
 import type { Ticket, TicketUpdate, TransactionRequest } from '../types.js';
 
 const panel = vi.hoisted(() => ({ update: undefined as TicketUpdate | undefined, address: '' }));
+vi.mock('../../wallet/wagmi', () => ({ wagmiConfig: undefined }));
 vi.mock('wagmi', () => ({
   useConnection: () => ({ address: panel.address }),
   useConnectors: () => [],
@@ -59,7 +60,7 @@ const ticket: Ticket = {
 };
 
 test('reviews native, token and contract requests in expandable cards with executable step mapping', () => {
-  const html = renderToStaticMarkup(<TransactionSteps ticket={ticket} records={[]} />);
+  const html = renderToStaticMarkup(<TransactionSteps ticket={ticket} records={[{ stepIndex: 1, status: 'confirmed', txHash: null, blockNumber: '12', nonce: 1, reasonCode: null }]} />);
   expect(html.match(/<details class="transaction-step"/g)).toHaveLength(3);
   expect(html).toContain('Send 1 ETH');
   expect(html).toContain('Token recipient');

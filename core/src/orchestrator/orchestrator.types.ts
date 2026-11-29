@@ -42,7 +42,7 @@ export interface StepInput {
 }
 
 export interface PostPolicyInput extends StepInput {
-  /** resolvedIntent cut to steps 1..stepIndex: the intent the report describes. */
+  /** Full final candidate. stepIndex is its last step, whose cumulative report covers the entire batch. */
   readonly cumulativeIntent: ExecutionIntent;
   /** Passed through untouched, including reason codes and notices. */
   readonly report: SimulationReport;
@@ -57,9 +57,10 @@ export interface AccessLayer {
 }
 
 export interface PolicyEngine {
-  /** Evaluates limits over the complete resolved prompt before step processing. */
+  /** Aggregate limits over the supplied candidate; prepare() supplies the final surviving subset. */
   evaluatePreBatch?(intent: ExecutionIntent, context: HostContext): Promise<Decision>;
   evaluatePreSimulation(input: StepInput, context: HostContext): Promise<PrePolicyDecision>;
+  /** Batch-level post-policy, called once after every candidate step has simulated successfully. */
   evaluatePostSimulation(input: PostPolicyInput, context: HostContext): Promise<Decision>;
 }
 

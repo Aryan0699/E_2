@@ -50,6 +50,7 @@ export type RunnerProgress =
 
 export type RunnerOutcome =
   | { readonly outcome: 'succeeded'; readonly ticket: Ticket }
+  | { readonly outcome: 'submitted'; readonly ticket: Ticket }
   | { readonly outcome: 'paused' }
   /** The chain said no (reverted, or the wallet sent something else); `ticket.reasonCode` says why. */
   | { readonly outcome: 'failed'; readonly ticket: Ticket }
@@ -75,10 +76,10 @@ export function pendingKey(ticketId: string, stepIndex: number): string {
 /**
  * Approves (if needed) and sends every remaining step in order, one at a time:
  *
- *   approve(intentHash) → for N = executedSteps+1 … stepCount:
- *     already submitted?        → just wait for the chain (never send again)
+ *   for each undecided transaction:
+ *     already submitted?        → skip to the next undecided item (never send again)
  *     hash kept from a reload?  → report it (never send again)
- *     otherwise                 → switch chain → wallet sends request N unchanged → keep hash → report → wait
+ *     otherwise                 → switch chain → wallet sends request N unchanged → keep hash → report → continue
  *
  * Safe to call again after any stop: it picks up where the ticket is. The backend decides what counts; this only
  * drives the wallet and reports what it sent.
@@ -94,12 +95,19 @@ export async function runTicket(start: TicketUpdate, deps: RunnerDependencies): 
   if (!connected || connected.toLowerCase() !== expected.toLowerCase()) return { outcome: 'wrong_account', expected };
 
   while (true) {
+    if (wallet.account()?.toLowerCase() !== expected.toLowerCase()) return { outcome: 'wrong_account', expected };
+    const refreshed = await api.getTicket(ticketId);
+    if (!refreshed.ok) return { outcome: 'refused', code: refreshed.code };
+    current = refreshed;
     const { ticket } = current;
     if (ticket.status === 'succeeded') return { outcome: 'succeeded', ticket };
     if (ticket.status === 'failed') return { outcome: 'failed', ticket };
     if (FINAL_STATUSES.has(ticket.status)) return { outcome: 'refused', code: ticket.status, ticket };
 
-    const stepIndex = ticket.executedSteps + 1;
+    const nextRequest = ticket.transactionRequests.find((request) => !current.steps.some((step) =>
+      step.stepIndex === request.stepIndex && ['submitted', 'confirmed', 'skipped', 'failed', 'reverted', 'mismatch'].includes(step.status)));
+    if (!nextRequest) return { outcome: 'submitted', ticket };
+    const stepIndex = nextRequest.stepIndex;
     const request = ticket.transactionRequests[stepIndex - 1];
     if (!request) return { outcome: 'refused', code: 'invalid_state', ticket };
     const key = pendingKey(ticketId, stepIndex);
@@ -127,9 +135,7 @@ export async function runTicket(start: TicketUpdate, deps: RunnerDependencies): 
           try {
             await wallet.switchChain(request.chainId);
           } catch (error) {
-            return isUserRejection(error)
-              ? rejectInWallet(api, ticketId)
-              : { outcome: 'uncertain_broadcast', stepIndex, error };
+            return { outcome: 'preflight_failed', stepIndex, error };
           }
         }
         if (deps.reviewSignal?.aborted) return { outcome: 'paused' };
@@ -158,14 +164,15 @@ export async function runTicket(start: TicketUpdate, deps: RunnerDependencies): 
           await api.releaseClaim(ticketId, stepIndex, attemptId).catch(() => undefined);
           return { outcome: 'refused', code: authorization.code };
         }
-        if (deps.reviewSignal?.aborted) return { outcome: 'paused' };
         progress({ phase: 'waiting_for_wallet', stepIndex });
         try {
           txHash = await wallet.sendTransaction(params);
         } catch (error) {
           if (isUserRejection(error)) {
             const rejected = await api.releaseClaim(ticketId, stepIndex, attemptId, true).catch(() => undefined);
-            return { outcome: 'rejected_in_wallet', ...(rejected?.ok ? { ticket: rejected.ticket } : {}) };
+            if (!rejected?.ok) return { outcome: 'refused', code: rejected && !rejected.ok ? rejected.code : 'release_failed' };
+            current = rejected;
+            continue;
           }
           // Ambiguous/interrupted error after claim: do NOT release or auto-resend.
           return { outcome: 'uncertain_broadcast', stepIndex, error };
@@ -181,16 +188,8 @@ export async function runTicket(start: TicketUpdate, deps: RunnerDependencies): 
       pending.remove(key);
     }
 
-    progress({ phase: 'confirming', stepIndex, txHash });
-    // Only a notice about this very hash counts: an older notice (an earlier attempt) must not end this one.
-    const aboutThis = (update: TicketUpdate) =>
-      update.notice?.stepIndex === stepIndex && update.notice.txHash.toLowerCase() === txHash.toLowerCase();
-    if (deps.reviewSignal?.aborted) return { outcome: 'paused' };
-    const next = await deps.waitFor((update) =>
-      update.ticket.executedSteps >= stepIndex || FINAL_STATUSES.has(update.ticket.status) || aboutThis(update));
-    if (!next || deps.reviewSignal?.aborted) return { outcome: 'paused' };
-    current = next; 
-    if (aboutThis(current) && current.ticket.executedSteps < stepIndex) return { outcome: 'not_for_ticket', stepIndex };
+    // Hash acknowledgement releases wallet ownership; receipts settle independently.
+
   }
 }
 
@@ -213,15 +212,6 @@ async function report(
     if (attempt < attempts) await sleep(Math.min(8_000, 500 * 2 ** (attempt - 1)));
   }
   return 'unreachable';
-}
-
-async function rejectInWallet(api: ExecutionApi, ticketId: string): Promise<RunnerOutcome> {
-  try {
-    const rejected = await api.reject(ticketId, 'wallet_rejected');
-    return { outcome: 'rejected_in_wallet', ...(rejected.ok ? { ticket: rejected.ticket } : {}) };
-  } catch {
-    return { outcome: 'rejected_in_wallet' };
-  }
 }
 
 /** EIP-1193 user rejection (code 4001), as viem/Wagmi wrap it, anywhere in the cause chain. */

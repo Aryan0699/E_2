@@ -130,7 +130,7 @@ export function TransactionSteps({ ticket, records, waitingForWalletStep }: {
                 </details>
               </details>
               {failedSimulation && simulated.reasonCode && <p className="warn step-status">{reasonText(simulated.reasonCode)}</p>}
-              <StepState record={record} done={request.stepIndex <= ticket.executedSteps} terminal={terminal}
+              <StepState record={record} done={record?.status === 'confirmed'} terminal={terminal}
                 waitingForWallet={waitingForWalletStep === request.stepIndex} />
             </li>
           );
@@ -171,6 +171,9 @@ function StepState({ record, done, waitingForWallet, terminal }: {
 }) {
   if (!record) return <div className="muted step-status">{done ? 'Confirmed' : terminal ? 'Not sent' : 'Not sent yet'}</div>;
   const label = {
+    prepared: 'Not sent yet',
+    skipped: 'Skipped — not sent',
+    failed: 'Failed',
     claiming: terminal ? 'Not sent' : 'Preparing wallet request',
     signing: terminal ? 'Broadcast unconfirmed' : waitingForWallet ? 'Waiting for wallet confirmation…' : 'Broadcast status uncertain — check your wallet activity',
     submitted: 'Sent, waiting for the chain…',

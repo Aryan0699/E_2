@@ -60,6 +60,9 @@ export const chatHistoryRepository: ChatHistoryRepository = {
       if (!owned) return { kind: 'not_found' };
 
       const p = { sessionId, userId };
+      execute('DELETE FROM reference_origins WHERE session_id = @sessionId AND user_id = @userId', p);
+      if (includeTransactions) execute('DELETE FROM transaction_attempts WHERE session_id = @sessionId AND user_id = @userId', p);
+      else execute("UPDATE transaction_attempts SET status = 'abandoned' WHERE session_id = @sessionId AND user_id = @userId AND status <> 'published'", p);
 
       // ── Chat logs, children first ──
       const steps = execute(

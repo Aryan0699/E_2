@@ -67,7 +67,7 @@ export function createMinimalRuntime(opts: {
           flowLog("minimal-wallet", host, "run.created", { run: runId.slice(0, 8), history: history.length });
         }
         store.appendMessage(sessionId, "user", text, runId, host.turnId);
-        const result = await opts.agent.execute({ request, history, clarifications, host, options });
+        const result = await opts.agent.execute({ request, history, clarifications, host, options, taskId: runId });
         flowLog("minimal-wallet", host, "run.result", { run: runId.slice(0, 8), status: result.status });
         if (options.signal.aborted) return finish(sessionId, runId, { status: "cancelled", text: "Stopped. Check Activity before retrying any transaction." }, host.turnId);
         if (result.status !== "waiting") return finish(sessionId, runId, result, host.turnId);

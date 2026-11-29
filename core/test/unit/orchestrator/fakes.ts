@@ -219,3 +219,26 @@ export class Harness {
 }
 
 export const WRONG_HASH = `0x${'ab'.repeat(32)}` as IntentHash;
+
+/** A deterministic fork that rejects selected original transactions and binds every report to its current candidate. */
+export function partialFixture(steps: unknown, failedPositions: readonly number[]) {
+  const harness = new Harness();
+  const intent = ExecutionIntentSchema.parse({ ...RESOLVED, steps });
+  const failed = new Set(failedPositions.map((position) => JSON.stringify(intent.steps[position - 1])));
+  harness.resolve = () => structuredClone(intent);
+  harness.runStep = (index) => {
+    const active = harness.openedWith.at(-1)!;
+    const rejected = failed.has(JSON.stringify(active.steps[index - 1]));
+    const size = rejected ? active.steps.length : index;
+    const report = reportFor(size, { intentHash: hashExecutionIntent(active) });
+    return { ...report, outcome: { allSucceeded: !rejected, failedStep: rejected ? index : null },
+      steps: report.steps.map((step, offset) => ({ ...step, kind: active.steps[offset]!.kind,
+        status: offset >= index ? 'not_run' as const : rejected && offset === index - 1 ? 'rejected' as const : 'success' as const,
+        reasonCode: rejected && offset === index - 1 ? 'not_enough_eth' : null,
+        plainNativeRecipient: active.steps[offset]!.kind === 'native_transfer'
+          && active.steps[offset]!.to.toLowerCase() !== active.account.address.toLowerCase(),
+      })),
+    };
+  };
+  return { harness, intent };
+}
