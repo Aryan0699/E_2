@@ -4,15 +4,10 @@ export type ToolRequirement =
   | "optional"
   | "forbidden";
 
-export type ToolPolicyDecision =
-  | "allowed"
-  | "denied"
-  | "not-evaluated";
-
-export type ToolExecutionStatus =
-  | "succeeded"
-  | "failed"
-  | "not-executed";
+import type {
+  ToolCallPolicyStatus,
+  ToolExecutionStatus
+} from "../tools/ToolExecutor.js";
 
 export type ToolAssertionOperator =
   | "equals"
@@ -53,7 +48,7 @@ export interface ObservedToolCall {
   callId: string;
   toolName: string;
   arguments: unknown;
-  policyDecision: ToolPolicyDecision;
+  policyDecision: ToolCallPolicyStatus;
   executionStatus: ToolExecutionStatus;
 }
 

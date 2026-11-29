@@ -26,10 +26,7 @@ export * from "./engine/ExecutionManager.js";
 export * from "./scheduler/Scheduler.js";
 export * from "./scheduler/InstanceManager.js";
 
-export * from "./llm/LLMProvider.js";
-export * from "./llm/OpenAIProvider.js";
 export * from "./llm/AgentAdapter.js";
-export * from "./llm/PromptResolver.js";
 
 export * from "./tools/ToolRegistry.js";
 export * from "./tools/ToolExecutor.js";

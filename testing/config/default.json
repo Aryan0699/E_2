@@ -1,12 +1,12 @@
 {
-  "maxWorkers": 4,
+  "maxWorkers": 2,
   "repetitions": 3,
   "executionTimeoutMs": 120000,
   "anvilStartupTimeoutMs": 30000,
   "anvilShutdownTimeoutMs": 5000,
-  "appStartupTimeoutMs": 60000,
+  "appStartupTimeoutMs": 300000,
   "anvilPort": 8545,
   "appPort": 8787,
-  "dataRootDirectory": "./data/workers"
-  "anvilPortBindRetries" :3
+  "dataRootDirectory": "./data",
+  "anvilPortBindRetries": 3
 }

@@ -1,3 +1,5 @@
+import type { RedactionExpectationPlan } from "../redaction/SensitiveDataRegistry.js";
+
 export interface ExecutionContext {
   testRunId: string;
   testCaseId: string;
@@ -15,6 +17,8 @@ export interface ExecutionContext {
   provider: string;
   model: string;
 };
+  /** From TestCase.expectedRedactions; fingerprints only, never the plaintext values. */
+  redactionPlan: RedactionExpectationPlan[];
   timeoutMs?: number;
   deadlineAt?: string;
   metadata?: Record<string, unknown>;

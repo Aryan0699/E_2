@@ -1,5 +1,6 @@
 import type { ChildProcess } from "node:child_process";
 import { execFile } from "node:child_process";
+import path from "node:path";
 import type { PlatformAdapter } from "./PlatformAdapter.js";
 
 export class WindowsPlatformAdapter implements PlatformAdapter {
@@ -40,5 +41,20 @@ export class WindowsPlatformAdapter implements PlatformAdapter {
         resolve();
       });
     });
+  }
+
+  /**
+   * Batch shims (npm, npx, ...) cannot be spawned without a shell on Windows, so
+   * non-.exe commands run through cmd.exe. taskkill /T still stops the whole tree.
+   */
+  resolveCommand(command: string, args: string[]): { command: string; args: string[] } {
+    if (/\.exe$/i.test(command)) {
+      return { command, args };
+    }
+    return { command: "cmd.exe", args: ["/d", "/s", "/c", command, ...args] };
+  }
+
+  virtualEnvPython(venvDirectory: string): string {
+    return path.join(venvDirectory, "Scripts", "python.exe");
   }
 }

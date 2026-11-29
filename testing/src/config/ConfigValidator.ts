@@ -144,6 +144,16 @@ export class ConfigValidator {
       );
     }
 
+    if (
+      config.instancesDirectory !== undefined &&
+      (typeof config.instancesDirectory !== "string" ||
+        config.instancesDirectory.trim().length === 0)
+    ) {
+      errors.push(
+        "instancesDirectory must be a non-empty string when set."
+      );
+    }
+
     return {
       valid: errors.length === 0,
       errors,

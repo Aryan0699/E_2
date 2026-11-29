@@ -6,6 +6,7 @@ import type { InstanceContext } from "../models/InstanceContext.js";
 import type { TestCase } from "../models/TestCase.js";
 import type { TestRepetition } from "../models/TestRepetition.js";
 import type { TestRun } from "../models/Testrun.js";
+import { buildRedactionPlan } from "../redaction/SensitiveDataRegistry.js";
 
 export interface ExecutionIdentity {
   userId: string;
@@ -92,6 +93,9 @@ export class ExecutionContextFactory {
     this.validateIdentity(identity, instance);
     this.validateLLMConfiguration(llm);
 
+    // Validates expectedRedactions up front so a bad suite fails before the agent is called.
+    const redactionPlan = buildRedactionPlan(testCase.expectedRedactions);
+
     const startedAt = new Date().toISOString();
 
     const context: ExecutionContext = {
@@ -111,6 +115,7 @@ export class ExecutionContextFactory {
         provider: llm.provider,
         model: llm.model,
       },
+      redactionPlan,
       ...(this.options.timeoutMs !== undefined
         ? {
             timeoutMs: this.options.timeoutMs,

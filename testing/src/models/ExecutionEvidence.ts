@@ -1,3 +1,5 @@
+import type { StateSnapshot } from "./StateSnapshot.js";
+
 export interface ExecutionEvidence {
   id: string;
   testRunId: string;
@@ -11,6 +13,11 @@ export interface ExecutionEvidence {
   errors?: ExecutionErrorEvidence[];
   environment?: ExecutionEnvironmentEvidence;
   timing?: ExecutionTimingEvidence;
+  /** Actual state before (after baseline restore) and after the turn. */
+  state?: {
+    before: StateSnapshot;
+    after?: StateSnapshot;
+  };
 }
 
 export interface ToolCallEvidence {

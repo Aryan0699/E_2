@@ -94,27 +94,36 @@ export class ProcessManager {
       child.once("close", onClose);
       child.once("error", onError);
 
-      const timeout = setTimeout(() => {
+      let forced = false;
+      const force = () => {
+        if (forced || settled) {
+          return;
+        }
+        forced = true;
+        clearTimeout(timeout);
         void this.platformAdapter
           .terminateProcess(child, true)
           .catch((error: unknown) => {
+            // The process may have exited between the check and the kill.
+            if (child.exitCode !== null || child.signalCode !== null) {
+              finish();
+              return;
+            }
             finish(
               error instanceof Error
                 ? error
                 : new Error(String(error))
             );
           });
-      }, gracefulTimeoutMs);
+      };
 
+      const timeout = setTimeout(force, gracefulTimeoutMs);
+
+      // A graceful request can be refused (e.g. Windows console processes only
+      // accept taskkill /F); escalate to a forced stop instead of failing.
       void this.platformAdapter
         .terminateProcess(child, false)
-        .catch((error: unknown) => {
-          finish(
-            error instanceof Error
-              ? error
-              : new Error(String(error))
-          );
-        });
+        .catch(force);
     });
   }
 }

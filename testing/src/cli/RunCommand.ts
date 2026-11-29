@@ -1,21 +1,95 @@
+import { readFile } from "node:fs/promises";
+import type { TestCase } from "../models/TestCase.js";
+import { validateTestSuite } from "../engine/TestEngine.js";
 import type { CLICommandHandler, CLIOptions } from "./CLI.js";
 
-export interface TestRunExecutor {
-  execute(testCaseId?: string): Promise<void>;
+export interface RunRequest {
+  suitePath: string;
+  testCaseId?: string;
 }
 
+export interface TestRunExecutor {
+  execute(request: RunRequest): Promise<void>;
+}
 
 export class RunCommand implements CLICommandHandler {
   constructor(
-  private readonly testRunExecutor: TestRunExecutor
-) {}
+    private readonly testRunExecutor: TestRunExecutor
+  ) {}
+
   async execute(options: CLIOptions): Promise<void> {
-         if (
-              options.testCaseId !== undefined &&
-              options.testCaseId.trim().length === 0
-) {
-              throw new Error("Test case ID cannot be empty.");
-}
-        await this.testRunExecutor.execute(options.testCaseId);
+    if (!options.suitePath?.trim()) {
+      throw new Error("A test suite file is required: --run --suite <file.json>");
+    }
+
+    if (
+      options.testCaseId !== undefined &&
+      options.testCaseId.trim().length === 0
+    ) {
+      throw new Error("Test case ID cannot be empty.");
+    }
+
+    await this.testRunExecutor.execute({
+      suitePath: options.suitePath,
+      ...(options.testCaseId !== undefined ? { testCaseId: options.testCaseId } : {}),
+    });
   }
+}
+
+// ---------------------------------------------------------------------------
+// Suite file loading. Accepts { suiteName?, repetitions?, testCases: [...] } or a
+// bare array. Suite repetitions apply to cases that do not set their own.
+// Full field validation happens in TestEngine and ExecutionContextFactory.
+// ---------------------------------------------------------------------------
+
+
+export interface LoadedTestSuite {
+  suiteName: string;
+  testCases: TestCase[];
+}
+
+export async function loadTestSuite(
+  suitePath: string,
+  testCaseId?: string,
+): Promise<LoadedTestSuite> {
+  let parsed: unknown;
+  try {
+    // Strip a UTF-8 byte-order mark (Windows PowerShell 5.1 and some editors add one).
+    parsed = JSON.parse((await readFile(suitePath, "utf8")).replace(/^﻿/, ""));
+  } catch (error) {
+    throw new Error(`Cannot read test suite "${suitePath}": ${(error as Error).message}`);
+  }
+
+  const suite = Array.isArray(parsed) ? { testCases: parsed } : (parsed as Record<string, unknown>);
+  if (!suite || !Array.isArray(suite["testCases"])) {
+    throw new Error(`Test suite "${suitePath}" must contain a "testCases" array.`);
+  }
+
+  const suiteRepetitions = suite["repetitions"];
+  if (
+    suiteRepetitions !== undefined &&
+    (!Number.isSafeInteger(suiteRepetitions) || (suiteRepetitions as number) <= 0)
+  ) {
+    throw new Error("Suite repetitions must be a positive integer.");
+  }
+
+  let testCases = (suite["testCases"] as TestCase[]).map((testCase) => {
+    return testCase?.repetitions === undefined && suiteRepetitions !== undefined
+      ? { ...testCase, repetitions: suiteRepetitions as number }
+      : testCase;
+  });
+
+  validateTestSuite(testCases);
+
+  if (testCaseId !== undefined) {
+    testCases = testCases.filter((testCase) => testCase.id === testCaseId);
+    if (testCases.length === 0) {
+      throw new Error(`Test case "${testCaseId}" is not in suite "${suitePath}".`);
+    }
+  }
+
+  return {
+    suiteName: typeof suite["suiteName"] === "string" ? suite["suiteName"] : "suite",
+    testCases,
+  };
 }

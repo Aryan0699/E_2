@@ -76,6 +76,11 @@ export class AnvilSnapshotManager {
     return record;
   }
 
+  /** Forgets a worker's baseline so the slot can be reused by another test case. */
+  releaseBaseline(workerId: string): void {
+    this.baselines.delete(workerId);
+  }
+
   getBaseline(
     workerId: string
   ): AnvilSnapshotRecord | undefined {

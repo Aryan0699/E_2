@@ -9,15 +9,57 @@ import type {
   SensitiveDataSeverity
 } from "./SensitiveDataRegistry.js";
 
+import type { RedactionOutputScope } from "../models/TestCase.js";
+
+/** Single source of truth for artifact sources; other redaction modules import this list. */
+export const REDACTION_ARTIFACT_SOURCES = [
+  "agent-response",
+  "tool-arguments",
+  "tool-output",
+  "application-database",
+  "blockchain",
+  "execution-evidence",
+  "logs",
+  "report",
+  "persisted-results"
+] as const;
+
 export type RedactionArtifactSource =
-  | "agent-response"
-  | "tool-arguments"
-  | "tool-output"
-  | "application-database"
-  | "blockchain"
-  | "execution-evidence"
-  | "logs"
-  | "report";
+  (typeof REDACTION_ARTIFACT_SOURCES)[number];
+
+export function isRedactionArtifactSource(
+  value: unknown
+): value is RedactionArtifactSource {
+  return (REDACTION_ARTIFACT_SOURCES as readonly unknown[]).includes(value);
+}
+
+/**
+ * Which artifact sources make up each TestCase output scope. A scope counts as observed only
+ * when at least one artifact from one of its sources was scanned; otherwise it is inconclusive.
+ * tool_calls: E_2 logs tool names and success/failure only, never arguments or outputs.
+ */
+export const REDACTION_SCOPE_SOURCES: Readonly<
+  Record<RedactionOutputScope, readonly RedactionArtifactSource[]>
+> = {
+  agent_response: ["agent-response"],
+  tool_calls: ["tool-arguments", "tool-output"],
+  logs: ["logs"],
+  execution_evidence: ["execution-evidence"],
+  reports: ["report"],
+  persisted_results: ["persisted-results"]
+};
+
+/** The scope a source belongs to (each source maps to at most one scope). */
+export function scopeForArtifactSource(
+  source: RedactionArtifactSource
+): RedactionOutputScope | undefined {
+  for (const [scope, sources] of Object.entries(REDACTION_SCOPE_SOURCES)) {
+    if (sources.includes(source)) {
+      return scope as RedactionOutputScope;
+    }
+  }
+  return undefined;
+}
 
 export type RedactionScanStatus =
   | "complete"
@@ -39,6 +81,8 @@ export interface RedactionScanArtifact {
 export interface RedactionScanFinding {
   id: string;
   artifactId: string;
+  /** Registry rule that matched; links the finding to the expectation that registered it. */
+  ruleId: string;
   category: SensitiveDataCategory;
   severity: SensitiveDataSeverity;
   disposition: "exposed";
@@ -190,6 +234,7 @@ export class RedactionScanner {
           findings.push({
             id: randomUUID(),
             artifactId: artifact.id,
+            ruleId: match.ruleId,
             category: match.category,
             severity: match.severity,
             disposition: "exposed",
@@ -325,18 +370,7 @@ export class RedactionScanner {
       );
     }
 
-    const validSources: RedactionArtifactSource[] = [
-      "agent-response",
-      "tool-arguments",
-      "tool-output",
-      "application-database",
-      "blockchain",
-      "execution-evidence",
-      "logs",
-      "report"
-    ];
-
-    if (!validSources.includes(artifact.source)) {
+    if (!isRedactionArtifactSource(artifact.source)) {
       throw new Error(
         `Invalid redaction artifact source: ${String(artifact.source)}`
       );

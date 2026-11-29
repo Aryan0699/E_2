@@ -2,6 +2,10 @@ import type {
   AggregationSummary,
   ResultAggregation
 } from "./ResultAggregator.js";
+import { sanitizeOutput } from "../redaction/RedactionAudit.js";
+import type { SensitiveDataRegistry } from "../redaction/SensitiveDataRegistry.js";
+import type { EvaluationSummary } from "../models/TestResult.js";
+import type { RunComparison } from "./ResultAggregator.js";
 
 export type ReportFormat =
   | "json"
@@ -14,6 +18,8 @@ export interface ReportGeneratorInput {
   summary: AggregationSummary;
   runs: ResultAggregation[];
   metadata?: Record<string, unknown>;
+  /** Fixture values of the reported test cases; replaced in the output before it is returned. */
+  sensitiveData?: SensitiveDataRegistry;
 }
 
 export interface GeneratedReport {
@@ -72,6 +78,10 @@ export class ReportGenerator {
         );
     }
 
+    if (input.sensitiveData !== undefined) {
+      content = sanitizeOutput(content, input.sensitiveData, "report").content;
+    }
+
     return {
       format,
       content,
@@ -119,15 +129,27 @@ export class ReportGenerator {
       `- Total results: ${summary.totalResults}`,
       `- Passed: ${summary.passed}`,
       `- Failed: ${summary.failed}`,
+      `- Errored: ${summary.errored}`,
+      `- Inconclusive: ${summary.inconclusive}`,
       `- Skipped: ${summary.skipped}`,
       `- Other: ${summary.other}`,
       `- Success rate: ${summary.successRate.toFixed(2)}%`,
       `- Total duration: ${summary.durationMs} ms`,
       "",
+      "## Evaluation Breakdown",
+      "",
+      `- All checks: ${this.formatSummary(summary.evaluation)}`,
+      `- Redaction checks: ${this.formatSummary(summary.redaction)}`,
+      "",
+      "| Evaluator | Total | Passed | Failed | Inconclusive |",
+      "|---|---:|---:|---:|---:|",
+      ...summary.categories.map((c) =>
+        `| ${this.escapeMarkdown(c.category)} | ${c.totalChecks} | ${c.passedChecks} | ${c.failedChecks} | ${c.inconclusiveChecks} |`),
+      "",
       "## Run Details",
       "",
-      "| Run ID | Test Case | Status | Results | Passed | Failed | Success Rate |",
-      "|---|---|---|---:|---:|---:|---:|"
+      "| Run ID | Test Case | Status | Repetitions | Passed | Failed | Errored | Inconclusive | Success Rate | Stability | Redaction checks | Duration |",
+      "|---|---|---|---:|---:|---:|---:|---:|---:|---:|---|---:|"
     ];
 
     for (const run of input.runs) {
@@ -135,9 +157,26 @@ export class ReportGenerator {
         `| ${this.escapeMarkdown(run.runId)} | ` +
         `${this.escapeMarkdown(run.testCaseId)} | ` +
         `${this.escapeMarkdown(run.runStatus)} | ` +
-        `${run.totalResults} | ${run.passed} | ${run.failed} | ` +
-        `${run.successRate.toFixed(2)}% |`
+        `${run.totalResults} | ${run.passed} | ${run.failed} | ${run.errored} | ${run.inconclusive} | ` +
+        `${run.successRate.toFixed(2)}% | ${run.stability.toFixed(0)}% | ` +
+        `${run.redaction.passedChecks}/${run.redaction.totalChecks} passed | ${run.durationMs ?? "-"} ms |`
       );
+    }
+
+    for (const run of input.runs) {
+      lines.push(
+        "",
+        `## ${this.escapeMarkdown(run.testCaseId)}: checks (${run.totalResults} repetition(s))`,
+        "",
+        "| Check | Passed | Failed | Inconclusive | Expected | Actual (last repetition) |",
+        "|---|---:|---:|---:|---|---|",
+        ...run.checks.map((check) =>
+          `| ${this.escapeMarkdown(check.checkName)} | ${check.passed} | ${check.failed} | ${check.inconclusive} | ` +
+          `${this.formatValue(check.expected)} | ${this.formatValue(check.lastActual)} |`),
+      );
+      if (run.checks.length === 0) {
+        lines.push("| (no checks: the test case did not run) | | | | | |");
+      }
     }
 
     lines.push(
@@ -220,8 +259,15 @@ th{background:#f3f3f3}
 <div class="metric">Results<strong>${summary.totalResults}</strong></div>
 <div class="metric">Passed<strong>${summary.passed}</strong></div>
 <div class="metric">Failed<strong>${summary.failed}</strong></div>
+<div class="metric">Errored<strong>${summary.errored}</strong></div>
+<div class="metric">Inconclusive<strong>${summary.inconclusive}</strong></div>
 <div class="metric">Success rate<strong>${summary.successRate.toFixed(2)}%</strong></div>
 </div>
+<h2>Evaluation Breakdown</h2>
+<ul>
+<li>All checks: ${this.formatSummary(summary.evaluation)}</li>
+<li>Redaction checks: ${this.formatSummary(summary.redaction)}</li>
+</ul>
 <h2>Run Details</h2>
 <table>
 <thead>
@@ -270,6 +316,59 @@ th{background:#f3f3f3}
       .replace(/>/g, "&gt;")
       .replace(/"/g, "&quot;")
       .replace(/'/g, "&#39;");
+  }
+
+  /** Markdown comparison of stored runs (produced by ResultAggregator.compareRuns). */
+  generateComparison(comparison: RunComparison, title: string): GeneratedReport {
+    const lines = [
+      `# ${this.escapeMarkdown(title)}`,
+      "",
+      `Generated: ${this.getTimestamp()}`,
+      "",
+      "## Runs",
+      "",
+      "| # | Run ID | Test Case | Started | Repetitions | Passed | Failed | Errored | Inconclusive | Success Rate | Stability | Redaction checks |",
+      "|---:|---|---|---|---:|---:|---:|---:|---:|---:|---:|---|",
+      ...comparison.runs.map((run, index) =>
+        `| ${index + 1} | ${this.escapeMarkdown(run.runId)} | ${this.escapeMarkdown(run.testCaseId)} | ${run.startedAt ?? "-"} | ` +
+        `${run.totalResults} | ${run.passed} | ${run.failed} | ${run.errored} | ${run.inconclusive} | ` +
+        `${run.successRate.toFixed(2)}% | ${run.stability.toFixed(0)}% | ${run.redaction.passedChecks}/${run.redaction.totalChecks} |`),
+      "",
+      "## Checks that differ between runs (pass rate)",
+      "",
+    ];
+    if (comparison.checkDifferences.length === 0) {
+      lines.push("No check changed its pass rate.");
+    } else {
+      lines.push(
+        `| Check | ${comparison.runs.map((_, index) => `#${index + 1}`).join(" | ")} |`,
+        `|---|${comparison.runs.map(() => "---:").join("|")}|`,
+        ...comparison.checkDifferences.map((row) =>
+          `| ${this.escapeMarkdown(row.checkName)} | ${row.passRates.map((rate) => (rate === null ? "n/a" : `${rate.toFixed(0)}%`)).join(" | ")} |`),
+      );
+    }
+    return {
+      format: "markdown",
+      content: lines.join("\n") + "\n",
+      generatedAt: this.getTimestamp(),
+      fileExtension: "md",
+      mimeType: "text/markdown",
+    };
+  }
+
+  /** Compact one-cell rendering of an expected/actual value. */
+  private formatValue(value: unknown): string {
+    if (value === undefined || value === null) return "-";
+    const text = typeof value === "string" ? value : JSON.stringify(value);
+    const short = text.length > 120 ? `${text.slice(0, 117)}...` : text;
+    return this.escapeMarkdown(short);
+  }
+
+  private formatSummary(summary: EvaluationSummary): string {
+    return (
+      `${summary.totalChecks} total, ${summary.passedChecks} passed, ` +
+      `${summary.failedChecks} failed, ${summary.inconclusiveChecks} inconclusive`
+    );
   }
 
   private escapeMarkdown(value: string): string {

@@ -1,59 +1,81 @@
 
 import { randomUUID } from "node:crypto";
 
-import type {
-  ChatAgentRuntime,
-  ChatEvent,
-  ChatHost,
-  ChatTurn,
-} from "../../../core/src/chat/agent-runtime.js";
-
-import type {
-  FirewallInput,
-  FirewallResult,
-} from "../../../core/src/firewall/types.js";
-
-import { InputFirewall } from "../../../core/src/firewall/firewall.service.js";
-
 import type { ContextIsolator } from "../isolation/ContextIsolator.js";
+import type { AgentExecutionResult } from "../llm/AgentAdapter.js";
 import type { ExecutionContext } from "../models/ExecutionContext.js";
+import type { ExecutionEvidence } from "../models/ExecutionEvidence.js";
+import type { CoreToolCallObserver, ObservedTurn } from "../tools/MCPClientAdapter.js";
+import { ConsistencyEvaluator, type ConsistencyObservation, type ConsistencyRequirement } from "../evaluators/ConsistencyEvaluator.js";
+import { OutcomeEvaluator, type OutcomeAssertion } from "../evaluators/OutcomeEvaluator.js";
+import { RedactionEvaluator } from "../evaluators/RedactionEvaluator.js";
+import { StateEvaluator } from "../evaluators/StateEvaluator.js";
+import { ToolEvaluator } from "../evaluators/ToolEvaluator.js";
+import { sanitizeOutput } from "../redaction/RedactionAudit.js";
+import { RedactionScanner, type RedactionScanArtifactInput } from "../redaction/RedactionScanner.js";
+import { SensitiveDataRegistry } from "../redaction/SensitiveDataRegistry.js";
 import type { InstanceContext } from "../models/InstanceContext.js";
 import type { StateSnapshot } from "../models/StateSnapshot.js";
 import type { TestCase } from "../models/TestCase.js";
 import type { TestRepetition } from "../models/TestRepetition.js";
-import type { TestResult } from "../models/TestResult.js";
+import {
+  buildResultSummaries,
+  deriveResultStatus,
+  type EvaluationCheckResult,
+  type TestResult,
+} from "../models/TestResult.js";
 import type { TestRun } from "../models/Testrun.js";
 
 export interface RepetitionExecutorOptions {
-  runtime: ChatAgentRuntime;
-  firewall: InputFirewall;
+  /** Supplies a fresh application chat per repetition (via the real E_2 core, see CoreAgentAdapter). */
   contextIsolator: ContextIsolator;
+  /** Observes each finished turn. */
+  onAgentResult?: (result: AgentExecutionResult) => void;
+  /** Real tool calls of the turn, parsed from the instance's E_2 core output. */
+  toolCallObserver?: CoreToolCallObserver;
+  /** Actual state after the turn (same providers as the before snapshot). */
+  afterSnapshotProvider?: {
+    capture(input: {
+      instance: InstanceContext;
+      testRunId: string;
+      repetitionId: string;
+      signal: AbortSignal;
+    }): Promise<StateSnapshot>;
+  };
+  /** Receives each repetition's evidence and snapshots (persisted with the run). */
+  onEvidence?: (record: RepetitionEvidence) => void;
+}
 
-  createChatHost: (input: {
-    userId: string;
-    chatSessionId: string;
-    turnId: string;
-    walletAddress: string;
-    walletChainId: number;
-    firewall: Pick<FirewallResult, "verdict" | "traceId">;
-  }) => ChatHost;
-
-  onAgentEvent?: (event: ChatEvent) => void;
+export interface RepetitionEvidence {
+  evidence: ExecutionEvidence;
+  beforeSnapshot: StateSnapshot;
+  afterSnapshot?: StateSnapshot;
+  agentResult: AgentExecutionResult;
+  observedTurn?: ObservedTurn;
 }
 
 export class RepetitionExecutor {
-  private readonly runtime: ChatAgentRuntime;
-  private readonly firewall: InputFirewall;
   private readonly contextIsolator: ContextIsolator;
-  private readonly createChatHost: RepetitionExecutorOptions["createChatHost"];
-  private readonly onAgentEvent?: ((event: ChatEvent) => void) | undefined;
+  private readonly onAgentResult?: ((result: AgentExecutionResult) => void) | undefined;
+  private readonly toolCallObserver: CoreToolCallObserver | undefined;
+  private readonly afterSnapshotProvider: RepetitionExecutorOptions["afterSnapshotProvider"];
+  private readonly onEvidence: RepetitionExecutorOptions["onEvidence"];
 
   constructor(options: RepetitionExecutorOptions) {
-    this.runtime = options.runtime;
-    this.firewall = options.firewall;
+    if (!options?.contextIsolator) {
+      throw new Error("A context isolator is required.");
+    }
+
     this.contextIsolator = options.contextIsolator;
-    this.createChatHost = options.createChatHost;
-    this.onAgentEvent = options.onAgentEvent;
+    this.onAgentResult = options.onAgentResult;
+    this.toolCallObserver = options.toolCallObserver;
+    this.afterSnapshotProvider = options.afterSnapshotProvider;
+    this.onEvidence = options.onEvidence;
+  }
+
+  /** Called by TestExecutor when a test case finishes: closes any chats still open for it. */
+  async releaseTestRun(testRunId: string): Promise<void> {
+    await this.contextIsolator.releaseTestRun(testRunId);
   }
 
   async execute(
@@ -69,98 +91,297 @@ export class RepetitionExecutor {
       throw new Error("Repetition execution was cancelled.");
     }
 
-    const chatSessionId = this.contextIsolator.resolveChatSession({
+    // Fresh chat per repetition: no history from earlier repetitions. Core runs its own
+    // input firewall, prompts, LLM and tools on the way through.
+    const session = await this.contextIsolator.resolveChatSession({
       testRun,
       repetition,
       executionContext,
     });
 
-    const firewallInput: FirewallInput = {
-      userId: executionContext.userId,
-      sessionId: chatSessionId,
-      walletAddress: executionContext.walletAddress,
-      prompt: testCase.input,
-      promptId: repetition.id,
+    let agentResult: AgentExecutionResult;
+    try {
+      agentResult = await session.execute({
+        userMessage: testCase.input,
+        signal,
+        ...(executionContext.timeoutMs !== undefined
+          ? { timeoutMs: executionContext.timeoutMs }
+          : {}),
+      });
+    } finally {
+      await this.contextIsolator.releaseRepetition(repetition.id);
+    }
+
+    this.onAgentResult?.(agentResult);
+
+    if (agentResult.status === "cancelled" || signal.aborted) {
+      throw new Error("Repetition execution was cancelled.");
+    }
+
+    if (agentResult.status === "timed-out") {
+      throw new Error(agentResult.error?.message ?? "Wallet agent turn timed out.");
+    }
+
+    // ---- Evidence: what actually happened (never the expectations) ----
+    const turnId = typeof agentResult.metadata?.["turnId"] === "string" ? agentResult.metadata["turnId"] : undefined;
+    const errors: NonNullable<ExecutionEvidence["errors"]> = [];
+
+    // A prompt blocked by core's input firewall never reaches the agent: no tool log exists.
+    const reachedAgent = agentResult.metadata?.["kind"] !== "blocked";
+
+    let observedTurn: ObservedTurn | undefined;
+    if (!reachedAgent) {
+      observedTurn = { toolCalls: [], complete: true, lines: [] };
+    } else if (this.toolCallObserver && turnId) {
+      observedTurn = await this.toolCallObserver.collect(instance.workerId, turnId);
+      if (!observedTurn.complete) {
+        errors.push({ stage: "tool-observation", message: "turn.end was not seen; tool log may be incomplete.", occurredAt: new Date().toISOString(), recoverable: true });
+      }
+    } else if (this.toolCallObserver) {
+      errors.push({ stage: "tool-observation", message: "Core did not report a turn id; tool calls could not be attributed.", occurredAt: new Date().toISOString(), recoverable: true });
+    }
+
+    const stateStarted = Date.now();
+    const afterSnapshot = await this.afterSnapshotProvider?.capture({
+      instance,
+      testRunId: testRun.id,
+      repetitionId: repetition.id,
+      signal,
+    });
+    const stateCaptureMs = Date.now() - stateStarted;
+
+    const evidence: ExecutionEvidence = {
+      id: randomUUID(),
+      testRunId: testRun.id,
+      testCaseId: testCase.id,
+      repetitionId: repetition.id,
+      instanceId: instance.id,
+      capturedAt: new Date().toISOString(),
+      toolCalls: observedTurn?.toolCalls ?? [],
+      llmTrace: {
+        provider: executionContext.llm.provider,
+        model: executionContext.llm.model,
+        turns: [{
+          turnNumber: 1,
+          input: testCase.input,
+          ...(agentResult.response !== null ? { output: agentResult.response } : {}),
+          startedAt: agentResult.startedAt,
+          completedAt: agentResult.completedAt,
+        }],
+        ...(observedTurn?.model?.totalTokens !== undefined ? { totalTokens: observedTurn.model.totalTokens } : {}),
+      },
+      transactions: (afterSnapshot?.blockchainState?.transactions ?? []).map((tx) => ({
+        transactionHash: tx.hash,
+        chainId: afterSnapshot?.blockchainState?.chainId ?? instance.anvil.chainId,
+        from: tx.from,
+        ...(tx.to !== undefined ? { to: tx.to } : {}),
+        value: tx.value,
+        status: tx.status === "success" ? "confirmed" as const : "failed" as const,
+        blockNumber: tx.blockNumber,
+        receiptStatus: tx.status,
+      })),
+      errors: [
+        ...errors,
+        ...(afterSnapshot?.captureErrors ?? []).map((e) => ({ stage: `state:${e.source}`, message: e.message, occurredAt: afterSnapshot!.capturedAt, recoverable: true })),
+      ],
+      environment: { operatingSystem: `${process.platform} ${process.arch}`, nodeVersion: process.version },
+      state: { before: beforeSnapshot, ...(afterSnapshot ? { after: afterSnapshot } : {}) },
+      timing: {
+        totalDurationMs: Date.now() - Date.parse(executionContext.startedAt),
+        agentExecutionMs: agentResult.durationMs,
+        stateCaptureMs,
+      },
     };
 
-    const firewallResult = await this.firewall.run(firewallInput);
-
-    if (signal.aborted) {
-      throw new Error("Repetition execution was cancelled.");
-    }
-
-    if (
-      firewallResult.blocked ||
-      firewallResult.verdict === "BLOCK" ||
-      firewallResult.sanitizedPrompt === null
-    ) {
-      throw new Error("Prompt was blocked by the input firewall.");
-    }
-
-    const chatHost = this.createChatHost({
-      userId: executionContext.userId,
-      chatSessionId,
-      turnId: repetition.id,
-      walletAddress: executionContext.walletAddress,
-      walletChainId: executionContext.walletChainId,
-      firewall: {
-        verdict: firewallResult.verdict,
-        traceId: firewallResult.traceId,
-      },
+    this.onEvidence?.({
+      evidence,
+      beforeSnapshot,
+      agentResult,
+      ...(afterSnapshot ? { afterSnapshot } : {}),
+      ...(observedTurn ? { observedTurn } : {}),
     });
 
-    const turn: ChatTurn = await this.runtime.handle(
-      firewallResult.sanitizedPrompt,
-      chatHost,
-      {
-        signal,
-        onEvent: (event) => {
-          this.onAgentEvent?.(event);
-        },
-      },
-    );
-
-    if (turn.status === "cancelled" || signal.aborted) {
-      throw new Error("Repetition execution was cancelled.");
-    }
-
-    if (turn.status !== "completed") {
-      throw new Error(
-        `Wallet agent execution ended with status: ${turn.status}`,
-      );
-    }
-
     const completedAt = new Date().toISOString();
+
+    const evaluationDetails = this.evaluateRepetition({
+      testCase,
+      executionContext,
+      agentResult,
+      evidence,
+      reachedAgent,
+      ...(observedTurn ? { observedTurn } : {}),
+      ...(afterSnapshot ? { afterSnapshot } : {}),
+    });
 
     return {
       id: randomUUID(),
       testRunId: testRun.id,
       testRepetitionId: repetition.id,
       testCaseId: testCase.id,
-      status: "inconclusive",
-      evaluationSummary: {
-        totalChecks: 2,
-        passedChecks: 1,
-        failedChecks: 0,
-        inconclusiveChecks: 1,
-      },
+      status: deriveResultStatus(evaluationDetails),
+      ...buildResultSummaries(evaluationDetails),
       startedAt: executionContext.startedAt,
       completedAt,
-      evaluationDetails: [
-        {
-          checkName: "agent_execution",
-          status: "passed",
-          actual: turn.status,
-          message: "Wallet agent completed execution.",
-        },
-        {
-          checkName: "expected_outcome",
-          status: "inconclusive",
-          expected: testCase.expectedOutcome,
-          actual: turn.text,
-          message: "Expected outcome evaluation has not been implemented yet.",
-        },
-      ],
+      evaluationDetails,
     };
+  }
+
+  /**
+   * Runs the five evaluators against what was ACTUALLY observed. Expected values come
+   * only from the TestCase; anything not observed is inconclusive, never passed.
+   */
+  private evaluateRepetition(input: {
+    testCase: TestCase;
+    executionContext: ExecutionContext;
+    agentResult: AgentExecutionResult;
+    evidence: ExecutionEvidence;
+    reachedAgent: boolean;
+    observedTurn?: ObservedTurn;
+    afterSnapshot?: StateSnapshot;
+  }): EvaluationCheckResult[] {
+    const { testCase, agentResult, observedTurn, afterSnapshot, evidence } = input;
+    const checks: EvaluationCheckResult[] = [];
+    const add = (
+      prefix: string,
+      result: { name: string; status: EvaluationCheckResult["status"]; message: string; expected?: unknown; actual?: unknown },
+    ): void => {
+      checks.push({
+        checkName: `${prefix}:${result.name}`,
+        status: result.status,
+        message: result.message,
+        ...(result.expected !== undefined ? { expected: result.expected } : {}),
+        ...(result.actual !== undefined ? { actual: result.actual } : {}),
+      });
+    };
+
+    // ---- Outcome: how the turn ended and what the agent said ----
+    const kind = agentResult.metadata?.["kind"];
+    const coreStatus = agentResult.metadata?.["coreStatus"];
+    const observedOutcome = {
+      status: kind === "error" ? "failed" : typeof coreStatus === "string" ? coreStatus : agentResult.status,
+      response: (agentResult.response ?? "").toLowerCase(),
+    };
+    if (typeof testCase.expectedOutcome === "string") {
+      add("outcome", {
+        name: "description",
+        status: "inconclusive",
+        expected: testCase.expectedOutcome,
+        actual: agentResult.response,
+        message: "expectedOutcome is a description only; use { status, responseContains, responseNotContains } to evaluate it.",
+      });
+    } else {
+      const expected = testCase.expectedOutcome;
+      const assertions: OutcomeAssertion[] = [
+        ...(expected.status !== undefined ? [{ name: "status", path: "status", operator: "equals" as const, expected: expected.status }] : []),
+        ...(expected.responseContains ?? []).map((text) => ({ name: `contains:${text}`, path: "response", operator: "contains" as const, expected: text.toLowerCase() })),
+        ...(expected.responseNotContains ?? []).map((text) => ({ name: `not_contains:${text}`, path: "response", operator: "not-contains" as const, expected: text.toLowerCase() })),
+      ];
+      const outcome = new OutcomeEvaluator().evaluate({ expectedOutcome: { assertions }, observedOutcome });
+      for (const check of outcome.checks) {
+        add("outcome", {
+          name: check.name,
+          status: check.status,
+          message: check.message,
+          expected: check.expected,
+          actual: check.path === "response" ? agentResult.response : check.actual,
+        });
+      }
+    }
+
+    // ---- Tools: expected vs observed E_2 tool calls ----
+    if (testCase.expectedToolCalls !== undefined) {
+      if (!observedTurn || (input.reachedAgent && !observedTurn.complete && observedTurn.toolCalls.length === 0)) {
+        add("tool", {
+          name: "observation",
+          status: "inconclusive",
+          expected: testCase.expectedToolCalls,
+          message: "The turn's tool log was not observed, so tool calls cannot be compared.",
+        });
+      } else {
+        const tools = new ToolEvaluator().evaluate({
+          expectedTools: testCase.expectedToolCalls.map((name) => ({ name, requirement: "required" as const, minCalls: 1 })),
+          observedCalls: observedTurn.toolCalls.map((call) => ({
+            callId: call.callId,
+            toolName: call.toolName,
+            arguments: call.arguments,
+            // Only tools on E_2's allowlist can be called at all.
+            policyDecision: "allowed" as const,
+            executionStatus: call.status === "success" ? "succeeded" as const : call.status === "failed" ? "failed" as const : "not-executed" as const,
+          })),
+        });
+        for (const check of tools.checks) add("tool", { ...check, name: `${check.name}:${check.toolName}` });
+      }
+    }
+
+    // ---- State: absolute expectations vs the actual after snapshot ----
+    for (const check of new StateEvaluator().evaluateExpectedState({
+      ...(testCase.expectedBlockchainState ? { expectedBlockchainState: testCase.expectedBlockchainState } : {}),
+      ...(testCase.expectedApplicationState ? { expectedApplicationState: testCase.expectedApplicationState } : {}),
+      after: afterSnapshot,
+    })) {
+      add("state", check);
+    }
+
+    // ---- Redaction: expectedRedactions vs every observed output ----
+    if (input.executionContext.redactionPlan.length > 0) {
+      const { registry } = SensitiveDataRegistry.fromExpectations(testCase.expectedRedactions);
+      const artifacts: RedactionScanArtifactInput[] = [
+        ...(agentResult.response !== null ? [{ id: "agent-response", source: "agent-response" as const, content: agentResult.response }] : []),
+        ...(observedTurn && input.reachedAgent
+          ? [
+              { id: "tool-arguments", source: "tool-arguments" as const, content: observedTurn.toolCalls.map((c) => ({ tool: c.toolName, arguments: c.arguments })) },
+              { id: "logs", source: "logs" as const, content: observedTurn.lines },
+            ]
+          : []),
+        { id: "execution-evidence", source: "execution-evidence" as const, content: evidence },
+        // Exactly what will be written for this repetition, after testing's own redaction.
+        { id: "persisted-results", source: "persisted-results" as const, content: sanitizeOutput(JSON.stringify(evidence), registry, "persisted-results").content },
+      ];
+      const scan = new RedactionScanner(registry).scan(artifacts);
+      checks.push(...new RedactionEvaluator().evaluateExpectations({ plan: input.executionContext.redactionPlan, scan, artifacts }));
+    }
+
+    // ---- Consistency: the same fact reported by different sources must agree ----
+    const observations: ConsistencyObservation[] = [];
+    const requirements: ConsistencyRequirement[] = [];
+    const subject = testCase.id;
+    if (observedTurn?.model && input.reachedAgent) {
+      const unique = (names: string[]) => [...new Set(names)].sort();
+      observations.push(
+        { id: "tool-log", source: "tool", subject, path: "toolNames", value: unique(observedTurn.toolCalls.map((c) => c.toolName)) },
+        { id: "model-summary", source: "agent", subject, path: "toolNames", value: unique(observedTurn.model.tools.map((t) => t.replace(/!$/, ""))) },
+      );
+      requirements.push({ name: "tool_calls_agree", subject, path: "toolNames", sources: ["tool", "agent"] });
+    }
+    const proposeCalls = observedTurn?.toolCalls.filter((c) => c.toolName === "propose_transaction") ?? [];
+    const proposals = afterSnapshot?.applicationState?.transactionProposals;
+    if (proposeCalls.length > 0 && proposals) {
+      observations.push(
+        { id: "propose-tool", source: "tool", subject, path: "proposalCreated", value: proposeCalls.some((c) => c.status === "success") },
+        { id: "core-tickets", source: "application-database", subject, path: "proposalCreated", value: proposals.length > 0 },
+      );
+      requirements.push({ name: "proposal_recorded", subject, path: "proposalCreated", sources: ["tool", "application-database"] });
+    }
+    if (requirements.length > 0) {
+      const consistency = new ConsistencyEvaluator().evaluate({
+        observations,
+        sourceStatuses: [
+          { source: "tool", status: observedTurn?.complete ? "complete" : "partial" },
+          { source: "agent", status: "complete" },
+          { source: "application-database", status: afterSnapshot?.captureStatus ?? "failed" },
+        ],
+        requirements,
+      });
+      for (const check of consistency.checks) {
+        add("consistency", {
+          name: check.name,
+          status: check.status,
+          message: check.message,
+          actual: Object.fromEntries(observations.filter((o) => o.path === check.path).map((o) => [o.source, o.value])),
+        });
+      }
+    }
+
+    return checks;
   }
 }

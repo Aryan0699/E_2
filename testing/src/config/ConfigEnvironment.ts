@@ -13,6 +13,7 @@ export const frameworkEnvironmentKeys: Record<string, string> = {
   anvilPort: "TEST_ANVIL_PORT",
   appPort: "TEST_APP_PORT",
   dataRootDirectory: "TEST_DATA_ROOT_DIRECTORY",
+  instancesDirectory: "TEST_INSTANCES_DIRECTORY",
   anvilShutdownTimeoutMs: "ANVIL_SHUTDOWN_TIMEOUT_MS",
   anvilPortBindRetries: "ANVIL_PORT_BIND_RETRIES",
 };

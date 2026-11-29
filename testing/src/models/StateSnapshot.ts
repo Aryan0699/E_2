@@ -40,10 +40,20 @@ export interface ApplicationStateSnapshot {
     path: string;
     checksum?: string;
   };
+  /** E_2 execution tickets created in this repetition's chat (GET /chat/transactions). */
   transactionProposals: {
     id: string;
     status: string;
     createdAt?: string;
+    chainId?: number;
+    /** The transactions the ticket asks the user to sign (ticket.subscribe). */
+    requests?: {
+      chainId: number;
+      to: string;
+      /** Wei as a decimal string. */
+      value: string;
+      data: string;
+    }[];
   }[];
   chatSessions: {
     id: string;

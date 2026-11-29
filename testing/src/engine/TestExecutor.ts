@@ -6,7 +6,7 @@ import type { InstanceContext } from "../models/InstanceContext.js";
 import type { StateSnapshot } from "../models/StateSnapshot.js";
 import type { TestCase } from "../models/TestCase.js";
 import type { TestRepetition } from "../models/TestRepetition.js";
-import type { TestResult } from "../models/TestResult.js";
+import { buildResultSummaries, type TestResult } from "../models/TestResult.js";
 import type { TestRun } from "../models/Testrun.js";
 
 import type { StateIsolator } from "../isolation/StateIsolator.js";
@@ -161,12 +161,7 @@ export class TestExecutor {
       testRepetitionId: repetition.id,
       testCaseId: testCase.id,
       status: "error",
-      evaluationSummary: {
-        totalChecks: 0,
-        passedChecks: 0,
-        failedChecks: 0,
-        inconclusiveChecks: 0,
-      },
+      ...buildResultSummaries([]),
       startedAt,
       completedAt: new Date().toISOString(),
       evaluationDetails: [],

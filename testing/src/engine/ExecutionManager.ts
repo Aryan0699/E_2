@@ -47,7 +47,8 @@ export class ExecutionManager {
 ): Promise<TestRun[]> {
   const testRuns: TestRun[] = testCases.map((testCase) => {
     const testRunConfig: TestRunConfig = {
-      repetitions: frameworkConfig.repetitions,
+      // Precedence: test case > suite (applied by the suite loader) > framework config.
+      repetitions: testCase.repetitions ?? frameworkConfig.repetitions,
       maxWorkers: frameworkConfig.maxWorkers,
       resetStateBeforeEachRepetition: true,
       freshAgentContext: true

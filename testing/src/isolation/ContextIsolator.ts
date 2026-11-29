@@ -2,9 +2,14 @@
 import type { ExecutionContext } from "../models/ExecutionContext.js";
 import type { TestRepetition } from "../models/TestRepetition.js";
 import type { TestRun } from "../models/Testrun.js";
+import type {
+  AgentSession,
+  AgentSessionRequest,
+} from "../llm/AgentAdapter.js";
 
 export interface ContextIsolatorOptions {
-  createChatSession: (userId: string) => string;
+  /** Creates a NEW application chat (AgentAdapter.createSession), so it starts with no history. */
+  createChatSession: (request: AgentSessionRequest) => Promise<AgentSession>;
 }
 
 export interface ContextIsolationInput {
@@ -14,7 +19,7 @@ export interface ContextIsolationInput {
 }
 
 interface ManagedChatSession {
-  sessionId: string;
+  session: AgentSession;
   testRunId: string;
   testCaseId: string;
   workerId: string;
@@ -23,9 +28,7 @@ interface ManagedChatSession {
 }
 
 export class ContextIsolator {
-  private readonly createChatSession: (
-    userId: string,
-  ) => string;
+  private readonly createChatSession: ContextIsolatorOptions["createChatSession"];
 
   private readonly sessions = new Map<string, ManagedChatSession>();
 
@@ -41,7 +44,7 @@ export class ContextIsolator {
     this.createChatSession = options.createChatSession;
   }
 
-  resolveChatSession(input: ContextIsolationInput): string {
+  async resolveChatSession(input: ContextIsolationInput): Promise<AgentSession> {
     this.validateInput(input);
 
     const {
@@ -67,21 +70,26 @@ export class ContextIsolator {
     const existingSession = this.sessions.get(sessionKey);
 
     if (existingSession) {
-      return existingSession.sessionId;
+      return existingSession.session;
     }
 
-    const sessionId = this.createChatSession(
-      executionContext.userId,
-    );
+    const session = await this.createChatSession({
+      testRunId: testRun.id,
+      testCaseId: testRun.testCaseId,
+      repetitionId: repetition.id,
+      workerId: executionContext.workerId,
+      executionId: repetition.id,
+    });
 
-    if (typeof sessionId !== "string" || !sessionId.trim()) {
+    if (typeof session?.sessionId !== "string" || !session.sessionId.trim()) {
+      await session?.close();
       throw new Error(
         "Chat session factory returned an invalid session ID.",
       );
     }
 
     this.sessions.set(sessionKey, {
-      sessionId,
+      session,
       testRunId: testRun.id,
       testCaseId: testRun.testCaseId,
       workerId: executionContext.workerId,
@@ -89,45 +97,54 @@ export class ContextIsolator {
       repetitionId: repetition.id,
     });
 
-    return sessionId;
+    return session;
   }
 
-  releaseTestRun(testRunId: string): number {
+  /** Closes the chat(s) opened for one repetition. */
+  releaseRepetition(repetitionId: string): Promise<number> {
+    if (typeof repetitionId !== "string" || !repetitionId.trim()) {
+      throw new Error("A valid repetition ID is required.");
+    }
+
+    return this.release((session) => session.repetitionId === repetitionId);
+  }
+
+  releaseTestRun(testRunId: string): Promise<number> {
     if (typeof testRunId !== "string" || !testRunId.trim()) {
       throw new Error("A valid test run ID is required.");
     }
 
-    let releasedCount = 0;
-
-    for (const [key, session] of this.sessions) {
-      if (session.testRunId === testRunId) {
-        this.sessions.delete(key);
-        releasedCount++;
-      }
-    }
-
-    return releasedCount;
+    return this.release((session) => session.testRunId === testRunId);
   }
 
-  releaseWorker(workerId: string): number {
+  releaseWorker(workerId: string): Promise<number> {
     if (typeof workerId !== "string" || !workerId.trim()) {
       throw new Error("A valid worker ID is required.");
     }
 
-    let releasedCount = 0;
+    return this.release((session) => session.workerId === workerId);
+  }
+
+  clear(): Promise<number> {
+    return this.release(() => true);
+  }
+
+  private async release(
+    matches: (session: ManagedChatSession) => boolean,
+  ): Promise<number> {
+    const released: ManagedChatSession[] = [];
 
     for (const [key, session] of this.sessions) {
-      if (session.workerId === workerId) {
+      if (matches(session)) {
         this.sessions.delete(key);
-        releasedCount++;
+        released.push(session);
       }
     }
 
-    return releasedCount;
-  }
+    // Close every matched session even if one close fails.
+    await Promise.allSettled(released.map((entry) => entry.session.close()));
 
-  clear(): void {
-    this.sessions.clear();
+    return released.length;
   }
 
   hasSession(input: ContextIsolationInput): boolean {

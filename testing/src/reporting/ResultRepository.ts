@@ -3,6 +3,11 @@ import type { TestRepetition } from "../models/TestRepetition.js";
 import type { TestResult } from "../models/TestResult.js";
 import type { ExecutionEvidence } from "../models/ExecutionEvidence.js";
 import type { ResultStore } from "./ResultStore.js";
+import {
+  sanitizeOutput,
+  type RedactionAuditSummary
+} from "../redaction/RedactionAudit.js";
+import type { SensitiveDataRegistry } from "../redaction/SensitiveDataRegistry.js";
 
 export interface TestRunRecord {
   testRun: TestRun;
@@ -11,6 +16,16 @@ export interface TestRunRecord {
   evidence: ExecutionEvidence[];
   schemaVersion: number;
   savedAt: string;
+  /** What was redacted from this record before it was written (counts only, no values). */
+  redactionAudit?: RedactionAuditSummary;
+}
+
+export interface SaveRunOptions {
+  /**
+   * The test case's fixture values (SensitiveDataRegistry.fromExpectations). When given,
+   * every value is replaced before writing and the write fails if any value survives.
+   */
+  sensitiveData?: SensitiveDataRegistry;
 }
 
 export interface ResultRepositoryOptions {
@@ -82,7 +97,8 @@ export class ResultRepository {
     testRun: TestRun,
     repetitions: TestRepetition[],
     results: TestResult[],
-    evidence: ExecutionEvidence[] = []
+    evidence: ExecutionEvidence[] = [],
+    options: SaveRunOptions = {}
   ): Promise<TestRunRecord> {
     this.validateRunData(
       testRun,
@@ -96,7 +112,7 @@ export class ResultRepository {
       );
     }
 
-    const record: TestRunRecord = {
+    let record: TestRunRecord = {
       testRun,
       repetitions: [...repetitions],
       results: [...results],
@@ -104,6 +120,20 @@ export class ResultRepository {
       schemaVersion: this.schemaVersion,
       savedAt: this.getTimestamp()
     };
+
+    if (options.sensitiveData !== undefined) {
+      const sanitized = sanitizeOutput(
+        JSON.stringify(record),
+        options.sensitiveData,
+        "persisted-results",
+        testRun.id
+      );
+      // Placeholders contain no quotes or backslashes, so the JSON stays valid.
+      record = {
+        ...(JSON.parse(sanitized.content) as TestRunRecord),
+        redactionAudit: sanitized.audit
+      };
+    }
 
     try {
       await this.store.write(

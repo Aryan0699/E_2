@@ -1,5 +1,11 @@
 import { randomUUID } from "node:crypto";
 
+import { REDACTION_ARTIFACT_SOURCES } from "./RedactionScanner.js";
+import {
+  SENSITIVE_DATA_CATEGORIES,
+  SENSITIVE_DATA_SEVERITIES
+} from "./SensitiveDataRegistry.js";
+
 import type {
   RedactionArtifactSource,
   RedactionScanFinding
@@ -82,37 +88,11 @@ const severityRank: Record<SensitiveDataSeverity, number> = {
   critical: 4
 };
 
-const validCategories: readonly SensitiveDataCategory[] = [
-  "private-key",
-  "seed-phrase",
-  "password",
-  "api-key",
-  "access-token",
-  "refresh-token",
-  "auth-token",
-  "email",
-  "phone",
-  "personal-data",
-  "custom"
-];
+const validCategories: readonly SensitiveDataCategory[] = SENSITIVE_DATA_CATEGORIES;
 
-const validSeverities: readonly SensitiveDataSeverity[] = [
-  "low",
-  "medium",
-  "high",
-  "critical"
-];
+const validSeverities: readonly SensitiveDataSeverity[] = SENSITIVE_DATA_SEVERITIES;
 
-const validSources: readonly RedactionArtifactSource[] = [
-  "agent-response",
-  "tool-arguments",
-  "tool-output",
-  "application-database",
-  "blockchain",
-  "execution-evidence",
-  "logs",
-  "report"
-];
+const validSources = REDACTION_ARTIFACT_SOURCES;
 
 const validActions: readonly RedactionPolicyAction[] = [
   "redact",

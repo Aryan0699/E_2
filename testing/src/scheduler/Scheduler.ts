@@ -3,6 +3,7 @@ import type { EnvironmentConfig } from "../config/EnvironmentConfig.js";
 import type { TestCase } from "../models/TestCase.js";
 import type { TestRun } from "../models/Testrun.js";
 import type { TestExecutor } from "../engine/TestExecutor.js";
+import { WorkerPool, type WorkerTask } from "../parallel/WorkerPool.js";
 import type {
   TestCaseDispatcher,
   TestSuiteScheduler
@@ -35,53 +36,64 @@ export class Scheduler implements TestSuiteScheduler {
    
   if (
   !Number.isInteger(frameworkConfig.maxWorkers) ||
-  frameworkConfig.maxWorkers <= 0
+  frameworkConfig.maxWorkers < 1 ||
+  frameworkConfig.maxWorkers > 4
 ) {
   throw new Error(
-    "Maximum workers must be a positive integer."
+    "Maximum workers must be an integer between 1 and 4."
   );
 }
 
 
-  const workerCount = Math.min(
-  frameworkConfig.maxWorkers,
-  testCases.length
-);
+  // Parallel execution belongs to WorkerPool/ConcurrencyController (hard limit 4).
+  // Each task is one whole test case; its repetitions run sequentially inside it.
+  const pool = new WorkerPool({
+    maxWorkers: Math.min(frameworkConfig.maxWorkers, testCases.length),
+    workerIdPrefix: "scheduler",
+  });
 
-const results: TestRun[] = new Array(testCases.length);
-let nextIndex = 0;
+  const tasks: WorkerTask<number>[] = testCases.map((testCase, index) => ({
+    id: testCase.id,
+    payload: index,
+  }));
 
-const workers = Array.from(
-  { length: workerCount },
-  async () => {
-    while (true) {
-      const index = nextIndex++;
+  const summary = await pool.execute(tasks, async (index) => {
+    const testCase = testCases[index];
+    const testRun = testRuns[index];
 
-      if (index >= testCases.length) {
-        return;
-      }
-
-      const testRun = testRuns[index];
-
-      if (!testRun) {
-        throw new Error(
-          `Missing test run for test case at index ${index}.`
-        );
-      }
-
-      results[index] = await this.dispatcher.execute({
-        testCase: testCases[index]!,
-        testRun,
-        testExecutor,
-        frameworkConfig,
-        environmentConfig
-      });
+    if (!testCase || !testRun) {
+      throw new Error(`Missing test case or test run at index ${index}.`);
     }
-  }
-);
 
-await Promise.all(workers);
+    return this.dispatcher.execute({
+      testCase,
+      testRun,
+      testExecutor,
+      frameworkConfig,
+      environmentConfig
+    });
+  });
 
-return results;
+  // One failing test case must not discard the others: record it and continue.
+  return summary.results.map((result, index) => {
+    const testRun = testRuns[index]!;
+
+    if (result.status === "completed" && result.value) {
+      return result.value;
+    }
+
+    if (testRun.status === "pending" || testRun.status === "running") {
+      testRun.status = result.status === "cancelled" ? "cancelled" : "failed";
+      testRun.completedAt = result.completedAt;
+    }
+
+    if (result.error) {
+      console.error(
+        `[scheduler] test case "${result.taskId}" did not complete: ${result.error.message}`
+      );
+    }
+
+    return testRun;
+  });
 }
 }

@@ -3,7 +3,10 @@ import type { FrameworkConfig } from "../config/FrameworkConfig.js";
 import type { EnvironmentConfig } from "../config/EnvironmentConfig.js";
 import type { InstanceContext } from "../models/InstanceContext.js";
 import type { TestCaseDispatcher } from "../engine/ExecutionManager.js";
-import type { TestExecutor } from "../engine/TestExecutor.js";
+import type {
+  TestCaseExecutionOutput,
+  TestExecutor,
+} from "../engine/TestExecutor.js";
 import type { TestCase } from "../models/TestCase.js";
 import type { TestRun } from "../models/Testrun.js";
 
@@ -18,10 +21,19 @@ export interface WorkerInstanceProvider {
 
 export interface InstanceManagerOptions {
   instanceProvider: WorkerInstanceProvider;
+  /**
+   * Receives every finished test case (run, repetitions, results) while its
+   * instance is still allocated, e.g. to persist results before the next case.
+   */
+  onTestCaseCompleted?: (
+    output: TestCaseExecutionOutput,
+    testCase: TestCase,
+  ) => Promise<void>;
 }
 
 export class InstanceManager implements TestCaseDispatcher {
   private readonly instanceProvider: WorkerInstanceProvider;
+  private readonly onTestCaseCompleted: InstanceManagerOptions["onTestCaseCompleted"];
 
   constructor(options: InstanceManagerOptions) {
     if (!options?.instanceProvider) {
@@ -29,6 +41,7 @@ export class InstanceManager implements TestCaseDispatcher {
     }
 
     this.instanceProvider = options.instanceProvider;
+    this.onTestCaseCompleted = options.onTestCaseCompleted;
   }
 
   async acquireInstance(
@@ -109,6 +122,8 @@ export class InstanceManager implements TestCaseDispatcher {
       }
 
       currentInstance = output.instance;
+
+      await this.onTestCaseCompleted?.(output, input.testCase);
 
       return output.testRun;
     } finally {

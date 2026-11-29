@@ -3,6 +3,7 @@ export type OutcomeAssertionOperator =
   | "equals"
   | "not-equals"
   | "contains"
+  | "not-contains"
   | "greater-than"
   | "less-than"
   | "exists"
@@ -212,6 +213,7 @@ export class OutcomeEvaluator {
       "equals",
       "not-equals",
       "contains",
+      "not-contains",
       "greater-than",
       "less-than",
       "exists",
@@ -384,6 +386,9 @@ export class OutcomeEvaluator {
 
       case "not-equals":
         return !this.deepEqual(actual, expected);
+
+      case "not-contains":
+        return !this.compare("contains", actual, expected);
 
       case "contains":
         if (typeof actual === "string") {

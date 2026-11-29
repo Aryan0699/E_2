@@ -1,5 +1,6 @@
 import type { ChildProcess } from "node:child_process";
 import type { PlatformAdapter } from "./PlatformAdapter.js";
+import { posixVirtualEnvPython } from "./PlatformAdapter.js";
 
 export class LinuxPlatformAdapter implements PlatformAdapter {
   getSpawnOptions(): { detached: boolean } {
@@ -40,4 +41,12 @@ export class LinuxPlatformAdapter implements PlatformAdapter {
     }
   }
 
+
+  resolveCommand(command: string, args: string[]): { command: string; args: string[] } {
+    return { command, args };
+  }
+
+  virtualEnvPython(venvDirectory: string): string {
+    return posixVirtualEnvPython(venvDirectory);
+  }
 }

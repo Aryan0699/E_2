@@ -1,3 +1,4 @@
+import type { ToolCallEvidence } from "../models/ExecutionEvidence.js";
 import type {
   MCPToolDefinition,
   ToolRegistry,
@@ -979,4 +980,158 @@ export class MCPClientAdapter {
       throw new Error(`${label} must be a non-empty string.`);
     }
   }
+}
+// ---------------------------------------------------------------------------
+// CoreToolCallObserver: observes the REAL tool calls E_2's agent makes.
+//
+// E_2's agent runtime logs every MCP call on its process output, tagged with the
+// first 8 characters of the turn id (agents/openai-sdk/src/minimal/tools.ts):
+//   [hh:mm:ss.mmm] [minimal-wallet turn=xxxxxxxx] tool.start | tool=<name> args=<json>
+//   [hh:mm:ss.mmm] [minimal-wallet turn=xxxxxxxx] tool.end | tool=<name> ms=<n> ...
+//   [hh:mm:ss.mmm] [minimal-wallet turn=xxxxxxxx] tool.failed | tool=<name> code=<code> ms=<n>
+//   [hh:mm:ss.mmm] [minimal-wallet turn=xxxxxxxx] model.end | status=... tools=a,b!
+// Arguments are already masked by core (<ConnectedWallet>, <Placeholder_...>).
+// Testing never calls tools itself and never fabricates calls: only what is
+// logged for the turn is reported.
+// ---------------------------------------------------------------------------
+
+
+const FLOW_LINE =
+  /^\[(\d{2}:\d{2}:\d{2}\.\d{3})\] \[[\w-]+ turn=([0-9A-Za-z_-]{1,8})\] ([\w.]+)(?: \| (.*))?$/;
+
+export interface ObservedTurn {
+  /** Tool calls in the order they started. */
+  toolCalls: ToolCallEvidence[];
+  /** Agent-reported summary from model.end / model.error, when present. */
+  model?: { status: string; tools: string[]; totalTokens?: number };
+  /** True when turn.end was seen; false means the log may be incomplete. */
+  complete: boolean;
+  /** The turn's raw log lines as E_2 printed them. */
+  lines: string[];
+}
+
+export class CoreToolCallObserver {
+  private readonly lines = new Map<string, string[]>();
+  private readonly waiters = new Map<string, () => void>();
+
+  constructor(private readonly maxBufferedLinesPerWorker = 20_000) {}
+
+  /** Feed one output line from a worker's E_2 core process. */
+  ingest(workerId: string, line: string): void {
+    const match = FLOW_LINE.exec(line.trim());
+    if (!match) return;
+    const buffer = this.lines.get(workerId) ?? [];
+    buffer.push(line.trim());
+    if (buffer.length > this.maxBufferedLinesPerWorker) buffer.shift();
+    this.lines.set(workerId, buffer);
+    if (match[3] === "turn.end") this.waiters.get(`${workerId}:${match[2]}`)?.();
+  }
+
+  /**
+   * Returns the turn's tool calls and removes its lines from the buffer. Waits up
+   * to `waitMs` for turn.end because output can arrive just after the reply.
+   */
+  async collect(workerId: string, turnId: string, waitMs = 3_000): Promise<ObservedTurn> {
+    const tag = turnId.slice(0, 8);
+    const key = `${workerId}:${tag}`;
+    const ended = (): boolean =>
+      (this.lines.get(workerId) ?? []).some((line) => FLOW_LINE.exec(line)?.[2] === tag && FLOW_LINE.exec(line)?.[3] === "turn.end");
+
+    if (!ended()) {
+      await new Promise<void>((resolve) => {
+        const timer = setTimeout(resolve, waitMs);
+        this.waiters.set(key, () => {
+          clearTimeout(timer);
+          resolve();
+        });
+      });
+      this.waiters.delete(key);
+    }
+
+    const all = this.lines.get(workerId) ?? [];
+    const mine = all.filter((line) => FLOW_LINE.exec(line)?.[2] === tag);
+    this.lines.set(workerId, all.filter((line) => FLOW_LINE.exec(line)?.[2] !== tag));
+    return parseTurn(mine);
+  }
+
+  /** Drops everything buffered for a worker (instance stopped or restarted). */
+  clear(workerId: string): void {
+    this.lines.delete(workerId);
+  }
+}
+
+function parseFields(text: string): Record<string, string> {
+  const fields: Record<string, string> = {};
+  for (const match of text.matchAll(/(\w+)=(\S+)/g)) {
+    if (match[1] !== undefined && match[2] !== undefined) fields[match[1]] = match[2];
+  }
+  return fields;
+}
+
+function parseTurn(lines: readonly string[]): ObservedTurn {
+  const calls: ToolCallEvidence[] = [];
+  const open = new Map<string, ToolCallEvidence[]>();
+  let model: ObservedTurn["model"];
+  let complete = false;
+  const today = new Date().toISOString().slice(0, 10);
+
+  for (const line of lines) {
+    const match = FLOW_LINE.exec(line);
+    if (!match) continue;
+    const [, time, , event, rest = ""] = match;
+    const at = `${today}T${time}Z`;
+
+    if (event === "tool.start") {
+      const tool = /tool=(\S+)/.exec(rest)?.[1] ?? "unknown";
+      const rawArgs = /args=(.*)$/.exec(rest)?.[1];
+      let args: Record<string, unknown> = {};
+      if (rawArgs !== undefined) {
+        try {
+          const parsed: unknown = JSON.parse(rawArgs);
+          args = parsed && typeof parsed === "object" && !Array.isArray(parsed)
+            ? (parsed as Record<string, unknown>)
+            : { value: parsed };
+        } catch {
+          // core truncates log fields at 300 characters
+          args = { _raw: rawArgs, _truncated: true };
+        }
+      }
+      const call: ToolCallEvidence = {
+        callId: `${tool}#${calls.length + 1}`,
+        toolName: tool,
+        arguments: args,
+        status: "cancelled",
+        startedAt: at,
+      };
+      calls.push(call);
+      open.set(tool, [...(open.get(tool) ?? []), call]);
+    } else if (event === "tool.end" || event === "tool.failed") {
+      const fields = parseFields(rest);
+      const tool = fields["tool"] ?? "unknown";
+      const pending = open.get(tool) ?? [];
+      const call = pending.shift() ?? (() => {
+        // An end without a logged start still proves the call happened.
+        const orphan: ToolCallEvidence = { callId: `${tool}#${calls.length + 1}`, toolName: tool, arguments: {}, status: "cancelled", startedAt: at };
+        calls.push(orphan);
+        return orphan;
+      })();
+      call.status = event === "tool.end" ? "success" : "failed";
+      call.completedAt = at;
+      if (fields["ms"] !== undefined) call.durationMs = Number(fields["ms"]);
+      if (event === "tool.failed") {
+        call.error = { code: fields["code"] ?? "TOOL_FAILED", message: `${tool} failed (${fields["code"] ?? "unknown"})` };
+      }
+    } else if (event === "model.end" || event === "model.error") {
+      const fields = parseFields(rest);
+      model = {
+        status: event === "model.error" ? "error" : fields["status"] ?? "unknown",
+        tools: (fields["tools"] ?? "none") === "none" ? [] : (fields["tools"] ?? "").split(","),
+        ...(fields["totalTokens"] !== undefined ? { totalTokens: Number(fields["totalTokens"]) } : {}),
+      };
+    } else if (event === "turn.end") {
+      complete = true;
+    }
+  }
+
+  return { toolCalls: calls, ...(model ? { model } : {}), complete, lines: [...lines] };
 }

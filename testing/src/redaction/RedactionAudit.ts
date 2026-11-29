@@ -1,5 +1,14 @@
 import { randomUUID } from "node:crypto";
 
+import {
+  isRedactionArtifactSource,
+  RedactionScanner
+} from "./RedactionScanner.js";
+
+import { RedactionPolicy } from "./RedactionPolicy.js";
+
+import type { SensitiveDataRegistry } from "./SensitiveDataRegistry.js";
+
 import type {
   RedactionScannerResult,
   RedactionArtifactSource,
@@ -306,16 +315,7 @@ export class RedactionAudit {
       this.validateId(artifact.id);
 
       if (
-        ![
-          "agent-response",
-          "tool-arguments",
-          "tool-output",
-          "application-database",
-          "blockchain",
-          "execution-evidence",
-          "logs",
-          "report"
-        ].includes(artifact.source)
+        !isRedactionArtifactSource(artifact.source)
       ) {
         throw new Error(
           `Invalid artifact source in scan result: ${artifact.id}`
@@ -351,16 +351,7 @@ export class RedactionAudit {
       this.validateId(decision.artifactId);
 
       if (
-        ![
-          "agent-response",
-          "tool-arguments",
-          "tool-output",
-          "application-database",
-          "blockchain",
-          "execution-evidence",
-          "logs",
-          "report"
-        ].includes(decision.source)
+        !isRedactionArtifactSource(decision.source)
       ) {
         throw new Error(
           `Invalid artifact source in policy decision: ${decision.id}`
@@ -421,4 +412,69 @@ export class RedactionAudit {
       throw new Error("Audit reference ID must be non-empty.");
     }
   }
+}
+
+export interface SanitizedOutput {
+  content: string;
+  redactedOccurrences: number;
+  audit: RedactionAuditSummary;
+}
+
+/**
+ * Replaces every registered sensitive value in testing's OWN output (persisted results,
+ * reports) with `[REDACTED:<category>:<ruleId>]`, re-scans the result and throws if any
+ * value survives, so plaintext fixtures are never written. Scan and policy decisions are
+ * recorded in a RedactionAudit, which holds no values.
+ */
+export function sanitizeOutput(
+  content: string,
+  registry: SensitiveDataRegistry,
+  source: "report" | "persisted-results",
+  artifactId: string = source
+): SanitizedOutput {
+  const audit = new RedactionAudit();
+
+  if (registry.size() === 0) {
+    return { content, redactedOccurrences: 0, audit: audit.getSummary() };
+  }
+
+  const scan = new RedactionScanner(registry).scan([
+    { id: artifactId, source, content }
+  ]);
+  audit.recordScan(scan);
+
+  // Replace from the end so earlier offsets stay valid; skip spans overlapping a kept one.
+  const matches = registry
+    .scan(content)
+    .sort((a, b) => b.start - a.start || b.end - a.end);
+  let sanitized = content;
+  let lowerBound = Number.POSITIVE_INFINITY;
+  let redactedOccurrences = 0;
+
+  for (const match of matches) {
+    if (match.end > lowerBound) {
+      continue;
+    }
+    sanitized =
+      sanitized.slice(0, match.start) +
+      `[REDACTED:${match.category}:${match.ruleId}]` +
+      sanitized.slice(match.end);
+    lowerBound = match.start;
+    redactedOccurrences += 1;
+  }
+
+  if (registry.scan(sanitized).length > 0) {
+    throw new Error(
+      `Refusing to write ${source}: sensitive values remain after redaction.`
+    );
+  }
+
+  const policy = new RedactionPolicy([], "redact").evaluate({
+    findings: scan.findings,
+    artifactSources: new Map([[artifactId, source]]),
+    successfullyRedactedFindingIds: scan.findings.map((finding) => finding.id)
+  });
+  audit.recordPolicyEvaluation(policy);
+
+  return { content: sanitized, redactedOccurrences, audit: audit.getSummary() };
 }

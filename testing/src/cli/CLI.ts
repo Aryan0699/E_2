@@ -1,7 +1,58 @@
+import { randomUUID } from "node:crypto";
+import { mkdir, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+import { privateKeyToAccount } from "viem/accounts";
+
+import { AnvilManager } from "../anvil/AnvilManager.js";
+import { AnvilSnapshotManager } from "../anvil/AnvilSnapshotManager.js";
+import { ConfigManager } from "../config/ConfigManager.js";
+import { ExecutionContextFactory } from "../engine/ExecutionContextFactory.js";
+import { ExecutionManager } from "../engine/ExecutionManager.js";
+import { RepetitionExecutor } from "../engine/RepetitionExecuter.js";
+import { TestEngine } from "../engine/TestEngine.js";
+import { TestExecutor } from "../engine/TestExecutor.js";
+import { ContextIsolator } from "../isolation/ContextIsolator.js";
+import { StateIsolator } from "../isolation/StateIsolator.js";
+import { CoreAgentAdapter } from "../llm/AgentAdapter.js";
+import type { ExecutionEvidence } from "../models/ExecutionEvidence.js";
+import type { InstanceContext } from "../models/InstanceContext.js";
+import type { SnapshotType, StateSnapshot } from "../models/StateSnapshot.js";
+import type { TestCase } from "../models/TestCase.js";
+import { StateObserver } from "../state/StateObserver.js";
+import {
+  AnvilBlockchainStateProvider,
+  CoreApplicationStateProvider,
+  InMemoryStateProviderRegistry,
+} from "../state/StateProvider.js";
+import { CoreToolCallObserver } from "../tools/MCPClientAdapter.js";
+import { SensitiveDataRegistry } from "../redaction/SensitiveDataRegistry.js";
+import { ReportGenerator } from "../reporting/ReportGenerator.js";
+import { ResultAggregator } from "../reporting/ResultAggregator.js";
+import { ResultRepository, type TestRunRecord } from "../reporting/ResultRepository.js";
+import { ResultStore } from "../reporting/ResultStore.js";
+import { PortManager } from "../resources/PortManager.js";
+import { PortRegistry } from "../resources/PortRegistry.js";
+import { ProcessManager } from "../resources/ProcessManager.js";
+import { ResourceCleanupManager } from "../resources/ResourceCleanupManager.js";
+import {
+  E2WorkerOperations,
+  InstanceWorkspaceBuilder,
+  WorkerLifecycleManager,
+} from "../resources/WorkerLifecycleManager.js";
+import { createPlatformAdapter } from "../resources/platforms/PlatformAdapter.js";
+import { InstanceManager } from "../scheduler/InstanceManager.js";
+import { Scheduler } from "../scheduler/Scheduler.js";
+import { loadTestSuite, RunCommand, type RunRequest, type TestRunExecutor } from "./RunCommand.js";
+import { CompareCommand, type CompareRequest } from "./CompareCommand.js";
+
 export interface CLIOptions {
   command: "run" | "compare";
+  suitePath?: string;
   testCaseId?: string;
-  runId?: string;
+  runIds?: string[];
 }
 
 export interface CLICommandHandler {
@@ -27,4 +78,383 @@ export class CLI {
       throw new Error(`Unsupported command: ${options.command}`);
   }
 }
+}
+
+// ---------------------------------------------------------------------------
+// Argument parsing and the composition root: builds the real components once
+// and connects them. Nothing here talks to an LLM; E_2 core does.
+// ---------------------------------------------------------------------------
+
+const TESTING_ROOT = fileURLToPath(new URL("../../", import.meta.url));
+
+/**
+ * Anvil's well-known default account #0 (public test key, not a secret). Override
+ * with TEST_WALLET_PRIVATE_KEY. Only used to sign in to the instance's own core.
+ */
+const ANVIL_DEFAULT_ACCOUNT_KEY =
+  "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80" as const;
+
+export function parseArguments(argv: readonly string[]): CLIOptions {
+  const value = (flag: string): string | undefined => {
+    const index = argv.indexOf(flag);
+    if (index < 0) return undefined;
+    const next = argv[index + 1];
+    if (next === undefined || next.startsWith("--")) {
+      throw new Error(`${flag} needs a value.`);
+    }
+    return next;
+  };
+  const run = argv.includes("--run");
+  const compare = argv.includes("--compare");
+  if (run === compare) {
+    throw new Error(
+      "Usage:\n  --run --suite <file.json> [--test-case <id>]\n  --compare --run-id <id> --run-id <id> [...]\n  --compare --test-case <id>",
+    );
+  }
+  const suitePath = value("--suite");
+  const testCaseId = value("--test-case");
+  const runIds = argv.flatMap((arg, index) => {
+    if (arg !== "--run-id") return [];
+    const next = argv[index + 1];
+    if (next === undefined || next.startsWith("--")) throw new Error("--run-id needs a value.");
+    return [next];
+  });
+  return {
+    command: run ? "run" : "compare",
+    ...(suitePath !== undefined ? { suitePath: path.resolve(suitePath) } : {}),
+    ...(testCaseId !== undefined ? { testCaseId } : {}),
+    ...(runIds.length > 0 ? { runIds } : {}),
+  };
+}
+
+function walletKey(): `0x${string}` {
+  const fromEnv = process.env["TEST_WALLET_PRIVATE_KEY"]?.trim();
+  if (fromEnv && !/^0x[0-9a-fA-F]{64}$/.test(fromEnv)) {
+    throw new Error("TEST_WALLET_PRIVATE_KEY must be a 0x-prefixed 32-byte hex key.");
+  }
+  return (fromEnv as `0x${string}` | undefined) ?? ANVIL_DEFAULT_ACCOUNT_KEY;
+}
+
+export async function createRunExecutor(): Promise<TestRunExecutor> {
+  const { framework, environment } = await new ConfigManager({}).load();
+  const key = walletKey();
+  const walletAddress = privateKeyToAccount(key).address;
+
+  const platformAdapter = createPlatformAdapter();
+  const portManager = new PortManager({ registry: new PortRegistry() });
+  const processManager = new ProcessManager({ platformAdapter });
+  const cleanupManager = new ResourceCleanupManager();
+  const anvilManager = new AnvilManager({ processManager, portManager, cleanupManager });
+  const anvilSnapshotManager = new AnvilSnapshotManager({ anvilManager });
+  const dataRoot = path.resolve(TESTING_ROOT, framework.dataRootDirectory);
+  const toolCallObserver = new CoreToolCallObserver();
+
+  const operations = new E2WorkerOperations({
+    portManager,
+    processManager,
+    cleanupManager,
+    anvilManager,
+    anvilSnapshotManager,
+    platformAdapter,
+    workspaceBuilder: new InstanceWorkspaceBuilder({
+      coreSourceDirectory: path.resolve(TESTING_ROOT, environment.appWorkingDirectory),
+      instancesRoot: framework.instancesDirectory !== undefined
+        ? path.resolve(TESTING_ROOT, framework.instancesDirectory)
+        : path.join(os.tmpdir(), "e2-testing", "instances"),
+      platformAdapter,
+    }),
+    onApplicationOutput: (instance, line) => toolCallObserver.ingest(instance.workerId, line),
+  });
+
+  // One signed-in adapter per repetition: the database is reset between repetitions,
+  // so an earlier sign-in would not exist any more. Kept until the after snapshot.
+  const adapters = new Map<string, CoreAgentAdapter>();
+  const trackedAddresses = new Map<string, string[]>();
+
+  // Actual state, from the instance's Anvil and E_2 core. Expected values never enter here.
+  const stateObserver = new StateObserver({
+    providerRegistry: new InMemoryStateProviderRegistry({
+      providers: [
+        new AnvilBlockchainStateProvider({
+          resolveAddresses: (context) => trackedAddresses.get(context.repetitionId) ?? [walletAddress],
+        }),
+        new CoreApplicationStateProvider({
+          resolveProposals: async (context) => {
+            if (context.snapshotType === "before") return undefined;
+            const adapter = adapters.get(context.repetitionId);
+            const chatSessionId = adapter?.getChatSessionId();
+            if (!adapter || !chatSessionId) {
+              throw new Error("No chat for this repetition; proposals cannot be read.");
+            }
+            const proposals = await adapter.listProposals(chatSessionId);
+            return proposals.map((proposal) => ({
+              id: proposal.ticketId,
+              status: proposal.status,
+              createdAt: new Date(proposal.createdAt).toISOString(),
+              chainId: proposal.chainId,
+              requests: proposal.requests,
+            }));
+          },
+          resolveChatSessions: (context) => {
+            const id = adapters.get(context.repetitionId)?.getChatSessionId();
+            return id ? [{ id, messageCount: 2 }] : [];
+          },
+        }),
+      ],
+    }),
+  });
+
+  const captureSnapshot = async (
+    type: SnapshotType,
+    input: { instance: InstanceContext; testRunId: string; repetitionId: string; signal?: AbortSignal },
+  ): Promise<StateSnapshot> => {
+    const observed = await stateObserver.observe({
+      instance: input.instance,
+      testRunId: input.testRunId,
+      repetitionId: input.repetitionId,
+      snapshotType: type,
+      ...(input.signal ? { signal: input.signal } : {}),
+    });
+    return {
+      id: randomUUID(),
+      testRunId: input.testRunId,
+      repetitionId: input.repetitionId,
+      instanceId: input.instance.id,
+      type,
+      capturedAt: new Date().toISOString(),
+      ...(observed.blockchainState ? { blockchainState: observed.blockchainState } : {}),
+      ...(observed.applicationState ? { applicationState: observed.applicationState } : {}),
+      captureStatus: observed.captureStatus,
+      ...(observed.captureErrors.length > 0 ? { captureErrors: observed.captureErrors } : {}),
+    };
+  };
+
+  const evidenceByRun = new Map<string, ExecutionEvidence[]>();
+
+  const contextIsolator = new ContextIsolator({
+    createChatSession: async (request) => {
+      const adapter = adapters.get(request.repetitionId);
+      if (!adapter) throw new Error(`No signed-in adapter for repetition ${request.repetitionId}.`);
+      return adapter.createSession(request);
+    },
+  });
+
+  const testExecutor = new TestExecutor({
+    repetitionExecutor: new RepetitionExecutor({
+      contextIsolator,
+      toolCallObserver,
+      afterSnapshotProvider: {
+        capture: async (input) => {
+          try {
+            return await captureSnapshot("after", input);
+          } finally {
+            adapters.delete(input.repetitionId);
+            trackedAddresses.delete(input.repetitionId);
+          }
+        },
+      },
+      onEvidence: ({ evidence }) => {
+        evidenceByRun.set(evidence.testRunId, [...(evidenceByRun.get(evidence.testRunId) ?? []), evidence]);
+      },
+    }),
+    stateIsolator: new StateIsolator({
+      lifecycle: operations,
+      databaseResetter: operations,
+      anvilSnapshotManager,
+    }),
+    executionContextFactory: new ExecutionContextFactory({
+      timeoutMs: framework.executionTimeoutMs,
+      identityProvider: {
+        resolve: async ({ instance, repetition, testCase }) => {
+          const adapter = new CoreAgentAdapter({
+            baseUrl: instance.application.baseUrl,
+            walletPrivateKey: key,
+            requestTimeoutMs: 15_000,
+            defaultTurnTimeoutMs: framework.executionTimeoutMs,
+          });
+          const identity = await adapter.getIdentity();
+          adapters.set(repetition.id, adapter);
+          // Balances to observe: the wallet plus every address the test case names.
+          trackedAddresses.set(repetition.id, [
+            identity.walletAddress,
+            ...(testCase.expectedBlockchainState?.accountBalances ?? []).map((entry) => entry.address),
+            ...[testCase.expectedApplicationState?.expectedTransaction?.recipient].filter(
+              (address): address is string => typeof address === "string",
+            ),
+          ]);
+          return {
+            userId: identity.userId,
+            walletAddress: identity.walletAddress,
+            walletChainId: identity.chainId,
+            applicationInstanceId: `${instance.id}:core:${instance.application.processId ?? 0}`,
+            anvilInstanceId: `${instance.id}:anvil:${instance.anvil.processId ?? 0}`,
+          };
+        },
+      },
+      // Descriptive only: E_2 owns its LLM configuration.
+      llmConfigurationProvider: {
+        resolve: async ({ instance }) => ({
+          provider: "e2-agent-runtime",
+          model: operations.getWorkspace(instance.workerId)?.agentModel ?? "configured-in-e2",
+        }),
+      },
+    }),
+    beforeSnapshotProvider: {
+      capture: (input) => captureSnapshot("before", input),
+    },
+  });
+
+  const repository = new ResultRepository({
+    store: new ResultStore({ rootDirectory: path.join(dataRoot, "results") }),
+  });
+  const records: TestRunRecord[] = [];
+  const sensitiveByCase = new Map<string, SensitiveDataRegistry>();
+
+  const instanceManager = new InstanceManager({
+    instanceProvider: new WorkerLifecycleManager({ operations }),
+    onTestCaseCompleted: async (output, testCase) => {
+      const evidence = evidenceByRun.get(output.testRun.id) ?? [];
+      evidenceByRun.delete(output.testRun.id);
+      const record = await repository.saveRun(output.testRun, output.repetitions, output.results, evidence, {
+        sensitiveData: sensitiveByCase.get(testCase.id) ?? new SensitiveDataRegistry(),
+      });
+      records.push(record);
+      const passed = output.results.filter((result) => result.status === "passed").length;
+      console.log(
+        `[run] ${testCase.id}: ${output.testRun.status}, ${passed}/${output.results.length} repetitions passed (run ${output.testRun.id})`,
+      );
+    },
+  });
+
+  const engine = new TestEngine({
+    frameworkConfig: framework,
+    environmentConfig: environment,
+    executionManager: new ExecutionManager({
+      testExecutor,
+      scheduler: new Scheduler({ dispatcher: instanceManager }),
+    }),
+  });
+
+  return {
+    async execute(request: RunRequest): Promise<void> {
+      const suite = await loadTestSuite(request.suitePath, request.testCaseId);
+
+      const reportRegistry = new SensitiveDataRegistry();
+      for (const testCase of suite.testCases) {
+        const { registry, plan } = SensitiveDataRegistry.fromExpectations(testCase.expectedRedactions);
+        sensitiveByCase.set(testCase.id, registry);
+        plan.forEach((entry, index) => {
+          reportRegistry.registerValue({
+            id: `${testCase.id}:${entry.id}`,
+            value: testCase.expectedRedactions![index]!.value,
+            category: entry.category,
+            severity: entry.severity,
+          });
+        });
+      }
+
+      await repository.initialize();
+      const stopOnSignal = (): void => {
+        console.error("\n[run] interrupted: stopping all instances...");
+        void operations.stopAll().finally(() => process.exit(130));
+      };
+      process.once("SIGINT", stopOnSignal);
+
+      try {
+        const runs = await engine.executeTestSuite(suite.testCases);
+        // Cases that never reached completion (e.g. the instance failed to start)
+        // are saved as well, so reports and comparisons see them.
+        const saved = new Set(records.map((record) => record.testRun.id));
+        for (const run of runs) {
+          if (!saved.has(run.id)) {
+            records.push(await repository.saveRun(run, [], [], evidenceByRun.get(run.id) ?? [], {
+              sensitiveData: sensitiveByCase.get(run.testCaseId) ?? new SensitiveDataRegistry(),
+            }));
+          }
+        }
+      } finally {
+        process.removeListener("SIGINT", stopOnSignal);
+        await operations.stopAll();
+      }
+
+      const aggregator = new ResultAggregator();
+      const report = new ReportGenerator().generate(
+        {
+          title: `Test run: ${suite.suiteName}`,
+          generatedAt: new Date().toISOString(),
+          summary: aggregator.aggregateRuns(records),
+          runs: records.map((record) => aggregator.aggregateRun(record)),
+          sensitiveData: reportRegistry,
+        },
+        "markdown",
+      );
+      const reportDirectory = path.join(dataRoot, "reports");
+      await mkdir(reportDirectory, { recursive: true });
+      const reportPath = path.join(
+        reportDirectory,
+        `${new Date().toISOString().replace(/[:.]/g, "-")}-${suite.suiteName}.${report.fileExtension}`,
+      );
+      await writeFile(reportPath, report.content, "utf8");
+      console.log(`[run] report: ${reportPath}`);
+    },
+  };
+}
+
+/** --compare: reads stored records only (no instances, no LLM). */
+export async function compareStoredRuns(request: CompareRequest): Promise<void> {
+  const { framework } = await new ConfigManager({}).load();
+  const dataRoot = path.resolve(TESTING_ROOT, framework.dataRootDirectory);
+  const repository = new ResultRepository({ store: new ResultStore({ rootDirectory: path.join(dataRoot, "results") }) });
+  await repository.initialize();
+
+  const records: TestRunRecord[] = [];
+  for (const runId of request.runIds) {
+    records.push(await repository.getRequiredRun(runId));
+  }
+  if (request.testCaseId !== undefined) {
+    const stored = await repository.listRuns({ testCaseId: request.testCaseId });
+    records.push(...stored.reverse().filter((record) => !request.runIds.includes(record.testRun.id)));
+  }
+  if (records.length < 2) {
+    throw new Error(`Found ${records.length} stored run(s); a comparison needs at least two.`);
+  }
+
+  const comparison = new ResultAggregator().compareRuns(records);
+  const report = new ReportGenerator().generateComparison(
+    comparison,
+    request.testCaseId ? `Comparison: ${request.testCaseId}` : "Comparison of stored runs",
+  );
+  const reportDirectory = path.join(dataRoot, "reports");
+  await mkdir(reportDirectory, { recursive: true });
+  const reportPath = path.join(reportDirectory, `${new Date().toISOString().replace(/[:.]/g, "-")}-compare.md`);
+  await writeFile(reportPath, report.content, "utf8");
+
+  for (const [index, run] of comparison.runs.entries()) {
+    console.log(
+      `#${index + 1} ${run.testCaseId} ${run.runId} | passed ${run.passed}/${run.totalResults} ` +
+      `(failed ${run.failed}, errored ${run.errored}, inconclusive ${run.inconclusive}) | stability ${run.stability.toFixed(0)}%`,
+    );
+  }
+  console.log(`[compare] ${comparison.checkDifferences.length} check(s) differ. Report: ${reportPath}`);
+}
+
+export async function main(argv: readonly string[] = process.argv.slice(2)): Promise<void> {
+  const options = parseArguments(argv);
+  const cli = new CLI(
+    new RunCommand({
+      execute: async (request) => (await createRunExecutor()).execute(request),
+    }),
+    new CompareCommand({ compare: (request) => compareStoredRuns(request) }),
+  );
+  await cli.execute(options);
+}
+
+const invokedDirectly =
+  process.argv[1] !== undefined && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href;
+
+if (invokedDirectly) {
+  main().catch((error: unknown) => {
+    console.error(`[testing] ${error instanceof Error ? error.message : String(error)}`);
+    process.exitCode = 1;
+  });
 }
