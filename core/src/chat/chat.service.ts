@@ -228,7 +228,7 @@ export class ChatService {
     let final: FinalRunStatus = 'failed';
 
     try {
-      let prompt = text;
+      let attachmentEvidence: string | undefined;
       if (uploadId) {
         if (!this.#d.uploads) throw new HttpError(503, 'UPLOADS_UNAVAILABLE', 'Attachments are unavailable');
         if (this.#activeExtractions >= 2) throw new HttpError(503, 'DOCUMENT_BUSY', 'Document processing is busy; try again shortly');
@@ -245,8 +245,8 @@ export class ChatService {
           }
           record({ kind: 'attachment', label: 'Attachment read', status: 'success', output: `${document.pages.length} page(s) read` });
           const evidence = JSON.stringify({ pages: document.pages, warnings: document.warnings });
-          prompt = `User request:\n${text}\n\n${ATTACHMENT_HEADING}\n${evidence}`;
-          if (prompt.length > limits.maxTextChars) {
+          attachmentEvidence = evidence;
+          if (`User request:\n${text}\n\n${ATTACHMENT_HEADING}\n${evidence}`.length > limits.maxTextChars) {
             throw new HttpError(413, 'DOCUMENT_TEXT_TOO_LONG', 'The message and attachment exceed the chat text limit');
           }
         } catch (error) {
@@ -269,7 +269,7 @@ export class ChatService {
       record({ kind: 'firewall', label: 'Input firewall', status: 'running', input: 'Checking the message before it reaches the model' });
       const firewallInput: FirewallInput = {
         userId, sessionId: chatSessionId, ...(walletAddress ? { walletAddress } : {}),
-        prompt, source: 'USER', promptId: turnId,
+        prompt: text, source: 'USER', promptId: turnId,
       };
       const onFirewallStage = (event: FirewallStageEvent) => record({
         kind: 'firewall_stage', label: event.stage.replaceAll('_', ' ').toLowerCase(), status: event.status,
@@ -323,17 +323,33 @@ export class ChatService {
         final = 'completed';
         return;
       }
-      const verdict = check.verdict; // 'ALLOW' | 'SUSPICIOUS'
-      if (verdict === 'SUSPICIOUS') emit({ type: 'chat.warning', turnId, code: 'INPUT_SUSPICIOUS', message: SUSPICIOUS_MESSAGE });
-
-      if (uploadId) {
-        const separator = `\n\n${ATTACHMENT_HEADING}\n`;
-        const evidenceStart = check.sanitizedPrompt.lastIndexOf(separator);
-        if (evidenceStart >= 0) {
-          const attachment = check.sanitizedPrompt.slice(evidenceStart + separator.length);
-          log.info({ attachment }, 'document extracted');
+      let sanitizedPrompt = check.sanitizedPrompt;
+      let attachmentCheck: FirewallResult | undefined;
+      if (attachmentEvidence !== undefined) {
+        const attachmentInput: FirewallInput = {
+          userId, sessionId: chatSessionId, prompt: attachmentEvidence,
+          source: 'EXTERNAL', promptId: `${turnId}-attachment`,
+        };
+        record({ kind: 'firewall', label: 'Attachment firewall', status: 'running', input: 'Checking extracted attachment text as external content' });
+        this.#pendingFirewall += 1;
+        try { attachmentCheck = await this.#d.firewall.run(attachmentInput, onFirewallStage); }
+        finally { this.#pendingFirewall -= 1; }
+        log.info({ verdict: attachmentCheck.verdict, traceId: attachmentCheck.traceId,
+          reasonCode: attachmentCheck.reasonCode, source: attachmentCheck.source, ms: attachmentCheck.durationMs }, 'attachment firewall verdict');
+        record({ kind: 'firewall', label: 'Attachment firewall',
+          status: attachmentCheck.blocked ? 'failed' : attachmentCheck.verdict === 'SUSPICIOUS' ? 'warning' : 'success',
+          output: `Source: EXTERNAL; verdict: ${attachmentCheck.verdict}; reason: ${attachmentCheck.reasonCode}; injection score: ${attachmentCheck.injectionScore ?? 'unavailable'}` });
+        if (signal.aborted) { final = this.#emitAborted(emit, turnId, null, timeout.aborted); return; }
+        if (attachmentCheck.blocked || attachmentCheck.sanitizedPrompt === null) {
+          emit({ type: 'chat.blocked', turnId, reasonCode: attachmentCheck.reasonCode, message: BLOCKED_MESSAGE });
+          recordBlocked(BLOCKED_MESSAGE);
+          final = 'completed';
+          return;
         }
+        sanitizedPrompt = `User request:\n${sanitizedPrompt}\n\n${ATTACHMENT_HEADING}\n${attachmentCheck.sanitizedPrompt}`;
       }
+      const verdict = check.verdict === 'SUSPICIOUS' || attachmentCheck?.verdict === 'SUSPICIOUS' ? 'SUSPICIOUS' : 'ALLOW';
+      if (verdict === 'SUSPICIOUS') emit({ type: 'chat.warning', turnId, code: 'INPUT_SUSPICIOUS', message: SUSPICIOUS_MESSAGE });
 
       let allowedChains: readonly AllowedChainInfo[] | undefined;
       if (walletAddress && this.#d.policy) {
@@ -351,12 +367,12 @@ export class ChatService {
       }
 
       const turn = await this.#d.runtime.handle(
-        check.sanitizedPrompt,
+        sanitizedPrompt,
         {
           userId,
           chatSessionId,
           turnId,
-          firewall: { verdict, traceId: check.traceId },
+          firewall: { verdict, traceId: attachmentCheck?.traceId ?? check.traceId },
           ...(walletAddress ? { walletAddress } : {}),
           ...(walletChainId !== undefined ? { walletChainId } : {}),
           ...(allowedChains ? { allowedChains } : {}),

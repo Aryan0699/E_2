@@ -69,9 +69,11 @@ export function createReferenceGate(deps: {
       const tokens = new Set(strings.flatMap((s) => [...s.matchAll(TOKEN)].map((m) => m[0])));
       if (tokens.size === 0) return { ok: true, args };
 
-      const context = { userId: scope.userId, sessionId: scope.chatSessionId, source: 'USER' as const };
       const vaultNames = [...tokens].filter((token) => KNOWN_REFERENCE.test(token));
-      const rows = vaultNames.length ? vault.findMappingsByName(context, vaultNames) : [];
+      const rows = vaultNames.length ? [
+        ...vault.findMappingsByName({ userId: scope.userId, sessionId: scope.chatSessionId, source: 'USER' }, vaultNames),
+        ...vault.findMappingsByName({ userId: scope.userId, sessionId: scope.chatSessionId, source: 'EXTERNAL' }, vaultNames),
+      ] : [];
       const valueOf = new Map(rows.map((row) => [row.placeholder_name, row.placeholder_value]));
       for (const token of vaultNames) {
         if (!valueOf.has(token)) return fail('REFERENCE_NOT_FOUND', `${token} is not a known reference in this chat.`);
@@ -90,7 +92,7 @@ export function createReferenceGate(deps: {
       // value (as seen in tool output) → placeholder the model already knows.
       const placeholderOf = new Map<string, string>();
       for (const row of vault.listMappings(filter)) {
-        if (row.source === 'USER' && row.tag !== 'number') placeholderOf.set(row.placeholder_value.toLowerCase(), row.placeholder_name);
+        if (row.tag !== 'number') placeholderOf.set(row.placeholder_value.toLowerCase(), row.placeholder_name);
       }
       // Addresses also appear without their own 0x: 32-byte padded log topics, storage words and
       // ABI calldata words (24 zero hex, then the 40 hex address). Mask the bare 40 hex when it is

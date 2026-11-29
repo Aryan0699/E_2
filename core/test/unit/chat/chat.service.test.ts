@@ -35,7 +35,7 @@ function verdict(v: 'ALLOW' | 'SUSPICIOUS' | 'BLOCK', input: FirewallInput, sani
   const blocked = v === 'BLOCK';
   return {
     traceId: `trace-${input.promptId}`, promptId: input.promptId!, sessionId: input.sessionId, userId: input.userId,
-    source: 'USER', status: blocked ? 'BLOCKED' : 'SUCCESS', verdict: v, blocked, requiresReview: v === 'SUSPICIOUS',
+    source: input.source ?? 'USER', status: blocked ? 'BLOCKED' : 'SUCCESS', verdict: v, blocked, requiresReview: v === 'SUSPICIOUS',
     risk: blocked ? 'HIGH' : 'LOW', flags: [], reasonCode: blocked ? 'SECRET_DETECTED' : 'OK', blockReason: blocked ? 'secret' : null,
     blockingStage: blocked ? 'stage2' : null, injectionScore: 0.1, sanitizedPrompt: blocked ? null : sanitized,
     placeholders: [], durationMs: 3, seedWordCount: 0,
@@ -295,16 +295,24 @@ describe('ChatService.send', () => {
     assert.equal(h.agentCalls.length, 0);
     await attach(CHAT_A);
     assert.deepEqual(types(out), ['chat.accepted', 'status:extracting_document', 'status:firewall', 'status:planning', 'chat.answer']);
-    assert.ok(h.firewallCalls[0]?.prompt.includes(ALICE));
+    assert.equal(h.firewallCalls[0]?.source, 'USER');
+    assert.equal(h.firewallCalls[0]?.prompt, 'Summarize this');
+    assert.equal(h.firewallCalls[1]?.source, 'EXTERNAL');
+    assert.ok(h.firewallCalls[1]?.prompt.includes(ALICE));
     assert.ok(h.agentCalls[0]?.text.includes('<Placeholder_Public_address1>'));
     assert.ok(!h.agentCalls[0]?.text.includes(ALICE));
     assert.equal((last(out) as { text?: string }).text, 'Ethereum');
     await attach(CHAT_A);
     assert.equal(last(out).type, 'chat.error');
-    h.setFirewall(async (input) => verdict('BLOCK', input));
+    h.setFirewall(async (input) => verdict(input.source === 'EXTERNAL' ? 'BLOCK' : 'ALLOW', input));
     await attach(CHAT_A, h.uploads.put(ALICE, 'application/pdf', documentFixture('Blocked fixture text'), CHAT_A).uploadId);
     assert.equal(last(out).type, 'chat.blocked');
     assert.equal(h.agentCalls.length, 1);
+    assert.equal(h.firewallCalls.at(-1)?.source, 'EXTERNAL');
+    h.setFirewall(async (input) => verdict(input.source === 'EXTERNAL' ? 'SUSPICIOUS' : 'ALLOW', input));
+    await attach(CHAT_A, h.uploads.put(ALICE, 'application/pdf', documentFixture('Suspicious fixture text'), CHAT_A).uploadId);
+    assert.ok(types(out).includes('chat.warning'));
+    assert.equal(h.agentCalls.at(-1)?.host.firewall.verdict, 'SUSPICIOUS');
   });
 
   test('the verified wallet address reaches the firewall and agent host', async () => {

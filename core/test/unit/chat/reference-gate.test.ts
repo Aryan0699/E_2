@@ -42,6 +42,18 @@ test('phonebook address uses the same public-address counter and is dereferenced
   assert.equal(createRehydrator(vault, BOB)(name), name);
 });
 
+test('external attachment placeholders stay scoped to the owner and can be used by tools', async (t) => {
+  const { vault, gate } = setup(t);
+  const externalAddress = '0x1111111111111111111111111111111111111111';
+  vault.resolveMappings([{ userId: 'alice', sessionId: 'chat-a', promptId: 'attachment', source: 'EXTERNAL',
+    category: 'public_address', normalizedValue: externalAddress }]);
+  const placeholder = '<Placeholder_Public_address2>';
+  assert.deepEqual(await gate.resolveArgs({ to: placeholder }, ALICE), { ok: true, args: { to: externalAddress } });
+  assert.equal((await gate.resolveArgs({ to: placeholder }, BOB)).ok, false);
+  assert.equal(createRehydrator(vault, ALICE)(placeholder), externalAddress);
+  assert.equal(await gate.maskOutput(`to ${externalAddress}`, ALICE), `to ${placeholder}`);
+});
+
 test('tool output masks known addresses for the model', async (t) => {
   const { gate } = setup(t);
   assert.equal(await gate.maskOutput(`to ${ADDRESS.toLowerCase()}`, ALICE), 'to <Placeholder_Public_address1>');
