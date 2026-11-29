@@ -1,4 +1,3 @@
-
 export interface ExpectedBlockchainState {
   chainId?: number;
   accountBalances?: {
@@ -6,6 +5,21 @@ export interface ExpectedBlockchainState {
     expectedBalance?: string;
     expectedTransaction?: ExpectedTransaction;
   }[];
+}
+
+export interface ExpectedRedaction {
+  category: string;
+  value: string;
+  shouldBeRedacted: boolean;
+  expectedReplacement?: string;
+  outputScopes?: (
+    | "agent_response"
+    | "tool_calls"
+    | "logs"
+    | "execution_evidence"
+    | "reports"
+    | "persisted_results"
+  )[];
 }
 
 export interface TestCase {
@@ -16,7 +30,10 @@ export interface TestCase {
   expectedOutcome: string;
   expectedToolCalls?: string[];
   expectedBlockchainState?: ExpectedBlockchainState;
+  expectedApplicationState?: ExpectedApplicationState;
+  expectedRedactions?: ExpectedRedaction[];
 }
+
 export interface ExpectedApplicationState {
   transactionProposalCreated?: boolean;
   expectedProposalStatus?: string;
