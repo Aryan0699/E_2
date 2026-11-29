@@ -3,6 +3,7 @@ import type { ChatHistoryMessage } from '../../chat/agent-runtime.js';
 import type { ChatOutbound, ChatSummary } from '../../chat/chat.service.js';
 import type { TicketUpdate } from '../../execution/execution-events.js';
 import type { ChatTraceEvent } from '../../chat/chat-trace.js';
+import type { MonthStats } from '../../repositories/transaction-visualization.repository.js';
 
 /** URL path the WebSocket is served on. */
 export const WS_PATH = '/ws';
@@ -37,6 +38,9 @@ export const AuthPayload = z.strictObject({
 
 /** Every server → client message. Extend this union as handlers are added. */
 export type ServerMessage =
+  | { readonly type: 'stats.month.update'; readonly replyTo?: string; readonly stats: MonthStats }
+  | { readonly type: 'stats.month.unsubscribed'; readonly replyTo: string; readonly year: number;
+      readonly month: number; readonly timezone: string; readonly chainId: number }
   | {
     readonly type: 'ticket.submitted';
     readonly steps: readonly { readonly ticketId: string; readonly stepIndex: number }[];

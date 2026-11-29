@@ -24,6 +24,8 @@ import { RunRegistry } from './services/cancel_prompt.registry.js';
 import { UploadStore } from './services/upload-store.js';
 import { chatHandlers } from './ws/handlers/chat.handlers.js';
 import { createTicketHandlers } from './ws/handlers/ticket.handlers.js';
+import { createStatsHandlers } from './ws/handlers/stats.handlers.js';
+import { transactionVisualizationRepository } from '../repositories/transaction-visualization.repository.js';
 import { createPolicyService } from './services/policy.service.js';
 import { attachWebSocket } from './ws/ws-server.js';
 import { SessionSockets } from './ws/session-sockets.js';
@@ -239,6 +241,7 @@ async function main(): Promise<void> {
     handlers: [
       ...chatHandlers(chat, config.chat, autopay?.arming, executionService),
       ...createTicketHandlers({ service: execution.service, events: execution.events }),
+      ...createStatsHandlers({ visualization: transactionVisualizationRepository, events: execution.events }),
     ],
   });
 

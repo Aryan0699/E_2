@@ -1,0 +1,39 @@
+import { Router } from 'express';
+import { z } from 'zod';
+import type { Auth } from '../../auth.js';
+import type { TransactionVisualizationRepository } from '../../repositories/transaction-visualization.repository.js';
+import { HttpError } from '../errors.js';
+import { authenticate } from '../middleware/authenticate.js';
+
+const MonthQuery = z.strictObject({
+  year: z.string().regex(/^\d{4}$/).transform(Number).pipe(z.number().int().min(1970).max(9999)),
+  month: z.string().regex(/^(?:[1-9]|1[0-2])$/).transform(Number),
+  tz: z.string().min(1).max(100).default('UTC'),
+});
+const TicketParams = z.strictObject({ ticketId: z.string().regex(/^[A-Za-z0-9._:-]{1,128}$/) });
+
+export function transactionVisualizationRoutes(deps: {
+  readonly auth: Auth;
+  readonly visualization: TransactionVisualizationRepository;
+}): Router {
+  const router = Router();
+  const user = authenticate(deps.auth, ['user']);
+
+  router.get('/stats/month', user, (req, res) => {
+    const { year, month, tz } = MonthQuery.parse(req.query);
+    try { new Intl.DateTimeFormat('en-US', { timeZone: tz }); }
+    catch { throw new HttpError(400, 'INVALID_TIMEZONE', 'Use a valid IANA timezone'); }
+    const session = req.auth!.session;
+    res.set('Cache-Control', 'no-store');
+    res.json(deps.visualization.month(session.userId, year, month, tz, session.chainId));
+  });
+
+  router.get('/:ticketId/flow', user, (req, res) => {
+    const { ticketId } = TicketParams.parse(req.params);
+    const result = deps.visualization.flow(req.auth!.session.userId, ticketId);
+    if (!result) throw new HttpError(404, 'TRANSACTION_NOT_FOUND', 'Transaction not found');
+    res.set('Cache-Control', 'no-store');
+    res.json(result);
+  });
+  return router;
+}

@@ -18,6 +18,8 @@ import { healthRoutes } from './routes/health.routes.js';
 import { policyRoutes } from './routes/policy.routes.js';
 import { transactionHistoryRoutes } from './routes/transaction_history.routes.js';
 import { transactionHistoryRepository } from '../repositories/transaction-history.repository.js';
+import { transactionVisualizationRoutes } from './routes/transaction_visualization.routes.js';
+import { transactionVisualizationRepository } from '../repositories/transaction-visualization.repository.js';
 import { uploadRoutes } from './routes/upload.routes.js';
 import type { RunRegistry } from './services/cancel_prompt.registry.js';
 import type { UploadStore } from './services/upload-store.js';
@@ -120,6 +122,9 @@ export function createApp(deps: AppDeps): Express {
     }),
   );
   // The caller's transaction history, optionally filtered by ?sessionId, ?timestamp, ?limit.
+  app.use('/chat/transactions', transactionVisualizationRoutes({
+    auth: deps.auth, visualization: transactionVisualizationRepository,
+  }));
   app.use(
     '/chat/transactions',
     transactionHistoryRoutes({ auth: deps.auth, transactions: transactionHistoryRepository }),
