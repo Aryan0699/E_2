@@ -137,90 +137,104 @@ export class WorkerPool {
 
     this.running = true;
 
-    const batchStartedAt = this.getTimestamp();
-    const batchStartTime = Date.parse(batchStartedAt);
-
-    const results: Array<
-      WorkerTaskResult<TResult> | undefined
-    > = new Array(tasks.length);
-
-    let nextTaskIndex = 0;
-
-    const workerCount = Math.min(
-      this.maxWorkers,
-      tasks.length
-    );
-
-    const workerPromises = Array.from(
-      { length: workerCount },
-      (_, workerIndex) =>
-        this.runWorker(
-          workerIndex,
-          tasks,
-          handler,
-          results,
-          () => {
-            const index = nextTaskIndex;
-            nextTaskIndex += 1;
-            return index;
-          },
-          signal
-        )
-    );
-
+    // Everything after this point is inside try/finally so that
+    // `running` is always reset, even if something throws
+    // (e.g. an invalid clock value).
     try {
-      await Promise.all(workerPromises);
+      const batchStartedAt = this.getTimestamp();
+      const batchStartTime = Date.parse(batchStartedAt);
+
+      const results: Array<
+        WorkerTaskResult<TResult> | undefined
+      > = new Array(tasks.length);
+
+      let nextTaskIndex = 0;
+
+      const workerCount = Math.min(
+        this.maxWorkers,
+        tasks.length
+      );
+
+      const workerPromises = Array.from(
+        { length: workerCount },
+        (_, workerIndex) =>
+          this.runWorker(
+            workerIndex,
+            tasks,
+            handler,
+            results,
+            () => {
+              const index = nextTaskIndex;
+              nextTaskIndex += 1;
+              return index;
+            },
+            signal
+          )
+      );
+
+      // Wait for ALL workers to stop before releasing the pool.
+      // Promise.all would reject early while other workers were
+      // still running, letting a new batch start prematurely.
+      const settled = await Promise.allSettled(workerPromises);
+
+      const rejected = settled.find(
+        (outcome): outcome is PromiseRejectedResult =>
+          outcome.status === "rejected"
+      );
+
+      if (rejected) {
+        throw rejected.reason;
+      }
+
+      const completedAt = this.getTimestamp();
+
+      const finalizedResults: WorkerTaskResult<TResult>[] =
+        results.map((result, index) => {
+          if (result !== undefined) {
+            return result;
+          }
+
+          const timestamp = this.getTimestamp();
+
+          return {
+            taskId: tasks[index]?.id ?? "",
+            workerId: "",
+            status: "cancelled" as const,
+            startedAt: timestamp,
+            completedAt: timestamp,
+            durationMs: 0
+          };
+        });
+
+      const completed = finalizedResults.filter(
+        (result) => result.status === "completed"
+      ).length;
+
+      const failed = finalizedResults.filter(
+        (result) => result.status === "failed"
+      ).length;
+
+      const cancelled = finalizedResults.filter(
+        (result) => result.status === "cancelled"
+      ).length;
+
+      return {
+        totalTasks: tasks.length,
+        completed,
+        failed,
+        cancelled,
+        workerCount,
+        results: finalizedResults,
+        startedAt: batchStartedAt,
+        completedAt,
+        durationMs: Math.max(
+          0,
+          Date.parse(completedAt) - batchStartTime
+        )
+      };
     } finally {
       this.running = false;
     }
-
-    const completedAt = this.getTimestamp();
-
-    const finalizedResults = results.map(
-      (result, index) => {
-        if (result !== undefined) {
-          return result;
-        }
-
-        const timestamp = this.getTimestamp();
-
-        return {
-          taskId: tasks[index].id,
-          workerId: "",
-          status: "cancelled" as const,
-          startedAt: timestamp,
-          completedAt: timestamp,
-          durationMs: 0
-        };
-      }
-    );
-
-    const completed = finalizedResults.filter(
-      (result) => result.status === "completed"
-    ).length;
-
-    const failed = finalizedResults.filter(
-      (result) => result.status === "failed"
-    ).length;
-
-    const cancelled = finalizedResults.filter(
-      (result) => result.status === "cancelled"
-    ).length;
-
-    return {
-      totalTasks: tasks.length,
-      completed,
-      failed,
-      cancelled,
-      workerCount,
-      results: finalizedResults,
-      startedAt: batchStartedAt,
-      completedAt,
-      durationMs: Math.max(
-        0,
-        Date.parse(completedAt) - batchStartTime
-      )
-    };
   }
 
   getMaxWorkers(): number {
@@ -256,6 +270,10 @@ export class WorkerPool {
       }
 
       const task = tasks[taskIndex];
+
+      if (task === undefined) {
+        return;
+      }
 
       if (signal?.aborted) {
         return;
