@@ -37,7 +37,10 @@ export function SimulationPreview({ simulationId, token }: { simulationId: strin
       const excluded = preview.exclusions.find((entry) => entry.stepIndex === item.position);
       const description = describeRequest({ stepIndex: item.position, chainId: 1, from: '', to: item.to, value: item.value, data: item.data }, preview.simulation);
       return <li key={item.position}>
-        {description.kind === 'token_transfer' ? <>Send {description.amount} {description.symbol ?? 'token'} to {description.to}</> : description.kind === 'native_transfer' ? <>Send {description.amount} to {description.to}</> : <>Contract call to {description.to} ({description.selector}), value {description.amount}</>}
+        {description.kind === 'token_transfer' ? <>Send {description.amount} {description.symbol ?? 'token'} to {description.to}</>
+          : description.kind === 'native_transfer' ? <>Send {description.amount} to {description.to}</>
+          : description.kind === 'contract_deploy' ? <>Deploy a new contract at {description.creates}{description.amount !== '0 ETH' && <>, value {description.amount}</>}</>
+          : <>Contract call to {description.to} ({description.selector}), value {description.amount}</>}
         {excluded && <p className="warn">Excluded: {reasonText(excluded.reasonCode)}</p>}
         {item.data !== '0x' && <details><summary>Call data</summary><code className="wrap">{item.data}</code></details>}
       </li>;
