@@ -11,19 +11,25 @@ export interface TestResult {
   testCaseId: string;
   status: TestResultStatus;
   evaluationSummary: {
-  totalChecks: number;
-  passedChecks: number;
-  failedChecks: number;
-  inconclusiveChecks: number;
-};
+    totalChecks: number;
+    passedChecks: number;
+    failedChecks: number;
+    inconclusiveChecks: number;
+  };
   startedAt: string;
   completedAt: string;
   evaluationDetails: EvaluationCheckResult[];
+  redactionSummary?: {
+    totalChecks: number;
+    passedChecks: number;
+    failedChecks: number;
+    inconclusiveChecks: number;
+  };
   error?: {
-  code?: string;
-  message: string;
-  stage?: string;
-};
+    code?: string;
+    message: string;
+    stage?: string;
+  };
 }
 
 export interface EvaluationCheckResult {
