@@ -33,6 +33,17 @@ export const SimulationOutcomeSchema = z.object({
   failedStep: z.number().int().min(1).max(10).nullable(),
 }).strict();
 
+const TransferFields = {
+  from: AddressSchema,
+  to: AddressSchema,
+  value: UintStringSchema,
+};
+
+export const SimulatedTransferSchema = z.union([
+  z.object({ token: AddressSchema, ...TransferFields }).strict(),
+  z.object({ kind: z.literal('native'), ...TransferFields }).strict(),
+]);
+
 export const SimulatedStepSchema = z.object({
   index: z.number().int().min(1).max(10),
   kind: z.enum(['native_transfer', 'erc20_transfer', 'contract_call']),
@@ -44,7 +55,16 @@ export const SimulatedStepSchema = z.object({
   gasUsed: UintStringSchema,
   estimatedGasCost: UintStringSchema,
   maxGasCost: UintStringSchema,
+  /** Asset transfer logs emitted on the fork. The event does not verify a balance change. */
+  transfers: z.array(SimulatedTransferSchema).optional(),
 }).strict().superRefine((step, ctx) => {
+  if (step.status !== 'success' && step.transfers?.length) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['transfers'],
+      message: 'only successful steps can have emitted transfers',
+    });
+  }
   if (step.status === 'success' && step.reasonCode !== null) {
     ctx.addIssue({
       code: 'custom',
@@ -199,6 +219,7 @@ export type SimulatedChain = z.infer<typeof SimulatedChainSchema>;
 export type SimulatedAccount = ExecutionAccount;
 export type SimulationOutcome = z.infer<typeof SimulationOutcomeSchema>;
 export type SimulatedStep = z.infer<typeof SimulatedStepSchema>;
+export type SimulatedTransfer = z.infer<typeof SimulatedTransferSchema>;
 export type GasSummary = z.infer<typeof GasSummarySchema>;
 export type Balance = z.infer<typeof BalanceSchema>;
 export type TokenBalance = z.infer<typeof TokenBalanceSchema>;

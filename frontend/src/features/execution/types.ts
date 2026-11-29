@@ -38,6 +38,12 @@ export interface TokenChange {
   readonly change: string;
 }
 
+export type SimulatedTransfer = ({
+  readonly from: string;
+  readonly to: string;
+  readonly value: string;
+} & ({ readonly token: string } | { readonly kind: 'native' }));
+
 /** What the simulation found (core/src/orchestrator/simulation-summary.ts). */
 export interface SimulationSummary {
   readonly originalOutcomes?: readonly {
@@ -66,6 +72,7 @@ export interface SimulationSummary {
     /** This step alone: the account's native balance change in wei, gas included. Signed. */
     readonly nativeChange: string;
     readonly tokenChanges: readonly TokenChange[];
+    readonly transfers?: readonly SimulatedTransfer[];
   }>;
   readonly total: {
     readonly nativeChange: string;

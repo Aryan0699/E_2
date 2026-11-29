@@ -1,4 +1,5 @@
 import type { SimulationReport } from '../simulator/index.js';
+import type { SimulatedTransfer } from '../domain/simulation-report.js';
 
 /**
  * Per-step view of one request's simulation, compiled from the cumulative step reports.
@@ -51,6 +52,7 @@ export interface SimulationStepSummary {
   readonly nativeChange: string;
   /** This step alone: token balance changes of the account (only tokens that changed). */
   readonly tokenChanges: readonly TokenChange[];
+  readonly transfers?: readonly SimulatedTransfer[];
 }
 
 export interface TokenChange {
@@ -101,6 +103,8 @@ export function buildSimulationSummary(
         - BigInt(previous?.accountState.native.after ?? report.accountState.native.before)
       ).toString(),
       tokenChanges: tokenDelta(report, previous),
+      // The final cumulative report omits events from steps rolled back since their own report.
+      ...(own.status === 'success' && own.transfers?.length ? { transfers: own.transfers } : {}),
     };
   });
 

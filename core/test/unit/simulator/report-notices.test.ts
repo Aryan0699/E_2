@@ -223,13 +223,20 @@ test('decodes real Transfer logs strictly and skips lookalikes', () => {
 
   const transfers = decodeTransferLogs([
     { address: TOKEN, topics: [topic, pad(ACCOUNT), pad(BOB)], data: value },
+    { address: '0xfffffffffffffffffffffffffffffffffffffffe', topics: [topic, pad(ACCOUNT), pad(BOB)], data: value },
     // Lookalike: same signature but `to` is not indexed (wrong topic count) -> skipped.
     { address: TOKEN, topics: [topic, pad(ACCOUNT)], data: value },
     // Unrelated event -> skipped.
     { address: TOKEN, topics: [keccak256(toHex('Approval(address,address,uint256)')), pad(ACCOUNT), pad(BOB)], data: value },
   ]);
 
-  assert.deepEqual(transfers, [{ token: TOKEN, from: ACCOUNT, to: BOB, value: 42n }]);
+  assert.deepEqual(transfers, [
+    { token: TOKEN, from: ACCOUNT, to: BOB, value: 42n },
+    { kind: 'native', from: ACCOUNT, to: BOB, value: 42n },
+  ]);
+  assert.deepEqual(discoverUnnamedTokens(intentTo(), {
+    steps: [{ ...execution([]).steps[0]!, transfers }],
+  }), []);
 });
 
 test('finds tokens that moved the account but no step names', () => {

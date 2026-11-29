@@ -12,7 +12,7 @@ import { referenceCalculator, ReferenceCalculatorSchema } from "./mcp_tools/refe
 import { getAbi, GetAbiSchema } from "./mcp_tools/get_abi.js";
 import { readChain, ReadChainSchema, READ_CHAIN_DESCRIPTION } from "./mcp_tools/read_chain.js";
 import { extract, ExtractSchema } from "./mcp_tools/extract.js";
-import { proposeTransaction, ProposeTransactionSchema } from "./mcp_tools/propose_transaction.js";
+import { proposeTransaction, ProposeTransactionTransportSchema } from "./mcp_tools/propose_transaction.js";
 import { executionStatus, ExecutionStatusSchema } from "./mcp_tools/execution_status.js";
 import { simulationResult, SimulationResultSchema } from "./mcp_tools/simulation_result.js";
 import { executionTransactions, ExecutionTransactionsSchema } from "./mcp_tools/execution_transactions.js";
@@ -138,7 +138,7 @@ export const tools: ToolDef[] = [
       "to create a reviewable execution ticket (returns awaiting_signature with ticketId). " +
       "Consumes the transactions built earlier in this turn via build_txn / build_smart_txn in order. " +
       "Does NOT approve, sign or send. Any denial or failure stops the run: explain it using stage and reasonCode.",
-    inputSchema: ProposeTransactionSchema.shape,
+    inputSchema: ProposeTransactionTransportSchema.shape,
     handler: (args, ctx) => proposeTransaction(args as Parameters<typeof proposeTransaction>[0], ctx),
   }),
   defineTool({
