@@ -37,7 +37,7 @@ export const chatTrace = {
     const createdAt = Date.now();
     const payload = {
       kind: details.kind, label: details.label, status: details.status,
-      ...(details.input === undefined ? {} : { input: trim(details.input)! }),
+      ...(details.input === undefined ? {} : { input: details.kind === 'reply' && details.label === 'Request blocked' ? details.input : trim(details.input)! }),
       ...(details.output === undefined ? {} : { output: trim(details.output)! }),
       ...(details.stepIndex === undefined ? {} : { stepIndex: details.stepIndex }),
       ...(details.ticketId === undefined ? {} : { ticketId: details.ticketId }),
@@ -86,7 +86,7 @@ export const chatTrace = {
     );
     return row ? JSON.parse(row.payload_json) as ChatTraceDetails : undefined;
   },
-  blockedReplies(userId: string, sessionId: string): { turnId: string; content: string; createdAt: number }[] {
+  blockedReplies(userId: string, sessionId: string): { turnId: string; content: string; userMessage: string; createdAt: number }[] {
     const rows = query<{ turn_id: string; payload_json: string; created_at: number }>(
       "SELECT turn_id, payload_json, created_at FROM chat_trace_events WHERE user_id = ? AND chat_session_id = ? AND kind = 'reply' ORDER BY id",
       [userId, sessionId],
@@ -94,7 +94,7 @@ export const chatTrace = {
     return rows.flatMap((row) => {
       const details = JSON.parse(row.payload_json) as ChatTraceDetails;
       return details.label === 'Request blocked' && details.output
-        ? [{ turnId: row.turn_id, content: details.output, createdAt: row.created_at }]
+        ? [{ turnId: row.turn_id, content: details.output, userMessage: details.input ?? '[Message blocked by input firewall]', createdAt: row.created_at }]
         : [];
     });
   },

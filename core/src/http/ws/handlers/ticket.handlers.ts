@@ -26,7 +26,7 @@ export interface TicketHandlerDeps {
 
 /** The signed-in user as the execution service sees them: tickets are owned by the wallet's userId. */
 export function hostContextOf(session: Session): HostContext {
-  return { userId: session.userId, walletId: session.address, sessionId: session.sessionId, source: 'USER' };
+  return { userId: session.userId, walletId: session.address, sessionId: session.authSessionId, source: 'USER' };
 }
 
 const key = (ticketId: string) => `ticket:${ticketId}`;

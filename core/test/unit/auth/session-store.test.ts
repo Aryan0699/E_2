@@ -21,7 +21,7 @@ test('a user session remains valid after the encrypted database is closed and re
     true,
   );
   const persisted: Session = {
-    sessionId: 'session-1',
+    authSessionId: 'session-1',
     userId: 'user-1',
     address: '0x1111111111111111111111111111111111111111',
     accountType: 'eoa',

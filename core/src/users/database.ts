@@ -72,7 +72,7 @@ export class DbSessionStore implements SessionStore {
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         token,
-        session.sessionId,
+        session.authSessionId,
         session.userId,
         session.address,
         session.accountType,
@@ -92,7 +92,7 @@ export class DbSessionStore implements SessionStore {
     );
     if (!row) return undefined;
     return {
-      sessionId: row.session_id,
+      authSessionId: row.session_id,
       userId: row.user_id,
       address: row.address as Address,
       accountType: row.account_type,
@@ -106,8 +106,8 @@ export class DbSessionStore implements SessionStore {
     execute('DELETE FROM auth_sessions WHERE token = ?', [token]);
   }
 
-  deleteBySessionId(sessionId: string): void {
-    execute('DELETE FROM auth_sessions WHERE session_id = ?', [sessionId]);
+  deleteBySessionId(authSessionId: string): void {
+    execute('DELETE FROM auth_sessions WHERE session_id = ?', [authSessionId]);
   }
 
   sweep(now: number, graceMs: number): void {

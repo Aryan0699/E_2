@@ -88,6 +88,7 @@ export const GuardrailResponse = z.object({
   verdict: z.enum(['ALLOW', 'SUSPICIOUS', 'BLOCK']),
   blocked: z.boolean(),
   requires_review: z.boolean(),
+  seed_word_count: z.number().int().nonnegative().default(0),
   risk: z.enum(['LOW', 'MEDIUM', 'HIGH']),
   flags: z.array(z.string()),
   reason_code: z.string(),

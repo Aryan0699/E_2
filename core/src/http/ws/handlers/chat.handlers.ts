@@ -90,6 +90,16 @@ export function chatHandlers(
     }),
 
     defineHandler({
+      type: 'chat.seed_review',
+      allowed: ['user'],
+      schema: z.strictObject({ chatSessionId: ChatId, turnId: ChatId, approved: z.boolean() }),
+      handle({ conn, session, payload, messageId }) {
+        chat.reviewSeedWords(session.userId, payload.chatSessionId, payload.turnId, payload.approved);
+        conn.send({ type: 'chat.seed_review.result', replyTo: messageId, turnId: payload.turnId });
+      },
+    }),
+
+    defineHandler({
       type: 'chat.history',
       allowed: ['user'],
       schema: z.strictObject({

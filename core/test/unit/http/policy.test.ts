@@ -23,11 +23,13 @@ import { StaticKeyProvider, testConfig, testLogger } from '../../helpers.js';
 const FIRST_WALLET = '0x1111111111111111111111111111111111111111';
 const SECOND_WALLET = '0x3333333333333333333333333333333333333333';
 const session = (userId: string, walletId = FIRST_WALLET): Session => ({
-  sessionId: `session-${userId}`, userId,
+  authSessionId: `session-${userId}`, userId,
   address: walletId as `0x${string}`,
   accountType: 'eoa', chainId: 31337, actor: 'user', expiresAt: Date.now() + 60_000,
 });
 const auth = {
+  requirePolicyUnlock() {},
+  async unlockPolicy() { return Date.now() + 300_000; },
   authenticate(token: string) {
     if (token === 'alice-wallet2') return session('alice', SECOND_WALLET);
     if (token === 'carol-wallet2') return session('carol', SECOND_WALLET);

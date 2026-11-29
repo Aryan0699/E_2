@@ -137,7 +137,7 @@ const TOKENS: Record<string, Session> = {
 
 function session(userId: string): Session {
   return {
-    sessionId: `login-${userId}`,
+    authSessionId: `login-${userId}`,
     userId,
     address: '0x0000000000000000000000000000000000000001',
     accountType: 'eoa',
