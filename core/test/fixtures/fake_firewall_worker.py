@@ -1,7 +1,7 @@
 """Test double for ``input_guardrails.worker``.
 
-Uses the real IPC channel, real IpcVault, real Stage 1, real Stage 4 and the real
-ResponseBuilder. Only Stage 2/3 and the Presidio detector are replaced (regex
+Uses the real IPC channel, real IpcVault, real Stage 1, real Stage 3 and the real
+ResponseBuilder. Stage 2/4 and the Presidio detector are replaced (regex
 detector, no classifier) so the cross-language vault bridge can be tested without
 torch, spaCy or model downloads.
 
@@ -25,7 +25,7 @@ from input_guardrails.core.types import Request  # noqa: E402
 from input_guardrails.ipc.channel import PROTOCOL_VERSION, StdioChannel  # noqa: E402
 from input_guardrails.output.response_builder import ResponseBuilder  # noqa: E402
 from input_guardrails.stages.stage1_canonicalization import CanonicalizationStage  # noqa: E402
-from input_guardrails.stages.stage4_entity_replacement import EntityReplacementStage  # noqa: E402
+from input_guardrails.stages.stage3_entity_replacement import EntityReplacementStage  # noqa: E402
 
 
 class RegexDetector:
@@ -48,7 +48,7 @@ def main() -> int:
     settings = Settings()
     vault = IpcVault(channel, timeout_seconds=5)
     stage1 = CanonicalizationStage(settings)
-    stage4 = EntityReplacementStage(settings, RegexDetector(), vault)
+    stage3 = EntityReplacementStage(settings, RegexDetector(), vault)
     builder = ResponseBuilder()
     channel.emit('ready', {'protocol_version': PROTOCOL_VERSION, 'pid': os.getpid(),
                            'components': {'stub_pipeline': {'status': 'ready'}}})
@@ -66,12 +66,12 @@ def main() -> int:
                                    params['source'], params['user_id'], params.get('wallet_address'))
         trace = uuid4().hex
         try:
-            prepared = stage4.run(request, stage1.run(request.prompt))
+            prepared = stage3.run(request, stage1.run(request.prompt))
             response = builder.build(request, trace, Verdict.ALLOW, prepared.flags,
                                      reason_code='SCAN_COMPLETE', score=0.0, prepared=prepared)
         except GuardrailError as exc:
             response = builder.build(request, trace, Verdict.BLOCK, set(),
-                                     reason_code=exc.code, blocking_stage='STAGE_4')
+                                     reason_code=exc.code, blocking_stage='STAGE_3_ENTITY_PREPARATION')
         channel.respond(message['id'], result=response.to_dict())
     return 0
 

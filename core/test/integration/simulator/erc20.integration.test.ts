@@ -108,6 +108,9 @@ test('normal token: exact balance change, no notices, state restored', opts, asy
   const report = await simulate([erc20(tokens['TUSD']!, BOB, TWENTY)]);
   assert.equal(report.outcome.allSucceeded, true);
   assert.equal(tokenChange(report, tokens['TUSD']!), (-TWENTY).toString());
+  assert.deepEqual(report.steps[0]?.transfers, [
+    { token: tokens['TUSD'], from: ACCOUNT, to: BOB, value: TWENTY.toString() },
+  ]);
   assert.equal(report.accountState.tokens[0]?.symbol, 'TUSD');
   assert.deepEqual(report.notices, []);
   assert.equal(report.checks.balanceChangesExplained, true);

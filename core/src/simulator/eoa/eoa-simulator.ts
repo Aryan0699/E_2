@@ -219,6 +219,7 @@ export function discoverUnnamedTokens(
   const found: Address[] = [];
   for (const step of execution.steps) {
     for (const transfer of step.transfers ?? []) {
+      if (!('token' in transfer)) continue;
       const token = transfer.token.toLowerCase() as Address;
       const involvesAccount = transfer.from.toLowerCase() === account || transfer.to.toLowerCase() === account;
       if (involvesAccount && !named.has(token) && !found.includes(token)) found.push(token);

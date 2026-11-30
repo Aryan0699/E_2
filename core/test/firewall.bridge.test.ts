@@ -24,7 +24,7 @@ function setup(t: Parameters<typeof tempDir>[0]) {
   return container;
 }
 
-test('stage 4 placeholders are persisted by core and returned as a safe prompt', async (t) => {
+test('stage 3 placeholders are committed after classification and returned as a safe prompt', async (t) => {
   const { firewall, vault } = setup(t);
   const health = await firewall.start();
   assert.equal(health.worker, 'ready');

@@ -1,4 +1,5 @@
 import type { Logger } from '../logger/logger.js';
+import type { ChatTraceDetails } from '../chat/chat-trace.js';
 import { toJsonString } from '../repositories/orchestrator-runs/run-json.js';
 import type { HostOnlyRecord, OrchestratorResult, OrchestratorStage } from './orchestrator.result.js';
 
@@ -31,11 +32,14 @@ export class RunTracer {
   readonly #log: Logger | undefined;
   readonly #now: () => number;
   readonly #ids: { readonly runId: string; readonly requestId: string };
+  readonly #emit: ((event: ChatTraceDetails) => void) | undefined;
 
-  constructor(log: Logger | undefined, now: () => number, runId: string, requestId: string) {
+  constructor(log: Logger | undefined, now: () => number, runId: string, requestId: string,
+    emit?: (event: ChatTraceDetails) => void) {
     this.#log = log;
     this.#now = now;
     this.#ids = { runId, requestId };
+    this.#emit = emit;
   }
 
   get ids(): { readonly runId: string; readonly requestId: string } {
@@ -44,6 +48,7 @@ export class RunTracer {
 
   runStarted(): void {
     this.#log?.info(this.#ids, 'run started');
+    this.#emit?.({ kind: 'orchestrator', label: 'Transaction checks started', status: 'running', input: `Request ${this.#ids.requestId}` });
   }
 
   runFinished(fields: {
@@ -54,6 +59,9 @@ export class RunTracer {
   }): void {
     const { stepIndex, ...rest } = fields;
     this.#log?.info({ ...this.#ids, ...rest, ...(stepIndex === null ? {} : { stepIndex }) }, 'run finished');
+    this.#emit?.({ kind: 'orchestrator', label: 'Transaction checks finished',
+      status: fields.status === 'awaiting_signature' ? 'success' : 'failed', output: `Status: ${fields.status}; stage: ${fields.stage}`,
+      ...(stepIndex === null ? {} : { stepIndex }) });
   }
 
   /** The exact result returned to the LLM. Safe by construction: statuses, codes, step indexes and counts only. */
@@ -79,6 +87,8 @@ export class RunTracer {
     const started = this.#now();
     let finished = false;
     this.#log?.debug(where, 'stage started');
+    const label = `${stage.replaceAll('_', ' ')}${stepIndex === null ? '' : ` · transaction ${stepIndex}`}`;
+    this.#emit?.({ kind: 'orchestrator_stage', label, status: 'running', ...(stepIndex === null ? {} : { stepIndex }) });
     return {
       finish: (outcome) => {
         const durationMs = Math.max(0, Math.round(this.#now() - started));
@@ -109,6 +119,12 @@ export class RunTracer {
         const line = { ...where, ...restOutcome, ...errorFields, durationMs };
         if (outcome.decision === 'error') this.#log?.warn(line, 'stage finished');
         else this.#log?.info(line, 'stage finished');
+        this.#emit?.({ kind: 'orchestrator_stage', label, status: outcome.decision === 'allow' ? 'success' : 'failed',
+          output: `${outcome.decision}${outcome.reasonCode ? `; reason: ${outcome.reasonCode}` : ''}${outcome.errorCode ? `; error: ${outcome.errorCode}` : ''}${outcome.status ? `; status: ${outcome.status}` : ''}`,
+          ...(stepIndex === null ? {} : { stepIndex }) });
+        if (stage === 'simulate' && stepIndex !== null && outcome.decision === 'allow') {
+          this.#emit?.({ kind: 'integrity', label: `Transaction ${stepIndex} intent matched simulation`, status: 'success', stepIndex });
+        }
         return durationMs;
       },
     };
@@ -116,16 +132,21 @@ export class RunTracer {
 
   sessionOpened(fields: { readonly stepIndex: number; readonly forkPid?: number; readonly forkPort?: number; readonly durationMs: number }): void {
     this.#log?.info({ ...this.#ids, stage: 'simulate', ...fields }, 'simulation session opened');
+    this.#emit?.({ kind: 'simulation', label: `Simulation started · transaction ${fields.stepIndex}`, status: 'running', stepIndex: fields.stepIndex });
   }
 
   /** prepare(): a step failed in simulation and was removed; the remaining steps are checked again. */
   stepDropped(fields: { readonly stepIndex: number; readonly reasonCode: string; readonly remainingSteps: number }): void {
     this.#log?.info({ ...this.#ids, stage: 'simulate', ...fields }, 'step dropped');
+    this.#emit?.({ kind: 'simulation', label: `Transaction ${fields.stepIndex} excluded after simulation`, status: 'failed',
+      stepIndex: fields.stepIndex, output: fields.reasonCode });
   }
 
   sessionClosed(fields: { readonly durationMs: number; readonly decision: TraceDecision }): void {
     const line = { ...this.#ids, stage: 'simulate', ...fields };
     if (fields.decision === 'error') this.#log?.warn(line, 'simulation session closed');
     else this.#log?.info(line, 'simulation session closed');
+    this.#emit?.({ kind: 'simulation', label: 'Simulation session closed',
+      status: fields.decision === 'allow' ? 'success' : 'failed', output: fields.decision });
   }
 }

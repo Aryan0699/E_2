@@ -51,9 +51,23 @@ export class ChatSocket {
   #socket: SocketLike | undefined;
   #ready: Promise<void> | undefined;
   #nextId = 0;
+  readonly #pushListeners = new Set<(message: ServerMessage) => void>();
+  readonly #disconnectListeners = new Set<() => void>();
 
   constructor(options: ChatSocketOptions) {
     this.#options = options;
+  }
+
+  get connected(): boolean { return this.#socket?.readyState === OPEN; }
+
+  onPush(listener: (message: ServerMessage) => void): () => void {
+    this.#pushListeners.add(listener);
+    return () => this.#pushListeners.delete(listener);
+  }
+
+  onDisconnect(listener: () => void): () => void {
+    this.#disconnectListeners.add(listener);
+    return () => this.#disconnectListeners.delete(listener);
   }
 
   /**
@@ -126,6 +140,7 @@ export class ChatSocket {
         );
         if (!authed) reject(error);
         this.#failAll(error);
+        for (const listener of this.#disconnectListeners) listener();
       };
     });
     // A failed open must not stay cached: the next request tries again.
@@ -143,7 +158,10 @@ export class ChatSocket {
       this.#options.onAuthLost?.(String(message["code"]));
     }
     const pending = message.replyTo === undefined ? undefined : this.#pending.get(message.replyTo);
-    if (!pending) return;
+    if (!pending) {
+      for (const listener of this.#pushListeners) listener(message);
+      return;
+    }
     if (message.type === "error") {
       this.#pending.delete(message.replyTo!);
       pending.reject(new ChatRequestError(String(message["code"]), String(message["message"] ?? message["code"])));

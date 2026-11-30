@@ -110,8 +110,8 @@ export class Dispatcher {
     const { token } = AuthPayload.parse(envelope.payload);
     const session = this.#auth.authenticate(token, ['user']);
     conn.setSession(token, session);
-    this.#sockets.add(session.sessionId, conn.ws);
-    conn.logger.info({ sessionId: session.sessionId }, 'ws authenticated');
+    this.#sockets.add(session.authSessionId, conn.ws);
+    conn.logger.info({ authSessionId: session.authSessionId }, 'ws authenticated');
     conn.send({
       type: 'auth.ok',
       replyTo: envelope.id,

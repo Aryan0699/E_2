@@ -13,6 +13,7 @@ export const MAX_TICKET_SUBSCRIPTIONS = 10;
 const TicketPayload = z.strictObject({
   ticketId: z.string().regex(/^[A-Za-z0-9._:-]{1,128}$/, 'invalid ticket id'),
 });
+// 
 const VerifyStepPayload = z.strictObject({
   ticketId: z.string().regex(/^[A-Za-z0-9._:-]{1,128}$/, 'invalid ticket id'),
   stepIndex: z.number().int().min(1).max(10),
@@ -25,7 +26,7 @@ export interface TicketHandlerDeps {
 
 /** The signed-in user as the execution service sees them: tickets are owned by the wallet's userId. */
 export function hostContextOf(session: Session): HostContext {
-  return { userId: session.userId, walletId: session.address, sessionId: session.sessionId, source: 'USER' };
+  return { userId: session.userId, walletId: session.address, sessionId: session.authSessionId, source: 'USER' };
 }
 
 const key = (ticketId: string) => `ticket:${ticketId}`;

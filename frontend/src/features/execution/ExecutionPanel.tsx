@@ -1,19 +1,19 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { formatUnits } from 'viem';
 import { useConnect, useConnection, useConnectors, usePublicClient, useSendTransaction, useSwitchChain } from 'wagmi';
+import { appConfig } from '../../config/env';
+import { CopyButton } from '../../components/common/UI';
 
 import type { RealtimeClient } from '../realtime/socket';
 import type { ExecutionApi } from './api.js';
+import { TransactionSteps } from './TransactionSteps.js';
 import { noticeText, reasonText, statusText } from './labels.js';
 import { pendingKey, runTicket, type PendingHashStore, type RunnerOutcome, type RunnerProgress, type WalletPort } from './runner.js';
-import { describeRequest, formatSignedEth, formatTokenChange, shortAddress } from './transaction.js';
+import { compactAmount, formatSignedEth, formatTokenChange, shortAddress } from './transaction.js';
 import {
   FINAL_STATUSES,
   type Hex,
-  type SimulationSummary,
-  type StepRecord,
   type TicketUpdate,
-  type TransactionRequest,
 } from './types.js';
 import { useTicket } from './useTicket.js';
 
@@ -124,10 +124,24 @@ export function ExecutionPanel({
   const validRecoveryHash = /^0x[0-9a-fA-F]{64}$/.test(recoveryHash.trim());
   const expected = ticket.account.address;
   const rightAccount = connection.address?.toLowerCase() === expected.toLowerCase();
-  const expiresIn = ticket.status === 'awaiting_approval' ? Math.max(0, ticket.expiresAt - now) : undefined;
+  const awaitingSignature = ticket.status === 'awaiting_approval';
+  const expiresIn = awaitingSignature ? Math.max(0, ticket.expiresAt - now) : undefined;
+  const canAct = !final && expiresIn !== 0;
   const simulation = ticket.simulation;
+  const network = appConfig.chains.find((chain) => chain.id === ticket.chainId)?.name ?? `Network ${ticket.chainId}`;
+  const notices = new Set(simulation?.simulation.notices);
+  const balanceDetails = ['token_balance_unavailable', 'eth_change_unexplained'].filter((code) => notices.delete(code));
+  const balanceIncomplete = notices.delete('balance_changes_unexplained') || balanceDetails.length > 0 ||
+    simulation?.simulation.balanceChangesExplained === false;
+  // The summary has batch-level notices. Mixed batches cannot attribute these to a particular step.
+  const contractOnly = !!simulation?.steps.length && simulation.steps.every((step) => step.kind === 'contract_call');
+  const intentionalContractNotice = contractOnly && notices.delete('recipient_is_contract');
+  const totals = simulation?.total;
+  const nativeChange = totals && formatSignedEth(totals.nativeChange);
+  const estimatedFees = totals && `${formatUnits(BigInt(totals.gasCost), 18)} ETH`;
+  const maxFees = totals && `${formatUnits(BigInt(totals.maxGasCost), 18)} ETH`;
   const nothingSent = ticket.executedSteps === 0 && steps.length === 0;
-  const sendLabel = ticket.status !== 'awaiting_approval' ? 'Continue sending' : 'Approve and send';
+  const sendLabel = awaitingSignature ? 'Open wallet to sign' : 'Continue sending';
   // Once something is on chain it cannot be undone: only the rest can be cancelled.
   const cancelLabel = !nothingSent ? 'Cancel the rest' : 'Decline';
 
@@ -178,25 +192,25 @@ export function ExecutionPanel({
 
   return (
     <section className="panel">
-      <header className="panel-header">
-        <h1>Review transaction</h1>
-        <span className={`badge badge-${ticket.status}`}>{statusText(ticket.status)}</span>
-        <span className={`live ${connected ? 'on' : 'off'}`} title="Live updates">{connected ? 'live' : 'reconnecting…'}</span>
-      </header>
-
-      {expiresIn !== undefined && (
-        <p className={expiresIn < 60_000 ? 'warn' : 'muted'}>
-          {expiresIn > 0 ? `Approve within ${formatDuration(expiresIn)}.` : 'This request has expired.'}
-        </p>
-      )}
-
-      <div className="card">
-        <h2>Wallet</h2>
-        <p>Must be sent from <code title={expected}>{shortAddress(expected)}</code> on chain {ticket.chainId}.</p>
-        {connection.address ? (
-          <p className={rightAccount ? 'ok' : 'warn'}>
-            Connected: <code title={connection.address}>{shortAddress(connection.address)}</code>
-            {!rightAccount && ' — switch to the account above in your wallet.'}
+      <header className="card review-overview">
+        <div className="panel-header">
+          <h1>{!canAct ? 'Transaction details' : ticket.transactionRequests.length === 1 ? 'Review transaction' : 'Review transactions'}</h1>
+          <span className={`badge badge-${expiresIn === 0 ? 'expired' : ticket.status}`}>
+            {awaitingSignature && expiresIn !== 0 ? 'Waiting for your signature' : statusText(expiresIn === 0 ? 'expired' : ticket.status)}
+          </span>
+          {!connected && <span className="live off">Reconnecting…</span>}
+        </div>
+        <div className="review-meta">
+          <span>{network} · <code>{shortAddress(expected)}</code>{canAct && rightAccount && <span className="ok"> · Connected</span>}</span>
+          {expiresIn !== undefined && expiresIn > 0 && (
+            <time className={expiresIn < 60_000 ? 'warn' : 'muted'} dateTime={new Date(ticket.expiresAt).toISOString()}>
+              Expires in {formatDuration(expiresIn)}
+            </time>
+          )}
+        </div>
+        {canAct && (connection.address ? (
+          !rightAccount && <p className="warn">
+            Connected: <code>{shortAddress(connection.address)}</code>. Switch to the signing wallet to continue.
           </p>
         ) : (
           <div className="row">
@@ -207,69 +221,54 @@ export function ExecutionPanel({
             ))}
             {connectors.length === 0 && <span className="warn">No browser wallet found.</span>}
           </div>
+        ))}
+        {totals && nativeChange && estimatedFees && maxFees && (
+          <dl className="review-totals">
+            <TotalRow label={BigInt(totals.nativeChange) < 0n ? 'Net ETH outflow' : 'Net ETH change'} value={nativeChange} note="Fees included" />
+            {totals.tokenChanges.map((change) => (
+              <TotalRow key={change.token} label="Net token change" value={formatTokenChange(change)} />
+            ))}
+            <TotalRow label="Estimated network fee" value={estimatedFees} note={maxFees === estimatedFees ? undefined : `Maximum ${compactAmount(maxFees)}`} />
+          </dl>
         )}
-      </div>
+      </header>
 
       {simulation && (
-        <div className="card">
-          <h2>What the simulation found</h2>
-          {simulation.originalOutcomes && (
-            <ul>
-              {simulation.originalOutcomes.map((step) => (
+        <>
+          {simulation.originalOutcomes?.some((step) => step.executableStep === null) && (
+            <ul className="notice warn excluded-steps">
+              {simulation.originalOutcomes.filter((step) => step.executableStep === null).map((step) => (
                 <li key={step.step}>
-                  Requested step {step.step}: {step.status}
-                  {step.reasonCode && ` (${step.reasonCode})`}
-                  {step.executableStep === null ? ' · excluded from wallet review' : ` · wallet step ${step.executableStep}`}
+                  Original step {step.step} was excluded from this ticket ({step.status.replaceAll('_', ' ')}).
+                  {step.reasonCode && ` ${reasonText(step.reasonCode)}`}
                 </li>
               ))}
             </ul>
           )}
-          <dl className="grid">
-            <dt>Your ETH</dt>
-            <dd>{formatSignedEth(simulation.total.nativeChange)} <span className="muted">(gas included)</span></dd>
-            {simulation.total.tokenChanges.map((change) => (
-              <TotalRow key={change.token} label={change.symbol ?? shortAddress(change.token)} value={formatTokenChange(change)} />
-            ))}
-            <dt>Gas</dt>
-            <dd>~{formatUnits(BigInt(simulation.total.gasCost), 18)} ETH <span className="muted">(at most {formatUnits(BigInt(simulation.total.maxGasCost), 18)})</span></dd>
-            <dt>Checked at block</dt>
-            <dd>{simulation.simulation.blockNumber}</dd>
-          </dl>
-          {!simulation.simulation.balanceChangesExplained && (
-            <p className="warn">The simulation could not verify all balance changes. Review the notes below before signing.</p>
+          {balanceIncomplete && (
+            <details className="notice warn review-warnings">
+              <summary>Balance verification incomplete</summary>
+              {balanceDetails.length > 0
+                ? <ul>{balanceDetails.map((code) => <li key={code}>{noticeText(code)}</li>)}</ul>
+                : <p>{noticeText('balance_changes_unexplained')}</p>}
+            </details>
           )}
-          {simulation.simulation.notices.length > 0 && (
-            <ul className="notices">
-              {simulation.simulation.notices.map((code) => <li key={code}>{noticeText(code)}</li>)}
-            </ul>
-          )}
-        </div>
+          {notices.size > 0 && <ul className="notice warn excluded-steps">
+            {[...notices].map((code) => <li key={code}>{noticeText(code)}</li>)}
+          </ul>}
+          {intentionalContractNotice && <p className="notice muted">This request calls contract code.</p>}
+        </>
       )}
 
-      <div className="card">
-        <h2>Simulation, step by step</h2>
-        <ol className="steps">
-          {ticket.transactionRequests.map((request) => {
-            const record = steps.find((step) => step.stepIndex === request.stepIndex);
-            const simulated = simulation?.steps.find((step) => step.step === request.stepIndex);
-            return (
-              <li key={request.stepIndex} value={request.stepIndex}>
-                <StepTitle request={request} simulation={simulation} />
-                {simulated && <div className="ok">✓ Simulated: {formatSignedEth(simulated.nativeChange)}{simulated.tokenChanges.map((change) => `, ${formatTokenChange(change)}`).join('')}</div>}
-                <StepState record={record} done={request.stepIndex <= ticket.executedSteps}
-                  waitingForWallet={busy && progress?.phase === 'waiting_for_wallet' && progress.stepIndex === request.stepIndex} />
-              </li>
-            );
-          })}
-        </ol>
-      </div>
+      <TransactionSteps ticket={ticket} records={steps}
+        waitingForWalletStep={busy && progress?.phase === 'waiting_for_wallet' ? progress.stepIndex : undefined} />
 
       {ticket.reasonCode && <Notice tone={ticket.status === 'succeeded' ? undefined : 'warn'}>{reasonText(ticket.reasonCode)}</Notice>}
       {update.notice && <Notice tone="warn">{reasonText(update.notice.code)}</Notice>}
-      {progress && <Notice>{progressText(progress)}</Notice>}
-      {outcome && <OutcomeNotice outcome={outcome} />}
+      {canAct && progress && <Notice>{progressText(progress)}</Notice>}
+      {canAct && outcome && <OutcomeNotice outcome={outcome} />}
 
-      {!final && signingStep?.attemptId && progress?.phase !== 'waiting_for_wallet' && (
+      {canAct && signingStep?.attemptId && progress?.phase !== 'waiting_for_wallet' && (
         <form className="card" onSubmit={(event) => { event.preventDefault(); void recover(); }}>
           <label htmlFor="recovery-hash">Transaction hash from wallet activity</label>
           <input id="recovery-hash" value={recoveryHash} onChange={(event) => setRecoveryHash(event.target.value)}
@@ -278,7 +277,7 @@ export function ExecutionPanel({
         </form>
       )}
 
-      {!final && (
+      {canAct && (
         <div className="row actions">
           <button
             type="button"
@@ -294,45 +293,29 @@ export function ExecutionPanel({
         </div>
       )}
 
-      <details className="muted">
+      <details className="card muted">
         <summary>Technical details</summary>
         <p>Request {ticket.requestId} · ticket {ticket.id}</p>
-        <p>You approve exactly this checked request: <code className="wrap">{ticket.intentHash}</code></p>
+        <p>Chain ID {ticket.chainId}</p>
+        <p>Signing wallet <code className="wrap">{expected}</code> <CopyButton value={expected} label="Copy signing wallet address" /></p>
+        {canAct && connection.address && !rightAccount && <p>Connected wallet <code className="wrap">{connection.address}</code> <CopyButton value={connection.address} label="Copy connected wallet address" /></p>}
+        {simulation && <p>Simulation block {simulation.simulation.blockNumber}</p>}
+        {nativeChange && compactAmount(nativeChange) !== nativeChange && <p>Exact net ETH change {nativeChange}</p>}
+        {estimatedFees && compactAmount(estimatedFees) !== estimatedFees && <p>Exact estimated network fee {estimatedFees}</p>}
+        {maxFees && maxFees !== estimatedFees && compactAmount(maxFees) !== maxFees && <p>Exact maximum network fee {maxFees}</p>}
+        {totals?.tokenChanges.filter((change) => {
+          const exact = formatTokenChange(change);
+          return compactAmount(exact) !== exact;
+        }).map((change) => <p key={change.token}>Exact token change {formatTokenChange(change)}</p>)}
+        {!!simulation?.simulation.notices.length && <p>Simulation notice codes <code className="wrap">{simulation.simulation.notices.join(', ')}</code></p>}
+        <p>Intent hash <code className="wrap">{ticket.intentHash}</code></p>
       </details>
     </section>
   );
 }
 
-function StepTitle({ request, simulation }: { readonly request: TransactionRequest; readonly simulation: SimulationSummary | null }) {
-  const description = describeRequest(request, simulation);
-  return (
-    <div className="step-title">
-      {description.kind === 'native_transfer' && <>Send {description.amount} to <code title={description.to}>{shortAddress(description.to)}</code></>}
-      {description.kind === 'token_transfer' && <>Send {description.amount} {description.symbol ?? <code title={description.token}>{shortAddress(description.token)}</code>} to <code title={description.to}>{shortAddress(description.to)}</code></>}
-      {description.kind === 'contract_call' && <>Call <code title={description.to}>{shortAddress(description.to)}</code> ({description.selector}){description.amount !== '0 ETH' && <> with {description.amount}</>}</>}
-    </div>
-  );
-}
-
-function StepState({ record, done, waitingForWallet }: { readonly record: StepRecord | undefined; readonly done: boolean; readonly waitingForWallet: boolean }) {
-  if (!record) return <div className="muted">{done ? 'Confirmed' : 'Not sent yet'}</div>;
-  const label = {
-    claiming: 'Preparing wallet request',
-    signing: waitingForWallet ? 'Waiting for wallet confirmation…' : 'Broadcast status uncertain — check your wallet activity',
-    submitted: 'Sent, waiting for the chain…',
-    confirmed: `Confirmed in block ${record.blockNumber}`,
-    reverted: 'Reverted on chain',
-    mismatch: 'The wallet sent something different',
-  }[record.status];
-  return (
-    <div className={record.status === 'confirmed' ? 'ok' : record.status === 'submitted' ? 'muted' : 'warn'}>
-      {label} {record.txHash ? <code title={record.txHash}>{shortAddress(record.txHash)}</code> : null}
-    </div>
-  );
-}
-
-function TotalRow({ label, value }: { readonly label: string; readonly value: string }) {
-  return <><dt>{label}</dt><dd>{value}</dd></>;
+function TotalRow({ label, value, note }: { readonly label: string; readonly value: string; readonly note?: string | undefined }) {
+  return <div><dt>{label}</dt><dd><strong>{compactAmount(value)}</strong>{note && <small>{note}</small>}</dd></div>;
 }
 
 function Notice({ children, tone }: { readonly children: React.ReactNode; readonly tone?: 'warn' | undefined }) {
@@ -383,7 +366,12 @@ function progressText(progress: RunnerProgress): string {
 
 function formatDuration(ms: number): string {
   const seconds = Math.ceil(ms / 1000);
-  return seconds >= 60 ? `${Math.floor(seconds / 60)}m ${seconds % 60}s` : `${seconds}s`;
+  const days = Math.floor(seconds / 86400);
+  const hours = Math.floor(seconds / 3600) % 24;
+  const minutes = Math.floor(seconds / 60) % 60;
+  if (days) return hours ? `${days}d ${hours}h` : `${days}d`;
+  if (hours) return minutes ? `${hours}h ${minutes}m` : `${hours}h`;
+  return minutes ? `${minutes}m ${seconds % 60}s` : `${seconds}s`;
 }
 
 function useNow(intervalMs: number): number {

@@ -13,6 +13,8 @@ import { describe, test } from 'node:test';
 import type { ChatAgentRuntime, ChatHost, ChatTurn, ChatTurnOptions } from '../../../src/chat/agent-runtime.js';
 import { extractImage, extractPdf } from '../../../src/chat/document-extraction.js';
 import { ChatService, type ChatLimits, type ChatOutbound } from '../../../src/chat/chat.service.js';
+import type { ChatTraceDetails } from '../../../src/chat/chat-trace.js';
+import { chatTrace } from '../../../src/chat/chat-trace.js';
 import type { PlaceholderSource } from '../../../src/chat/rehydrate.js';
 import { FirewallError, type FirewallInput, type FirewallResult } from '../../../src/firewall/index.js';
 import { HttpError, toErrorResponse } from '../../../src/http/errors.js';
@@ -33,10 +35,10 @@ function verdict(v: 'ALLOW' | 'SUSPICIOUS' | 'BLOCK', input: FirewallInput, sani
   const blocked = v === 'BLOCK';
   return {
     traceId: `trace-${input.promptId}`, promptId: input.promptId!, sessionId: input.sessionId, userId: input.userId,
-    source: 'USER', status: blocked ? 'BLOCKED' : 'SUCCESS', verdict: v, blocked, requiresReview: v === 'SUSPICIOUS',
+    source: input.source ?? 'USER', status: blocked ? 'BLOCKED' : 'SUCCESS', verdict: v, blocked, requiresReview: v === 'SUSPICIOUS',
     risk: blocked ? 'HIGH' : 'LOW', flags: [], reasonCode: blocked ? 'SECRET_DETECTED' : 'OK', blockReason: blocked ? 'secret' : null,
     blockingStage: blocked ? 'stage2' : null, injectionScore: 0.1, sanitizedPrompt: blocked ? null : sanitized,
-    placeholders: [], durationMs: 3,
+    placeholders: [], durationMs: 3, seedWordCount: 0,
   };
 }
 
@@ -46,18 +48,21 @@ interface Harness {
   runs: RunRegistry;
   firewallCalls: FirewallInput[];
   agentCalls: { text: string; host: ChatHost }[];
-  setFirewall(fn: (input: FirewallInput) => Promise<FirewallResult>): void;
+  traceEvents: ChatTraceDetails[];
+  setFirewall(fn: (input: FirewallInput, options?: { seedReviewApproved?: boolean }) => Promise<FirewallResult>): void;
   setAgent(fn: (text: string, host: ChatHost, opts: ChatTurnOptions) => Promise<ChatTurn>): void;
   ready: { value: boolean };
   waiting: Set<string>;
 }
 
-function harness(limits: Partial<ChatLimits> = {}): Harness {
+function harness(limits: Partial<ChatLimits> = {}, traceEnabled = false): Harness {
   const runs = new RunRegistry();
   const uploads = new UploadStore();
   const firewallCalls: FirewallInput[] = [];
   const agentCalls: { text: string; host: ChatHost }[] = [];
-  let firewallFn = async (input: FirewallInput) => verdict('ALLOW', input);
+  const traceEvents: ChatTraceDetails[] = [];
+  let firewallFn: (input: FirewallInput, options?: { seedReviewApproved?: boolean }) => Promise<FirewallResult> =
+    async (input) => verdict('ALLOW', input);
   let agentFn = async (text: string, _host: ChatHost, opts: ChatTurnOptions): Promise<ChatTurn> => {
     opts.onEvent({ type: 'planning' });
     return { status: 'completed', runId: 'run-1', text: `balance of <Placeholder_Public_address1> is 5 ETH (asked: ${text})` };
@@ -89,7 +94,7 @@ function harness(limits: Partial<ChatLimits> = {}): Harness {
   const service = new ChatService({
     runtime,
     uploads,
-    firewall: { run: (input) => (firewallCalls.push(input), firewallFn(input)) },
+    firewall: { run: (input, _onStage, options) => (firewallCalls.push(input), firewallFn(input, options)) },
     firewallReady: () => ready.value,
     runs,
     vault,
@@ -107,10 +112,13 @@ function harness(limits: Partial<ChatLimits> = {}): Harness {
       })),
     },
     logger: createLogger({ level: 'fatal', pretty: false, fd: 2 }),
+    trace: { start: () => traceEnabled, append: (_userId: string, _sessionId: string, _turnId: string, details: ChatTraceDetails) => {
+      traceEvents.push(details);
+    }, blockedReplies: () => [], hasTurn: () => false } as unknown as typeof chatTrace,
     limits: { maxTextChars: 100, runTimeoutMs: 5_000, maxRunsPerUser: 5, maxPendingFirewall: 8, ...limits },
   });
   return {
-    service, uploads, runs, firewallCalls, agentCalls, ready, waiting,
+    service, uploads, runs, firewallCalls, agentCalls, traceEvents, ready, waiting,
     setFirewall: (fn) => { firewallFn = fn; },
     setAgent: (fn) => { agentFn = fn; },
   };
@@ -211,6 +219,47 @@ describe('Document extraction', () => {
 });
 
 describe('ChatService.send', () => {
+  test('seed-word review pauses before the agent and resumes only after Yes', async () => {
+    const h = harness({}, true);
+    h.setFirewall(async (input, options) => options?.seedReviewApproved
+      ? { ...verdict('ALLOW', input), seedWordCount: 12 }
+      : { ...verdict('BLOCK', input), reasonCode: 'SEED_WORD_REVIEW_REQUIRED', seedWordCount: 12 });
+    const events: ChatOutbound[] = [];
+    const running = h.service.send(ALICE, CHAT_A, 'numbered seed words', (event) => events.push(event));
+    for (let i = 0; i < 20 && !events.some((event) => event.type === 'chat.seed_review'); i++) await sleep(1);
+    const review = events.find((event) => event.type === 'chat.seed_review');
+    assert.ok(review && review.type === 'chat.seed_review');
+    assert.equal(review.seedWordCount, 12);
+    assert.equal(h.agentCalls.length, 0);
+    assert.throws(() => h.service.reviewSeedWords(BOB, CHAT_A, review.turnId, true), { status: 404 });
+    h.service.reviewSeedWords(ALICE, CHAT_A, review.turnId, true);
+    await running;
+    assert.equal(h.firewallCalls.length, 2);
+    assert.equal(h.agentCalls.length, 1);
+    assert.ok(h.traceEvents.some((event) => event.label === 'Possible seed words detected' && event.output?.includes('12')));
+    assert.ok(h.traceEvents.some((event) => event.label === 'Seed word review decision' && event.output === 'Detected: 12; user chose: Yes'));
+    assert.equal(last(events).type, 'chat.answer');
+    assert.throws(() => h.service.reviewSeedWords(ALICE, CHAT_A, review.turnId, true), { status: 404 });
+  });
+
+  test('No ends the turn without calling the agent', async () => {
+    const h = harness({}, true);
+    h.setFirewall(async (input) => ({ ...verdict('BLOCK', input), reasonCode: 'SEED_WORD_REVIEW_REQUIRED', seedWordCount: 13 }));
+    const events: ChatOutbound[] = [];
+    const running = h.service.send(ALICE, CHAT_A, 'possible seed words', (event) => events.push(event));
+    for (let i = 0; i < 20 && !events.some((event) => event.type === 'chat.seed_review'); i++) await sleep(1);
+    const review = events.find((event) => event.type === 'chat.seed_review');
+    assert.ok(review && review.type === 'chat.seed_review');
+    h.service.reviewSeedWords(ALICE, CHAT_A, review.turnId, false);
+    await running;
+    assert.equal(h.agentCalls.length, 0);
+    assert.equal(h.firewallCalls.length, 1);
+    assert.ok(h.traceEvents.some((event) => event.label === 'Seed word review decision' && event.output === 'Detected: 13; user chose: No'));
+    const result = last(events);
+    assert.equal(result.type, 'chat.blocked');
+    if (result.type !== 'chat.blocked') throw new Error('Expected a blocked reply');
+    assert.equal(result.message, 'Request denied by user due to more number of seed words detected.');
+  });
   test('ALLOW: the agent gets only the sanitized prompt; the owner gets real values back', async () => {
     const h = harness();
     const out = await send(h, ALICE, CHAT_A, 'balance of 0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045?');
@@ -226,7 +275,7 @@ describe('ChatService.send', () => {
   });
 
   test('attachments are one-shot, scoped to the chat and sanitized before the agent', async () => {
-    const h = harness({ maxTextChars: 2_000 });
+    const h = harness({ maxTextChars: 2_000 }, true);
     h.setAgent(async (_text, _host, opts) => {
       opts.onEvent({ type: 'planning' });
       return {
@@ -246,16 +295,26 @@ describe('ChatService.send', () => {
     assert.equal(h.agentCalls.length, 0);
     await attach(CHAT_A);
     assert.deepEqual(types(out), ['chat.accepted', 'status:extracting_document', 'status:firewall', 'status:planning', 'chat.answer']);
-    assert.ok(h.firewallCalls[0]?.prompt.includes(ALICE));
+    assert.equal(h.firewallCalls[0]?.source, 'USER');
+    assert.equal(h.firewallCalls[0]?.prompt, 'Summarize this');
+    assert.equal(h.firewallCalls[1]?.source, 'EXTERNAL');
+    assert.ok(h.firewallCalls[1]?.prompt.includes(ALICE));
     assert.ok(h.agentCalls[0]?.text.includes('<Placeholder_Public_address1>'));
     assert.ok(!h.agentCalls[0]?.text.includes(ALICE));
+    assert.equal(h.traceEvents.filter((event) => event.kind === 'firewall_stage' && event.label === 'stage 4 prompt injection').length, 1);
+    assert.equal(h.traceEvents.filter((event) => event.label === 'Attachment firewall').length, 0);
     assert.equal((last(out) as { text?: string }).text, 'Ethereum');
     await attach(CHAT_A);
     assert.equal(last(out).type, 'chat.error');
-    h.setFirewall(async (input) => verdict('BLOCK', input));
+    h.setFirewall(async (input) => verdict(input.source === 'EXTERNAL' ? 'BLOCK' : 'ALLOW', input));
     await attach(CHAT_A, h.uploads.put(ALICE, 'application/pdf', documentFixture('Blocked fixture text'), CHAT_A).uploadId);
     assert.equal(last(out).type, 'chat.blocked');
     assert.equal(h.agentCalls.length, 1);
+    assert.equal(h.firewallCalls.at(-1)?.source, 'EXTERNAL');
+    h.setFirewall(async (input) => verdict(input.source === 'EXTERNAL' ? 'SUSPICIOUS' : 'ALLOW', input));
+    await attach(CHAT_A, h.uploads.put(ALICE, 'application/pdf', documentFixture('Suspicious fixture text'), CHAT_A).uploadId);
+    assert.ok(types(out).includes('chat.warning'));
+    assert.equal(h.agentCalls.at(-1)?.host.firewall.verdict, 'SUSPICIOUS');
   });
 
   test('the verified wallet address reaches the firewall and agent host', async () => {
@@ -277,7 +336,7 @@ describe('ChatService.send', () => {
     assert.equal(h.agentCalls[0]!.host.firewall.verdict, 'SUSPICIOUS');
   });
 
-  test('BLOCK: the agent never runs and the original text is not sent anywhere', async () => {
+  test('BLOCK: the agent never runs and the owner can recover the original text from history', async () => {
     const h = harness();
     h.setFirewall(async (input) => verdict('BLOCK', input));
     const out = await send(h, ALICE, CHAT_A, 'my seed is abandon abandon ...');
@@ -285,6 +344,7 @@ describe('ChatService.send', () => {
     assert.equal(h.agentCalls.length, 0);
     assert.equal((last(out) as { reasonCode: string }).reasonCode, 'SECRET_DETECTED');
     assert.doesNotMatch(JSON.stringify(out), /abandon/);
+    assert.ok(h.traceEvents.some((event) => event.label === 'Request blocked' && event.input === 'my seed is abandon abandon ...'));
   });
 
   test("someone else's chat, or an unknown one: CHAT_NOT_FOUND before anything runs", async () => {
@@ -388,6 +448,60 @@ describe('ChatService.history / cancel', () => {
     assert.throws(() => h.service.history(BOB, CHAT_A, 10), (e) => code(e) === 'CHAT_NOT_FOUND');
   });
 
+  test('history includes turnId, traceAvailable, and blocked replies in chronological order', () => {
+    const blockedTurn = '44444444-4444-4444-8444-444444444444';
+    const tracedTurn = '55555555-5555-4555-8555-555555555555';
+    const untracedTurn = '66666666-6666-4666-8666-666666666666';
+    const service = new ChatService({
+      runtime: {
+        handle: async () => ({ status: 'completed', runId: 'r', text: 'ok' }),
+        cancelWaiting: async () => null,
+        history: () => [
+          { role: 'user', content: 'q1', createdAt: 10, turnId: tracedTurn },
+          { role: 'assistant', content: 'a1', createdAt: 20, turnId: tracedTurn },
+          { role: 'user', content: 'q2', createdAt: 40, turnId: untracedTurn },
+          { role: 'assistant', content: 'a2', createdAt: 50, turnId: untracedTurn },
+        ],
+        close: async () => undefined,
+      },
+      firewall: { run: async (input) => verdict('ALLOW', input) },
+      firewallReady: () => true,
+      runs: new RunRegistry(),
+      vault: { listMappings: () => [] },
+      sessions: {
+        create: () => CHAT_A,
+        assertOwner(chatSessionId, userId) {
+          if (OWNERS.get(chatSessionId) !== userId) throw new HttpError(404, 'CHAT_NOT_FOUND');
+        },
+        list: () => [
+          { id: CHAT_A2, firstMessage: null, messageCount: 0, createdAt: 1, updatedAt: 2 },
+        ],
+      },
+      logger: createLogger({ level: 'fatal', pretty: false, fd: 2 }),
+      limits: { maxTextChars: 100, runTimeoutMs: 5_000, maxRunsPerUser: 5, maxPendingFirewall: 8 },
+      trace: {
+        hasTurn: (_u: string, _s: string, turnId: string) => turnId === tracedTurn,
+        blockedReplies: (_u: string, chatSessionId: string) => (chatSessionId === CHAT_A || chatSessionId === CHAT_A2
+          ? [{ turnId: blockedTurn, content: 'Blocked.', userMessage: 'my original request', createdAt: 30 }]
+          : []),
+      } as never,
+    });
+
+    const messages = service.history(ALICE, CHAT_A, 10);
+    assert.deepEqual(messages.map((m) => [m.role, m.content, m.turnId, m.traceAvailable]), [
+      ['user', 'q1', tracedTurn, true],
+      ['assistant', 'a1', tracedTurn, true],
+      ['user', 'my original request', blockedTurn, undefined],
+      ['assistant', 'Blocked.', blockedTurn, true],
+      ['user', 'q2', untracedTurn, false],
+      ['assistant', 'a2', untracedTurn, false],
+    ]);
+
+    const chats = service.list(ALICE, 10);
+    assert.equal(chats[0]?.title, 'Blocked message');
+    assert.equal(chats[0]?.messageCount, 2);
+  });
+
   test('cancel stops a running turn', async () => {
     const h = harness();
     h.setAgent((_t, _h, { signal }) => new Promise((resolve) => {
@@ -395,8 +509,18 @@ describe('ChatService.history / cancel', () => {
     }));
     const pending = send(h, ALICE, CHAT_A, 'long task');
     await sleep(10);
-    assert.deepEqual(await h.service.cancel(ALICE, CHAT_A), { cancelled: 'turn' });
+    const [active] = h.runs.listActive(ALICE);
+    assert.deepEqual(await h.service.cancel(ALICE, CHAT_A, 'stale-turn'), { cancelled: 'nothing' });
+    assert.deepEqual(await h.service.cancel(ALICE, CHAT_A, active!.runId), { cancelled: 'turn' });
     assert.equal((last(await pending) as { status: string }).status, 'cancelled');
+    const next = send(h, ALICE, CHAT_A, 'next');
+    await sleep(10);
+    const [current] = h.runs.listActive(ALICE);
+    assert.notEqual(current?.runId, active!.runId);
+    assert.deepEqual(await h.service.cancel(ALICE, CHAT_A, active!.runId), { cancelled: 'nothing' });
+    assert.equal(h.runs.get(current!.runId, ALICE)?.status, 'running');
+    await h.service.cancel(ALICE, CHAT_A, current!.runId);
+    await next;
   });
 
   test('cancel drops a pending question, or reports nothing to cancel', async () => {

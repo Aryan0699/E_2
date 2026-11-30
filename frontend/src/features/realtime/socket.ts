@@ -47,6 +47,26 @@ export interface RealtimeClientOptions {
   readonly maxRetryMs?: number;
 }
 
+export type ServerMessage = { readonly type: string; readonly replyTo?: string } & Record<string, unknown>;
+
+export class ChatRequestError extends Error {
+  constructor(readonly code: string, message: string) {
+    super(message);
+    this.name = "ChatRequestError";
+  }
+}
+
+interface ChatRequestOptions {
+  isFinal?: (message: ServerMessage) => boolean;
+  onMessage?: (message: ServerMessage) => void;
+}
+
+interface PendingChat {
+  send?: () => void;
+  receive(message: ServerMessage): void;
+  reject(error: Error): void;
+}
+
 const OPEN = 1;
 const AUTH_CLOSE_CODES = new Set([4401, 4410]);
 const AUTH_ERROR_CODES = new Set(["NOT_AUTHENTICATED", "TOKEN_INVALID", "TOKEN_EXPIRED", "ACTOR_NOT_ALLOWED"]);
@@ -59,10 +79,12 @@ interface TicketEntry {
 
 export class RealtimeClient {
   readonly #options: RealtimeClientOptions;
+  readonly #chat = new Map<string, PendingChat>();
   readonly #tickets = new Map<string, TicketEntry>();
   /** Message id of a pending subscribe → its ticket, to route an error reply. */
   readonly #pending = new Map<string, string>();
   readonly #connectionListeners = new Set<(connected: boolean) => void>();
+  readonly #pushListeners = new Set<(message: ServerMessage) => void>();
   readonly #verificationReplies = new Map<string, () => void>();
   #submittedListener: ((steps: readonly SubmittedStepRef[], ticketId?: string) => void) | undefined;
   #socket: SocketLike | undefined;
@@ -79,6 +101,51 @@ export class RealtimeClient {
 
   get connected(): boolean {
     return this.#authed;
+  }
+
+  request(type: string, payload: unknown, options: ChatRequestOptions = {}): Promise<ServerMessage> {
+    const id = `c${++this.#nextId}`;
+    return new Promise((resolve, reject) => {
+      const pending: PendingChat = {
+        send: () => {
+          pending.send = undefined;
+          try {
+            this.#socket!.send(JSON.stringify({ id, type, payload }));
+          } catch (error) {
+            this.#chat.delete(id);
+            reject(error);
+          }
+        },
+        receive: (message) => {
+          if (message.type === "error") {
+            this.#chat.delete(id);
+            reject(new ChatRequestError(String(message.code ?? "ERROR"), String(message.message ?? message.code)));
+            return;
+          }
+          options.onMessage?.(message);
+          if (options.isFinal?.(message) ?? true) {
+            this.#chat.delete(id);
+            resolve(message);
+          }
+        },
+        reject,
+      };
+      if (!this.#options.getToken()) {
+        reject(new ChatRequestError("NOT_AUTHENTICATED", "Sign in first"));
+        return;
+      }
+      this.#stopped = false;
+      this.#chat.set(id, pending);
+      if (this.#authed) pending.send?.();
+      else this.#ensureOpen();
+    });
+  }
+
+  #failChat(): void {
+    for (const pending of this.#chat.values()) {
+      pending.reject(new ChatRequestError("DISCONNECTED", "Lost the connection to the server"));
+    }
+    this.#chat.clear();
   }
 
   /** Follows one ticket. Returns the function that stops following it. */
@@ -122,9 +189,19 @@ export class RealtimeClient {
     return () => this.#connectionListeners.delete(listener);
   }
 
+  onPush(listener: (message: ServerMessage) => void): () => void {
+    this.#pushListeners.add(listener);
+    return () => this.#pushListeners.delete(listener);
+  }
+
+  onDisconnect(listener: () => void): () => void {
+    return this.onConnection((connected) => { if (!connected) listener(); });
+  }
+
   /** Closes the socket and stops reconnecting (sign-out, page leaving). */
   close(): void {
     this.#stopped = true;
+    this.#failChat();
     clearTimeout(this.#retryTimer);
     this.#retryTimer = undefined;
     this.#submittedListener = undefined;
@@ -143,7 +220,7 @@ export class RealtimeClient {
     if (entry.subscribers.size > 0) return;
     this.#tickets.delete(ticketId);
     if (this.#authed && !entry.final) this.#send("ticket.unsubscribe", { ticketId });
-    if (this.#tickets.size === 0 && !this.#submittedListener) {
+    if (this.#tickets.size === 0 && !this.#submittedListener && this.#chat.size === 0) {
       // Nothing left to follow: close instead of holding a connection open.
       this.#stopped = true;
       clearTimeout(this.#retryTimer);
@@ -164,7 +241,9 @@ export class RealtimeClient {
     const create = this.#options.createSocket ?? ((url: string) => new WebSocket(url) as unknown as SocketLike);
     const socket = create(this.#options.url);
     this.#socket = socket;
-    socket.onopen = () => this.#send("auth", { token });
+    socket.onopen = () => {
+      if (this.#socket === socket) this.#send("auth", { token });
+    };
     socket.onmessage = (event) => {
       if (this.#socket === socket) this.#onMessage(event.data);
     };
@@ -179,7 +258,19 @@ export class RealtimeClient {
     } catch {
       return;
     }
+    if (!message || typeof message.type !== "string") return;
     const replyTo = message["replyTo"];
+    // Push events arrive without a request ID, so they bypass the pending request map.
+    if (replyTo === undefined) {
+      for (const listener of this.#pushListeners) listener(message as ServerMessage);
+    }
+    if (typeof replyTo === "string") {
+      const chat = this.#chat.get(replyTo);
+      if (chat && !chat.send) {
+        chat.receive(message as ServerMessage);
+        if (message.type !== "error" || !AUTH_ERROR_CODES.has(String(message.code))) return;
+      }
+    }
     if (typeof replyTo === "string" && (message["type"] === "ticket.update" || message["type"] === "error")) {
       this.#verificationReplies.get(replyTo)?.();
     }
@@ -187,6 +278,7 @@ export class RealtimeClient {
       case "auth.ok": {
         this.#retryMs = this.#options.retryMs ?? 1_000;
         this.#setAuthed(true);
+        for (const pending of this.#chat.values()) pending.send?.();
         if (this.#submittedListener) this.#send("ticket.watch_submitted", {});
         for (const [ticketId, entry] of this.#tickets) if (!entry.final) this.#sendSubscribe(ticketId);
         return;
@@ -212,6 +304,7 @@ export class RealtimeClient {
         const code = String(message["code"] ?? "ERROR");
         const replyTo = typeof message["replyTo"] === "string" ? message["replyTo"] : undefined;
         if (AUTH_ERROR_CODES.has(code)) {
+          this.#failChat();
           this.#options.onAuthLost?.(code);
           return;
         }
@@ -232,6 +325,7 @@ export class RealtimeClient {
   #onClose(socket: SocketLike, code: number): void {
     if (this.#socket !== socket) return; // an older socket
     this.#socket = undefined;
+    this.#failChat();
     this.#pending.clear();
     this.#setAuthed(false);
     for (const finish of this.#verificationReplies.values()) finish();

@@ -86,7 +86,7 @@ export function createAuthController({ auth, sockets, siweDomain, chainIds }: Au
     const { token, session } = req.auth!;
     auth.revoke(token);
     // A revoked token must not keep a live socket open.
-    sockets.closeSession(session.sessionId, CLOSE.SESSION_ENDED, 'logged out');
+    sockets.closeSession(session.authSessionId, CLOSE.SESSION_ENDED, 'logged out');
     res.status(204).end();
   };
 

@@ -2,6 +2,8 @@ import { z } from 'zod';
 import type { ChatHistoryMessage } from '../../chat/agent-runtime.js';
 import type { ChatOutbound, ChatSummary } from '../../chat/chat.service.js';
 import type { TicketUpdate } from '../../execution/execution-events.js';
+import type { ChatTraceEvent } from '../../chat/chat-trace.js';
+import type { MonthStats } from '../../repositories/transaction-visualization.repository.js';
 
 /** URL path the WebSocket is served on. */
 export const WS_PATH = '/ws';
@@ -36,6 +38,9 @@ export const AuthPayload = z.strictObject({
 
 /** Every server → client message. Extend this union as handlers are added. */
 export type ServerMessage =
+  | { readonly type: 'stats.month.update'; readonly replyTo?: string; readonly stats: MonthStats }
+  | { readonly type: 'stats.month.unsubscribed'; readonly replyTo: string; readonly year: number;
+      readonly month: number; readonly timezone: string; readonly chainId: number }
   | {
     readonly type: 'ticket.submitted';
     readonly steps: readonly { readonly ticketId: string; readonly stepIndex: number }[];
@@ -82,9 +87,15 @@ export type ServerMessage =
  */
 export type ChatServerMessage =
   | (ChatOutbound & { readonly replyTo: string })
+  | { readonly type: 'chat.seed_review.result'; readonly replyTo: string; readonly turnId: string }
   | { readonly type: 'chat.created'; readonly replyTo: string; readonly chatSessionId: string }
+  | { readonly type: 'chat.renamed'; readonly replyTo: string }
   | { readonly type: 'chat.list.result'; readonly replyTo: string; readonly chats: readonly ChatSummary[] }
   | { readonly type: 'chat.history.result'; readonly replyTo: string; readonly chatSessionId: string; readonly messages: readonly ChatHistoryMessage[] }
+  | { readonly type: 'chat.settings.result'; readonly replyTo: string; readonly advancedMode: boolean }
+  | { readonly type: 'chat.trace.snapshot'; readonly replyTo: string; readonly turnId: string; readonly events: readonly ChatTraceEvent[] }
+  | { readonly type: 'chat.trace'; readonly turnId: string; readonly event: ChatTraceEvent }
+  | { readonly type: 'chat.trace.unsubscribed'; readonly replyTo: string; readonly turnId: string }
   | {
     readonly type: 'chat.cancelled';
     readonly replyTo: string;

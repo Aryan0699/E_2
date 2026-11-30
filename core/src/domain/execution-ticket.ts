@@ -3,19 +3,9 @@ import type { TransactionRequest } from './transaction-request.js';
 import type { SimulationSummary } from '../orchestrator/simulation-summary.js';
 
 /**
- * An execution ticket is the checked request waiting for the user's own wallet: created when prepare() ends with
- * `awaiting_signature`, then moved forward only by the user (approve, sign, reject) and by on-chain verification.
- *
- *   awaiting_approval ──approve──► approved ──first tx submitted──► executing ──all confirmed──► succeeded
- *          │                          │                                 │
- *          ├──reject──► rejected ◄────┴──────────wallet reject──────────┤
- *          │                                                            └──mismatch / revert──► failed
- *          └──past expiresAt──► expired
- *
- * A ticket expires only while it waits for approval: the user must not approve a stale simulation. Once approved,
- * the wallet may already be sending, so the ticket stays open until verification settles it: a transaction that
- * landed must always be tracked, because mined steps cannot be undone (and re-proposing could pay twice).
- */
+Ticket: awaiting_approval ──first wallet authorization──► executing ──all steps confirmed──► succeeded
+Step:   prepared ──claim──► claiming ──authorize──► signing ──report hash──► submitted ──verify──► confirmed
+**/
 export const EXECUTION_TICKET_STATUSES = [
   'awaiting_approval',
   'approved',

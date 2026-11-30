@@ -35,11 +35,6 @@ export const GetSolCodeSchema = z.object({
 
 export type GetSolCodeInput = z.infer<typeof GetSolCodeSchema>;
 
-// Returns the address, or null if the reference is not mapped. Throws if the DB fails.
-async function resolveReference(reference: string): Promise<string | null> {
-  return getContractAddress(reference);
-}
-
 interface ContractSource {
   files: Record<string, string>;   // path -> source
   implementation: string | null;   // set when Etherscan marks the contract as a proxy
@@ -230,7 +225,7 @@ export async function getSolCode(input: GetSolCodeInput, ctx: ToolContext = {}):
     // A reference, so resolve it through the database
     let resolved: string | null;
     try {
-      resolved = await resolveReference(to);
+      resolved = getContractAddress(to, chain_id);
     } catch (e) {
       throw new ToolError(
         "REFERENCE_LOOKUP_FAILED",

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import type { RealtimeClient, SubmittedStepRef } from '../realtime/socket';
 import type { TicketUpdate } from './types.js';
+// app session verification, retries and clear the scheduled checks 
 export interface TicketStreamOptions {
   readonly client: RealtimeClient;
   readonly ticketId: string;

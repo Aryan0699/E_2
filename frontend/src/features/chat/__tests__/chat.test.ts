@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
-import { test } from "vitest";
+import { test, vi } from "vitest";
+import { sessionStore } from "../../auth/session";
 
 import type { SocketLike } from "../../realtime/socket";
 import { signInWithAccount } from "../accountSignIn";
 import { createLiveChatBackend, progressLabel } from "../backend";
-import { ChatRequestError, ChatSocket } from "../chatSocket";
+import { ChatRequestError, RealtimeClient } from "../../realtime/socket";
 
 interface Sent {
   readonly id: string;
@@ -44,10 +45,28 @@ class FakeSocket implements SocketLike {
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 
+test("deletion targets only the selected conversation and keeps transaction history", async () => {
+  const session = vi.spyOn(sessionStore, "load").mockReturnValue({
+    token: "test-token", address: "0x0000000000000000000000000000000000000001", chainId: 1,
+  } as NonNullable<ReturnType<typeof sessionStore.load>>);
+  const fetcher = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("{}", { status: 200 }));
+  try {
+    await setup().backend.delete("chat/id");
+    assert.equal(fetcher.mock.calls.length, 1);
+    const [url, options] = fetcher.mock.calls[0]!;
+    assert.ok(String(url).endsWith("/chat/sessions/chat%2Fid"));
+    assert.equal(options?.method, "DELETE");
+    assert.equal(new Headers(options?.headers).get("Authorization"), "Bearer test-token");
+  } finally {
+    session.mockRestore();
+    fetcher.mockRestore();
+  }
+});
+
 function setup() {
   const sockets: FakeSocket[] = [];
   const authLost: string[] = [];
-  const chat = new ChatSocket({
+  const chat = new RealtimeClient({
     url: "ws://test/ws",
     getToken: () => "tok",
     onAuthLost: (code) => authLost.push(code),
@@ -62,8 +81,8 @@ function setup() {
     await tick();
     const s = sockets.at(-1)!;
     s.open();
-    assert.deepEqual(s.sent[0], { id: "auth", type: "auth", payload: { token: "tok" } });
-    s.receive({ type: "auth.ok", replyTo: "auth" });
+    assert.deepEqual(s.sent[0], { id: s.last("auth").id, type: "auth", payload: { token: "tok" } });
+    s.receive({ type: "auth.ok", replyTo: s.last("auth").id });
     await tick();
     return s;
   };
@@ -85,15 +104,86 @@ test("authenticates first, then routes replies to their request", async () => {
   assert.deepEqual(await listing, [{ id: "c1", title: "New conversation", messages: [], messageCount: 4 }]);
 });
 
+test('advanced mode setting and trace subscription replay live events', async () => {
+  const { backend, connect } = setup();
+  const setting = backend.advancedMode!();
+  const socket = await connect();
+  socket.receive({ type: 'chat.settings.result', replyTo: socket.last('chat.settings.get').id, advancedMode: false });
+  assert.equal(await setting, false);
+  const update = backend.setAdvancedMode!(true);
+  await tick();
+  socket.receive({ type: 'chat.settings.result', replyTo: socket.last('chat.settings.set').id, advancedMode: true });
+  assert.equal(await update, true);
+
+  const seen: number[] = [];
+  const watching = backend.watchTrace!('chat-id', 'turn-id', (event) => seen.push(event.id));
+  await tick();
+  socket.receive({ type: 'chat.trace.snapshot', replyTo: socket.last('chat.trace.subscribe').id, turnId: 'turn-id',
+    events: [{ id: 1, turnId: 'turn-id', kind: 'firewall', label: 'Input firewall', status: 'running', createdAt: 1 }] });
+  const stop = await watching;
+  socket.receive({ type: 'chat.trace', turnId: 'turn-id',
+    event: { id: 2, turnId: 'turn-id', kind: 'firewall', label: 'Input firewall', status: 'success', createdAt: 2 } });
+  assert.deepEqual(seen, [1, 2]);
+  stop();
+  await tick();
+  assert.equal(socket.last('chat.trace.unsubscribe').payload.turnId, 'turn-id');
+});
+
+test('chat history retains the turn link needed to reopen an old reply trace', async () => {
+  const { backend, connect } = setup();
+  const loading = backend.history!('chat-id');
+  const socket = await connect();
+  socket.receive({ type: 'chat.history.result', replyTo: socket.last('chat.history').id, chatSessionId: 'chat-id',
+    messages: [{ role: 'assistant', content: 'Done.', createdAt: 100, turnId: 'turn-1', traceAvailable: true }] });
+  const messages = await loading;
+  assert.equal(messages[0]?.turnId, 'turn-1');
+  assert.equal(messages[0]?.traceAvailable, true);
+});
+
+test('watchTrace resubscribes after a WebSocket drop and receives new events', async () => {
+  const { backend, connect, sockets } = setup();
+  const seen: number[] = [];
+  const watching = backend.watchTrace!('chat-id', 'turn-id', (event) => seen.push(event.id));
+  const s1 = await connect();
+  s1.receive({
+    type: 'chat.trace.snapshot',
+    replyTo: s1.last('chat.trace.subscribe').id,
+    turnId: 'turn-id',
+    events: [{ id: 1, turnId: 'turn-id', kind: 'firewall', label: 'Input firewall', status: 'running', createdAt: 1 }],
+  });
+  const stop = await watching;
+
+  s1.drop(1006);
+  await new Promise((resolve) => setTimeout(resolve, 330));
+  const s2 = await connect();
+  assert.equal(sockets.length, 2);
+  const resub = s2.last('chat.trace.subscribe');
+  assert.deepEqual(resub.payload, { chatSessionId: 'chat-id', turnId: 'turn-id', after: 0 });
+  s2.receive({
+    type: 'chat.trace.snapshot',
+    replyTo: resub.id,
+    turnId: 'turn-id',
+    events: [
+      { id: 1, turnId: 'turn-id', kind: 'firewall', label: 'Input firewall', status: 'running', createdAt: 1 },
+      { id: 2, turnId: 'turn-id', kind: 'firewall', label: 'Input firewall', status: 'success', createdAt: 2 },
+    ],
+  });
+  await tick();
+  assert.deepEqual(seen, [1, 1, 2]);
+  stop();
+  await tick();
+  assert.equal(s2.last('chat.trace.unsubscribe').payload.turnId, 'turn-id');
+});
+
 test("chat.send streams progress and ends with the answer (warning first if the input was suspicious)", async () => {
   const { backend, connect } = setup();
   const labels: string[] = [];
-  const sending = backend.send("c1", "balance?", { signal: new AbortController().signal, idempotencyKey: "k", onProgress: (l) => labels.push(l) });
+  const sending = backend.send("c1", "balance?", { signal: new AbortController().signal, onProgress: (l) => labels.push(l) });
   const s = await connect();
   const req = s.last("chat.send");
   assert.deepEqual(req.payload, { chatSessionId: "c1", text: "balance?" });
   for (const m of [
-    { type: "chat.accepted", turnId: "t" },
+    { type: "chat.accepted", turnId: "t", advancedMode: true },
     { type: "chat.status", turnId: "t", event: { type: "firewall" } },
     { type: "chat.warning", turnId: "t", code: "INPUT_SUSPICIOUS", message: "careful" },
     { type: "chat.status", turnId: "t", event: { type: "step", index: 0, total: 2, state: "started" } },
@@ -102,23 +192,49 @@ test("chat.send streams progress and ends with the answer (warning first if the 
   const [user, reply] = await sending;
   assert.deepEqual(user!.content, [{ kind: "text", text: "balance?" }]);
   assert.deepEqual(reply!.content, [{ kind: "warning", text: "careful" }, { kind: "text", text: "5 ETH" }]);
+  assert.equal(reply!.turnId, 't');
+  assert.equal(reply!.traceAvailable, true);
   assert.deepEqual(labels, ["Checking your message", "Step 1 of 2"]);
+});
+
+test('seed-word review sends the user decision for the same turn before the final reply', async () => {
+  const { backend, connect } = setup();
+  const counts: number[] = [];
+  const sending = backend.send('c1', 'numbered words', {
+    signal: new AbortController().signal,
+    onSeedReview: async (count) => { counts.push(count); return true; },
+  });
+  const socket = await connect();
+  const send = socket.last('chat.send');
+  socket.receive({ type: 'chat.accepted', replyTo: send.id, turnId: 'turn-1' });
+  socket.receive({ type: 'chat.seed_review', replyTo: send.id, turnId: 'turn-1', seedWordCount: 12 });
+  await tick();
+  assert.deepEqual(counts, [12]);
+  const decision = socket.last('chat.seed_review');
+  assert.deepEqual(decision.payload, { chatSessionId: 'c1', turnId: 'turn-1', approved: true });
+  socket.receive({ type: 'chat.seed_review.result', replyTo: decision.id, turnId: 'turn-1' });
+  socket.receive({ type: 'chat.answer', replyTo: send.id, turnId: 'turn-1', runId: 'r', status: 'completed', text: 'Done' });
+  assert.deepEqual((await sending)[1]!.content, [{ kind: 'text', text: 'Done' }]);
 });
 
 test("question, blocked and chat.error map to the page's message kinds", async () => {
   const { backend, connect } = setup();
   const signal = new AbortController().signal;
-  const q = backend.send("c1", "send eth", { signal, idempotencyKey: "k" });
+  const q = backend.send("c1", "send eth", { signal });
   const s = await connect();
   s.receive({ type: "chat.question", replyTo: s.last("chat.send").id, turnId: "t", runId: "r", text: "Which wallet?" });
   assert.deepEqual((await q)[1]!.content, [{ kind: "clarification", text: "Which wallet?", options: [] }]);
 
-  const b = backend.send("c1", "seed words…", { signal, idempotencyKey: "k" });
+  const b = backend.send("c1", "seed words…", { signal });
   await tick();
+  s.receive({ type: 'chat.accepted', replyTo: s.last('chat.send').id, turnId: 't', advancedMode: true });
   s.receive({ type: "chat.blocked", replyTo: s.last("chat.send").id, turnId: "t", reasonCode: "SECRET", message: "Blocked." });
-  assert.deepEqual((await b)[1]!.content, [{ kind: "warning", text: "Blocked." }]);
+  const blockedReply = (await b)[1]!;
+  assert.deepEqual(blockedReply.content, [{ kind: "warning", text: "Blocked." }]);
+  assert.equal(blockedReply.turnId, 't');
+  assert.equal(blockedReply.traceAvailable, true);
 
-  const e = backend.send("c1", "hi", { signal, idempotencyKey: "k" });
+  const e = backend.send("c1", "hi", { signal });
   await tick();
   s.receive({ type: "chat.error", replyTo: s.last("chat.send").id, turnId: "t", code: "FIREWALL_UNAVAILABLE", message: "Input check is unavailable" });
   await assert.rejects(e, (err) => err instanceof ChatRequestError && err.code === "FIREWALL_UNAVAILABLE");
@@ -126,7 +242,7 @@ test("question, blocked and chat.error map to the page's message kinds", async (
 
 test("an error reply rejects the request (e.g. CHAT_BUSY before acceptance)", async () => {
   const { backend, connect } = setup();
-  const sending = backend.send("c1", "hi", { signal: new AbortController().signal, idempotencyKey: "k" });
+  const sending = backend.send("c1", "hi", { signal: new AbortController().signal });
   const s = await connect();
   s.receive({ type: "error", replyTo: s.last("chat.send").id, code: "CHAT_BUSY", message: "still answering" });
   await assert.rejects(sending, (err) => err instanceof ChatRequestError && err.message === "still answering");
@@ -135,12 +251,14 @@ test("an error reply rejects the request (e.g. CHAT_BUSY before acceptance)", as
 test("stop sends chat.cancel; the turn still ends with its own reply", async () => {
   const { backend, connect } = setup();
   const stop = new AbortController();
-  const sending = backend.send("c1", "long task", { signal: stop.signal, idempotencyKey: "k" });
+  const sending = backend.send("c1", "long task", { signal: stop.signal });
   const s = await connect();
   const send = s.last("chat.send");
   stop.abort();
   await tick();
-  assert.deepEqual(s.last("chat.cancel").payload, { chatSessionId: "c1" });
+  assert.equal(s.last("chat.cancel"), undefined);
+  s.receive({ type: "chat.accepted", replyTo: send.id, turnId: "t" });
+  assert.deepEqual(s.last("chat.cancel").payload, { chatSessionId: "c1", turnId: "t" });
   s.receive({ type: "chat.cancelled", replyTo: s.last("chat.cancel").id, chatSessionId: "c1", cancelled: "turn" });
   s.receive({ type: "chat.answer", replyTo: send.id, turnId: "t", runId: "r", status: "cancelled", text: "Stopped." });
   assert.deepEqual((await sending)[1]!.content, [{ kind: "text", text: "Stopped." }]);
@@ -158,7 +276,7 @@ test("a refused token (close 4401) signs out and fails pending requests; a drop 
   const s2 = await connect();
   assert.equal(sockets.length, 2);
   s2.drop(4401);
-  await assert.rejects(again, (err) => err instanceof ChatRequestError && err.code === "TOKEN_INVALID");
+  await assert.rejects(again, (err) => err instanceof ChatRequestError && err.code === "DISCONNECTED");
   assert.deepEqual(authLost, ["TOKEN_INVALID"]);
 });
 
@@ -208,4 +326,44 @@ test("account sign-in: wrong password and unsupported network give readable erro
       : new Response(JSON.stringify({ loginToken: "lt" }))) as unknown as typeof fetch;
   await assert.rejects(signInWithAccount({ ...base, fetch: wrongChain }), /Switch your wallet/);
   assert.deepEqual(signed, []);
+});
+
+test("ticket verification resolves while a chat is still waiting on the same connection", async () => {
+  const { chat, backend, connect, sockets } = setup();
+  const sending = backend.send("c1", "long task", { signal: new AbortController().signal });
+  const socket = await connect();
+  const send = socket.last("chat.send");
+  socket.receive({ type: "chat.accepted", replyTo: send.id, turnId: "t" });
+  const verification = chat.verifyStep("ticket", 0);
+  socket.receive({ type: "ticket.update", replyTo: socket.last("ticket.verify_step").id, ticketId: "ticket" });
+  await verification;
+  assert.equal(sockets.length, 1);
+  socket.receive({ type: "chat.answer", replyTo: send.id, turnId: "t", text: "Done" });
+  assert.deepEqual((await sending)[1]!.content, [{ kind: "text", text: "Done" }]);
+});
+
+test("closing the session rejects the active turn and ignores replies from the old socket", async () => {
+  const { chat, backend, connect } = setup();
+  const sending = backend.send("c1", "long task", { signal: new AbortController().signal });
+  const socket = await connect();
+  const send = socket.last("chat.send");
+  socket.receive({ type: "chat.accepted", replyTo: send.id, turnId: "t" });
+  chat.close();
+  socket.receive({ type: "chat.answer", replyTo: send.id, turnId: "t", text: "Late answer" });
+  await assert.rejects(sending, (error) => error instanceof ChatRequestError && error.code === "DELIVERY_UNKNOWN");
+});
+
+test("reconnecting never replays a sent prompt", async () => {
+  const { backend, connect, sockets } = setup();
+  const sending = backend.send("c1", "long task", { signal: new AbortController().signal });
+  const first = await connect();
+  first.receive({ type: "chat.accepted", replyTo: first.last("chat.send").id, turnId: "t" });
+  first.drop();
+  await assert.rejects(sending, (error) => error instanceof ChatRequestError && error.code === "DELIVERY_UNKNOWN");
+  const history = backend.history!("c1");
+  const second = await connect();
+  assert.equal(sockets.length, 2);
+  assert.equal(second.last("chat.send"), undefined);
+  second.receive({ type: "chat.history.result", replyTo: second.last("chat.history").id, messages: [] });
+  assert.deepEqual(await history, []);
 });

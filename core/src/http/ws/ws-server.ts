@@ -78,7 +78,7 @@ export function attachWebSocket(server: Server, deps: WebSocketDeps): WebSocketH
       clearTimeout(authTimer);
       conn.dispose();
       connections.delete(conn);
-      if (conn.session) deps.sockets.remove(conn.session.sessionId, ws);
+      if (conn.session) deps.sockets.remove(conn.session.authSessionId, ws);
       conn.logger.debug({ code }, 'ws closed');
     });
   });

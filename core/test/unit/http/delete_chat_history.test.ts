@@ -27,6 +27,7 @@ import { deleteChatHistoryRoutes } from '../../../src/http/routes/delete_chat_hi
 import { RunRegistry } from '../../../src/http/services/cancel_prompt.registry.js';
 import { createLogger } from '../../../src/logger/logger.js';
 import { chatHistoryRepository } from '../../../src/repositories/chat-history.repository.js';
+import { listChatSessions, renameChatSession } from '../../../src/chat/chat-sessions.js';
 import { StaticKeyProvider } from '../../helpers.js';
 
 // ─── Terminal output ─────────────────────────────────────────────────────────
@@ -142,6 +143,24 @@ function showChange(label: string, before: Record<string, number>, after: Record
 // ─── Repository ──────────────────────────────────────────────────────────────
 
 describe('chatHistoryRepository.deleteSession', () => {
+  test('vault failure leaves the owned chat available for retry', () => {
+    seedChat('chat-a', 'alice');
+    const input = { sessionId: 'chat-a', userId: 'alice', includeTransactions: false };
+    const before = snapshot('chat-a');
+    assert.throws(() => chatHistoryRepository.deleteSession(input, () => { throw new Error('vault unavailable'); }), /vault unavailable/);
+    assert.deepEqual(snapshot('chat-a'), before);
+    const calls: string[][] = [];
+    const cleanup = (...scope: string[]) => { calls.push(scope); };
+    assert.equal(chatHistoryRepository.deleteSession({ ...input, userId: 'bob' }, cleanup).kind, 'not_found');
+    assert.equal(chatHistoryRepository.deleteSession(input, cleanup).kind, 'deleted');
+    assert.deepEqual(calls, [['alice', 'chat-a']]);
+  });
+  test('a saved chat title is visible to its owner and cannot be changed by another user', () => {
+    seedChat('chat-a', 'alice');
+    renameChatSession('chat-a', 'alice', 'Saved title');
+    assert.throws(() => renameChatSession('chat-a', 'bob', 'Different title'));
+    assert.equal(listChatSessions('alice', 1)[0]?.title, 'Saved title');
+  });
   test('deletes only the chat logs by default; transactions stay', () => {
     seedChat('chat-a', 'alice');
     seedTransaction('chat-a', 'alice');
@@ -235,7 +254,7 @@ const TOKENS: Record<string, Session> = { 'tok-alice': session('alice'), 'tok-bo
 
 function session(userId: string): Session {
   return {
-    sessionId: `login-${userId}`, userId, address: '0x0000000000000000000000000000000000000001',
+    authSessionId: `login-${userId}`, userId, address: '0x0000000000000000000000000000000000000001',
     accountType: 'eoa', chainId: 1, actor: 'user', expiresAt: Date.now() + 3_600_000,
   } as Session;
 }

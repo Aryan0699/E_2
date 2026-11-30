@@ -180,6 +180,16 @@ sign-in supplies the account's stable user ID and the linked wallet address.
 - `GET /policy` requires a user session and returns `{ "policy": null }` until
   that user has saved a policy for the authenticated wallet. Afterwards it returns
   that wallet's saved policy, excluding the inactive autopay field.
+- Before either policy PUT route can save, the signed-in user calls
+  `POST /policy/unlock` with `{ "password": "..." }`. The server checks the
+  account password using the same lockout rules as login and returns
+  `{ "expiresAt": <epoch milliseconds> }` with `Cache-Control: no-store`.
+  The unlock belongs to that signed-in `authSessionId` (created at wallet sign-in,
+  separate from a conversation's `chatSessionId`), covers both wallet and
+  across-wallet changes, and expires five minutes after verification. Saves
+  never extend it. A write without a valid unlock returns HTTP 423 with
+  `POLICY_PASSWORD_REQUIRED`; the existing policy stays unchanged. Logout or
+  server restart clears the unlock. GET routes do not require it.
 - Every policy is optional. The first `PUT /policy` may set just one field;
   missing fields default to empty arrays. Empty `supportedOperations` and
   `allowedChains` impose no user-configured restriction, and an empty limit

@@ -29,6 +29,7 @@ export type AuthErrorCode =
   | 'USERNAME_TAKEN'
   | 'CREDENTIALS_INVALID'
   | 'ACCOUNT_LOCKED'
+  | 'POLICY_PASSWORD_REQUIRED'
   | 'WALLET_TAKEN';
 
 export class AuthError extends Error {
@@ -43,7 +44,7 @@ export type Actor = 'user' | 'agent';
 export type AccountType = ResolutionContext['account']['type'];
 
 export interface Session {
-  readonly sessionId: string;
+  readonly authSessionId: string; // created at wallet sign-in; distinct from chatSessionId
   readonly userId: string; // random id made at sign-up (not the wallet address)
   readonly address: Address;
   readonly accountType: AccountType;
@@ -76,7 +77,7 @@ export interface SessionStore {
   save(token: string, session: Session): void;
   get(token: string): Session | undefined;
   delete(token: string): void;
-  deleteBySessionId(sessionId: string): void;
+  deleteBySessionId(authSessionId: string): void;
   sweep(now: number, graceMs: number): void;
 }
 
@@ -95,9 +96,9 @@ export class InMemorySessionStore implements SessionStore {
     this.#tokens.delete(token);
   }
 
-  deleteBySessionId(sessionId: string): void {
+  deleteBySessionId(authSessionId: string): void {
     for (const [token, session] of this.#tokens) {
-      if (session.sessionId === sessionId) this.#tokens.delete(token);
+      if (session.authSessionId === authSessionId) this.#tokens.delete(token);
     }
   }
 
@@ -141,12 +142,14 @@ export interface AuthOptions {
 const SWEEP_INTERVAL_MS = 60_000;
 /** Keep expired tokens this long so clients get TOKEN_EXPIRED ("log in again"), not TOKEN_INVALID. */
 const EXPIRED_TOKEN_GRACE_MS = 60 * 60_000;
+const POLICY_UNLOCK_MS = 5 * 60_000;
 
 export class Auth {
   readonly #nonces = new Map<string, number>(); // nonce -> expiresAt
   readonly #logins = new Map<string, { userId: string; expiresAt: number }>(); // loginToken -> password step
   readonly #sessions: SessionStore;
   readonly #failures = new Map<string, { count: number; lockedUntil: number }>(); // username -> wrong passwords
+  readonly #policyUnlocks = new Map<string, number>(); // authSessionId -> fixed expiry
   readonly #opts: Required<Omit<AuthOptions, 'sessions'>> & { sessions?: SessionStore };
   #nextSweepAt = 0;
 
@@ -178,22 +181,7 @@ export class Auth {
   async logIn(username: string, password: string): Promise<LoginResult> {
     this.#sweep();
     const name = normalizeUsername(username);
-    const now = this.#opts.now();
-    // Counted per username (existing or not), so locking doesn't reveal which usernames exist.
-    const failures = this.#failures.get(name);
-    if (failures && failures.lockedUntil > now) throw new AuthError('ACCOUNT_LOCKED');
-
-    const user = this.#opts.users.findByUsername(name);
-    // Always hash, so a wrong username takes as long as a wrong password.
-    const ok = await verifyPassword(password, user?.passwordHash ?? DUMMY_HASH);
-    if (!user || !ok) {
-      // Locked entries store count 0, so an expired lock starts counting from scratch.
-      const count = (failures?.count ?? 0) + 1;
-      const locked = count >= this.#opts.maxFailedLogins;
-      this.#failures.set(name, { count: locked ? 0 : count, lockedUntil: locked ? now + this.#opts.lockoutMs : 0 });
-      throw new AuthError(locked ? 'ACCOUNT_LOCKED' : 'CREDENTIALS_INVALID');
-    }
-    this.#failures.delete(name);
+    const user = await this.#checkPassword(name, this.#opts.users.findByUsername(name), password);
 
     const loginToken = token();
     const expiresAt = this.#opts.now() + this.#opts.loginTtlMs;
@@ -257,7 +245,7 @@ export class Auth {
     if (!this.#opts.users.linkWallet(user.userId, address)) throw new AuthError('WALLET_TAKEN');
 
     return this.#issue({
-      sessionId: token(),
+      authSessionId: token(),
       userId: user.userId,
       address,
       accountType,
@@ -293,6 +281,39 @@ export class Auth {
     return session;
   }
 
+  /** Recheck the account password before editing either wallet or across-wallet policy. */
+  async unlockPolicy(token: string, password: string): Promise<number> {
+    const session = this.authenticate(token, ['user']);
+    const user = this.#opts.users.findById(session.userId);
+    await this.#checkPassword(user?.username ?? session.userId, user, password);
+    // Later policy saves do not extend this deadline. A new password check does.
+    const expiresAt = Math.min(session.expiresAt, this.#opts.now() + POLICY_UNLOCK_MS);
+    this.#policyUnlocks.set(session.authSessionId, expiresAt);
+    return expiresAt;
+  }
+
+  requirePolicyUnlock(session: Session): void {
+    if (session.actor !== 'user' || (this.#policyUnlocks.get(session.authSessionId) ?? 0) <= this.#opts.now()) {
+      throw new AuthError('POLICY_PASSWORD_REQUIRED');
+    }
+  }
+
+  async #checkPassword(name: string, user: UserRecord | undefined, password: string): Promise<UserRecord> {
+    const now = this.#opts.now();
+    const failures = this.#failures.get(name);
+    if (failures && failures.lockedUntil > now) throw new AuthError('ACCOUNT_LOCKED');
+    // Use the same lockout counters for login and policy changes.
+    const ok = await verifyPassword(password, user?.passwordHash ?? DUMMY_HASH);
+    if (!user || !ok) {
+      const count = (failures?.count ?? 0) + 1;
+      const locked = count >= this.#opts.maxFailedLogins;
+      this.#failures.set(name, { count: locked ? 0 : count, lockedUntil: locked ? now + this.#opts.lockoutMs : 0 });
+      throw new AuthError(locked ? 'ACCOUNT_LOCKED' : 'CREDENTIALS_INVALID');
+    }
+    this.#failures.delete(name);
+    return user;
+  }
+
   /**
    * Middleware: wraps a step so it only runs for a valid token from an allowed
    * actor, and receives the verified session as its first argument.
@@ -309,8 +330,9 @@ export class Auth {
    * Requires the user's own token, so nobody can revoke a session they don't hold.
    */
   revoke(userToken: string): void {
-    const { sessionId } = this.authenticate(userToken, ['user']);
-    this.#sessions.deleteBySessionId(sessionId);
+    const { authSessionId } = this.authenticate(userToken, ['user']);
+    this.#sessions.deleteBySessionId(authSessionId);
+    this.#policyUnlocks.delete(authSessionId);
   }
 
   /**
@@ -322,6 +344,7 @@ export class Auth {
     const now = this.#opts.now();
     if (now < this.#nextSweepAt) return;
     this.#nextSweepAt = now + SWEEP_INTERVAL_MS;
+    for (const [authSessionId, expiresAt] of this.#policyUnlocks) if (expiresAt <= now) this.#policyUnlocks.delete(authSessionId);
     for (const [nonce, expiresAt] of this.#nonces) if (expiresAt < now) this.#nonces.delete(nonce);
     for (const [value, login] of this.#logins) if (login.expiresAt < now) this.#logins.delete(value);
     for (const [name, f] of this.#failures) if (f.lockedUntil > 0 && f.lockedUntil < now) this.#failures.delete(name);
@@ -339,7 +362,7 @@ export class Auth {
 export function toResolutionContext(session: Session, source: Source): ResolutionContext {
   return {
     userId: session.userId,
-    sessionId: session.sessionId,
+    sessionId: session.authSessionId,
     chainId: session.chainId,
     source,
     account: { type: session.accountType, address: session.address },

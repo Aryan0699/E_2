@@ -53,11 +53,11 @@ export interface EoaSimulationReportInput {
 
 export function buildEoaSimulationReport(input: EoaSimulationReportInput): SimulationReport {
   try {
-    validateInputShape(input);    // we need a recipient fact (native ,delegate) attached to each step ---> no extra rpc call
+    validateInputShape(input);    // we need a recipient fact (native ,delegate) attached to each step ---> no extra rpc call 
     const codeKinds = (state: ObservedAccountState) => new Map(
       state.code.map((entry) => [normalizeAddress(entry.address), entry.kind] as const),
     );
-    const beforeCode = codeKinds(input.before);
+    const beforeCode = codeKinds(input.before);   
     const afterCode = codeKinds(input.after);
     const account = normalizeAddress(input.intent.account.address);
     const steps = input.execution.steps.map((step, offset) => {
@@ -65,6 +65,9 @@ export function buildEoaSimulationReport(input: EoaSimulationReportInput): Simul
       const recipient = normalizeAddress(request.to);
       return {
         ...buildStep(step),
+        ...(step.status === 'success' && step.transfers?.length && !input.rolledBackSteps?.has(step.index) ? {
+          transfers: step.transfers.map((event) => ({ ...event, value: event.value.toString() })),
+        } : {}),
         ...(request.kind === 'native_transfer' ? {
           plainNativeRecipient: recipient !== account && beforeCode.get(recipient) === 'none' && afterCode.get(recipient) === 'none',
           ...(recipient !== account && beforeCode.get(recipient) === 'delegated' && afterCode.get(recipient) === 'delegated'
@@ -269,7 +272,7 @@ function buildFactNotices(
     if (codeKinds.get(token) === 'none') notices.add('token_not_contract');
   }
 
-  const events = succeeded.flatMap(({ result }) => result?.transfers ?? []);
+  const events = succeeded.flatMap(({ result }) => result?.transfers ?? []).filter((event) => 'token' in event);
   for (const balance of balances) {
     const token = normalizeAddress(balance.token);
     const change = BigInt(balance.change);
@@ -296,7 +299,7 @@ function buildFactNotices(
   for (const { step, result, recipient } of succeeded) {
     if (step.kind !== 'erc20_transfer') continue;
     const token = normalizeAddress(step.to);
-    const stepEvents = (result?.transfers ?? []).filter((event) => normalizeAddress(event.token) === token);
+    const stepEvents = (result?.transfers ?? []).filter((event) => 'token' in event && normalizeAddress(event.token) === token);
     if (stepEvents.length === 0) continue;
     const received = stepEvents
       .filter((event) => normalizeAddress(event.to) === recipient)

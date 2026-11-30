@@ -6,6 +6,7 @@ import { randomUUID } from "node:crypto";
 import { parseEther } from "viem";
 import { z } from "zod";
 
+import { ContractCallStepSchema } from "../../domain/execution-intent.js";
 import { recordPreparedRun, type ExecutionService } from "../../execution/index.js";
 import type { HostContext, OrchestratorResult, OrchestratorRun, UnresolvedExecutionIntent } from "../../orchestrator/index.js";
 import { saveSimulationResult } from "../../repositories/orchestrator-runs/index.js";
@@ -23,15 +24,22 @@ const STEP_KINDS = ExecutionStepSchema.options.map((option) => option.shape.kind
 const ACCOUNT_TYPES = ExecutionAccountSchema.shape.type.options as [string, ...string[]];
 const Value = z.string().trim().min(1).max(256);
 
-const ProposedStepSchema = z.object({
+const CalldataInput = z.string().trim().max(20_000);
+const calldataDescription = "Calldata (0x...). Omit for a plain native transfer.";
+
+const ProposedStepTransportSchema = z.object({
   kind: z.enum(STEP_KINDS),
   to: Value.describe("Recipient (native_transfer) or token/contract address (other kinds): 0x address or a saved public-address placeholder."),
   value: Value.describe("Wei as a decimal string (\"0\" for token transfers), or a reference."),
-  data: z.string().trim().max(20_000).optional().describe("Calldata (0x...). Omit for a plain native transfer."),
+  data: CalldataInput.optional().describe(calldataDescription),
   gas: Value.optional(),
   nonce: Value.optional(),
   fees: z.object({ maxFeePerGas: Value, maxPriorityFeePerGas: Value }).strict().optional(),
 }).strict();
+
+const ProposedStepSchema = ProposedStepTransportSchema.extend({
+  data: CalldataInput.pipe(ContractCallStepSchema.shape.data).optional().describe(calldataDescription),
+});
 
 export const ProposeTransactionModeSchema = z.enum(["simulate", "propose"]);
 
@@ -45,9 +53,19 @@ export const ProposeTransactionModelSchema = z.object({
     .describe("The user's account. Omit when the app already knows the connected wallet."),
 }).strict();
 
+function proposalSteps<T extends typeof ProposedStepTransportSchema | typeof ProposedStepSchema>(step: T) {
+  return z.array(step).min(1).max(10)
+    .describe("Transactions in the order they must happen; each runs on top of the previous ones.");
+}
+
+// The SDK validates before invoking the handler. Keep byte validation in the tool so
+// callers receive its structured INVALID_INPUT response rather than an SDK error string.
+export const ProposeTransactionTransportSchema = ProposeTransactionModelSchema.extend({
+  steps: proposalSteps(ProposedStepTransportSchema),
+}).strict();
+
 export const ProposeTransactionSchema = ProposeTransactionModelSchema.extend({
-  steps: z.array(ProposedStepSchema).min(1).max(10)
-    .describe("Transactions in the order they must happen; each runs on top of the previous ones."),
+  steps: proposalSteps(ProposedStepSchema),
 }).strict();
 
 export type ProposeTransactionInput = z.infer<typeof ProposeTransactionSchema>;

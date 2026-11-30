@@ -69,7 +69,8 @@
         "prompt": { "type": "string" },
         "source": { "$ref": "#/$defs/source" },
         "user_id": { "type": "string" },
-        "wallet_address": { "type": ["string", "null"] }
+        "wallet_address": { "type": ["string", "null"] },
+        "seed_review_approved": { "type": "boolean", "description": "Trusted host confirmation for this turn; Stage 2 still blocks confirmed credentials." }
       }
     },
     "vault.resolve.params": {

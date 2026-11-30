@@ -47,11 +47,41 @@ test('wallet sign-in yields a user session usable by the resolver', async () => 
   assert.equal(auth.authenticate(await signIn(), ['user']).userId, session.userId); // stable across logins
   assert.deepEqual(toResolutionContext(session, 'USER'), {
     userId: session.userId,
-    sessionId: session.sessionId,
+    sessionId: session.authSessionId,
     chainId: 1,
     source: 'USER',
     account: { type: 'eoa', address: wallet.address.toLowerCase() },
   });
+});
+
+test('policy password unlock lasts five minutes per session and saves do not extend it', async () => {
+  const { auth, signIn, advance } = await setup();
+  const firstToken = await signIn();
+  const first = auth.authenticate(firstToken, ['user']);
+  const second = auth.authenticate(await signIn(), ['user']);
+  assert.throws(() => auth.requirePolicyUnlock(first), { code: 'POLICY_PASSWORD_REQUIRED' });
+  await rejectsWith(auth.unlockPolicy(firstToken, 'wrong password'), 'CREDENTIALS_INVALID');
+  const expiresAt = await auth.unlockPolicy(firstToken, 'correct horse');
+  assert.equal(expiresAt, Date.parse('2026-11-15T10:05:00Z'));
+  auth.requirePolicyUnlock(first);
+  assert.throws(() => auth.requirePolicyUnlock(second), { code: 'POLICY_PASSWORD_REQUIRED' });
+  advance(4 * 60_000);
+  auth.requirePolicyUnlock(first); // A policy save does not renew the window.
+  advance(60_000);
+  assert.throws(() => auth.requirePolicyUnlock(first), { code: 'POLICY_PASSWORD_REQUIRED' });
+  await auth.unlockPolicy(firstToken, 'correct horse');
+  auth.requirePolicyUnlock(first);
+  auth.revoke(firstToken);
+  assert.throws(() => auth.requirePolicyUnlock(first), { code: 'POLICY_PASSWORD_REQUIRED' });
+});
+
+test('policy unlock uses the login password lockout', async () => {
+  const { auth, signIn } = await setup();
+  const token = await signIn();
+  await rejectsWith(auth.unlockPolicy(token, 'wrong'), 'CREDENTIALS_INVALID');
+  await rejectsWith(auth.unlockPolicy(token, 'wrong'), 'CREDENTIALS_INVALID');
+  await rejectsWith(auth.unlockPolicy(token, 'wrong'), 'ACCOUNT_LOCKED');
+  await rejectsWith(auth.unlockPolicy(token, 'correct horse'), 'ACCOUNT_LOCKED');
 });
 
 test('a nonce works once', async () => {
@@ -83,7 +113,7 @@ test('agent token can prepare but not approve, and dies with the session', async
   assert.throws(() => auth.issueAgentToken(agentToken), { code: 'ACTOR_NOT_ALLOWED' });
 
   assert.throws(() => auth.revoke(agentToken), { code: 'ACTOR_NOT_ALLOWED' });
-  assert.throws(() => auth.revoke(agent.sessionId), { code: 'TOKEN_INVALID' });
+  assert.throws(() => auth.revoke(agent.authSessionId), { code: 'TOKEN_INVALID' });
   auth.revoke(userToken);
   assert.throws(() => auth.authenticate(userToken, ['user']), { code: 'TOKEN_INVALID' });
   assert.throws(() => auth.authenticate(agentToken, ['agent']), { code: 'TOKEN_INVALID' });

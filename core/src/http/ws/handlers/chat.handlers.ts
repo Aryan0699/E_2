@@ -5,11 +5,28 @@
 
 import { z } from 'zod';
 import type { ChatService } from '../../../chat/chat.service.js';
+import { chatTrace } from '../../../chat/chat-trace.js';
+import { assertChatOwner, renameChatSession } from '../../../chat/chat-sessions.js';
+import { isTerminal } from '../../../domain/execution-ticket.js';
+import type { ExecutionService } from '../../../execution/index.js';
+import { hostContextOf } from './ticket.handlers.js';
 import { defineHandler, type MessageHandler } from '../dispatcher.js';
+import { HttpError } from '../../errors.js';
+
+/** Arms an autopay session id for this user (see core/src/autopay/autopay.arming.ts). Throws if it is not valid. */
+export interface AutopayArmer {
+  arm(userId: string, sessionId: string): void;
+}
 
 const ChatId = z.uuid();
+const traceKey = (turnId: string) => `chat-trace:${turnId}`;
 
-export function chatHandlers(chat: ChatService, limits: { readonly maxTextChars: number }): MessageHandler[] {
+export function chatHandlers(
+  chat: ChatService,
+  limits: { readonly maxTextChars: number },
+  autopay?: AutopayArmer,
+  execution?: Pick<ExecutionService, 'getTicket'>,
+): MessageHandler[] {
   return [
     defineHandler({
       type: 'chat.create',
@@ -18,6 +35,16 @@ export function chatHandlers(chat: ChatService, limits: { readonly maxTextChars:
       handle({ conn, session, messageId }) {
         const chatSessionId = chat.createChat(session.userId);
         conn.send({ type: 'chat.created', replyTo: messageId, chatSessionId });
+      },
+    }),
+
+    defineHandler({
+      type: 'chat.rename',
+      allowed: ['user'],
+      schema: z.strictObject({ chatSessionId: ChatId, title: z.string().trim().min(1).max(60) }),
+      handle({ conn, session, payload, messageId }) {
+        renameChatSession(payload.chatSessionId, session.userId, payload.title);
+        conn.send({ type: 'chat.renamed', replyTo: messageId });
       },
     }),
 
@@ -35,10 +62,20 @@ export function chatHandlers(chat: ChatService, limits: { readonly maxTextChars:
       allowed: ['user'],
       schema: z.strictObject({
         chatSessionId: ChatId,
+        // Next to the text, never inside it: the model never sees it. Only the host's autopay signer uses it.
+        autopaySessionId: z.string().regex(/^aps_[A-Za-z0-9_-]{43}$/).optional(),
         text: z.string().trim().min(1).max(limits.maxTextChars),
         uploadId: z.uuid().optional(),
       }),
       async handle({ conn, session, payload, messageId }) {
+        if (payload.autopaySessionId !== undefined) {
+          if (!autopay) throw new HttpError(404, 'AUTOPAY_DISABLED');
+          try {
+            autopay.arm(session.userId, payload.autopaySessionId);
+          } catch {
+            throw new HttpError(401, 'AUTOPAY_SESSION_INVALID');
+          }
+        }
         // Errors thrown before acceptance reach the dispatcher and go out as a plain `error`.
         await chat.send(
           session.userId,
@@ -49,6 +86,16 @@ export function chatHandlers(chat: ChatService, limits: { readonly maxTextChars:
           session.chainId,
           payload.uploadId,
         );
+      },
+    }),
+
+    defineHandler({
+      type: 'chat.seed_review',
+      allowed: ['user'],
+      schema: z.strictObject({ chatSessionId: ChatId, turnId: ChatId, approved: z.boolean() }),
+      handle({ conn, session, payload, messageId }) {
+        chat.reviewSeedWords(session.userId, payload.chatSessionId, payload.turnId, payload.approved);
+        conn.send({ type: 'chat.seed_review.result', replyTo: messageId, turnId: payload.turnId });
       },
     }),
 
@@ -66,11 +113,79 @@ export function chatHandlers(chat: ChatService, limits: { readonly maxTextChars:
     }),
 
     defineHandler({
+      type: 'chat.settings.get', allowed: ['user'], schema: z.strictObject({}),
+      handle({ conn, session, messageId }) {
+        conn.send({ type: 'chat.settings.result', replyTo: messageId, advancedMode: chatTrace.enabled(session.userId) });
+      },
+    }),
+    defineHandler({
+      type: 'chat.settings.set', allowed: ['user'], schema: z.strictObject({ advancedMode: z.boolean() }),
+      handle({ conn, session, payload, messageId }) {
+        chatTrace.setEnabled(session.userId, payload.advancedMode);
+        conn.send({ type: 'chat.settings.result', replyTo: messageId, advancedMode: payload.advancedMode });
+      },
+    }),
+    defineHandler({
+      type: 'chat.trace.subscribe', allowed: ['user'],
+      schema: z.strictObject({ chatSessionId: ChatId, turnId: ChatId, after: z.int().min(0).default(0) }),
+      handle({ conn, session, payload, messageId }) {
+        assertChatOwner(payload.chatSessionId, session.userId);
+        const key = traceKey(payload.turnId);
+        if (!conn.hasSubscription(key)) {
+          if (conn.subscriptionCount('chat-trace:') >= 20) throw new Error('Too many open chat traces');
+          let latest = payload.after;
+          const stopLocal = chatTrace.subscribe(session.userId, payload.chatSessionId, payload.turnId, (event) => {
+            conn.send({ type: 'chat.trace', turnId: payload.turnId, event });
+          });
+          // The orchestrator runs in the MCP process and writes to the same encrypted database.
+          // Poll only while this dropdown is open; local chat events still push immediately.
+          const timer = setInterval(() => {
+            try {
+              for (const event of chatTrace.list(session.userId, payload.chatSessionId, payload.turnId, latest)) {
+                latest = event.id;
+                conn.send({ type: 'chat.trace', turnId: payload.turnId, event });
+              }
+            } catch (error) { conn.logger.warn({ err: error }, 'chat trace stream unavailable'); }
+          }, 300);
+          timer.unref();
+          conn.addSubscription(key, () => { clearInterval(timer); stopLocal(); });
+        }
+        const ticketId = chatTrace.ticketId(session.userId, payload.chatSessionId, payload.turnId);
+        if (ticketId && execution) {
+          const snapshot = execution.getTicket(ticketId, hostContextOf(session));
+          if (snapshot.ok) {
+            const latest = snapshot.ticket;
+            if (!isTerminal(latest.status)) {
+              chatTrace.watchTicket(ticketId, { userId: session.userId, sessionId: payload.chatSessionId, turnId: payload.turnId });
+            }
+            const output = `Steps confirmed: ${latest.executedSteps}/${latest.stepCount}${latest.reasonCode ? `; reason: ${latest.reasonCode}` : ''}`;
+            const label = `Transaction ${latest.status.replaceAll('_', ' ')}`;
+            const last = chatTrace.latestExecution(session.userId, payload.chatSessionId, payload.turnId);
+            if (last?.label !== label || last.output !== output) {
+              chatTrace.append(session.userId, payload.chatSessionId, payload.turnId, {
+                kind: 'execution', label, output, ticketId,
+                status: latest.status === 'succeeded' ? 'success' : isTerminal(latest.status) ? 'failed' : 'running',
+              });
+            }
+          }
+        }
+        conn.send({ type: 'chat.trace.snapshot', replyTo: messageId, turnId: payload.turnId, events: chatTrace.list(session.userId, payload.chatSessionId, payload.turnId, payload.after) });
+      },
+    }),
+    defineHandler({
+      type: 'chat.trace.unsubscribe', allowed: ['user'], schema: z.strictObject({ turnId: ChatId }),
+      handle({ conn, payload, messageId }) {
+        conn.removeSubscription(traceKey(payload.turnId));
+        conn.send({ type: 'chat.trace.unsubscribed', replyTo: messageId, turnId: payload.turnId });
+      },
+    }),
+
+    defineHandler({
       type: 'chat.cancel',
       allowed: ['user'],
-      schema: z.strictObject({ chatSessionId: ChatId }),
+      schema: z.strictObject({ chatSessionId: ChatId, turnId: z.uuid().optional() }),
       async handle({ conn, session, payload, messageId }) {
-        const result = await chat.cancel(session.userId, payload.chatSessionId);
+        const result = await chat.cancel(session.userId, payload.chatSessionId, payload.turnId);
         conn.send({ type: 'chat.cancelled', replyTo: messageId, chatSessionId: payload.chatSessionId, ...result });
       },
     }),

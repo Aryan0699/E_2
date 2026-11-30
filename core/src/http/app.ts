@@ -10,12 +10,16 @@ import { errorHandler, notFound } from './middleware/error-handler.js';
 import { requestId } from './middleware/request-id.js';
 import { requestLogger } from './middleware/request-logger.js';
 import { authRoutes } from './routes/auth.routes.js';
+import { autopayRoutes } from './routes/autopay.routes.js';
+import type { AutopayService } from '../autopay/index.js';
 import { cancelPromptRoutes } from './routes/cancel_prompt.routes.js';
 import { deleteChatHistoryRoutes } from './routes/delete_chat_history.routes.js';
 import { healthRoutes } from './routes/health.routes.js';
 import { policyRoutes } from './routes/policy.routes.js';
 import { transactionHistoryRoutes } from './routes/transaction_history.routes.js';
 import { transactionHistoryRepository } from '../repositories/transaction-history.repository.js';
+import { transactionVisualizationRoutes } from './routes/transaction_visualization.routes.js';
+import { transactionVisualizationRepository } from '../repositories/transaction-visualization.repository.js';
 import { uploadRoutes } from './routes/upload.routes.js';
 import type { RunRegistry } from './services/cancel_prompt.registry.js';
 import type { UploadStore } from './services/upload-store.js';
@@ -30,6 +34,7 @@ export interface AppDeps {
   readonly sockets: SessionSockets;
   readonly uploads: UploadStore;
   readonly assertUploadChatOwner?: (chatSessionId: string, userId: string) => void;
+  readonly cleanChatVault?: (userId: string, sessionId: string) => void;
   readonly policy?: PolicyService;
   /** Running agent turns; shared with whatever starts them, so a user can stop one. */
   readonly runs: RunRegistry;
@@ -40,6 +45,7 @@ export interface AppDeps {
   readonly chainIds: readonly number[];
   /** Execution tickets (review, claim, report a step, reject). Omitted: no /execution routes. */
   readonly execution?: { readonly service: Pick<ExecutionService, 'getTicket' | 'claimStep' | 'authorizeWallet' | 'submitStep' | 'recoverStep' | 'releaseClaim' | 'reject'> };
+  readonly autopay?: AutopayService;
 }
 
 const BEARER = /^Bearer ([A-Za-z0-9_-]+)$/;
@@ -103,15 +109,22 @@ export function createApp(deps: AppDeps): Express {
     ...(deps.assertUploadChatOwner ? { assertChatOwner: deps.assertUploadChatOwner } : {}),
   }));
   app.use('/phonebook', phonebookRoutes({ auth: deps.auth, phonebook: new PhonebookService() }));
+  if (deps.autopay) app.use('/autopay', autopayRoutes({ auth: deps.auth, autopay: deps.autopay }));
   if (deps.policy) app.use('/policy', policyRoutes({ auth: deps.auth, policy: deps.policy }));
   // Stop a running prompt, and see which are running (for the Stop button).
   app.use('/chat/runs', cancelPromptRoutes({ auth: deps.auth, runs: deps.runs }));
   // Delete a chat's history (and, with ?transactions=true, its transaction records).
   app.use(
     '/chat/sessions',
-    deleteChatHistoryRoutes({ auth: deps.auth, history: chatHistoryRepository, runs: deps.runs }),
+    deleteChatHistoryRoutes({
+      auth: deps.auth, history: chatHistoryRepository, runs: deps.runs,
+      ...(deps.cleanChatVault ? { cleanVault: deps.cleanChatVault } : {}),
+    }),
   );
   // The caller's transaction history, optionally filtered by ?sessionId, ?timestamp, ?limit.
+  app.use('/chat/transactions', transactionVisualizationRoutes({
+    auth: deps.auth, visualization: transactionVisualizationRepository,
+  }));
   app.use(
     '/chat/transactions',
     transactionHistoryRoutes({ auth: deps.auth, transactions: transactionHistoryRepository }),

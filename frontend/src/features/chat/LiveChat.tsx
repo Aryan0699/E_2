@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { Check, ChevronDown, LogOut, Wallet } from "lucide-react";
 import {
   useConnect,
@@ -13,18 +13,24 @@ import {
 import { appConfig } from "../../config/env";
 import { Loading } from "../../components/common/UI";
 import { ChatView } from "../../pages/ChatPage";
-import { sessionFits, sessionStore, SignInError, type AuthSession } from "../auth/session";
+import { sessionStore, SignInError } from "../auth/session";
 import { wagmiConfig } from "../wallet/wagmi";
 import { signInWithAccount } from "./accountSignIn";
 import { createLiveChatBackend } from "./backend";
-import { ChatSocket } from "./chatSocket";
+import type { useExecutionSession } from "../execution/ExecutionView";
+import type { ChatBackend } from "./backend";
+import { useChatSession } from "./useChatSession";
+import type { ReactNode } from "react";
 
 /**
  * Live chat: connect the wallet → sign in (account + wallet) → chat over the API host's WebSocket.
  * The session is the same one the ticket screen uses (features/auth sessionStore), so one sign-in serves both.
  */
-export function LiveChat() {
-  if (!wagmiConfig) {
+type ChatProps = { visible: boolean; execution?: ReturnType<typeof useExecutionSession> };
+
+export function LiveChat({ visible, execution }: ChatProps) {
+  if (!wagmiConfig || !execution) {
+    if (!visible) return null;
     return (
       <Gate title="Chat is not configured">
         <p className="notice warn">
@@ -33,10 +39,10 @@ export function LiveChat() {
       </Gate>
     );
   }
-  return <LiveChatWithWallet />;
+  return <LiveChatWithWallet visible={visible} execution={execution} />;
 }
 
-function LiveChatWithWallet() {
+function LiveChatWithWallet({ visible, execution }: { visible: boolean; execution: NonNullable<ChatProps['execution']> }) {
   const { address, chainId, connector: activeConnector, isConnected, status } = useConnection();
   const connections = useConnections();
   const connectors = useConnectors();
@@ -44,32 +50,9 @@ function LiveChatWithWallet() {
   const switchChain = useSwitchChain();
   const switchConnection = useSwitchConnection();
   const { signMessageAsync } = useSignMessage();
-  const [stored, setStored] = useState<AuthSession | undefined>(() => sessionStore.load(address, chainId));
-
-  // Sync stored session whenever address or chainId changes (e.g. user switched account or network in MetaMask)
-  useEffect(() => {
-    if (address) {
-      setStored(sessionStore.activate(address, chainId));
-    } else if (status === "disconnected") {
-      setStored(undefined);
-    }
-  }, [address, chainId, status]);
-
-  const session = sessionFits(stored, address, chainId) ? stored : undefined;
+  const { session, signOut } = execution.auth;
   const token = session?.token;
-
-  const signOut = useCallback(() => {
-    if (address) sessionStore.clear(address, chainId);
-    else sessionStore.clear();
-    setStored(undefined);
-  }, [address, chainId]);
-
-  // One chat socket per session token; signing in again (or out) replaces it.
-  const socket = useMemo(
-    () => (token ? new ChatSocket({ url: appConfig.wsUrl, getToken: () => token, onAuthLost: signOut }) : undefined),
-    [token, signOut],
-  );
-  useEffect(() => () => socket?.close(), [socket]);
+  const socket = execution.client;
   const backend = useMemo(() => {
     if (!socket || !token) return undefined;
     return createLiveChatBackend(socket, async (chatSessionId, file, signal) => {
@@ -88,8 +71,11 @@ function LiveChatWithWallet() {
     });
   }, [socket, token]);
 
+  if (!visible && !backend) return null;
+
   // While Wagmi is reconnecting to the injected wallet on page reload, keep the chat frame with loading spinner
   if (status === "reconnecting" || status === "connecting") {
+    if (!visible) return null;
     return (
       <div className="chat-page">
         <header className="chat-header">
@@ -167,17 +153,17 @@ function LiveChatWithWallet() {
             signMessage: (message) => signMessageAsync({ message }),
           });
           sessionStore.save(next);
-          setStored(next);
         }}
       />
     );
   }
 
   return (
-    <ChatView
+    <ChatSession
       key={session.token}
+      visible={visible}
       backend={backend}
-      account={
+      account={visible && (
         <WalletMenu
           address={session.address}
           connectorUid={activeConnector?.uid}
@@ -192,9 +178,14 @@ function LiveChatWithWallet() {
           }}
           onSignOut={signOut}
         />
-      }
+      )}
     />
   );
+}
+
+function ChatSession({ backend, visible, account }: { backend: ChatBackend; visible: boolean; account: ReactNode }) {
+  const chat = useChatSession(backend, visible);
+  return visible ? <ChatView chat={chat} account={account} /> : null;
 }
 
 function WalletMenu({

@@ -24,6 +24,7 @@ import {
 } from './orchestrator.result.js';
 import { intentToTransactionRequests } from '../domain/transaction-request.js';
 import { RunTracer, type StageSpan } from './orchestrator.trace.js';
+import { chatTrace, type ChatTraceDetails } from '../chat/chat-trace.js';
 import { buildSimulationDigest } from './simulation-digest.js';
 import { buildSimulationSummary, type SimulationSummary } from './simulation-summary.js';
 import type {
@@ -125,7 +126,19 @@ export class Orchestrator {
     const requestId = safeRequestId(intent?.requestId);
     const runId = this.#newRunId();
     const hostOnly: HostOnlyRecord = { runId, requestId, steps: [] };
-    const trace = new RunTracer(this.#log, this.#now, runId, requestId);
+    let traceOutput: ((event: ChatTraceDetails) => void) | undefined;
+    if (context.turnId) {
+      try {
+        if (chatTrace.hasTurn(context.userId, context.sessionId, context.turnId)) {
+          const turnId = context.turnId;
+          traceOutput = (event) => {
+            try { chatTrace.append(context.userId, context.sessionId, turnId, event); }
+            catch (error) { this.#log?.warn({ err: error, runId }, 'chat trace event unavailable'); }
+          };
+        }
+      } catch (error) { this.#log?.warn({ err: error, runId }, 'chat trace unavailable'); }
+    }
+    const trace = new RunTracer(this.#log, this.#now, runId, requestId, traceOutput);
     const scope = createScope(requestId, hostOnly, trace);
     const started = this.#now();
     trace.runStarted();
@@ -275,7 +288,7 @@ export class Orchestrator {
         // c. Simulate step N on this request's private fork (opened on first use).
         const simulateSpan = trace.stage('simulate', stepIndex);
         const txn = resolved.steps[stepIndex - 1]!;
-        const plainTransfer = (report: SimulationReport) =>  // eip delegation behaivour analysis
+        const plainTransfer = (report: SimulationReport) =>  // eip delegation behaivour analysis 
           txn.kind === 'native_transfer' && report.steps[stepIndex - 1]?.plainNativeRecipient === true;
         const delegatedTransfer = (report: SimulationReport) =>
           txn.kind === 'native_transfer' && report.steps[stepIndex - 1]?.delegatedNativeRecipient === true;
@@ -340,7 +353,7 @@ export class Orchestrator {
           return integrity(simulateSpan, 'simulate', stepIndex, 'report_hash');
         }
 
-        if (allowSubset && report.steps.length === stepIndex) {  // replay the successfull steps
+        if (allowSubset && report.steps.length === stepIndex) {  // replay the successfull steps 
           // Plain native transfers do not invoke recipient code. A shared recipient
           // alone does not make them dependent; replay checks their combined effects.
           const exclusionReason = own.status !== 'success' ? own.reasonCode ?? 'step_failed'

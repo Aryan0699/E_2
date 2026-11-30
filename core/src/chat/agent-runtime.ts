@@ -39,6 +39,15 @@ export type ChatEvent =
   | { readonly type: 'step'; readonly index: number; readonly total: number; readonly state: 'started' | 'succeeded' | 'failed' }
   | { readonly type: 'answering' }
   | { readonly type: 'resumed' }
+  | { readonly type: 'trace'; readonly details: {
+    readonly kind: string;
+    readonly label: string;
+    readonly status: 'running' | 'success' | 'warning' | 'failed';
+    readonly input?: string;
+    readonly output?: string;
+    readonly ticketId?: string;
+    readonly stepIndex?: number;
+  } }
   /** The previous question timed out; this message was handled as a new request. */
   | { readonly type: 'previous_question_expired' };
 
@@ -63,6 +72,8 @@ export interface ChatHistoryMessage {
   /** Sanitized text as stored; core rehydrates it for the owner. */
   readonly content: string;
   readonly createdAt: number;
+  readonly turnId?: string;
+  readonly traceAvailable?: boolean;
 }
 
 /** A chat and its owner, from the verified session. Scopes vault lookups and cancels. */

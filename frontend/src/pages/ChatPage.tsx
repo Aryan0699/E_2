@@ -1,146 +1,97 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   ArrowDown,
+  ArrowUp,
   History,
   LoaderCircle,
   Paperclip,
   Plus,
-  Send,
   Square,
   User,
   MessageSquare,
   SquarePen,
+  ChevronDown,
+  Settings2,
+  Ellipsis,
+  Trash2,
 } from "lucide-react";
-import type { Conversation } from "../types";
 import { useApp } from "../app/AppContext";
-import { parseCurrentRoute, navigateToChat } from "../app/router";
+import { navigateToChat } from "../app/router";
 import { EthMark, ErrorState, Loading, Modal } from "../components/common/UI";
 import { StructuredMessage } from "../components/chat/StructuredMessage";
-import type { ChatBackend } from "../features/chat/backend";
-import { LiveChat } from "../features/chat/LiveChat";
+import type { useChatSession } from "../features/chat/useChatSession";
+import type { TraceEvent } from "../features/chat/backend";
 
-/** The chat talks to the API host: wallet sign-in, then the WebSocket. */
-export function ChatPage() {
-  return <LiveChat />;
-}
-
-/** The chat UI. `account` is shown in the header (who is signed in, sign out). */
-export function ChatView({ backend, account }: { backend: ChatBackend; account?: ReactNode }) {
+/** The routed chat UI. The authenticated session owns conversation and send state. */
+export function ChatView({ chat, account }: { chat: ReturnType<typeof useChatSession>; account?: ReactNode }) {
   const { recipient, setRecipient } = useApp();
-  const [conversations, setConversations] = useState<Conversation[]>([]),
-    [current, setCurrent] = useState<string>(() => {
-      const route = parseCurrentRoute();
-      return route.view === "chat" && route.chatId ? route.chatId : "";
-    }),
-    [input, setInput] = useState(""),
-    [loading, setLoading] = useState(true),
-    [busy, setBusy] = useState(false),
-    [error, setError] = useState(""),
-    [failed, setFailed] = useState<{ text: string; chatId: string; file?: File }>(),
-    [history, setHistory] = useState(false),
-    [progress, setProgress] = useState("");
-  // Chats whose messages are on screen (live: loaded when first opened; mock: always).
-  const [loaded, setLoaded] = useState<ReadonlySet<string>>(new Set());
-  const end = useRef<HTMLDivElement>(null);
-  const initialScroll = useRef(true);
-  const controller = useRef<AbortController | null>(null);
-  const inFlight = useRef(false);
+  const {
+    conversations, conversation, current, setCurrent, loading, busy, canSend, supportsUpload, pending, seedReview,
+    backend, error, setError, failed, setFailed, load, refresh, deleting,
+  } = chat;
+  const [input, setInput] = useState("");
+  const [history, setHistory] = useState(false);
+  const [actionsId, setActionsId] = useState<string>();
+  const [renameTarget, setRenameTarget] = useState<{ id: string; title: string }>();
+  const [renameError, setRenameError] = useState("");
+  const [renaming, setRenaming] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<{ id: string; title: string }>();
+  const [deleteError, setDeleteError] = useState("");
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsError, setSettingsError] = useState("");
+  const [advancedMode, setAdvancedMode] = useState(false);
+  const [openTraceId, setOpenTraceId] = useState<string>();
+  const [traceEvents, setTraceEvents] = useState<Record<string, TraceEvent[]>>({});
+  const [traceError, setTraceError] = useState<Record<string, string>>({});
+  const activeTurnId = pending?.chatId === current ? pending.turnId : undefined;
+  const activeTraceAvailable = pending?.traceAvailable;
+  useEffect(() => {
+    let cancelled = false;
+    void backend.advancedMode?.().then((enabled) => {
+      if (!cancelled) setAdvancedMode(enabled);
+    }).catch(() => undefined);
+    return () => { cancelled = true; };
+  }, [backend]);
+  useEffect(() => { setOpenTraceId(undefined); }, [current, advancedMode]);
+  useEffect(() => {
+    if (!openTraceId || !current || !backend.watchTrace) return;
+    let cancelled = false;
+    let unsubscribe: (() => void) | undefined;
+    void backend.watchTrace(current, openTraceId, (event) => {
+      if (cancelled) return;
+      setTraceEvents((previous) => {
+        const events = previous[openTraceId] ?? [];
+        if (events.some((entry) => entry.id === event.id)) return previous;
+        return { ...previous, [openTraceId]: [...events, event].sort((a, b) => a.id - b.id) };
+      });
+    }).then((stop) => {
+      if (cancelled) stop();
+      else unsubscribe = stop;
+    }).catch((error: Error) => {
+      if (!cancelled) setTraceError((previous) => ({ ...previous, [openTraceId]: error.message }));
+    });
+    return () => { cancelled = true; unsubscribe?.(); };
+  }, [backend, current, openTraceId]);
   const [attachment, setAttachment] = useState<{ chatId: string; file: File }>();
   const selectedFile = attachment?.chatId === current ? attachment.file : undefined;
+  const end = useRef<HTMLDivElement>(null);
+  const initialScroll = useRef(true);
   const attachmentInput = useRef<HTMLInputElement>(null);
   const composer = useRef<HTMLTextAreaElement>(null);
-  const conversation = conversations.find((c) => c.id === current);
-  const requestKey = useRef(crypto.randomUUID());
-  async function load(attempt = 1) {
-    setLoading(true);
-    setError("");
-    try {
-      let list = await backend.list();
-      if (!list.length) list = [await backend.create()];
-      // Keep messages already fetched: a list reply carries none, and must not wipe history on screen.
-      setConversations((prev) =>
-        list.map((c) => {
-          const existing = prev.find((p) => p.id === c.id);
-          return existing && existing.messages.length ? { ...c, messages: existing.messages } : c;
-        }),
-      );
-      const route = parseCurrentRoute();
-      const routeChatId = route.view === "chat" ? route.chatId : undefined;
-      const targetId =
-        (routeChatId && list.some((c) => c.id === routeChatId) ? routeChatId : undefined) ??
-        (current && list.some((c) => c.id === current) ? current : undefined) ??
-        list[0].id;
-      setCurrent(targetId);
-      navigateToChat(targetId, true);
-      setError("");
-      setLoading(false);
-    } catch (e) {
-      const msg = (e as Error).message;
-      if (
-        attempt < 4 &&
-        (msg.includes("connection") ||
-          msg.includes("Not connected") ||
-          msg.includes("DISCONNECTED") ||
-          msg.includes("WebSocket"))
-      ) {
-        await new Promise((resolve) => setTimeout(resolve, 600));
-        return load(attempt + 1);
-      }
-      setError(msg);
-      setLoading(false);
-    }
-  }
+  const renameInput = useRef<HTMLInputElement>(null);
+  const renameId = renameTarget?.id;
   useEffect(() => {
-    void load();
-    return () => controller.current?.abort();
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- load once per backend (the page is keyed by session)
-  }, [backend]);
-  // Synchronize current chat with browser history navigation (Back/Forward)
+    if (!renameId) return;
+    renameInput.current?.focus();
+    renameInput.current?.select();
+  }, [renameId]);
   useEffect(() => {
-    const onPop = () => {
-      const route = parseCurrentRoute();
-      if (route.view === "chat" && route.chatId && route.chatId !== current) {
-        setCurrent(route.chatId);
-        setError("");
-        setFailed(undefined);
-      }
-    };
-    window.addEventListener("popstate", onPop);
-    return () => window.removeEventListener("popstate", onPop);
-  }, [current]);
-  // Live: fetch a chat's messages the first time it is opened.
-  useEffect(() => {
-    // Wait until load() has put the chat in the list, or the fetched messages have nowhere to go.
-    if (!backend.history || !current || loaded.has(current) || !conversations.some((c) => c.id === current)) return;
-    let cancelled = false;
-    let attempts = 0;
-    const fetchHistory = async () => {
-      while (attempts < 3 && !cancelled) {
-        try {
-          attempts++;
-          const messages = await backend.history!(current);
-          if (cancelled) return;
-          setConversations((list) => list.map((c) => (c.id === current ? { ...c, messages } : c)));
-          setLoaded((set) => new Set(set).add(current));
-          setError("");
-          return;
-        } catch (e) {
-          if (cancelled) return;
-          if (attempts < 3) {
-            await new Promise((r) => setTimeout(r, 600));
-          } else {
-            console.warn("Could not load chat history:", e);
-            setLoaded((set) => new Set(set).add(current));
-            setError("Unable to load chat history. Please try again.");
-          }
-        }
-      }
-    };
-    void fetchHistory();
-    return () => {
-      cancelled = true;
-    };
-  }, [backend, current, loaded, conversations]);
+    const field = composer.current;
+    if (!field) return;
+    field.style.height = "auto";
+    field.style.height = `${field.scrollHeight}px`;
+  }, [input]);
+  const progress = pending?.chatId === current ? pending.progress : "";
   useEffect(() => {
     if (conversation && initialScroll.current) initialScroll.current = false;
     else end.current?.scrollIntoView({ behavior: "smooth", block: "end" });
@@ -152,97 +103,31 @@ export function ChatView({ backend, account }: { backend: ChatBackend; account?:
       composer.current?.focus();
     }
   }, [recipient, setRecipient]);
-  async function newChat() {
-    if (busy) return;
-    setBusy(true);
-    setError("");
+
+  function newChat() {
+    chat.newChat();
+    setInput("");
+    setAttachment(undefined);
+  }
+  async function confirmDelete() {
+    if (!deleteTarget) return;
+    setDeleteError("");
     try {
-      const c = await backend.create();
-      setLoaded((set) => new Set(set).add(c.id)); // a new chat is empty: nothing to fetch
-      setConversations((list) => [c, ...list]);
-      setCurrent(c.id);
-      navigateToChat(c.id, false);
-      setInput("");
-      setFailed(undefined);
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setBusy(false);
+      if (!await chat.deleteChat(deleteTarget.id)) return;
+      setAttachment((value) => value?.chatId === deleteTarget.id ? undefined : value);
+      if (current === deleteTarget.id || conversations[0]?.id === deleteTarget.id) setInput("");
+      setDeleteTarget(undefined);
+      setHistory(false);
+    } catch (error) {
+      setDeleteError((error as Error).message);
     }
   }
+
   async function send(text = input, retry = false, file: File | null | undefined = selectedFile) {
-    const trimmed = text.trim() || (file ? "Summarize this attachment." : "");
-    if (!trimmed || inFlight.current || !current) return;
-    inFlight.current = true;
-    setBusy(true);
-    setError("");
-    setFailed(undefined);
-    if (!retry) requestKey.current = crypto.randomUUID();
+    if (!canSend || busy || (!text.trim() && !file)) return;
     setInput("");
-    setProgress("");
-    controller.current = new AbortController();
-
-    if (!retry) {
-      const userMsg = {
-        id: crypto.randomUUID(),
-        role: "user" as const,
-        content: [{ kind: "text" as const, text: trimmed }],
-        timestamp: new Date().toISOString(),
-      };
-      setConversations((list) =>
-        list.map((c) =>
-          c.id === current
-            ? {
-                ...c,
-                title:
-                  c.title === "New conversation" ? trimmed.slice(0, 32) : c.title,
-                messages: [...c.messages, userMsg],
-                messageCount: undefined,
-              }
-            : c,
-        ),
-      );
-    }
-
-    try {
-      const { signal } = controller.current;
-      let uploadId: string | undefined;
-      if (file && backend.upload) {
-        setProgress("Uploading attachment");
-        uploadId = await backend.upload(current, file, signal);
-        signal.throwIfAborted();
-      }
-      const messages = await backend.send(current, trimmed, {
-        signal,
-        ...(uploadId ? { uploadId } : {}),
-        idempotencyKey: requestKey.current,
-        onProgress: setProgress,
-      });
-      const assistantMessages = messages.filter((m) => m.role !== "user");
-      setConversations((list) =>
-        list.map((c) =>
-          c.id === current
-            ? {
-                ...c,
-                title:
-                  c.title === "New conversation" ? trimmed.slice(0, 32) : c.title,
-                messages: [...c.messages, ...assistantMessages],
-                messageCount: undefined,
-              }
-            : c,
-        ),
-      );
+    if (await chat.send(text, retry, file)) {
       if (file) setAttachment((value) => value?.file === file ? undefined : value);
-      setError("");
-    } catch (e) {
-      if ((e as Error).name !== "AbortError") {
-        setError((e as Error).message);
-        setFailed({ text, chatId: current, ...(file ? { file } : {}) });
-      }
-    } finally {
-      setBusy(false);
-      setProgress("");
-      inFlight.current = false;
     }
   }
   return (
@@ -253,11 +138,16 @@ export function ChatView({ backend, account }: { backend: ChatBackend; account?:
         </div>
         <div className="header-actions">
           {account}
+          {backend.setAdvancedMode && (
+            <button className="icon-button" aria-label="Chat settings" title="Chat settings" onClick={() => setSettingsOpen(true)}>
+              <Settings2 size={20} />
+            </button>
+          )}
           <button
             className="icon-button"
             aria-label="Chat history"
             title="Chat history"
-            onClick={() => setHistory(true)}
+            onClick={() => { setActionsId(undefined); setHistory(true); }}
           >
             <History size={20} />
           </button>
@@ -275,7 +165,7 @@ export function ChatView({ backend, account }: { backend: ChatBackend; account?:
             error={error || "Unable to load conversation"}
             retry={() => void load()}
           />
-        ) : !loaded.has(current) && conversation.messages.length === 0 ? (
+        ) : !canSend && conversation.messages.length === 0 ? (
           <Loading />
         ) : (
           <div className="messages">
@@ -309,20 +199,41 @@ export function ChatView({ backend, account }: { backend: ChatBackend; account?:
                         onReply={(s) => void send(s)}
                       />
                     ))}
+                    {advancedMode && message.role === 'assistant' && message.turnId && message.traceAvailable && (
+                      <TraceToggle turnId={message.turnId} openTraceId={openTraceId} setOpenTraceId={setOpenTraceId} events={traceEvents[message.turnId] ?? []} error={traceError[message.turnId]} />
+                    )}
                   </div>
                 </div>
               ))
             )}
-            {busy && (
+            {pending?.chatId === current && (
               <div className="message-row assistant">
                 <div className="avatar agent-avatar">
                   <EthMark />
                 </div>
-                <div className="message-bubble thinking">
-                  <span />
-                  <span />
-                  <span />
-                  {progress || "Preparing your response"}
+                <div className="message-content">
+                  <div className="message-bubble thinking">
+                    <span /><span /><span />
+                    {progress || "Preparing your response"}
+                  </div>
+                  {advancedMode && activeTraceAvailable && activeTurnId && (
+                    <TraceToggle turnId={activeTurnId} openTraceId={openTraceId} setOpenTraceId={setOpenTraceId} events={traceEvents[activeTurnId] ?? []} error={traceError[activeTurnId]} />
+                  )}
+                </div>
+              </div>
+            )}
+            {seedReview?.chatId === current && (
+              <div className="message-row assistant">
+                <div className="avatar agent-avatar"><EthMark /></div>
+                <div className="message-content">
+                  <div className="seed-review-box" role="alertdialog" aria-label="Seed word confirmation">
+                    <strong>Possible recovery words detected</strong>
+                    <p>{seedReview.count} possible seed words were detected. Continuing may send these words to the assistant. Other safety checks still apply. Do you want to continue?</p>
+                    <div className="seed-review-actions">
+                      <button type="button" onClick={() => seedReview.respond(false)}>No, stop</button>
+                      <button type="button" className="primary" onClick={() => seedReview.respond(true)}>Yes, continue</button>
+                    </div>
+                  </div>
                 </div>
               </div>
             )}
@@ -332,7 +243,7 @@ export function ChatView({ backend, account }: { backend: ChatBackend; account?:
                 retry={() => {
                   setError("");
                   if (failed?.chatId === current) void send(failed.text, true, failed.file ?? null);
-                  else void load();
+                  else refresh();
                 }}
               />
             )}
@@ -340,6 +251,20 @@ export function ChatView({ backend, account }: { backend: ChatBackend; account?:
           </div>
         )}
       </div>
+      {settingsOpen && (
+        <Modal title="Chat settings" onClose={() => setSettingsOpen(false)}>
+          <label className="advanced-mode-setting">
+            <span><strong>Advanced mode</strong><small>Show live pipeline activity under each assistant reply.</small></span>
+            <input type="checkbox" checked={advancedMode} onChange={async (event) => {
+              const enabled = event.currentTarget.checked;
+              setSettingsError("");
+              try { setAdvancedMode(await backend.setAdvancedMode!(enabled)); }
+              catch (error) { setSettingsError((error as Error).message); }
+            }} />
+          </label>
+          {settingsError && <p className="notice warn">{settingsError}</p>}
+        </Modal>
+      )}
       <div className="composer-wrap">
         {selectedFile && (
           <div className="row">
@@ -354,41 +279,6 @@ export function ChatView({ backend, account }: { backend: ChatBackend; account?:
             void send();
           }}
         >
-          <button
-            className="composer-plus"
-            type="button"
-            title="Quick prompts"
-            aria-label="Quick prompts"
-            onClick={() => setInput(input ? "" : "Show my balance")}
-          >
-            <Plus size={22} />
-          </button>
-          {backend.upload && (
-            <>
-              <input
-                ref={attachmentInput}
-                hidden
-                type="file"
-                accept=".png,.jpg,.jpeg,.pdf,image/png,image/jpeg,application/pdf"
-                onChange={(event) => {
-                  const file = event.currentTarget.files?.[0];
-                  event.currentTarget.value = "";
-                  if (!file) return;
-                  if (file.size > 10 * 1024 * 1024) {
-                    setError("Attachments are limited to 10 MB");
-                    return;
-                  }
-                  setError("");
-                  setAttachment({ chatId: current, file });
-                }}
-              />
-              <button className="composer-plus" type="button" aria-label="Attach image or PDF"
-                title="Attach image or PDF" disabled={loading || busy || !current}
-                onClick={() => attachmentInput.current?.click()}>
-                <Paperclip size={20} />
-              </button>
-            </>
-          )}
           <textarea
             ref={composer}
             rows={1}
@@ -408,27 +298,64 @@ export function ChatView({ backend, account }: { backend: ChatBackend; account?:
             aria-label="Message your wallet assistant"
             disabled={loading}
           />
-          {busy && inFlight.current ? (
+          <div className="composer-tools">
+          <button
+            className="composer-plus"
+            type="button"
+            title="Quick prompts"
+            aria-label="Quick prompts"
+            onClick={() => setInput(input ? "" : "Show my balance")}
+          >
+            <Plus size={22} />
+          </button>
+          {supportsUpload && (
+            <>
+              <input
+                ref={attachmentInput}
+                hidden
+                type="file"
+                accept=".png,.jpg,.jpeg,.pdf,image/png,image/jpeg,application/pdf"
+                onChange={(event) => {
+                  const file = event.currentTarget.files?.[0];
+                  event.currentTarget.value = "";
+                  if (!file) return;
+                  if (file.size > 10 * 1024 * 1024) {
+                    setError("Attachments are limited to 10 MB");
+                    return;
+                  }
+                  setError("");
+                  setAttachment({ chatId: current, file });
+                }}
+              />
+              <button className="composer-plus" type="button" aria-label="Attach image or PDF"
+                title="Attach image or PDF" disabled={loading || busy || !canSend}
+                onClick={() => attachmentInput.current?.click()}>
+                <Paperclip size={20} />
+              </button>
+            </>
+          )}
+          </div>
+          {pending ? (
             <button
               className="send-button"
               type="button"
               aria-label="Stop the reply"
               title="Stop the reply"
-              onClick={() => controller.current?.abort()}
+              onClick={() => pending.controller.abort()}
             >
               <Square size={18} />
             </button>
           ) : (
             <button
               className="send-button"
-              disabled={busy || (!input.trim() && !selectedFile) || loading}
+              disabled={busy || (!input.trim() && !selectedFile) || loading || !canSend}
               aria-label="Send message"
               type="submit"
             >
               {busy ? (
                 <LoaderCircle size={21} className="spin" />
               ) : (
-                <Send size={22} />
+                <ArrowUp size={22} />
               )}
             </button>
           )}
@@ -446,25 +373,93 @@ export function ChatView({ backend, account }: { backend: ChatBackend; account?:
           </button>
         </div>
       </div>
-      {history && (
+      {renameTarget ? (
+        <Modal title="Rename conversation" onClose={() => { if (!renaming) setRenameTarget(undefined); }}>
+          <form className="chat-rename-form" onSubmit={async (event) => {
+            event.preventDefault();
+            const title = renameTarget.title.trim();
+            if (!title || renaming) return;
+            setRenaming(true);
+            setRenameError("");
+            try {
+              await chat.renameChat(renameTarget.id, title);
+              setRenameTarget(undefined);
+            } catch (error) {
+              setRenameError((error as Error).message);
+            } finally {
+              setRenaming(false);
+            }
+          }}>
+            <label>
+              Conversation name
+              <input ref={renameInput} required maxLength={60} value={renameTarget.title} disabled={renaming}
+                onChange={(event) => setRenameTarget({ ...renameTarget, title: event.target.value })} />
+            </label>
+            {renameError && <p className="notice warn" role="alert">{renameError}</p>}
+            <div className="modal-actions">
+              <button type="button" disabled={renaming} onClick={() => setRenameTarget(undefined)}>Cancel</button>
+              <button type="submit" className="primary" disabled={renaming || !renameTarget.title.trim()}>
+                {renaming ? "Saving…" : "Save"}
+              </button>
+            </div>
+          </form>
+        </Modal>
+      ) : deleteTarget ? (
+        <Modal title="Delete chat?" onClose={() => { if (!deleting) setDeleteTarget(undefined); }}>
+          <p>This permanently deletes “{deleteTarget.title}” and its chat history. Transaction activity will be kept.</p>
+          {deleteError && <p className="notice warn" role="alert">{deleteError}</p>}
+          <div className="modal-actions">
+            <button type="button" disabled={deleting} onClick={() => setDeleteTarget(undefined)}>Cancel</button>
+            <button type="button" className="chat-delete-button" disabled={busy || loading} onClick={() => void confirmDelete()}>
+              {deleting ? "Deleting…" : "Delete chat"}
+            </button>
+          </div>
+        </Modal>
+      ) : history && (
         <Modal title="Your conversations" onClose={() => setHistory(false)}>
           <div className="history-list">
             {conversations.map((c) => (
-              <button
-                key={c.id}
-                className={current === c.id ? "active" : ""}
-                onClick={() => {
-                  setCurrent(c.id);
-                  navigateToChat(c.id, false);
-                  setHistory(false);
-                  setError("");
-                  setFailed(undefined);
-                }}
-              >
-                <MessageSquare size={18} />
-                <span>{c.title}</span>
-                <small>{c.messageCount ?? c.messages.length} messages</small>
-              </button>
+              <div className="history-row" key={c.id}>
+                <button
+                  className={current === c.id ? "active" : ""}
+                  onClick={() => {
+                    setCurrent(c.id);
+                    navigateToChat(c.id, false);
+                    setHistory(false);
+                    setError("");
+                    setFailed(undefined);
+                  }}
+                >
+                  <MessageSquare size={18} />
+                  <span>{c.title}</span>
+                  <small>{c.messageCount ?? c.messages.length} messages</small>
+                </button>
+                <div className="history-menu" onBlur={(event) => {
+                  if (!event.currentTarget.contains(event.relatedTarget)) {
+                    setActionsId((id) => id === c.id ? undefined : id);
+                  }
+                }}>
+                <button type="button" className="history-options" aria-label={`Options for ${c.title}`}
+                  title="Conversation options" aria-expanded={actionsId === c.id}
+                  onClick={() => setActionsId((id) => id === c.id ? undefined : c.id)}>
+                  <Ellipsis size={18} />
+                </button>
+                {actionsId === c.id && (
+                  <div className="history-actions" role="group" aria-label="Conversation actions">
+                    <button type="button" onClick={() => {
+                      setActionsId(undefined);
+                      setRenameError("");
+                      setRenameTarget({ id: c.id, title: c.title.slice(0, 60) });
+                    }}><SquarePen size={15} /> Rename</button>
+                    <button type="button" className="history-delete-action" disabled={busy || loading} onClick={() => {
+                      setActionsId(undefined);
+                      setDeleteError("");
+                      setDeleteTarget(c);
+                    }}><Trash2 size={15} /> Delete</button>
+                  </div>
+                )}
+                </div>
+              </div>
             ))}
           </div>
           <button
@@ -480,6 +475,35 @@ export function ChatView({ backend, account }: { backend: ChatBackend; account?:
           </button>
         </Modal>
       )}
+    </div>
+  );
+}
+
+function TraceToggle({ turnId, openTraceId, setOpenTraceId, events, error }: {
+  turnId: string;
+  openTraceId?: string;
+  setOpenTraceId: (turnId: string | undefined) => void;
+  events: TraceEvent[];
+  error?: string;
+}) {
+  const open = openTraceId === turnId;
+  return (
+    <div className="chat-trace">
+      <button type="button" className="chat-trace-toggle" aria-expanded={open} onClick={() => setOpenTraceId(open ? undefined : turnId)}>
+        <ChevronDown size={14} className={open ? 'open' : ''} />
+        {open ? 'Hide activity' : 'View activity'}
+      </button>
+      {open && <div className="chat-trace-events" aria-live="polite">
+        {events.length === 0 && !error && <p className="muted">Loading activity…</p>}
+        {error && <p className="notice warn">Could not load activity: {error}</p>}
+        {events.map((event) => (
+          <div className={`chat-trace-event ${event.status}`} key={event.id}>
+            <div className="chat-trace-heading"><span>{event.label}</span><small>{event.status === 'running' ? 'In progress' : event.status}</small></div>
+            {event.input && <div className="chat-trace-detail"><strong>Input</strong><pre>{event.input}</pre></div>}
+            {event.output && <div className="chat-trace-detail"><strong>Output</strong><pre>{event.output}</pre></div>}
+          </div>
+        ))}
+      </div>}
     </div>
   );
 }

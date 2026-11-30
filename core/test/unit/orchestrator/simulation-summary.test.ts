@@ -93,3 +93,23 @@ test('a failed last step is reported with its status and the run outcome', () =>
 test('no reports means no summary', () => {
   assert.equal(buildSimulationSummary([]), null);
 });
+
+test('uses final cumulative event evidence without repeating events or carrying over rolled-back steps', () => {
+  const event = {
+    token: TOKEN,
+    from: '0x1000000000000000000000000000000000000001',
+    to: '0x2000000000000000000000000000000000000002',
+    value: '99',
+  };
+  const gas = ['10', '10'];
+  const first = cumulative(1, START - 10n, gas, 901n);
+  const second = cumulative(2, START - 20n, gas, 850n);
+  const original = { ...first, steps: [{ ...first.steps[0]!, transfers: [event] }] };
+  const final = { ...second, steps: [original.steps[0]!, { ...second.steps[1]!, transfers: [{ ...event, value: '51' }] }] };
+  const summary = buildSimulationSummary([original, final])!;
+  assert.deepEqual(summary.steps.map((step) => step.transfers?.map((transfer) => transfer.value)), [['99'], ['51']]);
+  assert.equal(summary.total.tokenChanges[0]?.change, '-150');
+
+  const afterRollback = { ...final, steps: [second.steps[0]!, final.steps[1]!] };
+  assert.equal(buildSimulationSummary([original, afterRollback])?.steps[0]?.transfers, undefined);
+});

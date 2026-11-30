@@ -26,7 +26,7 @@ export interface ExecutionEvents {
   publish(update: TicketUpdate): void;
   /** Returns the unsubscribe function. */
   subscribe(ticketId: string, listener: (update: TicketUpdate) => void): () => void;
-  subscribeUser(userId: string, listener: (update: TicketUpdate) => void): () => void;
+  subscribeUser(userId: string, listener: (update: TicketUpdate) => void): () => void; // for the multiple user across same backend // need discussion 
 }
 
 export function createInProcessExecutionEvents(): ExecutionEvents & { listenerCount(ticketId?: string): number } {

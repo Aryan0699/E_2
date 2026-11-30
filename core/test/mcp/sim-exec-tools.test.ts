@@ -4,6 +4,9 @@ import os from "node:os";
 import path from "node:path";
 import { after, afterEach, before, test } from "node:test";
 
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 
 import { closeDatabase, initDatabase } from "../../src/db/index.js";
@@ -395,4 +398,69 @@ test("with host identity every transaction tool is configured with the host's co
   assert.equal(payload(await tool("simulation_result").run({ simulationId: "host-sim" }))["kind"], "dry_run");
   assert.equal(payload(await tool("execution_status").run({ ticketId: "exec-1" }))["status"], "executing");
   assert.equal(payload(await tool("execution_transactions").run({ ticketId: "exec-1" }))["transactions"].length, 3);
+});
+
+test("direct MCP callers of propose_transaction cannot bypass steps validation", async () => {
+  configureSimulate("direct-check");
+  const missingSteps = await tool("propose_transaction").run({ mode: "propose" });
+  assert.equal(missingSteps.isError, true);
+  assert.equal(payload(missingSteps)["error"]["code"], "INVALID_INPUT");
+
+  const emptySteps = await tool("propose_transaction").run({ mode: "propose", steps: [] });
+  assert.equal(emptySteps.isError, true);
+  assert.equal(payload(emptySteps)["error"]["code"], "INVALID_INPUT");
+});
+
+test("propose_transaction validates calldata bytes before calling prepare over MCP", async (t) => {
+  const contractCall = { kind: "contract_call", to: SECRET_ACCOUNT, value: "0" };
+  const prepared: unknown[] = [];
+  configureProposeTransactionRuntime({
+    getContext: () => CONTEXT,
+    orchestrator: {
+      prepare: async (intent) => {
+        prepared.push(intent.steps);
+        return {
+          result: {
+            status: "pre_policy_denied", stage: "pre_policy", requestId: intent.requestId,
+            stepIndex: 1, reasonCode: "test_denial",
+          },
+          hostOnly: { runId: "calldata-check", requestId: intent.requestId, steps: [] },
+        };
+      },
+    },
+    record: () => undefined,
+  });
+  const proposer = tool("propose_transaction");
+  const server = new McpServer({ name: "calldata-test", version: "1.0.0" });
+  const client = new Client({ name: "calldata-client", version: "1.0.0" });
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  server.registerTool(proposer.name, { inputSchema: proposer.inputSchema }, proposer.run);
+  t.after(async () => {
+    await client.close();
+    await server.close();
+  });
+  await server.connect(serverTransport);
+  await client.connect(clientTransport);
+  const call = (steps: readonly Record<string, string>[]) => client.callTool({
+    name: proposer.name, arguments: { ...MODEL_ARGS, steps },
+  });
+  for (const [description, data] of [
+    ["odd hex length", "0x123"],
+    ["invalid hex character", "0x12g4"],
+    ["missing prefix", "1234"],
+  ] as const) {
+    const result = await call([{ ...contractCall, data: "0x" }, { ...contractCall, data }]);
+    assert.equal(result.isError, true, description);
+    const error = (result.structuredContent as { error?: { code: string; details: unknown } } | undefined)?.error;
+    assert.equal(error?.code, "INVALID_INPUT", description);
+    assert.deepEqual(error?.details, [
+      { field: "steps.1.data", issue: "Expected 0x-prefixed hex bytes" },
+    ], description);
+  }
+  assert.deepEqual(prepared, []);
+
+  const result = await call([{ ...contractCall, data: " 0x12aB " }]);
+  assert.ok(!result.isError, JSON.stringify(result.content));
+  assert.match(JSON.stringify(result.content), /pre_policy_denied/);
+  assert.deepEqual(prepared, [[{ ...contractCall, data: "0x12aB" }]]);
 });

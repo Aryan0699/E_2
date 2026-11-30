@@ -51,6 +51,7 @@ class SecretResult:
     reason_code: str = "NO_SECRET_DETECTED"
     stop: bool = False
     flags: frozenset[str] = frozenset()
+    seed_word_count: int = 0
 
 @dataclass(frozen=True, repr=False)
 class MappingIdentity:

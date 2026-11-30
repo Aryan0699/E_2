@@ -34,9 +34,10 @@ export function createRehydrator(
 ): (text: string) => string {
   const values = new Map<string, string>();
   const filter = { userId: scope.userId, sessionId: scope.chatSessionId, limit: MAX_ROWS };
-  // Chat prompts come from the user, so only USER-source mappings apply.
+  // A chat can contain USER text and EXTERNAL attachment text. Their shared
+  // session counter gives every placeholder a distinct name.
   for (const row of vault.listMappings(filter)) {
-    if (row.source === 'USER') values.set(row.placeholder_name, row.placeholder_value);
+    values.set(row.placeholder_name, row.placeholder_value);
   }
   if (values.size === 0) return (text) => text;
   // Unknown placeholders (e.g. ones the model invented) stay as they are.

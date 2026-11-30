@@ -1,19 +1,41 @@
 import type { Conversation, Message, MessageContent } from "../../types";
-import { ChatRequestError, type ChatSocket, type ServerMessage } from "./chatSocket";
+import { request } from "../../services/apiClient";
+import { getAutopaySessionId } from "../autopay/sessionId";
+import { ChatRequestError, type RealtimeClient, type ServerMessage } from "../realtime/socket";
 
 /** What the chat page needs from a backend (the API host over its WebSocket; stubs in tests). */
 export interface ChatBackend {
   list(): Promise<Conversation[]>;
   create(): Promise<Conversation>;
+  delete(conversationId: string): Promise<void>;
+  rename(conversationId: string, title: string): Promise<void>;
   /** Loads one chat's messages. Absent when list() already returns them. */
   history?(conversationId: string): Promise<Message[]>;
+  advancedMode?(): Promise<boolean>;
+  setAdvancedMode?(enabled: boolean): Promise<boolean>;
+  watchTrace?(conversationId: string, turnId: string, onEvent: (event: TraceEvent) => void): Promise<() => void>;
   upload?(conversationId: string, file: File, signal: AbortSignal): Promise<string>;
   /** Sends one message; resolves with the new messages (the user's, then the reply). Abort = stop the reply. */
   send(
     conversationId: string,
     text: string,
-    options: { signal: AbortSignal; idempotencyKey: string; uploadId?: string; onProgress?: (label: string) => void },
+    options: { signal: AbortSignal; uploadId?: string; onProgress?: (label: string) => void;
+      onAccepted?: (turnId: string, traceAvailable: boolean) => void;
+      onSeedReview?: (seedWordCount: number) => Promise<boolean> },
   ): Promise<Message[]>;
+}
+
+export interface TraceEvent {
+  id: number;
+  turnId: string;
+  kind: string;
+  label: string;
+  status: 'running' | 'success' | 'warning' | 'failed';
+  input?: string;
+  output?: string;
+  stepIndex?: number;
+  ticketId?: string;
+  createdAt: number;
 }
 
 const NEW_TITLE = "New conversation";
@@ -44,8 +66,8 @@ export function progressLabel(event: Record<string, unknown>): string | undefine
   }
 }
 
-function message(role: Message["role"], content: MessageContent[], at = Date.now()): Message {
-  return { id: crypto.randomUUID(), role, content, timestamp: new Date(at).toISOString() };
+function message(role: Message["role"], content: MessageContent[], at = Date.now(), turnId?: string, traceAvailable?: boolean): Message {
+  return { id: crypto.randomUUID(), role, content, timestamp: new Date(at).toISOString(), ...(turnId ? { turnId } : {}), ...(traceAvailable ? { traceAvailable } : {}) };
 }
 
 /** The reply that ends a chat.send, as the page's message parts. A server-side failure throws (page shows retry). */
@@ -68,9 +90,60 @@ function replyContent(final: ServerMessage, warning: string | undefined): Messag
 }
 
 /** The API host over the WebSocket (VITE_CHAT_MODE=live). Every call is scoped to the signed-in user by the server. */
-export function createLiveChatBackend(socket: ChatSocket, upload?: ChatBackend["upload"]): ChatBackend {
+export function createLiveChatBackend(socket: Pick<RealtimeClient, "request" | "onPush" | "onConnection" | "connected">, upload?: ChatBackend["upload"]): ChatBackend {
   return {
     ...(upload ? { upload } : {}),
+    async advancedMode() {
+      const reply = await socket.request('chat.settings.get', {});
+      return reply['advancedMode'] === true;
+    },
+    async setAdvancedMode(enabled) {
+      const reply = await socket.request('chat.settings.set', { advancedMode: enabled });
+      return reply['advancedMode'] === true;
+    },
+    async watchTrace(conversationId, turnId, onEvent) {
+      let stopped = false;
+      let retryTimer: ReturnType<typeof setTimeout> | undefined;
+      const remove = socket.onPush((msg) => {
+        if (!stopped && msg.type === 'chat.trace' && msg['turnId'] === turnId) onEvent(msg['event'] as TraceEvent);
+      });
+      const subscribe = async () => {
+        let after = 0;
+        while (!stopped) {
+          const reply = await socket.request('chat.trace.subscribe', { chatSessionId: conversationId, turnId, after });
+          const batch = (reply['events'] ?? []) as TraceEvent[];
+          for (const event of batch) if (!stopped) onEvent(event);
+          if (batch.length < 500) break;
+          after = batch.at(-1)!.id;
+        }
+      };
+      const retry = () => {
+        if (stopped) return;
+        void subscribe().catch((error: unknown) => {
+          if (stopped || (error instanceof ChatRequestError && ['TOKEN_INVALID', 'SESSION_ENDED', 'NOT_AUTHENTICATED'].includes(error.code))) return;
+          retryTimer = setTimeout(retry, 1000);
+        });
+      };
+      const removeDisconnect = socket.onConnection((connected) => {
+        if (stopped || connected) return;
+        if (retryTimer) clearTimeout(retryTimer);
+        retryTimer = setTimeout(retry, 300);
+      });
+      try {
+        await subscribe();
+      } catch (error) {
+        remove();
+        removeDisconnect();
+        throw error;
+      }
+      return () => {
+        stopped = true;
+        remove();
+        removeDisconnect();
+        if (retryTimer) clearTimeout(retryTimer);
+        if (socket.connected) void socket.request('chat.trace.unsubscribe', { turnId }).catch(() => undefined);
+      };
+    },
     async list() {
       const reply = await socket.request("chat.list", { limit: 50 });
       const chats = (reply["chats"] ?? []) as { chatSessionId: string; title: string | null; messageCount: number }[];
@@ -86,36 +159,69 @@ export function createLiveChatBackend(socket: ChatSocket, upload?: ChatBackend["
       const reply = await socket.request("chat.create", {});
       return { id: String(reply["chatSessionId"]), title: NEW_TITLE, messages: [], messageCount: 0 };
     },
+    async delete(conversationId) {
+      await request(`/chat/sessions/${encodeURIComponent(conversationId)}`, "DELETE");
+    },
+    async rename(conversationId, title) {
+      await socket.request("chat.rename", { chatSessionId: conversationId, title });
+    },
 
     async history(conversationId) {
       const reply = await socket.request("chat.history", { chatSessionId: conversationId, limit: 50 });
-      const messages = (reply["messages"] ?? []) as { role: Message["role"]; content: string; createdAt: number }[];
-      return messages.map((m) => message(m.role, [{ kind: "text", text: m.content }], m.createdAt));
+      const messages = (reply["messages"] ?? []) as { role: Message["role"]; content: string; createdAt: number; turnId?: string; traceAvailable?: boolean }[];
+      return messages.map((m) => message(m.role, [{ kind: "text", text: m.content }], m.createdAt, m.turnId, m.traceAvailable));
     },
 
-    async send(conversationId, text, { signal, onProgress, uploadId }) {
+    async send(conversationId, text, { signal, onProgress, onAccepted, onSeedReview, uploadId }) {
       const user = message("user", [{ kind: "text", text }]);
       let warning: string | undefined;
+      let turnId: string | undefined;
+      let traceAvailable = false;
+      let seedReviewSent = false;
       // Stop = ask the server to cancel; the turn still ends with its own final reply ("Stopped.").
-      const stop = () => void socket.request("chat.cancel", { chatSessionId: conversationId }).catch(() => undefined);
+      let stopSent = false;
+      const stop = () => {
+        if (!turnId || stopSent) return;
+        stopSent = true;
+        void socket.request("chat.cancel", { chatSessionId: conversationId, turnId }).catch(() => undefined);
+      };
+      signal.throwIfAborted();
       signal.addEventListener("abort", stop, { once: true });
       try {
+        const autopaySessionId = getAutopaySessionId();
         const final = await socket.request(
           "chat.send",
-          { chatSessionId: conversationId, text, ...(uploadId ? { uploadId } : {}) },
+          { chatSessionId: conversationId, text, ...(uploadId ? { uploadId } : {}), ...(autopaySessionId ? { autopaySessionId } : {}) },
           {
             isFinal: (m) => FINAL.has(m.type),
             onMessage: (m) => {
-              if (m.type === "chat.status") {
+              if (m.type === "chat.accepted" && typeof m.turnId === "string") {
+                turnId = m.turnId;
+                traceAvailable = m["advancedMode"] === true;
+                onAccepted?.(turnId, traceAvailable);
+                if (signal.aborted) stop();
+              } else if (m.type === "chat.status") {
                 const label = progressLabel(m["event"] as Record<string, unknown>);
                 if (label) onProgress?.(label);
               } else if (m.type === "chat.warning") {
                 warning = String(m["message"]);
+              } else if (m.type === 'chat.seed_review' && !seedReviewSent && typeof m.turnId === 'string') {
+                seedReviewSent = true;
+                const reviewTurnId = m.turnId;
+                void (async () => {
+                  const approved = await onSeedReview?.(Number(m['seedWordCount'])) ?? false;
+                  await socket.request('chat.seed_review', { chatSessionId: conversationId, turnId: reviewTurnId, approved });
+                })().catch(() => undefined);
               }
             },
           },
         );
-        return [user, message("assistant", replyContent(final, warning))];
+        return [user, message("assistant", replyContent(final, warning), Date.now(), turnId, traceAvailable)];
+      } catch (error) {
+        if (error instanceof ChatRequestError && error.code === "DISCONNECTED") {
+          throw new ChatRequestError("DELIVERY_UNKNOWN", "Connection lost. Check conversation history for the result.");
+        }
+        throw error;
       } finally {
         signal.removeEventListener("abort", stop);
       }

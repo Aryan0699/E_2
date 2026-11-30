@@ -102,6 +102,10 @@ test('builds a valid factual report with gas and explained balance changes', () 
   });
 
   assert.deepEqual(report.outcome, { allSucceeded: true, failedStep: null });
+  assert.equal(report.steps[0]?.transfers, undefined);
+  assert.deepEqual(report.steps[1]?.transfers, [{
+    token: token.toLowerCase(), from: sender.toLowerCase(), to: tokenRecipient.toLowerCase(), value: '100',
+  }]);
   assert.equal(report.intentHash, hashExecutionIntent(intent));
   assert.deepEqual(report.gas, { estimated: '142000', maximum: '255000' });
   assert.deepEqual(report.accountState.native, {
@@ -156,7 +160,51 @@ test('reports a mined revert, its gas cost, and later not-run steps', () => {
   assert.deepEqual(report.outcome, { allSucceeded: false, failedStep: 1 });
   assert.equal(report.steps[0]?.estimatedGasCost, '42000');
   assert.equal(report.steps[1]?.estimatedGasCost, '0');
+  assert.ok(report.steps.every((step) => step.transfers === undefined));
   assert.equal(report.checks.balanceChangesExplained, true);
+});
+
+test('reports protocol ETH evidence without requiring a token balance', () => {
+  const execution: EoaExecutionResult = {
+    steps: [{
+      ...successfulExecution.steps[0]!,
+      transfers: [{ kind: 'native', from: sender, to: recipient, value: 1000n }],
+    }],
+  };
+  const state = (nativeBalance: bigint, block: bigint) => ({
+    ...observed(nativeBalance, null, block), tokens: [],
+  });
+  const report = buildEoaSimulationReport({
+    simulationId: 'sim-native-log',
+    intent: { ...intent, steps: intent.steps.slice(0, 1) },
+    baseFeePerGas: 1n,
+    before: state(1_000_000n, 100n),
+    after: state(957_000n, 101n),
+    execution,
+    stateRestored: true,
+    durationMs: 10,
+  });
+  assert.deepEqual(report.steps[0]?.transfers, [{ kind: 'native', from: sender, to: recipient, value: '1000' }]);
+  assert.deepEqual(report.notices, []);
+  assert.equal(report.checks.balanceChangesExplained, true);
+});
+
+test('omits events from a successful step rolled back before the reported state', () => {
+  const report = buildEoaSimulationReport({
+    simulationId: 'sim-rolled-back',
+    intent,
+    baseFeePerGas: 1n,
+    before: observed(1_000_000n, 500n, 100n),
+    after: observed(957_000n, 500n, 101n),
+    execution: successfulExecution,
+    rolledBackSteps: new Set([2]),
+    stateRestored: true,
+    durationMs: 10,
+  });
+
+  assert.equal(report.steps[1]?.status, 'success');
+  assert.equal(report.steps[1]?.transfers, undefined);
+  assert.equal(report.accountState.tokens[0]?.change, '0');
 });
 
 test('marks unreadable token balances as incomplete without inventing values', () => {

@@ -13,6 +13,7 @@ import {
 import type { ExecutionIntent, ExecutionStep } from '../../domain/execution-intent.js';
 import { classifyRejection, classifyRevert, type FailureReason } from './failure-reasons.js';
 import { SimulatorError } from '../simulator.errors.js';
+import { getLogger, type Logger } from '../../logger/logger.js';
 
 const DEFAULT_RECEIPT_TIMEOUT_MS = 60_000;
 const DEFAULT_RECEIPT_POLL_INTERVAL_MS = 50;
@@ -36,6 +37,8 @@ export interface TokenTransfer {
   readonly value: bigint;
 }
 
+export type TransferLog = TokenTransfer | (Omit<TokenTransfer, 'token'> & { readonly kind: 'native' });
+
 export interface EoaStepExecution {
   readonly index: number;
   readonly kind: ExecutionStep['kind'];
@@ -47,8 +50,8 @@ export interface EoaStepExecution {
   readonly gasLimit?: bigint;
   readonly maxFeePerGas?: bigint;
   readonly maxPriorityFeePerGas?: bigint;
-  /** ERC-20 Transfer events emitted by a successful step (empty otherwise). */
-  readonly transfers?: readonly TokenTransfer[];
+  /** Asset transfer logs emitted by a successful step. */
+  readonly transfers?: readonly TransferLog[];
   readonly durationMs: number;
 }
 
@@ -99,6 +102,7 @@ export interface EoaExecutionClient {
 export interface EoaExecutorOptions {
   readonly receiptTimeoutMs?: number;
   readonly receiptPollIntervalMs?: number;
+  readonly logger?: Logger;
 }
 
 export interface ViemEoaClients {
@@ -173,9 +177,11 @@ export class EoaExecutor {
   readonly #client: EoaExecutionClient;
   readonly #receiptTimeoutMs: number;
   readonly #receiptPollIntervalMs: number;
+  readonly #logger: Logger;
 
   constructor(client: EoaExecutionClient, options: EoaExecutorOptions = {}) {
     this.#client = client;
+    this.#logger = (options.logger ?? getLogger()).child({ module: 'simulator.eoa-executor' });
     this.#receiptTimeoutMs = positiveInteger(
       options.receiptTimeoutMs ?? DEFAULT_RECEIPT_TIMEOUT_MS,
       'The receipt timeout',
@@ -277,16 +283,45 @@ export class EoaExecutor {
     const results: EoaStepExecution[] = [];
     let stopped = false;
 
+    this.#logger.debug(
+      {
+        account,
+        stepsCount: steps.length,
+        steps: steps.map((s, i) => ({
+          index: i + 1,
+          kind: s.kind,
+          to: s.to,
+          value: s.value,
+          dataLength: 'data' in s && s.data ? s.data.length : 0,
+        })),
+      },
+      'starting simulation of steps',
+    );
+
     for (const [offset, step] of steps.entries()) {
       const index = offset + 1;
       if (stopped) {
+        this.#logger.debug({ index, kind: step.kind }, 'step skipped because earlier step failed');
         results.push(notRunStep(index, step.kind));
         continue;
       }
 
       const started = performance.now();
       const result = await this.#executeStep(account, step, index, automine);
-      results.push({ ...result, durationMs: Math.round(performance.now() - started) });
+      const durationMs = Math.round(performance.now() - started);
+      results.push({ ...result, durationMs });
+      this.#logger.debug(
+        {
+          index,
+          kind: step.kind,
+          status: result.status,
+          reasonCode: result.reasonCode,
+          txHash: result.txHash,
+          gasUsed: result.gasUsed ? result.gasUsed.toString() : undefined,
+          durationMs,
+        },
+        'completed step simulation',
+      );
       if (result.status !== 'success') stopped = true;
     }
     return results;
@@ -307,18 +342,34 @@ export class EoaExecutor {
       return failedStep(index, step.kind, 'nonce_mismatch');
     }
 
+    this.#logger.debug(
+      {
+        step: index,
+        kind: step.kind,
+        to: step.to,
+        value: step.value,
+        nonce: requestedNonce ?? expectedNonce,
+        calldataPreview: 'data' in step && step.data ? `${step.data.slice(0, 10)}... (${step.data.length} chars)` : undefined,
+      },
+      'dispatching transaction to fork',
+    );
+
     const request = buildTransactionRequest(account, step, requestedNonce ?? expectedNonce);
     let hash: Hash;
     try {
       hash = await this.#client.sendTransaction(request);
+      this.#logger.debug({ step: index, txHash: hash }, 'transaction sent to fork, waiting for receipt');
     } catch (error) {
       // The error text is used only to pick a fixed category; it is discarded here.
-      return failedStep(index, step.kind, classifyRejection(error, step.kind));
+      const reason = classifyRejection(error, step.kind);
+      this.#logger.debug({ step: index, reason }, 'transaction rejected by fork');
+      return failedStep(index, step.kind, reason);
     }
 
     if (!automine) await this.#client.mineBlock();
     const receipt = await this.#waitForReceipt(hash);
     if (!receipt) {
+      this.#logger.debug({ step: index, txHash: hash }, 'receipt timed out on fork');
       await this.#client.dropTransaction(hash).catch(() => undefined);
       return {
         ...failedStep(index, step.kind, 'receipt_timeout'),
@@ -334,6 +385,20 @@ export class EoaExecutor {
     const reasonCode = receipt.status === 'reverted'
       ? await this.#revertReason(request, step.kind, receipt.blockNumber)
       : null;
+    const transfers = receipt.status === 'success' ? decodeTransferLogs(receipt.logs) : [];
+
+    this.#logger.debug(
+      {
+        step: index,
+        status: receipt.status,
+        blockNumber: receipt.blockNumber.toString(),
+        gasUsed: receipt.gasUsed.toString(),
+        logsCount: receipt.logs.length,
+        transfersCount: transfers.length,
+        ...(reasonCode ? { reasonCode } : {}),
+      },
+      'step receipt received from fork',
+    );
     return {
       index,
       kind: step.kind,
@@ -345,7 +410,7 @@ export class EoaExecutor {
       gasLimit: transaction.gas,
       ...(maxFeePerGas === undefined ? {} : { maxFeePerGas }),
       ...(maxPriorityFeePerGas === undefined ? {} : { maxPriorityFeePerGas }),
-      transfers: receipt.status === 'success' ? decodeTransferLogs(receipt.logs) : [],
+      transfers,
     };
   }
 
@@ -379,10 +444,9 @@ export class EoaExecutor {
 }
 
 /**
- * Decodes ERC-20 Transfer events. Strict: logs that only look like Transfer (wrong number of indexed
- * arguments, malformed data) are skipped, not guessed.
+ * Decodes ERC-20 and EIP-7708 Transfer logs. Logs with malformed data or topics are skipped.
  */
-export function decodeTransferLogs(logs: readonly EoaLog[]): TokenTransfer[] {
+export function decodeTransferLogs(logs: readonly EoaLog[]): TransferLog[] {
   const decoded = parseEventLogs({
     abi: erc20Abi,
     eventName: 'Transfer',
@@ -399,12 +463,18 @@ export function decodeTransferLogs(logs: readonly EoaLog[]): TokenTransfer[] {
       removed: false,
     })),
   });
-  return decoded.map((log) => ({
-    token: log.address.toLowerCase() as Address,
-    from: log.args.from.toLowerCase() as Address,
-    to: log.args.to.toLowerCase() as Address,
-    value: log.args.value,
-  }));
+  return decoded.map((log) => {
+    const emitter = log.address.toLowerCase() as Address;
+    const movement = {
+      from: log.args.from.toLowerCase() as Address,
+      to: log.args.to.toLowerCase() as Address,
+      value: log.args.value,
+    };
+    // EIP-7708 uses the ERC-20 Transfer ABI for protocol-generated ETH logs.
+    return emitter === '0xfffffffffffffffffffffffffffffffffffffffe'
+      ? { kind: 'native', ...movement }
+      : { token: emitter, ...movement };
+  });
 }
 
 function buildTransactionRequest(

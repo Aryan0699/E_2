@@ -12,6 +12,8 @@ export interface HostContext {
   readonly walletId: string;
   readonly sessionId: string;
   readonly source: string;
+  /** Trusted chat turn when the orchestrator was called by the agent. */
+  readonly turnId?: string;
 }
 
 /**

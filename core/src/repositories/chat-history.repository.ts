@@ -43,14 +43,14 @@ export type DeleteChatSessionResult =
   | { readonly kind: 'not_found' };
 
 export interface ChatHistoryRepository {
-  deleteSession(input: DeleteChatSessionInput): DeleteChatSessionResult;
+  deleteSession(input: DeleteChatSessionInput, cleanVault?: (userId: string, sessionId: string) => void): DeleteChatSessionResult;
 }
 
 /** Tickets of this chat that belong to this user; used by the child-table deletes. */
 const USER_TICKETS = 'SELECT DISTINCT execution_id FROM execution_trxn_reference WHERE session_id = @sessionId AND user_id = @userId';
 
 export const chatHistoryRepository: ChatHistoryRepository = {
-  deleteSession({ sessionId, userId, includeTransactions }) {
+  deleteSession({ sessionId, userId, includeTransactions }, cleanVault) {
     return transaction((): DeleteChatSessionResult => {
       // Not found and "not yours" give the same answer, so session ids cannot be probed.
       const owned = queryOne<{ id: string }>(
@@ -94,6 +94,8 @@ export const chatHistoryRepository: ChatHistoryRepository = {
         transactions = { tickets, ticketSteps, results: 0, orchestratorRuns };
       }
 
+      // The vault commits separately. If cleanup fails, roll back chat deletion so the user can retry.
+      cleanVault?.(userId, sessionId);
       return { kind: 'deleted', deleted: { messages, runs, steps, transactions } };
     });
   },
