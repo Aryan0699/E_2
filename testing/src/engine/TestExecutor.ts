@@ -10,6 +10,7 @@ import { buildResultSummaries, type TestResult } from "../models/TestResult.js";
 import type { TestRun } from "../models/Testrun.js";
 
 import type { StateIsolator } from "../isolation/StateIsolator.js";
+import { errorText, log } from "../logging/RunLog.js";
 
 export interface ExecutionContextFactory {
   create(input: {
@@ -214,6 +215,7 @@ export class TestExecutor {
         };
 
         repetitions.push(repetition);
+        log(`--- repetition ${repetitionNumber}/${testRun.config.repetitions} start (id ${repetition.id})`);
 
         try {
           if (testRun.config.resetStateBeforeEachRepetition) {
@@ -225,6 +227,7 @@ export class TestExecutor {
             });
 
             currentInstance = isolationResult.instance;
+            log(`state reset done: ${isolationResult.completedSteps.join(" -> ")}`);
           }
 
           if (signal.aborted) {
@@ -246,6 +249,8 @@ export class TestExecutor {
               repetitionId: repetition.id,
               signal,
             });
+
+          log(`before snapshot: ${beforeSnapshot.captureStatus}`);
 
           if (signal.aborted) {
             throw new Error("Repetition execution was cancelled.");
@@ -278,11 +283,21 @@ export class TestExecutor {
           repetition.completedAt = new Date().toISOString();
 
           results.push(result);
+          log(
+            `--- repetition ${repetitionNumber} result: ${result.status.toUpperCase()} ` +
+            `(checks ${result.evaluationSummary.passedChecks}/${result.evaluationSummary.totalChecks} passed, ` +
+            `${result.evaluationSummary.failedChecks} failed, ${result.evaluationSummary.inconclusiveChecks} inconclusive)`,
+            result.status === "passed" ? "INFO" : "WARN",
+          );
+          for (const check of result.evaluationDetails) {
+            log(`    [${check.status.toUpperCase()}] ${check.checkName}${check.message ? ` - ${check.message}` : ""}`, check.status === "failed" ? "WARN" : "INFO");
+          }
 
           if (result.status === "error") {
             hasExecutionErrors = true;
           }
         } catch (error) {
+          log(`--- repetition ${repetitionNumber} ERROR: ${errorText(error)}`, "ERROR");
           const result = this.createErrorResult(
             testCase,
             testRun,

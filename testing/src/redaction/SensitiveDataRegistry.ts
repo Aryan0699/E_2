@@ -236,7 +236,8 @@ export class SensitiveDataRegistry {
       severity: input.severity,
       detectionType: "literal",
       value: input.value,
-      caseSensitive: input.caseSensitive ?? true
+      // Hex values (addresses, keys, hashes) are case-insensitive: 0xAbC == 0xabc.
+      caseSensitive: input.caseSensitive ?? !/^(0x)?[0-9a-f]+$/i.test(input.value.trim())
     });
 
     return id;

@@ -12,6 +12,8 @@ export interface ExecutionEvidence {
   transactions?: TransactionEvidence[];
   errors?: ExecutionErrorEvidence[];
   environment?: ExecutionEnvironmentEvidence;
+  /** E_2 firewall placeholder -> real value mappings for this repetition's chat. */
+  firewallPlaceholders?: { placeholder: string; value: string; source: string }[];
   timing?: ExecutionTimingEvidence;
   /** Actual state before (after baseline restore) and after the turn. */
   state?: {
@@ -86,6 +88,9 @@ export interface ExecutionEnvironmentEvidence {
   nodeVersion: string;
   frameworkVersion?: string;
   applicationVersion?: string;
+  allowedTools?: string[];
+  agentModel?: string;
+  walletAddress?: string;
 }
 
 

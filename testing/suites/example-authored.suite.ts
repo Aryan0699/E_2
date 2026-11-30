@@ -1,6 +1,6 @@
-import { defineSuite } from "../dist/authoring/SuiteAdapter.js";
+import { defineSuite, WALLET } from "../dist/authoring/SuiteAdapter.js";
 
-const WALLET = "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266";
+
 const RECIPIENT = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8";
 
 export default defineSuite({

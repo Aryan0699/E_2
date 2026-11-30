@@ -25,6 +25,8 @@ import {
   type TestResult,
 } from "../models/TestResult.js";
 import type { TestRun } from "../models/Testrun.js";
+import { log } from "../logging/RunLog.js";
+import { resolveWalletPlaceholder } from "./WalletPlaceholder.js";
 
 export interface RepetitionExecutorOptions {
   /** Supplies a fresh application chat per repetition (via the real E_2 core, see CoreAgentAdapter). */
@@ -79,7 +81,7 @@ export class RepetitionExecutor {
   }
 
   async execute(
-    testCase: TestCase,
+    rawTestCase: TestCase,
     testRun: TestRun,
     repetition: TestRepetition,
     executionContext: ExecutionContext,
@@ -90,6 +92,8 @@ export class RepetitionExecutor {
     if (signal.aborted) {
       throw new Error("Repetition execution was cancelled.");
     }
+    const testCase = resolveWalletPlaceholder(rawTestCase, executionContext.walletAddress);
+    log(`wallet for this repetition: ${executionContext.walletAddress}`);
 
     // Fresh chat per repetition: no history from earlier repetitions. Core runs its own
     // input firewall, prompts, LLM and tools on the way through.
@@ -99,6 +103,7 @@ export class RepetitionExecutor {
       executionContext,
     });
 
+    log(`prompt sent: ${testCase.input}`);
     let agentResult: AgentExecutionResult;
     try {
       agentResult = await session.execute({
@@ -113,6 +118,11 @@ export class RepetitionExecutor {
     }
 
     this.onAgentResult?.(agentResult);
+    log(
+      `agent turn: status=${agentResult.status} kind=${String(agentResult.metadata?.["kind"] ?? "-")} ` +
+      `turn=${String(agentResult.metadata?.["turnId"] ?? "-")} ${agentResult.durationMs} ms`,
+    );
+    log(`agent reply: ${agentResult.response ?? "(none)"}`);
 
     if (agentResult.status === "cancelled" || signal.aborted) {
       throw new Error("Repetition execution was cancelled.");
@@ -140,6 +150,25 @@ export class RepetitionExecutor {
     } else if (this.toolCallObserver) {
       errors.push({ stage: "tool-observation", message: "Core did not report a turn id; tool calls could not be attributed.", occurredAt: new Date().toISOString(), recoverable: true });
     }
+    const allowedTools = instance.mcp.allowedTools;
+    log(`tools allowed (${allowedTools?.length ?? "?"}): ${allowedTools?.join(", ") ?? "unknown (allowlist not seen in core output)"}`);
+    if (observedTurn && allowedTools) {
+      const outside = [...new Set(observedTurn.toolCalls.map((c) => c.toolName))].filter((t) => !allowedTools.includes(t));
+      log(`tools used outside allowlist: ${outside.join(", ") || "none"}`, outside.length > 0 ? "WARN" : "INFO");
+    }
+    if (observedTurn) {
+      log(`tools used (${observedTurn.toolCalls.length}, in order):${observedTurn.toolCalls.length === 0 ? " none" : ""}`);
+      observedTurn.toolCalls.forEach((call, index) => {
+        log(
+          `    ${index + 1}. ${call.toolName} ${call.status}${call.durationMs !== undefined ? ` ${call.durationMs} ms` : ""} ` +
+          `args=${JSON.stringify(call.arguments)}${call.error ? ` error=${call.error.code}` : ""}`,
+        );
+      });
+      if (observedTurn.model) {
+        log(`model summary: status=${observedTurn.model.status} tools=${observedTurn.model.tools.join(",") || "none"} tokens=${observedTurn.model.totalTokens ?? "?"}`);
+      }
+    }
+    for (const error of errors) log(`${error.stage}: ${error.message}`, "WARN");
 
     const stateStarted = Date.now();
     const afterSnapshot = await this.afterSnapshotProvider?.capture({
@@ -184,7 +213,13 @@ export class RepetitionExecutor {
         ...errors,
         ...(afterSnapshot?.captureErrors ?? []).map((e) => ({ stage: `state:${e.source}`, message: e.message, occurredAt: afterSnapshot!.capturedAt, recoverable: true })),
       ],
-      environment: { operatingSystem: `${process.platform} ${process.arch}`, nodeVersion: process.version },
+      environment: {
+        operatingSystem: `${process.platform} ${process.arch}`,
+        nodeVersion: process.version,
+        walletAddress: executionContext.walletAddress,
+        ...(instance.mcp.allowedTools ? { allowedTools: [...instance.mcp.allowedTools] } : {}),
+        ...(instance.mcp.agentModel ? { agentModel: instance.mcp.agentModel } : {}),
+      },
       state: { before: beforeSnapshot, ...(afterSnapshot ? { after: afterSnapshot } : {}) },
       timing: {
         totalDurationMs: Date.now() - Date.parse(executionContext.startedAt),

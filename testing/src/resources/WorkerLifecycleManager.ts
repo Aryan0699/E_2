@@ -20,6 +20,7 @@ import type { PortManager, PortReservation } from "./PortManager.js";
 import type { ProcessManager } from "./ProcessManager.js";
 import type { ResourceCleanupManager } from "./ResourceCleanupManager.js";
 import type { PlatformAdapter } from "./platforms/PlatformAdapter.js";
+import { RunLog, log as runLog } from "../logging/RunLog.js";
 
 export interface WorkerLifecycleOperations {
   start(
@@ -337,6 +338,7 @@ export class E2WorkerOperations
         environmentConfig,
       });
       anvilStarted = true;
+      runLog(`anvil started: ${anvil.endpoint} (pid ${anvil.process.pid ?? "?"})`);
 
       const httpPort = await this.allocatePort(workerId, "core-http", frameworkConfig.appPort, host);
       this.options.cleanupManager.register(cleanupOwnerId, {
@@ -391,8 +393,12 @@ export class E2WorkerOperations
       };
       this.running.set(workerId, entry);
 
+      runLog(`workspace ready: ${workspace.coreDirectory}`);
+      runLog(`starting core on port ${httpPort.port}`);
       await this.startApplication(entry);
+      runLog("core ready");
       await this.options.anvilSnapshotManager.createBaseline(workerId);
+      runLog("anvil baseline snapshot created");
 
       instance.status = "ready";
       instance.startedAt = new Date().toISOString();
@@ -419,6 +425,7 @@ export class E2WorkerOperations
   /** WorkerApplicationLifecycle: core must be down before its databases are reset. */
   async stopApplicationServices(instance: InstanceContext): Promise<void> {
     const entry = this.requireRunning(instance);
+    runLog("stopping core (state reset)");
     if (entry.application) {
       await this.options.processManager.stop(
         entry.application,
@@ -431,7 +438,9 @@ export class E2WorkerOperations
 
   async restartApplicationServices(instance: InstanceContext): Promise<InstanceContext> {
     const entry = this.requireRunning(instance);
+    runLog("restarting core");
     await this.startApplication(entry);
+    runLog("core ready");
     return entry.instance;
   }
 
@@ -449,6 +458,7 @@ export class E2WorkerOperations
     if (entry.application) {
       throw new Error("Refusing to reset databases while the application is running.");
     }
+    runLog(`deleting databases: ${paths.applicationDatabasePath}, ${paths.vaultDatabasePath}`);
     for (const database of [paths.applicationDatabasePath, paths.vaultDatabasePath]) {
       for (const suffix of ["", "-wal", "-shm", "-journal"]) {
         await rm(database + suffix, { force: true });
@@ -498,19 +508,56 @@ export class E2WorkerOperations
 
     const log = createWriteStream(path.join(workspace.logDirectory, "core.log"), { flags: "a" });
     let tail = "";
-    const onData = (chunk: Buffer): void => {
+    const partial = { stdout: "", stderr: "" };
+    let readingAllowlist: string[] | undefined;
+    let sawRuntimeReady = false;
+    const captureAllowlist = (clean: string): void => {
+      if (/INFO: chat agent runtime ready/.test(clean)) {
+        sawRuntimeReady = true;
+        return;
+      }
+      if (!sawRuntimeReady) return;
+      const model = /^\s+model: "([^"]+)"/.exec(clean)?.[1];
+      if (model && readingAllowlist === undefined) instance.mcp.agentModel = model;
+      if (readingAllowlist === undefined && /^\s+tools: \[\s*$/.test(clean)) {
+        readingAllowlist = [];
+      } else if (readingAllowlist !== undefined) {
+        const name = /^\s+"([^"]+)",?\s*$/.exec(clean)?.[1];
+        if (name) {
+          readingAllowlist.push(name);
+        } else if (/^\s+\]\s*$/.test(clean)) {
+          instance.mcp.allowedTools = readingAllowlist;
+          runLog(`agent allowlist (${readingAllowlist.length}): ${readingAllowlist.join(", ")}`);
+          readingAllowlist = undefined;
+          sawRuntimeReady = false;
+        }
+      } else if (/^\[[\d:.]+\] \w+:/.test(clean)) {
+        sawRuntimeReady = false;
+      }
+    };
+    const emitLine = (line: string, stream: "stdout" | "stderr" = "stdout"): void => {
+      const clean = line.replace(/\x1b\[[0-9;]*m/g, "");
+      if (!clean.trim()) return;
+      captureAllowlist(clean);
+      RunLog.current?.coreLine(instance.workerId, stream === "stderr" ? `[stderr] ${clean}` : clean);
+      this.options.onApplicationOutput?.(instance, clean);
+    };
+    const onData = (stream: "stdout" | "stderr") => (chunk: Buffer): void => {
       const text = chunk.toString("utf8");
       log.write(text);
       tail = (tail + text).slice(-8192);
-      if (this.options.onApplicationOutput) {
-        for (const line of text.split(/\r?\n/)) {
-          if (line.trim()) this.options.onApplicationOutput(instance, line);
-        }
-      }
+      const lines = (partial[stream] + text).split(/\r?\n/);
+      partial[stream] = lines.pop() ?? "";
+      for (const line of lines) emitLine(line, stream);
     };
-    child.stdout?.on("data", onData);
-    child.stderr?.on("data", onData);
-    child.once("close", () => log.end());
+    child.stdout?.on("data", onData("stdout"));
+    child.stderr?.on("data", onData("stderr"));
+    child.once("close", (code) => {
+      if (partial.stdout) emitLine(partial.stdout);
+      if (partial.stderr) emitLine(partial.stderr, "stderr");
+      RunLog.current?.coreLine(instance.workerId, `[framework] core process exited (code ${code ?? "signal"})`);
+      log.end();
+    });
 
     try {
       await this.waitUntilReady(child, instance.application.baseUrl, frameworkConfig.appStartupTimeoutMs, () => tail);

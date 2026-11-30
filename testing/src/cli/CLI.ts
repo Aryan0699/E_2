@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { privateKeyToAccount } from "viem/accounts";
+import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 
 import { AnvilManager } from "../anvil/AnvilManager.js";
 import { AnvilSnapshotManager } from "../anvil/AnvilSnapshotManager.js";
@@ -44,6 +44,10 @@ import {
 } from "../resources/WorkerLifecycleManager.js";
 import { createPlatformAdapter } from "../resources/platforms/PlatformAdapter.js";
 import { InstanceManager } from "../scheduler/InstanceManager.js";
+import { errorText, log, RunLog } from "../logging/RunLog.js";
+import { renderComparisonReport, renderRunReport, type TextReportCase } from "../reporting/TextReport.js";
+import { VaultPlaceholderReader } from "../state/VaultPlaceholderReader.js";
+import { resolveWalletPlaceholder } from "../engine/WalletPlaceholder.js";
 import { Scheduler } from "../scheduler/Scheduler.js";
 import { loadTestSuite, RunCommand, type RunRequest, type TestRunExecutor } from "./RunCommand.js";
 import { CompareCommand, type CompareRequest } from "./CompareCommand.js";
@@ -127,18 +131,38 @@ export function parseArguments(argv: readonly string[]): CLIOptions {
   };
 }
 
-function walletKey(): `0x${string}` {
+function fixedWalletKey(): `0x${string}` | undefined {
   const fromEnv = process.env["TEST_WALLET_PRIVATE_KEY"]?.trim();
   if (fromEnv && !/^0x[0-9a-fA-F]{64}$/.test(fromEnv)) {
     throw new Error("TEST_WALLET_PRIVATE_KEY must be a 0x-prefixed 32-byte hex key.");
   }
-  return (fromEnv as `0x${string}` | undefined) ?? ANVIL_DEFAULT_ACCOUNT_KEY;
+  return fromEnv as `0x${string}` | undefined;
+}
+
+const FRESH_WALLET_BALANCE_WEI = 10_000n * 10n ** 18n;
+
+async function fundWallet(rpcUrl: string, address: string): Promise<void> {
+  const response = await fetch(rpcUrl, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "anvil_setBalance",
+      params: [address, `0x${FRESH_WALLET_BALANCE_WEI.toString(16)}`],
+    }),
+  });
+  const body = (await response.json()) as { error?: { message?: string } };
+  if (!response.ok || body.error) {
+    throw new Error(`anvil_setBalance failed for ${address}: ${body.error?.message ?? response.status}`);
+  }
 }
 
 export async function createRunExecutor(): Promise<TestRunExecutor> {
   const { framework, environment } = await new ConfigManager({}).load();
-  const key = walletKey();
-  const walletAddress = privateKeyToAccount(key).address;
+  const fixedKey = fixedWalletKey();
+  const fixedWalletAddress = fixedKey ? privateKeyToAccount(fixedKey).address : undefined;
+  const walletsByRun = new Map<string, Set<string>>();
 
   const platformAdapter = createPlatformAdapter();
   const portManager = new PortManager({ registry: new PortRegistry() });
@@ -176,7 +200,7 @@ export async function createRunExecutor(): Promise<TestRunExecutor> {
     providerRegistry: new InMemoryStateProviderRegistry({
       providers: [
         new AnvilBlockchainStateProvider({
-          resolveAddresses: (context) => trackedAddresses.get(context.repetitionId) ?? [walletAddress],
+          resolveAddresses: (context) => trackedAddresses.get(context.repetitionId) ?? [],
         }),
         new CoreApplicationStateProvider({
           resolveProposals: async (context) => {
@@ -230,6 +254,23 @@ export async function createRunExecutor(): Promise<TestRunExecutor> {
   };
 
   const evidenceByRun = new Map<string, ExecutionEvidence[]>();
+  const placeholdersByRepetition = new Map<string, NonNullable<ExecutionEvidence["firewallPlaceholders"]>>();
+  const readPlaceholders = (instance: InstanceContext, chatSessionId: string | undefined) => {
+    const workspace = operations.getWorkspace(instance.workerId);
+    if (!workspace) return [];
+    try {
+      const rows = new VaultPlaceholderReader(workspace.coreDirectory).read({
+        vaultDatabasePath: workspace.vaultDatabasePath,
+        coreDirectory: workspace.coreDirectory,
+        ...(chatSessionId ? { sessionId: chatSessionId } : {}),
+      });
+      log(`firewall placeholders (${rows.length}): ${rows.map((row) => `${row.placeholder}=${row.value}`).join(", ") || "none"}`);
+      return rows.map(({ placeholder, value, source }) => ({ placeholder, value, source }));
+    } catch (error) {
+      log(`could not read firewall placeholders: ${errorText(error)}`, "WARN");
+      return [];
+    }
+  };
 
   const contextIsolator = new ContextIsolator({
     createChatSession: async (request) => {
@@ -246,6 +287,10 @@ export async function createRunExecutor(): Promise<TestRunExecutor> {
       afterSnapshotProvider: {
         capture: async (input) => {
           try {
+            placeholdersByRepetition.set(
+              input.repetitionId,
+              readPlaceholders(input.instance, adapters.get(input.repetitionId)?.getChatSessionId()),
+            );
             return await captureSnapshot("after", input);
           } finally {
             adapters.delete(input.repetitionId);
@@ -254,6 +299,12 @@ export async function createRunExecutor(): Promise<TestRunExecutor> {
         },
       },
       onEvidence: ({ evidence }) => {
+        const placeholders = placeholdersByRepetition.get(evidence.repetitionId);
+        placeholdersByRepetition.delete(evidence.repetitionId);
+        const connected = JSON.stringify(evidence.toolCalls ?? []).includes("<ConnectedWallet>")
+          ? [{ placeholder: "<ConnectedWallet>", value: evidence.environment?.walletAddress ?? "?", source: "signed-in wallet" }]
+          : [];
+        if (placeholders || connected.length > 0) evidence.firewallPlaceholders = [...connected, ...(placeholders ?? [])];
         evidenceByRun.set(evidence.testRunId, [...(evidenceByRun.get(evidence.testRunId) ?? []), evidence]);
       },
     }),
@@ -265,10 +316,20 @@ export async function createRunExecutor(): Promise<TestRunExecutor> {
     executionContextFactory: new ExecutionContextFactory({
       timeoutMs: framework.executionTimeoutMs,
       identityProvider: {
-        resolve: async ({ instance, repetition, testCase }) => {
+        resolve: async ({ instance, repetition, testCase: rawTestCase }) => {
+          const repetitionKey = fixedKey ?? generatePrivateKey();
+          const repetitionAddress = privateKeyToAccount(repetitionKey).address;
+          if (!fixedKey) {
+            await fundWallet(instance.anvil.rpcUrl, repetitionAddress);
+            log(`new wallet ${repetitionAddress} funded with 10000 ETH (private key ${repetitionKey})`);
+          }
+          const runWallets = walletsByRun.get(repetition.testRunId) ?? new Set<string>();
+          runWallets.add(repetitionAddress);
+          walletsByRun.set(repetition.testRunId, runWallets);
+          const testCase = resolveWalletPlaceholder(rawTestCase, repetitionAddress);
           const adapter = new CoreAgentAdapter({
             baseUrl: instance.application.baseUrl,
-            walletPrivateKey: key,
+            walletPrivateKey: repetitionKey,
             requestTimeoutMs: 15_000,
             defaultTurnTimeoutMs: framework.executionTimeoutMs,
           });
@@ -308,15 +369,50 @@ export async function createRunExecutor(): Promise<TestRunExecutor> {
     store: new ResultStore({ rootDirectory: path.join(dataRoot, "results") }),
   });
   const records: TestRunRecord[] = [];
+  const reportCases: TextReportCase[] = [];
+  const logFilesFor = (testRunId: string) => {
+    const files = RunLog.current?.caseFiles().get(testRunId);
+    return files ? { logFiles: files } : {};
+  };
   const sensitiveByCase = new Map<string, SensitiveDataRegistry>();
+  // Saved results must hide the value for every wallet the test case used.
+  const registryForRun = (testCase: TestCase, testRunId: string): SensitiveDataRegistry => {
+    const registry = new SensitiveDataRegistry();
+    const wallets = [...(walletsByRun.get(testRunId) ?? [])];
+    const variants = wallets.length > 0 ? wallets.map((wallet) => resolveWalletPlaceholder(testCase, wallet)) : [testCase];
+    const seen = new Set<string>();
+    variants.forEach((variant, variantIndex) => {
+      const { plan } = SensitiveDataRegistry.fromExpectations(variant.expectedRedactions);
+      plan.forEach((entry, index) => {
+        const value = variant.expectedRedactions![index]!.value;
+        if (seen.has(`${entry.id}:${value.toLowerCase()}`)) return;
+        seen.add(`${entry.id}:${value.toLowerCase()}`);
+        registry.registerValue({
+          id: variantIndex === 0 ? entry.id : `${entry.id}-${variantIndex + 1}`,
+          value,
+          category: entry.category,
+          severity: entry.severity,
+        });
+      });
+    });
+    return registry;
+  };
 
   const instanceManager = new InstanceManager({
     instanceProvider: new WorkerLifecycleManager({ operations }),
     onTestCaseCompleted: async (output, testCase) => {
       const evidence = evidenceByRun.get(output.testRun.id) ?? [];
       evidenceByRun.delete(output.testRun.id);
+      reportCases.push({
+        testCase,
+        testRun: structuredClone(output.testRun),
+        repetitions: structuredClone(output.repetitions),
+        results: structuredClone(output.results),
+        evidence: structuredClone(evidence),
+        ...logFilesFor(output.testRun.id),
+      });
       const record = await repository.saveRun(output.testRun, output.repetitions, output.results, evidence, {
-        sensitiveData: sensitiveByCase.get(testCase.id) ?? new SensitiveDataRegistry(),
+        sensitiveData: registryForRun(testCase, output.testRun.id),
       });
       records.push(record);
       const passed = output.results.filter((result) => result.status === "passed").length;
@@ -338,6 +434,10 @@ export async function createRunExecutor(): Promise<TestRunExecutor> {
   return {
     async execute(request: RunRequest): Promise<void> {
       const suite = await loadTestSuite(request.suitePath, request.testCaseId);
+      const runLog = RunLog.start(path.join(dataRoot, "logs"), suite.suiteName);
+      log(`suite "${suite.suiteName}" from ${request.suitePath}: ${suite.testCases.length} test case(s): ${suite.testCases.map((c) => c.id).join(", ")}`);
+      log(fixedWalletAddress ? `fixed wallet ${fixedWalletAddress} (TEST_WALLET_PRIVATE_KEY)` : "a new funded wallet is created for every repetition");
+      console.log(`[run] logs: ${runLog.directory}`);
 
       const reportRegistry = new SensitiveDataRegistry();
       for (const testCase of suite.testCases) {
@@ -367,34 +467,40 @@ export async function createRunExecutor(): Promise<TestRunExecutor> {
         const saved = new Set(records.map((record) => record.testRun.id));
         for (const run of runs) {
           if (!saved.has(run.id)) {
+            const testCase = suite.testCases.find((candidate) => candidate.id === run.testCaseId);
+            if (testCase) {
+              reportCases.push({ testCase, testRun: run, repetitions: [], results: [], evidence: evidenceByRun.get(run.id) ?? [], ...logFilesFor(run.id) });
+            }
             records.push(await repository.saveRun(run, [], [], evidenceByRun.get(run.id) ?? [], {
-              sensitiveData: sensitiveByCase.get(run.testCaseId) ?? new SensitiveDataRegistry(),
+              sensitiveData: testCase ? registryForRun(testCase, run.id) : new SensitiveDataRegistry(),
             }));
           }
         }
+      } catch (error) {
+        log(`run failed: ${errorText(error)}`, "ERROR");
+        throw error;
       } finally {
         process.removeListener("SIGINT", stopOnSignal);
         await operations.stopAll();
+        runLog.flushUnbound();
+        log("all instances stopped");
       }
 
-      const aggregator = new ResultAggregator();
-      const report = new ReportGenerator().generate(
-        {
-          title: `Test run: ${suite.suiteName}`,
-          generatedAt: new Date().toISOString(),
-          summary: aggregator.aggregateRuns(records),
-          runs: records.map((record) => aggregator.aggregateRun(record)),
-          sensitiveData: reportRegistry,
-        },
-        "markdown",
-      );
+      const order = new Map(suite.testCases.map((testCase, index) => [testCase.id, index]));
+      reportCases.sort((a, b) => (order.get(a.testCase.id) ?? 0) - (order.get(b.testCase.id) ?? 0));
       const reportDirectory = path.join(dataRoot, "reports");
       await mkdir(reportDirectory, { recursive: true });
       const reportPath = path.join(
         reportDirectory,
-        `${new Date().toISOString().replace(/[:.]/g, "-")}-${suite.suiteName}.${report.fileExtension}`,
+        `${new Date().toISOString().replace(/[:.]/g, "-")}-${suite.suiteName}.txt`,
       );
-      await writeFile(reportPath, report.content, "utf8");
+      await writeFile(reportPath, renderRunReport({
+        suiteName: suite.suiteName,
+        suitePath: request.suitePath,
+        logDirectory: runLog.directory,
+        cases: reportCases,
+      }), "utf8");
+      log(`report written: ${reportPath}`);
       console.log(`[run] report: ${reportPath}`);
     },
   };
@@ -420,14 +526,15 @@ export async function compareStoredRuns(request: CompareRequest): Promise<void> 
   }
 
   const comparison = new ResultAggregator().compareRuns(records);
-  const report = new ReportGenerator().generateComparison(
+  const content = renderComparisonReport(
     comparison,
+    records,
     request.testCaseId ? `Comparison: ${request.testCaseId}` : "Comparison of stored runs",
   );
   const reportDirectory = path.join(dataRoot, "reports");
   await mkdir(reportDirectory, { recursive: true });
-  const reportPath = path.join(reportDirectory, `${new Date().toISOString().replace(/[:.]/g, "-")}-compare.md`);
-  await writeFile(reportPath, report.content, "utf8");
+  const reportPath = path.join(reportDirectory, `${new Date().toISOString().replace(/[:.]/g, "-")}-compare.txt`);
+  await writeFile(reportPath, content, "utf8");
 
   for (const [index, run] of comparison.runs.entries()) {
     console.log(

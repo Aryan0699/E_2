@@ -9,6 +9,7 @@ import type {
 } from "../engine/TestExecutor.js";
 import type { TestCase } from "../models/TestCase.js";
 import type { TestRun } from "../models/Testrun.js";
+import { errorText, log, RunLog } from "../logging/RunLog.js";
 
 export interface WorkerInstanceProvider {
   acquire(input: {
@@ -98,9 +99,38 @@ export class InstanceManager implements TestCaseDispatcher {
     frameworkConfig: FrameworkConfig;
     environmentConfig: EnvironmentConfig;
   }): Promise<TestRun> {
-    const initialInstance = await this.acquireInstance(
-      input.frameworkConfig,
-      input.environmentConfig,
+    return RunLog.runInCase(
+      { testCaseId: input.testCase.id, testRunId: input.testRun.id },
+      () => this.executeInCase(input),
+    );
+  }
+
+  private async executeInCase(input: {
+    testCase: TestCase;
+    testRun: TestRun;
+    testExecutor: TestExecutor;
+    frameworkConfig: FrameworkConfig;
+    environmentConfig: EnvironmentConfig;
+  }): Promise<TestRun> {
+    const { testCase } = input;
+    log(`test case start: id=${testCase.id} name="${testCase.name}" repetitions=${testCase.repetitions ?? "config default"}`);
+    log(`prompt: ${testCase.input}`);
+    log(`expected tools: ${testCase.expectedToolCalls?.join(", ") || "(not checked)"}`);
+
+    let initialInstance: InstanceContext;
+    try {
+      initialInstance = await this.acquireInstance(
+        input.frameworkConfig,
+        input.environmentConfig,
+      );
+    } catch (error) {
+      log(`instance start failed: ${errorText(error)}`, "ERROR");
+      throw error;
+    }
+    RunLog.current?.bindWorker(initialInstance.workerId);
+    log(
+      `instance ready: worker=${initialInstance.workerId} core=${initialInstance.application.baseUrl} ` +
+      `anvil=${initialInstance.anvil.rpcUrl} chainId=${initialInstance.anvil.chainId}`,
     );
 
     let currentInstance = initialInstance;
@@ -125,9 +155,20 @@ export class InstanceManager implements TestCaseDispatcher {
 
       await this.onTestCaseCompleted?.(output, input.testCase);
 
+      log(`test case end: status=${output.testRun.status}`);
       return output.testRun;
+    } catch (error) {
+      log(`test case error: ${errorText(error)}`, "ERROR");
+      throw error;
     } finally {
-      await this.releaseInstance(currentInstance);
+      log(`stopping instance ${currentInstance.workerId}`);
+      try {
+        await this.releaseInstance(currentInstance);
+        log("instance stopped");
+      } finally {
+        RunLog.current?.unbindWorker(currentInstance.workerId);
+      }
     }
   }
+
 }

@@ -3,6 +3,7 @@ import { isAbsolute, resolve } from "node:path";
 
 import type { InstanceContext } from "../models/InstanceContext.js";
 import type { AnvilSnapshotManager } from "../anvil/AnvilSnapshotManager.js";
+import { log } from "../logging/RunLog.js";
 
 /**
  * The stages involved in resetting a worker before a repetition.
@@ -292,6 +293,7 @@ export class StateIsolator {
       currentStep = "restore-blockchain";
 
       await this.anvilSnapshotManager.restoreBaseline(workerId);
+      log("anvil reverted to baseline snapshot");
 
       completedSteps.push("restore-blockchain");
 

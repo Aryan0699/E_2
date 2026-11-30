@@ -170,3 +170,5 @@ export async function writeSuite(suite: SuiteSpec, suitesDirectory: string): Pro
   await writeFile(target, `${JSON.stringify(file, null, 2)}\n`, "utf8");
   return target;
 }
+
+export const WALLET = "{{wallet}}";

@@ -34,6 +34,8 @@ export interface InstanceContext {
     processId?: number;
     transport: "stdio";
     status: "starting" | "connected" | "disconnected" | "failed";
+    allowedTools?: string[];
+    agentModel?: string;
   };
 
   resources: {

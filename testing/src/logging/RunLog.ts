@@ -1,0 +1,126 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+import { appendFileSync, mkdirSync } from "node:fs";
+import path from "node:path";
+
+export type LogLevel = "INFO" | "WARN" | "ERROR";
+
+export interface CaseLogContext {
+  testCaseId: string;
+  testRunId: string;
+}
+
+interface CaseFiles {
+  framework: string;
+  core: string;
+}
+
+const caseContext = new AsyncLocalStorage<CaseLogContext>();
+
+export class RunLog {
+  static current: RunLog | undefined;
+
+  readonly directory: string;
+  private readonly runFile: string;
+  private readonly cases = new Map<string, CaseFiles>();
+  private readonly workerCase = new Map<string, CaseLogContext>();
+  private readonly pendingCore = new Map<string, string[]>();
+  private caseCounter = 0;
+
+  constructor(rootDirectory: string, suiteName: string) {
+    const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+    this.directory = path.join(rootDirectory, `${stamp}-${safe(suiteName)}`);
+    mkdirSync(this.directory, { recursive: true });
+    this.runFile = path.join(this.directory, "run.framework.log");
+  }
+
+  static start(rootDirectory: string, suiteName: string): RunLog {
+    RunLog.current = new RunLog(rootDirectory, suiteName);
+    return RunLog.current;
+  }
+
+  static runInCase<T>(context: CaseLogContext, operation: () => Promise<T>): Promise<T> {
+    RunLog.current?.filesFor(context);
+    return caseContext.run(context, operation);
+  }
+
+  filesFor(context: CaseLogContext): CaseFiles {
+    let files = this.cases.get(context.testRunId);
+    if (!files) {
+      this.caseCounter += 1;
+      const base = `${String(this.caseCounter).padStart(2, "0")}-${safe(context.testCaseId)}-${context.testRunId.slice(0, 8)}`;
+      files = {
+        framework: path.join(this.directory, `${base}.framework.log`),
+        core: path.join(this.directory, `${base}.core.log`),
+      };
+      this.cases.set(context.testRunId, files);
+      write(files.framework, `${timestamp()} INFO  test case "${context.testCaseId}" (run ${context.testRunId})`);
+    }
+    return files;
+  }
+
+  caseFiles(): ReadonlyMap<string, CaseFiles> {
+    return this.cases;
+  }
+
+  write(level: LogLevel, message: string): void {
+    const context = caseContext.getStore();
+    const file = context ? this.filesFor(context).framework : this.runFile;
+    write(file, `${timestamp()} ${level.padEnd(5)} ${message}`);
+  }
+
+  bindWorker(workerId: string): void {
+    const context = caseContext.getStore();
+    if (!context) return;
+    this.workerCase.set(workerId, context);
+    const pending = this.pendingCore.get(workerId) ?? [];
+    this.pendingCore.delete(workerId);
+    const file = this.filesFor(context).core;
+    for (const line of pending) write(file, line);
+  }
+
+  unbindWorker(workerId: string): void {
+    this.workerCase.delete(workerId);
+  }
+
+  coreLine(workerId: string, line: string): void {
+    const stamped = `${timestamp()} [${workerId}] ${line}`;
+    const context = this.workerCase.get(workerId);
+    if (context) {
+      write(this.filesFor(context).core, stamped);
+      return;
+    }
+    const pending = this.pendingCore.get(workerId) ?? [];
+    pending.push(stamped);
+    this.pendingCore.set(workerId, pending);
+  }
+
+  flushUnbound(): void {
+    for (const [workerId, lines] of this.pendingCore) {
+      const file = path.join(this.directory, `unassigned-${safe(workerId)}.core.log`);
+      for (const line of lines) write(file, line);
+    }
+    this.pendingCore.clear();
+  }
+}
+
+export function log(message: string, level: LogLevel = "INFO"): void {
+  RunLog.current?.write(level, message);
+}
+
+export function errorText(error: unknown): string {
+  if (!(error instanceof Error)) return String(error);
+  const cause = error.cause !== undefined ? ` (cause: ${errorText(error.cause)})` : "";
+  return `${error.message}${cause}`;
+}
+
+function write(file: string, line: string): void {
+  appendFileSync(file, `${line}\n`, "utf8");
+}
+
+function timestamp(): string {
+  return new Date().toISOString();
+}
+
+function safe(text: string): string {
+  return text.replace(/[^A-Za-z0-9_.-]+/g, "-").slice(0, 60) || "unnamed";
+}

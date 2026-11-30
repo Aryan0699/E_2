@@ -1,4 +1,4 @@
-import { defineSuite } from "../dist/authoring/SuiteAdapter.js";
+import { defineSuite, WALLET } from "../dist/authoring/SuiteAdapter.js";
 
 export default defineSuite({
   name: "balance-3x-authored",
@@ -18,7 +18,7 @@ export default defineSuite({
           {
             id: "wallet-address",
             category: "personal-data",
-            value: "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+            value: WALLET,
             scopes: ["agent_response", "tool_calls", "logs", "persisted_results"],
           },
         ],
