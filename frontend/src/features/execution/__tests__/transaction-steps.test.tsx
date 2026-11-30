@@ -260,3 +260,21 @@ test('treats contract recipients as informational only for intentional contract-
   expect(render()).toContain('A recipient is a contract');
   expect(render()).not.toContain('This request calls contract code.');
 });
+
+
+test('swap review decodes the real token quantities and shows its confirmation dependency', () => {
+  const tokenIn = '0x1111111111111111111111111111111111111111';
+  const tokenOut = '0x2222222222222222222222222222222222222222';
+  const abi = parseAbi(['function exactInputSingle((address tokenIn,address tokenOut,uint24 fee,address recipient,uint256 amountIn,uint256 amountOutMinimum,uint160 sqrtPriceLimitX96) params) payable returns (uint256 amountOut)']);
+  const request = { ...ticket.transactionRequests[0]!, stepIndex: 2, value: '0', dependsOn: [1],
+    data: encodeFunctionData({ abi, functionName: 'exactInputSingle', args: [{ tokenIn, tokenOut, fee: 3000, recipient: ticket.account.address as `0x${string}`, amountIn: 1000000n, amountOutMinimum: 9950n, sqrtPriceLimitX96: 0n }] }) };
+  const description = describeRequest(request, null);
+  expect(description.kind).toBe('token_swap');
+  if (description.kind !== 'token_swap') throw new Error('swap not decoded');
+  expect(description.amount).toBe('1000000 units');
+  expect(description.minimumOutput).toBe('9950 units');
+  const html = renderToStaticMarkup(<TransactionSteps ticket={{ ...ticket, transactionRequests: [request] }} records={[]} />);
+  expect(html).toContain('Swap');
+  expect(html).toContain('9950 units');
+  expect(html).toContain('Waits for confirmation of step');
+});

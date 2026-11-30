@@ -181,6 +181,10 @@ export class ExecutionService {
       return this.#fail('claim', ticketId, 'invalid_state', ticket, stepIndex);
     }
 
+    if (request.dependsOn?.some((parent) => !this.#store.listSteps(ticketId).some((step) => step.stepIndex === parent && step.status === 'confirmed'))) {
+      return this.#fail('claim', ticketId, 'step_pending', ticket, stepIndex);
+    }
+
     if (this.#store.listSteps(ticketId).some((step) => step.status === 'skipped') && ticket.transactionRequests.some((item) => item.nonce !== undefined)) return this.#fail('claim', ticketId, 'invalid_state', ticket);
     const attemptId = randomUUID();
     const claim = this.#store.claimForBroadcast({
@@ -201,6 +205,7 @@ export class ExecutionService {
         if (!ticket) return this.#fail('authorize', ticketId, 'ticket_not_found');
         if (this.#now() >= ticket.expiresAt) return this.#fail('authorize', ticketId, 'ticket_expired', ticket);
         if (isTerminal(ticket.status) || this.#store.listSteps(ticketId).some((step) => step.status === 'mismatch')) return this.#fail('authorize', ticketId, 'invalid_state', ticket);
+        if (ticket.transactionRequests[input.stepIndex - 1]?.dependsOn?.some((parent) => !this.#store.listSteps(ticketId).some((step) => step.stepIndex === parent && step.status === 'confirmed'))) return this.#fail('authorize', ticketId, 'step_pending', ticket);
         if (input.stepIndex !== this.#nextIndex(ticket) || typeof input.attemptId !== 'string' ||
           !this.#store.authorizeWallet(ticketId, input.stepIndex, input.attemptId)) {
           return this.#fail('authorize', ticketId, 'conflict', ticket);
@@ -424,6 +429,12 @@ export class ExecutionService {
 
   #refreshTicket(id: string): ExecutionTicket {
     const ticket = this.#store.get(id, this.#now())!;
+    for (const request of ticket.transactionRequests) {
+      if (request.dependsOn?.some((parent) => this.#store.listSteps(id).some((step) => step.stepIndex === parent
+        && ['skipped', 'failed', 'reverted', 'mismatch'].includes(step.status)))) {
+        this.#store.skipPrepared(id, 'dependency_failed', this.#now(), request.stepIndex);
+      }
+    }
     const steps = this.#store.listSteps(id);
     const confirmed = steps.filter((step) => step.status === 'confirmed').length;
     const settled = steps.length === ticket.stepCount && steps.every((step) => !['claiming', 'signing', 'submitted'].includes(step.status));

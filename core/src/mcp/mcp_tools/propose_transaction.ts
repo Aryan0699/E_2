@@ -36,6 +36,7 @@ const ProposedStepTransportSchema = z.object({
   call: CallAnnotationsSchema.optional(),
   gas: Value.optional(),
   nonce: Value.optional(),
+  dependsOn: z.array(z.number().int().min(1).max(10)).min(1).max(9).optional(),
   fees: z.object({ maxFeePerGas: Value, maxPriorityFeePerGas: Value }).strict().optional(),
 }).strict();
 

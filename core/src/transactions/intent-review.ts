@@ -12,6 +12,8 @@ export interface QueuedItem {
   /** Arguments as supplied to the builder, before reference resolution. */
   readonly input: Record<string, unknown>;
   readonly transaction: ExecutionStep;
+  /** Private deterministic builder evidence; the reviewer receives only output quote quantities and token/slippage facts. */
+  readonly quote?: Record<string, unknown>;
 }
 
 export interface ReferenceOrigin {

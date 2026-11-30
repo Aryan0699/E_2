@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
-import { parseTransaction, type Hex } from 'viem';
+import { encodeAbiParameters, parseTransaction, type Hex } from 'viem';
 
 import {
   AutopayArming,
@@ -288,7 +288,7 @@ test('real MCP validation selects the authorized prompt wallet while preserving 
   const sessionRef = u.session().id;
   const seen: Array<{ account: unknown; context: unknown }> = [];
   configureHostRuntimes({
-    env: { APP_DB_PATH: path.join(dir, 'app.db'), AUTOPAY_ENABLED: 'true', LOG_LEVEL: 'fatal' },
+    env: { APP_DB_PATH: path.join(dir, 'app.db'), AUTOPAY_ENABLED: 'true', LOG_LEVEL: 'fatal', RPC_URL_11155111: 'http://synthetic.invalid' },
     prepare: async (intent, context) => {
       seen.push({ account: intent.account, context });
       throw new Error('stop after validation');
@@ -317,6 +317,25 @@ test('real MCP validation selects the authorized prompt wallet while preserving 
   ]);
   assert.deepEqual(seen[1]?.context, { userId: u.actor.userId, sessionId: 'mcp-chat', walletId: u.actor.address,
     source: 'USER', executionMode: 'autopay', autopaySessionRef: u.session().id });
+
+  const balanceOwners: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (_url: unknown, init?: RequestInit) => {
+    const request = JSON.parse(String(init?.body)) as { id: number; method: string; params: any[] };
+    let result: string;
+    if (request.method === 'eth_chainId') result = '0xaa36a7';
+    else if (request.method === 'eth_blockNumber') result = '0x12345';
+    else if (request.method === 'eth_getBalance') { balanceOwners.push(String(request.params[0]).toLowerCase()); result = '0xde0b6b3a7640000'; }
+    else if (request.params[0]?.data?.startsWith('0x1698ee82')) result = encodeAbiParameters([{ type: 'address' }], [u.actor.address]);
+    else result = encodeAbiParameters([{ type: 'uint256' }, { type: 'uint160' }, { type: 'uint32' }, { type: 'uint256' }], [10000n, 0n, 0, 50000n]);
+    return Response.json({ jsonrpc: '2.0', id: request.id, result });
+  });
+  for (const executionMode of ['wallet', 'autopay'] as const) {
+    const result = await tools.find((tool) => tool.name === 'swap_tokens')!.run({ tokenIn: 'ETH', tokenOut: 'LINK', amountIn: '0.0001', slippageBps: 50 },
+      { _meta: { [HOST_META_KEY]: { userId: u.actor.userId, chatSessionId: 'mcp-chat', walletAddress: u.actor.address,
+        walletChainId: CHAIN, executionMode, autopaySessionRef: sessionRef } } });
+    assert.ok(!result.isError, JSON.stringify(result));
+  }
+  assert.deepEqual(balanceOwners, [u.actor.address, u.wallet.address], 'swap reads use the selected execution wallet, independently of login identity');
 
   assert.equal((await run('wallet', u.wallet.address)).error?.code, 'INVALID_INPUT');
   assert.equal((await run('autopay', u.actor.address)).error?.code, 'INVALID_INPUT');

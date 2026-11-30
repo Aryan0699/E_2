@@ -27,6 +27,7 @@
 
 import { selectAutopayWallet } from '../autopay/autopay.reference-gate.js';
 import { autopayRepository } from '../autopay/autopay.repository.js';
+import { configureSwapTokensRuntime } from './mcp_tools/swap_tokens.js';
 import { parseEther } from "viem";
 import { ConfigError, getConfig, loadConfig, setConfig, type AppConfig } from "../config/env.js";
 import type { ChatScope, ReferenceGate } from "../chat/agent-runtime.js";
@@ -65,6 +66,7 @@ import { ToolError } from "./utils/errors.js";
 import { currentCallHost } from "./host_context.js";
 
 export const TRANSACTION_TOOLS = [
+  'swap_tokens',
   "propose_transaction",
   "simulate_transaction",
   "simulation_result",
@@ -249,6 +251,7 @@ export function configureHostRuntimes(options: HostRuntimeOptions = {}): HostRun
     return ExecutionAccountSchema.parse({ type: 'eoa', address: wallet.address });
   };
   const getChainId = () => resolveCallIdentity(fallback).chainId;
+  configureSwapTokensRuntime({ getAccount, getChainId, getRpcUrl: (chainId) => config.execution.rpcUrls[chainId] });
 
   configureProposeTransactionRuntime(createProposeTransactionRuntime({
     orchestrator,

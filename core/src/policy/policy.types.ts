@@ -50,6 +50,7 @@ export interface PolicyTask {
   /** Model-tagged recipients and token amounts, validated against the encoded call. */
   readonly additionalRecipients?: readonly string[];
   readonly additionalSpending?: readonly { readonly asset: PolicyAsset; readonly amount: string }[];
+  readonly approvals?: readonly { readonly asset: PolicyAsset; readonly amount: string }[];
   readonly autopay?: AutopayRequest;
 }
 

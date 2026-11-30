@@ -128,6 +128,26 @@ function expectCode(response: ExecutionResponse, code: string, retryable = false
 
 // --- Happy path --------------------------------------------------------------------------------------------------
 
+test('dependent signing waits for confirmation; rejecting a prerequisite skips its descendants only', async () => {
+  const first = await setup();
+  execute("UPDATE simulation_results SET final_json = json_set(final_json, '$.handoff.transactionRequests[1].dependsOn', json('[1]')) WHERE id = ?", [first.id]);
+  const txHash = hash();
+  expectOk(submitAuthorized(first.service, first.id, 1, txHash));
+  expectCode(first.service.claimStep(first.id, { stepIndex: 2 }, CONTEXT), 'step_pending');
+  first.verifier.answer(txHash, first.verifier.confirmed(txHash));
+  await first.service.verifyStep({ ticketId: first.id, stepIndex: 1 });
+  const claim = expectOk(first.service.claimStep(first.id, { stepIndex: 2 }, CONTEXT));
+  expectOk(first.service.releaseClaim(first.id, { stepIndex: 2, attemptId: claim.steps.find((s) => s.stepIndex === 2)!.attemptId! }, CONTEXT));
+
+  const second = await setup();
+  execute("UPDATE simulation_results SET final_json = json_set(final_json, '$.handoff.transactionRequests[1].dependsOn', json('[1]')) WHERE id = ?", [second.id]);
+  const attemptId = authorize(second.service, second.id, 1);
+  const skipped = expectOk(second.service.releaseClaim(second.id, { stepIndex: 1, attemptId, walletRejected: true }, CONTEXT));
+  assert.equal(skipped.steps.find((s) => s.stepIndex === 2)?.reasonCode, 'dependency_failed');
+  assert.equal(skipped.steps.some((s) => s.stepIndex === 3), false, 'unrelated transfer remains available');
+  expectOk(second.service.claimStep(second.id, { stepIndex: 3 }, CONTEXT));
+});
+
 test('claim, then three steps: each is recorded at once and settled by verification', async () => {
   const { service, verifier, id, send } = await setup();
   expectOk(service.claimStep(id, { stepIndex: 1 }, CONTEXT));

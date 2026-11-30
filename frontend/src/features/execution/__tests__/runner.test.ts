@@ -182,8 +182,39 @@ function memoryStore(): PendingHashStore & { data: Map<string, string> } {
 }
 
 function deps(backend: FakeBackend, wallet: FakeWallet, pending = memoryStore()): RunnerDependencies {
-  return { api: backend.api, wallet, pending, waitFor: backend.waitFor, sleep: async () => undefined };
+  return { api: backend.api, wallet, pending, sleep: async () => undefined };
 }
+
+test('a confirmed approval resumes the swap from persisted API state without a view subscription', async () => {
+  const ticket = baseTicket();
+  const backend = new FakeBackend({ ...ticket, transactionRequests: ticket.transactionRequests.map((request, i) => ({ ...request, ...(i === 1 ? { dependsOn: [1] } : {}) })) });
+  const wallet = new FakeWallet();
+  const firstHash = `0x${'1'.padStart(64, '0')}` as Hex;
+  backend.chainAnswers.set(firstHash, 'pending');
+  let polls = 0;
+  // No view or event subscription exists. Only the backend knows when the receipt confirms.
+  const outcome = await runTicket(backend.update, { ...deps(backend, wallet), sleep: async (ms) => {
+    assert.equal(ms, 1000);
+    assert.equal(wallet.sent.length, 1, 'the swap prompt is withheld while approval is pending');
+    polls++;
+    if (polls === 2) backend.confirmLater(1, firstHash);
+  } });
+  assert.equal(polls, 2);
+  assert.equal(wallet.sent.length, 2);
+  assert.equal(outcome.outcome, 'succeeded');
+  assert.equal(backend.calls.filter((call) => call === 'claim:1').length, 1, 'the approval is not replayed');
+});
+
+test('an expired approval-dependent batch stops waiting without replaying approval or prompting for the swap', async () => {
+  const ticket = baseTicket({ status: 'executing', expiresAt: Date.now() - 1 });
+  const backend = new FakeBackend({ ...ticket, transactionRequests: ticket.transactionRequests.map((request, i) => ({ ...request, ...(i === 1 ? { dependsOn: [1] } : {}) })) });
+  backend.steps.push({ stepIndex: 1, status: 'submitted', txHash: `0x${'1'.repeat(64)}`, blockNumber: null, nonce: null, reasonCode: null });
+  const wallet = new FakeWallet();
+  const result = await runTicket(backend.update, { ...deps(backend, wallet), sleep: async () => { throw new Error('Expired quotes must not keep polling'); } });
+  assert.equal(result.outcome, 'refused');
+  if (result.outcome === 'refused') assert.equal(result.code, 'ticket_expired');
+  assert.equal(wallet.sent.length, 0);
+});
 
 test('approves, then sends every step unchanged, one at a time, until succeeded', async () => {
   const backend = new FakeBackend();
@@ -218,7 +249,7 @@ test('hash acknowledgements continue without ever waiting for receipt events', a
   const backend = new FakeBackend();
   const wallet = new FakeWallet();
   for (const n of [1,2]) backend.chainAnswers.set(`0x${n.toString(16).padStart(64,'0')}`, 'pending');
-  const outcome = await runTicket(backend.update, { ...deps(backend, wallet), waitFor: async () => { throw new Error('Must not wait for confirmations'); } });
+  const outcome = await runTicket(backend.update, { ...deps(backend, wallet), sleep: async () => { throw new Error('Independent transfers must not wait for receipts'); } });
   assert.equal(outcome.outcome, 'submitted');
   assert.equal(wallet.sent.length, 2);
   assert.equal(backend.steps.filter((step) => step.status === 'submitted').length, 2);
@@ -369,8 +400,6 @@ test('an older notice about another hash does not end a new attempt', async () =
   const stale: TicketUpdate = { ...backend.update, notice: { stepIndex: 1, code: 'tx_not_for_ticket', txHash: `0x${'ee'.repeat(32)}` } };
   const outcome = await runTicket(stale, {
     ...deps(backend, wallet),
-    // The client still holds the stale notice as its latest update when the new attempt starts waiting.
-    waitFor: (predicate) => (predicate(stale) ? Promise.resolve(stale) : backend.waitFor(predicate)),
   });
   assert.equal(outcome.outcome, 'succeeded');
 });
@@ -389,7 +418,7 @@ test('rejecting the middle transaction still opens the last one without waiting 
     return send(params);
   };
   for (const n of [1,2]) backend.chainAnswers.set(`0x${n.toString(16).padStart(64,'0')}`, 'pending');
-  const outcome = await runTicket(backend.update, { ...deps(backend, wallet), waitFor: async () => { throw new Error('Must not wait'); } });
+  const outcome = await runTicket(backend.update, { ...deps(backend, wallet), sleep: async () => { throw new Error('Independent transfers must not wait for receipts'); } });
   assert.equal(outcome.outcome, 'submitted');
   assert.equal(prompts, 3);
   assert.deepEqual(backend.steps.map((step) => [step.stepIndex, step.status]), [[1,'submitted'],[2,'skipped'],[3,'submitted']]);

@@ -2,6 +2,7 @@ import type { Address } from 'viem';
 
 import { parseExecutionIntent, type ExecutionIntent } from '../domain/execution-intent.js';
 import { SimulatorError } from './simulator.errors.js';
+import { decodeAnnotatedCall } from '../domain/call-annotations.js';
 
 /*
  * Request adapter: turns an ExecutionIntent into what the simulator needs (a validated intent, decoded ERC-20
@@ -44,6 +45,14 @@ export function buildStateReadPlan(intent: ExecutionIntent): StateReadPlan {
 
   addCode(account);
   for (const step of intent.steps) {
+    if (step.kind === 'contract_call' && step.call?.function_name === 'exactInputSingle'
+      && step.call.input_types.join(',') === '(address,address,uint24,address,uint256,uint256,uint160)') {
+      const args = decodeAnnotatedCall(step.call, step.data)[0] as readonly unknown[];
+      addToken(String(args[0]));
+      addToken(String(args[1]));
+      addCode(String(args[3]));
+    }
+    if (step.kind === 'contract_call' && /^0x095ea7b3[0-9a-fA-F]{128}$/.test(step.data)) addToken(step.to);
     if (step.kind !== 'erc20_transfer') {
       addCode(step.to);
       continue;

@@ -352,6 +352,7 @@ test("tools that use the database are marked usesDb", () => {
     "reference_calculator",
     "resolve",
     "simulate_transaction",
+    "swap_tokens",
   ]);
 });
 

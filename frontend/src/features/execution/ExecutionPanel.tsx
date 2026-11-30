@@ -67,7 +67,7 @@ export function ExecutionPanel({
   readonly client: RealtimeClient;
   readonly ticketId: string;
 }) {
-  const { update, connected, refused, waitFor } = useTicket(client, ticketId);
+  const { update, connected, refused } = useTicket(client, ticketId);
   const connection = useConnection();
   const connectors = useConnectors();
   const connect = useConnect();
@@ -119,9 +119,9 @@ export function ExecutionPanel({
     if (!update || update.ticket.executionMode === 'autopay' || !connected || busy || FINAL_STATUSES.has(update.ticket.status) ||
         connection.address?.toLowerCase() !== update.ticket.account.address.toLowerCase()) return;
     if (executionController.takeStart(ticketId) && claimAutomaticStart(ticketId)) {
-      void executionController.run(update, { api, wallet, pending: pendingStore, waitFor });
+      void executionController.run(update, { api, wallet, pending: pendingStore });
     }
-  }, [update, connected, busy, connection.address, ticketId, api, wallet, waitFor]);
+  }, [update, connected, busy, connection.address, ticketId, api, wallet]);
 
   if (refused === 401) return <Notice tone="warn">Please sign in to review this request.</Notice>;
   if (refused !== undefined) return <Notice tone="warn">{reasonText('ticket_not_found')}</Notice>;
@@ -159,7 +159,7 @@ export function ExecutionPanel({
   async function run(start: TicketUpdate) {
     if (busy) return;
     setOutcome(undefined);
-    await executionController.run(start, { api, wallet, pending: pendingStore, waitFor });
+    await executionController.run(start, { api, wallet, pending: pendingStore });
   }
 
   async function reject() {

@@ -65,6 +65,7 @@ export function receiptResult(observations: Observation[]): WalletResult | null 
   const proposal = prepared.find((o) => ["propose_transaction", 'execute_txn'].includes(o.tool) && object(o.result).status === "awaiting_signature");
   const latest = proposal ?? prepared.at(-1)!;
   const r = object(latest.result);
+  const swapTerms = Array.isArray(r.swapSlippageBps) && r.swapSlippageBps.length ? `\nSwap slippage limit: ${r.swapSlippageBps.map((bps) => `${Number(bps) / 100}% (${bps} bps)`).join(', ')}. The quoted minimum output is enforced on-chain.` : '';
   const warnings = Array.isArray(object(r.review).warnings) ? '\n' + (object(r.review).warnings as string[]).join('\n') : '';
   const simulation = object(r.simulation);
   const original = Array.isArray(r.originalOutcomes) ? r.originalOutcomes : undefined; // all pass + fail
@@ -89,15 +90,15 @@ export function receiptResult(observations: Observation[]): WalletResult | null 
   const dropped = Array.isArray(r.droppedSteps) && r.droppedSteps.length
     ? `\nDropped steps: ${JSON.stringify(r.droppedSteps)}` : "";
   if (!latest.failed && ["propose_transaction", 'execute_txn'].includes(latest.tool) && typeof r.ticketId === "string" && r.ticketId) {
-    if (latest.tool === 'execute_txn') return { status: 'completed', text: `Transaction checks and intent review passed. Follow the transaction panel for wallet confirmations and live execution status.\nTicket: ${r.ticketId}${dropped}${outcomeText}${warnings}` };
-    return { status: "completed", text: `Transaction proposal ready for review in Activity. Approve and sign in your wallet; nothing has been sent.\nTicket: ${r.ticketId}${dropped}${outcomeText}${warnings}` };
+    if (latest.tool === 'execute_txn') return { status: 'completed', text: `Transaction checks and intent review passed. Follow the transaction panel for wallet confirmations and live execution status.\nTicket: ${r.ticketId}${dropped}${outcomeText}${warnings}${swapTerms}` };
+    return { status: "completed", text: `Transaction proposal ready for review in Activity. Approve and sign in your wallet; nothing has been sent.\nTicket: ${r.ticketId}${dropped}${outcomeText}${warnings}${swapTerms}` };
   }
   if (r.status === 'review_complete') {
     const review = object(r.review);
     const findings = [...(Array.isArray(review.findings) ? review.findings : []), ...(Array.isArray(review.warnings) ? review.warnings : [])].join('\n');
     if (review.decision === 'rebuild_required' || review.decision === 'needs_builder') return null;
     if (review.decision === 'stop' || review.decision === 'cannot_proceed') return { status: 'failed', text: findings || 'The request does not satisfy your stated conditions. Nothing was proposed.' };
-    if (review.decision === 'approve' && review.mode === 'dry_run') return { status: 'completed', text: `Dry-run preparation and intent review completed. Nothing was proposed or sent.\nOutcome: ${String(r.preparationStatus)}${r.reasonCode ? ` (${String(r.reasonCode)})` : ''}. Eligible transactions: ${Number(r.executableCount)}.\nSimulation: ${String(r.simulationId)}${r.maximumGasCostWei ? `\nMaximum simulated gas cost: ${String(r.maximumGasCostWei)} wei.` : ''}${dropped}${findings ? `\n${findings}` : ''}` };
+    if (review.decision === 'approve' && review.mode === 'dry_run') return { status: 'completed', text: `Dry-run preparation and intent review completed. Nothing was proposed or sent.\nOutcome: ${String(r.preparationStatus)}${r.reasonCode ? ` (${String(r.reasonCode)})` : ''}. Eligible transactions: ${Number(r.executableCount)}.\nSimulation: ${String(r.simulationId)}${r.maximumGasCostWei ? `\nMaximum simulated gas cost: ${String(r.maximumGasCostWei)} wei.` : ''}${dropped}${findings ? `\n${findings}` : ''}${swapTerms}` };
     if (review.decision === 'approve') return { status: 'failed', text: Number(r.executableCount) > 0
       ? 'Intent review passed, but no execution ticket was created. Nothing was sent.'
       : `No transactions are eligible for execution (${String(r.reasonCode ?? r.preparationStatus)}). Nothing was proposed.${dropped}` };

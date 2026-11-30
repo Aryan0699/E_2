@@ -49,7 +49,7 @@ export function evaluatePrePolicy(
       if (recipientFailure) return fail(recipientFailure);
     }
 
-    for (const spending of [task, ...(task.additionalSpending ?? [])]) {
+    for (const spending of [task, ...(task.additionalSpending ?? []), ...(task.approvals ?? [])]) {
       const transactionLimit = findTransactionLimit({ ...task, ...spending }, user);
       if (transactionLimit) {
         const amount = parseUint(spending.amount, 'task amount');

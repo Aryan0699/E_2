@@ -63,6 +63,7 @@
     "stepBase": {
       "type": "object",
       "properties": {
+        "dependsOn": { "type": "array", "minItems": 1, "maxItems": 9, "uniqueItems": true, "items": { "type": "integer", "minimum": 1, "maximum": 10 }, "description": "Earlier 1-based steps that must confirm before signing. Runtime validates backward references." },
         "gas": { "$ref": "#/$defs/positiveUint" },
         "fees": { "$ref": "#/$defs/fees" },
         "nonce": { "$ref": "#/$defs/uint" }
@@ -77,6 +78,7 @@
         "to": { "$ref": "#/$defs/address" },
         "value": { "$ref": "#/$defs/positiveUint" },
         "data": { "const": "0x" },
+        "dependsOn": { "type": "array", "minItems": 1, "maxItems": 9, "uniqueItems": true, "items": { "type": "integer", "minimum": 1, "maximum": 10 }, "description": "Earlier 1-based steps that must confirm before signing. Runtime validates backward references." },
         "gas": { "$ref": "#/$defs/positiveUint" },
         "fees": { "$ref": "#/$defs/fees" },
         "nonce": { "$ref": "#/$defs/uint" }
@@ -99,6 +101,7 @@
           "pattern": "^0xa9059cbb[0-9a-fA-F]{128}$",
           "description": "Exact ERC-20 transfer(address,uint256) calldata: selector plus two ABI words."
         },
+        "dependsOn": { "type": "array", "minItems": 1, "maxItems": 9, "uniqueItems": true, "items": { "type": "integer", "minimum": 1, "maximum": 10 }, "description": "Earlier 1-based steps that must confirm before signing. Runtime validates backward references." },
         "gas": { "$ref": "#/$defs/positiveUint" },
         "fees": { "$ref": "#/$defs/fees" },
         "nonce": { "$ref": "#/$defs/uint" }
@@ -114,6 +117,7 @@
         "to": { "$ref": "#/$defs/address" },
         "value": { "$ref": "#/$defs/uint" },
         "data": { "type": "string", "pattern": "^0x(?:[0-9a-fA-F]{2})*$", "maxLength": 20000 },
+        "dependsOn": { "type": "array", "minItems": 1, "maxItems": 9, "uniqueItems": true, "items": { "type": "integer", "minimum": 1, "maximum": 10 }, "description": "Earlier 1-based steps that must confirm before signing. Runtime validates backward references." },
         "gas": { "$ref": "#/$defs/positiveUint" },
         "fees": { "$ref": "#/$defs/fees" },
         "nonce": { "$ref": "#/$defs/uint" }

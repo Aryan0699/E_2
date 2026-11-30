@@ -231,3 +231,31 @@ Prepare-only requests remain dry runs in either mode.
 as a separate payload field. The backend validates ownership, network and session validity, then passes only the mode
 and non-secret session reference to trusted tools. Simulation and its ticket retain that binding. The executor skips
 ordinary tickets and never switches an Autopay ticket to a different session or wallet. The token stays out of model input.
+
+## ERC-20 swaps and approvals
+
+`swap_tokens` constructs Uniswap V3 exact-input, single-hop swaps with registered token and deployment addresses.
+It checks the selected execution wallet's balance and allowance, discovers pools and quotes supported fee tiers at one
+pinned block, and encodes a minimum output from `slippageBps` (default 50 = 0.5%, maximum 500 = 5%). Decimal amounts
+are converted exactly; extra precision is rejected. Native ETH input is supported; native ETH output and multi-hop are not.
+
+In chat this is a private builder. Its unsigned approval/reset/swap steps enter the existing turn queue and only a queue
+receipt reaches the builder model. `simulate_transaction({})` simulates the sequence on one fork, then the fresh reviewer
+checks the original amount reference, token pair, slippage and output conditions. Send requests publish the approved stored
+result; prepare-only requests publish a read-only preview. No swap tool directly proposes or publishes a transaction.
+
+Approvals are exact, with a zero reset for a nonzero insufficient USDT allowance. They obey per-transaction token limits,
+but are not counted as additional token transfers against prompt/day/month totals. Confirmed spending still comes from receipts.
+Dependencies are included in the intent hash and stored requests. A failed/excluded approval removes its dependent steps;
+unrelated transfers can continue. The wallet runner waits for approval confirmation before offering the dependent swap.
+While a prerequisite is pending, the shared runner reads its persisted status once per second. This wait is independent
+of the transaction view's lifecycle; WebSocket updates continue to render live progress in the view.
+Autopay uses its explicitly authorized wallet and the same dependency guards.
+
+This integration uses one reviewed batch, replacing the source branch's separate approval/continuation tickets. It does not
+silently re-quote or change calldata after review. The fixed minimum output is enforced by the router; if conditions change,
+preflight or execution can fail. To obtain a new quote, prepare a new request. This also makes prepare-only swaps available.
+
+Permissions lists recent approvals found in confirmed app transactions for the signed-in wallet and reads current allowance
+on-chain. Revocation sends `approve(spender, 0)` after an explicit wallet confirmation, then verifies the receipt and a zero
+allowance. Approvals made outside the app, older than the bounded history scan, or from a different wallet may be absent.

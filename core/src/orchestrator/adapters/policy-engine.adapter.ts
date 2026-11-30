@@ -158,6 +158,7 @@ export function toPolicyTask(intent: ExecutionIntent, stepIndex: number): Policy
     return { ...common, recipient: step.to, asset: { kind: 'native' }, amount: step.value,
       ...(tagged.recipients.length ? { additionalRecipients: tagged.recipients } : {}),
       ...(tagged.spending.length ? { additionalSpending: tagged.spending } : {}),
+      ...(tagged.approvals?.length ? { approvals: tagged.approvals } : {}),
     };
   }
   if (step.kind === 'native_transfer') {

@@ -7,6 +7,7 @@ import { ApiError } from "../services/apiClient";
 import { RequireSession } from "../features/auth/RequireSession";
 import { sessionStore } from "../features/auth/session";
 import { AutopayPanel } from "../features/autopay/AutopayPanel";
+import { TokenApprovals } from '../features/execution/TokenApprovals';
 
 const NO_OPERATIONS: readonly string[] = [];
 const NO_CHAINS: readonly number[] = [];
@@ -48,6 +49,7 @@ export function PermissionsPage() {
   return (
     <RequireSession page="Permissions">
       <Permissions />
+      <TokenApprovals />
       <section className="permission-section autopay-section">
         <h2>Autopay</h2>
         <p>Send the assistant's checked transactions from a small autopay wallet, without a wallet prompt each time, within the limits you set.</p>

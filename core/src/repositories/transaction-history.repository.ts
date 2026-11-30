@@ -1,3 +1,4 @@
+import { decodeFunctionData, erc20Abi, type Hex } from 'viem';
 import type { ExecutionStepStatus, ExecutionTicketStatus } from '../domain/execution-ticket.js';
 import { query, transaction } from '../db/index.js';
 
@@ -180,3 +181,35 @@ export const transactionHistoryRepository: TransactionHistoryRepository = {
     });
   },
 };
+
+/** Recent approval candidates from confirmed app transactions; current allowances are read separately. */
+export function listRecordedApprovals(userId: string, account: string, chainId: number) {
+  const rows = query<{ token: string; data: string }>(`
+    SELECT DISTINCT json_extract(req.value, '$.to') AS token,
+                    json_extract(req.value, '$.data') AS data
+      FROM execution_trxn_reference ref
+      JOIN simulation_results r ON r.id = ref.execution_id
+      JOIN trxn_status status ON status.id = ref.trxn_id
+      JOIN json_each(r.final_json, '$.handoff.transactionRequests') req
+        ON CAST(json_extract(req.value, '$.stepIndex') AS INTEGER) = ref.step_index
+     WHERE ref.user_id = ?
+       AND lower(json_extract(r.final_json, '$.handoff.account.address')) = lower(?)
+       AND CAST(json_extract(r.final_json, '$.handoff.chainId') AS INTEGER) = ?
+       AND status.status = 'confirmed'
+       AND lower(substr(json_extract(req.value, '$.data'), 1, 10)) = '0x095ea7b3'
+     ORDER BY ref.created_at DESC LIMIT 500
+  `, [userId, account, chainId]);
+  const pairs = new Map<string, { token: string; spender: string }>();
+  for (const row of rows) {
+    try {
+      const decoded = decodeFunctionData({ abi: erc20Abi, data: row.data as Hex });
+      if (decoded.functionName !== 'approve') continue;
+      const token = row.token.toLowerCase();
+      const spender = decoded.args[0].toLowerCase();
+      pairs.set(token + spender, { token, spender });
+    } catch {
+      // Older or malformed records cannot establish an ERC-20 approval.
+    }
+  }
+  return [...pairs.values()];
+}

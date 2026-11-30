@@ -1,3 +1,6 @@
+import { listRecordedApprovals } from '../../repositories/transaction-history.repository.js';
+import { getPublicClient } from '../../mcp/mcp_tools/read_chain_tool/src/clients/viem-client.js';
+import { erc20Abi, type Address } from 'viem';
 import type { RequestHandler } from 'express';
 import { z } from 'zod';
 import type { TransactionHistoryRepository } from '../../repositories/transaction-history.repository.js';
@@ -45,5 +48,33 @@ export function createTransactionHistoryController({ transactions }: Transaction
     res.json({ transactions: items });
   };
 
-  return { listTransactions };
+  const listApprovals: RequestHandler = async (req, res) => {
+    z.strictObject({}).parse(req.query);
+    const { userId, address, chainId } = req.auth!.session;
+    const pairs = listRecordedApprovals(userId, address, chainId);
+    if (pairs.length === 0) { res.json({ approvals: [], account: address, chainId }); return; }
+    const client = getPublicClient(chainId);
+    const approvals = [];
+    // Bound each batch so one wallet cannot fan out an unbounded number of RPC calls.
+    for (let start = 0; start < pairs.length; start += 8) {
+      const batch = await Promise.all(pairs.slice(start, start + 8).map(async ({ token, spender }) => {
+        const contract = { address: token as Address, abi: erc20Abi };
+        const [allowance, symbol, decimals] = await Promise.allSettled([
+          client.readContract({ ...contract, functionName: 'allowance', args: [address as Address, spender as Address] }),
+          client.readContract({ ...contract, functionName: 'symbol' }),
+          client.readContract({ ...contract, functionName: 'decimals' }),
+        ]);
+        return {
+          token, spender, chainId,
+          allowance: allowance.status === 'fulfilled' ? allowance.value.toString() : null,
+          symbol: symbol.status === 'fulfilled' ? symbol.value.slice(0, 32) : null,
+          decimals: decimals.status === 'fulfilled' ? decimals.value : null,
+        };
+      }));
+      approvals.push(...batch);
+    }
+    res.json({ approvals, account: address, chainId });
+  };
+
+  return { listTransactions, listApprovals };
 }

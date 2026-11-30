@@ -24,6 +24,7 @@ import {
   type OrchestratorStage,
 } from './orchestrator.result.js';
 import { intentToTransactionRequests } from '../domain/transaction-request.js';
+import { selectExecutionSteps } from '../domain/execution-intent.js';
 import { RunTracer, type StageSpan } from './orchestrator.trace.js';
 import { chatTrace, type ChatTraceDetails } from '../chat/chat-trace.js';
 import { buildSimulationDigest } from './simulation-digest.js';
@@ -272,9 +273,18 @@ export class Orchestrator {
         reasonCode, simulated: simulated ? { status: simulated.status, gasUsed: simulated.gasUsed, gasCost: simulated.estimatedGasCost } : null,
         ...(report ? { report } : {}),
         ...(itemDenied && hostOnly.steps.at(-1)?.prePolicy ? { policy: hostOnly.steps.at(-1)!.prePolicy! } : {}) });
-      if (candidate.steps.length === 1) return finish(result);
-      candidate = deepFreeze(parseExecutionIntent({ ...candidate, steps: candidate.steps.filter((_, index) => index !== failed - 1) }));
-      positions = positions.filter((_, index) => index !== failed - 1);
+      // A failed prerequisite excludes only its descendants, including transitive approval chains.
+      for (const n of positions) {
+        const dependent = original.steps[n - 1]!;
+        if (!removed.has(n) && dependent.dependsOn?.some((parent) => removed.has(parent))) {
+          removed.set(n, { stepIndex: n, kind: dependent.kind, to: dependent.to, value: dependent.value, data: dependent.data,
+            reasonCode: 'dependency_failed', simulated: null });
+        }
+      }
+      const remaining = positions.filter((n) => !removed.has(n));
+      if (!remaining.length) return finish(result);
+      positions = remaining;
+      candidate = deepFreeze(parseExecutionIntent({ ...original, steps: selectExecutionSteps(original.steps, positions) }));
       trace.stepDropped({ stepIndex: position, reasonCode, remainingSteps: positions.length });
     }
   }

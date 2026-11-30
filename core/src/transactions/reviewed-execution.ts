@@ -4,7 +4,7 @@ import { getConfig } from '../config/env.js';
 import type { ChatHost } from '../chat/agent-runtime.js';
 import { createExecutionTicket, getExecutionTicket } from '../repositories/execution-tickets/index.js';
 import { getSimulationResult, type OrchestratorRunRecord } from '../repositories/orchestrator-runs/index.js';
-import { hashExecutionIntent, parseExecutionIntent } from '../domain/execution-intent.js';
+import { hashExecutionIntent, parseExecutionIntent, selectExecutionSteps } from '../domain/execution-intent.js';
 import { intentToTransactionRequests } from '../domain/transaction-request.js';
 import type { OrchestratorRun } from '../orchestrator/index.js';
 import { ReviewWorkflowError, referencesIn, type AttemptSnapshot, type IntentReview, type ReferenceOrigin, type TransactionWorkflow } from './intent-review.js';
@@ -95,7 +95,7 @@ export function createReviewedExecution(host: ChatHost, taskId: string, options:
         const handoff = record.final.handoff;
         if (record.result.status !== 'awaiting_signature' || !handoff) return fail('NO_EXECUTABLE_TRANSACTIONS', 'The current simulation has no eligible executable batch.');
         const snapshot = JSON.parse(row.snapshot_json) as AttemptSnapshot;
-        const candidate = parseExecutionIntent({ ...record.intent, steps: handoff.plan.keptSteps.map((n) => snapshot.items[n - 1]?.transaction) });
+        const candidate = parseExecutionIntent({ ...record.intent, steps: selectExecutionSteps(snapshot.items.map((item) => item.transaction), handoff.plan.keptSteps) });
         if (hashExecutionIntent(candidate) !== handoff.intentHash || record.intentHash !== handoff.intentHash
           || JSON.stringify(intentToTransactionRequests(candidate)) !== JSON.stringify(handoff.transactionRequests)) {
           return fail('SIMULATION_MISMATCH', 'The approved transaction snapshot no longer matches the execution batch.');

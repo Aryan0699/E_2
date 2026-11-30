@@ -15,11 +15,26 @@ import {
   UNRESOLVED,
   WRONG_HASH,
   reportFor,
+  partialFixture,
 } from './fakes.js';
 
 function prepare(harness: Harness): Promise<OrchestratorRun> {
   return createOrchestrator(harness.dependencies()).prepare(UNRESOLVED, CONTEXT);
 }
+
+test('a denied approval excludes its dependent swap while unrelated transfers survive and dependencies are remapped', async () => {
+  const steps = RESOLVED.steps.map((step, i) => ({ ...step, value: String(i + 1), ...(i === 1 ? { dependsOn: [1] } : {}) }));
+  const { harness, intent } = partialFixture(steps, [1]);
+  const result = await createOrchestrator(harness.dependencies()).prepare(intent, CONTEXT);
+  assert.equal(result.result.status, 'awaiting_signature');
+  assert.deepEqual(result.hostOnly.handoff?.plan.keptSteps, [3]);
+  assert.deepEqual(result.hostOnly.droppedSteps?.map((step) => [step.stepIndex, step.reasonCode]), [[1, 'not_enough_eth'], [2, 'dependency_failed']]);
+
+  const four = [...steps, { ...RESOLVED.steps[0]!, value: '4', dependsOn: [3] }];
+  const kept = partialFixture(four, [1]);
+  const second = await createOrchestrator(kept.harness.dependencies()).prepare(kept.intent, CONTEXT);
+  assert.deepEqual(second.hostOnly.handoff?.transactionRequests.map((request) => request.dependsOn), [undefined, [1]]);
+});
 
 const STEP = (n: number) => [`access:${n}`, `pre:${n}`, `access_done:${n}`, `pre_done:${n}`];
 

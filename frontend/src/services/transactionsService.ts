@@ -28,7 +28,17 @@ export interface TransactionRecord {
   readonly steps: readonly TransactionStep[];
 }
 
+export interface TokenApproval {
+  readonly token: `0x${string}`;
+  readonly spender: `0x${string}`;
+  readonly chainId: number;
+  readonly allowance: string | null;
+  readonly symbol: string | null;
+  readonly decimals: number | null;
+}
+
 export const transactionsService = {
+  approvals: async (): Promise<{ approvals: TokenApproval[]; account: string; chainId: number }> => request('/chat/transactions/approvals'),
   list: async (limit = 50): Promise<TransactionRecord[]> =>
     (await request<{ transactions: TransactionRecord[] }>(`/chat/transactions?limit=${limit}`)).transactions,
 };

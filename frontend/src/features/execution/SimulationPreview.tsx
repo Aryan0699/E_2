@@ -13,7 +13,7 @@ interface Preview {
   warnings: string[];
   simulation: SimulationSummary | null;
   exclusions: { stepIndex: number; reasonCode: string }[];
-  items: { position: number; to: string; value: string; data: string; kind: string }[];
+  items: { position: number; to: string; value: string; data: string; kind: string; dependsOn?: number[] }[];
 }
 
 /** Read-only: this component never creates tickets or invokes wallet actions. */
@@ -42,8 +42,9 @@ export function SimulationPreview({ simulationId, token }: { simulationId: strin
       const executable = preview.simulation?.originalOutcomes?.find((outcome) => outcome.step === item.position)?.executableStep ?? item.position;
       const description = describeRequest({ stepIndex: executable, chainId: preview.chainId ?? 0, from: preview.account?.address ?? '', to: item.to, value: item.value, data: item.data }, excluded ? null : preview.simulation);
       return <li key={item.position}>
-        {description.kind === 'token_approval' ? <>Set allowance of {description.amount} for {description.spender}</> : description.kind === 'token_transfer_from' ? <>Transfer {description.amount} from {description.from} to {description.to}</> : description.kind === 'weth_deposit' ? <>Wrap {description.amount} into WETH</> : description.kind === 'weth_withdraw' ? <>Unwrap {description.amount} into ETH</> : description.kind === 'token_transfer' ? <>Send {description.amount} {description.symbol ?? 'token'} to {description.to}</> : description.kind === 'native_transfer' ? <>Send {description.amount} to {description.to}</> : <>Contract call to {('to' in description ? description.to : 'spender' in description ? description.spender : '')}, value {description.amount}</>}
+        {description.kind === 'token_swap' ? <>Swap {description.amount} {description.inputSymbol ?? description.tokenIn} for at least {description.minimumOutput} {description.outputSymbol ?? description.tokenOut}</> : description.kind === 'token_approval' ? <>Set allowance of {description.amount} for {description.spender}</> : description.kind === 'token_transfer_from' ? <>Transfer {description.amount} from {description.from} to {description.to}</> : description.kind === 'weth_deposit' ? <>Wrap {description.amount} into WETH</> : description.kind === 'weth_withdraw' ? <>Unwrap {description.amount} into ETH</> : description.kind === 'token_transfer' ? <>Send {description.amount} {description.symbol ?? 'token'} to {description.to}</> : description.kind === 'native_transfer' ? <>Send {description.amount} to {description.to}</> : <>Contract call to {('to' in description ? description.to : 'spender' in description ? description.spender : '')}, value {description.amount}</>}
         {excluded && <p className="warn">Excluded: {reasonText(excluded.reasonCode)}</p>}
+        {!!item.dependsOn?.length && <p>Requires confirmation of step {item.dependsOn.join(', ')} before signing.</p>}
         {item.data !== '0x' && <details><summary>Call data</summary><code className="wrap">{item.data}</code></details>}
       </li>;
     })}</ol>

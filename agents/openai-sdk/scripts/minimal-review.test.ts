@@ -58,6 +58,55 @@ class Workflow implements TransactionWorkflow {
   origins() { return this.originRows; }
 }
 
+test('swap builds stay private, carry approval dependencies, and use the same send/dry-run reviewer handoff', async () => {
+  for (const mode of ['send', 'dry_run'] as const) {
+    const workflow = new Workflow();
+    const raw = server();
+    let simulations = 0;
+    let reviewCalls = 0;
+    const swapped: ChatHost = { ...host, executionMode: 'autopay', autopaySessionRef: 'ab'.repeat(32) };
+    const events: unknown[] = [];
+    const agent = createWalletAgent({ model: 'test', maxTurns: 6, allowedTools: DEFAULT_TOOLS, references: gate,
+      server: { ...raw, async callTool(name, args, meta, options) {
+        if (name === 'swap_tokens') return content({ steps: [
+          { kind: 'contract_call', to: target, value: '0', data: '0x095ea7b3', call: { function_name: 'approve', input_types: ['address', 'uint256'], parameter_tags: ['spender_address', 'approval_amount'] } },
+          { kind: 'contract_call', to: target, value: '0', data: '0x1234', dependsOn: [1] },
+        ], quote: { tokenIn: 'USDC', tokenOut: 'LINK', slippageBps: 50, minimumAmountOut: '999999' } });
+        if (name === 'simulate_transaction') {
+          simulations++;
+          assert.deepEqual((args?.steps as Array<{ dependsOn?: number[] }>)[2]?.dependsOn, [2]);
+        }
+        return raw.callTool(name, args, meta, options);
+      } },
+      workflowFor: () => workflow,
+      reviewInvoke: async (_agent, input) => {
+        reviewCalls++;
+        const packet = JSON.stringify(input);
+        assert.ok(packet.includes('approval') && packet.includes('USDC') && packet.includes('LINK'));
+        assert.ok(packet.includes('<Placeholder_Number1>'), 'the original amount reference reaches the reviewer');
+        assert.ok(packet.includes('999999'), 'the reviewer can check minimum-output conditions');
+        assert.ok(!packet.includes('0x1234'), 'raw transaction data stays private');
+        return { finalOutput: JSON.stringify({ ...approve, mode }) };
+      },
+      invoke: async (builder) => {
+        await call(builder.mcpServers[0]!, 'build_txn', { to: '<Placeholder_Public_address1>', value: '5' }, swapped);
+        const queued = object(await call(builder.mcpServers[0]!, 'swap_tokens', { tokenIn: 'USDC', tokenOut: 'LINK', amountIn: '<Placeholder_Number1>', slippageBps: 50 }, swapped));
+        assert.deepEqual(queued, { status: 'queued', queuedCount: 3, addedCount: 2, slippageBps: 50 });
+        await call(builder.mcpServers[0]!, 'simulate_transaction', {}, swapped);
+        return final(mode === 'send' ? 'proposal' : 'simulation', 'Prepared');
+      },
+    });
+    const result = await agent.execute({ request: `${mode === 'send' ? 'Swap' : 'Simulate swapping'} <Placeholder_Number1> USDC to LINK`,
+      history: [], clarifications: [], host: swapped, options: { signal: new AbortController().signal, onEvent: (event) => events.push(event) } });
+    assert.equal(result.status, 'completed');
+    assert.equal(simulations, 1);
+    assert.equal(reviewCalls, 1);
+    assert.equal(workflow.snapshots[0]?.items[1]?.input.amountIn, '<Placeholder_Number1>');
+    assert.equal(workflow.executions, mode === 'send' ? 1 : 0);
+    assert.ok(events.some((event) => object(event).type === (mode === 'send' ? 'ticket_ready' : 'simulation_ready')));
+  }
+});
+
 test('review comparisons preserve wei precision, support units, and reject unsupported expressions', () => {
   assert.equal(exactComparison('9007199254740993 > 9007199254740992'), true);
   assert.equal(exactComparison('100000000000000001 / 10^18 > 0.1'), true);

@@ -28,6 +28,7 @@ export function transactionHistoryRoutes(
 
   // No body: the filters are in the query string.
   router.get('/', authenticate(deps.auth, ['user']), controller.listTransactions);
+  router.get('/approvals', authenticate(deps.auth, ['user']), controller.listApprovals);
 
   return router;
 }

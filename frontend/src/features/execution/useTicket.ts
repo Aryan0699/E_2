@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import type { RealtimeClient, SubmittedStepRef } from '../realtime/socket';
 import type { TicketUpdate } from './types.js';
@@ -57,8 +57,6 @@ export interface TicketState {
   readonly connected: boolean;
   /** The server refused the stream (401 not signed in, 404 no such ticket for this user). */
   readonly refused: number | undefined;
-  /** Resolves with the first update (current or future) that matches. */
-  readonly waitFor: (predicate: (update: TicketUpdate) => boolean) => Promise<TicketUpdate | undefined>;
 }
 
 interface SubmittedCheck {
@@ -116,11 +114,8 @@ export function useTicket(client: RealtimeClient, ticketId: string | undefined):
   const [update, setUpdate] = useState<TicketUpdate>();
   const [connected, setConnected] = useState(false);
   const [refused, setRefused] = useState<number>();
-  const latest = useRef<TicketUpdate | undefined>(undefined);
-  const waiters = useRef(new Set<{ predicate: (u: TicketUpdate) => boolean; resolve: (u: TicketUpdate | undefined) => void }>());
 
   useEffect(() => {
-    latest.current = undefined;
     setUpdate(undefined);
     setRefused(undefined);
     if (!ticketId) return undefined;
@@ -128,31 +123,15 @@ export function useTicket(client: RealtimeClient, ticketId: string | undefined):
       client,
       ticketId,
       onUpdate: (next) => {
-        latest.current = next;
         setUpdate(next);
-        for (const waiter of [...waiters.current]) {
-          if (waiter.predicate(next)) {
-            waiters.current.delete(waiter);
-            waiter.resolve(next);
-          }
-        }
       },
       onConnection: setConnected,
       onRefused: setRefused,
     });
-    const pending = waiters.current;
     return () => {
       stream.close();
-      for (const waiter of pending) waiter.resolve(undefined);
-      pending.clear();
     };
   }, [client, ticketId]);
 
-  const waitFor = useCallback((predicate: (u: TicketUpdate) => boolean) => {
-    const now = latest.current;
-    if (now && predicate(now)) return Promise.resolve(now);
-    return new Promise<TicketUpdate | undefined>((resolve) => waiters.current.add({ predicate, resolve }));
-  }, []);
-
-  return { update, connected, refused, waitFor };
+  return { update, connected, refused };
 }

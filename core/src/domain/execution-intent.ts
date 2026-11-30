@@ -32,6 +32,8 @@ export const ExecutionFeesSchema = z.object({
 });
 
 const OptionalTransactionFields = {
+  /** 1-based earlier steps that must confirm before this step can be signed. */
+  dependsOn: z.array(z.number().int().min(1).max(10)).min(1).max(9).optional(),
   gas: PositiveUintStringSchema.optional(),
   fees: ExecutionFeesSchema.optional(),
   nonce: UintStringSchema.optional(),
@@ -82,6 +84,9 @@ export const ExecutionIntentSchema = z.object({
   steps: z.array(ExecutionStepSchema).min(1).max(10),
 }).strict().superRefine((intent, ctx) => {
   intent.steps.forEach((step, index) => {
+    if (step.dependsOn?.some((n) => n > index) || new Set(step.dependsOn).size !== (step.dependsOn?.length ?? 0)) {
+      ctx.addIssue({ code: 'custom', path: ['steps', index, 'dependsOn'], message: 'Dependencies must be unique earlier step positions' });
+    }
     if ('call' in step && step.call) {
       try { decodeAnnotatedCall(step.call, step.data); }
       catch {
@@ -165,6 +170,7 @@ export function hashExecutionIntent(intent: ExecutionIntent): IntentHash {
 
 function canonicalStep(step: ExecutionStep) {
   return {
+    ...(step.dependsOn ? { dependsOn: [...step.dependsOn].sort((a, b) => a - b) } : {}),
     kind: step.kind,
     to: step.to.toLowerCase(),
     value: step.value,
@@ -183,4 +189,15 @@ function canonicalStep(step: ExecutionStep) {
     }),
     ...(step.nonce === undefined ? {} : { nonce: step.nonce }),
   };
+}
+
+/** Compact a surviving subset while preserving the meaning of its dependency positions. */
+export function selectExecutionSteps(steps: readonly ExecutionStep[], positions: readonly number[]): ExecutionStep[] {
+  return positions.map((n) => {
+    const step = steps[n - 1]!;
+    if (!step.dependsOn) return step;
+    const dependsOn = step.dependsOn.map((parent) => positions.indexOf(parent) + 1);
+    if (dependsOn.includes(0)) throw new Error('An executable step lost its prerequisite');
+    return { ...step, dependsOn };
+  });
 }

@@ -29,8 +29,6 @@ export interface RunnerDependencies {
   readonly api: ExecutionApi;
   readonly wallet: WalletPort;
   readonly pending: PendingHashStore;
-  /** Resolves with the first ticket update (current or future) that matches. */
-  readonly waitFor: (predicate: (update: TicketUpdate) => boolean) => Promise<TicketUpdate | undefined>;
   /** May become aborted when the review screen closes. A wallet response already in flight is still reported. */
   readonly reviewSignal?: AbortSignal;
   /** Progress for the screen. */
@@ -87,6 +85,7 @@ export function pendingKey(ticketId: string, stepIndex: number): string {
 export async function runTicket(start: TicketUpdate, deps: RunnerDependencies): Promise<RunnerOutcome> {
   const { api, wallet, pending } = deps;
   const progress = deps.onProgress ?? (() => undefined);
+  const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
   let current = start;
   const ticketId = current.ticket.id;
 
@@ -110,6 +109,18 @@ export async function runTicket(start: TicketUpdate, deps: RunnerDependencies): 
     const stepIndex = nextRequest.stepIndex;
     const request = ticket.transactionRequests[stepIndex - 1];
     if (!request) return { outcome: 'refused', code: 'invalid_state', ticket };
+    const parents = request.dependsOn ?? [];
+    if (parents.some((parent) => !current.steps.some((step) => step.stepIndex === parent && step.status === 'confirmed'))) {
+      if (deps.reviewSignal?.aborted) return { outcome: 'paused' };
+      if (Date.now() >= ticket.expiresAt) return { outcome: 'refused', code: 'ticket_expired', ticket };
+      const submitted = current.steps.find((step) => parents.includes(step.stepIndex) && step.status === 'submitted');
+      if (!submitted?.txHash) return { outcome: 'refused', code: 'step_pending', ticket };
+      progress({ phase: 'confirming', stepIndex: submitted.stepIndex, txHash: submitted.txHash as Hex });
+      // The shared job outlives its React view. Read the persisted state on the next loop;
+      // a view-owned event waiter can disappear while MetaMask is open or during navigation.
+      await sleep(1_000);
+      continue;
+    }
     const key = pendingKey(ticketId, stepIndex);
     const recorded = current.steps.find((step) => step.stepIndex === stepIndex && step.status === 'submitted');
     const claiming = current.steps.find((step) => step.stepIndex === stepIndex && step.status === 'claiming');

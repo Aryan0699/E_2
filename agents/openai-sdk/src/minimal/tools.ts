@@ -10,11 +10,11 @@ import { reviewPacket } from './reviewer.js';
 // Existing registry names; the agent adapter supplies its own queue-facing contract.
 export const DEFAULT_TOOLS = [
   "read_chain", "lookup_token", "get_abi", "get_sol_code", "fiat_fetch",
-  "build_txn", "build_smart_txn", "reference_calculator", "resolve", "extract",
+  "build_txn", "build_smart_txn", "swap_tokens", "reference_calculator", "resolve", "extract",
   "propose_transaction", "simulate_transaction", "simulation_result", "execution_status", "execution_transactions",
 ] as const;
 export const PREPARE_TOOLS = new Set(["propose_transaction", "simulate_transaction", "execute_txn"]);
-const BUILD_TOOLS = new Set(["build_txn", "build_smart_txn"]);
+const BUILD_TOOLS = new Set(["build_txn", "build_smart_txn", "swap_tokens"]);
 const MAX_QUEUED_TRANSACTIONS = 10;
 type Content = Awaited<ReturnType<MCPServer["callTool"]>>;
 export interface Observation { tool: string; result: unknown; failed: boolean }
@@ -142,6 +142,7 @@ export function turnTools(opts: {
       const tools = (await server.listTools()).filter((t) => allowed.has(t.name)).map((t) => {
       if (BUILD_TOOLS.has(t.name)) return { ...t, description: t.name === "build_txn"
         ? "Build and queue one unsigned native ETH transfer. value is decimal ETH or its saved placeholder. Returns only status queued and queuedCount; transaction data stays private. Does not simulate, propose, sign or send."
+        : t.name === 'swap_tokens' ? t.description
         : "Build and queue one unsigned contract call. Use verified function types and parameter_tags aligned with parameters. Returns only status queued and queuedCount; calldata, call annotations and values stay private. Does not simulate, propose, sign or send." };
       if (!PREPARE_TOOLS.has(t.name)) return t;
       return { ...t,
@@ -168,11 +169,23 @@ export function turnTools(opts: {
         if (disposed) return toolError("CANCELLED", "The request stopped; no transaction was queued.");
         const receipt = object(contentValue(content));
         if (receipt.error) return content;
-        const step = transactionStep(name, receipt);
-        if (!step) return toolError("INVALID_BUILDER_RESULT", "The builder did not return a valid unsigned transaction. Nothing was queued.");
-        queue.push(step);
-        items.push({ itemId: randomUUID(), position: items.length + 1, tool: name, input: structuredClone(buildInput), transaction: step });
-        return resultContent({ status: "queued", queuedCount: queue.length });
+        const parsed = name === 'swap_tokens' ? ExecutionStepSchema.array().min(1).max(3).safeParse(receipt.steps) : undefined;
+        const single = name === 'swap_tokens' ? null : transactionStep(name, receipt);
+        const built = parsed?.success ? parsed.data : single ? [single] : null;
+        if (!built) return toolError("INVALID_BUILDER_RESULT", "The builder did not return valid unsigned transactions. Nothing was queued.");
+        if (queue.length + built.length > MAX_QUEUED_TRANSACTIONS) return toolError('QUEUE_FULL', 'These approvals and swap exceed the 10-transaction request limit. Nothing from this build was queued.');
+        const offset = queue.length;
+        for (let i = 0; i < built.length; i++) {
+          const step = built[i]!;
+          if (step.dependsOn?.some((parent) => parent > i)) return toolError('INVALID_BUILDER_RESULT', 'Invalid construction dependency. Nothing was queued.');
+        }
+        for (const builtStep of built) {
+          const step = { ...builtStep, ...(builtStep.dependsOn ? { dependsOn: builtStep.dependsOn.map((n) => n + offset) } : {}) };
+          queue.push(step);
+          items.push({ itemId: randomUUID(), position: items.length + 1, tool: name, input: structuredClone(buildInput), transaction: step,
+            ...(name === 'swap_tokens' ? { quote: structuredClone(object(receipt.quote)) } : {}) });
+        }
+        return resultContent({ status: "queued", queuedCount: queue.length, ...(name === 'swap_tokens' ? { addedCount: built.length, slippageBps: object(receipt.quote).slippageBps } : {}) });
       }
       if (PREPARE_TOOLS.has(name)) {
         if (args && Object.keys(args).some((key) => workflow || key !== 'mode')) return toolError("INVALID_INPUT", "Call this tool with {}. Transactions come from the private build queue; the host supplies wallet and chain.");
@@ -241,7 +254,7 @@ export function turnTools(opts: {
               try {
                 const result = workflow.execute(attemptId);
                 execution = { ...result };
-                opts.observations.push({ tool: 'execute_txn', result: { ...result, review }, failed: false });
+                opts.observations.push({ tool: 'execute_txn', result: { ...result, review, swapSlippageBps: [...new Set(items.flatMap((item) => item.quote ? [item.quote.slippageBps] : []))] }, failed: false });
                 clear();
                 opts.onTrace?.({ kind: 'ticket', label: host.executionMode === 'autopay' ? 'Reviewed transactions ready for Autopay' : 'Reviewed transactions ready for wallet confirmation', status: 'running', ticketId: result.ticketId });
                 opts.onTicket?.(result.ticketId, host.executionMode ?? 'wallet');
@@ -256,7 +269,7 @@ export function turnTools(opts: {
             executableCount: packet.executableCount, review, ...(review.decision === 'cannot_proceed' ? { error: { code: 'INTENT_REVIEW_CANNOT_PROCEED' }, message: review.findings.join(' ') } : {}), droppedSteps: record.final.droppedSteps?.map((item) => ({ stepIndex: item.stepIndex, reasonCode: item.reasonCode })) ?? r.droppedSteps ?? [], simulation: r.simulation ?? {},
             outcomes: packet.items.map(({ position, outcome }) => ({ position, ...outcome })),
             ...('reasonCode' in record.result ? { reasonCode: record.result.reasonCode } : {}),
-            maximumGasCostWei: packet.maximumGasCostWei });
+            maximumGasCostWei: packet.maximumGasCostWei, swapSlippageBps: [...new Set(items.flatMap((item) => item.quote ? [item.quote.slippageBps] : []))] });
         }
         if (PREPARE_TOOLS.has(name) && !["awaiting_signature", "simulation_passed"].includes(String(r.status))) preparationStopped = true;
         return content;
@@ -289,6 +302,7 @@ export function turnTools(opts: {
           if (BUILD_TOOLS.has(name) && callId && cachedByCallId.has(callId)) return cachedByCallId.get(callId)!;
           if (BUILD_TOOLS.has(name)) {
             const fields = name === 'build_txn' ? ['to', 'value']
+              : name === 'swap_tokens' ? ['tokenIn', 'tokenOut', 'amountIn', 'slippageBps']
               : ['to', 'value', 'function_name', 'input_types', 'output_types', 'parameters', 'parameter_tags'];
             buildInput = structuredClone(Object.fromEntries(fields.filter((key) => args && key in args).map((key) => [key, args![key]])));
           }

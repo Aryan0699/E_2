@@ -20,6 +20,7 @@ export const FINAL_STATUSES: ReadonlySet<TicketStatus> = new Set(['partially_suc
 /** contracts/transaction-request.schema.json */
 export interface TransactionRequest {
   readonly stepIndex: number;
+  readonly dependsOn?: readonly number[];
   readonly chainId: number;
   readonly from: string;
   readonly to: string;

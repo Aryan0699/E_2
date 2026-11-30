@@ -10,6 +10,7 @@ export interface SkippedParameterCheck {
 export interface TaggedCallAnalysis {
   readonly recipients: string[];
   readonly spending: { asset: { kind: 'erc20'; token: string }; amount: string }[];
+  readonly approvals?: { asset: { kind: 'erc20'; token: string }; amount: string }[];
   readonly skipped: SkippedParameterCheck[];
 }
 
@@ -25,6 +26,28 @@ export function analyzeTaggedCall(step: ContractCallStep): TaggedCallAnalysis {
     return result;
   }
   const args = decodeAnnotatedCall(step.call, step.data);
+  if (step.call.function_name === 'exactInputSingle'
+    && step.call.input_types.join(',') === '(address,address,uint24,address,uint256,uint256,uint160)'
+    && step.call.parameter_tags.join(',') === 'swap_exact_input_single') {
+    const tuple = args[0] as readonly unknown[];
+    const token = String(tuple[0]).toLowerCase();
+    const amount = String(tuple[4]);
+    const recipient = String(tuple[3]).toLowerCase();
+    if (!/^0x[0-9a-f]{40}$/.test(token) || !/^[1-9][0-9]*$/.test(amount)) throw new Error('Invalid swap input');
+    result.recipients.push(recipient);
+    if (BigInt(step.value) > 0n) {
+      if (step.value !== amount) throw new Error('Native swap value must equal amountIn');
+    } else result.spending.push({ asset: { kind: 'erc20', token }, amount });
+    return result;
+  }
+  if (step.call.function_name === 'approve' && step.call.input_types.join(',') === 'address,uint256'
+    && step.call.parameter_tags.join(',') === 'spender_address,approval_amount') {
+    const amount = String(args[1]);
+    if (amount === '0') return result;
+    result.recipients.push(String(args[0]).toLowerCase());
+    // An allowance is bounded per transaction, but is not another outgoing token transfer.
+    return { ...result, approvals: [{ asset: { kind: 'erc20', token: step.to.toLowerCase() }, amount }] };
+  }
   const assets: string[] = [];
   const amounts: string[] = [];
   step.call.parameter_tags.forEach((tag, i) => {

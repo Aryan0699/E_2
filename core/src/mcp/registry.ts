@@ -9,6 +9,7 @@ import { getSolCode, GetSolCodeSchema } from "./mcp_tools/get_sol_code.js";
 import { resolveMcp, ResolveMcpSchema } from "./mcp_tools/resolve.js";
 import { fiatFetch, FiatFetchSchema } from "./mcp_tools/fiat_fetch.js";
 import { lookupTokenMcp, LookupTokenSchema } from "./mcp_tools/lookup_token.js";
+import { swapTokens, SwapTokensSchema } from './mcp_tools/swap_tokens.js';
 import { referenceCalculator, ReferenceCalculatorSchema } from "./mcp_tools/reference_calculator.js";
 import { getAbi, GetAbiSchema } from "./mcp_tools/get_abi.js";
 import { readChain, ReadChainSchema, READ_CHAIN_DESCRIPTION } from "./mcp_tools/read_chain.js";
@@ -19,6 +20,12 @@ import { simulationResult, SimulationResultSchema } from "./mcp_tools/simulation
 import { executionTransactions, ExecutionTransactionsSchema } from "./mcp_tools/execution_transactions.js";
 
 export const tools: ToolDef[] = [
+  defineTool({
+    name: 'swap_tokens', usesDb: true,
+    description: 'Build and queue a Uniswap V3 exact-input single-hop swap using a live on-chain quote. Supply registered token symbols, amountIn as an exact decimal string or saved number reference, and optional slippageBps (default 50 = 0.5%, maximum 500). Supports ETH input and ERC-20 input/output; native ETH output and multi-hop are unsupported. Adds exact token approval first if required. Returns only a queue receipt in chat. After all builds call simulate_transaction({}); the existing host reviews and publishes eligible send requests. Never signs or broadcasts.',
+    inputSchema: SwapTokensSchema.shape,
+    handler: swapTokens,
+  }),
   defineTool({
     name: "build_txn",
     usesDb: true, // looks up or writes app data; aborts are recorded in tool_aborts
@@ -78,7 +85,7 @@ export const tools: ToolDef[] = [
     description:
       "Looks up the verified contract address and decimals of a well-known token by symbol and chain id " +
       "(e.g. USDC on 1 or 11155111). Use it for every token named by symbol instead of writing an address " +
-      "yourself. Returns JSON with 'address', 'decimals', 'chain_id'. Unknown tokens return ASSET_NOT_FOUND. Read-only.",
+      "yourself. Also resolves SWAPROUTER02, QUOTERV2, and UNISWAP_V3_FACTORY by chain; contract results omit decimals. Unknown entries return ASSET_NOT_FOUND. Read-only.",
     inputSchema: LookupTokenSchema.shape,
     handler: lookupTokenMcp,
   }),

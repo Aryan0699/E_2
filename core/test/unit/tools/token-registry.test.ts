@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { getAddress } from 'viem';
 
-import { lookupToken, TOKENS } from '../../../src/mcp/mcp_tools/lookup_token.js';
+import { lookupToken, lookupTokenMcp, SWAP_CONTRACTS, TOKENS } from '../../../src/mcp/mcp_tools/lookup_token.js';
 import { ToolError } from '../../../src/mcp/utils/errors.js';
 
 test('every registry address is EIP-55 and unique per chain', () => {
@@ -22,5 +22,15 @@ test('looks up by symbol (case-insensitive) and chain', () => {
 test('unknown token or chain → ASSET_NOT_FOUND, never a guess', () => {
   for (const [s, c] of [['PEPE', 1], ['USDC', 137]] as const) {
     assert.throws(() => lookupToken(s, c), (e) => e instanceof ToolError && e.code === 'ASSET_NOT_FOUND' && /Do not guess/.test(e.hint ?? ''));
+  }
+});
+
+test('looks up checksummed swap contracts without token decimals', async () => {
+  for (const contract of SWAP_CONTRACTS) {
+    assert.equal(getAddress(contract.address), contract.address);
+    const result = await lookupTokenMcp({ symbol: contract.symbol.toLowerCase(), chain_id: contract.chainId });
+    assert.equal(result.address, contract.address);
+    assert.equal(result.chain_id, contract.chainId);
+    assert.equal('decimals' in result, false);
   }
 });
