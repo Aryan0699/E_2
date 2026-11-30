@@ -43,6 +43,9 @@ export class StdioToolProvider implements ToolProvider {
       // The child compiles TypeScript via tsx on start (the SDK's 5 s default is too tight on cold starts), and
       // contract builds call an LLM and a compiler inside one tool call.
       clientSessionTimeoutSeconds: Number(process.env.MCP_CLIENT_TIMEOUT_SECONDS) || 180,
+      // callTool ignores the session timeout above and defaults to 60 s, which cancelled long contract builds.
+      // Effectively unbounded (24 h; setTimeout caps at ~24.8 d). The user's Stop button still aborts via the abort signal.
+      timeout: Number(process.env.MCP_TOOL_TIMEOUT_MS) || 24 * 60 * 60 * 1000,
       env: { ...keyringEnv, ...opts.env },
       ...(toolFilter ? { toolFilter } : {}),
     });

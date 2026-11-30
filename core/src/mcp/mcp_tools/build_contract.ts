@@ -28,6 +28,8 @@ const StandardSpecSchema = ContractSpecSchema.extend({ contract_type: z.enum(CON
 export const BuildStandardContractSchema = z.object({
   chainId: ChainId,
   spec: StandardSpecSchema.optional(),
+  /** A request outside the OpenZeppelin catalog is generated as a custom job; poll it through this tool with the jobId. */
+  jobId: JobId,
   _host: HostArg,
 }).strict();
 
@@ -96,9 +98,12 @@ function unresolvedSpec(unresolved: Record<string, unknown> | null): ContractSpe
 export async function buildStandardContractTool(input: z.infer<typeof BuildStandardContractSchema>, ctx: ToolContext = {}): Promise<BuildResult> {
   const parsed = BuildStandardContractSchema.safeParse(input);
   if (!parsed.success) throw invalidInput(parsed.error);
-  if (!parsed.data.spec) throw new ToolError('INVALID_INPUT', 'spec is required.');
+  if (!parsed.data.spec && !parsed.data.jobId) throw new ToolError('INVALID_INPUT', 'spec is required unless jobId is given.');
   const c = await context(parsed.data._host);
   throwIfAborted(ctx.signal);
+  // The router can send a standard request to custom generation: its follow-up poll arrives here with only the jobId.
+  if (parsed.data.jobId) return pollRagJob({ jobId: parsed.data.jobId, userId: c.userId, owner: c.owner }, c.rt.deps);
+  if (!parsed.data.spec) throw new ToolError('INVALID_INPUT', 'spec is required.');
   const unresolved = unresolvedSpec(c.unresolved);
   return buildContract({
     mode: 'llm_judge', tool: 'standard', chainId: parsed.data.chainId, owner: c.owner, userId: c.userId, sessionId: c.sessionId,

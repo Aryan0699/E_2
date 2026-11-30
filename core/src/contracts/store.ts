@@ -52,6 +52,14 @@ export function getArtifact(id: string, userId: string): ArtifactRecord | null {
   return row ? fromRow(row) : null;
 }
 
+/** The caller's most recently generated contract, optionally limited to one chat session. Only the owner's. */
+export function getLatestArtifact(userId: string, sessionId?: string): ArtifactRecord | null {
+  const row = sessionId
+    ? queryOne<ArtifactRow>('SELECT * FROM contract_artifacts WHERE user_id = ? AND session_id = ? ORDER BY created_at DESC LIMIT 1', [userId, sessionId])
+    : queryOne<ArtifactRow>('SELECT * FROM contract_artifacts WHERE user_id = ? ORDER BY created_at DESC LIMIT 1', [userId]);
+  return row ? fromRow(row) : null;
+}
+
 /** The artifact whose deploy plan creates this address (used by the simulator probe). */
 export function findArtifactByCreatedAddress(address: string): ArtifactRecord | null {
   const needle = `%"creates":"${address.toLowerCase()}"%`;

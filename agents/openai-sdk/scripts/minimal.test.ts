@@ -8,7 +8,7 @@ import type { ChatHost, ReferenceGate } from "../../../core/src/chat/agent-runti
 import { InMemoryStateStore } from "../src/adapters/in-memory-store.js";
 import { LocalSqliteStore } from "../src/adapters/local-sqlite-store.js";
 import { createWalletAgent, interpretReply, modelInput, type WalletAgent, type WalletInput } from "../src/minimal/agent.js";
-import { contentValue, DEFAULT_TOOLS, object, turnTools, type Observation } from "../src/minimal/tools.js";
+import { contentValue, contractBuildInput, DEFAULT_TOOLS, object, turnTools, type Observation } from "../src/minimal/tools.js";
 import { createMinimalRuntime } from "../src/minimal/runtime.js";
 import { errorFields, toolResultFields } from "../src/flow-log.js";
 import './minimal-review.test.js';
@@ -563,4 +563,15 @@ test("real SDK builder output contains only an acknowledgement in subsequent mod
     assert.ok(!visible.includes("0xde0b6b3a7640000"));
     assert.ok(!visible.includes("1000000000000000000"));
   }
+});
+
+test("a contract poll keeps the original spec for the reviewer instead of replacing it with a bare jobId", () => {
+  const spec = { chainId: 11155111, name: "Hyperion", symbol: "hyp", description: "ERC20 with votes" };
+  assert.deepEqual(contractBuildInput({}, spec), spec);
+  assert.deepEqual(contractBuildInput(spec, { chainId: 11155111, jobId: "job-1" }), { ...spec, jobId: "job-1" });
+  // Nothing to preserve: the poll is recorded as given.
+  assert.deepEqual(contractBuildInput({}, { chainId: 11155111, jobId: "job-1" }), { chainId: 11155111, jobId: "job-1" });
+  // A new full spec replaces the old one.
+  const other = { chainId: 11155111, name: "Other", description: "x" };
+  assert.deepEqual(contractBuildInput(spec, other), other);
 });

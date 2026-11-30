@@ -1,4 +1,5 @@
 import { simulationRoutes } from './routes/simulation.routes.js';
+import { contractsRoutes } from './routes/contracts.routes.js';
 import cors from 'cors';
 import express, { type Express } from 'express';
 import type { Auth } from '../auth.js';
@@ -96,6 +97,8 @@ export function createApp(deps: AppDeps): Express {
   app.use(express.json({ limit: '32kb' }));
 
   app.use('/chat/simulations', simulationRoutes(deps.auth));
+  // Generated smart contract source (from contract_artifacts), for the chat's "Contract code" button.
+  app.use('/contracts', contractsRoutes(deps.auth));
   app.use('/health', healthRoutes({ firewall: deps.firewall }));
   app.use(
     '/auth',

@@ -9,7 +9,31 @@ import {
   User,
   MessageSquare,
   SquarePen,
+  FileCode,
 } from "lucide-react";
+import { ApiError, request } from "../services/apiClient";
+
+/** GET /contracts/latest: a generated contract's stored source files (contract_artifacts.sources_json). */
+interface ContractSource {
+  readonly id: string;
+  readonly contractType: string;
+  readonly origin: "openzeppelin" | "rag";
+  readonly chainId: number;
+  readonly createdAt: number;
+  readonly sources: Record<string, string>;
+  /** Custom contracts only: vulnerability score and the automated tests that failed. */
+  readonly risk: null | {
+    readonly score: number;
+    readonly level: "low" | "medium" | "high";
+    readonly testsTotal: number;
+    readonly testsPassed: number;
+    readonly failedTests: readonly { name: string; meaning: string; severity: "high" | "medium" | "low" }[];
+    readonly securityFindings: readonly { impact: "High" | "Medium"; check: string; description: string }[];
+    readonly weaklyTestedFunctions: readonly string[];
+    readonly untestedRequirements: readonly string[];
+    readonly notes: readonly string[];
+  };
+}
 import type { Conversation } from "../types";
 import { useApp } from "../app/AppContext";
 import { parseCurrentRoute, navigateToChat } from "../app/router";
@@ -37,7 +61,8 @@ export function ChatView({ backend, account }: { backend: ChatBackend; account?:
     [error, setError] = useState(""),
     [failed, setFailed] = useState(""),
     [history, setHistory] = useState(false),
-    [progress, setProgress] = useState("");
+    [progress, setProgress] = useState(""),
+    [contract, setContract] = useState<{ loading?: boolean; error?: string; data?: ContractSource } | null>(null);
   // Chats whose messages are on screen (live: loaded when first opened; mock: always).
   const [loaded, setLoaded] = useState<ReadonlySet<string>>(new Set());
   const end = useRef<HTMLDivElement>(null);
@@ -232,8 +257,71 @@ export function ChatView({ backend, account }: { backend: ChatBackend; account?:
       inFlight.current = false;
     }
   }
+  async function showContract() {
+    if (!current) return;
+    setContract({ loading: true });
+    try {
+      const data = await request<ContractSource>(`/contracts/latest?sessionId=${encodeURIComponent(current)}`);
+      setContract({ data });
+    } catch (e) {
+      setContract({ error: e instanceof ApiError && e.status === 404 ? "No smart contract has been generated in this chat yet." : (e as Error).message });
+    }
+  }
   return (
     <div className="chat-page">
+      {contract && (
+        <Modal title={contract.data ? `Contract code: ${contract.data.contractType} (${contract.data.origin})` : "Contract code"} onClose={() => setContract(null)}>
+          {contract.loading && <Loading />}
+          {contract.error && <p className="warn">{contract.error}</p>}
+          {contract.data?.risk && (
+            <section className={contract.data.risk.level === "low" ? "notice" : "warn"} aria-label="Vulnerability report">
+              <p>
+                <strong>Vulnerability score: {contract.data.risk.score}/100 ({contract.data.risk.level} risk)</strong>
+                {" "}This is custom, unaudited, AI-generated code. The score is an estimate, not a safety guarantee.
+              </p>
+              <p>{contract.data.risk.testsPassed} of {contract.data.risk.testsTotal} automated tests passed.</p>
+              {contract.data.risk.failedTests.length > 0 && (
+                <>
+                  <p><strong>Failed tests</strong></p>
+                  <ul>
+                    {contract.data.risk.failedTests.map((t) => (
+                      <li key={t.name}>[{t.severity}] {t.meaning} <code>{t.name}</code></li>
+                    ))}
+                  </ul>
+                </>
+              )}
+              {contract.data.risk.securityFindings.length > 0 && (
+                <>
+                  <p><strong>Security scan findings</strong> (automated scanners can report false positives)</p>
+                  <ul>
+                    {contract.data.risk.securityFindings.map((f, i) => (
+                      <li key={`${f.check}-${i}`}>[{f.impact}] <code>{f.check}</code> {f.description}</li>
+                    ))}
+                  </ul>
+                </>
+              )}
+              {contract.data.risk.weaklyTestedFunctions.length > 0 && (
+                <p>Weakly tested (removing a check went unnoticed): {contract.data.risk.weaklyTestedFunctions.join(", ")}</p>
+              )}
+              {contract.data.risk.untestedRequirements.length > 0 && (
+                <p>Requirements without a test: {contract.data.risk.untestedRequirements.join(", ")}</p>
+              )}
+              {contract.data.risk.notes.map((n) => <p key={n}>{n}</p>)}
+              <p>You will be asked to approve or reject the deployment after the simulation.</p>
+            </section>
+          )}
+          {contract.data &&
+            Object.entries(contract.data.sources).map(([file, source]) => (
+              <div key={file} className="contract-source">
+                <div className="row">
+                  <strong>{file}</strong>
+                  <button type="button" className="text-button" onClick={() => void navigator.clipboard?.writeText(source)}>Copy</button>
+                </div>
+                <pre style={{ maxHeight: "60vh", overflow: "auto", whiteSpace: "pre", fontSize: 12 }}><code>{source}</code></pre>
+              </div>
+            ))}
+        </Modal>
+      )}
       <header className="chat-header">
         <div>
           <h1>Wallet assistant</h1>
@@ -247,6 +335,15 @@ export function ChatView({ backend, account }: { backend: ChatBackend; account?:
             onClick={() => setHistory(true)}
           >
             <History size={20} />
+          </button>
+          <button
+            className="icon-button"
+            aria-label="Contract code"
+            title="Show the smart contract code generated in this chat"
+            disabled={!current}
+            onClick={() => void showContract()}
+          >
+            <FileCode size={20} />
           </button>
           <button className="new-chat" disabled={busy} onClick={newChat}>
             <SquarePen size={17} />

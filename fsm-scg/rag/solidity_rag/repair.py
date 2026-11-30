@@ -269,5 +269,12 @@ def slither_findings(source: str, impacts: tuple[str, ...] = ("High", "Medium"),
         if not report.exists():
             return None
         detectors = (json.loads(report.read_text(encoding="utf-8")).get("results") or {}).get("detectors", [])
+    def in_generated_source(detector: dict[str, Any]) -> bool:
+        # Findings located only in imported OpenZeppelin code (e.g. Math.mulDiv) are not the generated
+        # contract's fault and cannot be repaired by the LLM; keep a finding if any element is in Contract.sol.
+        files = [(e.get("source_mapping") or {}).get("filename_relative", "") for e in detector.get("elements", [])]
+        files = [f for f in files if f]
+        return not files or any(Path(f).name == "Contract.sol" for f in files)
+
     return [{"check": d["check"], "impact": d.get("impact", ""), "description": " ".join(d.get("description", "").split())[:400]}
-            for d in detectors if d.get("impact") in impacts]
+            for d in detectors if d.get("impact") in impacts and in_generated_source(d)]

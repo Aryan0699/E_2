@@ -198,8 +198,8 @@ export function ExecutionPanel({
           </dl>
           {simulation.simulation.intentChecks && simulation.simulation.intentChecks.length > 0 && (
             simulation.simulation.intentChecks.every((check) => check.passed)
-              ? <p className="notice">The simulated contract matches your request ({simulation.simulation.intentChecks.length} checks passed).</p>
-              : <p className="warn">The simulated contract does NOT match your request: {simulation.simulation.intentChecks.filter((c) => !c.passed).map((c) => c.id).join(', ')}.</p>
+              ? <p className="notice">{simulation.simulation.intentChecks.length} intent tests passed: checked that the deployed contract is in accordance with what you asked for.</p>
+              : <p className="warn">{simulation.simulation.intentChecks.filter((c) => c.passed).length} of {simulation.simulation.intentChecks.length} intent tests passed. The deployed contract is NOT in accordance with what you asked for: {simulation.simulation.intentChecks.filter((c) => !c.passed).map((c) => c.id).join(', ')}.</p>
           )}
           {!simulation.simulation.balanceChangesExplained && (
             <p className="warn">Your balances moved in a way the steps do not explain. Read the notes below carefully.</p>

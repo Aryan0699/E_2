@@ -1,0 +1,44 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+import { buildRiskReport, describeFailedTest } from '../../../src/contracts/risk.js';
+
+test('a clean custom contract still carries the baseline risk of unaudited code', () => {
+  const r = buildRiskReport({ tests: { total: 10, failed: [] }, mutation: { surviving_in_functions: [] } });
+  assert.equal(r.score, 10);
+  assert.equal(r.level, 'low');
+  assert.equal(r.testsPassed, 10);
+});
+
+test('failed tests that should have refused something weigh most', () => {
+  const r = buildRiskReport({ tests: { total: 10, failed: ['test_perm_mint_stranger_reverts', 'testFuzz_stranger_withdraw'] }, mutation: { surviving_in_functions: ['mint'] } }, ['R2']);
+  assert.equal(r.level, 'high');
+  assert.equal(r.failedTests.length, 2);
+  assert.ok(r.failedTests.every((t) => t.severity === 'high'));
+  assert.deepEqual(r.weaklyTestedFunctions, ['mint']);
+  assert.deepEqual(r.untestedRequirements, ['R2']);
+});
+
+test('the score is bounded and a run with no tests is penalised', () => {
+  const many = Array.from({ length: 30 }, (_, i) => `test_forbidden_x${i}_stranger`);
+  assert.ok(buildRiskReport({ tests: { total: 30, failed: many } }).score <= 100);
+  const none = buildRiskReport({});
+  assert.ok(none.notes.includes('No tests ran.'));
+  assert.equal(none.score, 30);
+});
+
+test('test names are explained in plain words', () => {
+  assert.match(describeFailedTest('test_perm_transfer_tokenholder_succeeds').meaning, /tokenholder.*transfer/);
+  assert.equal(describeFailedTest('test_perm_mint_stranger_reverts').severity, 'high');
+});
+
+test('scanner findings are scored, listed and stripped of temp-file paths', () => {
+  const r = buildRiskReport({
+    tests: { total: 8, failed: [] },
+    slither: { findings: [{ impact: 'High', check: 'uninitialized-state', description: 'Hyperion._balanceCheckpoints (artifacts/tmp_slither/tmpab/Contract.sol#24) is never initialized.' }, { impact: 'Low', check: 'x', description: 'ignored' }] },
+  });
+  assert.equal(r.securityFindings.length, 1);
+  assert.ok(!r.securityFindings[0]!.description.includes('tmp_slither'));
+  assert.equal(r.score, 30); // 10 baseline + 20 for one High finding
+  assert.equal(r.level, 'medium');
+});

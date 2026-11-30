@@ -13,7 +13,7 @@ def main() -> int:
     parser.add_argument("--config", default="configs/retrieval.yaml")
     parser.add_argument("--rebuild", action="store_true", help="drop the collection and re-embed everything")
     args = parser.parse_args()
-    print(json.dumps(build_index(config=args.config, rebuild=args.rebuild), indent=2, default=str))
+    print(json.dumps(build_index(config_path=args.config, rebuild=args.rebuild), indent=2, default=str))
     return 0
 
 

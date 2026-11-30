@@ -14,6 +14,18 @@ export const DEFAULT_TOOLS = [
   "build_txn", "build_smart_txn", "build_standard_contract", "build_custom_contract", "reference_calculator", "resolve", "extract",
   "propose_transaction", "simulate_transaction", "simulation_result", "execution_status", "execution_transactions",
 ] as const;
+/**
+ * The input recorded for a queued contract. A poll call ({chainId, jobId}) must not replace the spec from the call that
+ * started the build: the reviewer compares this input (name, symbol, features, values) with the user's request, and a bare
+ * jobId made it reject a correct contract and force a second, minutes-long generation.
+ */
+export function contractBuildInput(previous: Record<string, unknown>, args: unknown): Record<string, unknown> {
+  const next = structuredClone((args && typeof args === "object" ? args : {}) as Record<string, unknown>);
+  const isPoll = typeof next.jobId === "string" && Object.keys(next).every((key) => key === "chainId" || key === "jobId");
+  if (isPoll && Object.keys(previous).some((key) => key !== "chainId" && key !== "jobId")) return { ...previous, jobId: next.jobId };
+  return next;
+}
+
 export const PREPARE_TOOLS = new Set(["propose_transaction", "simulate_transaction", "execute_txn"]);
 const BUILD_TOOLS = new Set(["build_txn", "build_smart_txn"]);
 /** Design a contract; a built one is queued as its deploy steps, like any other builder. */
@@ -172,7 +184,11 @@ export function turnTools(opts: {
         return resultContent({
           status: "queued", queuedCount: queue.length, artifactId: built.artifactId, origin: built.origin, contractType: built.contractType,
           features: built.features, upgradeable: built.upgradeable, deploySteps: steps.length,
-          next: "The contract is queued for deployment. Briefly note what will be created, then call simulate_transaction({}) after any other builds. Do not call propose_transaction.",
+          ...(built.risk ? { risk: built.risk } : {}),
+          next: "The contract is queued for deployment. " + (typeof built.risk === "object" && built.risk !== null
+            ? "BEFORE simulating, tell the user the vulnerability score (risk.score out of 100, risk.level) and list every entry in risk.failedTests by its meaning (or say all tests passed) and every entry in risk.securityFindings by impact and check (or say the scan found nothing; note scanners can report false positives); say it is custom, unaudited AI-generated code and the score is not a safety guarantee; say they can open the Contract code button in the chat header to read it, and that after simulation they will be asked to approve or reject the deployment. "
+            : "Briefly note what will be created, ") +
+            "Then call simulate_transaction({}) after any other builds. Do not call propose_transaction.",
         });
       }
       if (BUILD_TOOLS.has(name)) {
@@ -290,7 +306,7 @@ export function turnTools(opts: {
               : ['to', 'value', 'function_name', 'input_types', 'output_types', 'parameters', 'parameter_tags'];
             buildInput = structuredClone(Object.fromEntries(fields.filter((key) => args && key in args).map((key) => [key, args![key]])));
           }
-          if (CONTRACT_TOOLS.has(name)) buildInput = structuredClone(args ?? {});
+          if (CONTRACT_TOOLS.has(name)) buildInput = contractBuildInput(buildInput, args);
           return scoped.callTool(name, args, meta, options);
         };
         // Reserve order before placeholder resolution, which can itself be asynchronous.

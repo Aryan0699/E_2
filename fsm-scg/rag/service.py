@@ -1,6 +1,6 @@
 """Local custom-contract job service for core (standard library HTTP only).
 
-    uv run python service.py            (or .venv/Scripts/python service.py)
+    uv run python service.py            (or n)
 
 Env: RAG_SERVICE_TOKEN (required), RAG_SERVICE_HOST (loopback only, default 127.0.0.1), RAG_SERVICE_PORT (8765),
 OZ_NODE_MODULES (default ../../core/node_modules). Groq/Pinecone keys come from .env as for the experiments.
