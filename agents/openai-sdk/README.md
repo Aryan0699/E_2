@@ -1,5 +1,7 @@
 # OpenAI SDK wallet agent
 
+Current architecture, flows, setup and pending work: [implementation handover](../../docs/implementation-handover.md).
+
 Core runs the single-agent wallet runtime in [src/minimal](src/minimal/README.md).
 From the repository root, start the backend with:
 

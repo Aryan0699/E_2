@@ -2,6 +2,7 @@ import { SimulateTransactionSchema, simulateTransaction } from "./mcp_tools/simu
 // registry.ts
 // Every tool the server exposes. To add a tool, add one defineTool(...) entry.
 
+import { toBaseUnits, ToBaseUnitsSchema } from './mcp_tools/to_base_units.js';
 import { defineTool, type ToolDef } from "./define_tool.js";
 import { buildTxn, BuildTxnSchema } from "./mcp_tools/build_txn.js";
 import { buildSmartTxn, BuildSmartTxnSchema } from "./mcp_tools/build_smart_txn.js";
@@ -90,15 +91,22 @@ export const tools: ToolDef[] = [
     handler: lookupTokenMcp,
   }),
   defineTool({
+    name: 'to_base_units', usesDb: true,
+    description: 'Convert a whole-token decimal amount or saved numeric reference to exact integer base units. Supply asset as ETH, a registered token symbol or an ERC-20 contract address/reference; decimals come from the registry or verified on-chain metadata, never model input. Returns a saved number reference and explicit unit/asset metadata, never the hidden amount. Use this reference directly in build_smart_txn atomic-unit parameters. Native build_txn and swap_tokens already take decimal amounts: do not pass base units to them. Rejects negative amounts, non-representable precision, overflow and double conversion. Calculator references with saved provenance are re-evaluated exactly from their source references.',
+    inputSchema: ToBaseUnitsSchema.shape,
+    handler: toBaseUnits,
+  }),
+  defineTool({
     name: "reference_calculator",
     usesDb: true, // looks up or writes app data; aborts are recorded in tool_aborts
     description:
       "Evaluates an arithmetic or comparison expression over references and raw numbers, " +
-      "e.g. <Placeholder_Number1> * 0.02808826, (<Placeholder_Number1> + <Placeholder_Number2>) * 10^18 or <Placeholder_Number1> >= <Placeholder_Number2>. " +
+      "e.g. <Placeholder_Number1> * 0.02808826 or <Placeholder_Number1> >= <Placeholder_Number2>. " +
       "Operands are <Placeholder_NumberN> placeholders (from the user's message or returned by earlier calls in this session) " +
       "or raw numbers copied exactly from tool results (e.g. an exchange rate) or fixed constants. " +
       "Always use the placeholder when the user's value is a placeholder; never invent numbers. Bare names are rejected. " +
       "Supports + - * / ^ and > >= < <= == != (comparisons give 1 or 0). " +
+      "Arithmetic is floating point: use to_base_units for exact token/wei conversion, never multiply by 10^decimals here. Already-converted base-unit references are rejected. " +
       "The result is saved, not returned as a number: returns JSON with 'reference' " +
       "(a new <Placeholder_NumberN> for the result) and 'expression' (the expression that was evaluated). " +
       "Use the returned placeholder in later calls or as another tool's argument, like any other placeholder.",

@@ -4,13 +4,13 @@ import type { ChatEvent, ChatHost, ReferenceGate } from "../../../../core/src/ch
 import { ExecutionStepSchema, type ExecutionStep } from "../../../../core/src/domain/execution-intent.js";
 import { withHostMeta, withReferenceGate } from "../adapters/resolving-mcp-server.js";
 import { errorFields, flowLog, toolResultFields } from "../flow-log.js";
-import { ReviewWorkflowError, referencesIn, type IntentReview, type QueuedItem, type TransactionWorkflow } from '../../../../core/src/transactions/intent-review.js';
+import { ReviewWorkflowError, referencesIn, type IntentReview, type QueuedItem, type ReferenceOrigin, type TransactionWorkflow } from '../../../../core/src/transactions/intent-review.js';
 import { reviewPacket } from './reviewer.js';
 
 // Existing registry names; the agent adapter supplies its own queue-facing contract.
 export const DEFAULT_TOOLS = [
   "read_chain", "lookup_token", "get_abi", "get_sol_code", "fiat_fetch",
-  "build_txn", "build_smart_txn", "swap_tokens", "reference_calculator", "resolve", "extract",
+  "build_txn", "build_smart_txn", "swap_tokens", "to_base_units", "reference_calculator", "resolve", "extract",
   "propose_transaction", "simulate_transaction", "simulation_result", "execution_status", "execution_transactions",
 ] as const;
 export const PREPARE_TOOLS = new Set(["propose_transaction", "simulate_transaction", "execute_txn"]);
@@ -300,6 +300,10 @@ export function turnTools(opts: {
           const callId = typeof rawId === 'string' ? rawId : undefined;
           if (BUILD_TOOLS.has(name) && callId && cachedByCallId.has(callId)) return cachedByCallId.get(callId)!;
           if (BUILD_TOOLS.has(name)) {
+            const decimalAmount = name === 'swap_tokens' ? args?.amountIn : args?.value;
+            if (typeof decimalAmount === 'string' && workflow?.origins(referencesIn(decimalAmount)).some((origin) => origin.ref === decimalAmount && origin.tool === 'to_base_units')) {
+              return toolError('INVALID_INPUT', 'This field takes decimal ETH/token amounts, but the reference is already in base units. Use the original decimal reference here; use converted references only in contract atomic-unit parameters.');
+            }
             const fields = name === 'build_txn' ? ['to', 'value']
               : name === 'swap_tokens' ? ['tokenIn', 'tokenOut', 'amountIn', 'slippageBps']
               : ['to', 'value', 'function_name', 'input_types', 'output_types', 'parameters', 'parameter_tags'];
@@ -326,12 +330,13 @@ export function turnTools(opts: {
           // plant origin records merely by containing strings that look like future placeholders.
           const data = object(r.data);
           const generated = name === 'resolve' && r.status === 'SUCCESS' ? [r.placeholder]
-            : name === 'reference_calculator' ? [r.reference]
+            : name === 'reference_calculator' || name === 'to_base_units' ? [r.reference]
             : name === 'read_chain' && r.operation === 'account_read' ? [object(data.balance).raw]
             : name === 'read_chain' && r.operation === 'transaction_read' ? [object(data.transaction).value] : [];
           workflow.recordOrigins(generated.filter((ref): ref is string => typeof ref === 'string'
             && /^<Placeholder_(?:Number|Public_address)[1-9]\d*>$/.test(ref) && !inputRefs.includes(ref)).map((ref) => ({
             ref, tool: name, input: structuredClone(args ?? {}), inputRefs,
+            ...(name === 'to_base_units' && r.outputUnit === 'base_units' ? { output: { unit: 'base_units' as const, asset: object(r.asset) as unknown as NonNullable<ReferenceOrigin['output']>['asset'] } } : {}),
           })));
         }
         observations.push({ tool: name, result, failed });

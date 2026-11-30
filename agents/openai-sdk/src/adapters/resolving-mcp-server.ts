@@ -19,11 +19,11 @@ const HOST_KEY = "__wallet_agent_host";
 export const HOST_META_KEY = "wallet-agent/host";
 
 /**
- * Tools that resolve placeholders themselves (resolve and reference_calculator accept references,
+ * Tools that resolve placeholders themselves (resolve, to_base_units and reference_calculator accept references,
  * not their raw values). The gate must NOT rewrite their
  * arguments here; they still get the caller through withHostMeta, and their output is still masked.
  */
-export const SELF_RESOLVING_TOOLS: ReadonlySet<string> = new Set(["reference_calculator", "resolve"]);
+export const SELF_RESOLVING_TOOLS: ReadonlySet<string> = new Set(["reference_calculator", "to_base_units", "resolve"]);
 
 /** What travels with a call: who is calling, and which turn (the trace id). */
 interface CallHost {

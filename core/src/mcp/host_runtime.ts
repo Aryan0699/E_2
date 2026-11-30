@@ -27,6 +27,8 @@
 
 import { selectAutopayWallet } from '../autopay/autopay.reference-gate.js';
 import { autopayRepository } from '../autopay/autopay.repository.js';
+import { configureToBaseUnitsRuntime } from './mcp_tools/to_base_units.js';
+import { getReferenceOrigin, recordReferenceOrigins } from '../repositories/reference-origins.repository.js';
 import { configureSwapTokensRuntime } from './mcp_tools/swap_tokens.js';
 import { parseEther } from "viem";
 import { ConfigError, getConfig, loadConfig, setConfig, type AppConfig } from "../config/env.js";
@@ -188,6 +190,8 @@ export function configureHostRuntimes(options: HostRuntimeOptions = {}): HostRun
     gate: calculatorGate,
     saveNumberPlaceholder: calculatorGate.saveNumberPlaceholder,
     getHostScope: () => hostScope,
+    recordOrigin: (scope, origin) => recordReferenceOrigins(scope, [origin]),
+    getOrigin: getReferenceOrigin,
   });
 
   // extract sends its content to the Input Firewall (prompt-injection check, source 'EXTERNAL').
@@ -252,6 +256,10 @@ export function configureHostRuntimes(options: HostRuntimeOptions = {}): HostRun
   };
   const getChainId = () => resolveCallIdentity(fallback).chainId;
   configureSwapTokensRuntime({ getAccount, getChainId, getRpcUrl: (chainId) => config.execution.rpcUrls[chainId] });
+  configureToBaseUnitsRuntime({ gate: calculatorGate, saveNumberPlaceholder: calculatorGate.saveNumberPlaceholder,
+    getScope: () => hostScope, getChainId, getRpcUrl: (chainId) => config.execution.rpcUrls[chainId],
+    getOrigin: getReferenceOrigin, recordOrigin: (scope, origin) => recordReferenceOrigins(scope, [origin]),
+  });
 
   configureProposeTransactionRuntime(createProposeTransactionRuntime({
     orchestrator,

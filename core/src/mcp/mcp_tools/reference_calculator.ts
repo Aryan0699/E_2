@@ -8,6 +8,7 @@ import { formatCalcArg } from "../../chat/reference-gate.js";
 import type { ChatScope, ReferenceGate } from "../../chat/agent-runtime.js";
 import { ToolError, throwIfAborted } from "../utils/errors.js";
 import type { ToolContext } from "../define_tool.js";
+import { referencesIn, type ReferenceOrigin } from '../../transactions/intent-review.js';
 import { currentCallHost } from "../host_context.js";
 
 export const ReferenceCalculatorSchema = z.object({
@@ -38,6 +39,8 @@ export interface ReferenceCalculatorRuntime {
    * MCP_HOST_USER_ID / MCP_HOST_SESSION_ID. Undefined when not set.
    */
   getHostScope?(): ChatScope | undefined;
+  recordOrigin?(scope: ChatScope, origin: ReferenceOrigin): void;
+  getOrigin?(scope: ChatScope, reference: string): ReferenceOrigin | undefined;
 }
 
 let runtime: ReferenceCalculatorRuntime | undefined;
@@ -161,5 +164,18 @@ export async function referenceCalculator(args: z.infer<typeof ReferenceCalculat
       cause: new Error("no chat scope in _meta and MCP_HOST_USER_ID / MCP_HOST_SESSION_ID unset"),
     });
   }
-  return processReferenceExpression(args.expression, createDb(current, scope, ctx.signal));
+  // A converted integer must not be rounded again by this floating-point calculator.
+  throwIfAborted(ctx.signal);
+  for (const ref of referencesIn(args.expression)) {
+    throwIfAborted(ctx.signal);
+    let origin: ReferenceOrigin | undefined;
+    try { origin = current.getOrigin?.(scope, ref); }
+    catch { throw new ToolError('REFERENCE_LOOKUP_FAILED', 'The reference unit provenance could not be read.'); }
+    if (origin?.tool === 'to_base_units') throw new ToolError('INVALID_INPUT', 'Base-unit references cannot be processed by the floating-point calculator. Calculate with original decimal references first, then call to_base_units.');
+  }
+  const result = await processReferenceExpression(args.expression, createDb(current, scope, ctx.signal));
+  throwIfAborted(ctx.signal);
+  try { current.recordOrigin?.(scope, { ref: result.reference, tool: 'reference_calculator', input: { expression: args.expression }, inputRefs: referencesIn(args.expression) }); }
+  catch { throw new ToolError('RESULT_SAVE_FAILED', 'The calculation provenance could not be saved.'); }
+  return result;
 }

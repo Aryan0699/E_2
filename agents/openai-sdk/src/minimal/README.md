@@ -264,3 +264,10 @@ The optional [planner-assisted runtime](../planned/README.md) is selected with
 `npm run http:planned` from `core/`. `http:minimal` keeps this runtime. Neither
 runtime imposes a fixed transaction-count cap; existing payload/time/token and
 configured policy limits continue to apply.
+
+### Exact token amounts
+
+Use `to_base_units` for decimal token amounts needed by smart-call atomic-unit parameters.
+It verifies token decimals, saves an exact integer reference, and records provenance for
+review. Native/swap builders continue taking decimal amounts. The ordinary calculator
+remains floating point. See the [conversion contract](../../../../docs/exact-amount-conversion.md).

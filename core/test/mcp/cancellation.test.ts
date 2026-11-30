@@ -353,6 +353,7 @@ test("tools that use the database are marked usesDb", () => {
     "resolve",
     "simulate_transaction",
     "swap_tokens",
+    "to_base_units",
   ]);
 });
 

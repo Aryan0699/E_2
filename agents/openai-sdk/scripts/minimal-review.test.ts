@@ -332,6 +332,8 @@ test('gas comparisons support exact scientific notation and common exponent synt
   assert.equal(exactComparison('3.75356e13 / 1e18 <= 5e-5'), true);
   assert.equal(exactComparison('3.75356E13 / 10**18 > 1e-6'), true);
   assert.equal(exactComparison('9007199254740993e0 > 9007199254740992'), true);
+  assert.equal(exactComparison('9,007,199,254,740,993.000001 * 1e6 == 9007199254740993000001'), true);
+  assert.throws(() => exactComparison('9,00.1 < 2'));
   assert.throws(() => exactComparison('1e1000000 < 2'));
 });
 
@@ -404,4 +406,54 @@ test('a combined workflow preview passes scoped context to review and cannot pub
   const result = await agent.execute({ request: 'Prepare payment', history: [], clarifications: [], workflow: context, host, options: options() });
   assert.equal(workflow.executions, 0); assert.equal(result.status, 'completed');
   assert.deepEqual(packet?.workflow, context);
+});
+
+test('exact conversion preserves source references, reaches reviewer, and queues exact token calldata', async () => {
+  const { buildSmartTxn } = await import('../../../core/src/mcp/mcp_tools/build_smart_txn.js');
+  const workflow = new Workflow();
+  const contract = '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48';
+  const base = server();
+  let converted = false, sawReview = false;
+  const adapter = { ...base, async callTool(name: string, args: Record<string, unknown> | null) {
+    if (name === 'to_base_units') {
+      converted = true; assert.equal(args?.amount, '<Placeholder_Number1>');
+      return content({reference:'<Placeholder_Number9>',inputUnit:'token',outputUnit:'base_units',asset:{kind:'erc20',symbol:'USDC',address:contract,chainId:1,decimals:6,decimalsSource:'local_registry'}});
+    }
+    if (name === 'build_smart_txn') {
+      assert.equal((args?.parameters as string[])[1], '9007199254740993000001');
+      return content(await buildSmartTxn(args as Parameters<typeof buildSmartTxn>[0]));
+    }
+    return base.callTool(name,args);
+  } };
+  const references: ReferenceGate = { async resolveArgs(args) {
+    return {ok:true,args:JSON.parse(JSON.stringify(args).replaceAll('<Placeholder_Public_address1>',target).replaceAll('<Placeholder_Number9>','9007199254740993000001'))};
+  }, maskOutput: gate.maskOutput };
+  const agent = createWalletAgent({model:'test',maxTurns:6,references,server:adapter,allowedTools:DEFAULT_TOOLS,workflowFor:()=>workflow,
+    reviewInvoke:async (_reviewer,input)=>{
+      const serialized=JSON.stringify(input); assert.match(serialized,/to_base_units/); assert.match(serialized,/base_units/); assert.ok(!serialized.includes('9007199254740993000001')); sawReview=true;
+      return {finalOutput:JSON.stringify({...approve,mode:'dry_run'})};
+    },
+    invoke:async(builder)=>{
+      const tools=builder.mcpServers[0]!;
+      await call(tools,'to_base_units',{amount:'<Placeholder_Number1>',asset:'USDC'});
+      const badNative=object(await call(tools,'build_txn',{to:'<Placeholder_Public_address1>',value:'<Placeholder_Number9>'}));
+      assert.equal(object(badNative.error).code,'INVALID_INPUT');
+      await call(tools,'build_smart_txn',{to:contract,value:'0',function_name:'transfer',input_types:['address','uint256'],output_types:['bool'],parameters:['<Placeholder_Public_address1>','<Placeholder_Number9>'],parameter_tags:['recipient_address','amount_transferred']});
+      await call(tools,'simulate_transaction'); return final('simulation','Prepared');
+    },
+  });
+  const result=await agent.execute({request:'Prepare a USDC payment of <Placeholder_Number1>',history:[],clarifications:[],host,options:options()});
+  assert.equal(result.status,'completed'); assert.ok(converted && sawReview);
+  assert.equal(workflow.snapshots[0]?.items.length,1);
+  assert.equal(workflow.snapshots[0]?.origins.find(o=>o.tool==='to_base_units')?.input.amount,'<Placeholder_Number1>');
+});
+
+test('reviewer numeric checks expand exact unit-conversion provenance with the original decimal source', async () => {
+  const reviewer=createIntentReviewer({model:'test',references:{...gate,async resolveArgs(args){return {ok:true,args:{expression:String(args?.expression).replaceAll('<Placeholder_Number1>','0.1')}};}},
+    invoke:async(agent)=>{
+      assert.deepEqual(contentValue(await agent.mcpServers[0]!.callTool('reference_calculator',{expression:'<Placeholder_Number9> == 100000'})),{satisfied:true});
+      return {finalOutput:JSON.stringify(approve)};
+    },
+  });
+  await reviewer({referenceOrigins:[{ref:'<Placeholder_Number9>',tool:'to_base_units',input:{amount:'<Placeholder_Number1>',asset:'USDC'},inputRefs:['<Placeholder_Number1>'],output:{unit:'base_units',asset:{kind:'erc20',chainId:1,symbol:'USDC',decimals:6,decimalsSource:'local_registry'}}}]},host,new AbortController().signal);
 });

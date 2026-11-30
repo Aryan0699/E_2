@@ -1,3 +1,4 @@
+import { getReferenceOrigin, recordReferenceOrigins } from '../repositories/reference-origins.repository.js';
 import { enforceWorkflowLimits } from './workflow-limits.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { execute, query, queryOne, transaction } from '../db/index.js';
@@ -113,8 +114,7 @@ export function createReviewedExecution(host: ChatHost, taskId: string, options:
         [now(), id, taskId, host.userId, host.chatSessionId]);
     },
     recordOrigins(origins) {
-      transaction(() => { for (const origin of origins) execute(`INSERT INTO reference_origins (user_id, session_id, reference, origin_json)
-        VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING`, [host.userId, host.chatSessionId, origin.ref, JSON.stringify(origin)]); });
+      recordReferenceOrigins({ userId: host.userId, chatSessionId: host.chatSessionId }, origins);
     },
     origins(refs) {
       const result: ReferenceOrigin[] = [];
@@ -124,9 +124,8 @@ export function createReviewedExecution(host: ChatHost, taskId: string, options:
         const ref = pending.shift()!;
         if (seen.has(ref)) continue;
         seen.add(ref);
-        const row = queryOne<{ origin_json: string }>('SELECT origin_json FROM reference_origins WHERE user_id = ? AND session_id = ? AND reference = ?', [host.userId, host.chatSessionId, ref]);
-        if (!row) continue;
-        const origin = JSON.parse(row.origin_json) as ReferenceOrigin;
+        const origin = getReferenceOrigin({ userId: host.userId, chatSessionId: host.chatSessionId }, ref);
+        if (!origin) continue;
         result.push(origin);
         pending.push(...referencesIn(origin.input));
       }

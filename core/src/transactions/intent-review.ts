@@ -21,6 +21,12 @@ export interface ReferenceOrigin {
   readonly tool: string;
   readonly input: Record<string, unknown>;
   readonly inputRefs: readonly string[];
+  /** Verified public unit evidence for exact conversion; amount values remain in the vault. */
+  readonly output?: { readonly unit: 'base_units'; readonly asset: {
+    readonly kind: 'native' | 'erc20'; readonly chainId: number; readonly decimals: number;
+    readonly decimalsSource: 'native' | 'local_registry' | 'onchain';
+    readonly address?: string; readonly symbol?: string; readonly blockNumber?: string;
+  } };
 }
 
 export interface AttemptSnapshot {

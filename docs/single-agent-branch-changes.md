@@ -1,5 +1,7 @@
 # Changes since `single_agent`
 
+> Historical snapshot through `5a0155a`. For the current planner/shared-startup implementation and pending work, see the [implementation handover](implementation-handover.md).
+
 This file records the functional changes applied after bringing the `single_agent_withReviewer` work into this branch, followed by the integration fixes, per-request Autopay, and ERC-20 swap work.
 
 ## Comparison and scope

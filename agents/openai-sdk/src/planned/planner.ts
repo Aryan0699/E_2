@@ -51,7 +51,7 @@ export function createPlanner(opts: { model: string; maxSteps: number; maxTokens
     const invoke: Invoke = opts.invoke ?? (async (a, i, o) => run(a, i, o));
     try {
     const result = await invoke(agent, [user(JSON.stringify({ originalRequest: input.request, recentConversation: input.history,
-      capabilities: 'Native/token payments, exact-input token swaps, annotated contract calls, chain reads, reference resolution/calculation, ABI and web extraction. Wallet execution requires simulation and intent review. Autopay is host-scoped. Activity shows execution; Permissions configures policy.',
+      capabilities: 'Native/token payments, exact-input token swaps, annotated contract calls, chain reads, reference resolution/calculation, exact token-to-base-unit conversion, ABI and web extraction. Wallet execution requires simulation and intent review. Autopay is host-scoped. Activity shows execution; Permissions configures policy.',
       logicalSubtaskLimit: opts.maxSteps,
     }))], { maxTurns: 1, signal, context: input.host });
     if (signal.aborted) throw new Error('Planning stopped or exceeded the model token budget.');
