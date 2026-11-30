@@ -157,7 +157,7 @@ export class StateEvaluator {
     }
 
     if (bc?.expectedSimulation) {
-      this.checkSimulation(bc.expectedSimulation, app?.transactionProposals, check);
+      this.checkSimulation(bc.expectedSimulation, app?.transactionProposals, app?.simulations, check);
     }
 
     const expectedApp = input.expectedApplicationState;
@@ -197,18 +197,25 @@ export class StateEvaluator {
   private checkSimulation(
     expected: ExpectedSimulation,
     proposals: { id: string; simulation?: ProposalSimulation | null }[] | undefined,
+    dryRuns: { id: string; simulation: ProposalSimulation | null }[] | undefined,
     check: (name: string, source: string, path: string, status: StateCheckStatus, message: string, expected?: unknown, actual?: unknown) => void,
   ): void {
     const name = "simulation";
-    const path = "transactionProposals.simulation";
+    const path = "transactionProposals.simulation | simulations";
     if (!proposals) {
       check(name, "application-database", path, "inconclusive", "Application state was not captured.", expected);
       return;
     }
-    const sims = proposals.flatMap((p) => (p.simulation ? [{ id: p.id, ...p.simulation }] : []));
+    // A proposal's simulation or a dry run (simulate_transaction): either is what core simulated.
+    const sims = [
+      ...proposals.flatMap((p) => (p.simulation ? [{ id: p.id, ...p.simulation }] : [])),
+      ...(dryRuns ?? []).flatMap((d) => (d.simulation ? [{ id: d.id, ...d.simulation }] : [])),
+    ];
     if (sims.length === 0) {
       check(name, "application-database", path, "failed",
-        proposals.length === 0 ? "No proposal was created, so nothing was simulated." : "Core stored no simulation for the proposal(s).",
+        proposals.length === 0 && (dryRuns ?? []).length === 0
+          ? "Core reported no proposal and no simulation."
+          : "Core stored no simulation result.",
         expected);
       return;
     }
@@ -241,7 +248,7 @@ export class StateEvaluator {
     const results = sims.map((sim) => problemsOf(sim));
     const matched = results.some((p) => p.length === 0);
     const actual = sims.map((s) => ({
-      ticket: s.id,
+      id: s.id,
       succeeded: s.allSucceeded,
       nativeChange: `${formatEther(BigInt(s.nativeChange))} ETH`,
       gasCost: `${formatEther(BigInt(s.gasCost))} ETH`,
@@ -249,7 +256,7 @@ export class StateEvaluator {
         `${t.symbol ?? t.token}: ${t.decimals !== null ? formatUnits(BigInt(t.change), t.decimals) : `${t.change} raw`}`),
     }));
     check(name, "application-database", path, matched ? "passed" : "failed",
-      matched ? "A proposal's simulation matches." : `No simulation matches: ${results.map((p) => p.join(", ")).join(" | ")}`,
+      matched ? "A simulation matches." : `No simulation matches: ${results.map((p) => p.join(", ")).join(" | ")}`,
       expected, actual);
   }
 

@@ -221,6 +221,25 @@ export async function createRunExecutor(): Promise<TestRunExecutor> {
               simulation: proposal.simulation,
             }));
           },
+          resolveSimulations: async (context) => {
+            if (context.snapshotType === "before") return undefined;
+            const adapter = adapters.get(context.repetitionId);
+            if (!adapter) return undefined;
+            const found = [];
+            for (const id of adapter.getSimulationIds()) {
+              const record = await adapter.getSimulation(id);
+              if (record) {
+                found.push({
+                  id,
+                  status: record.status,
+                  ...(record.chainId !== undefined ? { chainId: record.chainId } : {}),
+                  simulation: record.simulation,
+                });
+              }
+            }
+            if (found.length > 0) log(`dry-run simulations: ${found.map((s) => `${s.id} (${s.status})`).join(", ")}`);
+            return found;
+          },
           resolveChatSessions: (context) => {
             const id = adapters.get(context.repetitionId)?.getChatSessionId();
             return id ? [{ id, messageCount: 2 }] : [];

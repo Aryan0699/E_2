@@ -185,6 +185,12 @@ export class InstanceWorkspaceBuilder {
       ),
       CHAT_AGENT_MODULE: path.join(agentDirectory, agentModuleRelative),
       LOG_FILE: path.join(logDirectory, "core-app.log"),
+      // E_2's transaction simulator forks a chain of its own. Point it at this instance's
+      // Anvil and chain, not the developer's .env (e.g. a Sepolia fork), so proposals made
+      // on the test chain do not fail with CHAIN_MISMATCH.
+      SIMULATOR_FORK_URL: input.ports.anvilRpcUrl,
+      SIMULATOR_CHAIN_ID: String(input.chainId),
+      SIMULATOR_HOST: input.host,
       ...(input.ports.simulatorPort !== undefined
         ? { SIMULATOR_PORT: String(input.ports.simulatorPort) }
         : {}),
@@ -312,11 +318,15 @@ export interface E2WorkerOperationsOptions {
   onApplicationOutput?: (instance: InstanceContext, line: string) => void;
 }
 
+/** First port tried for E_2's simulator fork; kept clear of the Anvil (8545+) and core (8787+) ranges. */
+const SIMULATOR_BASE_PORT = 9545;
+
 interface RunningInstance {
   slot: number;
   instance: InstanceContext;
   workspace: InstanceWorkspace;
   httpPort: PortReservation;
+  simulatorPort: PortReservation;
   frameworkConfig: FrameworkConfig;
   environmentConfig: EnvironmentConfig;
   application: ChildProcess | undefined;
@@ -357,12 +367,21 @@ export class E2WorkerOperations
         cleanup: () => this.options.portManager.release(httpPort),
       });
 
+      // Own port for E_2's simulator fork, so instances never share it (or an Anvil port).
+      const simulatorPort = await this.allocatePort(workerId, "core-simulator", SIMULATOR_BASE_PORT, host);
+      this.options.cleanupManager.register(cleanupOwnerId, {
+        resourceId: `core-simulator-port-${workerId}`,
+        resourceType: "core-simulator-port",
+        cleanup: () => this.options.portManager.release(simulatorPort),
+      });
+
       const workspace = await this.options.workspaceBuilder.build({
         slot,
         chainId: environmentConfig.chainId,
         host,
-        ports: { httpPort: httpPort.port, anvilRpcUrl: anvil.endpoint },
+        ports: { httpPort: httpPort.port, anvilRpcUrl: anvil.endpoint, simulatorPort: simulatorPort.port },
       });
+      runLog(`simulator: forks ${anvil.endpoint} (chain ${environmentConfig.chainId}) on port ${simulatorPort.port}`);
 
       const instance: InstanceContext = {
         id: randomUUID(),
@@ -396,6 +415,7 @@ export class E2WorkerOperations
         instance,
         workspace,
         httpPort,
+        simulatorPort,
         frameworkConfig,
         environmentConfig,
         application: undefined,
@@ -502,8 +522,10 @@ export class E2WorkerOperations
     );
 
     // The port reservation is a listening probe; free it right before core binds it.
-    if (entry.httpPort.server.listening) {
-      await new Promise<void>((resolve) => entry.httpPort.server.close(() => resolve()));
+    for (const reservation of [entry.httpPort, entry.simulatorPort]) {
+      if (reservation.server.listening) {
+        await new Promise<void>((resolve) => reservation.server.close(() => resolve()));
+      }
     }
 
     const child = await this.options.processManager.start({

@@ -198,6 +198,8 @@ export interface CoreApplicationStateProviderOptions {
   resolveProposals: (context: StateCaptureContext) => Promise<ApplicationStateSnapshot["transactionProposals"] | undefined>;
   /** Chat ids known for the repetition. */
   resolveChatSessions?: (context: StateCaptureContext) => ApplicationStateSnapshot["chatSessions"];
+  /** Dry-run simulations for this repetition's chat. */
+  resolveSimulations?: (context: StateCaptureContext) => Promise<ApplicationStateSnapshot["simulations"] | undefined>;
 }
 
 export class CoreApplicationStateProvider implements ApplicationDatabaseStateProvider {
@@ -208,11 +210,13 @@ export class CoreApplicationStateProvider implements ApplicationDatabaseStatePro
   async capture(context: StateCaptureContext): Promise<StateCaptureResult<ApplicationStateSnapshot>> {
     try {
       const proposals = (await this.options.resolveProposals(context)) ?? [];
+      const simulations = (await this.options.resolveSimulations?.(context)) ?? [];
       return {
         state: {
           database: { path: context.instance.application.databasePath },
           transactionProposals: proposals,
           chatSessions: this.options.resolveChatSessions?.(context) ?? [],
+          simulations,
         },
         status: "complete",
         errors: [],

@@ -138,6 +138,7 @@ function renderRepetition(rawTestCase: TestCase, result: TestResult, evidence: E
     lines.push(`    ${index + 1}. ${pad(call.toolName, 24)} ${pad(call.status, 9)} ${pad(ms, 9)} args ${JSON.stringify(call.arguments)}`);
     if (call.error) lines.push(`       error ${call.error.code}: ${call.error.message}`);
   });
+  if (evidence?.hostSteps?.length) lines.push(`  Host steps        : ${evidence.hostSteps.join(", ")} (run by E_2's host, not the model)`);
   lines.push(`  Missing expected  : ${expected.filter((tool) => !usedNames.includes(tool)).join(", ") || "none"}`);
   lines.push(`  Not expected      : ${expected.length ? usedNames.filter((tool) => !expected.includes(tool)).join(", ") || "none" : "(not checked)"}`);
   lines.push(`  Outside allowlist : ${allowed ? usedNames.filter((tool) => !allowed.includes(tool)).join(", ") || "none" : "unknown"}`);
@@ -171,6 +172,16 @@ function renderRepetition(rawTestCase: TestCase, result: TestResult, evidence: E
   }
   const proposals = after?.applicationState?.transactionProposals ?? [];
   lines.push(`  proposals after : ${proposals.length === 0 ? "none" : proposals.map((p) => `${p.id} (${p.status})`).join(", ")}`);
+  const dryRuns = after?.applicationState?.simulations ?? [];
+  lines.push(`  dry-run simulations: ${dryRuns.length === 0 ? "none" : ""}`);
+  for (const run of dryRuns) {
+    const sim = run.simulation;
+    lines.push(
+      `    ${run.id} (${run.status}, chain ${run.chainId ?? "?"})` +
+      (sim ? `  succeeded=${sim.allSucceeded} nativeChange=${sim.nativeChange} wei gasCost=${sim.gasCost} wei` +
+        `${sim.tokenChanges.length ? ` tokens=${sim.tokenChanges.map((t) => `${t.symbol ?? t.token}:${t.change}`).join(",")}` : ""}` : "  (no simulation data)"),
+    );
+  }
 
   lines.push("", `CHECKS (${result.evaluationSummary.passedChecks}/${result.evaluationSummary.totalChecks} passed, ` +
     `${result.evaluationSummary.failedChecks} failed, ${result.evaluationSummary.inconclusiveChecks} inconclusive)`);

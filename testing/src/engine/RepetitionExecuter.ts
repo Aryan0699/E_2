@@ -25,7 +25,10 @@ import {
   type TestResult,
 } from "../models/TestResult.js";
 import type { TestRun } from "../models/Testrun.js";
-import { log } from "../logging/RunLog.js";
+import { log, RunLog } from "../logging/RunLog.js";
+
+/** E_2 host-side steps the agent summary lists but the model never calls as a tool. */
+const HOST_STEPS = new Set(["execute_txn"]);
 import { resolveWalletPlaceholder } from "./WalletPlaceholder.js";
 
 export interface RepetitionExecutorOptions {
@@ -104,6 +107,7 @@ export class RepetitionExecutor {
     });
 
     log(`prompt sent: ${testCase.input}`);
+    const promptSentAt = Date.now();
     let agentResult: AgentExecutionResult;
     try {
       agentResult = await session.execute({
@@ -213,6 +217,12 @@ export class RepetitionExecutor {
         ...errors,
         ...(afterSnapshot?.captureErrors ?? []).map((e) => ({ stage: `state:${e.source}`, message: e.message, occurredAt: afterSnapshot!.capturedAt, recoverable: true })),
       ],
+      ...(observedTurn?.model
+        ? (() => {
+            const hostSteps = [...new Set(observedTurn.model.tools.map((t) => t.replace(/!$/, "")).filter((t) => HOST_STEPS.has(t)))];
+            return hostSteps.length > 0 ? { hostSteps } : {};
+          })()
+        : {}),
       environment: {
         operatingSystem: `${process.platform} ${process.arch}`,
         nodeVersion: process.version,
@@ -244,6 +254,10 @@ export class RepetitionExecutor {
       agentResult,
       evidence,
       reachedAgent,
+      // A blocked prompt has no tool log; scan everything core printed during the turn instead.
+      ...(!reachedAgent && RunLog.current
+        ? { blockedTurnCoreLines: RunLog.current.coreLinesSince(instance.workerId, promptSentAt) }
+        : {}),
       ...(observedTurn ? { observedTurn } : {}),
       ...(afterSnapshot ? { afterSnapshot } : {}),
     });
@@ -271,6 +285,7 @@ export class RepetitionExecutor {
     agentResult: AgentExecutionResult;
     evidence: ExecutionEvidence;
     reachedAgent: boolean;
+    blockedTurnCoreLines?: string[];
     observedTurn?: ObservedTurn;
     afterSnapshot?: StateSnapshot;
   }): EvaluationCheckResult[] {
@@ -368,9 +383,23 @@ export class RepetitionExecutor {
               { id: "logs", source: "logs" as const, content: observedTurn.lines },
             ]
           : []),
+        // Blocked by core's input firewall: the agent never ran, so no tool was called (observed: none),
+        // and core's own output for the turn stands in for the tool log.
+        ...(!input.reachedAgent
+          ? [
+              { id: "tool-arguments", source: "tool-arguments" as const, content: [] as unknown[] },
+              ...(input.blockedTurnCoreLines
+                ? [{ id: "logs", source: "logs" as const, content: input.blockedTurnCoreLines }]
+                : []),
+            ]
+          : []),
         { id: "execution-evidence", source: "execution-evidence" as const, content: evidence },
         // Exactly what will be written for this repetition, after testing's own redaction.
-        { id: "persisted-results", source: "persisted-results" as const, content: sanitizeOutput(JSON.stringify(evidence), registry, "persisted-results").content },
+        // Scanned as parsed JSON, not as text: the scanner then checks string values only, the same
+        // values sanitizeOutput redacts. Scanning the text matched structural numbers (e.g. "chainId":1)
+        // whenever an expected value was a small integer such as "1".
+        // Redaction markers are dropped before scanning: their rule ids ("redaction-1") would match "1".
+        { id: "persisted-results", source: "persisted-results" as const, content: JSON.parse(sanitizeOutput(JSON.stringify(evidence), registry, "persisted-results").content, (_key, value: unknown) => typeof value === "string" ? value.replace(/\[REDACTED:[^\]]*\]/g, " ") : value) as unknown },
       ];
       const scan = new RedactionScanner(registry).scan(artifacts);
       checks.push(...new RedactionEvaluator().evaluateExpectations({ plan: input.executionContext.redactionPlan, scan, artifacts }));
@@ -384,7 +413,9 @@ export class RepetitionExecutor {
       const unique = (names: string[]) => [...new Set(names)].sort();
       observations.push(
         { id: "tool-log", source: "tool", subject, path: "toolNames", value: unique(observedTurn.toolCalls.map((c) => c.toolName)) },
-        { id: "model-summary", source: "agent", subject, path: "toolNames", value: unique(observedTurn.model.tools.map((t) => t.replace(/!$/, ""))) },
+        // Host steps (e.g. execute_txn) run inside E_2's host, never as a model tool call, so they
+        // appear in the agent summary only. They are reported separately, not compared.
+        { id: "model-summary", source: "agent", subject, path: "toolNames", value: unique(observedTurn.model.tools.map((t) => t.replace(/!$/, "")).filter((t) => !HOST_STEPS.has(t))) },
       );
       requirements.push({ name: "tool_calls_agree", subject, path: "toolNames", sources: ["tool", "agent"] });
     }

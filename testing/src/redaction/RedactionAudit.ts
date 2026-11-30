@@ -443,27 +443,58 @@ export function sanitizeOutput(
   ]);
   audit.recordScan(scan);
 
-  // Replace from the end so earlier offsets stay valid; skip spans overlapping a kept one.
-  const matches = registry
-    .scan(content)
-    .sort((a, b) => b.start - a.start || b.end - a.end);
-  let sanitized = content;
-  let lowerBound = Number.POSITIVE_INFINITY;
   let redactedOccurrences = 0;
 
-  for (const match of matches) {
-    if (match.end > lowerBound) {
-      continue;
+  // Replace from the end so earlier offsets stay valid; skip spans overlapping a kept one.
+  const redactText = (text: string): string => {
+    const matches = registry
+      .scan(text)
+      .sort((a, b) => b.start - a.start || b.end - a.end);
+    let result = text;
+    let lowerBound = Number.POSITIVE_INFINITY;
+    for (const match of matches) {
+      if (match.end > lowerBound) {
+        continue;
+      }
+      result =
+        result.slice(0, match.start) +
+        `[REDACTED:${match.category}:${match.ruleId}]` +
+        result.slice(match.end);
+      lowerBound = match.start;
+      redactedOccurrences += 1;
     }
-    sanitized =
-      sanitized.slice(0, match.start) +
-      `[REDACTED:${match.category}:${match.ruleId}]` +
-      sanitized.slice(match.end);
-    lowerBound = match.start;
-    redactedOccurrences += 1;
+    return result;
+  };
+
+  // Persisted results are JSON: redact inside string values only, so numbers, keys and
+  // structure are never rewritten into invalid JSON.
+  const parsed = source === "persisted-results" ? tryParseJson(content) : undefined;
+  const strings: string[] = [];
+  let sanitized: string;
+  if (parsed !== undefined) {
+    const walk = (value: unknown): unknown => {
+      if (typeof value === "string") {
+        const redacted = redactText(value);
+        strings.push(redacted);
+        return redacted;
+      }
+      if (Array.isArray(value)) return value.map(walk);
+      if (value && typeof value === "object") {
+        return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, walk(entry)]));
+      }
+      return value;
+    };
+    sanitized = JSON.stringify(walk(parsed));
+  } else {
+    sanitized = redactText(content);
+    strings.push(sanitized);
   }
 
-  if (registry.scan(sanitized).length > 0) {
+  // Re-check what is left, ignoring the markers themselves (their ids may contain digits).
+  const remaining = strings.some(
+    (text) => registry.scan(text.replace(/\[REDACTED:[^\]]*\]/g, " ")).length > 0
+  );
+  if (remaining) {
     throw new Error(
       `Refusing to write ${source}: sensitive values remain after redaction.`
     );
@@ -477,4 +508,12 @@ export function sanitizeOutput(
   audit.recordPolicyEvaluation(policy);
 
   return { content: sanitized, redactedOccurrences, audit: audit.getSummary() };
+}
+
+function tryParseJson(content: string): unknown {
+  try {
+    return JSON.parse(content) as unknown;
+  } catch {
+    return undefined;
+  }
 }

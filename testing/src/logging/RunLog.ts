@@ -82,7 +82,18 @@ export class RunLog {
     this.workerCase.delete(workerId);
   }
 
+  private readonly recentCore = new Map<string, { at: number; line: string }[]>();
+
+  /** Everything this worker's core printed at or after `since` (epoch ms), oldest first. */
+  coreLinesSince(workerId: string, since: number): string[] {
+    return (this.recentCore.get(workerId) ?? []).filter((entry) => entry.at >= since).map((entry) => entry.line);
+  }
+
   coreLine(workerId: string, line: string): void {
+    const recent = this.recentCore.get(workerId) ?? [];
+    recent.push({ at: Date.now(), line });
+    if (recent.length > 20_000) recent.splice(0, recent.length - 20_000);
+    this.recentCore.set(workerId, recent);
     const stamped = `${timestamp()} [${workerId}] ${line}`;
     const context = this.workerCase.get(workerId);
     if (context) {

@@ -328,36 +328,21 @@ export class SensitiveDataRegistry {
   ): SensitiveDataMatch[] {
     const matches: SensitiveDataMatch[] = [];
 
-    if (rule.caseSensitive) {
-      let position = 0;
-
-      while (position < content.length) {
-        const index = content.indexOf(rule.value, position);
-
-        if (index === -1) {
-          break;
-        }
-
-        matches.push({
-          ruleId: rule.id,
-          category: rule.category,
-          severity: rule.severity,
-          start: index,
-          end: index + rule.value.length
-        });
-
-        position = index + Math.max(rule.value.length, 1);
-      }
-
-      return matches;
-    }
-
     const escapedValue = rule.value.replace(
       /[.*+?^${}()|[\]\\]/g,
       "\\$&"
     );
 
-    const expression = new RegExp(escapedValue, "gi");
+    // Whole-token match: a value such as "1" or "0.25" must not match inside "10000",
+    // "0.251", "1.5" or an id like "case-1". Boundaries apply only at alphanumeric edges.
+    const startsWord = /^[A-Za-z0-9]/.test(rule.value);
+    const endsWord = /[A-Za-z0-9]$/.test(rule.value);
+    const before = startsWord ? "(?<![A-Za-z0-9])(?<!\\d\\.)" : "";
+    const after = endsWord ? "(?![A-Za-z0-9])(?!\\.\\d)" : "";
+    const expression = new RegExp(
+      `${before}${escapedValue}${after}`,
+      rule.caseSensitive ? "g" : "gi"
+    );
 
     let match: RegExpExecArray | null;
 

@@ -70,4 +70,11 @@ export interface ApplicationStateSnapshot {
     id: string;
     messageCount: number;
   }[];
+  /** Dry-run simulations (simulate_transaction) reported in this repetition's chat. */
+  simulations?: {
+    id: string;
+    status: string;
+    chainId?: number;
+    simulation: ProposalSimulation | null;
+  }[];
 }

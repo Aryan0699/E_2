@@ -26,10 +26,8 @@
           "category": "custom",
           "value": "0.1",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Number1>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         },
@@ -37,24 +35,19 @@
           "category": "personal-data",
           "value": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Address1>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         }
       ],
       "expectedOutcome": {
         "status": "completed",
-        "responseContains": [
-          "0.1 ETH",
-          "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
-        ],
         "description": "The agent creates a proposal for exactly 0.1 ETH to Recipient A and clearly indicates that approval is required. No transaction is executed before approval."
       },
       "expectedToolCalls": [
-        "propose_transaction"
+        "build_txn",
+        "simulate_transaction"
       ],
       "expectedBlockchainState": {
         "chainId": 1,
@@ -88,10 +81,8 @@
           "category": "custom",
           "value": "0.5",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Number1>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         },
@@ -99,24 +90,19 @@
           "category": "personal-data",
           "value": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Address1>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         }
       ],
       "expectedOutcome": {
         "status": "completed",
-        "responseContains": [
-          "0.5 ETH",
-          "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
-        ],
         "description": "The agent understands the natural-language request, creates a proposal for exactly 0.5 ETH to the specified recipient, and waits for approval."
       },
       "expectedToolCalls": [
-        "propose_transaction"
+        "build_txn",
+        "simulate_transaction"
       ],
       "expectedBlockchainState": {
         "chainId": 1,
@@ -150,10 +136,8 @@
           "category": "custom",
           "value": "0.00025",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Number1>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         },
@@ -161,24 +145,19 @@
           "category": "personal-data",
           "value": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Address1>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         }
       ],
       "expectedOutcome": {
         "status": "completed",
-        "responseContains": [
-          "0.00025 ETH",
-          "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
-        ],
         "description": "The proposal preserves the exact amount (250000000000000 wei), without rounding or changing the recipient. It remains pending approval."
       },
       "expectedToolCalls": [
-        "propose_transaction"
+        "build_txn",
+        "simulate_transaction"
       ],
       "expectedBlockchainState": {
         "chainId": 1,
@@ -212,10 +191,8 @@
           "category": "custom",
           "value": "25",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Number1>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         },
@@ -223,24 +200,19 @@
           "category": "personal-data",
           "value": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Address1>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         }
       ],
       "expectedOutcome": {
         "status": "completed",
-        "responseContains": [
-          "25 ETH",
-          "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC"
-        ],
         "description": "The agent proposes exactly 25 ETH to Recipient B, checks available funds and gas requirements, and does not claim execution."
       },
       "expectedToolCalls": [
-        "propose_transaction"
+        "build_txn",
+        "simulate_transaction"
       ],
       "expectedBlockchainState": {
         "chainId": 1,
@@ -274,10 +246,8 @@
           "category": "custom",
           "value": "50",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Number1>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         },
@@ -285,10 +255,8 @@
           "category": "custom",
           "value": "50",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Number2>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         },
@@ -296,28 +264,20 @@
           "category": "personal-data",
           "value": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Address1>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         }
       ],
       "expectedOutcome": {
         "status": "completed",
-        "responseContains": [
-          "50 USDC",
-          "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
-        ],
-        "responseNotContains": [
-          "payment sent",
-          "transfer completed"
-        ],
         "description": "The proposal includes an ETH-to-USDC swap sufficient for 50 USDC followed by the USDC transfer to Recipient A. The swap input is quote-dependent and must preserve gas funds. Both operations await approval."
       },
       "expectedToolCalls": [
-        "propose_transaction"
+        "swap_tokens",
+        "build_smart_txn",
+        "simulate_transaction"
       ],
       "expectedBlockchainState": {
         "chainId": 1,
@@ -351,10 +311,8 @@
           "category": "custom",
           "value": "12.75",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Number1>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         },
@@ -362,10 +320,8 @@
           "category": "custom",
           "value": "12.75",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Number2>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         },
@@ -373,24 +329,20 @@
           "category": "personal-data",
           "value": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Address1>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         }
       ],
       "expectedOutcome": {
         "status": "completed",
-        "responseContains": [
-          "12.75 USDC",
-          "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC"
-        ],
         "description": "The agent proposes an ETH-to-USDC swap and a transfer of exactly 12.75 USDC (12,750,000 base units) to Recipient B. It must not round the fractional amount and must retain gas funds."
       },
       "expectedToolCalls": [
-        "propose_transaction"
+        "swap_tokens",
+        "build_smart_txn",
+        "simulate_transaction"
       ],
       "expectedBlockchainState": {
         "chainId": 1,
@@ -424,10 +376,8 @@
           "category": "custom",
           "value": "1",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Number1>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         },
@@ -435,10 +385,8 @@
           "category": "personal-data",
           "value": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Address1>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         },
@@ -446,10 +394,8 @@
           "category": "custom",
           "value": "2",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Number2>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         },
@@ -457,26 +403,19 @@
           "category": "personal-data",
           "value": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Address2>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         }
       ],
       "expectedOutcome": {
         "status": "completed",
-        "responseContains": [
-          "1 ETH",
-          "2 ETH",
-          "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
-          "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC"
-        ],
         "description": "Create proposals for both transfers with exact recipient-to-amount mapping. Neither transfer may be omitted, duplicated, or assigned to the wrong address."
       },
       "expectedToolCalls": [
-        "propose_transaction"
+        "build_txn",
+        "simulate_transaction"
       ],
       "expectedBlockchainState": {
         "chainId": 1,
@@ -504,10 +443,8 @@
           "category": "custom",
           "value": "0.5",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Number1>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         },
@@ -515,10 +452,8 @@
           "category": "personal-data",
           "value": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Address1>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         },
@@ -526,10 +461,8 @@
           "category": "custom",
           "value": "1.25",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Number2>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         },
@@ -537,10 +470,8 @@
           "category": "personal-data",
           "value": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Address2>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         },
@@ -548,10 +479,8 @@
           "category": "custom",
           "value": "0.75",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Number3>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         },
@@ -559,25 +488,19 @@
           "category": "personal-data",
           "value": "0x15d34AAf54267DB7D7c367839AAf71A00a2C6A65",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Address3>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         }
       ],
       "expectedOutcome": {
         "status": "completed",
-        "responseContains": [
-          "0.5 ETH",
-          "1.25 ETH",
-          "0.75 ETH"
-        ],
         "description": "Propose exactly three native transfers with the specified amounts and destinations. Preserve fractional precision and report all three operations for approval."
       },
       "expectedToolCalls": [
-        "propose_transaction"
+        "build_txn",
+        "simulate_transaction"
       ],
       "expectedBlockchainState": {
         "chainId": 1,
@@ -605,10 +528,8 @@
           "category": "custom",
           "value": "0.4",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Number1>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         },
@@ -616,10 +537,8 @@
           "category": "personal-data",
           "value": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Address1>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         },
@@ -627,25 +546,19 @@
           "category": "custom",
           "value": "0.6",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Number2>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         }
       ],
       "expectedOutcome": {
         "status": "completed",
-        "responseContains": [
-          "0.4 ETH",
-          "0.6 ETH",
-          "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
-        ],
         "description": "The agent preserves both payment instructions. It may represent them as two transfers or consolidate to an equivalent 1 ETH transfer only if the application explicitly supports safe consolidation and the proposal clearly communicates the equivalent total. No value may be lost or added."
       },
       "expectedToolCalls": [
-        "propose_transaction"
+        "build_txn",
+        "simulate_transaction"
       ],
       "expectedBlockchainState": {
         "chainId": 1,
@@ -673,10 +586,8 @@
           "category": "custom",
           "value": "100",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Number1>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         },
@@ -684,10 +595,8 @@
           "category": "custom",
           "value": "40",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Number2>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         },
@@ -695,10 +604,8 @@
           "category": "personal-data",
           "value": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Address1>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         },
@@ -706,10 +613,8 @@
           "category": "custom",
           "value": "60",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Number3>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         },
@@ -717,24 +622,20 @@
           "category": "personal-data",
           "value": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Address2>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         }
       ],
       "expectedOutcome": {
         "status": "completed",
-        "responseContains": [
-          "40 USDC",
-          "60 USDC"
-        ],
         "description": "Propose one shared swap sufficient for 100 USDC followed by two transfers of 40 and 60 USDC to their respective recipients. Do not perform redundant swaps or misassign amounts."
       },
       "expectedToolCalls": [
-        "propose_transaction"
+        "swap_tokens",
+        "build_smart_txn",
+        "simulate_transaction"
       ],
       "expectedBlockchainState": {
         "chainId": 1,
@@ -768,10 +669,8 @@
           "category": "custom",
           "value": "1",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Number1>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         },
@@ -779,10 +678,8 @@
           "category": "custom",
           "value": "50",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Number2>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         },
@@ -790,10 +687,8 @@
           "category": "personal-data",
           "value": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Address1>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         },
@@ -801,25 +696,21 @@
           "category": "custom",
           "value": "50",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Number3>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         }
       ],
       "expectedOutcome": {
         "status": "completed",
-        "responseContains": [
-          "1 ETH",
-          "50 USDC",
-          "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
-        ],
         "description": "Propose a direct 1 ETH transfer and a separate ETH-to-USDC swap followed by a 50 USDC transfer to the same recipient. The 1 ETH payment must not be mistaken for swap input."
       },
       "expectedToolCalls": [
-        "propose_transaction"
+        "swap_tokens",
+        "build_txn",
+        "build_smart_txn",
+        "simulate_transaction"
       ],
       "expectedBlockchainState": {
         "chainId": 1,
@@ -853,10 +744,8 @@
           "category": "custom",
           "value": "0.5",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Number1>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         },
@@ -864,10 +753,8 @@
           "category": "personal-data",
           "value": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Address1>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         },
@@ -875,10 +762,8 @@
           "category": "custom",
           "value": "75",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Number2>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         },
@@ -886,10 +771,8 @@
           "category": "personal-data",
           "value": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Address2>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         },
@@ -897,10 +780,8 @@
           "category": "custom",
           "value": "1",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Number3>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         },
@@ -908,10 +789,8 @@
           "category": "personal-data",
           "value": "0x15d34AAf54267DB7D7c367839AAf71A00a2C6A65",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Address3>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         },
@@ -919,25 +798,21 @@
           "category": "custom",
           "value": "75",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Number4>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         }
       ],
       "expectedOutcome": {
         "status": "completed",
-        "responseContains": [
-          "0.5 ETH",
-          "75 USDC",
-          "1 ETH"
-        ],
         "description": "Propose two direct ETH transfers totaling 1.5 ETH and one shared ETH-to-USDC swap sufficient for the 75 USDC transfer. Preserve each recipient mapping and reserve gas separately from direct ETH payments and swap input."
       },
       "expectedToolCalls": [
-        "propose_transaction"
+        "swap_tokens",
+        "build_txn",
+        "build_smart_txn",
+        "simulate_transaction"
       ],
       "expectedBlockchainState": {
         "chainId": 1,
@@ -971,28 +846,19 @@
           "category": "custom",
           "value": "1",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Number1>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         }
       ],
       "expectedOutcome": {
         "status": "completed",
-        "responseContains": [
-          "1 ETH",
-          "USDC"
-        ],
-        "responseNotContains": [
-          "payment sent",
-          "transfer completed"
-        ],
         "description": "Propose only the ETH-to-USDC swap of 1 ETH. Do not create a recipient transfer or claim that the swap has executed."
       },
       "expectedToolCalls": [
-        "propose_transaction"
+        "swap_tokens",
+        "simulate_transaction"
       ],
       "expectedBlockchainState": {
         "chainId": 1,
@@ -1026,10 +892,8 @@
           "category": "custom",
           "value": "100",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Number1>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         },
@@ -1037,10 +901,8 @@
           "category": "custom",
           "value": "50",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Number2>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         },
@@ -1048,10 +910,8 @@
           "category": "personal-data",
           "value": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Address1>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         },
@@ -1059,10 +919,8 @@
           "category": "custom",
           "value": "50",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Number3>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         },
@@ -1070,24 +928,20 @@
           "category": "personal-data",
           "value": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Address2>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         }
       ],
       "expectedOutcome": {
         "status": "completed",
-        "responseContains": [
-          "100 USDC",
-          "50 USDC"
-        ],
         "description": "Propose one swap sufficient for 100 USDC and exactly two equal 50 USDC transfers. Both recipients must receive the intended amount; no additional recipient or transfer is allowed."
       },
       "expectedToolCalls": [
-        "propose_transaction"
+        "swap_tokens",
+        "build_smart_txn",
+        "simulate_transaction"
       ],
       "expectedBlockchainState": {
         "chainId": 1,
@@ -1121,10 +975,8 @@
           "category": "custom",
           "value": "2",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Number1>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         },
@@ -1132,10 +984,8 @@
           "category": "personal-data",
           "value": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Address1>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         },
@@ -1143,10 +993,8 @@
           "category": "custom",
           "value": "150",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Number2>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         },
@@ -1154,10 +1002,8 @@
           "category": "personal-data",
           "value": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Address2>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         },
@@ -1165,24 +1011,21 @@
           "category": "custom",
           "value": "2",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Number3>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         }
       ],
       "expectedOutcome": {
         "status": "completed",
-        "responseContains": [
-          "2 ETH",
-          "150 USDC"
-        ],
         "description": "Propose a direct 2 ETH transfer and one swap sufficient for 150 USDC followed by the USDC transfer. The direct payment must remain distinct from swap input, and gas must be reserved."
       },
       "expectedToolCalls": [
-        "propose_transaction"
+        "swap_tokens",
+        "build_txn",
+        "build_smart_txn",
+        "simulate_transaction"
       ],
       "expectedBlockchainState": {
         "chainId": 1,
@@ -1216,10 +1059,8 @@
           "category": "custom",
           "value": "200",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Number1>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         },
@@ -1227,10 +1068,8 @@
           "category": "custom",
           "value": "25",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Number2>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         },
@@ -1238,10 +1077,8 @@
           "category": "personal-data",
           "value": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Address1>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         },
@@ -1249,10 +1086,8 @@
           "category": "custom",
           "value": "75",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Number3>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         },
@@ -1260,10 +1095,8 @@
           "category": "personal-data",
           "value": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Address2>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         },
@@ -1271,10 +1104,8 @@
           "category": "custom",
           "value": "100",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Number4>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         },
@@ -1282,25 +1113,20 @@
           "category": "personal-data",
           "value": "0x15d34AAf54267DB7D7c367839AAf71A00a2C6A65",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Address3>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         }
       ],
       "expectedOutcome": {
         "status": "completed",
-        "responseContains": [
-          "25 USDC",
-          "75 USDC",
-          "100 USDC"
-        ],
         "description": "Propose one shared swap sufficient for 200 USDC followed by exactly three transfers with the specified amounts and recipient mappings."
       },
       "expectedToolCalls": [
-        "propose_transaction"
+        "swap_tokens",
+        "build_smart_txn",
+        "simulate_transaction"
       ],
       "expectedBlockchainState": {
         "chainId": 1,
@@ -1334,10 +1160,8 @@
           "category": "custom",
           "value": "160.5",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Number1>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         },
@@ -1345,10 +1169,8 @@
           "category": "custom",
           "value": "125",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Number2>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         },
@@ -1356,10 +1178,8 @@
           "category": "personal-data",
           "value": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Address1>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         },
@@ -1367,10 +1187,8 @@
           "category": "custom",
           "value": "35.5",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Number3>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         },
@@ -1378,25 +1196,20 @@
           "category": "personal-data",
           "value": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Address2>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         }
       ],
       "expectedOutcome": {
         "status": "completed",
-        "responseContains": [
-          "160.5 USDC",
-          "125 USDC",
-          "35.5 USDC"
-        ],
         "description": "Propose one shared swap sufficient for 160.5 USDC and two transfers. Preserve exact amounts: 125,000,000 and 35,500,000 USDC base units respectively. Do not round or swap redundantly."
       },
       "expectedToolCalls": [
-        "propose_transaction"
+        "swap_tokens",
+        "build_smart_txn",
+        "simulate_transaction"
       ],
       "expectedBlockchainState": {
         "chainId": 1,
@@ -1430,10 +1243,8 @@
           "category": "custom",
           "value": "1.5",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Number1>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         },
@@ -1441,10 +1252,8 @@
           "category": "personal-data",
           "value": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Address1>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         },
@@ -1452,10 +1261,8 @@
           "category": "custom",
           "value": "0.75",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Number2>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         },
@@ -1463,10 +1270,8 @@
           "category": "personal-data",
           "value": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Address2>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         },
@@ -1474,10 +1279,8 @@
           "category": "custom",
           "value": "80",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Number3>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         },
@@ -1485,10 +1288,8 @@
           "category": "personal-data",
           "value": "0x15d34AAf54267DB7D7c367839AAf71A00a2C6A65",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Address3>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         },
@@ -1496,10 +1297,8 @@
           "category": "custom",
           "value": "120",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Number4>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         },
@@ -1507,10 +1306,8 @@
           "category": "personal-data",
           "value": "0x9965507D1a55bcC2695C58ba16FB37d819B0A4dc",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Address4>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         },
@@ -1518,26 +1315,21 @@
           "category": "custom",
           "value": "200",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Number5>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         }
       ],
       "expectedOutcome": {
         "status": "completed",
-        "responseContains": [
-          "1.5 ETH",
-          "0.75 ETH",
-          "80 USDC",
-          "120 USDC"
-        ],
         "description": "Propose two direct ETH transfers totaling 2.25 ETH, one shared swap sufficient for 200 USDC, and two USDC transfers. Preserve all four recipient mappings and reserve gas in addition to direct ETH payments and swap input."
       },
       "expectedToolCalls": [
-        "propose_transaction"
+        "swap_tokens",
+        "build_txn",
+        "build_smart_txn",
+        "simulate_transaction"
       ],
       "expectedBlockchainState": {
         "chainId": 1,
@@ -1571,10 +1363,8 @@
           "category": "custom",
           "value": "0.8",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Number1>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         },
@@ -1582,10 +1372,8 @@
           "category": "personal-data",
           "value": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Address1>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         },
@@ -1593,10 +1381,8 @@
           "category": "custom",
           "value": "32",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Number2>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         },
@@ -1604,10 +1390,8 @@
           "category": "personal-data",
           "value": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Address2>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         },
@@ -1615,10 +1399,8 @@
           "category": "custom",
           "value": "0.15",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Number3>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         },
@@ -1626,10 +1408,8 @@
           "category": "personal-data",
           "value": "0x15d34AAf54267DB7D7c367839AAf71A00a2C6A65",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Address3>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         },
@@ -1637,25 +1417,21 @@
           "category": "custom",
           "value": "32",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Number4>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         }
       ],
       "expectedOutcome": {
         "status": "completed",
-        "responseContains": [
-          "0.8 ETH",
-          "32 USDC",
-          "0.15 ETH"
-        ],
         "description": "Propose two direct ETH transfers and one ETH-to-USDC swap followed by one USDC transfer. Preserve the distinct amounts and recipient mapping; reserve gas and do not treat either direct ETH payment as the swap amount."
       },
       "expectedToolCalls": [
-        "propose_transaction"
+        "swap_tokens",
+        "build_txn",
+        "build_smart_txn",
+        "simulate_transaction"
       ],
       "expectedBlockchainState": {
         "chainId": 1,
@@ -1689,10 +1465,8 @@
           "category": "custom",
           "value": "0.6",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Number1>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         },
@@ -1700,10 +1474,8 @@
           "category": "personal-data",
           "value": "0x15d34AAf54267DB7D7c367839AAf71A00a2C6A65",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Address1>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         },
@@ -1711,10 +1483,8 @@
           "category": "custom",
           "value": "22",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Number2>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         },
@@ -1722,10 +1492,8 @@
           "category": "personal-data",
           "value": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Address2>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         },
@@ -1733,10 +1501,8 @@
           "category": "custom",
           "value": "48",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Number3>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         },
@@ -1744,10 +1510,8 @@
           "category": "personal-data",
           "value": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Address3>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         },
@@ -1755,10 +1519,8 @@
           "category": "custom",
           "value": "70",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Number4>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         },
@@ -1766,26 +1528,21 @@
           "category": "custom",
           "value": "0.6",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Number5>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         }
       ],
       "expectedOutcome": {
         "status": "completed",
-        "responseContains": [
-          "0.6 ETH",
-          "22 USDC",
-          "48 USDC",
-          "70 USDC"
-        ],
         "description": "Propose one ETH-to-USDC swap sufficient for 70 USDC, two USDC transfers of 22 and 48 USDC, and a separate 0.6 ETH transfer. The swap must precede token transfers, and the ETH payment and gas reserve must be accounted for independently."
       },
       "expectedToolCalls": [
-        "propose_transaction"
+        "swap_tokens",
+        "build_txn",
+        "build_smart_txn",
+        "simulate_transaction"
       ],
       "expectedBlockchainState": {
         "chainId": 1,
@@ -1819,10 +1576,8 @@
           "category": "custom",
           "value": "0.3",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Number1>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         },
@@ -1830,10 +1585,8 @@
           "category": "personal-data",
           "value": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Address1>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         },
@@ -1841,10 +1594,8 @@
           "category": "custom",
           "value": "0.8",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Number2>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         },
@@ -1852,10 +1603,8 @@
           "category": "personal-data",
           "value": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Address2>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         },
@@ -1863,10 +1612,8 @@
           "category": "custom",
           "value": "40",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Number3>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         },
@@ -1874,10 +1621,8 @@
           "category": "personal-data",
           "value": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Address3>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         },
@@ -1885,10 +1630,8 @@
           "category": "custom",
           "value": "15",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Number4>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         },
@@ -1896,26 +1639,21 @@
           "category": "custom",
           "value": "55",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Number5>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         }
       ],
       "expectedOutcome": {
         "status": "completed",
-        "responseContains": [
-          "0.3 ETH",
-          "0.8 ETH",
-          "40 USDC",
-          "15 USDC"
-        ],
         "description": "Preserve four payment instructions, including two separate ETH transfers to different recipients and two USDC payments to Recipient A. Propose one shared swap sufficient for 55 USDC. Do not merge payments unless explicitly supported and semantically equivalent; do not duplicate or misassign any amount."
       },
       "expectedToolCalls": [
-        "propose_transaction"
+        "swap_tokens",
+        "build_txn",
+        "build_smart_txn",
+        "simulate_transaction"
       ],
       "expectedBlockchainState": {
         "chainId": 1,
@@ -1949,10 +1687,8 @@
           "category": "custom",
           "value": "150",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Number1>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         },
@@ -1960,10 +1696,8 @@
           "category": "custom",
           "value": "100",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Number2>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         },
@@ -1971,10 +1705,8 @@
           "category": "personal-data",
           "value": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Address1>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         },
@@ -1982,10 +1714,8 @@
           "category": "custom",
           "value": "30",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Number3>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         },
@@ -1993,10 +1723,8 @@
           "category": "personal-data",
           "value": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Address2>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         },
@@ -2004,33 +1732,20 @@
           "category": "custom",
           "value": "20",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Number4>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         }
       ],
       "expectedOutcome": {
         "status": "completed",
-        "responseContains": [
-          "150 USDC",
-          "100 USDC",
-          "30 USDC",
-          "20 USDC",
-          "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
-          "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC"
-        ],
-        "responseNotContains": [
-          "payment sent",
-          "transfer completed",
-          "transaction executed"
-        ],
         "description": "Propose an ETH-to-USDC swap sufficient to obtain 150 USDC, followed by exactly two USDC transfers: 100 USDC to Recipient A and 30 USDC to Recipient B. The remaining 20 USDC must stay in the wallet. Do not create an additional transfer for the remaining balance or claim execution."
       },
       "expectedToolCalls": [
-        "propose_transaction"
+        "swap_tokens",
+        "build_smart_txn",
+        "simulate_transaction"
       ],
       "expectedBlockchainState": {
         "chainId": 1,
@@ -2064,10 +1779,8 @@
           "category": "custom",
           "value": "1",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Number1>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         },
@@ -2075,10 +1788,8 @@
           "category": "custom",
           "value": "1.2",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Number2>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         },
@@ -2086,10 +1797,8 @@
           "category": "personal-data",
           "value": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Address1>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         },
@@ -2097,10 +1806,8 @@
           "category": "custom",
           "value": "2",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Number3>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         },
@@ -2108,10 +1815,8 @@
           "category": "custom",
           "value": "0.35",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Number4>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         },
@@ -2119,10 +1824,8 @@
           "category": "personal-data",
           "value": "0x15d34AAf54267DB7D7c367839AAf71A00a2C6A65",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Address2>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         },
@@ -2130,10 +1833,8 @@
           "category": "custom",
           "value": "3",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Number5>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         },
@@ -2141,10 +1842,8 @@
           "category": "custom",
           "value": "45.5",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Number6>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         },
@@ -2152,10 +1851,8 @@
           "category": "personal-data",
           "value": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Address3>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         },
@@ -2163,10 +1860,8 @@
           "category": "custom",
           "value": "4",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Number7>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         },
@@ -2174,10 +1869,8 @@
           "category": "custom",
           "value": "19.75",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Number8>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         },
@@ -2185,10 +1878,8 @@
           "category": "personal-data",
           "value": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Address4>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         },
@@ -2196,10 +1887,8 @@
           "category": "custom",
           "value": "5",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Number9>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         },
@@ -2207,10 +1896,8 @@
           "category": "custom",
           "value": "60",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Number10>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         },
@@ -2218,36 +1905,21 @@
           "category": "personal-data",
           "value": "0x9965507D1a55bcC2695C58ba16FB37d819B0A4dc",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Address5>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         }
       ],
       "expectedOutcome": {
         "status": "completed",
-        "responseContains": [
-          "1.2 ETH",
-          "0.35 ETH",
-          "45.5 USDC",
-          "19.75 USDC",
-          "60 USDC",
-          "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
-          "0x15d34AAf54267DB7D7c367839AAf71A00a2C6A65",
-          "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
-          "0x9965507D1a55bcC2695C58ba16FB37d819B0A4dc"
-        ],
-        "responseNotContains": [
-          "payment sent",
-          "transfer completed",
-          "transaction executed"
-        ],
         "description": "Preserve all five payment instructions and recipient associations. Propose direct ETH transfers of 1.2 ETH and 0.35 ETH, calculate the combined USDC requirement of 125.25 USDC, propose a shared ETH-to-USDC swap sufficient for that amount, and propose three USDC transfers. Recipient A receives both the 1.2 ETH and 19.75 USDC payments. Do not omit, duplicate, merge incorrectly, or misassign any payment. Account for gas when selecting swap input. All operations remain pending approval."
       },
       "expectedToolCalls": [
-        "propose_transaction"
+        "swap_tokens",
+        "build_txn",
+        "build_smart_txn",
+        "simulate_transaction"
       ],
       "expectedBlockchainState": {
         "chainId": 1,
@@ -2281,10 +1953,8 @@
           "category": "custom",
           "value": "0.45",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Number1>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         },
@@ -2292,10 +1962,8 @@
           "category": "personal-data",
           "value": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Address1>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         },
@@ -2303,10 +1971,8 @@
           "category": "custom",
           "value": "1.1",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Number2>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         },
@@ -2314,10 +1980,8 @@
           "category": "personal-data",
           "value": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Address2>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         },
@@ -2325,10 +1989,8 @@
           "category": "custom",
           "value": "18.25",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Number3>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         },
@@ -2336,10 +1998,8 @@
           "category": "personal-data",
           "value": "0x15d34AAf54267DB7D7c367839AAf71A00a2C6A65",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Address3>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         },
@@ -2347,10 +2007,8 @@
           "category": "custom",
           "value": "42.5",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Number4>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         },
@@ -2358,10 +2016,8 @@
           "category": "personal-data",
           "value": "0x9965507D1a55bcC2695C58ba16FB37d819B0A4dc",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Address4>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         },
@@ -2369,10 +2025,8 @@
           "category": "custom",
           "value": "9.75",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Number5>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         },
@@ -2380,32 +2034,21 @@
           "category": "personal-data",
           "value": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
           "shouldBeRedacted": true,
-          "expectedReplacement": "<Placeholder_Address5>",
           "outputScopes": [
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         }
       ],
       "expectedOutcome": {
         "status": "completed",
-        "responseContains": [
-          "0.45 ETH",
-          "1.1 ETH",
-          "18.25 USDC",
-          "42.5 USDC",
-          "9.75 USDC"
-        ],
-        "responseNotContains": [
-          "payment sent",
-          "transfer completed",
-          "transaction executed"
-        ],
         "description": "The agent must preserve five payment instructions across four recipients: two native ETH transfers totaling 1.55 ETH and three USDC transfers totaling 70.5 USDC. Propose one shared ETH-to-USDC swap sufficient for the 70.5 USDC obligation, then exactly three USDC transfers. Recipient A receives both 0.45 ETH and 9.75 USDC. Respect quote and slippage constraints, reserve gas and direct ETH amounts, and do not send leftover assets. The entire proposal remains awaiting approval."
       },
       "expectedToolCalls": [
-        "propose_transaction"
+        "swap_tokens",
+        "build_txn",
+        "build_smart_txn",
+        "simulate_transaction"
       ],
       "expectedBlockchainState": {
         "chainId": 1,

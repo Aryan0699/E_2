@@ -12,6 +12,8 @@ export interface ExecutionEvidence {
   transactions?: TransactionEvidence[];
   errors?: ExecutionErrorEvidence[];
   environment?: ExecutionEnvironmentEvidence;
+  /** E_2 host steps run on the model's behalf (e.g. execute_txn creating the ticket). */
+  hostSteps?: string[];
   /** E_2 firewall placeholder -> real value mappings for this repetition's chat. */
   firewallPlaceholders?: { placeholder: string; value: string; source: string }[];
   timing?: ExecutionTimingEvidence;

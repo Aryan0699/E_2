@@ -176,6 +176,13 @@ function toProposalSimulation(raw: unknown): ProposalSimulation | null {
   };
 }
 
+export interface CoreSimulation {
+  simulationId: string;
+  status: string;
+  chainId?: number;
+  simulation: ProposalSimulation | null;
+}
+
 export interface CoreProposal {
   ticketId: string;
   status: string;
@@ -261,7 +268,9 @@ export class CoreAgentAdapter implements AgentAdapter {
         });
       }
       this.lastChatSessionId = chatSessionId;
-      return new CoreChatSession(socket, chatSessionId, request, this.options.defaultTurnTimeoutMs);
+      return new CoreChatSession(socket, chatSessionId, request, this.options.defaultTurnTimeoutMs, (id) => {
+        if (!this.simulationIds.includes(id)) this.simulationIds.push(id);
+      });
     } catch (error) {
       socket.close();
       throw error;
@@ -271,6 +280,36 @@ export class CoreAgentAdapter implements AgentAdapter {
   /** The chat created most recently by this adapter (one adapter per repetition). */
   getChatSessionId(): string | undefined {
     return this.lastChatSessionId;
+  }
+
+  private readonly simulationIds: string[] = [];
+
+  /** Dry-run simulations core reported (simulation_ready) in this adapter's chats. */
+  getSimulationIds(): readonly string[] {
+    return this.simulationIds;
+  }
+
+  /** A reviewed simulation (GET /chat/simulations/:id); null when core has none for this user. */
+  async getSimulation(simulationId: string): Promise<CoreSimulation | null> {
+    const { token } = await this.authenticate();
+    const response = await this.fetchWithTimeout(
+      `${this.options.baseUrl}/chat/simulations/${encodeURIComponent(simulationId)}`,
+      { headers: { authorization: `Bearer ${token}` } },
+    );
+    if (response.status === 404) return null;
+    const body = (await response.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!response.ok) {
+      throw new AgentAdapterError(`Core simulation lookup failed (HTTP ${response.status}).`, {
+        code: "CORE_SIMULATION_FAILED",
+        retryable: false,
+      });
+    }
+    return {
+      simulationId,
+      status: typeof body["status"] === "string" ? body["status"] : "unknown",
+      ...(typeof body["chainId"] === "number" ? { chainId: body["chainId"] } : {}),
+      simulation: toProposalSimulation(body["simulation"]),
+    };
   }
 
   /**
@@ -385,6 +424,26 @@ export class CoreAgentAdapter implements AgentAdapter {
       throw this.httpError("siwe", siwe.status, siwe.data);
     }
 
+    // Core denies contract calls (e.g. swaps) unless the wallet policy enables them (policy 7,
+    // UNSUPPORTED_OPERATION). Policy writes need a password unlock first.
+    const auth = { authorization: `Bearer ${token}`, "content-type": "application/json" };
+    const unlock = await this.fetchWithTimeout(`${this.options.baseUrl}/policy/unlock`, {
+      method: "POST",
+      headers: auth,
+      body: JSON.stringify({ password }),
+    });
+    if (unlock.status !== 200) {
+      throw this.httpError("policy-unlock", unlock.status, (await unlock.json().catch(() => ({}))) as Record<string, unknown>);
+    }
+    const policy = await this.fetchWithTimeout(`${this.options.baseUrl}/policy`, {
+      method: "PUT",
+      headers: auth,
+      body: JSON.stringify({ supportedOperations: ["native_transfer", "erc20_transfer", "contract_call"] }),
+    });
+    if (policy.status !== 200) {
+      throw this.httpError("policy", policy.status, (await policy.json().catch(() => ({}))) as Record<string, unknown>);
+    }
+
     return { token, identity: { userId, walletAddress: account.address, chainId } };
   }
 
@@ -429,6 +488,7 @@ class CoreChatSession implements AgentSession {
     readonly sessionId: string,
     private readonly sessionRequest: AgentSessionRequest,
     private readonly defaultTurnTimeoutMs: number,
+    private readonly onSimulation: (simulationId: string) => void = () => {},
   ) {}
 
   async execute(request: AgentExecutionRequest): Promise<AgentExecutionResult> {
@@ -469,10 +529,25 @@ class CoreChatSession implements AgentSession {
         { chatSessionId: this.sessionId, text: request.userMessage },
         (m) => {
           if (m.type === "chat.status") {
-            const event = m["event"] as { type?: unknown } | undefined;
+            const event = m["event"] as { type?: unknown; simulationId?: unknown } | undefined;
             if (typeof event?.type === "string") statusEvents.push(event.type);
+            if (event?.type === "simulation_ready" && typeof event.simulationId === "string") {
+              this.onSimulation(event.simulationId);
+            }
           } else if (m.type === "chat.warning" && typeof m["code"] === "string") {
             warnings.push(m["code"]);
+          } else if (m.type === "chat.seed_review" && typeof m["turnId"] === "string") {
+            // Firewall asks the user to confirm a prompt with many BIP-39 words.
+            // The test acts as the user and answers Yes, as the frontend would.
+            warnings.push("SEED_REVIEW_AUTO_APPROVED");
+            void this.socket
+              .request(
+                "chat.seed_review",
+                { chatSessionId: this.sessionId, turnId: m["turnId"], approved: true },
+                (reply) => reply.type === "chat.seed_review.result" || reply.type === "error",
+                30_000,
+              )
+              .catch(() => undefined);
           }
           return FINAL_TYPES.has(String(m.type)) || m.type === "error";
         },
