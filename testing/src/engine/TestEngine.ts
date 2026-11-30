@@ -147,15 +147,40 @@ export function validateTestSuite(testCases: unknown): asserts testCases is Test
             const where = `expectedBlockchainState.accountBalances[${i}]`;
             if (!(typeof e["address"] === "string" && (ADDRESS.test(e["address"]) || e["address"] === "{{wallet}}"))) problem(`${where}.address must be a 0x address or {{wallet}}.`);
             if (e["expectedBalance"] !== undefined && !(typeof e["expectedBalance"] === "string" && WEI.test(e["expectedBalance"]))) problem(`${where}.expectedBalance must be wei as a decimal string.`);
-            if (e["expectedBalanceChange"] !== undefined) {
-              const r = (e["expectedBalanceChange"] ?? {}) as Record<string, unknown>;
-              for (const bound of ["min", "max"]) {
-                if (r[bound] !== undefined && !(typeof r[bound] === "string" && /^-?\d+(\.\d{1,18})?$/.test(r[bound] as string))) problem(`${where}.expectedBalanceChange.${bound} must be a signed ETH amount string, e.g. "-0.1".`);
-              }
-              if (typeof r["min"] === "string" && typeof r["max"] === "string" && Number(r["min"]) > Number(r["max"])) problem(`${where}.expectedBalanceChange.min must not exceed max.`);
-            }
             validateTransaction(e["expectedTransaction"], `${where}.expectedTransaction`);
           });
+        }
+      }
+    }
+
+    if (chain !== undefined) {
+      const sim = ((chain ?? {}) as Record<string, unknown>)["expectedSimulation"];
+      if (sim !== undefined) {
+        const s = (sim ?? {}) as Record<string, unknown>;
+        const where = "expectedBlockchainState.expectedSimulation";
+        const amount = (v: unknown, signed: boolean): boolean =>
+          typeof v === "string" && (signed ? /^-?\d+(\.\d+)?$/ : /^\d+(\.\d+)?$/).test(v);
+        const range = (r: unknown, at: string): void => {
+          const o = (r ?? {}) as Record<string, unknown>;
+          for (const b of ["min", "max"]) {
+            if (o[b] !== undefined && !amount(o[b], true)) problem(`${at}.${b} must be a signed amount string, e.g. "-0.1".`);
+          }
+          if (typeof o["min"] === "string" && typeof o["max"] === "string" && Number(o["min"]) > Number(o["max"])) problem(`${at}.min must not exceed max.`);
+        };
+        if (s["succeeded"] !== undefined && typeof s["succeeded"] !== "boolean") problem(`${where}.succeeded must be true or false.`);
+        if (s["nativeChange"] !== undefined) range(s["nativeChange"], `${where}.nativeChange`);
+        if (s["maxGasCost"] !== undefined && !amount(s["maxGasCost"], false)) problem(`${where}.maxGasCost must be an ETH amount string.`);
+        if (s["tokenChanges"] !== undefined) {
+          if (!Array.isArray(s["tokenChanges"])) {
+            problem(`${where}.tokenChanges must be a list.`);
+          } else {
+            s["tokenChanges"].forEach((t: unknown, i: number) => {
+              const at = `${where}.tokenChanges[${i}]`;
+              const token = ((t ?? {}) as Record<string, unknown>)["token"];
+              if (!(typeof token === "string" && ADDRESS.test(token))) problem(`${at}.token must be a 0x address.`);
+              range(t, at);
+            });
+          }
         }
       }
     }

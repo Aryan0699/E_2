@@ -97,8 +97,8 @@ function renderExpectations(testCase: TestCase): string[] {
   if (chain?.chainId !== undefined) lines.push(`chain id          : ${chain.chainId}`);
   for (const balance of chain?.accountBalances ?? []) {
     if (balance.expectedBalance !== undefined) lines.push(`balance           : ${balance.address} = ${balance.expectedBalance} wei`);
-    if (balance.expectedBalanceChange) lines.push(`balance change    : ${balance.address} ${balance.expectedBalanceChange.min ?? "-inf"}..${balance.expectedBalanceChange.max ?? "+inf"} ETH`);
   }
+  if (chain?.expectedSimulation) lines.push(`simulation        : ${JSON.stringify(chain.expectedSimulation)}`);
   const app = testCase.expectedApplicationState;
   if (app?.transactionProposalCreated !== undefined) lines.push(`proposal created  : ${app.transactionProposalCreated ? "yes" : "no"}`);
   if (app?.expectedProposalStatus) lines.push(`proposal status   : ${app.expectedProposalStatus}`);

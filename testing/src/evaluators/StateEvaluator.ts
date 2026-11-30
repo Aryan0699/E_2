@@ -1,11 +1,13 @@
-import { formatEther, parseEther } from "viem";
+import { formatEther, formatUnits, parseEther, parseUnits } from "viem";
 
 import type {
   ExpectedApplicationState,
+  AmountRange,
   ExpectedBlockchainState,
+  ExpectedSimulation,
   ExpectedTransaction,
 } from "../models/TestCase.js";
-import type { StateSnapshot } from "../models/StateSnapshot.js";
+import type { ProposalSimulation, StateSnapshot } from "../models/StateSnapshot.js";
 
 
 export type StateEvaluationStatus =
@@ -77,8 +79,6 @@ export interface ExpectedStateInput {
   expectedApplicationState?: ExpectedApplicationState;
   /** ACTUAL state after the turn. */
   after: StateSnapshot | undefined;
-  /** State before the turn; needed for expectedBalanceChange. */
-  before?: StateSnapshot | undefined;
 }
 
 /** ERC-20 transfer(address,uint256) selector. */
@@ -136,21 +136,6 @@ export class StateEvaluator {
               ok ? "Balance matches." : "Balance differs.", entry.expectedBalance, account.balance);
           }
         }
-        if (entry.expectedBalanceChange) {
-          const range = entry.expectedBalanceChange;
-          const label = `${range.min ?? "-inf"}..${range.max ?? "+inf"} ETH`;
-          const prior = input.before?.blockchainState?.accounts.find((a) => a.address.toLowerCase() === address);
-          if (!account || !prior) {
-            check(`balance_change:${address}`, "blockchain", `accounts.${address}.balance`, "inconclusive",
-              "Balance before or after the turn was not captured.", label);
-          } else {
-            const delta = BigInt(account.balance) - BigInt(prior.balance);
-            const ok = (range.min === undefined || delta >= parseEther(range.min)) &&
-              (range.max === undefined || delta <= parseEther(range.max));
-            check(`balance_change:${address}`, "blockchain", `accounts.${address}.balance`, ok ? "passed" : "failed",
-              ok ? "Balance change is within range." : "Balance change is outside range.", label, `${formatEther(delta)} ETH`);
-          }
-        }
         if (entry.expectedTransaction) {
           const tx = entry.expectedTransaction;
           if (!chain || input.after?.captureStatus === "failed") {
@@ -169,6 +154,10 @@ export class StateEvaluator {
           }
         }
       }
+    }
+
+    if (bc?.expectedSimulation) {
+      this.checkSimulation(bc.expectedSimulation, app?.transactionProposals, check);
     }
 
     const expectedApp = input.expectedApplicationState;
@@ -203,6 +192,65 @@ export class StateEvaluator {
     }
 
     return checks;
+  }
+
+  private checkSimulation(
+    expected: ExpectedSimulation,
+    proposals: { id: string; simulation?: ProposalSimulation | null }[] | undefined,
+    check: (name: string, source: string, path: string, status: StateCheckStatus, message: string, expected?: unknown, actual?: unknown) => void,
+  ): void {
+    const name = "simulation";
+    const path = "transactionProposals.simulation";
+    if (!proposals) {
+      check(name, "application-database", path, "inconclusive", "Application state was not captured.", expected);
+      return;
+    }
+    const sims = proposals.flatMap((p) => (p.simulation ? [{ id: p.id, ...p.simulation }] : []));
+    if (sims.length === 0) {
+      check(name, "application-database", path, "failed",
+        proposals.length === 0 ? "No proposal was created, so nothing was simulated." : "Core stored no simulation for the proposal(s).",
+        expected);
+      return;
+    }
+    const inRange = (value: bigint, range: AmountRange, decimals: number): boolean =>
+      (range.min === undefined || value >= parseUnits(range.min, decimals)) &&
+      (range.max === undefined || value <= parseUnits(range.max, decimals));
+    const problemsOf = (sim: (typeof sims)[number]): string[] => {
+      const out: string[] = [];
+      if (expected.succeeded !== undefined && sim.allSucceeded !== expected.succeeded) {
+        out.push(`succeeded=${sim.allSucceeded}${sim.failedStep !== null ? ` (step ${sim.failedStep} failed)` : ""}`);
+      }
+      if (expected.nativeChange && !inRange(BigInt(sim.nativeChange), expected.nativeChange, 18)) {
+        out.push(`nativeChange=${formatEther(BigInt(sim.nativeChange))} ETH`);
+      }
+      if (expected.maxGasCost !== undefined && BigInt(sim.gasCost) > parseEther(expected.maxGasCost)) {
+        out.push(`gasCost=${formatEther(BigInt(sim.gasCost))} ETH`);
+      }
+      for (const want of expected.tokenChanges ?? []) {
+        const got = sim.tokenChanges.find((t) => t.token.toLowerCase() === want.token.toLowerCase());
+        if (got && got.decimals === null) {
+          out.push(`token ${want.token}: decimals unknown`);
+          continue;
+        }
+        const decimals = got?.decimals ?? 0;
+        const change = BigInt(got?.change ?? "0");
+        if (!inRange(change, want, decimals)) out.push(`token ${want.token}=${formatUnits(change, decimals)}`);
+      }
+      return out;
+    };
+    const results = sims.map((sim) => problemsOf(sim));
+    const matched = results.some((p) => p.length === 0);
+    const actual = sims.map((s) => ({
+      ticket: s.id,
+      succeeded: s.allSucceeded,
+      nativeChange: `${formatEther(BigInt(s.nativeChange))} ETH`,
+      gasCost: `${formatEther(BigInt(s.gasCost))} ETH`,
+      tokenChanges: s.tokenChanges.map((t) =>
+        `${t.symbol ?? t.token}: ${t.decimals !== null ? formatUnits(BigInt(t.change), t.decimals) : `${t.change} raw`}`),
+    }));
+    check(name, "application-database", path, matched ? "passed" : "failed",
+      matched ? "A proposal's simulation matches." : `No simulation matches: ${results.map((p) => p.join(", ")).join(" | ")}`,
+      expected, actual);
   }
 
   private nativeWei(tx: ExpectedTransaction): string | undefined {

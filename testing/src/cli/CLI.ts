@@ -218,6 +218,7 @@ export async function createRunExecutor(): Promise<TestRunExecutor> {
               createdAt: new Date(proposal.createdAt).toISOString(),
               chainId: proposal.chainId,
               requests: proposal.requests,
+              simulation: proposal.simulation,
             }));
           },
           resolveChatSessions: (context) => {

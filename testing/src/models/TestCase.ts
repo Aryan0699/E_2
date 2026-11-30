@@ -4,13 +4,30 @@ export interface ExpectedBlockchainState {
     address: string;
     /** Wei as a decimal string. */
     expectedBalance?: string;
-    /**
-     * Signed change (after - before) in ETH, as an inclusive range, e.g. { "min": "-0.11", "max": "-0.1" }
-     * for sending 0.1 ETH plus gas. Omit a bound to leave it open; { "min": "0", "max": "0" } = unchanged.
-     */
-    expectedBalanceChange?: { min?: string; max?: string };
     expectedTransaction?: ExpectedTransaction;
   }[];
+  /**
+   * Checked against core's simulation of the proposed ticket(s); nothing is signed or sent.
+   * Passes when at least one proposal of the turn matches every field given.
+   */
+  expectedSimulation?: ExpectedSimulation;
+}
+
+/** Inclusive signed range in human units (ETH, or token units); omit a bound to leave it open. */
+export interface AmountRange {
+  min?: string;
+  max?: string;
+}
+
+export interface ExpectedSimulation {
+  /** Every simulated step succeeded. */
+  succeeded?: boolean;
+  /** The wallet's ETH change, gas included, e.g. { "min": "-0.11", "max": "-0.1" } for paying 0.1 ETH. */
+  nativeChange?: AmountRange;
+  /** Upper bound on the simulated gas cost, in ETH. */
+  maxGasCost?: string;
+  /** The wallet's token changes, in token units (needs decimals from core). */
+  tokenChanges?: ({ token: string } & AmountRange)[];
 }
 
 export const REDACTION_OUTPUT_SCOPES = [

@@ -35,6 +35,15 @@ export interface BlockchainStateSnapshot {
   }[];
 }
 
+/** Core's per-ticket simulation (SimulationSummary), the subset the framework checks. Wei / raw token units. */
+export interface ProposalSimulation {
+  allSucceeded: boolean;
+  failedStep: number | null;
+  nativeChange: string;
+  gasCost: string;
+  tokenChanges: { token: string; symbol: string | null; decimals: number | null; change: string }[];
+}
+
 export interface ApplicationStateSnapshot {
   database: {
     path: string;
@@ -54,6 +63,8 @@ export interface ApplicationStateSnapshot {
       value: string;
       data: string;
     }[];
+    /** What core's simulation found for the ticket's account; null when core stored none. */
+    simulation?: ProposalSimulation | null;
   }[];
   chatSessions: {
     id: string;

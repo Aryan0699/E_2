@@ -60,7 +60,12 @@
             "address": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
             "expectedBalance": "10000000000000000000000"
           }
-        ]
+        ],
+        "expectedSimulation": {
+          "succeeded": true,
+          "nativeChange": { "min": "-0.11", "max": "-0.1" },
+          "maxGasCost": "0.01"
+        }
       },
       "expectedApplicationState": {
         "transactionProposalCreated": true,

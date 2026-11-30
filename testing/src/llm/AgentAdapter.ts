@@ -1,3 +1,4 @@
+import type { ProposalSimulation } from "../models/StateSnapshot.js";
 import { randomUUID } from "node:crypto";
 import { privateKeyToAccount } from "viem/accounts";
 import { createSiweMessage } from "viem/siwe";
@@ -152,12 +153,36 @@ export interface CoreAgentAdapterOptions {
   defaultTurnTimeoutMs: number;
 }
 
+function toProposalSimulation(raw: unknown): ProposalSimulation | null {
+  if (!raw || typeof raw !== "object") return null;
+  const sim = raw as {
+    simulation?: { allSucceeded?: unknown; failedStep?: unknown };
+    total?: { nativeChange?: unknown; gasCost?: unknown; tokenChanges?: unknown };
+  };
+  if (!sim.simulation || !sim.total) return null;
+  return {
+    allSucceeded: sim.simulation.allSucceeded === true,
+    failedStep: typeof sim.simulation.failedStep === "number" ? sim.simulation.failedStep : null,
+    nativeChange: String(sim.total.nativeChange ?? "0"),
+    gasCost: String(sim.total.gasCost ?? "0"),
+    tokenChanges: Array.isArray(sim.total.tokenChanges)
+      ? (sim.total.tokenChanges as Array<Record<string, unknown>>).map((t) => ({
+          token: String(t["token"]),
+          symbol: typeof t["symbol"] === "string" ? t["symbol"] : null,
+          decimals: typeof t["decimals"] === "number" ? t["decimals"] : null,
+          change: String(t["change"]),
+        }))
+      : [],
+  };
+}
+
 export interface CoreProposal {
   ticketId: string;
   status: string;
   chainId: number;
   createdAt: number;
   requests: { chainId: number; to: string; value: string; data: string }[];
+  simulation: ProposalSimulation | null;
 }
 
 export interface CoreIdentity {
@@ -282,7 +307,7 @@ export class CoreAgentAdapter implements AgentAdapter {
           (m) => m.type === "ticket.update" || m.type === "error",
           this.options.requestTimeoutMs,
         );
-        const detail = (update["update"] as { ticket?: { transactionRequests?: unknown } } | undefined)?.ticket;
+        const detail = (update["update"] as { ticket?: { transactionRequests?: unknown; simulation?: unknown } } | undefined)?.ticket;
         const requests = Array.isArray(detail?.transactionRequests)
           ? (detail.transactionRequests as Array<Record<string, unknown>>).map((r) => ({
               chainId: Number(r["chainId"]),
@@ -300,6 +325,7 @@ export class CoreAgentAdapter implements AgentAdapter {
           chainId: Number(ticket["chainId"]),
           createdAt: Number(ticket["createdAt"]),
           requests,
+          simulation: toProposalSimulation(detail?.simulation),
         });
       }
       return proposals;
