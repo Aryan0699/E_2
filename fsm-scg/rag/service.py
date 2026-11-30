@@ -7,6 +7,8 @@ OZ_NODE_MODULES (default ../../core/node_modules). Groq/Pinecone keys come from 
 API (header X-RAG-Token on every request):
     POST /jobs          {job_id, chain_id, evm_version, request_text, spec, extracted}  -> 202 {job_id, status}
     GET  /jobs/<id>     {job_id, status, stage, failure, result}
+    POST /scan          {source}  -> 200 {static: [{rule, detail}], slither: [{check, impact, description}] | null}
+                        Deterministic security scan of user-supplied code (no LLM; nothing is generated or stored).
     GET  /health        {ok: true}
 """
 import hmac
@@ -97,7 +99,16 @@ def validate(body: Any) -> str | None:
     return None
 
 
-def make_handler(jobs: Jobs, token: str):
+def scan_source(source: str) -> dict:
+    """Static rules + Slither (High/Medium) for code the user supplied. No LLM call, no repair, nothing kept."""
+    from solidity_rag.oz import OZ_NODE_MODULES
+    from solidity_rag.repair import slither_findings
+    from solidity_rag.static_rules import check as static_check
+    remaps = [f"@openzeppelin/={OZ_NODE_MODULES.as_posix()}/@openzeppelin/"]
+    return {"static": static_check(source), "slither": slither_findings(source, ("High", "Medium"), remaps)}
+
+
+def make_handler(jobs: Jobs, token: str, scanner=scan_source):
     class Handler(BaseHTTPRequestHandler):
         def _send(self, code: int, payload: Any) -> None:
             data = json.dumps(payload).encode()
@@ -125,7 +136,7 @@ def make_handler(jobs: Jobs, token: str):
         def do_POST(self):  # noqa: N802
             if not self._authorized():
                 return
-            if self.path != "/jobs":
+            if self.path not in ("/jobs", "/scan"):
                 return self._send(404, {"error": "not found"})
             length = int(self.headers.get("content-length") or 0)
             if length > MAX_BODY:
@@ -142,6 +153,13 @@ def make_handler(jobs: Jobs, token: str):
                 body = json.loads(self.rfile.read(length) or b"null")
             except json.JSONDecodeError:
                 return self._send(400, {"error": "invalid JSON"})
+            if self.path == "/scan":
+                if not isinstance(body, dict) or not isinstance(body.get("source"), str) or not body["source"].strip():
+                    return self._send(400, {"error": "source is required"})
+                try:
+                    return self._send(200, scanner(body["source"]))
+                except Exception:  # never echo the source or a traceback
+                    return self._send(500, {"error": "scan failed"})
             problem = validate(body)
             if problem:
                 return self._send(400, {"error": problem})
@@ -165,7 +183,7 @@ def default_runner():
     return lambda job, workdir, on_stage: run_job(job, retriever, generator, workdir, on_stage)
 
 
-def serve(runner=None, host: str | None = None, port: int | None = None, token: str | None = None) -> ThreadingHTTPServer:
+def serve(runner=None, host: str | None = None, port: int | None = None, token: str | None = None, scanner=None) -> ThreadingHTTPServer:
     token = token or os.environ.get("RAG_SERVICE_TOKEN", "")
     if len(token) < 16:
         raise SystemExit("RAG_SERVICE_TOKEN must be set (at least 16 characters)")
@@ -173,7 +191,7 @@ def serve(runner=None, host: str | None = None, port: int | None = None, token: 
     if host not in ("127.0.0.1", "localhost", "::1"):
         raise SystemExit("The contract service only binds to loopback")
     port = port if port is not None else int(os.environ.get("RAG_SERVICE_PORT", "8765"))
-    return ThreadingHTTPServer((host, port), make_handler(Jobs(runner or default_runner()), token))
+    return ThreadingHTTPServer((host, port), make_handler(Jobs(runner or default_runner()), token, scanner or scan_source))
 
 
 if __name__ == "__main__":

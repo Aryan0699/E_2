@@ -135,7 +135,7 @@ export function mapSpec(spec: ContractSpec): MappedSpec {
     clarification ??= 'How many tokens should be created at launch? (Or should the owner be able to mint later?)';
   }
   if (type === 'governor' && noSupply) clarification ??= 'How many voting tokens should be created for the DAO at launch?';
-  if (type !== 'erc1155' && spec.symbol === undefined) clarification ??= 'What symbol (ticker) should the token have?';
+  if (type !== 'erc1155' && type !== 'generic' && spec.symbol === undefined) clarification ??= 'What symbol (ticker) should the token have?';
 
   if (type === 'governor') {
     if (spec.upgradeable !== 'none') errors.push('Upgradeable governors are not supported; use upgradeable "none".');
@@ -144,6 +144,8 @@ export function mapSpec(spec: ContractSpec): MappedSpec {
     options['upgradeable'] = spec.upgradeable === 'none' ? false : spec.upgradeable;
     // Ownable whenever anything needs an owner, upgrades included (the Wizard would also force it).
     if (featureIds.some((id) => ['mintable', 'pausable', 'updatable_uri'].includes(id)) || spec.upgradeable !== 'none') options['access'] = 'ownable';
+    // Role-based access replaces the single owner whenever the user asked for it.
+    if (featureIds.includes('access_roles')) options['access'] = 'roles';
   }
 
   return { type, upgradeable: spec.upgradeable, wizardOptions: errors.length ? null : options, featureIds, params, leftovers, errors, clarification };

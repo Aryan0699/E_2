@@ -1,5 +1,5 @@
 // mcp_tools/build_contract.ts
-// Contract tools: build_standard_contract + build_custom_contract. The LLM routes between them; on the standard tool
+// Contract tools: build_standard_contract + build_custom_contract. The LLM judges the route (no server-side default); on the standard tool
 // the zod mapping still runs and any field the OpenZeppelin catalog cannot express overrides the choice to custom.
 // All logic lives in core/src/contracts; this file is only the MCP adapter.
 
@@ -49,6 +49,8 @@ export interface ContractToolRuntime {
   /** Host identity from the MCP process environment; never from the model. */
   getHost(): { readonly userId: string; readonly sessionId: string } | undefined;
   readUserRequest(userId: string, chatSessionId: string): string | null;
+  /** The chat's placeholder -> real value function (vault). Used while redaction is disabled (see context()). */
+  rehydrate?(userId: string, chatSessionId: string): (text: string) => string;
 }
 
 let runtime: ContractToolRuntime | undefined;
@@ -57,7 +59,7 @@ export function configureContractToolRuntime(configured: ContractToolRuntime): v
   runtime = configured;
 }
 
-export function createContractToolRuntime(options: Pick<ContractToolRuntime, 'getOwner' | 'getHost'>, env: NodeJS.ProcessEnv = process.env): ContractToolRuntime {
+export function createContractToolRuntime(options: Pick<ContractToolRuntime, 'getOwner' | 'getHost' | 'rehydrate'>, env: NodeJS.ProcessEnv = process.env): ContractToolRuntime {
   return {
     ...options,
     deps: {
@@ -85,9 +87,24 @@ async function context(host: z.infer<typeof HostArg>) {
   const scoped = host && host.userId === identity.userId ? host : undefined;
   return {
     rt: runtime, owner, userId: identity.userId, sessionId: scoped?.chatSessionId ?? identity.sessionId,
-    userText: scoped ? runtime.readUserRequest(scoped.userId, scoped.chatSessionId) : null,
+    // REDACTION (disabled for now). With redaction ON the pipeline got the firewall-sanitized request (placeholders):
+    // userText: scoped ? runtime.readUserRequest(scoped.userId, scoped.chatSessionId) : null,
+    // With redaction OFF it gets the user's real words, so requirement extraction and the RAG generator see every value
+    // (no "what percent?" questions, no missing-value errors).
+    userText: scoped ? realUserRequest(runtime, scoped.userId, scoped.chatSessionId) : null,
     unresolved: scoped?.unresolvedArgs ?? null,
   };
+}
+
+/** The stored (sanitized) request with real values put back from this chat's vault. */
+function realUserRequest(rt: ContractToolRuntime, userId: string, chatSessionId: string): string | null {
+  const text = rt.readUserRequest(userId, chatSessionId);
+  if (text === null || !rt.rehydrate) return text;
+  try {
+    return rt.rehydrate(userId, chatSessionId)(text);
+  } catch {
+    return text;
+  }
 }
 
 function unresolvedSpec(unresolved: Record<string, unknown> | null): ContractSpec | undefined {
@@ -119,6 +136,11 @@ export async function buildCustomContractTool(input: z.infer<typeof BuildCustomC
   throwIfAborted(ctx.signal);
   if (parsed.data.jobId) return pollRagJob({ jobId: parsed.data.jobId, userId: c.userId, owner: c.owner }, c.rt.deps);
   if (!parsed.data.name || !parsed.data.description) throw new ToolError('INVALID_INPUT', 'name and description are required unless jobId is given.');
+  // Custom code is always a plain constructor(address initialOwner) contract: it can never be a proxy, so its
+  // mapping check would always fail. Upgradeability exists only on the standard OpenZeppelin path.
+  if (/(proxy|proxies|upgradeable|upgradable|upgradeability|uups|transparent)/i.test(`${parsed.data.name} ${parsed.data.description}`)) {
+    throw new ToolError('INVALID_INPUT', 'Custom contracts cannot be upgradeable or proxies. Call build_standard_contract with spec.upgradeable set to "transparent" or "uups" (contract_type "generic" when the user wants no token); move any requirement the catalog cannot express to a separate plain custom contract only if the user asks.');
+  }
   return buildContract({
     mode: 'llm_judge', tool: 'custom', chainId: parsed.data.chainId, owner: c.owner, userId: c.userId, sessionId: c.sessionId,
     userText: c.userText, custom: { name: parsed.data.name, description: parsed.data.description, ...(parsed.data.symbol ? { symbol: parsed.data.symbol } : {}) },
@@ -129,6 +151,7 @@ export async function buildCustomContractTool(input: z.infer<typeof BuildCustomC
 // The planner reads only the first sentence: keep it about designing for review, never about sending funds.
 const FIRST = 'Designs a smart contract the user asked for and prepares it for their review; it never deploys, signs or sends anything.';
 const SPEC_RULES =
+  'Tooling preferences (compile/deploy with Remix, Hardhat, Foundry, Truffle, a solc version, verification) are NOT contract requirements: never put them in the spec, extra_requirements or description. ' +
   'Fill the spec from the user\'s words only: every feature/param needs "quote" = the user\'s exact words (keep placeholders ' +
   'like <Number1> verbatim). Put EVERY requirement no listed feature/param means EXACTLY into extra_requirements: never drop one, ' +
   'never stretch a feature to fit (read each NOT list). name/symbol exactly as the user wrote them. Results: built -> follow "next"; ' +
@@ -138,12 +161,12 @@ export function contractToolDefinitions() {
   return [
     {
       name: 'build_standard_contract',
-      description: `${FIRST} Use ONLY when everything the user asked is a standard OpenZeppelin contract listed below; otherwise use build_custom_contract. ${SPEC_RULES}\n${catalogForLlm()}`,
+      description: `${FIRST} You (the model) judge the route; neither tool is a default. Choose this tool ONLY when EVERY requirement in the user's request is exactly one contract type, feature, param or upgradeability option in the OpenZeppelin catalog below (read each definition and its NOT list). If even one requirement is not listed, or you are unsure, use build_custom_contract instead. Safety net: the server re-validates the spec against a strict schema; anything in extra_requirements, an unknown feature, or a feature that does not fit the type sends the request to custom generation automatically, so never drop or stretch a requirement to make it fit. ${SPEC_RULES}\n${catalogForLlm()}`,
       schema: BuildStandardContractSchema, handler: buildStandardContractTool,
     },
     {
       name: 'build_custom_contract',
-      description: `${FIRST} Use when the request needs anything the standard OpenZeppelin catalog cannot do (see build_standard_contract), e.g. taxes, sales, vesting, escrow. Pass the user's complete request in description. Results as for build_standard_contract.`,
+      description: `${FIRST} Choose this tool when the request needs anything the OpenZeppelin catalog (see build_standard_contract) does not define exactly: business logic, value flows (ETH/token deposits, withdrawals, payments, fees), time rules, limits, lists of users, or any item on the catalog's "Never standard" list. The contract is generated, compiled, tested and security-scanned, then reported with a vulnerability score. Pass the user's complete request in description (every value, nothing dropped). Results as for build_standard_contract.`,
       schema: BuildCustomContractSchema, handler: buildCustomContractTool,
     },
   ];

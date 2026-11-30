@@ -232,3 +232,33 @@ def test_mutation_shows_which_checks_the_tests_really_cover(tmp_path):
     assert any(fn == "refund" and "not payer" in removed for fn, removed in killed), killed
     assert any(fn == "fund" for fn, _ in survived), "double funding is not tested by templates: it must show up as a survivor"
     assert "release" in killed_fns
+
+
+def test_scan_endpoint_runs_the_scanner_only_and_never_echoes_source():
+    seen = []
+    def fake_scan(source):
+        seen.append(source)
+        if "BOOM" in source:
+            raise RuntimeError("scanner crashed on BOOM")
+        return {"static": [{"rule": "tx_origin", "detail": "tx.origin must not be used for authorization"}], "slither": []}
+    srv = serve(runner=lambda *a: None, port=0, token=TOKEN, scanner=fake_scan)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{srv.server_address[1]}"
+    def post(body, token=TOKEN):
+        req = urllib.request.Request(f"{base}/scan", data=json.dumps(body).encode(), method="POST",
+                                     headers={"content-type": "application/json", "x-rag-token": token})
+        try:
+            with urllib.request.urlopen(req) as r:
+                return r.status, json.loads(r.read())
+        except urllib.error.HTTPError as e:
+            return e.code, json.loads(e.read())
+    try:
+        assert post({"source": "contract A {}"}, token="wrong" * 8)[0] == 401
+        assert post({"source": ""})[0] == 400
+        status, body = post({"source": ESCROW})
+        assert status == 200 and body["static"][0]["rule"] == "tx_origin" and body["slither"] == []
+        status, body = post({"source": "contract BOOM {}"})
+        assert status == 500 and "BOOM" not in json.dumps(body)
+        assert seen == [ESCROW, "contract BOOM {}"]
+    finally:
+        srv.shutdown()

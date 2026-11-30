@@ -88,6 +88,10 @@ export function createContractProbe(lookup: (address: string) => ArtifactRecord 
       add('supply_held_by_user', String(await read(main, fn('balanceOf'), [owner])) === e.totalSupplyWei);
     }
     if (fn('owner')) add('owner_is_user', String(await read(main, fn('owner'))).toLowerCase() === owner.toLowerCase());
+    // Role-based access: the user holds DEFAULT_ADMIN_ROLE (bytes32 zero).
+    if (e.featuresOn.includes('access_roles') && fn('hasRole')) {
+      add('admin_role_is_user', (await read(main, fn('hasRole'), [`0x${'0'.repeat(64)}`, owner])) === true);
+    }
 
     // 3. Requested features exist; unrequested ones do not (selector in the implementation's code).
     const code = (await client.getCode({ address: getAddress(e.implementation ?? e.main) }))?.toLowerCase() ?? '';

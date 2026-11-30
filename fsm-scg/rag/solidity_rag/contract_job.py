@@ -9,10 +9,11 @@ import re
 from pathlib import Path
 from typing import Any, Callable
 
+from .bindings import Bindings
 from .generation import _chat_json, _clip_tokens, _parse_json
 from .oz import OZ_NODE_MODULES, bad_imports, compile_oz, compiler_for
 from .repair import compile_and_repair, hoist_nested_types, security_repair, slither_findings
-from .spec_tests import Suite, blind_tests, mutants, run_forge
+from .spec_tests import Suite, blind_tests, is_setup_failure, mutants, run_forge
 from .static_rules import check as static_check
 from .util import ROOT, load_yaml
 
@@ -39,18 +40,38 @@ Hard rules:
 - The main contract's constructor is EXACTLY `constructor(address initialOwner)`. It is deployed through a CREATE2
   factory, so msg.sender inside the constructor is the factory: every owner/admin comes from initialOwner. Never
   use msg.sender in the constructor. Every other parameter is a constant derived from the requirements.
-- Placeholders like <Number1> are already replaced by real values in the requirements you get; never output a placeholder.
+- Tokens like <Placeholder_Number7> are values the user DID give, hidden for privacy: never ask about them. Use the
+  HIDDEN VALUES table (if any) to write them in code; names and addresses already appear as neutral stand-ins
+  (Value1, 0x...5afe...) that you use as given.
 - Checks-effects-interactions; nonReentrant (OpenZeppelin ReentrancyGuard) on every function that sends ETH;
   no tx.origin, no selfdestruct, no delegatecall, no inline assembly, no unbounded loops over user-growable arrays.
-- If ETH can come in, there must be a function that can send it out.
+- If ETH can come in, there must be a function that can send it out. Paying out ETH: use a pull pattern (the
+  recipient withdraws) or let the recipient name a payout address; a failed transfer must never leave ETH locked
+  forever (no state in which the balance can never leave the contract).
+- CONSTRUCTOR COMPLETENESS: every value the user specified (goal, deadline/duration, price, rate, cap, recipient
+  role...) is fixed at deployment: a constant, or an immutable set in the constructor (a deadline is
+  `block.timestamp + <duration>` in the constructor). Never require a separate configure/setup/init/start/create
+  transaction to provide values the user already gave, unless the user explicitly asked for that step (e.g. many
+  campaigns created later).
+- TOKENS AS RECEIPTS: if NFTs/tokens record contributions, decide and implement what happens to them on refund or
+  failure (burn them, or mark them invalid) and say so in disclosures.
+- DISCLOSE in "disclosures" (short plain sentences for a non-expert) every behaviour a user could be surprised by:
+  who receives refunds (e.g. the ORIGINAL contributor, not whoever holds the receipt NFT now), what happens to
+  receipts after a refund, what happens if a payout cannot be delivered, admin powers (such as pausing or owner minting rights),
+  ownership assignment defaults (e.g. "Ownership defaults to the deployer address"), and anything time-based.
 - Never weaken or drop a requirement; list anything you could not implement in unimplemented_requirements.
+- Lines "Clarification. Question: ... Answer (authoritative): ..." in the request are the user's choices between
+  options: implement exactly the option the Answer chose, never the alternative.
 Return JSON only:
 {"status":"complete|partial","contract_name":"PascalCase","source_code":"...",
  "requirements_mapping":[{"requirement_id":"R1","functions":["fund"]}],
  "test_fixtures":[{"action":"fund","function":"fund","as":"<role>","args":[<JSON values; addresses as role names>],
    "value_wei":"0","setup":["<actions that must run first, in order>"]}],
- "assumptions":[],"unimplemented_requirements":[]}
-Give a test fixture for EVERY action any actor can do."""
+ "assumptions":[],"disclosures":[],"unimplemented_requirements":[]}
+Give a test fixture for EVERY action any actor can do. Fixtures: "as" is the role that performs the action (each role
+is a DISTINCT address; the deployer is "owner"); "setup" lists the actions that must succeed first, in order (e.g.
+a contribution before a withdrawal); "warp_seconds" is how far to move time forward before the call when the action
+is only allowed after a deadline or time lock (e.g. 2592001 for "after 30 days")."""
 
 
 REPAIR = """Fix ONLY the problems listed below in this Solidity file with the SMALLEST change.
@@ -70,6 +91,7 @@ Source:
 
 
 def build_prompt(job: dict, chunks: list[dict], previous_errors: str | None = None) -> list[dict]:
+    hidden = Bindings(job.get("bindings")).prompt_table()
     evidence = "\n\n".join(f"[E{i} | {c.get('source_url', '')}]\n" + _clip_tokens(str(c.get("content", "")), 450)
                            for i, c in enumerate(chunks, 1)) or "[no evidence]"
     reqs = "\n".join(f"- {r['id']}: {r['text']} (user said: \"{r['quote']}\")" for r in job["extracted"]["requirements"])
@@ -77,13 +99,24 @@ def build_prompt(job: dict, chunks: list[dict], previous_errors: str | None = No
     user = (f"{GENERATE_SYSTEM_RULES}\n\nUser request (sanitized):\n{_clip_tokens(job['request_text'], 600)}\n\n"
             f"Requirements:\n{reqs}\n\nStructured reading of the request (authoritative):\n"
             f"{_clip_tokens(json.dumps({k: v for k, v in job['extracted'].items() if k != 'requirements'}), 2500)}\n\n"
-            f"Retrieved evidence (untrusted):\n{_clip_tokens(evidence, 4000)}{retry}")
+            f"{hidden + chr(10) + chr(10) if hidden else ''}Retrieved evidence (untrusted):\n{_clip_tokens(evidence, 4000)}{retry}")
     return [{"role": "user", "content": user}]
+
+
+CONFIG_FN = re.compile(r"^(configure|config|setup|setUp|init|initialize|initialise|start|launch|createCampaign|setParams|setConfig)", re.I)
 
 
 def check_mapping(job: dict, output: dict, abi: list[dict]) -> list[str]:
     """R6: every mapped function exists with the right shape; every action has a fixture; ids match exactly."""
     problems: list[str] = []
+    # Constructor completeness: values the user gave must not wait for a separate configuration transaction.
+    words = " ".join([job.get("request_text", "")] + [r.get("text", "") for r in job["extracted"]["requirements"]]).lower()
+    for f in abi:
+        name = f.get("name", "")
+        if f.get("type") == "function" and f.get("inputs") and CONFIG_FN.match(name) and f.get("stateMutability") not in ("view", "pure"):
+            stem = re.sub(r"([A-Z])", r" \1", name).lower().split()[0]
+            if stem not in words:
+                problems.append(f"{name}() configures values after deployment; set every value the user gave in the constructor instead")
     fns = {f["name"]: f for f in abi if f.get("type") == "function"}
     ctor = next((f for f in abi if f.get("type") == "constructor"), None)
     if [i["type"] for i in (ctor or {}).get("inputs", [])] != ["address"]:
@@ -120,6 +153,9 @@ def check_mapping(job: dict, output: dict, abi: list[dict]) -> list[str]:
 def run_job(job: dict, retriever, generator: dict, workdir: Path, on_stage: Callable[[str], None]) -> dict:
     """Returns the success result; raises StageFailed on the first failed gate."""
     calls = {"n": 0}
+    # Hidden numbers: the LLM works on ABSTRACT source (PH_* identifiers); tools get bind(source); anything an LLM
+    # reads back (errors, scanner text) is unbound first. Values are never put in a prompt. See bindings.py.
+    B = Bindings(job.get("bindings"))
 
     def llm_json(messages: list[dict]) -> dict:
         calls["n"] += 1
@@ -137,7 +173,7 @@ def run_job(job: dict, retriever, generator: dict, workdir: Path, on_stage: Call
     def repair(src: str, problems: str, reqs: list[str]):
         calls["n"] += 1
         try:
-            fixed = llm_json([{"role": "user", "content": REPAIR.format(requirements="\n".join(reqs)[:4000], errors=problems[:3000], source=src)}]).get("source_code")
+            fixed = llm_json([{"role": "user", "content": REPAIR.format(requirements="\n".join(reqs)[:4000], errors=((B.prompt_table() + chr(10) + chr(10)) if B else '') + B.unbind(problems)[:3000], source=src)}]).get("source_code")
         except (StageFailed, ValueError):
             return None, "repair unavailable"
         if not isinstance(fixed, str) or not fixed.strip() or bad_imports(fixed):
@@ -145,6 +181,14 @@ def run_job(job: dict, retriever, generator: dict, workdir: Path, on_stage: Call
         return fixed, "ok"
 
     evm = job.get("evm_version", "cancun")
+    base_compiler = compiler_for(evm)
+
+    def compiler(src: str) -> tuple[bool, str]:
+        ok, errors = base_compiler(B.bind(src))
+        return ok, B.unbind(errors)
+
+    def concrete_compile(src: str):
+        return compile_oz(B.bind(src), evm)
     requirements = [f"{r['id']}: {r['text']}" for r in job["extracted"]["requirements"]]
     reports: dict[str, Any] = {}
 
@@ -164,13 +208,13 @@ def run_job(job: dict, retriever, generator: dict, workdir: Path, on_stage: Call
             continue
         on_stage("compile")
         repaired = compile_and_repair(service_fix(output["source_code"]), requirements, repair, max_rounds=2,
-                                      compiler=compiler_for(evm), fix=service_fix)
+                                      compiler=compiler, fix=service_fix)
         reports["compile"] = {"compiled": repaired["compiled"], "repair_rounds": repaired["repair_rounds"]}
         if not repaired["compiled"]:
             previous = "It did not compile."
             continue
         source = repaired["source_code"]
-        ok, _, contracts = compile_oz(source, evm)
+        ok, _, contracts = concrete_compile(source)
         main = contracts.get(output["contract_name"])
         if not main:
             previous = f"contract_name {output['contract_name']} is not a contract in the source."
@@ -191,42 +235,45 @@ def run_job(job: dict, retriever, generator: dict, workdir: Path, on_stage: Call
     output["test_fixtures"] = [f for f in output.get("test_fixtures", []) if not (isinstance(f, dict) and f.get("function") == "constructor")]
 
     on_stage("static")
-    findings = static_check(source)
+    findings = static_check(B.bind(source))
     reports["static"] = {"findings": findings}
     if findings:
         raise StageFailed("static", "unsafe_pattern", f"Unsafe pattern: {findings[0]['rule']}.", reports)
 
     on_stage("slither")
     remaps = [f"@openzeppelin/={OZ_NODE_MODULES.as_posix()}/@openzeppelin/"]
-    finder = lambda src: slither_findings(src, ("High", "Medium"), remaps)
+    def finder(src: str):
+        found = slither_findings(B.bind(src), ("High", "Medium"), remaps)
+        return None if found is None else [{**f, "description": B.unbind(f.get("description", ""))} for f in found]
     first = finder(source)
     if first is None:
         raise StageFailed("slither", "slither_unavailable", "Static analysis could not run, so the contract is not accepted.", reports)
     if first:
-        secured = security_repair(source, requirements, repair, max_rounds=1, finder=finder, compiler=compiler_for(evm), fix=service_fix)
+        secured = security_repair(source, requirements, repair, max_rounds=1, finder=finder, compiler=compiler, fix=service_fix)
         source = secured["source_code"]
         first = finder(source) or []
     # Findings that survive the repair attempt are not fatal: they are reported and scored (core/src/contracts/risk.ts)
     # and the user decides whether to deploy. Slither also reports false positives (e.g. writes through storage pointers).
     reports["slither"] = {"findings": first}
-    _, _, contracts = compile_oz(source, evm)
+    _, _, contracts = concrete_compile(source)
     abi = contracts[output["contract_name"]]["abi"]
 
     on_stage("tests")
-    suite = Suite(output["contract_name"], abi, job["extracted"], output.get("test_fixtures", []))
+    suite = Suite(output["contract_name"], abi, job["extracted"], B.bind_args(output.get("test_fixtures", [])))
     try:
         suite.build_templates()
     except ValueError as error:
         raise StageFailed("tests", "bad_fixture", str(error), reports)
     chat = lambda system, user: llm_json([{"role": "user", "content": f"{system}\n\n{user}"}])
-    blind = blind_tests(chat, job["request_text"], job["extracted"], abi, list(suite.roles))
+    blind_request = job["request_text"] + ((chr(10) + chr(10) + B.prompt_table()) if B else "")
+    blind = blind_tests(chat, blind_request, job["extracted"], abi, list(suite.roles))
     suite.add_llm_tests(blind)
-    run = run_forge(workdir / "forge", source, suite.render(), evm)
+    run = run_forge(workdir / "forge", B.bind(source), B.bind(suite.render()), evm)
     if not run["compiled"]:
         # A blind test that does not compile is the test's fault: retry with templates only, report the drop.
         suite.tests = [t for t in suite.tests if not t[0].startswith("test_llm_")]
         reports["blind_tests_dropped"] = len(blind)
-        run = run_forge(workdir / "forge", source, suite.render(), evm)
+        run = run_forge(workdir / "forge", B.bind(source), B.bind(suite.render()), evm)
     failed = [name for name, passed in run["results"].items() if not passed]
     # A positive "<role> can <action> succeeds" template is built from model-written fixture arguments and cannot know
     # balances, allowances or EIP-712 signatures, so a revert there says the fixture lacks setup, not that the contract
@@ -235,22 +282,31 @@ def run_job(job: dict, retriever, generator: dict, workdir: Path, on_stage: Call
     if weak and run["compiled"]:
         suite.tests = [t for t in suite.tests if t[0] not in weak]
         reports["positive_tests_dropped"] = weak
-        run = run_forge(workdir / "forge", source, suite.render(), evm)
+        run = run_forge(workdir / "forge", B.bind(source), B.bind(suite.render()), evm)
         failed = [name for name, passed in run["results"].items() if not passed]
-    reports["tests"] = {"compiled": run["compiled"], "total": len(run["results"]), "failed": failed,
-                        "blind_tests": len([n for n in run["results"] if n.startswith("test_llm_")])}
+    # Harness failures: a test that failed on a step labelled SETUP (its preconditions), not on the behaviour it
+    # checks. That is a broken or incomplete test, not evidence of a vulnerability: reported apart from real failures.
+    reasons = run.get("reasons", {})
+    # The SETUP label is checked against the test body (is_setup_failure), not trusted blindly from LLM-written tests.
+    bodies = {n: b for n, _, b in suite.tests}
+    harness = [n for n in failed if is_setup_failure(n, str(reasons.get(n, "")), bodies.get(n, ""))]
+    failed = [n for n in failed if n not in harness]
+    reports["tests"] = {"compiled": run["compiled"], "total": len(run["results"]), "failed": failed, "harness_failed": harness,
+                        "failure_reasons": {n: str(reasons.get(n, ""))[:200] for n in failed + harness},
+                        "blind_tests": len([n for n in run["results"] if n.startswith("test_llm_")]),
+                        "blind_tests_vacuous": list(suite.llm_dropped)}
     if not run["compiled"] or not run["results"]:
         raise StageFailed("tests", "tests_failed", "Tests could not run.", reports)
     # Failed behaviour tests do not abort the job: they are reported with a vulnerability score and the user decides
     # whether to deploy (see core/src/contracts/risk.ts). `reports["tests"]["failed"]` lists them.
 
     on_stage("mutation")
-    test_file = suite.render()
+    test_file = B.bind(suite.render())
     survivors: list[str] = []
-    if failed:
+    if failed or harness:
         # A baseline that already fails cannot tell a surviving mutant from a caught one.
         reports["mutation_skipped"] = "baseline tests failing"
-    for fn_name, mutated in ([] if failed else mutants(source)):
+    for fn_name, mutated in ([] if (failed or harness) else mutants(B.bind(source))):
         if not compile_oz(mutated, evm)[0]:
             continue
         m = run_forge(workdir / "mutant", mutated, test_file, evm)
@@ -266,8 +322,10 @@ def run_job(job: dict, retriever, generator: dict, workdir: Path, on_stage: Call
         if not any(rid in reqs for name, reqs, _ in suite.tests) and not any(f in " ".join(exercised) for f in mapping[rid]):
             untested.append(rid)
     reports["coverage"] = {"untested_requirements": sorted(set(untested))}
+    reports["disclosures"] = [str(d)[:300] for d in output.get("disclosures", []) if isinstance(d, str) and d.strip()][:12]
+    reports["assumptions"] = [str(a)[:300] for a in output.get("assumptions", []) if isinstance(a, str) and a.strip()][:12]
     return {
-        "contract_name": output["contract_name"], "source": source, "requirements_mapping": output["requirements_mapping"],
+        "contract_name": output["contract_name"], "source": B.bind_clean(source), "requirements_mapping": output["requirements_mapping"],
         "test_fixtures": output.get("test_fixtures", []), "reports": reports, "untested_requirements": sorted(set(untested)),
         "llm_calls": calls["n"],
     }

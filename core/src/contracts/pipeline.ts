@@ -12,14 +12,16 @@ import { compile, CompileError } from './compile.js';
 import type { JsonLlm } from './llm.js';
 import { extractRequirements, type RagClient } from './rag.js';
 import { decideRoute, type RouteDecision, type RoutingMode, type ToolChoice } from './route.js';
-import { buildRiskReport, type RiskReport } from './risk.js';
+import { buildRiskReport, riskSummaryLines, type RiskReport } from './risk.js';
+// applyOutbound + planSurrogates: used by the (disabled) redaction block in startRag.
+import { restoreSource, type SurrogatePlan } from './surrogates.js';
 import { mapSpec, type ContractSpec, type MappedSpec } from './spec.js';
 import { getArtifact, getJob, logRouting, saveArtifact, saveJob } from './store.js';
 import { CREATE2_FACTORY_ADDRESS } from '../domain/execution-intent.js';
 import { getContractAddress, type Hex } from 'viem';
 
 export type BuildResult =
-  | { status: 'built'; artifactId: string; origin: 'openzeppelin' | 'rag'; contractType: string; features: readonly string[];
+  | { status: 'built'; artifactId: string; origin: 'openzeppelin' | 'rag' | 'user'; contractType: string; features: readonly string[];
       upgradeable: string; deploySteps: number; next: string; risk?: RiskReport }
   | { status: 'generating'; jobId: string; next: string }
   | { status: 'needs_clarification'; question: string; next: string }
@@ -146,24 +148,46 @@ async function startRag(req: BuildRequest, deps: PipelineDeps, mapped: MappedSpe
   if (!deps.rag || !deps.llm) return { status: 'failed', code: 'CUSTOM_CONTRACTS_UNAVAILABLE', message: 'Custom contract generation is not configured on this server.' };
   if (!req.userText) return { status: 'failed', code: 'INTENT_CHECK_UNAVAILABLE', message: "The user's request is not available." };
 
-  const { extracted } = await extractRequirements(deps.llm, req.userText);
+  // REDACTION DISABLED FOR NOW: real values go to the requirement extractor and the RAG service (as before the
+  // privacy work). Any placeholder still in the text is filled from what the tool call resolved; userText normally
+  // arrives with real values already (build_contract.ts realUserRequest).
+  const userText = fillPlaceholders(req.userText, req.placeholderValues ?? {});
+  if (userText.missing.size > 0) {
+    return { status: 'needs_fix', problems: [`The request uses ${[...userText.missing].join(', ')} but the tool input does not contain ${userText.missing.size > 1 ? 'them' : 'it'}. Include the user's complete request (every value) in the description/spec.`],
+      next: 'Call the tool again with every value the user gave.' };
+  }
+  const { extracted } = await extractRequirements(deps.llm, userText.value);
   if (extracted.ambiguities[0]) {
     return { status: 'needs_clarification', question: extracted.ambiguities[0], next: 'Ask the user this question, then call the tool again.' };
   }
   if (extracted.requirements.length === 0) {
     return { status: 'needs_clarification', question: 'What exactly should the contract do?', next: 'Ask the user, then call the tool again.' };
   }
-  // The generator needs real values: fill every placeholder from what the gate resolved; never send one unresolved.
-  const filled = fillPlaceholders({ request_text: req.userText, extracted }, req.placeholderValues ?? {});
+  const jobId = `job-${randomUUID()}`;
+  const request = {
+    job_id: jobId, chain_id: req.chainId, evm_version: chainProfile(req.chainId).evmVersion, request_text: userText.value,
+    spec: req.spec ?? req.custom ?? {}, extracted, leftovers: mapped?.leftovers ?? [],
+  };
+
+  /* REDACTION (re-enable by swapping this block in for the request above; see surrogates.ts and the RAG service's
+     solidity_rag/bindings.py). Extraction then runs on the sanitized req.userText instead of userText.value.
+  // Privacy: the RAG service (and its LLM) never gets a real private value. Placeholders become neutral stand-ins;
+  // the real values are restored into the generated source locally (pollRagJob) before recompiling.
+  const plan = planSurrogates(req.placeholderValues ?? {});
+  const filled = applyOutbound({
+    request_text: req.userText, extracted, spec: req.spec ?? req.custom ?? {}, leftovers: mapped?.leftovers ?? [],
+  }, plan);
   if (filled.missing.size > 0) {
     return { status: 'needs_fix', problems: [`The request uses ${[...filled.missing].join(', ')} but the tool input does not contain ${filled.missing.size > 1 ? 'them' : 'it'}. Include the user's complete request (every value) in the description/spec.`],
       next: 'Call the tool again with every value the user gave.' };
   }
-  const jobId = `job-${randomUUID()}`;
   const request = {
-    job_id: jobId, chain_id: req.chainId, evm_version: chainProfile(req.chainId).evmVersion, request_text: filled.value.request_text,
-    spec: req.spec ?? req.custom ?? {}, extracted: filled.value.extracted, leftovers: mapped?.leftovers ?? [],
+    job_id: jobId, chain_id: req.chainId, evm_version: chainProfile(req.chainId).evmVersion, ...filled.value,
+    // Numbers: identifier + real value, for the RAG service's compiler and tests ONLY (it never puts them in a prompt).
+    bindings: plan.bindings,
   };
+  // ...and save the job with { ...request, restore: plan.restore } below.
+  */
   try {
     await deps.rag.submit(request);
   } catch {
@@ -197,12 +221,16 @@ export async function pollRagJob(input: { jobId: string; userId: string; owner: 
       message: `The custom contract did not pass ${remote.failure?.stage ?? 'its checks'}; nothing will be deployed.` };
   }
 
+  // REDACTION (disabled): with stand-ins on, real values were put back here, locally (text only inside string
+  // literals). With no restore map on the job this is a no-op, so it is safe either way.
+  const restore = (job.request as { restore?: SurrogatePlan['restore'] }).restore ?? [];
+  const source = restore.length ? restoreSource(remote.result.source, { outbound: {}, restore, bindings: [] }) : remote.result.source;
   // Never trust the service's build: recompile with core's pinned toolchain, constructor must be (address owner).
   const artifactId = `ctr-${randomUUID()}`;
   let steps: PlannedStep[];
   let compiled;
   try {
-    compiled = compile({ 'Rag.sol': remote.result.source }, chainProfile(job.chainId).evmVersion);
+    compiled = compile({ 'Rag.sol': source }, chainProfile(job.chainId).evmVersion);
     const main = compiled[`Rag.sol:${remote.result.contract_name}`];
     if (!main) throw new BuildError('RAG_CONTRACT_MISSING', 'The generated contract was not found after compiling.');
     const ctor = (main.abi as { type: string; inputs?: { type: string }[] }[]).find((x) => x.type === 'constructor');
@@ -219,7 +247,7 @@ export async function pollRagJob(input: { jobId: string; userId: string; owner: 
   }
   saveArtifact({
     id: artifactId, userId: input.userId, sessionId: job.sessionId, chainId: job.chainId, ownerAddress: input.owner, origin: 'rag',
-    contractType: 'custom', spec: job.request, sources: { 'Rag.sol': remote.result.source }, contracts: compiled,
+    contractType: 'custom', spec: job.request, sources: { 'Rag.sol': source }, contracts: compiled,
     steps, expectations: { type: 'custom', owner: input.owner, main: steps[0]!.creates!, upgradeable: 'none', featuresOn: [], featuresOff: [] },
     reports: { ...remote.result.reports, untested_requirements: remote.result.untested_requirements, requirements_mapping: remote.result.requirements_mapping },
     createdAt: Date.now(),
@@ -244,15 +272,10 @@ const list = (value: unknown): string[] => (Array.isArray(value) ? value.filter(
 
 /** What the model must tell the user about a custom contract before anything is deployed. */
 export function riskInstruction(risk: RiskReport): string {
-  const failed = risk.failedTests.length === 0
-    ? 'All automated tests passed.'
-    : `${risk.failedTests.length} of ${risk.testsTotal} automated tests FAILED: ${risk.failedTests.map((t) => t.meaning).join('; ')}.`;
-  const security = risk.securityFindings.length === 0
-    ? 'The security scan found nothing.'
-    : `The security scan reported ${risk.securityFindings.length} finding(s): ${risk.securityFindings.map((f) => `${f.impact} ${f.check}`).join('; ')} (scanners can report false positives).`;
-  return `Tell the user, in plain words: this is custom, unaudited, AI-generated code. Vulnerability score ${risk.score}/100 (${risk.level} risk). ${failed} ${security} ` +
-    'Say the score is an estimate, not a safety guarantee. Then tell them the contract will now be simulated and they will be asked to approve or reject the deployment; nothing is deployed unless they approve. ' +
-    'They can open the "Contract code" button in the chat header to read the code.';
+  return 'Tell the user ALL of the following, in plain words and without contradicting it (never say "nothing was found" or "passed" for anything listed as failed):\n' +
+    `${riskSummaryLines(risk).join('\n')}\n` +
+    'Then tell them the contract will now be simulated and they will be asked whether to deploy it; nothing is deployed unless they approve. ' +
+    'They can open the "Show code" button in the chat header to read the code and the test results.';
 }
 
 function failed(error: unknown): BuildResult {

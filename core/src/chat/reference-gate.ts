@@ -19,6 +19,7 @@ const TOKEN = /<([A-Za-z_]+?)([1-9]\d{0,8})>/g;
 const KNOWN_REFERENCE = /^<(?:Placeholder_(?:Eth_name|Contact_name|Phone_number|Email_id|Public_address|Transaction_hash|Number)|Resolved)[1-9]\d*>$/;
 /** Values this short (or numbers) would mask unrelated text, e.g. every "5" in a tool's output. */
 const MIN_MASK_LENGTH = 6;
+const MIN_WORD_MASK_LENGTH = 3;
 const MAX_ROWS = 10_000;
 const ADDRESS = /^0x[0-9a-f]{40}$/;
 
@@ -182,13 +183,19 @@ export function createReferenceGate(deps: { vault: ReferenceVault; calcResults?:
       const bare = new Map<string, string>();
       for (const [value, name] of placeholderOf) if (ADDRESS.test(value)) bare.set(value.slice(2), name);
       const values = [...placeholderOf.keys()].filter((v) => v.length >= MIN_MASK_LENGTH);
+      // REDACTION (disabled for now): short private values (e.g. a 4-letter name) masked as whole words too.
+      // Re-enable by using `short` instead of [] below.
+      // const short = [...placeholderOf.keys()].filter((v) => v.length >= MIN_WORD_MASK_LENGTH && v.length < MIN_MASK_LENGTH);
+      const short: string[] = [];
+      void MIN_WORD_MASK_LENGTH;
       const alternatives = [
         ...values.map((v) => ({ v, src: escapeRegExp(v) })),
+        ...short.map((v) => ({ v, src: `(?<![\\p{L}\\p{N}_])${escapeRegExp(v)}(?![\\p{L}\\p{N}_])` })),
         ...[...bare.keys()].map((v) => ({ v, src: `(?<=0{24})${v}|(?<![0-9a-f])${v}(?![0-9a-f])` })),
       ].sort((a, b) => b.v.length - a.v.length);
       if (alternatives.length === 0) return text;
       // Case-insensitive: addresses come back checksummed or lowercased.
-      const pattern = new RegExp(alternatives.map((a) => a.src).join('|'), 'gi');
+      const pattern = new RegExp(alternatives.map((a) => a.src).join('|'), 'giu');
       return text.replace(pattern, (match) => {
         const key = match.toLowerCase();
         return placeholderOf.get(key) ?? bare.get(key) ?? match;

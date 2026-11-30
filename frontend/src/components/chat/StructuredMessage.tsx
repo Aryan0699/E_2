@@ -37,6 +37,9 @@ export function StructuredMessage({ content, onReply }: { content: MessageConten
           </div>
         </div>
       );
+    case "simulation":
+      // Rendered by the chat page (it needs the session token); nothing to show without it.
+      return null;
     case "result":
       return (
         <div className="message-bubble">

@@ -137,7 +137,11 @@ test("tool boundary preserves schemas/names, sends trusted identity, resolves re
   assert.equal(object(meta?.["wallet-agent/host"]).userId, host.userId);
   assert.equal(object(output).address, "<ConnectedWallet>");
   assert.ok(!JSON.stringify(observations).includes(host.walletAddress!));
-  assert.deepEqual((await server.listTools()).map((t) => t.name), [...DEFAULT_TOOLS]);
+  // Smart Contract Mode off (default): contract tools are hidden; on: every default tool is listed.
+  const contractTools = ["build_standard_contract", "build_custom_contract"];
+  assert.deepEqual((await server.listTools()).map((t) => t.name), DEFAULT_TOOLS.filter((t) => !contractTools.includes(t)));
+  assert.deepEqual((await wrapped(raw, [], { ...host, contractMode: true }).listTools()).map((t) => t.name), [...DEFAULT_TOOLS]);
+  assert.equal(object(object(contentValue(await call(server, "build_standard_contract", { chainId: 11155111 }))).error).code, "TOOL_NOT_ALLOWED");
   const blocked = object(contentValue(await call(server, "not_an_existing_tool")));
   assert.equal(object(blocked.error).code, "TOOL_NOT_ALLOWED");
 });
@@ -296,7 +300,35 @@ test("cancel and question cap persist terminal state", async () => {
   assert.equal(store.getWaitingRun(host.chatSessionId), null);
   await runtime.handle("Send", host, options());
   await runtime.handle("unclear", host, options());
-  assert.equal((await runtime.handle("still unclear", host, options())).status, "cancelled");
+  const capped = await runtime.handle("still unclear", host, options());
+  assert.equal(capped.status, "failed");
+  assert.match(capped.text, /couldn't gather enough information/);
+});
+
+test("three clarification questions are asked; a still-vague third answer ends with not-enough-information", async () => {
+  const store = new InMemoryStateStore();
+  const runtime = createMinimalRuntime({
+    store, agent: { async execute() { return { status: "waiting", text: "Which option?" }; } },
+    historyLimit: 10, clarify: { ttlMs: 180_000, maxQuestions: 3 },
+  });
+  assert.equal((await runtime.handle("Make me a contract", host, options())).status, "waiting"); // question 1
+  assert.equal((await runtime.handle("hmm", host, options())).status, "waiting"); // question 2
+  assert.equal((await runtime.handle("not sure", host, options())).status, "waiting"); // question 3
+  const end = await runtime.handle("whatever", host, options());
+  assert.equal(end.status, "failed");
+  assert.match(end.text, /after 3 questions/);
+  assert.equal(store.getWaitingRun(host.chatSessionId), null);
+});
+
+test("the deploy question does not use up a clarification", async () => {
+  const store = new InMemoryStateStore();
+  let n = 0;
+  const runtime = createMinimalRuntime({
+    store, historyLimit: 10, clarify: { ttlMs: 180_000, maxQuestions: 1 },
+    agent: { async execute() { n += 1; return n === 1 ? { status: "waiting", text: "Deploy?", deployQuestion: true } : { status: "waiting", text: "Which option?" }; } },
+  });
+  await runtime.handle("Build it", host, options());
+  assert.equal((await runtime.handle("hmm", host, options())).status, "waiting"); // still allowed one real question
 });
 
 test("concurrent turns in one chat are rejected while another chat can progress", async () => {

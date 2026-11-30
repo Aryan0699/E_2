@@ -65,6 +65,7 @@ import { assertPinnedToolchain } from "../contracts/compile.js";
 import { createContractProbe } from "../contracts/probes.js";
 import { setIntentProbe } from "../simulator/index.js";
 import { configureContractToolRuntime, createContractToolRuntime } from "./mcp_tools/build_contract.js";
+import { createRehydrator } from "../chat/rehydrate.js";
 import { currentCallHost } from "./host_context.js";
 
 export const TRANSACTION_TOOLS = [
@@ -258,6 +259,11 @@ export function configureHostRuntimes(options: HostRuntimeOptions = {}): HostRun
   setIntentProbe(createContractProbe());
   configureContractToolRuntime(createContractToolRuntime({
     getOwner: () => (resolveCallIdentity(fallback).account?.address as `0x${string}` | undefined),
+    // Redaction disabled for now: the contract pipeline reads real values from this chat's vault.
+    rehydrate: (userId, chatSessionId) => {
+      resolveVault ??= createVaultContainer(getConfig(), createLogger(getConfig().log, { service: 'mcp', fd: 2 }));
+      return createRehydrator(resolveVault.vault, { userId, chatSessionId });
+    },
     getHost: () => {
       const { userId, sessionId } = resolveCallIdentity(fallback).context;
       return { userId, sessionId };

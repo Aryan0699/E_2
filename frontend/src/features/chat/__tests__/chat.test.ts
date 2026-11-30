@@ -91,7 +91,7 @@ test("chat.send streams progress and ends with the answer (warning first if the 
   const sending = backend.send("c1", "balance?", { signal: new AbortController().signal, idempotencyKey: "k", onProgress: (l) => labels.push(l) });
   const s = await connect();
   const req = s.last("chat.send");
-  assert.deepEqual(req.payload, { chatSessionId: "c1", text: "balance?" });
+  assert.deepEqual(req.payload, { chatSessionId: "c1", text: "balance?", contractMode: false });
   for (const m of [
     { type: "chat.accepted", turnId: "t" },
     { type: "chat.status", turnId: "t", event: { type: "firewall" } },

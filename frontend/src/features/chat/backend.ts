@@ -17,7 +17,11 @@ export interface ChatBackend {
   send(
     conversationId: string,
     text: string,
-    options: { signal: AbortSignal; idempotencyKey: string; onProgress?: (label: string) => void },
+    options: {
+      signal: AbortSignal; idempotencyKey: string; onProgress?: (label: string) => void; contractMode?: boolean;
+      /** Smart Contract Mode action, and pasted contract code (sent next to the text; never shown to the assistant). */
+      contractAction?: "generate" | "analyze" | "deploy"; code?: string;
+    },
   ): Promise<Message[]>;
 }
 
@@ -97,9 +101,10 @@ export function createLiveChatBackend(socket: ChatSocket, options: { onTicketRea
       return messages.map((m) => message(m.role, [{ kind: "text", text: m.content }], m.createdAt));
     },
 
-    async send(conversationId, text, { signal, onProgress }) {
+    async send(conversationId, text, { signal, onProgress, contractMode, contractAction, code }) {
       const user = message("user", [{ kind: "text", text }]);
       let warning: string | undefined;
+      let simulationId: string | undefined;
       const announced = new Set<string>();
       // Stop = ask the server to cancel; the turn still ends with its own final reply ("Stopped.").
       const stop = () => void socket.request("chat.cancel", { chatSessionId: conversationId }).catch(() => undefined);
@@ -108,7 +113,11 @@ export function createLiveChatBackend(socket: ChatSocket, options: { onTicketRea
         const final = await socket.request(
           "chat.send",
           // The autopay session id rides next to the text (never in it), so the assistant never sees it.
-          { chatSessionId: conversationId, text, ...autopayField() },
+          {
+            chatSessionId: conversationId, text, contractMode: contractMode === true, ...autopayField(),
+            ...(contractMode && contractAction ? { contractAction } : {}),
+            ...(code !== undefined ? { code } : {}),
+          },
           {
             isFinal: (m) => FINAL.has(m.type),
             onMessage: (m) => {
@@ -118,7 +127,10 @@ export function createLiveChatBackend(socket: ChatSocket, options: { onTicketRea
                   announced.add(event.ticketId);
                   options.onTicketReady?.(event.ticketId);
                 }
-                if (event?.type === 'simulation_ready' && typeof event.simulationId === 'string') options.onSimulationReady?.(event.simulationId);
+                if (event?.type === 'simulation_ready' && typeof event.simulationId === 'string') {
+                  simulationId = event.simulationId;
+                  options.onSimulationReady?.(event.simulationId);
+                }
                 const label = progressLabel(event);
                 if (label) onProgress?.(label);
               } else if (m.type === "chat.warning") {
@@ -127,7 +139,10 @@ export function createLiveChatBackend(socket: ChatSocket, options: { onTicketRea
             },
           },
         );
-        return [user, message("assistant", replyContent(final, warning))];
+        // The reviewed simulation is shown inside the reply, under the assistant's text.
+        const parts = replyContent(final, warning);
+        if (simulationId) parts.push({ kind: "simulation", simulationId });
+        return [user, message("assistant", parts)];
       } finally {
         signal.removeEventListener("abort", stop);
       }

@@ -32,8 +32,14 @@ export interface Extracted {
 }
 
 const EXTRACT_SYSTEM = `You turn a user's request for a CUSTOM smart contract into a precise structure. Fresh session:
-you have seen nothing else. Use only what the user wrote; never invent requirements. Placeholders like <Number1>
-stand for hidden values: keep them verbatim. Every item needs "quote": the user's exact words it comes from.
+you have seen nothing else. Use only what the user wrote; never invent requirements.
+PLACEHOLDERS: tokens like <Placeholder_Number7>, <Placeholder_Contact_name1> or <Placeholder_Public_address2> are
+values the user DID give; they are hidden from you for privacy and are filled in automatically later. Treat each one
+as a known, valid value of its kind (a number, a name, an address): keep it verbatim in text and quotes, and NEVER ask
+about it ("<Placeholder_Number7>% quorum" means the quorum IS known; do not ask what percent).
+Every item needs "quote": the user's exact words it comes from.
+Ignore tooling and process instructions (compile/test/deploy with Remix, Hardhat, Foundry, Truffle, a solc version,
+Etherscan verification, "audit it"): they are not contract requirements and never a reason for an ambiguity.
 - requirements: every distinct requirement, ids R1, R2, ...
 - actors: roles (e.g. owner, payer, buyer, anyone), with "can" (actions the role may do), "only" (the subset of its
   actions that the user said ONLY this role may do: "only the owner can release" -> owner.only = ["release"];
@@ -43,17 +49,51 @@ stand for hidden values: keep them verbatim. Every item needs "quote": the user'
 - value_flows: every movement of ETH or tokens (action, asset ETH|token, direction in = into the contract | out).
 - order_rules: action X only allowed after action Y.
 - invariants: things that must always hold.
-- ambiguities: ONLY questions that BLOCK the build: the request is missing a core fact that has no safe default
-  (e.g. "a contract to hold money for my friend": who releases it and when? "a token with some kind of fee": what fee?).
-  Never ask about details with a conventional default; apply the default and list it in "assumptions" instead, e.g.
-  a time lock starts at deposit, "months" = 30 days, decimals 18, the initial supply goes to the owner, amounts round
-  down, anyone may call an action the user did not restrict, a fee is taken from the transferred amount.
-  When the request states what the contract must do, ambiguities MUST be empty.
+- ambiguities: questions that must be answered before building. Ask in exactly two cases:
+  1. MISSING: a core fact with no safe default is missing (e.g. "a contract to hold money for my friend": who
+     releases it and when? "a token with some kind of fee": what fee?).
+  2. MORE THAN ONE WAY: the request can reasonably be implemented in two or more ways that would behave
+     DIFFERENTLY for the user: who may do something, where funds go, how much, when something is allowed, or what
+     happens on failure/refund. Example: "backers get refunds if the goal fails" -> automatic refund to every backer,
+     or each backer claims their own refund? Ask ONE question that names the options ("Should A or B?").
+  Never ask about details with a conventional default or that do not change behaviour for the user; apply the
+  default and list it in "assumptions" instead, e.g. a time lock starts at deposit, "months" = 30 days, decimals 18,
+  the initial supply goes to the owner, amounts round down, anyone may call an action the user did not restrict, a fee
+  is taken from the transferred amount, function and event names.
+  ANSWERS ARE FINAL: lines "Clarification. Question: ... Answer (authoritative): ..." are the user's choices. Build
+  exactly what the answer chose, never ask about something already answered, and take requirement quotes from the
+  user's request or Answers (never from the Question text, which is the assistant's words).
+  At most ONE ambiguity, the most important one. If nothing is missing and there is only one reasonable reading,
+  ambiguities MUST be empty.
   Never ask how an external token/interface works internally (e.g. whether an ERC20 supports IVotes/ERC20Votes) or about admin-controlled milestone/oracle triggers—assume standard OpenZeppelin interfaces (e.g. IVotes) and admin/owner triggers.
 - assumptions: the defaults you applied (short sentences).
 Every requirement is {"id","text","quote"}; every actor, value flow, order rule and invariant ALSO has "quote" (the
 user's exact words it comes from); every ambiguity is a plain question string.
 Return JSON {"requirements":[],"actors":[],"value_flows":[],"order_rules":[],"invariants":[],"ambiguities":[],"assumptions":[]}.`;
+
+const PLACEHOLDER = /<[A-Za-z_]+\d+>/g;
+const STOP = new Set(['the', 'a', 'an', 'of', 'to', 'for', 'and', 'or', 'with', 'is', 'be', 'in', 'on', 'at', 'by', 'it', 'its', 'as', 'per', 'each', 'every', 'should', 'must', 'will', 'can']);
+
+/**
+ * True when a clarifying question asks for something the user already gave as a placeholder: the question contains a
+ * placeholder, or it asks "what/how much/how many/how long/which" about a word written right next to one
+ * ("<Placeholder_Number7>% quorum" -> "What quorum percentage?").
+ */
+export function asksForHiddenValue(question: string, userText: string): boolean {
+  if (/<[A-Za-z_]+\d+>/.test(question)) return true;
+  if (!/\b(what|which|how\s+(much|many|long|often|big|large|high|low))\b/i.test(question)) return false;
+  const q = question.toLowerCase();
+  const near = new Set<string>();
+  for (const m of userText.matchAll(PLACEHOLDER)) {
+    const before = userText.slice(Math.max(0, m.index! - 40), m.index).toLowerCase().match(/[a-z]+/g) ?? [];
+    const after = userText.slice(m.index! + m[0].length, m.index! + m[0].length + 40).toLowerCase().match(/[a-z]+/g) ?? [];
+    // Only the nearest meaningful word on each side: the thing the hidden value IS ("quorum", "period", "days", "fee").
+    const nearest = (words: string[]) => words.find((w) => w.length > 2 && !STOP.has(w));
+    for (const w of [nearest([...before].reverse()), nearest(after)]) if (w) near.add(w);
+  }
+  for (const w of near) if (new RegExp(`\\b${w.slice(0, Math.max(4, w.length - 2))}`).test(q)) return true;
+  return false;
+}
 
 export interface ExtractionResult {
   readonly extracted: Extracted;
@@ -188,8 +228,15 @@ export async function extractRequirements(llm: JsonLlm, userText: string): Promi
       order_rules: orderRules as unknown as Extracted['order_rules'],
       invariants: invariants as unknown as Extracted['invariants'],
       deployment_config,
-      ambiguities: list(raw['ambiguities'] ?? raw['questions'], 'question', 'text').slice(0, 3),
-      assumptions: list(raw['assumptions'] ?? raw['defaults'], 'assumption', 'text').slice(0, 10),
+      // Never ask the user for a value they already gave (hidden behind a placeholder).
+      ambiguities: list(raw['ambiguities'] ?? raw['questions'], 'question', 'text').filter((q) => !asksForHiddenValue(q, userText)).slice(0, 3),
+      assumptions: (() => {
+        const listAssumptions = list(raw['assumptions'] ?? raw['defaults'], 'assumption', 'text').slice(0, 10);
+        if (!listAssumptions.some((a) => /owner|deployer/i.test(a))) {
+          listAssumptions.push('Initial contract ownership is assigned to the deployer address by default.');
+        }
+        return listAssumptions;
+      })(),
     },
     droppedQuotes: dropped,
     unverifiedItems: unverified,

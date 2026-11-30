@@ -59,7 +59,6 @@ function LiveChatWithWallet() {
 
   const session = sessionFits(stored, address, chainId) ? stored : undefined;
   const token = session?.token;
-  const [readySimulation, setReadySimulation] = useState<{ id: string; token: string }>();
   const [readyTicket, setReadyTicket] = useState<{ id: string; token: string }>();
 
   const signOut = useCallback(() => {
@@ -74,8 +73,7 @@ function LiveChatWithWallet() {
     [token, signOut],
   );
   useEffect(() => () => socket?.close(), [socket]);
-  const backend = useMemo(() => (socket ? createLiveChatBackend(socket, { onSimulationReady: (id) => { if (token) setReadySimulation({ id, token }); }, onTicketReady: (id) => {
-    setReadySimulation(undefined);
+  const backend = useMemo(() => (socket ? createLiveChatBackend(socket, { onTicketReady: (id) => {
     if (token) setReadyTicket({ id, token });
   } }) : undefined), [socket, token]);
 
@@ -166,10 +164,10 @@ function LiveChatWithWallet() {
 
   return (
     <>
-    {readySimulation && readySimulation.token === token && <SimulationPreview key={readySimulation.id} simulationId={readySimulation.id} token={token!} />}
     <ChatView
       key={session.token}
       backend={backend}
+      renderSimulation={(simulationId) => <SimulationPreview key={simulationId} simulationId={simulationId} token={session.token} />}
       account={
         <WalletMenu
           address={session.address}

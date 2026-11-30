@@ -12,7 +12,7 @@ export interface ArtifactRecord {
   readonly sessionId: string;
   readonly chainId: number;
   readonly ownerAddress: string;
-  readonly origin: 'openzeppelin' | 'rag';
+  readonly origin: 'openzeppelin' | 'rag' | 'user';
   readonly contractType: string;
   readonly spec: unknown;
   readonly sources: Record<string, string>;
@@ -125,9 +125,22 @@ export function currentUserRequest(userId: string, chatSessionId: string): strin
     [chatSessionId, userId],
   );
   if (!run) return null;
-  const answers = query<{ content: string }>(
-    "SELECT content FROM agent_messages WHERE run_id = ? AND role = 'user' ORDER BY id",
+  // Each clarification answer WITH the question it answers ("the second option" means nothing on its own), so the
+  // requirement extraction, the generator and its tests all build the interpretation the user chose.
+  const rows = query<{ role: string; content: string }>(
+    'SELECT role, content FROM agent_messages WHERE run_id = ? ORDER BY id',
     [run.id],
-  ).map((m) => m.content).filter((c) => c !== run.user_message);
-  return [run.user_message, ...answers].join('\n');
+  );
+  const parts = [run.user_message];
+  let pending: string | null = null;
+  let first = true;
+  for (const m of rows) {
+    if (m.role === 'user' && first && m.content === run.user_message) { first = false; continue; }
+    if (m.role === 'assistant') { pending = m.content; continue; }
+    if (m.role === 'user') {
+      parts.push(pending ? `Clarification. Question: ${pending.replace(/\s+/g, ' ').slice(0, 600)}\nAnswer (authoritative): ${m.content}` : m.content);
+      pending = null;
+    }
+  }
+  return parts.join('\n');
 }

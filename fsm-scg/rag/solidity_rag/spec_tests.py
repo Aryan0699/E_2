@@ -64,9 +64,11 @@ class Suite:
         roles |= {"owner", "stranger"}
         self.roles = {r: r for r in sorted(roles)}
         self.tests: list[tuple[str, list[str], str]] = []  # (name, requirement ids, body)
+        # LLM-written tests dropped because they check nothing (they would always "pass" and inflate the result).
+        self.llm_dropped: list[str] = []
 
     # -- calling a fixture -----------------------------------------------------------------------------------
-    def _call(self, action: str, as_role: str | None = None, expect: str = "ok") -> str:
+    def _call(self, action: str, as_role: str | None = None, expect: str = "ok", setup: bool = False) -> str:
         fx = self.fixtures[action]
         fn = self.fns[fx.get("function", action)]
         args = fx.get("args", [])
@@ -78,9 +80,12 @@ class Suite:
         who = self.roles.get(role, "stranger")
         value = str(fx.get("value_wei", "0")).replace(",", "")
         value = value if re.fullmatch(r"\d{1,40}", value) else "0"
-        assertion = {"ok": f'assertTrue(ok, "{action} as {role} should succeed");',
+        # A precondition step is labelled SETUP: if it fails, the TEST is broken (harness), not the contract.
+        assertion = {"ok": (f'assertTrue(ok, "SETUP: {action} as {role} failed");' if setup else f'assertTrue(ok, "{action} as {role} should succeed");'),
                      "revert": f'assertFalse(ok, "{action} as {role} should revert");'}[expect]
-        return f"{{ vm.prank({who}); (bool ok,) = address(c).call{{value: {value}}}(abi.encodeWithSignature({encoded})); {assertion} }}"
+        warp = str(fx.get("warp_seconds", "0")).replace(",", "")
+        warp_line = f"vm.warp(block.timestamp + {warp}); " if re.fullmatch(r"\d{1,12}", warp) and warp != "0" else ""
+        return f"{{ {warp_line}vm.prank({who}); (bool ok,) = address(c).call{{value: {value}}}(abi.encodeWithSignature({encoded})); {assertion} }}"
 
     def _setup_chain(self, action: str, seen: set[str] | None = None) -> list[str]:
         seen = seen or set()
@@ -93,7 +98,7 @@ class Suite:
         return out
 
     def _with_setup(self, action: str) -> list[str]:
-        return [self._call(pre) for pre in self._setup_chain(action)]
+        return [self._call(pre, setup=True) for pre in self._setup_chain(action)]
 
     def _reqs(self, quote: str) -> list[str]:
         return [r["id"] for r in self.extracted.get("requirements", []) if quote and (quote.lower() in r.get("quote", "").lower() or r.get("quote", "").lower() in quote.lower())]
@@ -132,7 +137,7 @@ class Suite:
                 chain = self._setup_chain(action)
                 before = chain[:chain.index(after)]
                 self.add(f"order_{action}_before_{after}_reverts", self._reqs(rule.get("quote", "")),
-                         [self._call(p) for p in before] + [self._call(action, None, "revert")])
+                         [self._call(p, setup=True) for p in before] + [self._call(action, None, "revert")])
         for flow in self.extracted.get("value_flows", []):
             action = flow.get("action")
             if flow.get("asset") != "ETH" or action not in self.fixtures:
@@ -158,6 +163,10 @@ class Suite:
             body = str(t.get("body", ""))
             # Blind tests may only use the harness: no cheatcodes that rewrite state, no imports, no new contracts.
             if re.search(r"\b(vm\.(store|etch|deal|mockCall)|import|new\s+\w+|selfdestruct|assembly)\b", body.replace("vm.deal(", "VMDEAL(")):
+                continue
+            name = f"test_{_ident('llm_' + str(t.get('name', 'case')))}"  # same name add() gives it
+            if not has_real_check(body):
+                self.llm_dropped.append(name)
                 continue
             self.add(f"llm_{t.get('name', 'case')}", [str(r) for r in t.get("requirement_ids", [])], [body])
 
@@ -212,11 +221,15 @@ def run_forge(workdir: Path, source: str, test_file: str, evm_version: str) -> d
     start = done.stdout.find("{")
     if start < 0:
         return {"compiled": False, "results": {}, "error": (done.stderr or done.stdout)[-2000:]}
-    results = {}
+    results, reasons = {}, {}
     for suite in json.loads(done.stdout[start:]).values():
         for name, outcome in suite.get("test_results", {}).items():
-            results[name.split("(")[0]] = outcome.get("status") == "Success"
-    return {"compiled": True, "results": results, "error": ""}
+            key = name.split("(")[0]
+            results[key] = outcome.get("status") == "Success"
+            if not results[key]:
+                # Assertion message or revert reason: tells a broken SETUP step apart from a real failure.
+                reasons[key] = " ".join(str(x) for x in (outcome.get("reason"), *(outcome.get("decoded_logs") or [])) if x)[:400]
+    return {"compiled": True, "results": results, "reasons": reasons, "error": ""}
 
 
 BLIND_SYSTEM = """You write Foundry test bodies that check a smart contract does what the USER asked. You have NOT seen the
@@ -226,7 +239,58 @@ The harness gives you: `c` (the contract, call it only through `address(c).call(
 and forge-std (`vm.prank`, `vm.warp`, `assertEq`, `assertTrue`, ...). Each test body runs after setUp (fresh deploy).
 Write 3-8 tests, each checking ONE requirement from the user's point of view (positive and negative behaviour),
 using only functions in the ABI. No imports, no new contracts, no vm.store/etch/mockCall.
+Lines "Clarification. Question: ... Answer (authoritative): ..." are the user's choices: test the option the Answer
+chose (and, where it applies, that the rejected alternative does NOT happen).
+Test setup rules (a broken setup must never look like a contract bug):
+- Run every precondition first, in order (e.g. configure/fund/contribute before withdraw or refund), and check each
+  one with assertTrue(ok, "SETUP: <what>"); the word SETUP marks it as a precondition, not the behaviour tested.
+- Time rules: use vm.warp(block.timestamp + <seconds> + 1) to move PAST a deadline or time lock before testing
+  what is allowed after it; test the before-deadline case without warping.
+- Use DISTINCT addresses for distinct roles (owner = deployer, one variable per role, stranger); never reuse one
+  address for two roles.
+- For an expected revert, check the reason when the ABI shows a custom error: vm.expectRevert(<Error>.selector)
+  before a direct call, or compare the returned revert data; otherwise assertFalse(ok, "<what should revert>").
+- Values the user specified (goal, deadline, price, rate...) must already be set right after deployment: read them
+  through view functions in a test and compare with the request.
 Return JSON {"tests":[{"name":"snake_case","requirement_ids":["R1"],"body":"<solidity statements>"}]}"""
+
+
+# A check on the behaviour (not a SETUP precondition): an assertion or an expected revert.
+_CHECK = re.compile(r"\b(assert\w*\s*\(|vm\.expectRevert\s*\()")
+# Checks that can never fail: assertTrue(true), assertFalse(false), assertEq(1, 1)...
+_TRIVIAL = re.compile(r"^(assertTrue\s*\(\s*true\b|assertFalse\s*\(\s*false\b|assert(?:Eq|Ge|Le)\s*\(\s*([\w.]+)\s*,\s*\2\s*[,)])")
+
+
+def _checks(body: str) -> list[tuple[int, str]]:
+    """(position, statement) of every check in a test body, with its whole statement up to the semicolon."""
+    out = []
+    for m in _CHECK.finditer(body):
+        end = body.find(";", m.start())
+        out.append((m.start(), body[m.start(): end if end >= 0 else len(body)]))
+    return out
+
+
+def has_real_check(body: str) -> bool:
+    """An LLM-written test counts only if it checks something about the contract that could fail."""
+    return any("SETUP:" not in stmt and not _TRIVIAL.match(stmt.strip()) for _, stmt in _checks(body))
+
+
+def is_setup_failure(name: str, reason: str, body: str) -> bool:
+    """
+    A failure is the TEST's fault (not the contract's) only if a precondition labelled SETUP failed BEFORE the test's
+    real check. Our own templates label SETUP themselves. For LLM-written tests the label is not trusted on its own:
+    the failing SETUP step must be found in the body with a real (non-SETUP) check after it. Otherwise it stays a
+    real contract failure (fail closed), so an LLM cannot hide a bug by labelling the behaviour check SETUP.
+    """
+    if "SETUP:" not in reason:
+        return False
+    if not name.startswith("test_llm_"):
+        return True
+    label = reason[reason.index("SETUP:"):].split('"')[0].strip()[:80]
+    at = body.find(label) if label else -1
+    if at < 0:
+        return False
+    return any(pos > at and "SETUP:" not in stmt and not _TRIVIAL.match(stmt.strip()) for pos, stmt in _checks(body))
 
 
 def blind_tests(chat: Callable[[str, str], dict], request_text: str, extracted: dict, abi: list[dict], roles: list[str]) -> list[dict]:

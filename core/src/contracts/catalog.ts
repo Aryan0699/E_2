@@ -3,7 +3,8 @@
 // the tool descriptions, the zod spec, the Wizard mapping, the router, the intent checks, the simulator
 // probes and the evaluation. To support a new Wizard feature, add one entry here.
 
-export const CONTRACT_TYPES = ['erc20', 'erc721', 'erc1155', 'governor'] as const;
+/** generic = a plain (non-token) OpenZeppelin contract: the Wizard's "custom" kind (pausable, access control, upgradeable). */
+export const CONTRACT_TYPES = ['erc20', 'erc721', 'erc1155', 'governor', 'generic'] as const;
 export type ContractType = (typeof CONTRACT_TYPES)[number];
 
 export const UPGRADEABILITY = ['none', 'uups', 'transparent'] as const;
@@ -36,6 +37,7 @@ export interface ParamDef {
 
 const ERC20_LIKE: readonly ContractType[] = ['erc20'];
 const TOKENS: readonly ContractType[] = ['erc20', 'erc721', 'erc1155'];
+const TOKENS_AND_GENERIC: readonly ContractType[] = [...TOKENS, 'generic'];
 
 export const FEATURES: readonly FeatureDef[] = [
   {
@@ -53,11 +55,18 @@ export const FEATURES: readonly FeatureDef[] = [
     functions: ['burn(uint256)'],
   },
   {
-    id: 'pausable', types: TOKENS,
-    definition: 'The owner can pause and unpause ALL token transfers globally.',
+    id: 'pausable', types: TOKENS_AND_GENERIC,
+    definition: 'The owner (or PAUSER role) can pause and unpause the contract globally (all token transfers for a token).',
     notThis: ['tokens locked or vested until a date', 'freezing one specific account', 'trading opens at a launch time'],
     apply: (o) => { o['pausable'] = true; },
     functions: ['pause()', 'unpause()'],
+  },
+  {
+    id: 'access_roles', types: TOKENS_AND_GENERIC,
+    definition: 'Role-based access control (OpenZeppelin AccessControl: admin, pauser, minter... roles) instead of a single owner.',
+    notThis: ['allowlists/whitelists of users', 'blocklists or freezing accounts', 'multisig approval rules'],
+    apply: (o) => { o['access'] = 'roles'; },
+    functions: ['grantRole(bytes32,address)'],
   },
   {
     id: 'permit', types: ERC20_LIKE,
@@ -179,6 +188,8 @@ export const NOT_SUPPORTED = [
 export function catalogForLlm(): string {
   const lines: string[] = [];
   lines.push('OpenZeppelin (standard) contract types: ' + CONTRACT_TYPES.join(', ') + '. Any of them can be upgradeable: none | uups | transparent (governor: none only).');
+  lines.push('generic = a plain non-token contract made ONLY of OpenZeppelin building blocks (pausable, access_roles, upgradeable proxy) and nothing else: it has no business functions of its own. If the user wants the contract to DO something (store data, hold funds, run a process), it is not generic.');
+  lines.push('How to judge: list every requirement in the user request; each must map to exactly one entry below with the same meaning. Anything else goes in extra_requirements (or use build_custom_contract).');
   for (const f of FEATURES) {
     const not = f.notThis?.length ? ` NOT: ${f.notThis.join('; ')}.` : '';
     lines.push(`feature ${f.id} [${f.types.join('/')}]: ${f.definition}${not}`);

@@ -3,6 +3,7 @@
 // re-verified the token and validated the payload with `schema`; identity comes from
 // ctx.session, never from the payload.
 
+import { MAX_SOURCE_BYTES } from '../../../contracts/analyze.js';
 import { z } from 'zod';
 import type { ChatService } from '../../../chat/chat.service.js';
 import { defineHandler, type MessageHandler } from '../dispatcher.js';
@@ -48,6 +49,12 @@ export function chatHandlers(
         text: z.string().trim().min(1).max(limits.maxTextChars),
         // Next to the text, never inside it: the model never sees it. Only the host's autopay signer uses it.
         autopaySessionId: z.string().regex(/^aps_[A-Za-z0-9_-]{43}$/).optional(),
+        // Smart Contract Mode toggle: contract tools are offered to the agent only when true.
+        contractMode: z.boolean().optional(),
+        // Smart Contract Mode action, and pasted contract code: next to the text, never inside it. The code goes only to
+        // the compiler/scanners and the database, never to the agent or any LLM.
+        contractAction: z.enum(['generate', 'analyze', 'deploy']).optional(),
+        code: z.string().min(1).max(MAX_SOURCE_BYTES).optional(),
       }),
       async handle({ conn, session, payload, messageId }) {
         if (payload.autopaySessionId !== undefined) {
@@ -66,6 +73,10 @@ export function chatHandlers(
           (msg) => conn.send({ ...msg, replyTo: messageId }),
           session.address,
           session.chainId,
+          payload.contractMode === true,
+          payload.contractMode === true
+            ? { action: payload.contractAction ?? 'generate', ...(payload.code !== undefined ? { code: payload.code } : {}) }
+            : (payload.code !== undefined ? { action: 'analyze', code: payload.code } : undefined),
         );
       },
     }),

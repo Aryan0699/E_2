@@ -42,3 +42,14 @@ test('scanner findings are scored, listed and stripped of temp-file paths', () =
   assert.equal(r.score, 30); // 10 baseline + 20 for one High finding
   assert.equal(r.level, 'medium');
 });
+
+test('coverage gaps alone never lift a contract whose tests all pass out of "low", and say nothing was found', async () => {
+  const { riskSummaryLines } = await import('../../../src/contracts/risk.js');
+  const r = buildRiskReport({ tests: { total: 17, failed: [] }, slither: { findings: [] }, mutation: { surviving_in_functions: ['a', 'b', 'c', 'd', 'e', 'f'] } },
+    ['R1', 'R2', 'R3', 'R4', 'R5']);
+  assert.equal(r.score, 24);
+  assert.equal(r.level, 'low');
+  const text = riskSummaryLines(r).join('\n');
+  assert.match(text, /Nothing wrong was found/);
+  assert.ok(!/Partly checked/.test(text));
+});

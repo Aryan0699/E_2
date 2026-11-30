@@ -18,7 +18,7 @@ const require = createRequire(import.meta.url);
 type WizardApi = { print(o: WizardOptions): string; defaults: Record<string, unknown> };
 const wizard = require('@openzeppelin/wizard') as Record<string, WizardApi>;
 const WIZARD_KIND: Record<ContractType, string> = {
-  erc20: 'erc20', erc721: 'erc721', erc1155: 'erc1155', governor: 'governor',
+  erc20: 'erc20', erc721: 'erc721', erc1155: 'erc1155', governor: 'governor', generic: 'custom',
 };
 
 /** EVM target per chain. Compiling for an older EVM than the chain runs keeps bytecode valid everywhere listed. */

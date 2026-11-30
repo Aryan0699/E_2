@@ -25,7 +25,8 @@ export function decideRoute(input: {
   const notes: string[] = [];
   if (tool === 'custom') return { route: 'rag', overridden: false, notes };
   if (!mapped) return { route: 'rag', overridden: true, notes };
-  if (mapped.clarification) return { route: 'clarify', question: mapped.clarification };
+  // Leftovers first: a request going to custom generation must not be asked OpenZeppelin-only questions.
   if (mapped.leftovers.length > 0) return { route: 'rag', overridden: true, notes: [...notes, 'zod_found_extra_fields'] };
+  if (mapped.clarification) return { route: 'clarify', question: mapped.clarification };
   return { route: 'openzeppelin', overridden: false, notes };
 }

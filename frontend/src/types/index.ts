@@ -18,7 +18,9 @@ export type MessageContent =
   | { kind: "clarification"; text: string; options: string[] }
   | { kind: "tool"; name: string; status: string }
   | { kind: "warning"; text: string }
-  | { kind: "result"; success: boolean; text: string; hash?: string };
+  | { kind: "result"; success: boolean; text: string; hash?: string }
+  /** A reviewed dry-run simulation, rendered inline in the chat (read-only preview). */
+  | { kind: "simulation"; simulationId: string };
 export interface Message {
   id: string;
   role: "user" | "assistant";

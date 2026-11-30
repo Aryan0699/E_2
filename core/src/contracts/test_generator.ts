@@ -1,3 +1,5 @@
+// EVALUATION ONLY (core/scripts/contract-rag-eval.ts). Sends its prompt to an LLM WITHOUT the firewall:
+// never call this with real user text.
 /**
  * Generates test specifications from a fresh LLM session.
  * The LLM is prompted with the original user request and the compiled contract ABI.

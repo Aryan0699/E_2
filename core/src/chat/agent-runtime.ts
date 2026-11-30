@@ -30,6 +30,13 @@ export interface ChatHost {
   readonly walletChainId?: number;
   /** Chains permitted by user policy with their human-readable names. */
   readonly allowedChains?: readonly AllowedChainInfo[];
+  /** Smart Contract Mode toggle from the chat UI: contract design/deploy tools exist only when true. */
+  readonly contractMode?: boolean;
+  /**
+   * Smart Contract Mode: firewall-sanitized description of a contract the user analyzed or uploaded in this chat
+   * (ABI-derived summary, check results). Never source code; safe to show the model for follow-up questions.
+   */
+  readonly contractContext?: string;
 }
 
 /** Progress of a turn. Stages only: never prompt text, tool arguments or tool output. */

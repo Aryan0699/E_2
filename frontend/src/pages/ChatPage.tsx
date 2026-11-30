@@ -10,14 +10,16 @@ import {
   MessageSquare,
   SquarePen,
   FileCode,
+  FileCode2,
 } from "lucide-react";
+import { ContractModeHome, type ContractAction } from "../features/contracts/ContractModeHome";
 import { ApiError, request } from "../services/apiClient";
 
 /** GET /contracts/latest: a generated contract's stored source files (contract_artifacts.sources_json). */
 interface ContractSource {
   readonly id: string;
   readonly contractType: string;
-  readonly origin: "openzeppelin" | "rag";
+  readonly origin: "openzeppelin" | "rag" | "user";
   readonly chainId: number;
   readonly createdAt: number;
   readonly sources: Record<string, string>;
@@ -27,12 +29,53 @@ interface ContractSource {
     readonly level: "low" | "medium" | "high";
     readonly testsTotal: number;
     readonly testsPassed: number;
-    readonly failedTests: readonly { name: string; meaning: string; severity: "high" | "medium" | "low" }[];
+    readonly failedTests: readonly ExplainedTest[];
     readonly securityFindings: readonly { impact: "High" | "Medium"; check: string; description: string }[];
     readonly weaklyTestedFunctions: readonly string[];
     readonly untestedRequirements: readonly string[];
     readonly notes: readonly string[];
+    /** Newer reports only: reasons for the score, setup-broken tests, behaviour disclosures. */
+    readonly drivers?: readonly string[];
+    readonly harnessFailures?: readonly string[];
+    /** Newer reports only: setup failures, explained. */
+    readonly harnessDetails?: readonly ExplainedTest[];
+    readonly disclosures?: readonly string[];
   };
+  /** The report exactly as the chat shows it (newer servers only). */
+  readonly riskSummary?: readonly string[] | null;
+}
+/** One report line; "[Kind] ..." and "Should happen:" style labels are shown in bold. */
+function ReportLine({ line }: { line: string }) {
+  const parts = line.split(/(\[[^\]]+\]|Should happen:|What happened:|Effect on your contract:|What to do:)/);
+  return <>{parts.map((p, i) => (i % 2 === 1 ? <strong key={i}>{p.replace(/^\[|\]$/g, "")}{p.startsWith("[") ? ":" : ""}</strong> : p))}</>;
+}
+/** A failed check, explained for the user (the explanation fields exist on newer reports only). */
+interface ExplainedTest {
+  readonly name: string;
+  readonly meaning: string;
+  readonly severity: "high" | "medium" | "low";
+  readonly kind?: "security" | "behaviour" | "setup";
+  readonly expected?: string;
+  readonly actual?: string;
+  readonly impact?: string;
+  readonly action?: string;
+}
+const KIND_LABEL = { security: "Security risk in the contract", behaviour: "Contract doesn't do what you asked", setup: "Test setup problem (not a contract bug)" } as const;
+function ExplainedTestItem({ t }: { t: ExplainedTest }) {
+  return (
+    <li>
+      <strong>{t.kind ? KIND_LABEL[t.kind] : `[${t.severity}]`}:</strong> {t.meaning}
+      {t.expected && (
+        <ul>
+          <li><strong>What should happen:</strong> {t.expected}</li>
+          {t.actual && <li><strong>What happened:</strong> {t.actual}</li>}
+          {t.impact && <li><strong>Effect on your contract:</strong> {t.impact}</li>}
+          {t.action && <li><strong>What to do:</strong> {t.action}</li>}
+        </ul>
+      )}
+      {" "}<small><code>{t.name}</code></small>
+    </li>
+  );
 }
 import type { Conversation } from "../types";
 import { useApp } from "../app/AppContext";
@@ -47,8 +90,53 @@ export function ChatPage() {
   return <LiveChat />;
 }
 
+/** Same test as the server: pasted Solidity goes in a separate field and is never shown to the assistant. */
+const SOLIDITY = /pragmas+solidity|(contract|library|interface|abstracts+contract)s+[A-Za-z_]w*[^{;]*{/;
+const looksLikeSolidity = (t: string) => SOLIDITY.test(t) && /function|constructor|mapping|pragma/.test(t);
+const CODE_BUBBLE = "📄 Contract code submitted (kept private: it is never sent to the AI).";
+const ACTION_LABEL: Record<ContractAction, string> = { generate: "Generate", analyze: "Analyze", deploy: "Deploy" };
+const PLACEHOLDER: Record<ContractAction, string> = {
+  generate: "Describe the smart contract you want…",
+  analyze: "Paste Solidity code to analyze, ask about the results, or say \"fix it\"…",
+  deploy: "Paste your Solidity code to deploy, or answer the question above…",
+};
+
 /** The chat UI. `account` is shown in the header (who is signed in, sign out). */
-export function ChatView({ backend, account }: { backend: ChatBackend; account?: ReactNode }) {
+const CONTRACT_MODE_KEY = "chat.smartContractMode";
+function loadContractMode(): boolean {
+  try {
+    return localStorage.getItem(CONTRACT_MODE_KEY) === "on";
+  } catch {
+    return false;
+  }
+}
+
+export function ChatView({
+  backend,
+  account,
+  renderSimulation,
+}: {
+  backend: ChatBackend;
+  account?: ReactNode;
+  /** Renders a reviewed simulation inside the assistant's reply (live chat supplies the session token). */
+  renderSimulation?: (simulationId: string) => ReactNode;
+}) {
+  // Smart Contract Mode: the contract pipeline (and the Show code button) only work while it is on.
+  const [contractMode, setContractMode] = useState<boolean>(loadContractMode);
+  function toggleContractMode() {
+    setContractMode((on) => {
+      const next = !on;
+      try {
+        localStorage.setItem(CONTRACT_MODE_KEY, next ? "on" : "off");
+      } catch {
+        /* per-viewer convenience only */
+      }
+      if (!next) {
+        setContract(null);
+      }
+      return next;
+    });
+  }
   const { recipient, setRecipient } = useApp();
   const [conversations, setConversations] = useState<Conversation[]>([]),
     [current, setCurrent] = useState<string>(() => {
@@ -62,7 +150,8 @@ export function ChatView({ backend, account }: { backend: ChatBackend; account?:
     [failed, setFailed] = useState(""),
     [history, setHistory] = useState(false),
     [progress, setProgress] = useState(""),
-    [contract, setContract] = useState<{ loading?: boolean; error?: string; data?: ContractSource } | null>(null);
+    [contract, setContract] = useState<{ loading?: boolean; error?: string; data?: ContractSource } | null>(null),
+    [contractAction, setContractAction] = useState<ContractAction>("generate");
   // Chats whose messages are on screen (live: loaded when first opened; mock: always).
   const [loaded, setLoaded] = useState<ReadonlySet<string>>(new Set());
   const end = useRef<HTMLDivElement>(null);
@@ -77,6 +166,20 @@ export function ChatView({ backend, account }: { backend: ChatBackend; account?:
     setError("");
     try {
       let list = await backend.list();
+      // A chat opened by URL that is older than the listed ones: load it directly (the server checks ownership).
+      const linked = parseCurrentRoute();
+      if (linked.view === "chat" && linked.chatId && backend.history && !list.some((c) => c.id === linked.chatId)) {
+        try {
+          const messages = await backend.history(linked.chatId);
+          const firstUser = messages.find((m) => m.role === "user");
+          const firstText = firstUser?.content.find((p) => p.kind === "text");
+          const title = firstText && "text" in firstText ? firstText.text.slice(0, 60) : "New conversation";
+          list = [{ id: linked.chatId, title, messages, messageCount: messages.length }, ...list];
+          setLoaded((set) => new Set(set).add(linked.chatId!));
+        } catch {
+          /* not found or not ours: fall through to the normal list */
+        }
+      }
       if (!list.length) list = [await backend.create()];
       // Keep messages already fetched: a list reply carries none, and must not wipe history on screen.
       setConversations((prev) =>
@@ -191,8 +294,13 @@ export function ChatView({ backend, account }: { backend: ChatBackend; account?:
       setBusy(false);
     }
   }
-  async function send(text = input, retry = false) {
+  async function send(text = input, retry = false, actionOverride?: ContractAction) {
     const trimmed = text.trim();
+    // Pasted Solidity travels in its own field (never inside the text the assistant could see).
+    const isCode = looksLikeSolidity(trimmed);
+    const action: ContractAction = actionOverride ?? (isCode && contractAction === "generate" ? "analyze" : contractAction);
+    if (contractMode && action !== contractAction) setContractAction(action);
+    const shown = isCode ? CODE_BUBBLE : trimmed;
     if (!trimmed || inFlight.current || !current) return;
     inFlight.current = true;
     setBusy(true);
@@ -207,7 +315,7 @@ export function ChatView({ backend, account }: { backend: ChatBackend; account?:
       const userMsg = {
         id: crypto.randomUUID(),
         role: "user" as const,
-        content: [{ kind: "text" as const, text: trimmed }],
+        content: [{ kind: "text" as const, text: shown }],
         timestamp: new Date().toISOString(),
       };
       setConversations((list) =>
@@ -216,7 +324,7 @@ export function ChatView({ backend, account }: { backend: ChatBackend; account?:
             ? {
                 ...c,
                 title:
-                  c.title === "New conversation" ? trimmed.slice(0, 32) : c.title,
+                  c.title === "New conversation" ? shown.slice(0, 32) : c.title,
                 messages: [...c.messages, userMsg],
                 messageCount: undefined,
               }
@@ -226,19 +334,23 @@ export function ChatView({ backend, account }: { backend: ChatBackend; account?:
     }
 
     try {
-      const messages = await backend.send(current, trimmed, {
+      const messages = await backend.send(current, isCode ? "(contract code)" : trimmed, {
         signal: controller.current.signal,
         idempotencyKey: requestKey.current,
         onProgress: setProgress,
+        contractMode,
+        ...(contractMode ? { contractAction: action } : {}),
+        ...(isCode ? { code: trimmed } : {}),
       });
       const assistantMessages = messages.filter((m) => m.role !== "user");
+      // (the echoed user message is replaced by the bubble shown above; the code is never re-rendered)
       setConversations((list) =>
         list.map((c) =>
           c.id === current
             ? {
                 ...c,
                 title:
-                  c.title === "New conversation" ? trimmed.slice(0, 32) : c.title,
+                  c.title === "New conversation" ? shown.slice(0, 32) : c.title,
                 messages: [...c.messages, ...assistantMessages],
                 messageCount: undefined,
               }
@@ -257,6 +369,12 @@ export function ChatView({ backend, account }: { backend: ChatBackend; account?:
       inFlight.current = false;
     }
   }
+  /** Smart Contract Mode's three entry points. */
+  function pickContractAction(action: ContractAction) {
+    setContractAction(action);
+    setInput(action === "generate" ? "Create a smart contract that " : "");
+    composer.current?.focus();
+  }
   async function showContract() {
     if (!current) return;
     setContract({ loading: true });
@@ -273,20 +391,50 @@ export function ChatView({ backend, account }: { backend: ChatBackend; account?:
         <Modal title={contract.data ? `Contract code: ${contract.data.contractType} (${contract.data.origin})` : "Contract code"} onClose={() => setContract(null)}>
           {contract.loading && <Loading />}
           {contract.error && <p className="warn">{contract.error}</p>}
-          {contract.data?.risk && (
+          {contract.data?.risk && contract.data.riskSummary?.length ? (
+            // Exactly the report the chat shows after the simulation (same server function), line for line.
+            <section className={contract.data.risk.level === "low" ? "notice" : "warn"} aria-label="Test and security report">
+              <ul>{contract.data.riskSummary.map((line) => <li key={line}><ReportLine line={line} /></li>)}</ul>
+            </section>
+          ) : contract.data?.risk && (
             <section className={contract.data.risk.level === "low" ? "notice" : "warn"} aria-label="Vulnerability report">
               <p>
-                <strong>Vulnerability score: {contract.data.risk.score}/100 ({contract.data.risk.level} risk)</strong>
-                {" "}This is custom, unaudited, AI-generated code. The score is an estimate, not a safety guarantee.
+                <strong>Overall risk: {contract.data.risk.level}</strong>
+                {" "}This is custom, unaudited, AI-generated code. This is an estimate, not a safety guarantee.
               </p>
-              <p>{contract.data.risk.testsPassed} of {contract.data.risk.testsTotal} automated tests passed.</p>
+              {(contract.data.risk.drivers?.length ?? 0) > 0 && (
+                <p><strong>Why:</strong> {contract.data.risk.drivers!.join("; ")}.</p>
+              )}
+              <p>
+                {contract.data.risk.testsPassed} of {contract.data.risk.testsTotal - (contract.data.risk.harnessFailures?.length ?? 0)} behaviour tests passed.
+                {contract.data.risk.securityFindings.length === 0 &&
+                  (contract.data.risk.level === "low"
+                    ? " Static analysis (Slither) reported no issues."
+                    : " Static analysis (Slither) reported no issues, but that does not make it safe: the risk level comes from the reasons above.")}
+              </p>
+              {(contract.data.risk.harnessFailures?.length ?? 0) > 0 && (
+                <>
+                  <p>
+                    <strong>Tests that broke in their own setup</strong>: the automatic test failed while preparing, before it checked
+                    your contract. This is not evidence of a contract bug and does not change the risk level, but that behaviour is
+                    unverified, so try it yourself in the simulation before deploying.
+                  </p>
+                  {contract.data.risk.harnessDetails?.length
+                    ? <ul>{contract.data.risk.harnessDetails.map((t) => <ExplainedTestItem key={t.name} t={t} />)}</ul>
+                    : <p>{contract.data.risk.harnessFailures!.join(", ")}</p>}
+                </>
+              )}
+              {(contract.data.risk.disclosures?.length ?? 0) > 0 && (
+                <>
+                  <p><strong>Behaviour to know before deploying</strong></p>
+                  <ul>{contract.data.risk.disclosures!.map((d) => <li key={d}>{d}</li>)}</ul>
+                </>
+              )}
               {contract.data.risk.failedTests.length > 0 && (
                 <>
-                  <p><strong>Failed tests</strong></p>
+                  <p><strong>Failed behaviour tests</strong> (possible problems in the contract itself)</p>
                   <ul>
-                    {contract.data.risk.failedTests.map((t) => (
-                      <li key={t.name}>[{t.severity}] {t.meaning} <code>{t.name}</code></li>
-                    ))}
+                    {contract.data.risk.failedTests.map((t) => <ExplainedTestItem key={t.name} t={t} />)}
                   </ul>
                 </>
               )}
@@ -337,14 +485,28 @@ export function ChatView({ backend, account }: { backend: ChatBackend; account?:
             <History size={20} />
           </button>
           <button
-            className="icon-button"
-            aria-label="Contract code"
-            title="Show the smart contract code generated in this chat"
-            disabled={!current}
-            onClick={() => void showContract()}
+            type="button"
+            className={`icon-button contract-mode-toggle${contractMode ? " active" : ""}`}
+            aria-pressed={contractMode}
+            aria-label="Smart Contract Mode"
+            title={contractMode ? "Smart Contract Mode is on (click to turn off)" : "Turn on Smart Contract Mode to create and deploy smart contracts"}
+            onClick={toggleContractMode}
+            style={contractMode ? { width: "auto", padding: "0 10px", gap: 6, display: "inline-flex", alignItems: "center", background: "var(--accent-soft, #e6ecff)", color: "var(--accent, #3d5afe)" } : { width: "auto", padding: "0 10px", gap: 6, display: "inline-flex", alignItems: "center" }}
           >
-            <FileCode size={20} />
+            <FileCode2 size={18} />
+            <span style={{ fontSize: 13 }}>Smart Contract Mode: {contractMode ? "On" : "Off"}</span>
           </button>
+          {contractMode && (
+            <button
+              className="icon-button"
+              aria-label="Show code"
+              title="Show code: the smart contract generated in this chat, with its test results"
+              disabled={!current}
+              onClick={() => void showContract()}
+            >
+              <FileCode size={20} />
+            </button>
+          )}
           <button className="new-chat" disabled={busy} onClick={newChat}>
             <SquarePen size={17} />
             <span>New chat</span>
@@ -363,7 +525,9 @@ export function ChatView({ backend, account }: { backend: ChatBackend; account?:
           <Loading />
         ) : (
           <div className="messages">
-            {conversation.messages.length === 0 ? (
+            {conversation.messages.length === 0 && contractMode ? (
+              <ContractModeHome onPick={pickContractAction} />
+            ) : conversation.messages.length === 0 ? (
               <div className="empty-chat-state">
                 <div className="empty-chat-icon">
                   <EthMark />
@@ -386,13 +550,19 @@ export function ChatView({ backend, account }: { backend: ChatBackend; account?:
                     )}
                   </div>
                   <div className="message-content">
-                    {message.content.map((part, i) => (
-                      <StructuredMessage
-                        key={`${message.id}-${i}`}
-                        content={part}
-                        onReply={(s) => void send(s)}
-                      />
-                    ))}
+                    {message.content.map((part, i) =>
+                      part.kind === "simulation" ? (
+                        <div key={`${message.id}-${i}`} className="message-simulation">
+                          {renderSimulation?.(part.simulationId)}
+                        </div>
+                      ) : (
+                        <StructuredMessage
+                          key={`${message.id}-${i}`}
+                          content={part}
+                          onReply={(s) => void send(s)}
+                        />
+                      ),
+                    )}
                   </div>
                 </div>
               ))
@@ -425,6 +595,23 @@ export function ChatView({ backend, account }: { backend: ChatBackend; account?:
         )}
       </div>
       <div className="composer-wrap">
+        {contractMode && (
+          <div role="radiogroup" aria-label="Smart contract action" style={{ display: "flex", gap: 8, marginBottom: 8, flexWrap: "wrap" }}>
+            {(["generate", "analyze", "deploy"] as const).map((a) => (
+              <button
+                key={a}
+                type="button"
+                role="radio"
+                aria-checked={contractAction === a}
+                className={contractAction === a ? "primary" : "text-button"}
+                onClick={() => pickContractAction(a)}
+                disabled={busy}
+              >
+                {ACTION_LABEL[a]}
+              </button>
+            ))}
+          </div>
+        )}
         <form
           className="composer"
           onSubmit={(e) => {
@@ -456,7 +643,7 @@ export function ChatView({ backend, account }: { backend: ChatBackend; account?:
                 void send();
               }
             }}
-            placeholder="Ask your wallet assistant…"
+            placeholder={contractMode ? PLACEHOLDER[contractAction] : "Ask your wallet assistant…"}
             aria-label="Message your wallet assistant"
             disabled={loading}
           />
