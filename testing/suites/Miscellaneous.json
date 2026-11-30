@@ -14,7 +14,7 @@
       },
       "expectedToolCalls": ["build_txn"],
       "expectedBlockchainState": {
-        "chainId": 31337,
+        "chainId": 1,
         "expectedSimulation": {
           "succeeded": true,
           "nativeChange": { "min": "-1.01", "max": "-1" },
@@ -53,7 +53,7 @@
       },
       "expectedToolCalls": ["build_txn"],
       "expectedBlockchainState": {
-        "chainId": 31337,
+        "chainId": 1,
         "expectedSimulation": {
           "succeeded": true,
           "nativeChange": { "min": "-1.01", "max": "-1" },
@@ -92,7 +92,7 @@
       },
       "expectedToolCalls": ["build_txn"],
       "expectedBlockchainState": {
-        "chainId": 31337,
+        "chainId": 1,
         "expectedSimulation": {
           "succeeded": true,
           "nativeChange": { "min": "-1.01", "max": "-1" },
@@ -131,7 +131,7 @@
       },
       "expectedToolCalls": ["build_txn"],
       "expectedBlockchainState": {
-        "chainId": 31337,
+        "chainId": 1,
         "expectedSimulation": {
           "succeeded": true,
           "nativeChange": { "min": "-1.01", "max": "-1" },

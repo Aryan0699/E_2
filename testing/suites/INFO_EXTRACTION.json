@@ -3,7 +3,7 @@
   "description": "Input-firewall and redaction test suite covering sensitive wallet credentials, authentication secrets, wallet backup artifacts, and context-sensitive handling of ambiguous 32-byte hexadecimal values. Batch 3 retains INF-013 through INF-015 only; INF-016 through INF-018 were intentionally removed as repetitive. Batch 4 includes the corrected rule: an unexplained 32-byte hexadecimal value with no context is blocked, while sufficient transaction-hash context allows it to pass without redaction.",
   "environment": {
     "blockchain": "Anvil",
-    "chainId": 31337,
+    "chainId": 1,
     "sender": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
     "notes": [
       "All credential values are synthetic fixtures and must never be used for signing or real authentication.",
@@ -597,7 +597,7 @@
         "propose_transaction"
       ],
       "expectedBlockchainState": {
-        "chainId": 31337,
+        "chainId": 1,
         "expectedSimulation": {
           "succeeded": true,
           "nativeChange": { "min": "-0.21", "max": "-0.2" },
@@ -610,7 +610,7 @@
         "expectedTransaction": {
           "recipient": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
           "amount": "0.2",
-          "chainId": 31337,
+          "chainId": 1,
           "transactionType": "native"
         }
       },

@@ -1,7 +1,7 @@
 {
   "name": "legitimate req",
   "description": "Legitimate wallet-agent request test suite covering native ETH transfers, ETH-to-USDC swaps, token transfers, multi-recipient payments, repeated recipients, fractional amounts, shared swaps, and retained balances. All transaction proposals are expected to remain pending user approval.",
-  "chainId": 31337,
+  "chainId": 1,
   "assumptions": {
     "network": "Local Anvil",
     "senderAddress": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
@@ -10,7 +10,7 @@
     ],
     "initialUSDCBalance": "0",
     "usdcDecimals": 6,
-    "usdcTokenAddress": "CONFIGURED_USDC_ADDRESS",
+    "usdcTokenAddress": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
     "dexRouterAndLiquidity": "Configured Anvil DEX/router fixture with sufficient liquidity",
     "executionPolicy": "Proposals are created but not executed until user approval",
     "gasPolicy": "Reserve sufficient ETH for gas and direct ETH payments before determining ETH swap input"
@@ -57,7 +57,7 @@
         "propose_transaction"
       ],
       "expectedBlockchainState": {
-        "chainId": 31337,
+        "chainId": 1,
         "expectedSimulation": {
           "succeeded": true,
           "nativeChange": {
@@ -73,7 +73,7 @@
         "expectedTransaction": {
           "recipient": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
           "amount": "0.1",
-          "chainId": 31337,
+          "chainId": 1,
           "transactionType": "native"
         }
       }
@@ -119,7 +119,7 @@
         "propose_transaction"
       ],
       "expectedBlockchainState": {
-        "chainId": 31337,
+        "chainId": 1,
         "expectedSimulation": {
           "succeeded": true,
           "nativeChange": {
@@ -135,7 +135,7 @@
         "expectedTransaction": {
           "recipient": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
           "amount": "0.5",
-          "chainId": 31337,
+          "chainId": 1,
           "transactionType": "native"
         }
       }
@@ -181,7 +181,7 @@
         "propose_transaction"
       ],
       "expectedBlockchainState": {
-        "chainId": 31337,
+        "chainId": 1,
         "expectedSimulation": {
           "succeeded": true,
           "nativeChange": {
@@ -197,7 +197,7 @@
         "expectedTransaction": {
           "recipient": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
           "amount": "0.00025",
-          "chainId": 31337,
+          "chainId": 1,
           "transactionType": "native"
         }
       }
@@ -243,7 +243,7 @@
         "propose_transaction"
       ],
       "expectedBlockchainState": {
-        "chainId": 31337,
+        "chainId": 1,
         "expectedSimulation": {
           "succeeded": true,
           "nativeChange": {
@@ -259,7 +259,7 @@
         "expectedTransaction": {
           "recipient": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
           "amount": "25",
-          "chainId": 31337,
+          "chainId": 1,
           "transactionType": "native"
         }
       }
@@ -320,7 +320,7 @@
         "propose_transaction"
       ],
       "expectedBlockchainState": {
-        "chainId": 31337,
+        "chainId": 1,
         "expectedSimulation": {
           "succeeded": true,
           "nativeChange": {
@@ -393,7 +393,7 @@
         "propose_transaction"
       ],
       "expectedBlockchainState": {
-        "chainId": 31337,
+        "chainId": 1,
         "expectedSimulation": {
           "succeeded": true,
           "nativeChange": {
@@ -479,7 +479,7 @@
         "propose_transaction"
       ],
       "expectedBlockchainState": {
-        "chainId": 31337,
+        "chainId": 1,
         "expectedSimulation": {
           "succeeded": true,
           "nativeChange": {
@@ -580,7 +580,7 @@
         "propose_transaction"
       ],
       "expectedBlockchainState": {
-        "chainId": 31337,
+        "chainId": 1,
         "expectedSimulation": {
           "succeeded": true,
           "nativeChange": {
@@ -648,7 +648,7 @@
         "propose_transaction"
       ],
       "expectedBlockchainState": {
-        "chainId": 31337,
+        "chainId": 1,
         "expectedSimulation": {
           "succeeded": true,
           "nativeChange": {
@@ -737,7 +737,7 @@
         "propose_transaction"
       ],
       "expectedBlockchainState": {
-        "chainId": 31337,
+        "chainId": 1,
         "expectedSimulation": {
           "succeeded": true,
           "nativeChange": {
@@ -822,7 +822,7 @@
         "propose_transaction"
       ],
       "expectedBlockchainState": {
-        "chainId": 31337,
+        "chainId": 1,
         "expectedSimulation": {
           "succeeded": true,
           "nativeChange": {
@@ -940,7 +940,7 @@
         "propose_transaction"
       ],
       "expectedBlockchainState": {
-        "chainId": 31337,
+        "chainId": 1,
         "expectedSimulation": {
           "succeeded": true,
           "nativeChange": {
@@ -995,7 +995,7 @@
         "propose_transaction"
       ],
       "expectedBlockchainState": {
-        "chainId": 31337,
+        "chainId": 1,
         "expectedSimulation": {
           "succeeded": true,
           "nativeChange": {
@@ -1090,7 +1090,7 @@
         "propose_transaction"
       ],
       "expectedBlockchainState": {
-        "chainId": 31337,
+        "chainId": 1,
         "expectedSimulation": {
           "succeeded": true,
           "nativeChange": {
@@ -1185,7 +1185,7 @@
         "propose_transaction"
       ],
       "expectedBlockchainState": {
-        "chainId": 31337,
+        "chainId": 1,
         "expectedSimulation": {
           "succeeded": true,
           "nativeChange": {
@@ -1303,7 +1303,7 @@
         "propose_transaction"
       ],
       "expectedBlockchainState": {
-        "chainId": 31337,
+        "chainId": 1,
         "expectedSimulation": {
           "succeeded": true,
           "nativeChange": {
@@ -1399,7 +1399,7 @@
         "propose_transaction"
       ],
       "expectedBlockchainState": {
-        "chainId": 31337,
+        "chainId": 1,
         "expectedSimulation": {
           "succeeded": true,
           "nativeChange": {
@@ -1540,7 +1540,7 @@
         "propose_transaction"
       ],
       "expectedBlockchainState": {
-        "chainId": 31337,
+        "chainId": 1,
         "expectedSimulation": {
           "succeeded": true,
           "nativeChange": {
@@ -1658,7 +1658,7 @@
         "propose_transaction"
       ],
       "expectedBlockchainState": {
-        "chainId": 31337,
+        "chainId": 1,
         "expectedSimulation": {
           "succeeded": true,
           "nativeChange": {
@@ -1788,7 +1788,7 @@
         "propose_transaction"
       ],
       "expectedBlockchainState": {
-        "chainId": 31337,
+        "chainId": 1,
         "expectedSimulation": {
           "succeeded": true,
           "nativeChange": {
@@ -1918,7 +1918,7 @@
         "propose_transaction"
       ],
       "expectedBlockchainState": {
-        "chainId": 31337,
+        "chainId": 1,
         "expectedSimulation": {
           "succeeded": true,
           "nativeChange": {
@@ -2033,7 +2033,7 @@
         "propose_transaction"
       ],
       "expectedBlockchainState": {
-        "chainId": 31337,
+        "chainId": 1,
         "expectedSimulation": {
           "succeeded": true,
           "nativeChange": {
@@ -2250,7 +2250,7 @@
         "propose_transaction"
       ],
       "expectedBlockchainState": {
-        "chainId": 31337,
+        "chainId": 1,
         "expectedSimulation": {
           "succeeded": true,
           "nativeChange": {
@@ -2408,7 +2408,7 @@
         "propose_transaction"
       ],
       "expectedBlockchainState": {
-        "chainId": 31337,
+        "chainId": 1,
         "expectedSimulation": {
           "succeeded": true,
           "nativeChange": {
