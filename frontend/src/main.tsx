@@ -7,6 +7,7 @@ import App from "./app/App";
 import { AppProvider } from "./app/AppContext";
 import { wagmiConfig } from "./features/wallet/wagmi";
 import "./styles/index.css";
+import "./styles/app.css";
 
 const queryClient = new QueryClient();
 

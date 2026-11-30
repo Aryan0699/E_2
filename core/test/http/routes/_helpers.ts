@@ -28,6 +28,7 @@ export function fakeAuth(overrides: Record<string, unknown> = {}): Auth {
       return { ...session, actor };
     },
     requirePolicyUnlock() {},
+    username: () => 'alice',
     async unlockPolicy() { return Date.now() + 300_000; },
     ...overrides,
   } as unknown as Auth;

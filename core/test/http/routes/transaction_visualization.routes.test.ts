@@ -35,3 +35,23 @@ test('month validates the calendar and timezone, and scopes to the signed-in cha
   assert.equal((await get('/stats/month?year=2026&month=3&tz=Wrong%2FZone')).status, 400);
   assert.equal((await get('/stats/month?year=2026&month=3&userId=bob')).status, 400);
 });
+
+test('trace returns the ticket turn events for the signed-in user only', async () => {
+  const traced = await serve('/chat/transactions', transactionVisualizationRoutes({
+    auth: fakeAuth(),
+    visualization,
+    trace: { forTicket: (userId, ticketId) => (userId === 'user-1' && ticketId === 'owned'
+      ? [{ id: 1, turnId: 't', kind: 'turn', label: 'Request received', status: 'success', createdAt: 1 }]
+      : null) },
+  }));
+  try {
+    const owned = await fetch(traced.url('/owned/trace'), { headers: bearer() });
+    assert.equal(owned.status, 200);
+    assert.equal(((await owned.json()) as { events: unknown[] }).events.length, 1);
+    const other = await fetch(traced.url('/other/trace'), { headers: bearer() });
+    assert.deepEqual(await other.json(), { events: [] });
+    assert.equal((await fetch(traced.url('/owned/trace'))).status, 401);
+  } finally {
+    traced.close();
+  }
+});

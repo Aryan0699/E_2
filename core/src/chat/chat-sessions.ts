@@ -28,7 +28,7 @@ export function assertChatOwner(chatSessionId: string, userId: string): void {
 export interface ChatSummaryRow {
   readonly id: string;
   readonly title?: string | null;
-  /** The chat's first user message (sanitized, as stored), or null for an empty chat. */
+  /** The chat's first user message of a request that was not cancelled (sanitized, as stored), or null. */
   readonly firstMessage: string | null;
   readonly messageCount: number;
   readonly createdAt: number;
@@ -39,7 +39,9 @@ export interface ChatSummaryRow {
 export function listChatSessions(userId: string, limit: number): ChatSummaryRow[] {
   return query<ChatSummaryRow>(
     `SELECT s.id, s.title,
-            (SELECT m.content FROM agent_messages m WHERE m.session_id = s.id AND m.role = 'user' ORDER BY m.id LIMIT 1) AS firstMessage,
+            (SELECT m.content FROM agent_messages m LEFT JOIN agent_runs r ON r.id = m.run_id
+              WHERE m.session_id = s.id AND m.role = 'user' AND (r.status IS NULL OR r.status != 'cancelled')
+              ORDER BY m.id LIMIT 1) AS firstMessage,
             (SELECT count(*) FROM agent_messages m WHERE m.session_id = s.id) AS messageCount,
             s.created_at AS createdAt,
             s.updated_at AS updatedAt

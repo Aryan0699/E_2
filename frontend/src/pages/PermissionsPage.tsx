@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { ChevronRight } from "lucide-react";
 import { formatEther, parseEther } from "viem";
 import { useResource } from "../hooks/useResource";
 import { policyService, type AcrossWalletLimits, type AssetLimit, type CustomChain, type WalletPolicy } from "../services/policyService";
@@ -49,11 +50,14 @@ export function PermissionsPage() {
   return (
     <RequireSession page="Permissions">
       <Permissions />
-      <TokenApprovals />
-      <section className="permission-section autopay-section">
-        <h2>Autopay</h2>
-        <p>Send the assistant's checked transactions from a small autopay wallet, without a wallet prompt each time, within the limits you set.</p>
+      <section className="perm-group">
+        <h2 className="section-label">Autopay</h2>
+        <p className="perm-lead">Let the assistant send checked transactions from a small separate wallet, without a prompt each time, within your limits.</p>
         <AutopayPanel />
+      </section>
+      <section className="perm-group">
+        <h2 className="section-label">Token approvals</h2>
+        <TokenApprovals />
       </section>
     </RequireSession>
   );
@@ -146,22 +150,81 @@ function Permissions() {
   const allowedChains = policy?.allowedChains ?? NO_CHAINS;
   const customChains = policy?.customChains ?? NO_CUSTOM_CHAINS;
   const chainLabel = (id: number) => `${chainName(id, customChains)} · ${id}`;
+  const chainId = sessionStore.load()?.chainId;
+  const native = (limits: readonly AssetLimit[] | undefined) => limits?.find((item) => item.chainId === chainId && item.asset === "native");
+  const ethText = (limit: AssetLimit | undefined, others: number) =>
+    limit ? `${formatEther(BigInt(limit.amount))} ETH` : others > 0 ? `${others} other limit${others === 1 ? "" : "s"}` : "No limit";
+  const summary = (limits: readonly AssetLimit[] | undefined) => {
+    const own = native(limits);
+    return ethText(own, (limits?.length ?? 0) - (own ? 1 : 0));
+  };
+  const gas = (policy?.maximumGasCosts ?? []).map((entry) => ({ ...entry, asset: "native" }));
+  const operations = policy?.supportedOperations ?? NO_OPERATIONS;
+  const operationsText = operations.length === 0 ? "Transfers only"
+    : operations.includes("contract_call") ? "Transfers and contract calls" : "Transfers only";
+  const chainsText = allowedChains.length === 0 ? "Any network" : allowedChains.map((id) => chainName(id, customChains)).join(", ");
+
+  async function applyPreset(preset: Preset): Promise<void> {
+    if (chainId === undefined) throw new Error("Sign in with a wallet first.");
+    const replace = (limits: readonly AssetLimit[], amount: string | null) => [
+      ...limits.filter((item) => !(item.chainId === chainId && item.asset === "native")),
+      ...(amount ? [{ chainId, asset: "native", amount: parseEther(amount).toString() }] : []),
+    ];
+    await saveWallet({
+      maximumTransactionAmounts: replace(policy?.maximumTransactionAmounts ?? [], preset.perTransfer),
+      dailySpendingLimits: replace(policy?.dailySpendingLimits ?? [], preset.perDay),
+    });
+  }
+
   return <div className="permissions-page">
-    <div className="page-heading"><div><h1>Permissions</h1><p>Choose limits for this wallet. Any permission you leave unset adds no restriction.</p></div><button type="button" onClick={reload}>Refresh</button></div>
-    <section className="card permission-card">
-      <div className="permission-card-heading"><h2>This wallet</h2><p>Changes are saved to the wallet currently signed in.</p></div>
-      <OperationsEditor values={policy?.supportedOperations ?? NO_OPERATIONS} disabled={saving} onSave={(values) => saveWallet({ supportedOperations: values })} />
-      <ChainsEditor values={allowedChains} customChains={customChains} disabled={saving} onSave={(chains, custom) => saveWallet({ allowedChains: chains, customChains: custom })} />
-      <LimitEditor label="Maximum per transaction" limits={policy?.maximumTransactionAmounts ?? []} chains={allowedChains} chainLabel={chainLabel} disabled={saving} onSave={(values) => saveWallet({ maximumTransactionAmounts: values })} />
-      <LimitEditor label="Maximum per prompt" limits={policy?.maximumPromptAmounts ?? []} chains={allowedChains} chainLabel={chainLabel} disabled={saving} onSave={(values) => saveWallet({ maximumPromptAmounts: values })} />
-      <LimitEditor label="Daily spending limit" limits={policy?.dailySpendingLimits ?? []} chains={allowedChains} chainLabel={chainLabel} disabled={saving} onSave={(values) => saveWallet({ dailySpendingLimits: values })} />
-      <LimitEditor label="Monthly spending limit" limits={policy?.monthlySpendingLimits ?? []} chains={allowedChains} chainLabel={chainLabel} disabled={saving} onSave={(values) => saveWallet({ monthlySpendingLimits: values })} />
-      <LimitEditor label="Maximum gas cost" limits={(policy?.maximumGasCosts ?? []).map((entry) => ({ ...entry, asset: "native" }))} chains={allowedChains} chainLabel={chainLabel} nativeOnly disabled={saving} onSave={(values) => saveWallet({ maximumGasCosts: values.map(({ chainId, amount }) => ({ chainId, amount })) })} />
+    <div className="page-heading"><div><h1>Permissions</h1><p>Limits the assistant must stay within. Anything left unset adds no limit.</p></div><button type="button" onClick={reload}>Refresh</button></div>
+
+    <section className="perm-group">
+      <h2 className="section-label">Safety level</h2>
+      <Presets
+        current={PRESETS.find((preset) => preset.perTransfer === amountOf(native(policy?.maximumTransactionAmounts)) && preset.perDay === amountOf(native(policy?.dailySpendingLimits)))?.key ?? "custom"}
+        disabled={saving || chainId === undefined}
+        onApply={applyPreset}
+      />
     </section>
-    <section className="card permission-card">
-      <div className="permission-card-heading"><h2>All your wallets</h2><p>These spending limits apply across wallets linked to your account.</p></div>
-      <LimitEditor label="Daily spending limit" limits={across?.dailyTransLimitAcrossWallets ?? []} chains={allowedChains} chainLabel={chainLabel} disabled={saving} onSave={(values) => saveAcross({ dailyTransLimitAcrossWallets: values })} />
-      <LimitEditor label="Monthly spending limit" limits={across?.monthlyTransLimitAcrossWallets ?? []} chains={allowedChains} chainLabel={chainLabel} disabled={saving} onSave={(values) => saveAcross({ monthlyTransLimitAcrossWallets: values })} />
+
+    <section className="perm-group">
+      <h2 className="section-label">This wallet</h2>
+      <div className="perm-rows">
+        <PermissionRow title="Per-transfer limit" hint="Blocks any single transfer above this amount." value={summary(policy?.maximumTransactionAmounts)}>
+          <LimitEditor label="Maximum per transaction" limits={policy?.maximumTransactionAmounts ?? []} chains={allowedChains} chainLabel={chainLabel} disabled={saving} onSave={(values) => saveWallet({ maximumTransactionAmounts: values })} />
+        </PermissionRow>
+        <PermissionRow title="Daily limit" hint="Total the assistant may send in one day." value={summary(policy?.dailySpendingLimits)}>
+          <LimitEditor label="Daily spending limit" limits={policy?.dailySpendingLimits ?? []} chains={allowedChains} chainLabel={chainLabel} disabled={saving} onSave={(values) => saveWallet({ dailySpendingLimits: values })} />
+        </PermissionRow>
+        <PermissionRow title="Monthly limit" hint="Total the assistant may send in one month." value={summary(policy?.monthlySpendingLimits)}>
+          <LimitEditor label="Monthly spending limit" limits={policy?.monthlySpendingLimits ?? []} chains={allowedChains} chainLabel={chainLabel} disabled={saving} onSave={(values) => saveWallet({ monthlySpendingLimits: values })} />
+        </PermissionRow>
+        <PermissionRow title="Per-request limit" hint="Total for everything in one request." value={summary(policy?.maximumPromptAmounts)}>
+          <LimitEditor label="Maximum per prompt" limits={policy?.maximumPromptAmounts ?? []} chains={allowedChains} chainLabel={chainLabel} disabled={saving} onSave={(values) => saveWallet({ maximumPromptAmounts: values })} />
+        </PermissionRow>
+        <PermissionRow title="Gas cap" hint="Highest network fee allowed for one transaction." value={summary(gas)}>
+          <LimitEditor label="Maximum gas cost" limits={gas} chains={allowedChains} chainLabel={chainLabel} nativeOnly disabled={saving} onSave={(values) => saveWallet({ maximumGasCosts: values.map(({ chainId: id, amount }) => ({ chainId: id, amount })) })} />
+        </PermissionRow>
+        <PermissionRow title="Allowed actions" hint="Contract calls must be turned on before the assistant can use them." value={operationsText}>
+          <OperationsEditor values={operations} disabled={saving} onSave={(values) => saveWallet({ supportedOperations: values })} />
+        </PermissionRow>
+        <PermissionRow title="Networks" hint="Networks the assistant may use." value={chainsText}>
+          <ChainsEditor values={allowedChains} customChains={customChains} disabled={saving} onSave={(chains, custom) => saveWallet({ allowedChains: chains, customChains: custom })} />
+        </PermissionRow>
+      </div>
+    </section>
+
+    <section className="perm-group">
+      <h2 className="section-label">All your wallets</h2>
+      <div className="perm-rows">
+        <PermissionRow title="Daily limit" hint="Shared by every wallet on your account." value={summary(across?.dailyTransLimitAcrossWallets)}>
+          <LimitEditor label="Daily spending limit" limits={across?.dailyTransLimitAcrossWallets ?? []} chains={allowedChains} chainLabel={chainLabel} disabled={saving} onSave={(values) => saveAcross({ dailyTransLimitAcrossWallets: values })} />
+        </PermissionRow>
+        <PermissionRow title="Monthly limit" hint="Shared by every wallet on your account." value={summary(across?.monthlyTransLimitAcrossWallets)}>
+          <LimitEditor label="Monthly spending limit" limits={across?.monthlyTransLimitAcrossWallets ?? []} chains={allowedChains} chainLabel={chainLabel} disabled={saving} onSave={(values) => saveAcross({ monthlyTransLimitAcrossWallets: values })} />
+        </PermissionRow>
+      </div>
     </section>
     {unlockOpen && <Modal title="Confirm policy change" onClose={cancelUnlock}>
       <form onSubmit={(event) => { void submitUnlock(event); }}>
@@ -314,5 +377,52 @@ function LimitEditor({ label, limits, chains, chainLabel, nativeOnly = false, di
     </div>
     {inputError && <p className="permission-feedback error" role="alert">{inputError}</p>}
     <SettingFeedback feedback={feedback} />
+  </div>;
+}
+
+interface Preset { readonly key: string; readonly name: string; readonly perTransfer: string | null; readonly perDay: string | null; readonly text: string }
+
+/** Native ETH limits on the signed-in network. Other limits are left as they are. */
+const PRESETS: readonly Preset[] = [
+  { key: "cautious", name: "Cautious", perTransfer: "0.1", perDay: "1", text: "0.1 ETH per transfer · 1 ETH a day" },
+  { key: "balanced", name: "Balanced", perTransfer: "0.5", perDay: null, text: "0.5 ETH per transfer · no daily limit" },
+  { key: "open", name: "Open", perTransfer: null, perDay: null, text: "No ETH limits" },
+];
+
+function amountOf(limit: AssetLimit | undefined): string | null {
+  return limit ? formatEther(BigInt(limit.amount)) : null;
+}
+
+function Presets({ current, disabled, onApply }: { current: string; disabled: boolean; onApply: (preset: Preset) => Promise<void> }) {
+  const { feedback, clear, run } = useSettingFeedback();
+  return <div className="perm-presets-wrap">
+    <div className="perm-presets" role="radiogroup" aria-label="Safety level">
+      {PRESETS.map((preset) => (
+        <button key={preset.key} type="button" role="radio" aria-checked={current === preset.key}
+          className={`perm-preset ${current === preset.key ? "active" : ""}`} disabled={disabled}
+          onClick={() => { if (current === preset.key) return; clear(); void run(() => onApply(preset)); }}>
+          <strong>{preset.name}</strong>
+          <small>{preset.text}</small>
+        </button>
+      ))}
+      <div className={`perm-preset custom ${current === "custom" ? "active" : ""}`} aria-hidden={current !== "custom"}>
+        <strong>Custom</strong>
+        <small>{current === "custom" ? "Your own limits, set below" : "Change any limit below"}</small>
+      </div>
+    </div>
+    <SettingFeedback feedback={feedback} />
+  </div>;
+}
+
+/** One setting: name, one-line hint and current value; opens its editor in place. */
+function PermissionRow({ title, hint, value, children }: { title: string; hint: string; value: string; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return <div className={`perm-row ${open ? "open" : ""}`}>
+    <button type="button" className="perm-row-head" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
+      <span className="perm-row-text"><strong>{title}</strong><small>{hint}</small></span>
+      <span className="perm-row-value">{value}</span>
+      <ChevronRight size={16} className="perm-row-chevron" />
+    </button>
+    {open && <div className="perm-row-editor">{children}</div>}
   </div>;
 }

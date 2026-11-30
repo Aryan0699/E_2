@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import type { Auth } from '../../auth.js';
 import type { TransactionVisualizationRepository } from '../../repositories/transaction-visualization.repository.js';
+import type { ChatTraceEvent } from '../../chat/chat-trace.js';
 import { HttpError } from '../errors.js';
 import { authenticate } from '../middleware/authenticate.js';
 
@@ -15,6 +16,8 @@ const TicketParams = z.strictObject({ ticketId: z.string().regex(/^[A-Za-z0-9._:
 export function transactionVisualizationRoutes(deps: {
   readonly auth: Auth;
   readonly visualization: TransactionVisualizationRepository;
+  /** Advanced-mode trace of the turn that created a ticket (chatTrace.forTicket). */
+  readonly trace?: { forTicket(userId: string, ticketId: string): readonly ChatTraceEvent[] | null };
 }): Router {
   const router = Router();
   const user = authenticate(deps.auth, ['user']);
@@ -34,6 +37,12 @@ export function transactionVisualizationRoutes(deps: {
     if (!result) throw new HttpError(404, 'TRANSACTION_NOT_FOUND', 'Transaction not found');
     res.set('Cache-Control', 'no-store');
     res.json(result);
+  });
+  // Empty when the ticket's turn ran without advanced mode, or the ticket is not the caller's.
+  router.get('/:ticketId/trace', user, (req, res) => {
+    const { ticketId } = TicketParams.parse(req.params);
+    res.set('Cache-Control', 'no-store');
+    res.json({ events: deps.trace?.forTicket(req.auth!.session.userId, ticketId) ?? [] });
   });
   return router;
 }

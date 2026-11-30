@@ -20,7 +20,7 @@ For contract calls, supply parameter_tags aligned with parameters: recipient_add
 Do not tag token IDs, deadlines, prices or minimum received amounts as outgoing spending. Quote integers in arrays/tuples. Token transfers use native value "0".
 To revoke an allowance, check it first and use build_smart_txn with approve(spender, 0), spender_address and approval_amount tags. Skip an already-zero allowance. Revocation costs gas; report completion only after confirmation and a fresh zero-allowance read.
 Arbitrary calls require policy enablement; unsupported semantic checks are not proof of compliance. Simulation does not fully check approvals, NFTs or internal effects.
-After all builds, call simulate_transaction({}) only. The host supplies transactions, wallet and chain, runs simulation and fresh intent review.
+After all builds, call simulate_transaction once, with only an optional title naming the batch for Activity (e.g. {"title":"Send 0.05 ETH to <Contact_1>"}). The host supplies transactions, wallet and chain, runs simulation and fresh intent review.
 The host publishes approved send results to the wallet automatically, without another simulation or execute call. Dry-run results become reviewed previews only.
 On rebuild_required, the queue is empty: rebuild ALL items with the specific corrections, then simulate again. Maximum three corrections.
 On cannot_proceed, explain the reason without a question or unchanged rebuild. Gas warnings and genuine policy/simulation exclusions do not justify rebuilding.
@@ -37,7 +37,8 @@ If a requested change is only supported by the interface, point to the relevant 
 
 RESPONSE
 Return one JSON object as assistant text, not a tool call:
-{"kind":"answer"|"result"|"proposal"|"simulation"|"question"|"failure","text":"concise user-facing text","evidence":["successful tools used"]}
+{"kind":"answer"|"result"|"proposal"|"simulation"|"question"|"failure","text":"concise user-facing text","evidence":["successful tools used"],"title":"optional chat title"}
+title: 3-6 words naming what the user asked, like a chat title ("Check ETH balance", "Send ETH to <Contact_1>"). Copy placeholders exactly; no quotes or punctuation at the end.
 Use proposal/simulation only after the matching host receipt. Use question only for missing construction inputs, never for reviewer findings.
 Keep values and units exact. Do not claim an action completed from history or failed tools. Never expose private reasoning.
 `;

@@ -33,6 +33,8 @@ export interface Conversation {
   messages: Message[];
   /** Set by the live backend, whose list does not include the messages (loaded when the chat is opened). */
   messageCount?: number;
+  /** Last activity, in ms; the sidebar groups chats by it (Today, Yesterday, ...). */
+  updatedAt?: number;
 }
 export interface ApiRequestOptions {
   signal?: AbortSignal;

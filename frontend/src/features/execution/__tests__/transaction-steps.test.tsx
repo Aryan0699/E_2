@@ -183,7 +183,7 @@ test('puts totals and expiry in the overview, groups warnings, and disables sign
   }, steps: [] };
   try {
     const html = renderToStaticMarkup(<ExecutionPanel api={{} as never} client={{} as never} ticketId={ticket.id} />);
-    expect(html).toMatch(/<header class="card review-overview".*Expires in 1h 30m.*Net ETH outflow.*Estimated network fee.*<\/header>/);
+    expect(html).toMatch(/<header class="tx-card-header".*Expires in.*1h 30m.*Estimated network fee.*Estimated total.*<\/header>/);
     expect(html).toContain('<details class="notice warn review-warnings"><summary>Balance verification incomplete</summary>');
     expect(html).toContain('A token balance could not be read');
     expect(html).toContain('different ETH change than expected');

@@ -51,6 +51,8 @@ export interface TransactionRecord {
   readonly createdAt: number;
   readonly updatedAt: number;
   readonly expiresAt: number;
+  /** The model's short label ("Send 0.05 ETH to <Contact_1>"), sanitized; null for older tickets. */
+  readonly title: string | null;
   /** The transactions the wallet sent, in step order. Empty until the first one is submitted. */
   readonly steps: readonly TransactionStep[];
 }
@@ -74,6 +76,7 @@ interface TicketRow {
   created_at: number;
   updated_at: number;
   expires_at: number;
+  title: string | null;
 }
 
 interface StepRow {
@@ -104,6 +107,7 @@ const LIST_TICKETS = `
          ref.reason_code,
          ref.created_at,
          ref.updated_at,
+         tt.title,
          ref.expires_at
     FROM (
       SELECT execution_id, session_id, user_id, execution_status, step_count, executed_steps, reason_code, created_at, updated_at, expires_at
@@ -111,6 +115,7 @@ const LIST_TICKETS = `
        GROUP BY execution_id
     ) ref
     JOIN simulation_results r ON r.id = ref.execution_id
+    LEFT JOIN ticket_titles tt ON tt.ticket_id = ref.execution_id AND tt.user_id = ref.user_id
    WHERE ref.user_id = @userId
      AND (@sessionId IS NULL OR ref.session_id = @sessionId)
      AND (@timestamp IS NULL OR ref.created_at = @timestamp)
@@ -176,6 +181,7 @@ export const transactionHistoryRepository: TransactionHistoryRepository = {
         createdAt: t.created_at,
         updatedAt: t.updated_at,
         expiresAt: t.expires_at,
+        title: t.title ?? null,
         steps: stepsByTicket.get(t.id) ?? [],
       }));
     });

@@ -1,5 +1,5 @@
-import { useMemo, useState } from "react";
-import { Check, ChevronDown, LogOut, Wallet } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Check, ChevronDown, LogOut, ShieldCheck, Signature, Wallet, Waypoints } from "lucide-react";
 import {
   useConnect,
   useConnection,
@@ -10,11 +10,11 @@ import {
   useSwitchConnection,
 } from "wagmi";
 
-import { navigateToTicket } from '../../app/router';
 import { executionController } from '../execution/controller';
 import { SimulationPreview } from '../execution/SimulationPreview';
+import { ExecutionPanel } from '../execution/ExecutionPanel';
 import { appConfig } from "../../config/env";
-import { Loading } from "../../components/common/UI";
+import { EthMark, Loading } from "../../components/common/UI";
 import { ChatView } from "../../pages/ChatPage";
 import { sessionStore, SignInError } from "../auth/session";
 import { wagmiConfig } from "../wallet/wagmi";
@@ -23,6 +23,8 @@ import { createLiveChatBackend } from "./backend";
 import type { useExecutionSession } from "../execution/ExecutionView";
 import type { ChatBackend } from "./backend";
 import { useChatSession } from "./useChatSession";
+import { publishChatNav, resetChatNav } from "./chatNav";
+import { navigateToChat, parseCurrentRoute } from "../../app/router";
 import type { ReactNode } from "react";
 
 /**
@@ -57,6 +59,8 @@ function LiveChatWithWallet({ visible, execution }: { visible: boolean; executio
   const { session, signOut } = execution.auth;
   const token = session?.token;
   const [previews, setPreviews] = useState<ReviewedPreviews>({});
+  // The latest ticket per chat, shown as a card under the reply (this browser session).
+  const [tickets, setTickets] = useState<Readonly<Record<string, string>>>({});
   const socket = execution.client;
   const backend = useMemo(() => {
     if (!socket || !token) return undefined;
@@ -74,10 +78,50 @@ function LiveChatWithWallet({ visible, execution }: { visible: boolean; executio
       }
       return result.uploadId;
     }, {
-      onTicketReady: (id, chatId, mode) => { if (mode !== 'autopay') executionController.requestStart(id); navigateToTicket(id, chatId); },
+      onTicketReady: (id, chatId, mode) => { if (mode !== 'autopay') executionController.requestStart(id); setTickets((previous) => ({ ...previous, [chatId]: id })); },
       onSimulationReady: (simulationId, chatId) => setPreviews((previous) => ({ ...previous, [chatId]: { simulationId, token } })),
     });
   }, [socket, token]);
+
+  // The sidebar's account row and Settings show and control the signed-in wallet.
+  const sessionAddress = session?.address;
+  const chainName = appConfig.chains.find((chain) => chain.id === chainId)?.name;
+  const walletActions = useRef({ connect, switchConnection, connectors, connections, signOut });
+  walletActions.current = { connect, switchConnection, connectors, connections, signOut };
+  const providerKey = connectors.map((c) => `${c.uid}:${connections.find((x) => x.connector.uid === c.uid)?.accounts[0] ?? ""}`).join("|");
+  useEffect(() => {
+    if (!sessionAddress) {
+      publishChatNav({ wallet: undefined });
+      return;
+    }
+    const { connectors: list, connections: active } = walletActions.current;
+    publishChatNav({
+      wallet: {
+        address: sessionAddress,
+        chainName,
+        connectorName: activeConnector?.name,
+        connectorUid: activeConnector?.uid,
+        providers: list.map((connector) => {
+          const connected = active.find((c) => c.connector.uid === connector.uid)?.accounts[0];
+          const isActive = connector.uid === activeConnector?.uid;
+          return {
+            uid: connector.uid,
+            name: connector.name,
+            active: isActive,
+            status: isActive ? "Active" : connected ? `Connected · ${connected.slice(0, 6)}…${connected.slice(-4)}` : "Available",
+          };
+        }),
+        switchProvider: (uid) => {
+          const { connect: c, switchConnection: sc, connectors: all, connections: open } = walletActions.current;
+          const connector = all.find((x) => x.uid === uid);
+          if (!connector) return;
+          if (open.some((x) => x.connector.uid === uid)) sc.mutate({ connector });
+          else c.mutate({ connector });
+        },
+        signOut: () => walletActions.current.signOut(),
+      },
+    });
+  }, [sessionAddress, chainName, activeConnector?.name, activeConnector?.uid, providerKey]);
 
   if (!visible && !backend) return null;
 
@@ -100,21 +144,30 @@ function LiveChatWithWallet({ visible, execution }: { visible: boolean; executio
 
   if (!isConnected || !address) {
     return (
-      <Gate title="Connect your wallet">
-        <p className="muted">Your wallet identifies you to the assistant. Nothing is signed or sent yet.</p>
-        <div className="row">
+      <Gate step={1} title="Your Ethereum AI Wallet Assistant"
+        subtitle="Send, swap and check your wallet by chatting. Your wallet identifies you; nothing is signed or sent yet.">
+        <ul className="onboarding-features">
+          <li><ShieldCheck size={18} /><span><strong>You approve every transaction</strong><small>Each one waits for your signature in your wallet.</small></span></li>
+          <li><Waypoints size={18} /><span><strong>Simulated before you sign</strong><small>See what a transaction will do before it reaches the chain.</small></span></li>
+          <li><Signature size={18} /><span><strong>Your limits apply</strong><small>Transfer policies and blocked recipients are checked first.</small></span></li>
+        </ul>
+        <div className="onboarding-label">Connect a wallet</div>
+        <div className="connector-list">
           {connectors.map((connector) => (
             <button
               key={connector.uid}
               type="button"
-              className="primary"
+              className="connector-tile"
               disabled={connect.isPending}
               onClick={() => connect.mutate({ connector })}
             >
-              Connect {connector.name}
+              <Wallet size={18} />
+              <span>{connector.name}</span>
+              <small>{connect.isPending && connect.variables?.connector === connector ? "Waiting for wallet…" : "Connect"}</small>
             </button>
           ))}
         </div>
+        {connect.error && <p className="notice warn">The wallet did not connect. Try again, and approve the request in your wallet.</p>}
       </Gate>
     );
   }
@@ -122,25 +175,25 @@ function LiveChatWithWallet({ visible, execution }: { visible: boolean; executio
   const chainSupported = chainId !== undefined && appConfig.chains.some((chain) => chain.id === chainId);
   if (!chainSupported) {
     return (
-      <Gate title="Switch network">
-        <p className="muted">
-          Your wallet is connected, but this network is not supported for sign-in. Choose one of the configured
-          networks below.
-        </p>
+      <Gate step={2} title="Switch network" subtitle="Your wallet is connected, but to a network this app does not support. Choose a supported one.">
+        <p className="wallet-pill mono"><span className="pulse-dot" /> {address.slice(0, 6)}…{address.slice(-4)}</p>
         {switchChain.error && <p className="notice warn">Your wallet could not switch networks. Try again in the wallet.</p>}
-        <div className="row">
+        <div className="connector-list">
           {appConfig.chains.map((chain) => (
             <button
               key={chain.id}
               type="button"
-              className="primary"
+              className="connector-tile"
               disabled={switchChain.isPending}
               onClick={() => switchChain.mutate({ chainId: chain.id })}
             >
-              {switchChain.isPending ? "Waiting for your wallet…" : `Switch to ${chain.name}`}
+              <EthMark className="connector-mark" />
+              <span>{chain.name}</span>
+              <small className="mono">Chain {chain.id}</small>
             </button>
           ))}
         </div>
+        {switchChain.isPending && <p className="muted">Waiting for your wallet…</p>}
       </Gate>
     );
   }
@@ -172,10 +225,14 @@ function LiveChatWithWallet({ visible, execution }: { visible: boolean; executio
       visible={visible}
       backend={backend}
       previews={previews}
+      ticketCard={(chatId) => tickets[chatId]
+        ? <ExecutionPanel key={tickets[chatId]} variant="card" api={execution.api} client={execution.client!} ticketId={tickets[chatId]!} />
+        : undefined}
       token={session.token}
       account={visible && (
         <WalletMenu
           address={session.address}
+          chainName={chainName}
           connectorUid={activeConnector?.uid}
           connectorName={activeConnector?.name}
           connectors={connectors}
@@ -193,12 +250,54 @@ function LiveChatWithWallet({ visible, execution }: { visible: boolean; executio
   );
 }
 
-function ChatSession({ backend, visible, account, previews, token }: { backend: ChatBackend; visible: boolean; account: ReactNode; previews: ReviewedPreviews; token: string }) {
+function ChatSession({ backend, visible, account, previews, ticketCard, token }: { backend: ChatBackend; visible: boolean; account: ReactNode; previews: ReviewedPreviews; ticketCard: (chatId: string) => ReactNode; token: string }) {
   const chat = useChatSession(backend, visible);
+  const [advancedMode, setAdvancedMode] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    void backend.advancedMode?.().then((enabled) => {
+      if (!cancelled) setAdvancedMode(enabled);
+    }).catch(() => undefined);
+    return () => { cancelled = true; };
+  }, [backend]);
+  // Handlers read the latest session through a ref, so publishing them does not loop.
+  const latest = useRef(chat);
+  latest.current = chat;
+  useEffect(() => {
+    publishChatNav({
+      open: (chatId) => {
+        latest.current.setError("");
+        latest.current.setFailed(undefined);
+        navigateToChat(chatId, false);
+      },
+      newChat: () => {
+        if (parseCurrentRoute().view !== "chat") navigateToChat(undefined, false);
+        latest.current.newChat();
+      },
+      rename: (chatId, title) => latest.current.renameChat(chatId, title),
+      remove: (chatId) => latest.current.deleteChat(chatId),
+      setAdvancedMode: async (enabled) => {
+        if (!backend.setAdvancedMode) return;
+        setAdvancedMode(await backend.setAdvancedMode(enabled));
+      },
+      supportsAdvancedMode: !!backend.setAdvancedMode,
+    });
+    return () => resetChatNav();
+  }, [backend]);
+  useEffect(() => {
+    publishChatNav({
+      ready: !chat.loading,
+      conversations: chat.conversations,
+      current: chat.current,
+      busy: chat.busy || chat.loading,
+      advancedMode,
+    });
+  }, [chat.loading, chat.conversations, chat.current, chat.busy, advancedMode]);
   const preview = chat.current ? previews[chat.current] : undefined;
   return visible ? <ChatView
     chat={chat}
     account={account}
+    ticketCard={chat.current ? ticketCard(chat.current) : undefined}
     simulationPreview={preview?.token === token
       ? <SimulationPreview key={preview.simulationId} simulationId={preview.simulationId} token={token} />
       : undefined}
@@ -207,6 +306,7 @@ function ChatSession({ backend, visible, account, previews, token }: { backend: 
 
 function WalletMenu({
   address,
+  chainName,
   connectorUid,
   connectorName,
   connectors,
@@ -216,6 +316,7 @@ function WalletMenu({
   onSignOut,
 }: {
   address: string;
+  chainName?: string;
   connectorUid?: string;
   connectorName?: string;
   connectors: ReturnType<typeof useConnectors>;
@@ -236,16 +337,17 @@ function WalletMenu({
         aria-haspopup="menu"
         onClick={() => setOpen((value) => !value)}
       >
-        <Wallet size={16} />
-        <span>{shortAddress}</span>
-        {connectorName && <small>{connectorName}</small>}
+        <span className="network-dot" aria-hidden />
+        <span className="wallet-network">{chainName ?? "Unknown network"}</span>
+        <span className="wallet-divider" aria-hidden />
+        <span className="mono">{shortAddress}</span>
         <ChevronDown size={14} />
       </button>
       {open && (
         <div className="wallet-menu-popover" role="menu">
           <div className="wallet-menu-current">
-            <span>Active wallet</span>
-            <strong>{shortAddress}</strong>
+            <span>Active wallet{connectorName ? ` · ${connectorName}` : ""}</span>
+            <strong className="mono">{shortAddress}</strong>
           </div>
           <div className="wallet-menu-label">Switch wallet provider</div>
           {connectors.map((connector) => {
@@ -326,13 +428,10 @@ function SignInForm({
   }
 
   return (
-    <Gate title={createAccount ? "Create your account" : "Sign in"}>
-      <p className="muted">
-        Then your wallet asks you to sign a short message proving you own <code>{address}</code>. It sends nothing and
-        costs no gas.
-      </p>
+    <Gate step={3} title={createAccount ? "Create your account" : "Sign in"} subtitle="Your account keeps your chats, contacts and limits.">
+      <p className="wallet-pill mono"><span className="pulse-dot" /> {address.slice(0, 6)}…{address.slice(-4)}</p>
       <form
-        className="panel"
+        className="onboarding-form"
         onSubmit={(event) => {
           event.preventDefault();
           void submit();
@@ -352,8 +451,9 @@ function SignInForm({
             required
           />
         </label>
+        <p className="onboarding-note">Your wallet will ask you to sign a message proving you own this address. It sends nothing and costs no gas.</p>
         {error && <p className="notice warn">{error}</p>}
-        <div className="row">
+        <div className="onboarding-actions">
           <button type="submit" className="primary" disabled={working || !username.trim() || !password}>
             {working ? "Waiting for your wallet…" : createAccount ? "Create account and sign in" : "Sign in"}
           </button>
@@ -366,14 +466,24 @@ function SignInForm({
   );
 }
 
-function Gate({ title, children }: { title: string; children: React.ReactNode }) {
+const STEPS = ["Connect", "Network", "Sign in"];
+
+function Gate({ title, subtitle, step, children }: { title: string; subtitle?: string; step?: number; children: React.ReactNode }) {
   return (
-    <div className="page-content">
-      <div className="execution-view">
-        <div className="panel card">
-          <h1>{title}</h1>
-          {children}
-        </div>
+    <div className="onboarding">
+      <div className="onboarding-card">
+        {step !== undefined && (
+          <div className="onboarding-progress" aria-label={`Step ${step} of ${STEPS.length}: ${STEPS[step - 1]}`}>
+            {STEPS.map((name, index) => (
+              <span key={name} className={index < step ? "done" : ""} />
+            ))}
+            <small>Step {step} of {STEPS.length}</small>
+          </div>
+        )}
+        <div className="onboarding-mark"><EthMark /></div>
+        <h1>{title}</h1>
+        {subtitle && <p className="onboarding-subtitle">{subtitle}</p>}
+        {children}
       </div>
     </div>
   );

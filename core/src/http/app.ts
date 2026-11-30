@@ -1,4 +1,6 @@
 import { simulationRoutes } from './routes/simulation.routes.js';
+import { portfolioRoutes } from './routes/portfolio.routes.js';
+import { chatTrace } from '../chat/chat-trace.js';
 import cors from 'cors';
 import express, { type Express } from 'express';
 import type { Auth } from '../auth.js';
@@ -36,6 +38,8 @@ export interface AppDeps {
   readonly uploads: UploadStore;
   readonly assertUploadChatOwner?: (chatSessionId: string, userId: string) => void;
   readonly cleanChatVault?: (userId: string, sessionId: string) => void;
+  /** Real values back for a chat's owner (vault placeholders), e.g. in transaction titles. */
+  readonly rehydrateChat?: (scope: { userId: string; chatSessionId: string }) => (text: string) => string;
   readonly policy?: PolicyService;
   /** Running agent turns; shared with whatever starts them, so a user can stop one. */
   readonly runs: RunRegistry;
@@ -111,6 +115,8 @@ export function createApp(deps: AppDeps): Express {
     ...(deps.assertUploadChatOwner ? { assertChatOwner: deps.assertUploadChatOwner } : {}),
   }));
   app.use('/phonebook', phonebookRoutes({ auth: deps.auth, phonebook: new PhonebookService() }));
+  // The signed-in wallet's holdings with USD values (token allocation).
+  app.use('/wallet', portfolioRoutes({ auth: deps.auth }));
   app.use('/autopay', autopayRoutes({ auth: deps.auth, ...(deps.autopay ? { autopay: deps.autopay } : {}) }));
   if (deps.policy) app.use('/policy', policyRoutes({ auth: deps.auth, policy: deps.policy }));
   // Stop a running prompt, and see which are running (for the Stop button).
@@ -125,11 +131,12 @@ export function createApp(deps: AppDeps): Express {
   );
   // The caller's transaction history, optionally filtered by ?sessionId, ?timestamp, ?limit.
   app.use('/chat/transactions', transactionVisualizationRoutes({
-    auth: deps.auth, visualization: transactionVisualizationRepository,
+    auth: deps.auth, visualization: transactionVisualizationRepository, trace: chatTrace,
   }));
   app.use(
     '/chat/transactions',
-    transactionHistoryRoutes({ auth: deps.auth, transactions: transactionHistoryRepository }),
+    transactionHistoryRoutes({ auth: deps.auth, transactions: transactionHistoryRepository,
+      ...(deps.rehydrateChat ? { rehydrate: deps.rehydrateChat } : {}) }),
   );
 
   app.use(notFound());

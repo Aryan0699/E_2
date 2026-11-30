@@ -190,7 +190,7 @@ export function AutopayPanel() {
 
       {fresh && (
         <div className="notice" role="status">
-          <p>Your Autopay session ID is shown only now. This tab keeps it until you close it. Select “Use Autopay for this request” in chat for each request you want it to handle.</p>
+          <p>Your Autopay session ID is shown only now. This tab keeps it until you close it. In chat, switch the mode next to the send button to Autopay for each request you want it to handle.</p>
           <code style={{ wordBreak: "break-all", userSelect: "all" }}>{fresh}</code>{" "}
           <button onClick={() => void navigator.clipboard?.writeText(fresh)}>Copy</button>{" "}
           <button onClick={() => setFresh(undefined)}>Done</button>

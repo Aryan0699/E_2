@@ -16,6 +16,7 @@ import type { Logger } from '../logger/logger.js';
 import type { PromptExecution, AllowedChainInfo, ChatAgentRuntime, ChatEvent, ChatHistoryMessage, ChatScope, ChatTurnStatus } from './agent-runtime.js';
 import type { UserConfigurables } from '../policy/policy.types.js';
 import { createRehydrator, type PlaceholderSource, type RehydrateScope } from './rehydrate.js';
+import { cleanTitle, type TitleStore } from './titles.js';
 import type { ChatSummaryRow } from './chat-sessions.js';
 import { chatTrace } from './chat-trace.js';
 
@@ -34,6 +35,8 @@ export type ChatOutbound =
     readonly text: string;
   }
   | { readonly type: 'chat.question'; readonly turnId: string; readonly runId: string | null; readonly text: string }
+  /** The chat got its first title (written by the model after a completed turn). */
+  | { readonly type: 'chat.titled'; readonly turnId: string; readonly chatSessionId: string; readonly title: string }
   | { readonly type: 'chat.error'; readonly turnId: string; readonly code: string; readonly message: string };
 
 export interface ChatLimits {
@@ -76,6 +79,8 @@ export interface ChatServiceDeps {
   readonly limits: ChatLimits;
   readonly policy?: { get(userId: string, walletId: string): UserConfigurables | null };
   readonly trace?: typeof chatTrace;
+  /** Saves model-written chat and ticket titles; titles are skipped when absent. */
+  readonly titles?: TitleStore;
 }
 
 export const KNOWN_CHAIN_NAMES: Readonly<Record<number, string>> = {
@@ -382,8 +387,18 @@ export class ChatService {
           ...(allowedChains ? { allowedChains } : {}),
         },
         { signal, onEvent: (event) => {
-          if (event.type === 'trace') record(event.details);
-          else emit({ type: 'chat.status', turnId, event });
+          if (event.type === 'trace') { record(event.details); return; }
+          if (event.type === 'ticket_ready') {
+            const title = cleanTitle(event.title);
+            if (title) {
+              try { this.#d.titles?.saveTicketTitle(userId, event.ticketId, title); }
+              catch (err) { log.warn({ err }, 'could not save the ticket title'); }
+            }
+            const { title: _title, ...withoutTitle } = event;
+            emit({ type: 'chat.status', turnId, event: withoutTitle });
+            return;
+          }
+          emit({ type: 'chat.status', turnId, event });
         } },
       );
 
@@ -397,6 +412,17 @@ export class ChatService {
         record({ kind: 'reply', label: 'Assistant needs more information', status: 'warning' });
         final = 'completed';
       } else {
+        // Only a completed turn names the chat: a blocked, cancelled, failed or still-waiting
+        // request never does, and an existing title (including a user's rename) is kept.
+        // Sent before the answer, which ends the client's request.
+        const title = turn.status === 'completed' ? cleanTitle(turn.title) : null;
+        if (title) {
+          try {
+            if (this.#d.titles?.setChatTitleIfEmpty(chatSessionId, userId, title)) {
+              emit({ type: 'chat.titled', turnId, chatSessionId, title: rehydrate(title) });
+            }
+          } catch (err) { log.warn({ err }, 'could not save the chat title'); }
+        }
         emit({ type: 'chat.answer', turnId, runId: turn.runId, status: turn.status, text: rehydrate(displayChatText(turn.text)) });
         record({ kind: 'reply', label: 'Assistant reply', status: turn.status === 'completed' ? 'success' : 'failed' });
         final = turn.status === 'completed' ? 'completed' : 'failed';
@@ -448,7 +474,7 @@ export class ChatService {
   list(userId: string, limit: number): ChatSummary[] {
     return this.#d.sessions.list(userId, limit).map((row) => {
       const blocked = this.#d.trace?.blockedReplies(userId, row.id) ?? [];
-      let title = row.title ?? null;
+      let title = row.title ? this.#rehydrator({ userId, chatSessionId: row.id })(row.title) : null;
       if (title === null && row.firstMessage) {
         // Restore placeholders before truncating the preview.
         const text = this.#rehydrator({ userId, chatSessionId: row.id })(displayChatText(row.firstMessage)).replace(/\s+/g, ' ').trim();

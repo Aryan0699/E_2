@@ -1,61 +1,38 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import {
-  ArrowDown,
-  ArrowUp,
-  History,
-  LoaderCircle,
-  Paperclip,
-  Plus,
-  Square,
-  User,
-  MessageSquare,
-  SquarePen,
-  ChevronDown,
-  Settings2,
-  Ellipsis,
-  Trash2,
-} from "lucide-react";
+import { ArrowUp, Check, ChevronDown, Copy, LoaderCircle, Paperclip, ShieldCheck, Square, X, Zap } from "lucide-react";
 import { useApp } from "../app/AppContext";
-import { navigateToChat } from "../app/router";
-import { EthMark, ErrorState, Loading, Modal } from "../components/common/UI";
+import { EthMark, ErrorState, Loading } from "../components/common/UI";
 import { StructuredMessage } from "../components/chat/StructuredMessage";
 import type { useChatSession } from "../features/chat/useChatSession";
 import { getAutopaySessionId, onAutopaySessionId } from "../features/autopay/sessionId";
 import type { TraceEvent } from "../features/chat/backend";
+import { useChatNav } from "../features/chat/chatNav";
+import { TraceTimeline } from "../features/chat/TraceTimeline";
+import type { Message } from "../types";
+
+const SUGGESTIONS = ["Check my balance", "Send ETH", "Recent activity", "Did my last transfer go through?"];
 
 /** The routed chat UI. The authenticated session owns conversation and send state. */
-export function ChatView({ chat, account, simulationPreview }: { chat: ReturnType<typeof useChatSession>; account?: ReactNode; simulationPreview?: ReactNode }) {
-  const { recipient, setRecipient } = useApp();
+export function ChatView({ chat, account, simulationPreview, ticketCard }: { chat: ReturnType<typeof useChatSession>; account?: ReactNode; simulationPreview?: ReactNode; ticketCard?: ReactNode }) {
+  const { recipient, setRecipient, setPage } = useApp();
+  const { advancedMode } = useChatNav();
   const {
-    conversations, conversation, current, setCurrent, loading, busy, canSend, supportsUpload, pending, seedReview,
-    backend, error, setError, failed, setFailed, load, refresh, deleting,
+    conversation, current, loading, busy, canSend, supportsUpload, pending, seedReview,
+    backend, error, setError, failed, load, refresh,
   } = chat;
   const [input, setInput] = useState("");
   const [autopayAvailable, setAutopayAvailable] = useState(() => !!getAutopaySessionId());
   useEffect(() => onAutopaySessionId((id) => setAutopayAvailable(!!id)), []);
-  const [history, setHistory] = useState(false);
-  const [actionsId, setActionsId] = useState<string>();
-  const [renameTarget, setRenameTarget] = useState<{ id: string; title: string }>();
-  const [renameError, setRenameError] = useState("");
-  const [renaming, setRenaming] = useState(false);
-  const [deleteTarget, setDeleteTarget] = useState<{ id: string; title: string }>();
-  const [deleteError, setDeleteError] = useState("");
-  const [settingsOpen, setSettingsOpen] = useState(false);
-  const [settingsError, setSettingsError] = useState("");
-  const [advancedMode, setAdvancedMode] = useState(false);
   const [openTraceId, setOpenTraceId] = useState<string>();
   const [traceEvents, setTraceEvents] = useState<Record<string, TraceEvent[]>>({});
   const [traceError, setTraceError] = useState<Record<string, string>>({});
   const activeTurnId = pending?.chatId === current ? pending.turnId : undefined;
   const activeTraceAvailable = pending?.traceAvailable;
-  useEffect(() => {
-    let cancelled = false;
-    void backend.advancedMode?.().then((enabled) => {
-      if (!cancelled) setAdvancedMode(enabled);
-    }).catch(() => undefined);
-    return () => { cancelled = true; };
-  }, [backend]);
   useEffect(() => { setOpenTraceId(undefined); }, [current, advancedMode]);
+  // While a reply is running in advanced mode, follow its trace so the live steps show.
+  useEffect(() => {
+    if (advancedMode && activeTurnId && activeTraceAvailable) setOpenTraceId(activeTurnId);
+  }, [advancedMode, activeTurnId, activeTraceAvailable]);
   useEffect(() => {
     if (!openTraceId || !current || !backend.watchTrace) return;
     let cancelled = false;
@@ -81,18 +58,11 @@ export function ChatView({ chat, account, simulationPreview }: { chat: ReturnTyp
   const initialScroll = useRef(true);
   const attachmentInput = useRef<HTMLInputElement>(null);
   const composer = useRef<HTMLTextAreaElement>(null);
-  const renameInput = useRef<HTMLInputElement>(null);
-  const renameId = renameTarget?.id;
-  useEffect(() => {
-    if (!renameId) return;
-    renameInput.current?.focus();
-    renameInput.current?.select();
-  }, [renameId]);
   useEffect(() => {
     const field = composer.current;
     if (!field) return;
     field.style.height = "auto";
-    field.style.height = `${field.scrollHeight}px`;
+    field.style.height = `${Math.min(field.scrollHeight, 200)}px`;
   }, [input]);
   const progress = pending?.chatId === current ? pending.progress : "";
   useEffect(() => {
@@ -107,25 +77,6 @@ export function ChatView({ chat, account, simulationPreview }: { chat: ReturnTyp
     }
   }, [recipient, setRecipient]);
 
-  function newChat() {
-    chat.newChat();
-    setInput("");
-    setAttachment(undefined);
-  }
-  async function confirmDelete() {
-    if (!deleteTarget) return;
-    setDeleteError("");
-    try {
-      if (!await chat.deleteChat(deleteTarget.id)) return;
-      setAttachment((value) => value?.chatId === deleteTarget.id ? undefined : value);
-      if (current === deleteTarget.id || conversations[0]?.id === deleteTarget.id) setInput("");
-      setDeleteTarget(undefined);
-      setHistory(false);
-    } catch (error) {
-      setDeleteError((error as Error).message);
-    }
-  }
-
   async function send(text = input, retry = false, file: File | null | undefined = selectedFile) {
     if (!canSend || busy || (!text.trim() && !file)) return;
     setInput("");
@@ -133,101 +84,73 @@ export function ChatView({ chat, account, simulationPreview }: { chat: ReturnTyp
       if (file) setAttachment((value) => value?.file === file ? undefined : value);
     }
   }
+
+  const empty = !!conversation && conversation.messages.length === 0 && !pending && !seedReview;
+  const autopay = chat.autopayEnabled;
+
   return (
-    <div className="chat-page">
+    <div className={`chat-page ${empty ? "is-empty" : ""}`}>
       <header className="chat-header">
-        <div>
-          <h1>Wallet assistant</h1>
-        </div>
-        <div className="header-actions">
+        <div className="chat-header-left">
+          <div className="chat-title">
+            Wallet Agent
+            {autopay && <span className="mode-pill autopay"><Zap size={12} /> Autopay</span>}
+          </div>
           {account}
-          {backend.setAdvancedMode && (
-            <button className="icon-button" aria-label="Chat settings" title="Chat settings" onClick={() => setSettingsOpen(true)}>
-              <Settings2 size={20} />
-            </button>
-          )}
-          <button
-            className="icon-button"
-            aria-label="Chat history"
-            title="Chat history"
-            onClick={() => { setActionsId(undefined); setHistory(true); }}
-          >
-            <History size={20} />
-          </button>
-          <button className="new-chat" disabled={busy} onClick={newChat}>
-            <SquarePen size={17} />
-            <span>New chat</span>
-          </button>
         </div>
       </header>
       <div className="chat-scroll">
         {loading ? (
           <Loading />
         ) : !conversation ? (
-          <ErrorState
-            error={error || "Unable to load conversation"}
-            retry={() => void load()}
-          />
+          <ErrorState error={error || "Unable to load conversation"} retry={() => void load()} />
         ) : !canSend && conversation.messages.length === 0 ? (
           <Loading />
         ) : (
           <div className="messages">
-            {conversation.messages.length === 0 ? (
+            {empty ? (
               <div className="empty-chat-state">
-                <div className="empty-chat-icon">
-                  <EthMark />
-                </div>
+                <EthMark className="empty-chat-mark" />
                 <h2>How can I help you today?</h2>
-                <p className="muted">
-                  Ask questions about your wallet, check balances, or compose on-chain transactions.
-                </p>
               </div>
             ) : (
-              conversation.messages.map((message) => (
-                <div key={message.id} className={`message-row ${message.role}`}>
-                  <div
-                    className={`avatar ${message.role === "assistant" ? "agent-avatar" : ""}`}
-                  >
-                    {message.role === "assistant" ? (
-                      <EthMark />
-                    ) : (
-                      <User size={22} />
-                    )}
-                  </div>
-                  <div className="message-content">
-                    {message.content.map((part, i) => (
-                      <StructuredMessage
-                        key={`${message.id}-${i}`}
-                        content={part}
-                        onReply={(s) => void send(s)}
-                      />
-                    ))}
-                    {advancedMode && message.role === 'assistant' && message.turnId && message.traceAvailable && (
-                      <TraceToggle turnId={message.turnId} openTraceId={openTraceId} setOpenTraceId={setOpenTraceId} events={traceEvents[message.turnId] ?? []} error={traceError[message.turnId]} />
-                    )}
-                  </div>
-                </div>
+              conversation.messages.map((message, index) => (
+                <MessageRow key={message.id} message={message} previous={conversation.messages[index - 1]} onReply={(text) => void send(text)}>
+                  {advancedMode && message.role === "assistant" && message.turnId && message.traceAvailable && (
+                    <TraceSteps
+                      turnId={message.turnId}
+                      open={openTraceId === message.turnId}
+                      onToggle={() => setOpenTraceId(openTraceId === message.turnId ? undefined : message.turnId)}
+                      events={traceEvents[message.turnId] ?? []}
+                      error={traceError[message.turnId]}
+                    />
+                  )}
+                </MessageRow>
               ))
             )}
             {pending?.chatId === current && (
               <div className="message-row assistant">
-                <div className="avatar agent-avatar">
-                  <EthMark />
-                </div>
+                <div className="assistant-avatar working"><EthMark /></div>
                 <div className="message-content">
-                  <div className="message-bubble thinking">
-                    <span /><span /><span />
-                    {progress || "Preparing your response"}
-                  </div>
+                  <LiveStatus
+                    text={latestStep(traceEvents[activeTurnId ?? ""]) || progress || "Thinking"}
+                  />
                   {advancedMode && activeTraceAvailable && activeTurnId && (
-                    <TraceToggle turnId={activeTurnId} openTraceId={openTraceId} setOpenTraceId={setOpenTraceId} events={traceEvents[activeTurnId] ?? []} error={traceError[activeTurnId]} />
+                    <TraceSteps
+                      turnId={activeTurnId}
+                      open={openTraceId === activeTurnId}
+                      onToggle={() => setOpenTraceId(openTraceId === activeTurnId ? undefined : activeTurnId)}
+                      events={traceEvents[activeTurnId] ?? []}
+                      error={traceError[activeTurnId]}
+                      live
+                    />
                   )}
                 </div>
               </div>
             )}
             {seedReview?.chatId === current && (
               <div className="message-row assistant">
-                <div className="avatar agent-avatar"><EthMark /></div>
+                <div className="assistant-avatar"><EthMark /></div>
                 <div className="message-content">
                   <div className="seed-review-box" role="alertdialog" aria-label="Seed word confirmation">
                     <strong>Possible recovery words detected</strong>
@@ -251,29 +174,15 @@ export function ChatView({ chat, account, simulationPreview }: { chat: ReturnTyp
               />
             )}
             {simulationPreview && <div className="execution-view" aria-label="Reviewed simulation results">{simulationPreview}</div>}
+            {ticketCard && <div className="execution-view chat-ticket" aria-label="Transaction review">{ticketCard}</div>}
             <div ref={end} />
           </div>
         )}
       </div>
-      {settingsOpen && (
-        <Modal title="Chat settings" onClose={() => setSettingsOpen(false)}>
-          <label className="advanced-mode-setting">
-            <span><strong>Advanced mode</strong><small>Show live pipeline activity under each assistant reply.</small></span>
-            <input type="checkbox" checked={advancedMode} onChange={async (event) => {
-              const enabled = event.currentTarget.checked;
-              setSettingsError("");
-              try { setAdvancedMode(await backend.setAdvancedMode!(enabled)); }
-              catch (error) { setSettingsError((error as Error).message); }
-            }} />
-          </label>
-          {settingsError && <p className="notice warn">{settingsError}</p>}
-        </Modal>
-      )}
       <div className="composer-wrap">
-        {selectedFile && (
-          <div className="row">
-            <span>{selectedFile.name}</span>
-            <button type="button" disabled={busy} onClick={() => setAttachment(undefined)}>Remove attachment</button>
+        {pending?.chatId === current && (
+          <div className="agent-status-chip" aria-hidden>
+            <span className="pulse-dot" /> Agent working · {latestStep(traceEvents[activeTurnId ?? ""]) || progress || "Thinking"}
           </div>
         )}
         <form
@@ -283,236 +192,278 @@ export function ChatView({ chat, account, simulationPreview }: { chat: ReturnTyp
             void send();
           }}
         >
-          <textarea
-            ref={composer}
-            rows={1}
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            onKeyDown={(e) => {
-              if (
-                e.key === "Enter" &&
-                !e.shiftKey &&
-                !e.nativeEvent.isComposing
-              ) {
-                e.preventDefault();
-                void send();
-              }
-            }}
-            placeholder="Ask your wallet assistant…"
-            aria-label="Message your wallet assistant"
-            disabled={loading}
-          />
-          <div className="composer-tools">
-          {chat.supportsAutopay && <label className="composer-autopay" title={autopayAvailable ? 'Use your authorized Autopay wallet for this request only' : 'Enable Autopay in Permissions first'}>
-            <input type="checkbox" checked={chat.autopayEnabled} disabled={busy || !autopayAvailable}
-              onChange={(event) => chat.setAutopayEnabled(event.target.checked)} />
-            Use Autopay for this request
-          </label>}
-          <button
-            className="composer-plus"
-            type="button"
-            title="Quick prompts"
-            aria-label="Quick prompts"
-            onClick={() => setInput(input ? "" : "Show my balance")}
-          >
-            <Plus size={22} />
-          </button>
-          {supportsUpload && (
-            <>
-              <input
-                ref={attachmentInput}
-                hidden
-                type="file"
-                accept=".png,.jpg,.jpeg,.pdf,image/png,image/jpeg,application/pdf"
-                onChange={(event) => {
-                  const file = event.currentTarget.files?.[0];
-                  event.currentTarget.value = "";
-                  if (!file) return;
-                  if (file.size > 10 * 1024 * 1024) {
-                    setError("Attachments are limited to 10 MB");
-                    return;
-                  }
-                  setError("");
-                  setAttachment({ chatId: current, file });
-                }}
-              />
-              <button className="composer-plus" type="button" aria-label="Attach image or PDF"
-                title="Attach image or PDF" disabled={loading || busy || !canSend}
-                onClick={() => attachmentInput.current?.click()}>
-                <Paperclip size={20} />
-              </button>
-            </>
-          )}
-          </div>
-          {pending ? (
-            <button
-              className="send-button"
-              type="button"
-              aria-label="Stop the reply"
-              title="Stop the reply"
-              onClick={() => pending.controller.abort()}
-            >
-              <Square size={18} />
-            </button>
-          ) : (
-            <button
-              className="send-button"
-              disabled={busy || (!input.trim() && !selectedFile) || loading || !canSend}
-              aria-label="Send message"
-              type="submit"
-            >
-              {busy ? (
-                <LoaderCircle size={21} className="spin" />
-              ) : (
-                <ArrowUp size={22} />
-              )}
-            </button>
-          )}
-        </form>
-        <div className="composer-caption">
-          <span>
-            <span className="tiny-dot" /> You approve every transaction
-          </span>
-          <button
-            className="text-button"
-            onClick={() => end.current?.scrollIntoView({ behavior: "smooth" })}
-          >
-            <ArrowDown size={12} />
-            Latest message
-          </button>
-        </div>
-      </div>
-      {renameTarget ? (
-        <Modal title="Rename conversation" onClose={() => { if (!renaming) setRenameTarget(undefined); }}>
-          <form className="chat-rename-form" onSubmit={async (event) => {
-            event.preventDefault();
-            const title = renameTarget.title.trim();
-            if (!title || renaming) return;
-            setRenaming(true);
-            setRenameError("");
-            try {
-              await chat.renameChat(renameTarget.id, title);
-              setRenameTarget(undefined);
-            } catch (error) {
-              setRenameError((error as Error).message);
-            } finally {
-              setRenaming(false);
-            }
-          }}>
-            <label>
-              Conversation name
-              <input ref={renameInput} required maxLength={60} value={renameTarget.title} disabled={renaming}
-                onChange={(event) => setRenameTarget({ ...renameTarget, title: event.target.value })} />
-            </label>
-            {renameError && <p className="notice warn" role="alert">{renameError}</p>}
-            <div className="modal-actions">
-              <button type="button" disabled={renaming} onClick={() => setRenameTarget(undefined)}>Cancel</button>
-              <button type="submit" className="primary" disabled={renaming || !renameTarget.title.trim()}>
-                {renaming ? "Saving…" : "Save"}
+          {selectedFile && (
+            <div className="composer-attachment">
+              <Paperclip size={14} />
+              <span>{selectedFile.name}</span>
+              <button type="button" className="icon-button" aria-label="Remove attachment" disabled={busy} onClick={() => setAttachment(undefined)}>
+                <X size={14} />
               </button>
             </div>
-          </form>
-        </Modal>
-      ) : deleteTarget ? (
-        <Modal title="Delete chat?" onClose={() => { if (!deleting) setDeleteTarget(undefined); }}>
-          <p>This permanently deletes “{deleteTarget.title}” and its chat history. Transaction activity will be kept.</p>
-          {deleteError && <p className="notice warn" role="alert">{deleteError}</p>}
-          <div className="modal-actions">
-            <button type="button" disabled={deleting} onClick={() => setDeleteTarget(undefined)}>Cancel</button>
-            <button type="button" className="chat-delete-button" disabled={busy || loading} onClick={() => void confirmDelete()}>
-              {deleting ? "Deleting…" : "Delete chat"}
-            </button>
+          )}
+          <div className="composer-bar">
+            <div className="composer-tools">
+              {supportsUpload && (
+                <>
+                  <input
+                    ref={attachmentInput}
+                    hidden
+                    type="file"
+                    accept=".png,.jpg,.jpeg,.pdf,image/png,image/jpeg,application/pdf"
+                    onChange={(event) => {
+                      const file = event.currentTarget.files?.[0];
+                      event.currentTarget.value = "";
+                      if (!file) return;
+                      if (file.size > 10 * 1024 * 1024) {
+                        setError("Attachments are limited to 10 MB");
+                        return;
+                      }
+                      setError("");
+                      setAttachment({ chatId: current, file });
+                    }}
+                  />
+                  <button className="composer-icon" type="button" aria-label="Attach image or PDF"
+                    title="Attach image or PDF" disabled={loading || busy || !canSend}
+                    onClick={() => attachmentInput.current?.click()}>
+                    <Paperclip size={18} />
+                  </button>
+                </>
+              )}
+            </div>
+            <textarea
+              ref={composer}
+              rows={1}
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                  e.preventDefault();
+                  void send();
+                }
+              }}
+              placeholder="Ask anything"
+              aria-label="Message your wallet assistant"
+              disabled={loading}
+            />
+            {chat.supportsAutopay && (
+              <ModeMenu
+                autopay={autopay}
+                autopayAvailable={autopayAvailable}
+                disabled={busy}
+                onChange={(next) => chat.setAutopayEnabled(next)}
+                onSetUpAutopay={() => setPage("Permissions")}
+              />
+            )}
+            {pending ? (
+              <button className="send-button stop" type="button" aria-label="Stop the reply" title="Stop the reply"
+                onClick={() => pending.controller.abort()}>
+                <Square size={14} fill="currentColor" />
+              </button>
+            ) : (
+              <button
+                className="send-button"
+                disabled={busy || (!input.trim() && !selectedFile) || loading || !canSend}
+                aria-label="Send message"
+                type="submit"
+              >
+                {busy ? <LoaderCircle size={18} className="spin" /> : <ArrowUp size={18} />}
+              </button>
+            )}
           </div>
-        </Modal>
-      ) : history && (
-        <Modal title="Your conversations" onClose={() => setHistory(false)}>
-          <div className="history-list">
-            {conversations.map((c) => (
-              <div className="history-row" key={c.id}>
-                <button
-                  className={current === c.id ? "active" : ""}
-                  onClick={() => {
-                    setCurrent(c.id);
-                    navigateToChat(c.id, false);
-                    setHistory(false);
-                    setError("");
-                    setFailed(undefined);
-                  }}
-                >
-                  <MessageSquare size={18} />
-                  <span>{c.title}</span>
-                  <small>{c.messageCount ?? c.messages.length} messages</small>
-                </button>
-                <div className="history-menu" onBlur={(event) => {
-                  if (!event.currentTarget.contains(event.relatedTarget)) {
-                    setActionsId((id) => id === c.id ? undefined : id);
-                  }
-                }}>
-                <button type="button" className="history-options" aria-label={`Options for ${c.title}`}
-                  title="Conversation options" aria-expanded={actionsId === c.id}
-                  onClick={() => setActionsId((id) => id === c.id ? undefined : c.id)}>
-                  <Ellipsis size={18} />
-                </button>
-                {actionsId === c.id && (
-                  <div className="history-actions" role="group" aria-label="Conversation actions">
-                    <button type="button" onClick={() => {
-                      setActionsId(undefined);
-                      setRenameError("");
-                      setRenameTarget({ id: c.id, title: c.title.slice(0, 60) });
-                    }}><SquarePen size={15} /> Rename</button>
-                    <button type="button" className="history-delete-action" disabled={busy || loading} onClick={() => {
-                      setActionsId(undefined);
-                      setDeleteError("");
-                      setDeleteTarget(c);
-                    }}><Trash2 size={15} /> Delete</button>
-                  </div>
-                )}
-                </div>
-              </div>
+        </form>
+        {empty && (
+          <div className="suggestion-chips">
+            {SUGGESTIONS.map((text) => (
+              <button key={text} type="button" disabled={!canSend || busy} onClick={() => void send(text)}>
+                {text}
+              </button>
             ))}
           </div>
-          <button
-            className="primary"
-            disabled={busy}
-            onClick={() => {
-              setHistory(false);
-              void newChat();
-            }}
-          >
-            <Plus size={17} />
-            New conversation
-          </button>
-        </Modal>
+        )}
+        <div className="composer-caption">
+          {autopay ? "Autopay signs within your budget and per-transaction limit" : "You approve every transaction"}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** A centred time label before the first message and after a gap of 30 minutes or more. */
+function TimeSeparator({ message, previous }: { message: Message; previous?: Message }) {
+  const at = Date.parse(message.timestamp);
+  if (Number.isNaN(at)) return null;
+  const before = previous ? Date.parse(previous.timestamp) : NaN;
+  if (!Number.isNaN(before) && at - before < 30 * 60_000) return null;
+  const date = new Date(at);
+  const time = date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  const today = new Date().toDateString() === date.toDateString();
+  const day = today ? "Today" : date.toLocaleDateString([], { month: "short", day: "numeric", year: date.getFullYear() === new Date().getFullYear() ? undefined : "numeric" });
+  return (
+    <div className={`time-separator ${previous ? "" : "first"}`}>
+      <span>{previous ? (today ? time : `${day} · ${time}`) : `${day} · ${time}`}</span>
+    </div>
+  );
+}
+
+function MessageRow({ message, previous, onReply, children }: { message: Message; previous?: Message; onReply: (text: string) => void; children?: ReactNode }) {
+  const text = message.content.map((part) => ("text" in part ? part.text : "")).filter(Boolean).join("\n\n");
+  const separator = message.role === "user" ? <TimeSeparator message={message} previous={previous} /> : null;
+  if (message.role === "user") {
+    return (
+      <>
+      {separator}
+      <div className="message-row user">
+        <div className="message-content">
+          {message.content.map((part, i) => <StructuredMessage key={`${message.id}-${i}`} content={part} onReply={onReply} />)}
+          {text && (
+            <div className="message-actions user-actions">
+              <CopyText text={text} label="Copy prompt" />
+            </div>
+          )}
+        </div>
+      </div>
+      </>
+    );
+  }
+  return (
+    <div className="message-row assistant">
+      <div className="assistant-avatar"><EthMark /></div>
+      <div className="message-content">
+        {message.content.map((part, i) => <StructuredMessage key={`${message.id}-${i}`} content={part} onReply={onReply} />)}
+        {text && (
+          <div className="message-actions">
+            <CopyText text={text} />
+          </div>
+        )}
+        {children}
+      </div>
+    </div>
+  );
+}
+
+function CopyText({ text, label = "Copy reply" }: { text: string; label?: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <button
+      type="button"
+      className="icon-button"
+      aria-label={copied ? "Copied" : label}
+      title={copied ? "Copied" : label}
+      onClick={async () => {
+        try {
+          await navigator.clipboard.writeText(text);
+          setCopied(true);
+          setTimeout(() => setCopied(false), 1600);
+        } catch {
+          setCopied(false);
+        }
+      }}
+    >
+      {copied ? <Check size={15} /> : <Copy size={15} />}
+    </button>
+  );
+}
+
+/** Claude-style single line showing the latest step while the agent works. */
+function LiveStatus({ text }: { text: string }) {
+  return (
+    <div className="live-status" role="status" aria-live="polite">
+      <span className="shimmer-text">{text.endsWith("…") ? text : `${text}…`}</span>
+    </div>
+  );
+}
+
+function latestStep(events?: TraceEvent[]) {
+  if (!events?.length) return "";
+  const running = [...events].reverse().find((event) => event.status === "running");
+  return (running ?? events[events.length - 1]).label;
+}
+
+function ModeMenu({ autopay, autopayAvailable, disabled, onChange, onSetUpAutopay }: {
+  autopay: boolean;
+  autopayAvailable: boolean;
+  disabled: boolean;
+  onChange: (autopay: boolean) => void;
+  onSetUpAutopay: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const options = [
+    { autopay: false, icon: ShieldCheck, title: "Standard", text: "You review and sign every transaction in your wallet" },
+    { autopay: true, icon: Zap, title: "Autopay", text: "Executes within your budget and per-transaction limit" },
+  ];
+  return (
+    <div className="mode-menu" onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false); }}>
+      <button
+        type="button"
+        className={`mode-chip ${autopay ? "autopay" : ""}`}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        disabled={disabled}
+        onClick={() => setOpen((value) => !value)}
+      >
+        {autopay ? <Zap size={14} /> : <ShieldCheck size={14} />}
+        {autopay ? "Autopay" : "Standard"}
+        <ChevronDown size={14} />
+      </button>
+      {open && (
+        <div className="popover-menu mode-popover" role="menu">
+          {options.map((option) => {
+            const unavailable = option.autopay && !autopayAvailable;
+            const selected = option.autopay === autopay;
+            return (
+              <button
+                key={option.title}
+                type="button"
+                role="menuitemradio"
+                aria-checked={selected}
+                disabled={unavailable}
+                onClick={() => {
+                  onChange(option.autopay);
+                  setOpen(false);
+                }}
+              >
+                <option.icon size={16} />
+                <span className="mode-option-text">
+                  <strong>{option.title}</strong>
+                  <small>{unavailable ? "Turn on Autopay in Permissions first" : option.text}</small>
+                </span>
+                {selected && <Check size={16} />}
+              </button>
+            );
+          })}
+          {!autopayAvailable && (
+            <button type="button" role="menuitem" className="mode-setup" onClick={() => { setOpen(false); onSetUpAutopay(); }}>
+              Set up Autopay
+            </button>
+          )}
+        </div>
       )}
     </div>
   );
 }
 
-function TraceToggle({ turnId, openTraceId, setOpenTraceId, events, error }: {
+/** Advanced mode: the turn's execution steps as a quiet timeline (done ✓, current ●, failed ✕). */
+function TraceSteps({ open, onToggle, events, error, live }: {
   turnId: string;
-  openTraceId?: string;
-  setOpenTraceId: (turnId: string | undefined) => void;
+  open: boolean;
+  onToggle: () => void;
   events: TraceEvent[];
   error?: string;
+  live?: boolean;
 }) {
-  const open = openTraceId === turnId;
   return (
-    <div className="chat-trace">
-      <button type="button" className="chat-trace-toggle" aria-expanded={open} onClick={() => setOpenTraceId(open ? undefined : turnId)}>
-        <ChevronDown size={14} className={open ? 'open' : ''} />
-        {open ? 'Hide activity' : 'View activity'}
+    <div className="trace-steps">
+      <button type="button" className="trace-toggle" aria-expanded={open} onClick={onToggle}>
+        <ChevronDown size={14} className={open ? "open" : ""} />
+        {open ? "Hide steps" : events.length ? `${events.length} steps` : "Show steps"}
       </button>
-      {open && <div className="chat-trace-events" aria-live="polite">
-        {events.length === 0 && !error && <p className="muted">Loading activity…</p>}
-        {error && <p className="notice warn">Could not load activity: {error}</p>}
-        {events.map((event) => (
-          <div className={`chat-trace-event ${event.status}`} key={event.id}>
-            <div className="chat-trace-heading"><span>{event.label}</span><small>{event.status === 'running' ? 'In progress' : event.status}</small></div>
-            {event.input && <div className="chat-trace-detail"><strong>Input</strong><pre>{event.input}</pre></div>}
-            {event.output && <div className="chat-trace-detail"><strong>Output</strong><pre>{event.output}</pre></div>}
-          </div>
-        ))}
-      </div>}
+      {open && (
+        <>
+          {events.length === 0 && !error && <p className="trace-empty">Loading steps…</p>}
+          {error && <p className="notice warn">Could not load steps: {error}</p>}
+          {events.length > 0 && <TraceTimeline events={events} live={live} />}
+        </>
+      )}
     </div>
   );
 }

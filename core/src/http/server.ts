@@ -6,6 +6,8 @@ import { Auth } from '../auth.js';
 import type { ChatAgentRuntime, CreateChatAgentRuntime, ReferenceGate } from '../chat/agent-runtime.js';
 import { createReferenceGate } from '../chat/reference-gate.js';
 import { ChatService } from '../chat/chat.service.js';
+import { dbTitleStore } from '../chat/titles.js';
+import { createRehydrator } from '../chat/rehydrate.js';
 import { chatTrace } from '../chat/chat-trace.js';
 import { assertChatOwner, createChatSession, listChatSessions, recoverInterruptedRuns } from '../chat/chat-sessions.js';
 import { initDatabase } from '../db/index.js';
@@ -140,6 +142,7 @@ async function main(): Promise<void> {
     uploads,
     policy: userPolicyStore,
     trace: chatTrace,
+    titles: dbTitleStore,
   });
   // Execution tickets: the service (review, claim, report a step, reject) and the event bus every change is
   // published on (pushed to clients over the WebSocket). Verification is frontend-driven via ticket.verify_step.
@@ -226,6 +229,7 @@ async function main(): Promise<void> {
     uploads,
     assertUploadChatOwner: assertChatOwner,
     cleanChatVault: (userId, sessionId) => container.vault.deleteChatMappings(userId, sessionId),
+    rehydrateChat: (scope) => createRehydrator(container.vault, scope),
     policy,
     runs,
     logger,

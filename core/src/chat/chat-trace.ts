@@ -79,6 +79,14 @@ export const chatTrace = {
     );
     return row ? (JSON.parse(row.payload_json) as ChatTraceDetails).ticketId : undefined;
   },
+  /** The trace of the chat turn that created a ticket; null when that turn had advanced mode off. */
+  forTicket(userId: string, ticketId: string): ChatTraceEvent[] | null {
+    const row = queryOne<{ chat_session_id: string; turn_id: string }>(
+      "SELECT chat_session_id, turn_id FROM chat_trace_events WHERE user_id = ? AND kind = 'ticket' AND json_extract(payload_json, '$.ticketId') = ? ORDER BY id DESC LIMIT 1",
+      [userId, ticketId],
+    );
+    return row ? this.list(userId, row.chat_session_id, row.turn_id) : null;
+  },
   latestExecution(userId: string, sessionId: string, turnId: string): ChatTraceDetails | undefined {
     const row = queryOne<{ payload_json: string }>(
       "SELECT payload_json FROM chat_trace_events WHERE user_id = ? AND chat_session_id = ? AND turn_id = ? AND kind = 'execution' ORDER BY id DESC LIMIT 1",

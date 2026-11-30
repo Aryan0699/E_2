@@ -1,0 +1,111 @@
+/*
+ * Design tokens from ui/DESIGN.md. Light is the default; dark applies when the
+ * user picks it (data-theme="dark" on <html>) or, with no saved choice, when the
+ * system prefers dark. Components use these variables, never raw hex values.
+ */
+:root {
+  color-scheme: light;
+  --bg: #ffffff;
+  --surface: #f7f8fc;
+  --surface-2: #eef0f8;
+  --border: #e6e8f0;
+  --primary: #627eea;
+  --primary-hover: #4f6ad8;
+  --secondary: #899df3;
+  /* Filled buttons with white labels: #627eea is only 3.7:1 against white. */
+  --primary-fill: #4f6ad8;
+  --primary-fill-hover: #3553bd;
+  --on-primary: #ffffff;
+  /* Blue used as text or link colour: 6.7:1 on --bg, 5.9:1 on --surface-2. */
+  --primary-text: #3553bd;
+  --text: #171821;
+  --text-muted: #5f6377;
+  /* Dots, bars and borders only. Never text, and never behind white text. */
+  --status-success: #10b981;
+  --status-warning: #f59e0b;
+  --status-danger: #ef4444;
+  /* Status colours used as text, at least 4.5:1 on --bg and --surface. */
+  --status-success-text: #047857;
+  --status-warning-text: #b45309;
+  --status-danger-text: #b91c1c;
+  /* Solid fills behind --on-status text or icons (at least 5:1), same in both themes. */
+  --status-success-fill: #047857;
+  --status-warning-fill: #b45309;
+  --status-danger-fill: #b91c1c;
+  --on-status: #ffffff;
+  --shadow-color: #1b2559;
+  --focus-ring: #627eea;
+
+  /* Old names still used by index.css; they point at the tokens above. */
+  --navy: var(--text);
+  --muted: var(--text-muted);
+  --line: var(--border);
+  --blue: var(--primary);
+  --card: var(--surface);
+}
+
+:root[data-theme="dark"] {
+  /* Near-black, ChatGPT-style. Filled buttons are light with dark labels (17.5:1). */
+  color-scheme: dark;
+  --bg: #0d0e13;
+  --surface: #16171e;
+  --surface-2: #22232c;
+  --border: #2a2b35;
+  --primary: #627eea;
+  --primary-hover: #899df3;
+  --secondary: #899df3;
+  --primary-fill: #f3f4f8;
+  --primary-fill-hover: #d9dbe3;
+  --on-primary: #0d0e13;
+  --primary-text: #9cadf6;
+  --text: #f3f4f8;
+  --text-muted: #a1a4b5;
+  --status-success-text: #34d399;
+  --status-warning-text: #fbbf24;
+  --status-danger-text: #f87171;
+  --shadow-color: #000000;
+  --focus-ring: #9cadf6;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #0d0e13;
+    --surface: #16171e;
+    --surface-2: #22232c;
+    --border: #2a2b35;
+    --primary-hover: #899df3;
+    --primary-fill: #f3f4f8;
+    --primary-fill-hover: #d9dbe3;
+    --on-primary: #0d0e13;
+    --primary-text: #9cadf6;
+    --text: #f3f4f8;
+    --text-muted: #a1a4b5;
+    --status-success-text: #34d399;
+    --status-warning-text: #fbbf24;
+    --status-danger-text: #f87171;
+    --shadow-color: #000000;
+    --focus-ring: #9cadf6;
+  }
+}
+
+/* Tailwind utilities (bg-surface, text-muted, border-border, font-mono ...) map to the same tokens. */
+@theme inline {
+  --font-sans: "Inter", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-border: var(--border);
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-fill: var(--primary-fill);
+  --color-primary-text: var(--primary-text);
+  --color-on-primary: var(--on-primary);
+  --color-secondary: var(--secondary);
+  --color-fg: var(--text);
+  --color-muted: var(--text-muted);
+  --color-success: var(--status-success);
+  --color-warning: var(--status-warning);
+  --color-danger: var(--status-danger);
+}

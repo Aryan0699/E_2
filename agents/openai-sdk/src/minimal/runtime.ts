@@ -20,7 +20,7 @@ export function createMinimalRuntime(opts: {
     if (result.status === "waiting") throw new Error("Waiting results must be persisted with setWaiting");
     store.finishRun(runId, result.status, result.text, result.status === "failed" ? result.text : null);
     store.appendMessage(sessionId, "assistant", result.text, runId, turnId);
-    return { runId, status: result.status, text: result.text };
+    return { runId, status: result.status, text: result.text, ...(result.title ? { title: result.title } : {}) };
   }
   const runtime: ChatAgentRuntime = {
     async handle(text, host, options) {

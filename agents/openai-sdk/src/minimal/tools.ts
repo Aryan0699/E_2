@@ -84,7 +84,7 @@ export function turnTools(opts: {
   review?(packet: unknown): Promise<IntentReview>;
   request?: string;
   clarifications?: readonly { question: string; answer: string }[];
-  onTicket?(ticketId: string, mode: 'wallet' | 'autopay'): void;
+  onTicket?(ticketId: string, mode: 'wallet' | 'autopay', title?: string): void;
   onSimulation?(simulationId: string): void;
   onTrace?(details: Extract<ChatEvent, { type: 'trace' }>['details']): void;
 }): TurnTools {
@@ -113,6 +113,8 @@ export function turnTools(opts: {
     }
     return undefined;
   }
+  // The model's short label for the batch (simulate_transaction's optional title), kept as written: placeholders, not values.
+  let transactionTitle: string | undefined;
   let proposalAttempted = false;
   let preparationStopped = false;
   let preparationInFlight = false;
@@ -148,10 +150,14 @@ export function turnTools(opts: {
       return { ...t,
         description: t.name === "simulate_transaction"
           ? workflow
-            ? 'Simulate and review the complete queued batch. Call with {} after all builds. Returns intent review findings, eligibility and exclusions. The host automatically publishes approved send results to the wallet; dry runs produce reviewed previews. On rebuild_required rebuild the entire emptied queue; on cannot_proceed report the reason without asking a question. Report advisory warnings and exclusions.'
+            ? 'Simulate and review the complete queued batch. Call after all builds with {} or {"title": "<short label>"}. Returns intent review findings, eligibility and exclusions. The host automatically publishes approved send results to the wallet; dry runs produce reviewed previews. On rebuild_required rebuild the entire emptied queue; on cannot_proceed report the reason without asking a question. Report advisory warnings and exclusions.'
             : "Dry-run the complete queued batch in build order using the connected wallet and chain. Call with {} after all builds. Runs policy checks and simulation, stores the result, and creates no ticket. Freezes the queue; later builds are rejected."
           : "Propose the complete queued batch in build order using the connected wallet and chain. Call once with {} after all builds. Runs policy checks and simulation and creates a ticket when eligible; the user reviews and signs in their wallet. Report droppedSteps. Never signs or broadcasts. A preceding dry run is optional and is simulated again here.",
-        inputSchema: { type: "object" as const, properties: {}, required: [], additionalProperties: false },
+        inputSchema: t.name === 'simulate_transaction'
+          ? { type: "object" as const, additionalProperties: false, required: [], properties: {
+            title: { type: "string", maxLength: 80, description: 'Short label for this batch shown in Activity, e.g. "Send 0.05 ETH to <Contact_1>" or "Swap 1 ETH to USDC". Copy placeholders exactly; at most 8 words.' },
+          } }
+          : { type: "object" as const, properties: {}, required: [], additionalProperties: false },
       };
       });
 
@@ -257,7 +263,7 @@ export function turnTools(opts: {
                 opts.observations.push({ tool: 'execute_txn', result: { ...result, review, swapSlippageBps: [...new Set(items.flatMap((item) => item.quote ? [item.quote.slippageBps] : []))] }, failed: false });
                 clear();
                 opts.onTrace?.({ kind: 'ticket', label: host.executionMode === 'autopay' ? 'Reviewed transactions ready for Autopay' : 'Reviewed transactions ready for wallet confirmation', status: 'running', ticketId: result.ticketId });
-                opts.onTicket?.(result.ticketId, host.executionMode ?? 'wallet');
+                opts.onTicket?.(result.ticketId, host.executionMode ?? 'wallet', transactionTitle);
               } catch (error) {
                 if (!(error instanceof ReviewWorkflowError)) throw error;
                 if (error.code === 'REVIEW_EXPIRED') { workflow.abandon(attemptId); attemptId = undefined; review = undefined; }
@@ -295,6 +301,12 @@ export function turnTools(opts: {
       flowLog("minimal-wallet", host, "tool.start", { tool: name, args: JSON.stringify(args ?? {}) });
       opts.onTrace?.({ kind: 'tool', label: `${name} called`, status: 'running', input: safeTrace(args ?? {}) });
       opts.onStart();
+      // The title is a label for the user, not a transaction input: take it before placeholder resolution.
+      if (name === 'simulate_transaction' && args && 'title' in args) {
+        const { title, ...rest } = args;
+        if (typeof title === 'string' && title.trim()) transactionTitle = title.trim().slice(0, 120);
+        args = rest;
+      }
       try {
         const invoke = async () => {
           const rawId = object(meta).callId ?? object(meta).requestId ?? object(options).callId;

@@ -17,12 +17,17 @@ export interface WalletInput {
   /** Logical agent_runs task, retained when clarification spans chat turns. */
   taskId?: string;
 }
-export interface WalletResult { status: "completed" | "failed" | "waiting" | "cancelled"; text: string }
+export interface WalletResult {
+  status: "completed" | "failed" | "waiting" | "cancelled"; text: string;
+  /** Short chat title suggested by the model; sanitized text that may contain placeholders. */
+  title?: string;
+}
 export interface WalletAgent { execute(input: WalletInput): Promise<WalletResult> }
 const Reply = z.object({
   kind: z.enum(["answer", "result", "proposal", "simulation", "question", "failure"]),
   text: z.string().trim().min(1),
   evidence: z.array(z.string()),
+  title: z.string().trim().min(1).max(120).optional(),
 }).strict();
 
 export function modelInput(input: WalletInput): AgentInputItem[] {
@@ -144,6 +149,7 @@ export function interpretReply(text: string, observations: Observation[]): Walle
   return {
     status: parsed.kind === "question" ? "waiting" : parsed.kind === "failure" ? "failed" : "completed",
     text: parsed.text,
+    ...(parsed.title ? { title: parsed.title } : {}),
   };
 }
 
@@ -187,6 +193,7 @@ export function createWalletAgent(opts: {
           controller.abort();
         }
       };
+      let ticketTitle: string | undefined;
       const review = createIntentReviewer({ model: opts.model, references: opts.references, invoke: opts.reviewInvoke,
         accountTokens: (delta) => { reviewTokens += delta; if (usage) track({ usage }); else if (reviewTokens > budget) { overBudget = true; controller.abort(); } },
       });
@@ -195,7 +202,10 @@ export function createWalletAgent(opts: {
         workflowFor: opts.workflowFor ? (host) => opts.workflowFor!({ ...input, host }) : undefined, request: input.request, clarifications: input.clarifications,
         review: (packet) => { onEvent({ type: 'reviewing' }); return review(packet, input.host, signal); },
         onSimulation: (simulationId) => onEvent({ type: 'simulation_ready', simulationId }),
-        onTicket: (ticketId, executionMode) => onEvent({ type: 'ticket_ready', ticketId, executionMode }),
+        onTicket: (ticketId, executionMode, title) => {
+          if (title) ticketTitle = title;
+          onEvent({ type: 'ticket_ready', ticketId, executionMode, ...(title ? { title } : {}) });
+        },
         onStart: () => onEvent({ type: "step", index: 0, total: 1, state: "started" }),
         onEnd: (failed) => onEvent({ type: "step", index: 0, total: 1, state: failed ? "failed" : "succeeded" }),
         onTrace: (details) => onEvent({ type: 'trace', details }),
@@ -224,7 +234,10 @@ export function createWalletAgent(opts: {
         if (overBudget) return receiptResult(observations) ?? budgetResult();
         if (signal.aborted) return { status: "cancelled", text: "Stopped. Check Activity before retrying any transaction." };
         onEvent({ type: "answering" });
-        const reply = interpretReply(result.finalOutput ?? "", observations);
+        const interpreted = interpretReply(result.finalOutput ?? "", observations);
+        // A transaction turn ends on its receipt, so its ticket label doubles as the chat title.
+        const title = interpreted.title ?? ticketTitle;
+        const reply: WalletResult = title ? { ...interpreted, title } : interpreted;
         onEvent({ type: 'trace', details: { kind: 'model', label: 'Model finished', status: reply.status === 'failed' ? 'failed' : 'success', output: safeTrace(result.finalOutput ?? '') } });
         flowLog("minimal-wallet", input.host, "model.end", { status: reply.status, toolCalls: observations.length, tools: toolNames(), ...usageFields(), ms: Date.now() - started });
         return reply;
