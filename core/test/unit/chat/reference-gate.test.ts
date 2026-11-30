@@ -42,6 +42,34 @@ test('phonebook address uses the same public-address counter and is dereferenced
   assert.equal(createRehydrator(vault, BOB)(name), name);
 });
 
+test('new contact-name placeholders require phonebook resolution before tool use', async (t) => {
+  const { gate } = setup(t);
+  assert.deepEqual(await gate.resolveArgs({ to: '<PlaceholderContactName1>' }, ALICE), {
+    ok: false, code: 'CONTACT_NEEDS_RESOLUTION',
+    message: '<PlaceholderContactName1> is a contact name. Call resolve to look it up in the phonebook first.',
+  });
+});
+
+test('detected names cannot be used as a recipient without user input', async (t) => {
+  const { vault, gate } = setup(t);
+  vault.resolveMappings([{ userId: 'alice', sessionId: 'chat-a', promptId: 'p2', source: 'USER',
+    category: 'person_name', normalizedValue: 'adarsh3' }]);
+  assert.deepEqual(await gate.resolveArgs({ to: '<PlaceholderName1>' }, ALICE), {
+    ok: false, code: 'NAME_NEEDS_INPUT',
+    message: '<PlaceholderName1> is a detected name, not a saved contact. Ask the user for an ENS name or wallet address.',
+  });
+});
+
+test('unclassified hex values cannot be used as addresses', async (t) => {
+  const { vault, gate } = setup(t);
+  vault.resolveMappings([{ userId: 'alice', sessionId: 'chat-a', promptId: 'p2', source: 'USER',
+    category: 'unclassified_value', normalizedValue: '0xAbcdefabcdefabcdefabcdefabcdefabcdefabcd' }]);
+  assert.deepEqual(await gate.resolveArgs({ to: '<Placeholder_Unclassified_Value1>' }, ALICE), {
+    ok: false, code: 'UNCLASSIFIED_VALUE',
+    message: '<Placeholder_Unclassified_Value1> is not a verified address. Ask the user for a valid wallet address.',
+  });
+});
+
 test('external attachment placeholders stay scoped to the owner and can be used by tools', async (t) => {
   const { vault, gate } = setup(t);
   const externalAddress = '0x1111111111111111111111111111111111111111';

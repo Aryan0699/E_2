@@ -1,4 +1,4 @@
-"""Classify prepared visible and decoded views without persisting entities."""
+"""Stage 4: classify prepared visible and decoded views."""
 from dataclasses import dataclass
 import math
 

@@ -16,18 +16,22 @@ class Verdict(StrEnum):
 class Category(StrEnum):
     ETHEREUM_NAME = "ethereum_name"
     CONTACT_NAME = "contact_name"
+    PERSON_NAME = "person_name"
     PHONE_NUMBER = "phone_number"
     EMAIL_ID = "email_id"
     PUBLIC_ADDRESS = "public_address"
+    UNCLASSIFIED_VALUE = "unclassified_value"
     TRANSACTION_HASH = "transaction_hash"
     NUMBER = "number"
 
 PLACEHOLDER_PREFIX = {
     Category.ETHEREUM_NAME: "Placeholder_Eth_name",
-    Category.CONTACT_NAME: "Placeholder_Contact_name",
+    Category.CONTACT_NAME: "PlaceholderContactName",
+    Category.PERSON_NAME: "PlaceholderName",
     Category.PHONE_NUMBER: "Placeholder_Phone_number",
     Category.EMAIL_ID: "Placeholder_Email_id",
     Category.PUBLIC_ADDRESS: "Placeholder_Public_address",
+    Category.UNCLASSIFIED_VALUE: "Placeholder_Unclassified_Value",
     Category.TRANSACTION_HASH: "Placeholder_Transaction_hash",
     Category.NUMBER: "Placeholder_Number",
 }

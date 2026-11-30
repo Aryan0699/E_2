@@ -4,10 +4,11 @@ import re
 from dataclasses import replace
 from collections import deque
 from threading import RLock
+from eth_utils.exceptions import ValidationError
 from input_guardrails.config.settings import Settings
 from input_guardrails.core.enums import Source
 from input_guardrails.core.exceptions import DependencyUnavailable, GuardrailError
-from input_guardrails.core.types import Canonicalized, Request, SecretResult
+from input_guardrails.core.types import Canonicalized, ContactMatch, Request, SecretResult
 from input_guardrails.security.secret_patterns import (
     RECOVERY, HEX_KEY, PRIVATE_CONTEXT, TX_CONTEXT, PATTERNS,
 )
@@ -25,6 +26,11 @@ class SecretDetectionStage:
             self._mnemonic = Mnemonic(settings.mnemonic_language)
         except (ImportError, ValueError, OSError):
             raise DependencyUnavailable('BIP39_UNAVAILABLE') from None
+        try:
+            from eth_keys import keys
+            self._private_key_type = keys.PrivateKey
+        except ImportError:
+            raise DependencyUnavailable('ETH_KEYS_UNAVAILABLE') from None
         self._words = frozenset(self._mnemonic.wordlist)
         self._history: dict[tuple[str, str], deque[str]] = {}
         self._bytes = 0
@@ -58,7 +64,8 @@ class SecretDetectionStage:
                     last = token.end()
         return None
 
-    def _scan(self, text: str, *, allow_mnemonic=False) -> SecretResult:
+    def _scan(self, text: str, *, allow_mnemonic=False,
+              wallet_address: str | None = None) -> SecretResult:
         if not allow_mnemonic:
             phrase = self._phrase(text)
             if phrase:
@@ -67,6 +74,17 @@ class SecretDetectionStage:
             if pattern.search(text):
                 return blocked(code, 'credential')
         for match in HEX_KEY.finditer(text):
+            value = match.group()
+            body = value[2:] if value[:2].lower() == '0x' else value
+            if wallet_address is not None:
+                try:
+                    derived = self._private_key_type(bytes.fromhex(body)).public_key.to_canonical_address()
+                except (ValueError, ValidationError):
+                    # Not a usable private-key scalar; apply the existing context rule.
+                    pass
+                else:
+                    if derived == bytes.fromhex(wallet_address[2:]):
+                        return blocked('CONNECTED_WALLET_PRIVATE_KEY', 'private_key')
             context = text[max(0, match.start()-80):match.start()] + text[match.end():match.end()+80]
             if PRIVATE_CONTEXT.search(context) or not TX_CONTEXT.search(context):
                 return blocked('PRIVATE_OR_AMBIGUOUS_HEX', 'private_key')
@@ -84,13 +102,54 @@ class SecretDetectionStage:
                         return blocked('KEYSTORE_JSON', 'keystore')
         return SecretResult()
 
-    def run(self, request: Request, normalized: Canonicalized, *, seed_review_approved=False) -> SecretResult:
+    @staticmethod
+    def _contact_matcher(names: tuple[str, ...]):
+        # One expression scans each view once; longer saved names win when they
+        # start at the same position. Ambiguous case-only names are skipped.
+        by_key: dict[str, str | None] = {}
+        for name in names:
+            if not isinstance(name, str) or not name.strip():
+                raise GuardrailError('INVALID_CONTACT_NAMES')
+            name = name.strip()
+            key = name.casefold()
+            if key in by_key and by_key[key] != name:
+                by_key[key] = None
+            elif key not in by_key:
+                by_key[key] = name
+        unique = [name for name in by_key.values() if name is not None]
+        if not unique:
+            return None
+        alternatives = '|'.join(re.escape(name) for name in sorted(unique, key=len, reverse=True))
+        return re.compile(r'(?<!\w)(?:' + alternatives + r')(?!\w)', re.I)
+
+    @staticmethod
+    def _contacts(text: str, matcher) -> tuple[ContactMatch, ...]:
+        if matcher is None:
+            return ()
+        # Match the TypeScript phonebook's NFKC/lowercase identity. Casefolding
+        # changes names such as 'straße' to 'strasse', which is a different contact.
+        return tuple(ContactMatch(match.start(), match.end(), match.group().lower())
+                     for match in matcher.finditer(text))
+
+    def _contact_result(self, count: int, normalized: Canonicalized,
+                        names: tuple[str, ...]) -> SecretResult:
+        matcher = self._contact_matcher(names)
+        return SecretResult(
+            seed_word_count=count,
+            clean_contacts=self._contacts(normalized.clean_text, matcher),
+            decoded_contacts=tuple(self._contacts(segment.text, matcher)
+                                   for segment in normalized.decoded_segments),
+        )
+
+    def run(self, request: Request, normalized: Canonicalized, *, seed_review_approved=False,
+            contact_names: tuple[str, ...] = ()) -> SecretResult:
         # Serialize context transitions, including same-user concurrent requests.
         with self._lock:
             if self._closed:
                 return blocked('CONTEXT_CLOSED')
             try:
-                return self._run(request, normalized, seed_review_approved=seed_review_approved)
+                return self._run(request, normalized, seed_review_approved=seed_review_approved,
+                                 contact_names=contact_names)
             except GuardrailError as exc:
                 return blocked(exc.code)
             except Exception:
@@ -98,7 +157,8 @@ class SecretDetectionStage:
                 # No exception text is returned or logged.
                 return blocked('SECRET_SCAN_FAILED')
 
-    def _run(self, request: Request, normalized: Canonicalized, *, seed_review_approved=False) -> SecretResult:
+    def _run(self, request: Request, normalized: Canonicalized, *, seed_review_approved=False,
+             contact_names: tuple[str, ...] = ()) -> SecretResult:
         views = [normalized.scan_text] + [s.text for s in normalized.decoded_segments]
         # Each view may represent the same content after decoding: count the largest
         # view, never add duplicates. Repeated words in one view still count.
@@ -110,11 +170,12 @@ class SecretDetectionStage:
             return SecretResult(seed_word_count=seed_word_count)
         allow_mnemonic = request.source == Source.USER and seed_review_approved and seed_word_count >= 12
         for view in views:
-            result = self._scan(view, allow_mnemonic=allow_mnemonic)
+            result = self._scan(view, allow_mnemonic=allow_mnemonic,
+                                wallet_address=request.wallet_address)
             if result.stop:
                 return replace(result, seed_word_count=seed_word_count)
         if request.source == Source.EXTERNAL:
-            return SecretResult(seed_word_count=seed_word_count)
+            return self._contact_result(seed_word_count, normalized, contact_names)
         if len(request.user_id.encode('utf-8')) > self.settings.max_user_id_bytes:
             return blocked('USER_ID_BYTE_LIMIT')
         history_key = (request.user_id, request.session_id)
@@ -148,7 +209,7 @@ class SecretDetectionStage:
             return blocked('USER_CONTEXT_BYTE_LIMIT')
         self._history[history_key] = updated
         self._bytes += new_size - old_size
-        return SecretResult(seed_word_count=seed_word_count)
+        return self._contact_result(seed_word_count, normalized, contact_names)
 
     def clear_user_context(self, user_id: str, session_id: str | None = None) -> None:
         with self._lock:

@@ -2,7 +2,8 @@
 
 **Updated:** 1 December 2026  
 **Branch inspected:** `single_agent_and_planner_agent`  
-**Implementation baseline:** `be29bbf`, plus the local exact-conversion implementation documented below  
+**Implementation baseline:** `aa4dce1`, plus the incoming `26a42e8`/`f7ce805` merge and local verification fixes documented below
+
 **Scope:** current local wallet-agent implementation, its two runtime architectures, the reviewer/swap/Autopay integration, and remaining work.
 
 This describes implemented code, not a production-readiness certification. The earlier
@@ -15,6 +16,7 @@ file for integration history.
 
 - Exact token-to-base-unit conversion via `to_base_units`, with verified decimals and saved provenance.
 - Builder-written chat replies with receipt-backed status/fallbacks and concise workflow completion messages.
+- Multiple prompt attachments and updated contact/address/transaction-hash firewall handling, integrated with planner clarification metadata.
 - Two selectable chat runtimes: minimal builder/reviewer and planner-assisted builder/reviewer.
 - Shared startup outside both architectures; each runtime owns its coordinator/extra agents.
 - Host-owned transaction construction queue; the model receives confirmations/counts instead of unsigned transaction JSON.
@@ -498,6 +500,38 @@ Restart the backend/MCP child after changing registry code: it loads modules at 
 Check exact token contract, network, selected wallet, placeholder value and pinned block
 before interpreting `INSUFFICIENT_FUNDS`. ETH for gas and ERC-20 token balance are separate.
 
+### Firewall/attachment merge verification (1 December 2026)
+
+The incoming commits `26a42e8` and `f7ce805` add up to four attachments per prompt
+(10 MB combined), a ten-attachment chat-session quota, capacity/discard endpoints and
+group-upload cleanup. Typed text is checked as USER input and combined attachment
+evidence as EXTERNAL input. `workflowReply`, request Autopay mode and ticket/preview
+callbacks remain wired through the combined frontend/WebSocket/service path.
+
+The Python stages are now numbered: canonicalization, secret/contact detection, entity
+preparation, then injection classification. Vault mappings are committed only after
+classification accepts the input. Vault schema 10 adds person/unclassified categories;
+new contact/person references are `<PlaceholderContactNameN>`/`<PlaceholderNameN>`.
+Existing reference formats remain supported. Saved phonebook names are distinguished
+from unsaved people; invalid-checksum address-like values require user input. The
+PERSON detector preserves listed Ethereum terms and standard numbers. This allowlist
+is a heuristic, not a full semantic guarantee; bare 40-digit hex strings can be ambiguous
+with amounts. New phonebook entries normalize to lowercase and prohibit whitespace.
+
+Verification corrected missing new-prefix provenance traversal, uppercase `0X` hash
+masking, Python casefold versus phonebook lowercase mismatch, and ambiguous legacy
+contact lookup/update/delete. Existing per-user pending-upload and 200 MB aggregate
+memory guards were restored alongside the incoming quotas. Failed inserts consume no
+quota; consuming/discarding/expiring pending files releases memory. Legacy contacts
+that normalize to the same identity must be disambiguated rather than selecting a
+recipient arbitrarily; exact-name deletion lets users remove one such entry.
+
+The existing firewall virtual environment was missing the newly declared `eth-keys`
+dependency; it was installed there. Other checkouts must install their updated firewall
+requirements. Restart backend/MCP/Python workers after merging; no database reset is
+required. Vault migrations apply on writable open. Runtime architecture, reviewed
+publication, wallet controller and exact conversion behavior remain unchanged.
+
 ## 9. Validation status and commands
 
 Previously completed implementation/refactor checks:
@@ -521,6 +555,14 @@ The reply-rendering change passed agent typecheck, 27 minimal tests, 17 reviewer
 11 planned lifecycle tests and one planned persistence test. These cover builder text
 preservation, receipt fallback, unsupported outcome kinds, read-only answers, gas warnings,
 preview visibility, partial/failed settlement and completion without another model call.
+
+Merge verification passed all three package typechecks, 56 agent tests, 95 frontend
+tests and 47 Python firewall tests (including real local detector/model-configuration
+checks). Selected core suites covered chat, WebSocket handling, uploads, phonebook,
+vault migration, reference gates, calculators, exact conversion, review publication
+and Autopay; affected suites were rerun after the fixes. New regression cases were
+first reproduced failing. One image/scanned-PDF OCR test was skipped because Tesseract
+and Poppler were unavailable; digital PDF extraction and multi-file forwarding passed.
 
 The complete repository suite and fresh live model/wallet execution were not run for
 this change. Offline fakes cannot establish live model interpretation, liquidity, RPC

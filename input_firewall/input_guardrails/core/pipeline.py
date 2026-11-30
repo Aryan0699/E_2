@@ -18,8 +18,8 @@ from input_guardrails.core.types import AuditEvent, Request
 from input_guardrails.output.response_builder import ResponseBuilder
 from input_guardrails.stages.stage1_canonicalization import CanonicalizationStage
 from input_guardrails.stages.stage2_secret_detection import SecretDetectionStage
-from input_guardrails.stages.stage3_injection_detection import InjectionDetectionStage
-from input_guardrails.stages.stage4_entity_replacement import EntityPlan, EntityReplacementStage
+from input_guardrails.stages.stage3_entity_replacement import EntityPlan, EntityReplacementStage
+from input_guardrails.stages.stage4_injection_detection import InjectionDetectionStage
 
 
 logger = logging.getLogger('input_guardrails.pipeline')
@@ -31,16 +31,20 @@ class GuardrailPipeline:
         self.settings, self.classifier, self.vault, self.audit = settings, classifier, vault, audit
         self.stage1 = CanonicalizationStage(settings)
         self.stage2 = SecretDetectionStage(settings)
-        self.stage3 = InjectionDetectionStage(classifier)
-        self.stage4 = EntityReplacementStage(settings, entity_detector, vault)
+        self.stage3 = EntityReplacementStage(settings, entity_detector, vault)
+        self.stage4 = InjectionDetectionStage(classifier)
         self._responses = ResponseBuilder()
         self._gate = RLock()
         self._closed = False
         self._audit_key = secrets.token_bytes(32)
 
     def process(self, prompt_id, session_id, prompt, source, user_id, wallet_address=None,
-                seed_review_approved=False):
+                seed_review_approved=False, contact_names=()):
         request = Request.validate(prompt_id, session_id, prompt, source, user_id, wallet_address)
+        if not isinstance(contact_names, (list, tuple)) or any(
+            not isinstance(name, str) or not name.strip() for name in contact_names
+        ):
+            raise GuardrailError('INVALID_CONTACT_NAMES')
         for value, limit, code in (
             (request.user_id, self.settings.max_user_id_bytes, 'USER_ID_BYTE_LIMIT'),
             (request.session_id, self.settings.max_session_id_bytes, 'SESSION_ID_BYTE_LIMIT'),
@@ -60,11 +64,12 @@ class GuardrailPipeline:
                 'PIPELINE_BUSY', set(), None, None,
             )
         try:
-            return self._process(request, seed_review_approved=seed_review_approved)
+            return self._process(request, seed_review_approved=seed_review_approved,
+                                 contact_names=tuple(contact_names))
         finally:
             self._gate.release()
 
-    def _process(self, request: Request, *, seed_review_approved=False):
+    def _process(self, request: Request, *, seed_review_approved=False, contact_names=()):
         trace_id, started = uuid4().hex, monotonic()
         stage, flags, prepared, plan, score = 'API', set(), None, None, None
         verdict, reason = Verdict.BLOCK, 'PIPELINE_CLOSED'
@@ -83,7 +88,8 @@ class GuardrailPipeline:
             check_deadline()
 
             stage = 'STAGE_2'
-            secret = self.stage2.run(request, canonical, seed_review_approved=seed_review_approved)
+            secret = self.stage2.run(request, canonical, seed_review_approved=seed_review_approved,
+                                     contact_names=contact_names)
             seed_word_count = secret.seed_word_count
             flags.update(secret.flags)
             if secret.stop or secret.detected:
@@ -92,12 +98,12 @@ class GuardrailPipeline:
                 raise GuardrailError('SEED_WORD_REVIEW_REQUIRED')
             check_deadline()
 
-            stage = 'STAGE_4_PREPARE'
-            plan = self.stage4.prepare(request, canonical)
+            stage = 'STAGE_3_ENTITY_PREPARATION'
+            plan = self.stage3.prepare(request, canonical, secret)
             check_deadline()
 
-            stage = 'STAGE_3'
-            injection = self.stage3.run(canonical, request.source, views=plan.classifier_views)
+            stage = 'STAGE_4_PROMPT_INJECTION'
+            injection = self.stage4.run(canonical, request.source, views=plan.classifier_views)
             score, verdict = injection.score, injection.verdict
             if verdict == Verdict.BLOCK:
                 raise GuardrailError('INJECTION_BLOCK')
@@ -105,8 +111,8 @@ class GuardrailPipeline:
 
             # The vault is touched only after the classifier accepts the prompt.
             # SUSPICIOUS still commits, with review required in the response.
-            stage = 'STAGE_4_COMMIT'
-            prepared = self.stage4.commit(plan)
+            stage = 'VAULT_COMMIT'
+            prepared = self.stage3.commit(plan)
             flags.update(prepared.flags)
             check_deadline()
             reason = 'INJECTION_REVIEW' if verdict == Verdict.SUSPICIOUS else 'SCAN_COMPLETE'

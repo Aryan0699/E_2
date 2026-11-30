@@ -1,4 +1,4 @@
-"""Real Stage-3 model compatibility guards; no fabricated predictions or scores."""
+"""Real Stage-4 model compatibility guards; no fabricated predictions or scores."""
 from copy import deepcopy
 import json
 import unittest

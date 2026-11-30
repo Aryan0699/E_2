@@ -42,7 +42,14 @@ export class PhonebookService {
   }
 
   block(userId: string, walletId: string, input: BlockContactInput): BlockedContactEntry {
-    return blockContact(userId, walletId, input);
+    try {
+      return blockContact(userId, walletId, input);
+    } catch (error) {
+      if (error instanceof Error && error.message === 'BLOCKED_NAME_EXISTS') {
+        throw new HttpError(409, 'BLOCKED_NAME_EXISTS', 'A blocked recipient with this name already exists');
+      }
+      throw error;
+    }
   }
 
   unblock(userId: string, walletId: string, blockedAddress: string): void {

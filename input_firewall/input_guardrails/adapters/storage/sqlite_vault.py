@@ -101,9 +101,9 @@ class SQLiteVault:
         if not existing:
             self._create_table()
             self._create_counter_table()
-            self._connection.execute('PRAGMA user_version=8')
+            self._connection.execute('PRAGMA user_version=10')
             existing = set(TABLES)
-            version = 8
+            version = 10
         elif version == 5 and existing == {
             'web3_placeholders', 'personal_placeholders', COUNTER_TABLE, LEGACY_RESOLUTION_TABLE,
         }:
@@ -167,7 +167,34 @@ class SQLiteVault:
             self._connection.execute('ALTER TABLE placeholders_v8 RENAME TO placeholders')
             self._connection.execute('PRAGMA user_version=8')
             existing, version = set(TABLES), 8
-        if existing != set(TABLES) or version != 8:
+        if version == 8 and existing == set(TABLES):
+            self._connection.execute(f'''CREATE TABLE session_placeholder_counters_v9 (
+                user_id TEXT NOT NULL COLLATE BINARY,
+                session_id TEXT NOT NULL COLLATE BINARY,
+                tag TEXT NOT NULL CHECK(tag IN ({self._allowed(set(Category))})),
+                next_index INTEGER NOT NULL CHECK(next_index > 0),
+                PRIMARY KEY(user_id, session_id, tag)
+            )''')
+            self._connection.execute(f'''INSERT INTO session_placeholder_counters_v9
+                SELECT user_id, session_id, tag, next_index FROM {COUNTER_TABLE}''')
+            self._connection.execute(f'DROP TABLE {COUNTER_TABLE}')
+            self._connection.execute(f'ALTER TABLE session_placeholder_counters_v9 RENAME TO {COUNTER_TABLE}')
+            self._connection.execute('PRAGMA user_version=9')
+            version = 9
+        if version == 9 and existing == set(TABLES):
+            self._connection.execute(f'''CREATE TABLE session_placeholder_counters_v10 (
+                user_id TEXT NOT NULL COLLATE BINARY, session_id TEXT NOT NULL COLLATE BINARY,
+                tag TEXT NOT NULL CHECK(tag IN ({self._allowed(set(Category))})),
+                next_index INTEGER NOT NULL CHECK(next_index > 0),
+                PRIMARY KEY(user_id, session_id, tag)
+            )''')
+            self._connection.execute(f'''INSERT INTO session_placeholder_counters_v10
+                SELECT user_id, session_id, tag, next_index FROM {COUNTER_TABLE}''')
+            self._connection.execute(f'DROP TABLE {COUNTER_TABLE}')
+            self._connection.execute(f'ALTER TABLE session_placeholder_counters_v10 RENAME TO {COUNTER_TABLE}')
+            self._connection.execute('PRAGMA user_version=10')
+            version = 10
+        if existing != set(TABLES) or version != 10:
             raise GuardrailError('VAULT_SCHEMA_UNSUPPORTED')
         self._validate_mapping_tables()
         self._validate_counter_table()

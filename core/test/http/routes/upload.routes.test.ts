@@ -66,6 +66,19 @@ test('chat-scoped uploads require ownership and can only be consumed in that cha
     const res = await post(`?chatSessionId=${chatId}`);
     assert.equal(res.status, 201);
     const { uploadId } = await res.json() as { uploadId: string };
+    const capacity = (chat: string) => fetch(scoped.url(`/capacity?chatSessionId=${chat}`), { headers: bearer() });
+    assert.equal((await (await capacity(chatId)).json() as { remaining: number }).remaining, 9);
+    assert.equal((await capacity(otherChatId)).status, 404);
+    const pending = await post(`?chatSessionId=${chatId}`);
+    const pendingId = (await pending.json() as { uploadId: string }).uploadId;
+    assert.equal((await (await capacity(chatId)).json() as { remaining: number }).remaining, 8);
+    assert.equal((await fetch(scoped.url(`/${pendingId}?chatSessionId=${otherChatId}`), {
+      method: 'DELETE', headers: bearer(),
+    })).status, 404);
+    assert.equal((await fetch(scoped.url(`/${pendingId}?chatSessionId=${chatId}`), {
+      method: 'DELETE', headers: bearer(),
+    })).status, 204);
+    assert.equal((await (await capacity(chatId)).json() as { remaining: number }).remaining, 9);
     assert.throws(() => store.take(uploadId, 'other-user', chatId), { code: 'UPLOAD_NOT_FOUND' });
     assert.throws(() => store.take(uploadId, session.userId, otherChatId), { code: 'UPLOAD_NOT_FOUND' });
     assert.equal(store.take(uploadId, session.userId, chatId).mimeType, 'application/pdf');
@@ -73,4 +86,82 @@ test('chat-scoped uploads require ownership and can only be consumed in that cha
   } finally {
     await scoped.close();
   }
+});
+
+test('UploadStore enforces 10 per-session, 4 per-prompt, and 10 MB total per-prompt limits', () => {
+  let now = 1_000;
+  const store = new UploadStore({ now: () => now });
+  const chatA = '11111111-1111-4111-8111-111111111111';
+  const chatB = '22222222-2222-4222-8222-222222222222';
+
+  // 4 per prompt max
+  const five = Array.from({ length: 5 }, () => store.put(session.userId, 'application/pdf', Buffer.from('%PDF-1.7'), chatA).uploadId);
+  assert.throws(() => store.takeMany(five, session.userId, chatA), { code: 'TOO_MANY_ATTACHMENTS' });
+
+  // Consuming 4 works; 5th can be taken in next prompt
+  assert.equal(store.takeMany(five.slice(0, 4), session.userId, chatA).length, 4);
+  assert.equal(store.takeMany([five[4]!], session.userId, chatA).length, 1);
+
+  // 5 more -> total 10 in chatA; 11th in chatA fails, while chatB still works
+  for (let i = 0; i < 5; i += 1) {
+    store.put(session.userId, 'application/pdf', Buffer.from('%PDF-1.7'), chatA);
+  }
+  assert.throws(() => store.put(session.userId, 'application/pdf', Buffer.from('%PDF-1.7'), chatA), {
+    code: 'SESSION_ATTACHMENT_LIMIT',
+  });
+  assert.ok(store.put(session.userId, 'application/pdf', Buffer.from('%PDF-1.7'), chatB).uploadId);
+
+  // 10 MB combined per prompt limit (does not consume uploads on failure)
+  const chunk = Buffer.alloc(4 * 1024 * 1024, 1);
+  const bigIds = [
+    store.put(session.userId, 'application/pdf', chunk, chatB).uploadId,
+    store.put(session.userId, 'application/pdf', chunk, chatB).uploadId,
+    store.put(session.userId, 'application/pdf', chunk, chatB).uploadId,
+  ];
+  assert.throws(() => store.takeMany(bigIds, session.userId, chatB), { code: 'ATTACHMENTS_TOO_LARGE' });
+  // 2 of them (8 MB) still succeed because failure was atomic
+  assert.equal(store.takeMany(bigIds.slice(0, 2), session.userId, chatB).length, 2);
+
+  // Expired unused uploads release their session slot
+  now += 20 * 60_000;
+  assert.ok(store.put(session.userId, 'application/pdf', Buffer.from('%PDF-1.7'), chatA).uploadId);
+});
+
+test('pending upload limits span chats, release byte capacity, and do not consume session slots on rejection', () => {
+  let now = 1_000;
+  const store = new UploadStore({ maxPerUser: 2, maxTotalBytes: 6, now: () => now });
+  const data = Buffer.alloc(3);
+  const first = store.put('u1', 'application/pdf', data, 'chat-a');
+  const second = store.put('u1', 'application/pdf', data, 'chat-b');
+  assert.throws(() => store.put('u1', 'application/pdf', data, 'chat-c'), { code: 'TOO_MANY_UPLOADS' });
+  assert.equal(store.remaining('chat-c'), 10);
+  assert.throws(() => store.put('u2', 'application/pdf', data, 'chat-c'), { code: 'UPLOAD_CAPACITY' });
+  assert.equal(store.remaining('chat-c'), 10);
+  store.takeMany([first.uploadId], 'u1', 'chat-a');
+  const next = store.put('u2', 'application/pdf', data, 'chat-c');
+  store.discard(second.uploadId, 'u1', 'chat-b');
+  store.discard(next.uploadId, 'u2', 'chat-c');
+  store.put('u3', 'application/pdf', Buffer.alloc(6), 'chat-d');
+  now += 20 * 60_000;
+  assert.ok(store.put('u4', 'application/pdf', Buffer.alloc(6), 'chat-e').uploadId);
+});
+
+test('a failed three-file attempt after eight releases its two pending uploads for a two-file retry', () => {
+  const store = new UploadStore();
+  const chat = '11111111-1111-4111-8111-111111111111';
+  const data = Buffer.from('%PDF-1.7');
+  const eight = Array.from({ length: 8 }, () => store.put(session.userId, 'application/pdf', data, chat).uploadId);
+  store.takeMany(eight.slice(0, 4), session.userId, chat);
+  store.takeMany(eight.slice(4), session.userId, chat);
+  assert.equal(store.remaining(chat), 2);
+
+  const partial = [store.put(session.userId, 'application/pdf', data, chat).uploadId,
+    store.put(session.userId, 'application/pdf', data, chat).uploadId];
+  assert.throws(() => store.put(session.userId, 'application/pdf', data, chat), { code: 'SESSION_ATTACHMENT_LIMIT' });
+  for (const id of partial) store.discard(id, session.userId, chat);
+  assert.equal(store.remaining(chat), 2);
+  const retry = [store.put(session.userId, 'application/pdf', data, chat).uploadId,
+    store.put(session.userId, 'application/pdf', data, chat).uploadId];
+  assert.equal(store.takeMany(retry, session.userId, chat).length, 2);
+  assert.equal(store.remaining(chat), 0);
 });

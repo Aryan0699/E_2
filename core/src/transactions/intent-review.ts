@@ -66,7 +66,7 @@ export interface TransactionWorkflow {
 }
 
 export function referencesIn(value: unknown): string[] {
-  return [...new Set(JSON.stringify(value)?.match(/<(?:Placeholder_[A-Za-z_]+|Resolved)[1-9]\d*>/g) ?? [])];
+  return [...new Set(JSON.stringify(value)?.match(/<(?:Placeholder(?:_[A-Za-z_]+|ContactName|Name)|Resolved)[1-9]\d*>/g) ?? [])];
 }
 
 /** Sanitized context shared by builder and fresh reviewer. Planner output remains guidance. */

@@ -13,6 +13,7 @@ import type { ExecutionService } from '../../../execution/index.js';
 import { hostContextOf } from './ticket.handlers.js';
 import { defineHandler, type MessageHandler } from '../dispatcher.js';
 import { HttpError } from '../../errors.js';
+import { MAX_PROMPT_ATTACHMENTS } from '../../services/upload-store.js';
 
 /** Arms an autopay session id for this user (see core/src/autopay/autopay.arming.ts). Throws if it is not valid. */
 export interface AutopayArmer {
@@ -66,10 +67,18 @@ export function chatHandlers(
         // Next to the text, never inside it: the model never sees it. Only the host's autopay signer uses it.
         executionMode: z.enum(['wallet', 'autopay']).default('wallet'),
         autopaySessionId: z.string().regex(/^aps_[A-Za-z0-9_-]{43}$/).optional(),
-        text: z.string().trim().min(1).max(limits.maxTextChars),
+        text: z.string().trim().max(limits.maxTextChars),
         uploadId: z.uuid().optional(),
-        workflowReply: z.strictObject({ workflowId: z.uuid(), subtaskId: z.string().min(1).max(64), questionVersion: z.int().positive().safe() }).optional(),
-      }),
+        uploadIds: z.array(z.uuid()).min(1).max(MAX_PROMPT_ATTACHMENTS).optional(),
+        workflowReply: z.strictObject({
+          workflowId: z.uuid(),
+          subtaskId: z.string().min(1).max(64),
+          questionVersion: z.int().positive().safe(),
+        }).optional(),
+      }).refine((value) => value.text.length > 0 || value.uploadId !== undefined || value.uploadIds !== undefined,
+        { message: 'A message or attachment is required' })
+        .refine((value) => value.uploadId === undefined || value.uploadIds === undefined,
+          { message: 'Use uploadId or uploadIds, not both' }),
       async handle({ conn, session, payload, messageId }) {
         let execution: PromptExecution | undefined;
         if (payload.executionMode === 'autopay') {
@@ -84,6 +93,9 @@ export function chatHandlers(
             throw new HttpError(401, 'AUTOPAY_SESSION_INVALID');
           }
         }
+        const uploadIds = payload.uploadIds?.length
+          ? payload.uploadIds
+          : payload.uploadId ? [payload.uploadId] : undefined;
         // Errors thrown before acceptance reach the dispatcher and go out as a plain `error`.
         await chat.send(
           session.userId,
@@ -92,7 +104,7 @@ export function chatHandlers(
           (msg) => conn.send({ ...msg, replyTo: messageId }),
           session.address,
           session.chainId,
-          payload.uploadId,
+          uploadIds,
           execution,
           payload.workflowReply,
         );

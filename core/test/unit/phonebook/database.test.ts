@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
 
-import { closeDatabase, initDatabase } from '../../../src/db/index.js';
+import { closeDatabase, execute, initDatabase } from '../../../src/db/index.js';
 import {
   addContact,
   blockContact,
@@ -49,7 +49,7 @@ test('phonebook contacts: CRUD lifecycle', () => {
   // Get contact
   const contact = getContact(USER_1, 'Charlie');
   assert.ok(contact);
-  assert.equal(contact.name, 'Charlie');
+  assert.equal(contact.name, 'charlie');
   assert.equal(contact.address, BLOCKED_ADDR_1);
 
   // Update contact
@@ -61,18 +61,50 @@ test('phonebook contacts: CRUD lifecycle', () => {
   assert.equal(getContact(USER_1, 'Charlie'), undefined);
 });
 
+test('phonebook rejects case-only duplicates and whitespace', () => {
+  assert.equal(addContact(USER_1, { name: 'Adarsh', address: BLOCKED_ADDR_1 }), true);
+  assert.equal(addContact(USER_1, { name: 'adarsh', address: BLOCKED_ADDR_2 }), false);
+  assert.equal(getContact(USER_1, 'ADARSH')?.name, 'adarsh');
+  assert.throws(() => addContact(USER_1, { name: 'Ada rsh', address: BLOCKED_ADDR_2 }), /INVALID_CONTACT_NAME/);
+  assert.equal(deleteContact(USER_1, 'ADARSH'), true);
+});
+
+test('legacy case collisions cannot pick a recipient or update/delete multiple contacts', () => {
+  const user = 'legacy-case-user';
+  for (const [name, address] of [['Alice', BLOCKED_ADDR_1], ['alice', BLOCKED_ADDR_2]]) {
+    execute('INSERT INTO phonebook_contacts (user_id, name, address, created_at, updated_at) VALUES (?, ?, ?, 1, 1)', [user, name!, address!]);
+  }
+  assert.equal(getContact(user, 'Alice'), undefined);
+  assert.equal(getContact(user, 'alice'), undefined);
+  assert.equal(updateContact(user, { name: 'ALICE', address: WALLET_1 }), false);
+  assert.deepEqual(listContacts(user).map((c) => c.address), [BLOCKED_ADDR_1, BLOCKED_ADDR_2]);
+  assert.equal(deleteContact(user, 'Alice'), true);
+  assert.equal(listContacts(user).length, 1);
+  assert.equal(getContact(user, 'ALICE')?.address, BLOCKED_ADDR_2);
+});
+
+test('legacy Unicode names use the same normalized identity as new contacts', () => {
+  const user = 'legacy-unicode-user';
+  execute('INSERT INTO phonebook_contacts (user_id, name, address, created_at, updated_at) VALUES (?, ?, ?, 1, 1)', [user, 'Ａｌｉｃｅ', BLOCKED_ADDR_1]);
+  assert.equal(getContact(user, 'alice')?.address, BLOCKED_ADDR_1);
+  assert.equal(addContact(user, { name: 'ALICE', address: BLOCKED_ADDR_2 }), false);
+  assert.equal(updateContact(user, { name: 'Alice', address: BLOCKED_ADDR_2 }), true);
+  assert.equal(getContact(user, 'alice')?.address, BLOCKED_ADDR_2);
+  assert.equal(deleteContact(user, 'alice'), true);
+});
+
 test('blocked contacts: add, list, update, and check status', () => {
   assert.equal(listBlockedContacts(USER_1, WALLET_1).length, 0);
 
   // Block an address for USER_1 and WALLET_1
   const entry = blockContact(USER_1, WALLET_1, {
     blockedAddress: BLOCKED_ADDR_1,
-    name: 'Suspicious Contract',
+    name: 'SuspiciousContract',
   });
   assert.equal(entry.userId, USER_1);
   assert.equal(entry.walletId, WALLET_1.toLowerCase());
   assert.equal(entry.blockedAddress, BLOCKED_ADDR_1.toLowerCase());
-  assert.equal(entry.name, 'Suspicious Contract');
+  assert.equal(entry.name, 'suspiciouscontract');
 
   // Check isContactBlocked
   assert.equal(isContactBlocked(USER_1, WALLET_1, BLOCKED_ADDR_1), true);
@@ -84,16 +116,16 @@ test('blocked contacts: add, list, update, and check status', () => {
   // Update name for same blocked entry
   blockContact(USER_1, WALLET_1, {
     blockedAddress: BLOCKED_ADDR_1,
-    name: 'Confirmed Phishing',
+    name: 'ConfirmedPhishing',
   });
   const list = listBlockedContacts(USER_1, WALLET_1);
   assert.equal(list.length, 1);
-  assert.equal(list[0]?.name, 'Confirmed Phishing');
+  assert.equal(list[0]?.name, 'confirmedphishing');
 
   // Global block using '*' walletId applies to all wallets of USER_1
   blockContact(USER_1, '*', {
     blockedAddress: BLOCKED_ADDR_2,
-    name: 'Global Malicious Drainer',
+    name: 'GlobalMaliciousDrainer',
   });
   assert.equal(isContactBlocked(USER_1, WALLET_1, BLOCKED_ADDR_2), true);
   assert.equal(isContactBlocked(USER_1, WALLET_2, BLOCKED_ADDR_2), true);
@@ -108,4 +140,15 @@ test('blocked contacts: add, list, update, and check status', () => {
   assert.equal(isContactBlocked(USER_1, WALLET_1, BLOCKED_ADDR_1), false);
   // Unblock non-existent returns false
   assert.equal(unblockContact(USER_1, WALLET_1, BLOCKED_ADDR_1), false);
+});
+
+test('blocked list rejects case-only duplicate names within one wallet', () => {
+  blockContact(USER_1, WALLET_1, { blockedAddress: BLOCKED_ADDR_1, name: 'Adarsh' });
+  assert.throws(() => blockContact(USER_1, WALLET_1, {
+    blockedAddress: BLOCKED_ADDR_2, name: 'adarsh',
+  }), /BLOCKED_NAME_EXISTS/);
+  assert.throws(() => blockContact(USER_1, WALLET_1, {
+    blockedAddress: BLOCKED_ADDR_2, name: 'Ada rsh',
+  }), /INVALID_CONTACT_NAME/);
+  assert.equal(listBlockedContacts(USER_1, WALLET_1).find((row) => row.blockedAddress === BLOCKED_ADDR_1)?.name, 'adarsh');
 });

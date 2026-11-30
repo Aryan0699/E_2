@@ -170,7 +170,7 @@ test('reviewed send excludes direct proposal, rebuilds an empty batch, and publi
       assert.ok(!names.includes('execute_txn'));
       assert.equal(object(object(await call(tools, 'execute_txn')).error).code, 'TOOL_NOT_ALLOWED');
       await call(tools, 'extract', { url: 'https://example.invalid' });
-      await call(tools, 'resolve', { name: '<Placeholder_Contact_name1>' });
+      await call(tools, 'resolve', { name: '<PlaceholderContactName1>' });
       await call(tools, 'reference_calculator', { expression: '<Placeholder_Number1> / 2' });
       await call(tools, 'build_txn', { to: '<Placeholder_Public_address1>', value: '<Placeholder_Number2>' });
       assert.equal(object(object(await call(tools, 'simulate_transaction')).review).decision, 'rebuild_required');
@@ -183,7 +183,7 @@ test('reviewed send excludes direct proposal, rebuilds an empty batch, and publi
       return final('proposal', 'Ready');
     },
   });
-  const result = await agent.execute({ taskId: 'logical-task', request: 'Send <Placeholder_Number1> ETH to <Placeholder_Contact_name1>',
+  const result = await agent.execute({ taskId: 'logical-task', request: 'Send <Placeholder_Number1> ETH to <PlaceholderContactName1>',
     history: [{ role: 'assistant', content: 'OLD CHAT HISTORY', createdAt: 0 }],
     clarifications: [{ kind: 'planner_question', stepId: null, question: 'Which chain?', answer: 'Ethereum' }], host,
     options: { ...options(), onEvent(event) { if (event.type === 'ticket_ready') events.push(event.ticketId); } } });
@@ -194,6 +194,7 @@ test('reviewed send excludes direct proposal, rebuilds an empty batch, and publi
   assert.equal(workflow.snapshots[1]?.items.length, 1);
   assert.equal(workflow.snapshots[1]?.items[0]?.input.value, '<Placeholder_Number1>');
   assert.ok(workflow.snapshots[0]?.origins.some((o) => o.tool === 'resolve'));
+  assert.deepEqual(workflow.snapshots[0]?.origins.find((o) => o.tool === 'resolve')?.inputRefs, ['<PlaceholderContactName1>']);
   assert.ok(!workflow.originRows.some((o) => o.ref === '<Placeholder_Number999>'));
   assert.deepEqual(events, ['published-once']);
 });

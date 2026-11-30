@@ -65,7 +65,7 @@ class RealReorderedPipelineTests(unittest.TestCase):
         self.assertIn('<Placeholder_Number1>', result['sanitized_prompt'])
         self.assertIn('<Placeholder_Eth_name1>', result['sanitized_prompt'])
         self.assertIsInstance(result['injection_score'], float)
-        self.assertEqual(self.audit.events[-1].stage_reached, 'STAGE_4_COMMIT')
+        self.assertEqual(self.audit.events[-1].stage_reached, 'VAULT_COMMIT')
 
     def test_real_transaction_lookup_uses_masked_hash_and_commits_mapping(self):
         tx_hash = '0xf813a92720b0ae60a84a5d291bbadbdc51a8b523a0db23075fcbe46de9707f67'

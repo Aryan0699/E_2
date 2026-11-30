@@ -144,8 +144,8 @@ export function ensureVaultSchema(db: SqliteDatabase, logger: Logger, options: {
         throw new VaultError('VAULT_SCHEMA_UNSUPPORTED', { cause });
       }
       db.exec(`DROP TABLE ${LEGACY_RESOLUTION_TABLE}`);
-      db.pragma(`user_version=${VAULT_SCHEMA_VERSION}`);
-      version = VAULT_SCHEMA_VERSION;
+      db.pragma('user_version=8');
+      version = 8;
       existing = listTables(db);
     }
     if (!options.readonly && version === 7 && sameSet(existing, VAULT_TABLES)) {
@@ -168,10 +168,39 @@ export function ensureVaultSchema(db: SqliteDatabase, logger: Logger, options: {
                FROM ${PLACEHOLDER_TABLE}`);
       db.exec(`DROP TABLE ${PLACEHOLDER_TABLE}`);
       db.exec(`ALTER TABLE ${PLACEHOLDER_TABLE}_v8 RENAME TO ${PLACEHOLDER_TABLE}`);
-      db.pragma(`user_version=${VAULT_SCHEMA_VERSION}`);
-      version = VAULT_SCHEMA_VERSION;
+      db.pragma('user_version=8');
+      version = 8;
       existing = listTables(db);
       log.info({ version }, 'vault schema migrated to v8');
+    }
+    if (!options.readonly && version === 8 && sameSet(existing, VAULT_TABLES)) {
+      db.exec(`CREATE TABLE session_placeholder_counters_v9 (
+        user_id TEXT NOT NULL COLLATE BINARY, session_id TEXT NOT NULL COLLATE BINARY,
+        tag TEXT NOT NULL CHECK(tag IN (${allowed(CATEGORIES)})),
+        next_index INTEGER NOT NULL CHECK(next_index > 0),
+        PRIMARY KEY(user_id, session_id, tag)
+      )`);
+      db.exec(`INSERT INTO session_placeholder_counters_v9
+               SELECT user_id, session_id, tag, next_index FROM ${COUNTER_TABLE}`);
+      db.exec(`DROP TABLE ${COUNTER_TABLE}`);
+      db.exec(`ALTER TABLE session_placeholder_counters_v9 RENAME TO ${COUNTER_TABLE}`);
+      db.pragma('user_version=9');
+      version = 9;
+      log.info({ version }, 'vault schema migrated to v9');
+    }
+    if (!options.readonly && version === 9 && sameSet(existing, VAULT_TABLES)) {
+      db.exec(`CREATE TABLE session_placeholder_counters_v10 (
+        user_id TEXT NOT NULL COLLATE BINARY, session_id TEXT NOT NULL COLLATE BINARY,
+        tag TEXT NOT NULL CHECK(tag IN (${allowed(CATEGORIES)})),
+        next_index INTEGER NOT NULL CHECK(next_index > 0),
+        PRIMARY KEY(user_id, session_id, tag)
+      )`);
+      db.exec(`INSERT INTO session_placeholder_counters_v10
+               SELECT user_id, session_id, tag, next_index FROM ${COUNTER_TABLE}`);
+      db.exec(`DROP TABLE ${COUNTER_TABLE}`);
+      db.exec(`ALTER TABLE session_placeholder_counters_v10 RENAME TO ${COUNTER_TABLE}`);
+      db.pragma(`user_version=${VAULT_SCHEMA_VERSION}`);
+      version = VAULT_SCHEMA_VERSION;
     }
     if (!sameSet(existing, VAULT_TABLES) || version !== VAULT_SCHEMA_VERSION) {
       log.error({ tables: [...existing], version }, 'vault schema unsupported');
