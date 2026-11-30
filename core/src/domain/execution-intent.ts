@@ -1,5 +1,6 @@
 import { keccak256, stringToHex } from 'viem';
 import { z } from 'zod';
+import { CallAnnotationsSchema, decodeAnnotatedCall } from './call-annotations.js';
 
 const ADDRESS_PATTERN = /^0x[0-9a-fA-F]{40}$/;
 const UINT_PATTERN = /^(0|[1-9][0-9]*)$/;
@@ -31,6 +32,8 @@ export const ExecutionFeesSchema = z.object({
 });
 
 const OptionalTransactionFields = {
+  /** 1-based earlier steps that must confirm before this step can be signed. */
+  dependsOn: z.array(z.number().int().min(1).max(10)).min(1).max(9).optional(),
   gas: PositiveUintStringSchema.optional(),
   fees: ExecutionFeesSchema.optional(),
   nonce: UintStringSchema.optional(),
@@ -49,6 +52,7 @@ export const Erc20TransferStepSchema = z.object({
   /** The ERC-20 token contract address. */
   to: AddressSchema,
   value: z.literal('0'),
+  call: CallAnnotationsSchema.optional(),
   data: z.string().regex(
     ERC20_TRANSFER_DATA_PATTERN,
     'Expected exact ERC-20 transfer(address,uint256) calldata',
@@ -56,11 +60,13 @@ export const Erc20TransferStepSchema = z.object({
   ...OptionalTransactionFields,
 }).strict();
 
+/** Raw call to an existing address, including payable and fallback calls. Not a contract deployment. */
 export const ContractCallStepSchema = z.object({
   kind: z.literal('contract_call'),
   to: AddressSchema,
   value: UintStringSchema,
-  data: z.string().regex(/^0x(?:[0-9a-fA-F]{2})*$/, 'Expected 0x-prefixed hex bytes'),
+  call: CallAnnotationsSchema.optional(),
+  data: z.string().max(20_000).regex(/^0x(?:[0-9a-fA-F]{2})*$/, 'Expected 0x-prefixed hex bytes'),
   ...OptionalTransactionFields,
 }).strict();
 
@@ -77,6 +83,17 @@ export const ExecutionIntentSchema = z.object({
   account: ExecutionAccountSchema,
   steps: z.array(ExecutionStepSchema).min(1).max(10),
 }).strict().superRefine((intent, ctx) => {
+  intent.steps.forEach((step, index) => {
+    if (step.dependsOn?.some((n) => n > index) || new Set(step.dependsOn).size !== (step.dependsOn?.length ?? 0)) {
+      ctx.addIssue({ code: 'custom', path: ['steps', index, 'dependsOn'], message: 'Dependencies must be unique earlier step positions' });
+    }
+    if ('call' in step && step.call) {
+      try { decodeAnnotatedCall(step.call, step.data); }
+      catch {
+        ctx.addIssue({ code: 'custom', path: ['steps', index, 'call'], message: 'Invalid parameter tags or call annotations do not match calldata' });
+      }
+    }
+  });
   const stepsWithNonce = intent.steps.filter((step) => step.nonce !== undefined);
   if (stepsWithNonce.length !== 0 && stepsWithNonce.length !== intent.steps.length) {
     ctx.addIssue({
@@ -153,10 +170,16 @@ export function hashExecutionIntent(intent: ExecutionIntent): IntentHash {
 
 function canonicalStep(step: ExecutionStep) {
   return {
+    ...(step.dependsOn ? { dependsOn: [...step.dependsOn].sort((a, b) => a - b) } : {}),
     kind: step.kind,
     to: step.to.toLowerCase(),
     value: step.value,
     data: step.data.toLowerCase(),
+    ...('call' in step && step.call ? { call: {
+      function_name: step.call.function_name,
+      input_types: step.call.input_types,
+      parameter_tags: step.call.parameter_tags,
+    } } : {}),
     ...(step.gas === undefined ? {} : { gas: step.gas }),
     ...(step.fees === undefined ? {} : {
       fees: {
@@ -166,4 +189,15 @@ function canonicalStep(step: ExecutionStep) {
     }),
     ...(step.nonce === undefined ? {} : { nonce: step.nonce }),
   };
+}
+
+/** Compact a surviving subset while preserving the meaning of its dependency positions. */
+export function selectExecutionSteps(steps: readonly ExecutionStep[], positions: readonly number[]): ExecutionStep[] {
+  return positions.map((n) => {
+    const step = steps[n - 1]!;
+    if (!step.dependsOn) return step;
+    const dependsOn = step.dependsOn.map((parent) => positions.indexOf(parent) + 1);
+    if (dependsOn.includes(0)) throw new Error('An executable step lost its prerequisite');
+    return { ...step, dependsOn };
+  });
 }

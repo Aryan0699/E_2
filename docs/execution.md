@@ -1,3 +1,21 @@
+<!-- Current minimal runtime behavior; legacy standalone tool details follow. -->
+The minimal chat runtime now uses automatic host handoff after intent review. Prepare-only requests expose an
+owner-only reviewed simulation preview; send requests create a ticket without resimulation. User gas conditions
+are advisory warnings; configured backend policies remain mandatory.
+
+Wallet execution keeps this branch's claim/authorize protocol. `POST /execution/tickets/:id/steps/:n/claim`
+accepts optional `replaces` for an abandoned, unauthorized claim and returns a step `attemptId`.
+After live preflight, `/authorize` accepts that attempt ID; only then does the browser invoke the wallet.
+Hash submission includes `attemptId`. `/release` accepts the ID and optional `walletRejected: true`.
+Wallet rejection skips only that item. Hash acknowledgement releases the wallet for the next prompt before mining.
+A shared Chat/Activity controller serializes prompts, and database claims protect against concurrent tabs.
+
+Steps retain `prepared → claiming → signing → submitted → confirmed` and add `skipped`.
+`executedSteps` counts confirmations, never a prefix. `partially_succeeded` is terminal once every item has an
+outcome and only some confirmed. Cancellation skips unsent items; broadcasts remain watched by the backend.
+A reload during signing never resends automatically: use the existing verified-hash recovery route.
+Contract dependency confirmation gates remain deferred.
+
 # Execution (user's wallet)
 
 How a checked request gets from the orchestrator to the chain when the **user** holds the keys. The backend never
@@ -12,6 +30,100 @@ Contract: [`contracts/transaction-request.schema.json`](../contracts/transaction
 Tests: [`core/test/unit/execution/`](../core/test/unit/execution/),
 [`core/test/unit/repositories/execution-tickets.repository.test.ts`](../core/test/unit/repositories/execution-tickets.repository.test.ts),
 [`core/test/integration/execution/`](../core/test/integration/execution/) (real chain)
+
+## Reviewed chat execution
+
+The minimal chat runtime uses `build_txn` / `build_smart_txn` to fill a private queue, then
+`simulate_transaction({})` to store a preparation and run a fresh intent review. The reviewer sees
+the original request, clarification answers, relevant reference origins and per-item source inputs,
+outcomes and gas facts; it receives no chat history or private transaction JSON. It checks intent
+and explicit user conditions, while the backend enforces configured policies.
+
+An approved send proceeds automatically through trusted host code. The host selects the current
+approved attempt and creates a ticket from its stored executable subset without another simulation.
+The LLM supplies no simulation ID or transaction JSON. Rebuilds start from an empty queue and are
+limited to three corrections. Reviewer failures do not ask questions; builder clarification occurs before simulation.
+
+Migration 38 adds `transaction_attempts` (grouped by `agent_runs.id`) and scoped `reference_origins`.
+Attempts retain their input snapshot, simulation link, review evidence and lifecycle status.
+Ownership, wallet/chain, current-attempt, freshness, policy fingerprint and snapshot-integrity checks
+guard handoff. Superseded attempts cannot publish; repeated publication returns the same ticket.
+
+After durable ticket creation the chat stream sends `chat.status` with
+`event: {type: "ticket_ready", ticketId}`. The frontend loads the existing ticket stream, displays
+simulation results and exclusions, and starts wallet confirmations once per ticket. A wallet that
+requires a user gesture can use the displayed send button. Hash reporting and backend verification
+continue through the existing HTTP/WebSocket execution flow. Standalone MCP/CLI tools retain their
+existing explicit transaction-input contracts.
+
+## Arbitrary contract calls
+
+Use `kind: "contract_call"` with the existing `propose_transaction` or
+`simulate_transaction` tool. Set `to` to the target address, `value` to a normalized
+decimal wei string (including `"0"`), and `data` to `0x`-prefixed, whole-byte hex
+calldata, at most 20,000 characters. Empty calldata is allowed for fallback/receive
+calls. Contract deployment without a target address is not supported.
+
+Enable **Arbitrary contract call** in Permissions first (`supportedOperations` must
+explicitly include `contract_call`). Existing transfer policies are not silently
+expanded. ERC-20 transfer validation stays strict; other functions must not be
+labelled `erc20_transfer`.
+
+Policy checks cover the direct target, attached ETH, configured chain and gas limits,
+plus understood model-tagged inputs as described below. They do not prove every
+contract's internal recipients, token spending or allowances.
+Simulation includes `contract_effects_not_fully_checked` and does not claim fully
+explained balances for these calls. A successful simulation is not a safety guarantee:
+approvals, NFTs and state changes without recognized events may not appear in the
+balance summary. Review the contract and calldata before signing. Human approval,
+intent hashing and verification of the wallet's submitted transaction remain required.
+
+### Parameter tags (best-effort policy mode)
+
+`build_smart_txn` accepts `parameter_tags`, one string per entry in `parameters`.
+For `transfer(address,uint256)`, use `["recipient_address", "amount_transferred"]`.
+Supported roles are `recipient_address`, `amount_transferred`,
+`maximum_amount_transferred`, and `asset_address`. `spender_address`,
+`approval_amount`, `other`, and unknown well-formed tags are not policy-enforced.
+Missing tags remain backward compatible and default to `other` in the builder.
+
+The builder returns `{to, value, data, call}`. Copy `call` unchanged into the
+existing proposal/simulation step. It carries the function name, input types and
+tags, not a second copy of the arguments. The backend validates canonical calldata
+decoding and reads the actual values from those bytes. Annotations are included in
+the intent hash. Malformed ABI data, tag-count mismatches and incompatible known
+tag types are rejected; unsupported semantic roles are not structural errors.
+
+Tagged scalar recipients are checked against blocked addresses. A single tagged
+outgoing amount (exact or maximum, in atomic units) plus one tagged token address
+is checked against transaction, prompt and rolling wallet/across-wallet limits.
+For a direct `transfer(address,uint256)` the target supplies the token when there
+is no asset argument. Missing assets or multiple amounts/assets are not guessed.
+Attached ETH is checked independently. Arrays/tuples are supported by the encoder
+but semantic tags currently apply only to scalar address/uint inputs; use `other`
+for unsupported structures. Quote large integers inside JSON arrays/tuples.
+
+Skipped semantic checks are logged as `status=not_evaluated`, with step/parameter
+indexes and fixed check/reason codes, without argument values. Logs alone do not
+block a call. No per-check skipped-results UI is added. Known policy violations
+still block. The existing broad simulation warning remains.
+
+Maximum tagged amounts are used as ceilings before execution, never as measured
+historical spending. On confirmation, the backend stores per-token net wallet
+debits from ERC-20 `Transfer` receipt events in `trxn_status.token_spending_json`.
+For example, a ceiling of 100 with an observed debit of 80 adds 80 to history.
+Same-transaction refunds reduce that debit; incoming-only amounts cannot offset
+spending in other transactions. Self-transfers count zero.
+
+Missing receipt evidence (including older arbitrary calls) logs `not_evaluated`
+with `reason=receipt_token_evidence_unavailable` and is skipped without blocking.
+Old direct ERC-20 transfers without receipt evidence retain calldata-based history,
+except when tagged as a maximum. No ceiling-based backfill is performed.
+These totals rely on contract-emitted events, not independently verified balance
+changes: nonstandard tokens, misleading events and unobserved effects can leave
+history incomplete. This mode trusts LLM role assertions before execution; it is
+not a guarantee of comprehensive token/recipient enforcement and does not add
+atomic spending reservations or execution-time on-chain guards.
 
 ## Status
 
@@ -30,25 +142,17 @@ Tests: [`core/test/unit/execution/`](../core/test/unit/execution/),
 
 ## Flow
 
-```
- 1. PROPOSE    agent ──► prepare(intent) ──► checks + simulation ──► awaiting_signature {ticketId, digest}
-               host stores the ticket (awaiting_approval)            the model sees codes only
-
- 2. REVIEW     client ──► read ticket ──► user sees the real values and the simulation result
-               user rejects ──► rejected                                   (nothing sent)
-               user approves exactly intentHash ──► approved
-
- 3. SEND       for each step, in order: wallet signs and sends transactionRequests[N] unchanged
-               client POSTs the transaction hash ──► 202 at once, ticket executing
-
- 4. VERIFY     in the background (StepWatcher): the mined transaction must match request N
-               confirmed ──► next step · all confirmed ──► succeeded
-               mismatch / revert ──► failed (executedSteps kept: mined steps cannot be undone)
-               every change is pushed to the client over the WebSocket
+```text
+Build privately → simulate and store → fresh intent review
+  dry_run → owner-only reviewed preview, no wallet prompt
+  send    → publish existing approved simulation as a ticket
+             → show results and automatically claim the next undecided item
+             → live preflight → authorize → wallet signs or rejects
+             → hash acknowledged or item skipped → next undecided item
+             → background verification and WebSocket progress
 ```
 
-The orchestrator's part ends at step 1. Steps 2–4 are started by the user, never by the model: the model has no
-way to approve its own proposal.
+Only the wallet signs. Configured policies remain enforced, and integrity mismatches stop future prompts.
 
 ## Ticket
 
@@ -56,7 +160,7 @@ One ticket per `awaiting_signature` run. Its id is the run's `runId`, which is a
 receives and the id of the run's `simulation_results` row.
 
 ```
-awaiting_approval ──approve──► approved ──first tx submitted──► executing ──all confirmed──► succeeded
+awaiting_approval ──first wallet authorization──► executing ──all outcomes──► succeeded / partially_succeeded / failed / rejected
        │                          │                                 │
        ├──reject──► rejected ◄────┴──────────wallet reject──────────┤
        │                                                            └──mismatch / revert──► failed
@@ -199,10 +303,11 @@ user's ticket answers `ticket_not_found`.
 | Call | From | Does |
 |---|---|---|
 | `getTicket(ticketId)` | client (review screen) | the owner's full view: real requests, status, steps. Never give it to the model |
-| `approve(ticketId, {intentHash})` | client, user clicks Approve | `awaiting_approval → approved` if the hash is exactly the ticket's |
-| `submitStep(ticketId, {stepIndex, txHash})` | client, after the wallet sent step N | records the hash, `→ executing`, returns at once; the watcher checks the chain |
-| `reject(ticketId, {reasonCode?})` | client, user declined on the screen or in the wallet | `→ rejected`; refused while a sent transaction is still pending |
-| `verifyStep({ticketId, stepIndex})` | the StepWatcher only (no user context) | checks one submitted step on chain and records the outcome |
+| `claimStep` / `authorizeWallet` | client, before each wallet prompt | reserve with an attempt ID, perform live preflight, then authorize the wallet request |
+| `submitStep(ticketId, {stepIndex, txHash, attemptId})` | client, after the wallet sent step N | records the hash, `→ executing`, returns at once; the watcher checks the chain |
+| `releaseClaim(..., walletRejected: true)` | client, definite wallet rejection | skips only that transaction |
+| `reject(ticketId, {reasonCode?})` | client, cancel remainder | skips prepared items; submitted transactions continue verification. Refused during an unresolved wallet prompt |
+| `verifyStep({ticketId, stepIndex})` | StepWatcher or owner-checked WebSocket handler | checks one submitted step on chain and records the outcome |
 | `toExecutionStatus(ticket)` | agent / MCP tool | `{ticketId, status, stepCount, executedSteps, reasonCode}`: safe for the model |
 
 User calls return `{ ok: true, ticket, steps }` or `{ ok: false, code, retryable, ticket? }`, never throw.
@@ -214,9 +319,9 @@ User calls return `{ ok: true, ticket, steps }` or `{ ok: false, code, retryable
 | `invalid_input` | 400 | malformed hash, step or body |
 | `invalid_state` | 409 | not allowed in the ticket's state (e.g. sending after it ended) |
 | `intent_hash_mismatch` | 409 | the approval names a different intent |
-| `step_out_of_order` | 409 | only step `executedSteps + 1` can be submitted |
+| `step_out_of_order` | 409 | only the next undecided item can be submitted; earlier receipts may be pending |
 | `step_already_submitted` | 409 | the step already has another hash |
-| `step_pending` | 409 | a sent transaction is still waiting; cannot reject under it |
+| `step_pending` | 409 | legacy code retained; current cancellation skips unsent items while broadcasts remain tracked |
 | `tx_hash_reused` | 409 | the hash was already used for another step or ticket |
 | `conflict` | 409 | someone moved the ticket at the same time: read it again (retryable) |
 
@@ -266,8 +371,11 @@ exists; unify that entry point before release.
 | Route | Body | Answer |
 |---|---|---|
 | `GET /execution/tickets/:id` | | 200 `{ok, ticket, steps}` |
-| `POST /execution/tickets/:id/approve` | `{"intentHash": "0x…"}` | 200 |
-| `POST /execution/tickets/:id/steps/:n` | `{"txHash": "0x…"}` | **202** at once (the chain is checked in the background) |
+| `POST /execution/tickets/:id/steps/:n/claim` | `{ "replaces"?: "previous attempt" }` | 200, step includes `attemptId` |
+| `POST /execution/tickets/:id/steps/:n/authorize` | `{ "attemptId": "…" }` | 200 |
+| `POST /execution/tickets/:id/steps/:n/release` | `{ "attemptId": "…", "walletRejected"?: true }` | 200 |
+| `POST /execution/tickets/:id/steps/:n/recover` | `{ "attemptId": "…", "txHash": "0x…" }` | 200 after verification |
+| `POST /execution/tickets/:id/steps/:n` | `{"txHash": "0x…", "attemptId": "…"}` | **202** at once (the chain is checked in the background) |
 | `POST /execution/tickets/:id/reject` | `{"reasonCode"?: "…"}` | 200 |
 
 Every route needs `Authorization: Bearer <token>` (401 otherwise); another user's ticket answers 404 like a missing
@@ -307,23 +415,12 @@ socket: auth, resubscribe after a reconnect, back-off), and `execution` (`runner
 until the backend has it, so a reload never sends a step twice). In outline:
 
 ```ts
-const token = await signIn(/* wallet signs the SIWE message */);
-client.subscribeTicket(ticketId, { onUpdate: render, onError });                // review screen + live progress
-
-await post(`/execution/tickets/${ticketId}/approve`, { intentHash: ticket.intentHash });   // user clicked Approve
-for (const request of ticket.transactionRequests) {
-  await switchChainAsync({ chainId: request.chainId });
-  const txHash = await sendTransactionAsync({                     // MetaMask pop-up; send the request unchanged
-    to: request.to, value: BigInt(request.value), data: request.data,
-    ...(request.gas && { gas: BigInt(request.gas) }), ...(request.nonce && { nonce: Number(request.nonce) }),
-    ...(request.maxFeePerGas && { maxFeePerGas: BigInt(request.maxFeePerGas),
-                                  maxPriorityFeePerGas: BigInt(request.maxPriorityFeePerGas!) }),
-  });
-  await post(`/execution/tickets/${ticketId}/steps/${request.stepIndex}`, { txHash });     // 202
-  await nextUpdate((t) => t.ticket.executedSteps === request.stepIndex           // confirmed, pushed on the socket
-                       || t.ticket.status === 'failed');
-}
-// The user rejects in MetaMask (UserRejectedRequestError) → post(`/execution/tickets/${ticketId}/reject`, { reasonCode: 'wallet_rejected' })
+// The app uses one app-lifetime controller rather than a runner owned by each view.
+executionController.requestStart(ticketId); // only a newly reviewed send requests automatic start
+navigateToTicket(ticketId);                // the panel subscribes and renders simulation + progress
+// Controller: claim → live preflight → authorize → wallet → report hash → next undecided item.
+// A definite wallet rejection calls release(..., walletRejected: true) and skips that item.
+// A lost/ambiguous wallet response stops; it must never trigger an automatic resend.
 ```
 
 ### Wiring it in the host

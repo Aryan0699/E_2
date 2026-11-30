@@ -3,9 +3,9 @@ import fs from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { after, before, test } from 'node:test';
+import { after, afterEach, before, test } from 'node:test';
 
-import { closeDatabase, initDatabase } from '../../../src/db/index.js';
+import { closeDatabase, initDatabase, execute } from '../../../src/db/index.js';
 import {
   createExecutionHttpServer,
   createExecutionService,
@@ -19,6 +19,8 @@ import {
 import { createOrchestrator } from '../../../src/orchestrator/index.js';
 import { StaticKeyProvider, testConfig, testLogger } from '../../helpers.js';
 import { CONTEXT, Harness, UNRESOLVED } from '../orchestrator/fakes.js';
+
+afterEach(() => { execute('DELETE FROM execution_wallet_claims'); execute('DELETE FROM execution_trxn_reference'); execute('DELETE FROM trxn_status'); });
 
 const ORIGIN = 'https://app.example';
 const OWNER = { 'x-test-user': CONTEXT.userId };
@@ -162,7 +164,7 @@ test('submitting a step answers 202 at once, before the chain has said anything'
   assert.equal(body['ticket']['status'], 'executing');
   assert.equal(body['steps'][0]['status'], 'submitted');
   assert.equal((await post(`${base}/tickets/${id}/steps/3`, { txHash: hash() })).status, 409, 'out of order');
-  assert.equal((await post(`${base}/tickets/${id}/reject`, {})).status, 409, 'cannot reject under a pending step');
+  assert.equal((await post(`${base}/tickets/${id}/reject`, {})).status, 200, 'only unsent steps are cancelled');
 });
 
 test('CORS: only allowed origins get access headers; preflight is answered', async () => {
@@ -187,5 +189,40 @@ test('a step left waiting is reconciled by verifyStep', async () => {
   await runtime.service.verifyStep({ ticketId: id, stepIndex: 1 });
   const settled = await bus.until((update) => update['ticket']['executedSteps'] === 1);
   assert.equal(settled['ticket']['executedSteps'], 1);
+  bus.stop();
+});
+
+
+test('HTTP wallet claims skip one item and submit later items before delayed receipts', async () => {
+  const ticket = await newTicket();
+  const path = `${base}/tickets/${ticket.id}`;
+  const bus = watchBus(ticket.id);
+  const first = await (await post(`${path}/steps/1/claim`, {})).json() as any;
+  assert.equal(first.ok, true);
+  assert.equal(first.steps[0].status, 'claiming');
+  assert.equal((await post(`${path}/steps/1/claim`, {})).status, 409);
+  const attempt1 = first.steps[0].attemptId;
+  assert.equal((await post(`${path}/steps/1/authorize`, { attemptId: attempt1 })).status, 200);
+  const one = hash();
+  assert.equal((await post(`${path}/steps/1`, { txHash: one, attemptId: attempt1 })).status, 202);
+  const second = await (await post(`${path}/steps/2/claim`, {})).json() as any;
+  assert.equal(second.ok, true);
+  const attempt2 = second.steps.find((step: any) => step.stepIndex === 2).attemptId;
+  assert.equal((await post(`${path}/steps/2/authorize`, { attemptId: attempt2 })).status, 200);
+  assert.equal((await post(`${path}/steps/2/release`, { attemptId: attempt2, walletRejected: true })).status, 200);
+  const third = await (await post(`${path}/steps/3/claim`, {})).json() as any;
+  const attempt3 = third.steps.find((step: any) => step.stepIndex === 3).attemptId;
+  assert.equal((await post(`${path}/steps/3/authorize`, { attemptId: attempt3 })).status, 200);
+  const three = hash();
+  assert.equal((await post(`${path}/steps/3`, { txHash: three, attemptId: attempt3 })).status, 202);
+  const pending = await (await fetch(path, { headers: OWNER })).json() as any;
+  assert.equal(pending.ticket.executedSteps, 0);
+  assert.deepEqual(pending.steps.map((step: any) => step.status), ['submitted', 'skipped', 'submitted']);
+  answers.set(three, [confirmed(three, 30)]);
+  answers.set(one, [confirmed(one, 10)]);
+  await runtime.service.verifyStep({ ticketId: ticket.id, stepIndex: 3 });
+  await runtime.service.verifyStep({ ticketId: ticket.id, stepIndex: 1 });
+  const final = await bus.until((update) => update.ticket.status === 'partially_succeeded');
+  assert.equal(final.ticket.executedSteps, 2);
   bus.stop();
 });

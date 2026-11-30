@@ -1,3 +1,4 @@
+import { simulationRoutes } from './routes/simulation.routes.js';
 import cors from 'cors';
 import express, { type Express } from 'express';
 import type { Auth } from '../auth.js';
@@ -97,6 +98,7 @@ export function createApp(deps: AppDeps): Express {
   // Only parses Content-Type: application/json, so file uploads pass through untouched.
   app.use(express.json({ limit: '32kb' }));
 
+  app.use('/chat/simulations', simulationRoutes(deps.auth));
   app.use('/health', healthRoutes({ firewall: deps.firewall }));
   app.use(
     '/auth',
@@ -109,7 +111,7 @@ export function createApp(deps: AppDeps): Express {
     ...(deps.assertUploadChatOwner ? { assertChatOwner: deps.assertUploadChatOwner } : {}),
   }));
   app.use('/phonebook', phonebookRoutes({ auth: deps.auth, phonebook: new PhonebookService() }));
-  if (deps.autopay) app.use('/autopay', autopayRoutes({ auth: deps.auth, autopay: deps.autopay }));
+  app.use('/autopay', autopayRoutes({ auth: deps.auth, ...(deps.autopay ? { autopay: deps.autopay } : {}) }));
   if (deps.policy) app.use('/policy', policyRoutes({ auth: deps.auth, policy: deps.policy }));
   // Stop a running prompt, and see which are running (for the Stop button).
   app.use('/chat/runs', cancelPromptRoutes({ auth: deps.auth, runs: deps.runs }));

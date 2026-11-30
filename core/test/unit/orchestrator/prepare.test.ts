@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { createOrchestrator, type OrchestratorRun } from '../../../src/orchestrator/index.js';
-import { SimulatorError, hashExecutionIntent } from '../../../src/simulator/index.js';
+import { ExecutionIntentSchema, SimulatorError, hashExecutionIntent } from '../../../src/simulator/index.js';
 import {
   CONTEXT,
   Harness,
@@ -15,13 +15,50 @@ import {
   UNRESOLVED,
   WRONG_HASH,
   reportFor,
+  partialFixture,
 } from './fakes.js';
 
 function prepare(harness: Harness): Promise<OrchestratorRun> {
   return createOrchestrator(harness.dependencies()).prepare(UNRESOLVED, CONTEXT);
 }
 
+test('a denied approval excludes its dependent swap while unrelated transfers survive and dependencies are remapped', async () => {
+  const steps = RESOLVED.steps.map((step, i) => ({ ...step, value: String(i + 1), ...(i === 1 ? { dependsOn: [1] } : {}) }));
+  const { harness, intent } = partialFixture(steps, [1]);
+  const result = await createOrchestrator(harness.dependencies()).prepare(intent, CONTEXT);
+  assert.equal(result.result.status, 'awaiting_signature');
+  assert.deepEqual(result.hostOnly.handoff?.plan.keptSteps, [3]);
+  assert.deepEqual(result.hostOnly.droppedSteps?.map((step) => [step.stepIndex, step.reasonCode]), [[1, 'not_enough_eth'], [2, 'dependency_failed']]);
+
+  const four = [...steps, { ...RESOLVED.steps[0]!, value: '4', dependsOn: [3] }];
+  const kept = partialFixture(four, [1]);
+  const second = await createOrchestrator(kept.harness.dependencies()).prepare(kept.intent, CONTEXT);
+  assert.deepEqual(second.hostOnly.handoff?.transactionRequests.map((request) => request.dependsOn), [undefined, [1]]);
+});
+
 const STEP = (n: number) => [`access:${n}`, `pre:${n}`, `access_done:${n}`, `pre_done:${n}`];
+
+test('contract calls preserve calldata through preparation and expose effect warnings in the digest', async () => {
+  const harness = new Harness();
+  const intent = ExecutionIntentSchema.parse({ ...RESOLVED, steps: [
+    { kind: 'contract_call', to: SECRET_RECIPIENT, value: '123', data: '0xd0e30db0' },
+  ] });
+  harness.resolve = () => intent;
+  harness.runStep = () => reportFor(1, {
+    intentHash: hashExecutionIntent(intent),
+    steps: [{ ...reportFor(1).steps[0]!, kind: 'contract_call' }],
+    checks: { stateRestored: true, balanceChangesExplained: false },
+    notices: ['contract_effects_not_fully_checked'],
+  });
+  const { result, hostOnly } = await createOrchestrator(harness.dependencies()).prepare(intent, CONTEXT);
+  assert.equal(result.status, 'awaiting_signature');
+  if (result.status !== 'awaiting_signature') return;
+  assert.equal(result.simulation?.steps[0]?.kind, 'contract_call');
+  assert.ok(result.simulation?.notices.includes('contract_effects_not_fully_checked'));
+  assert.equal(hostOnly.handoff?.transactionRequests[0]?.data, '0xd0e30db0');
+  assert.equal(hostOnly.handoff?.transactionRequests[0]?.value, '123');
+  assert.equal(harness.count('wallet'), 0);
+});
 
 test('prepare runs every check, closes the fork, and stops before approval and wallet', async () => {
   const harness = new Harness();
@@ -33,6 +70,7 @@ test('prepare runs every check, closes the fork, and stops before approval and w
     stage: 'handoff',
     ticketId: 'run-1',
     stepCount: 3,
+    droppedSteps: [],
     simulation: {
       allSucceeded: true,
       failedStep: null,
@@ -48,8 +86,8 @@ test('prepare runs every check, closes the fork, and stops before approval and w
   });
   assert.deepEqual(harness.calls, [
     'resolve',
-    ...STEP(1), 'open', 'sim:1', 'post:1', 'post_done:1',
-    ...STEP(2), 'sim:2', 'post:2', 'post_done:2',
+    ...STEP(1), 'open', 'sim:1',
+    ...STEP(2), 'sim:2',
     ...STEP(3), 'sim:3', 'post:3', 'post_done:3',
     'close',
   ]);
@@ -79,10 +117,22 @@ test('the host-only handoff holds the full intent hash and one unsigned request 
   assert.ok(hostOnly.simulation, 'the per-step summary is still recorded');
 });
 
+test('a single transaction still receives a post-simulation gas decision before handoff', async () => {
+  const harness = new Harness();
+  const intent = ExecutionIntentSchema.parse({ ...RESOLVED, steps: RESOLVED.steps.slice(0, 1) });
+  harness.resolve = () => intent;
+  harness.post = () => ({ allowed: false, reasonCode: 'gas_limit_exceeded' });
+  const { result, hostOnly } = await prepare(harness);
+  assert.equal(result.status, 'post_policy_denied');
+  assert.equal(harness.count('sim'), 1);
+  assert.equal(harness.count('post'), 1);
+  assert.equal(hostOnly.handoff, undefined);
+});
+
 test('a stop before handoff gives the same result as run() and no handoff', async () => {
   const setups: Array<(h: Harness) => void> = [
     (h) => { h.access = () => ({ allowed: false, reasonCode: 'blocked' }); },
-    (h) => { h.post = (i) => (i.stepIndex === 2 ? { allowed: false, reasonCode: 'limit' } : { allowed: true }); },
+    (h) => { h.post = () => ({ allowed: false, reasonCode: 'limit' }); },
     (h) => { h.runStep = (n) => reportFor(n, { intentHash: WRONG_HASH }); },
     (h) => { h.resolve = () => { throw new Error(SECRET_ERROR); }; },
     (h) => { h.runStep = () => { throw new SimulatorError('RPC_UNAVAILABLE', 'rpc', SECRET_ERROR); }; },

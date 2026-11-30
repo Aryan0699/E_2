@@ -3,6 +3,7 @@ import type { TicketStatus } from './types.js';
 /** Plain-language text for codes the backend sends. Unknown codes are shown as they are, never hidden. */
 
 const NOTICES: Readonly<Record<string, string>> = {
+  contract_effects_not_fully_checked: 'Arbitrary contract call: approvals, NFT changes, internal recipients and all token effects are not fully checked. Review the contract and calldata in your wallet; simulation success is not a safety guarantee.',
   state_not_restored: 'The simulation could not be fully verified.',
   token_balance_unavailable: 'A token balance could not be read during the simulation.',
   balance_changes_unexplained: 'The preview couldn’t verify all balance changes.',
@@ -20,6 +21,9 @@ const NOTICES: Readonly<Record<string, string>> = {
 };
 
 const REASONS: Readonly<Record<string, string>> = {
+  recipient_blocked: 'The recipient is blocked by your policy.',
+  transaction_limit_exceeded: 'This step exceeds your per-transaction amount limit.',
+  unsupported_operation: 'This operation is not enabled in your policy.',
   // Why the simulation failed a step
   not_enough_eth: 'Not enough ETH for this step (amount plus gas).',
   not_enough_tokens: 'Not enough tokens for this step.',
@@ -29,6 +33,7 @@ const REASONS: Readonly<Record<string, string>> = {
   gas_too_low: 'The gas limit was too low.',
   transfer_to_zero_address: 'It sends to the zero address.',
   token_refused: 'The token contract refused the transfer.',
+  contract_reverted: 'The contract call reverted.',
   recipient_refused: 'The recipient refused the payment.',
   node_refused: 'The network node refused the transaction.',
   receipt_timeout: 'The simulation timed out waiting for this step.',
@@ -43,7 +48,11 @@ const REASONS: Readonly<Record<string, string>> = {
   tx_mismatch_gas: 'The wallet used a different gas limit than approved.',
   tx_mismatch_max_fee_per_gas: 'The wallet used a different fee than approved.',
   tx_mismatch_max_priority_fee_per_gas: 'The wallet used a different priority fee than approved.',
+  test_claim_discarded: 'Old test request discarded.',
   user_rejected: 'You declined this request.',
+  wallet_request_pending: 'A previous wallet request is unresolved; it may not have an open MetaMask popup.',
+  partial_execution: 'Some transactions were skipped or failed. See each item for details.',
+  blocked_after_mismatch: 'Not sent because verification found a different transaction.',
   wallet_rejected: 'You declined in your wallet.',
   ticket_expired: 'This request was not approved in time. Ask the assistant to propose it again.',
   // API refusals
@@ -62,8 +71,9 @@ const REASONS: Readonly<Record<string, string>> = {
 };
 
 const STATUSES: Readonly<Record<TicketStatus, string>> = {
-  awaiting_approval: 'Waiting for your approval',
-  approved: 'Approved, ready to send',
+  awaiting_approval: 'Ready for wallet',
+  partially_succeeded: 'Partially completed',
+  approved: 'Ready to send',
   executing: 'Sending',
   succeeded: 'Done',
   failed: 'Failed',

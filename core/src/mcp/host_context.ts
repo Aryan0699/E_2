@@ -14,6 +14,8 @@ export const HOST_META_KEY = "wallet-agent/host";
 const Id = z.string().trim().min(1).max(1024);
 
 const CallHostSchema = z.object({
+  executionMode: z.enum(['wallet', 'autopay']).optional(),
+  autopaySessionRef: z.string().regex(/^[0-9a-f]{64}$/).optional(),
   userId: Id,
   chatSessionId: Id,
   /** The wallet the user signed in with (SIWE). */

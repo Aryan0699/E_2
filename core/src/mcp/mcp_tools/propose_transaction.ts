@@ -5,6 +5,7 @@
 import { randomUUID } from "node:crypto";
 import { parseEther } from "viem";
 import { z } from "zod";
+import { CallAnnotationsSchema } from '../../domain/call-annotations.js';
 
 import { ContractCallStepSchema } from "../../domain/execution-intent.js";
 import { recordPreparedRun, type ExecutionService } from "../../execution/index.js";
@@ -32,8 +33,10 @@ const ProposedStepTransportSchema = z.object({
   to: Value.describe("Recipient (native_transfer) or token/contract address (other kinds): 0x address or a saved public-address placeholder."),
   value: Value.describe("Wei as a decimal string (\"0\" for token transfers), or a reference."),
   data: CalldataInput.optional().describe(calldataDescription),
+  call: CallAnnotationsSchema.optional(),
   gas: Value.optional(),
   nonce: Value.optional(),
+  dependsOn: z.array(z.number().int().min(1).max(10)).min(1).max(9).optional(),
   fees: z.object({ maxFeePerGas: Value, maxPriorityFeePerGas: Value }).strict().optional(),
 }).strict();
 
@@ -100,7 +103,7 @@ export interface ProposeTransactionRuntime {
   /** Authenticated host context; never populated from MCP arguments. */
   getContext(): Promise<HostContext> | HostContext;
   /** The user's own account when the host knows it (e.g. the connected wallet). */
-  getAccount?(): Promise<ExecutionAccount | undefined> | ExecutionAccount | undefined;
+  getAccount?(chainId?: number): Promise<ExecutionAccount | undefined> | ExecutionAccount | undefined;
   /** The SIWE-verified chain when the host knows it. */
   getChainId?(): Promise<number | undefined> | number | undefined;
   /** Stores the run and, for awaiting_signature, its ticket. Must store both or throw. */
@@ -170,20 +173,20 @@ export async function buildProposedIntent(
   input: ProposeTransactionInput,
   host: Pick<ProposeTransactionRuntime, "getAccount" | "getChainId" | "newRequestId">,
 ): Promise<UnresolvedExecutionIntent> {
-  const hostAccount = await host.getAccount?.();
+  const hostChainId = await host.getChainId?.();
+  const chainId = input.chainId ?? hostChainId;
+  const hostAccount = await host.getAccount?.(chainId);
   if (
     hostAccount &&
     input.account &&
     (input.account.address.toLowerCase() !== hostAccount.address.toLowerCase() ||
       input.account.type !== hostAccount.type)
   ) {
-    throw new ToolError("INVALID_INPUT", "Requested account does not match the connected wallet.", {
-      details: [{ field: "account", issue: "does not match connected wallet" }],
+    throw new ToolError("INVALID_INPUT", "Requested account does not match the server-selected execution wallet.", {
+      details: [{ field: "account", issue: "does not match server-selected execution wallet" }],
     });
   }
   const account = hostAccount ?? input.account;
-  const hostChainId = await host.getChainId?.();
-  const chainId = input.chainId ?? hostChainId;
   if (!account) {
     throw new ToolError("INVALID_INPUT", "No account to send from.", {
       details: [{ field: "account", issue: "required when the app has no connected wallet" }],
@@ -201,8 +204,7 @@ export async function buildProposedIntent(
     requestId: host.newRequestId?.() ?? `req-${randomUUID()}`,
     chainId,
     account,
-    //added console log to show the value received and the interpreted value
-    steps: input.steps.map((step, index) => {
+    steps: input.steps.map((step) => {
       const resolvedValue =
         typeof step.value === "string" && step.value.includes(".")
           ? (() => {
@@ -212,9 +214,7 @@ export async function buildProposedIntent(
                 return step.value;
               }
             })()
-            //added console log to show the value received and the interpreted value
           : step.value;
-      console.error(`[propose/simulate] Step ${index + 1} value received: "${step.value}" -> interpreted as: "${resolvedValue}" wei`);
       return {
         ...step,
         value: resolvedValue,

@@ -25,16 +25,16 @@ const http = {
     fromCore(
       (
         await request<{ contact: CoreContact }>("/phonebook/add", "POST", {
-          name: c.name.trim(),
-          address: c.address.trim(),
+          name: c.name,
+          address: c.address,
         })
       ).contact,
     ),
 
   update: async (id: string, c: ContactInput): Promise<Contact> => {
-    const name = c.name.trim();
-    const body = { name, address: c.address.trim() };
-    if (name === id) {
+    const name = c.name.normalize('NFKC').toLowerCase();
+    const body = { name: c.name, address: c.address };
+    if (name === id.normalize('NFKC').toLowerCase()) {
       return fromCore((await request<{ contact: CoreContact }>("/phonebook/update", "PUT", body)).contact);
     }
     const added = await request<{ contact: CoreContact }>("/phonebook/add", "POST", body);
@@ -51,13 +51,13 @@ const http = {
   block: async (blockedAddress: string, name?: string): Promise<BlockedContact> =>
     (
       await request<{ blocked: BlockedContact }>("/phonebook/blocked", "POST", {
-        blockedAddress: blockedAddress.trim(),
-        name: name?.trim(),
+        blockedAddress,
+        name,
       })
     ).blocked,
 
   unblock: async (blockedAddress: string): Promise<void> =>
-    request<void>("/phonebook/blocked", "DELETE", { blockedAddress: blockedAddress.trim() }),
+    request<void>("/phonebook/blocked", "DELETE", { blockedAddress }),
 };
 
 export const phonebookService = http;

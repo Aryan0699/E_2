@@ -1,3 +1,5 @@
+import { encodeFunctionData, erc20Abi } from 'viem';
+import { listRecordedApprovals } from '../../../src/repositories/transaction-history.repository.js';
 // Transaction-history feature: the repository against a real encrypted SQLite database,
 // and GET /chat/transactions over real HTTP.
 //
@@ -205,6 +207,14 @@ describe('GET /chat/transactions', () => {
     assert.equal((await get('')).status, 401);
   });
 
+  test('approval listing is authenticated, scopes its wallet to the session, and needs no RPC when empty', async () => {
+    assert.equal((await get('/approvals')).status, 401);
+    const result = await get('/approvals', 'alice');
+    assert.equal(result.status, 200);
+    assert.deepEqual(result.json, { approvals: [], account: session('alice').address, chainId: 1 });
+    assert.equal((await get('/approvals?userId=bob', 'alice')).status, 400);
+  });
+
   test('all, then filtered by session, timestamp and limit', async () => {
     seedTicket('alice', 'chat-a', T0);
     seedTicket('alice', 'chat-b', T0 + 1);
@@ -230,4 +240,32 @@ describe('GET /chat/transactions', () => {
       assert.equal(res.json.code, 'VALIDATION_FAILED', q);
     }
   });
+});
+
+test('approval candidates are deduplicated and scoped to confirmed steps, owner, wallet and chain', () => {
+  const owner = '0x0000000000000000000000000000000000000001';
+  const token = '0x0000000000000000000000000000000000000002';
+  const spender = '0x0000000000000000000000000000000000000003';
+  const data = encodeFunctionData({ abi: erc20Abi, functionName: 'approve', args: [spender, 42n] });
+  const add = (userId: string) => {
+    const id = seedTicket(userId, 'chat-approval', T0);
+    execute('UPDATE simulation_results SET final_json = ? WHERE id = ?', [
+      JSON.stringify({ handoff: { chainId: 1, account: { type: 'eoa', address: owner },
+        transactionRequests: [{ stepIndex: 1, to: token, value: '0', data }] } }), id,
+    ]);
+    return id;
+  };
+  add('alice');
+  add('alice');
+  add('bob');
+  const pending = add('alice');
+  execute("UPDATE trxn_status SET status = 'submitted' WHERE id = ?", [pending + '-s1']);
+  // A pending approval with a different spender must not appear.
+  execute("UPDATE simulation_results SET final_json = replace(final_json, ?, ?) WHERE id = ?", [
+    spender.slice(2), '0000000000000000000000000000000000000004', pending,
+  ]);
+  assert.deepEqual(listRecordedApprovals('alice', owner, 1), [{ token, spender }]);
+  assert.deepEqual(listRecordedApprovals('alice', spender, 1), []);
+  assert.deepEqual(listRecordedApprovals('alice', owner, 11155111), []);
+  assert.deepEqual(listRecordedApprovals('mallory', owner, 1), []);
 });

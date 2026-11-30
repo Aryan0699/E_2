@@ -1,5 +1,11 @@
 import { execute, query, queryOne } from '../db/index.js';
 
+const normalizeName = (value: string, allowLegacyWhitespace = false): string => {
+  const name = value.normalize('NFKC').toLowerCase();
+  if (!name || (!allowLegacyWhitespace && /\s/u.test(name))) throw new Error('INVALID_CONTACT_NAME');
+  return name;
+};
+
 /**
  * Per-user phonebook: maps a contact name to an address.
  * Backed by the phonebook_contacts table (migration v12) in the encrypted app
@@ -41,6 +47,7 @@ export function listContacts(userId: string): PhonebookContact[] {
 }
 
 export function getContact(userId: string, name: string): PhonebookContact | undefined {
+  name = normalizeName(name, true);
   const row = queryOne<Row>(
     'SELECT name, address, created_at, updated_at FROM phonebook_contacts WHERE user_id = ? AND name = ?',
     [userId, name],
@@ -57,27 +64,30 @@ export function getContact(userId: string, name: string): PhonebookContact | und
 
 /** Returns false if the user already has a contact with this name. */
 export function addContact(userId: string, input: ContactInput, now = Date.now()): boolean {
+  const name = normalizeName(input.name);
   const result = execute(
     `INSERT INTO phonebook_contacts (user_id, name, address, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?)
-     ON CONFLICT (user_id, name) DO NOTHING`,
-    [userId, input.name, input.address, now, now],
+     SELECT ?, ?, ?, ?, ? WHERE NOT EXISTS (
+       SELECT 1 FROM phonebook_contacts WHERE user_id = ? AND lower(name) = ?
+     ) ON CONFLICT (user_id, name) DO NOTHING`,
+    [userId, name, input.address.toLowerCase(), now, now, userId, name],
   );
   return result.changes === 1;
 }
 
 /** Replaces the address of an existing contact. Returns false if it doesn't exist. */
 export function updateContact(userId: string, input: ContactInput, now = Date.now()): boolean {
+  const name = normalizeName(input.name);
   const result = execute(
-    'UPDATE phonebook_contacts SET address = ?, updated_at = ? WHERE user_id = ? AND name = ?',
-    [input.address, now, userId, input.name],
+    'UPDATE phonebook_contacts SET address = ?, updated_at = ? WHERE user_id = ? AND lower(name) = ?',
+    [input.address.toLowerCase(), now, userId, name],
   );
   return result.changes === 1;
 }
 
 /** Returns false if the contact doesn't exist. */
 export function deleteContact(userId: string, name: string): boolean {
-  return execute('DELETE FROM phonebook_contacts WHERE user_id = ? AND name = ?', [userId, name]).changes === 1;
+  return execute('DELETE FROM phonebook_contacts WHERE user_id = ? AND lower(name) = ?', [userId, normalizeName(name, true)]).changes === 1;
 }
 
 export interface BlockedContactEntry {
@@ -125,15 +135,19 @@ export function blockContact(
 ): BlockedContactEntry {
   const normAddress = input.blockedAddress.toLowerCase();
   const normWallet = walletId.toLowerCase();
-  const name = (input.name ?? '').trim();
+  const name = input.name ? normalizeName(input.name) : '';
 
-  execute(
+  const result = execute(
     `INSERT INTO phonebook_blocked (user_id, wallet_id, blocked_address, name)
-     VALUES (?, ?, ?, ?)
+     SELECT ?, ?, ?, ? WHERE NOT EXISTS (
+       SELECT 1 FROM phonebook_blocked WHERE user_id = ? AND wallet_id = ?
+         AND lower(name) = ? AND blocked_address <> ? AND ? <> ''
+     )
      ON CONFLICT (user_id, wallet_id, blocked_address) DO UPDATE SET
        name = excluded.name`,
-    [userId, normWallet, normAddress, name],
+    [userId, normWallet, normAddress, name, userId, normWallet, name, normAddress, name],
   );
+  if (result.changes === 0) throw new Error('BLOCKED_NAME_EXISTS');
 
   return {
     userId,

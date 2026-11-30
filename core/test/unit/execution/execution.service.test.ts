@@ -2,9 +2,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { after, before, test } from 'node:test';
+import { after, afterEach, before, test } from 'node:test';
 
-import { closeDatabase, initDatabase } from '../../../src/db/index.js';
+import { closeDatabase, initDatabase, execute } from '../../../src/db/index.js';
 import {
   createExecutionService,
   type ExecutionService,
@@ -39,6 +39,8 @@ after(() => {
   closeDatabase();
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+afterEach(() => { execute('DELETE FROM execution_wallet_claims'); execute('DELETE FROM execution_trxn_reference'); execute('DELETE FROM trxn_status'); });
 
 let hashCounter = 0;
 /** A fresh, unused transaction hash. */
@@ -125,6 +127,26 @@ function expectCode(response: ExecutionResponse, code: string, retryable = false
 }
 
 // --- Happy path --------------------------------------------------------------------------------------------------
+
+test('dependent signing waits for confirmation; rejecting a prerequisite skips its descendants only', async () => {
+  const first = await setup();
+  execute("UPDATE simulation_results SET final_json = json_set(final_json, '$.handoff.transactionRequests[1].dependsOn', json('[1]')) WHERE id = ?", [first.id]);
+  const txHash = hash();
+  expectOk(submitAuthorized(first.service, first.id, 1, txHash));
+  expectCode(first.service.claimStep(first.id, { stepIndex: 2 }, CONTEXT), 'step_pending');
+  first.verifier.answer(txHash, first.verifier.confirmed(txHash));
+  await first.service.verifyStep({ ticketId: first.id, stepIndex: 1 });
+  const claim = expectOk(first.service.claimStep(first.id, { stepIndex: 2 }, CONTEXT));
+  expectOk(first.service.releaseClaim(first.id, { stepIndex: 2, attemptId: claim.steps.find((s) => s.stepIndex === 2)!.attemptId! }, CONTEXT));
+
+  const second = await setup();
+  execute("UPDATE simulation_results SET final_json = json_set(final_json, '$.handoff.transactionRequests[1].dependsOn', json('[1]')) WHERE id = ?", [second.id]);
+  const attemptId = authorize(second.service, second.id, 1);
+  const skipped = expectOk(second.service.releaseClaim(second.id, { stepIndex: 1, attemptId, walletRejected: true }, CONTEXT));
+  assert.equal(skipped.steps.find((s) => s.stepIndex === 2)?.reasonCode, 'dependency_failed');
+  assert.equal(skipped.steps.some((s) => s.stepIndex === 3), false, 'unrelated transfer remains available');
+  expectOk(second.service.claimStep(second.id, { stepIndex: 3 }, CONTEXT));
+});
 
 test('claim, then three steps: each is recorded at once and settled by verification', async () => {
   const { service, verifier, id, send } = await setup();
@@ -271,7 +293,7 @@ test('a replaced (sped-up) transaction is recorded under the hash that was mined
   assert.equal(executionTicketStore.listSteps(id)[0]?.txHash, replacement);
 });
 
-test('a reverted step fails the ticket and keeps the count of steps that landed', async () => {
+test('a reverted step preserves confirmed items and allows remaining transactions', async () => {
   const { service, verifier, id, intentHash, send } = await setup();
   service.claimStep(id, { stepIndex: 1 }, CONTEXT);
   const one = hash();
@@ -282,10 +304,10 @@ test('a reverted step fails the ticket and keeps the count of steps that landed'
   const { verified } = await send(2, two);
   assert.equal(verified?.outcome, 'settled');
   if (verified?.outcome !== 'settled') return;
-  assert.equal(verified.ticket.status, 'failed');
-  assert.equal(verified.ticket.reasonCode, 'tx_reverted');
+  assert.equal(verified.ticket.status, 'executing');
   assert.equal(verified.ticket.executedSteps, 1);
-  expectCode(service.submitStep(id, { stepIndex: 2, txHash: hash() }, CONTEXT), 'invalid_state');
+  expectCode(service.submitStep(id, { stepIndex: 2, txHash: hash() }, CONTEXT), 'step_already_submitted');
+  expectOk(service.claimStep(id, { stepIndex: 3 }, CONTEXT));
 });
 
 test('a mined transaction that differs from the request fails the ticket with the field', async () => {
@@ -386,7 +408,8 @@ test('the user can reject before approving, after approving, and between steps',
 
   const approved = await setup();
   approved.service.claimStep(approved.id, { stepIndex: 1 }, CONTEXT);
-  approved.service.releaseClaim(approved.id, { stepIndex: 1 }, CONTEXT);
+  const held = expectOk(approved.service.getTicket(approved.id, CONTEXT)).steps[0]!;
+  approved.service.releaseClaim(approved.id, { stepIndex: 1, attemptId: held.attemptId! }, CONTEXT);
   expectOk(approved.service.reject(approved.id, { reasonCode: 'wallet_rejected' }, CONTEXT));
   assert.equal(executionTicketStore.get(approved.id, clock)?.reasonCode, 'wallet_rejected');
 
@@ -397,15 +420,19 @@ test('the user can reject before approving, after approving, and between steps',
   await between.send(1, one);
   const rejected = expectOk(between.service.reject(between.id, { reasonCode: 'Free text 0xabc' }, CONTEXT));
   assert.equal(rejected.ok && rejected.ticket.executedSteps, 1, 'what landed stays recorded');
-  assert.equal(rejected.ok && rejected.ticket.reasonCode, 'invalid_reason_code');
+  assert.equal(rejected.ticket.status, 'partially_succeeded');
+  assert.equal(rejected.steps.find((step) => step.status === 'skipped')?.reasonCode, 'invalid_reason_code');
   expectCode(between.service.reject(between.id, {}, CONTEXT), 'invalid_state');
 });
 
-test('a ticket cannot be rejected while a sent transaction is still pending', async () => {
+test('cancelling the rest preserves already submitted transactions', async () => {
   const { service, id, intentHash } = await setup();
   service.claimStep(id, { stepIndex: 1 }, CONTEXT);
   submitAuthorized(service, id, 1, hash());
-  expectCode(service.reject(id, {}, CONTEXT), 'step_pending');
+  const cancelled = expectOk(service.reject(id, {}, CONTEXT));
+  assert.equal(cancelled.ticket.status, 'executing');
+  assert.equal(cancelled.steps.filter((step) => step.status === 'submitted').length, 1);
+  assert.equal(cancelled.steps.filter((step) => step.status === 'skipped').length, 2);
 });
 
 // --- Model view --------------------------------------------------------------------------------------------------
@@ -421,4 +448,48 @@ test("the model's view of a ticket holds only status and counts", async () => {
   assert.deepEqual(status, { ticketId: id, status: 'executing', stepCount: 3, executedSteps: 1, reasonCode: null });
   const visible = JSON.stringify(status).toLowerCase();
   for (const secret of [...SECRETS, txHash, intentHash]) assert.ok(!visible.includes(secret.toLowerCase()));
+});
+
+
+test('wallet rejection skips only that item, advances before receipts, and confirmations may arrive out of order', async () => {
+  const { service, verifier, id } = await setup();
+  const first = hash();
+  expectOk(submitAuthorized(service, id, 1, first));
+  const secondAttempt = authorize(service, id, 2);
+  const skipped = expectOk(service.releaseClaim(id, { stepIndex: 2, attemptId: secondAttempt, walletRejected: true }, CONTEXT));
+  assert.equal(skipped.steps.find((step) => step.stepIndex === 2)?.status, 'skipped');
+  const third = hash();
+  expectOk(submitAuthorized(service, id, 3, third));
+  verifier.answer(third, verifier.confirmed(third, { nonce: 3 }));
+  verifier.answer(first, verifier.confirmed(first, { nonce: 1 }));
+  await service.verifyStep({ ticketId: id, stepIndex: 3 });
+  await service.verifyStep({ ticketId: id, stepIndex: 1 });
+  const final = expectOk(service.getTicket(id, CONTEXT));
+  assert.equal(final.ticket.status, 'partially_succeeded');
+  assert.equal(final.ticket.executedSteps, 2);
+  assert.equal(final.steps.find((step) => step.stepIndex === 2)?.txHash, null);
+});
+
+test('an unresolved wallet request blocks other tickets until its hash is acknowledged', async () => {
+  const first = await setup();
+  const second = await setup();
+  const attemptId = authorize(first.service, first.id, 1);
+  expectCode(second.service.claimStep(second.id, { stepIndex: 1 }, CONTEXT), 'wallet_request_pending');
+  expectOk(first.service.submitStep(first.id, { stepIndex: 1, attemptId, txHash: hash() }, CONTEXT));
+  expectOk(second.service.claimStep(second.id, { stepIndex: 1 }, CONTEXT));
+});
+
+
+test('an integrity failure during the next preflight releases and skips that claim without another wallet prompt', async () => {
+  const { service, verifier, id } = await setup();
+  const one = hash();
+  expectOk(submitAuthorized(service, id, 1, one));
+  const claimed = expectOk(service.claimStep(id, { stepIndex: 2 }, CONTEXT));
+  const attemptId = claimed.steps.find((step) => step.stepIndex === 2)!.attemptId!;
+  verifier.answer(one, { kind: 'mismatch', field: 'to', txHash: one, blockNumber: '101', nonce: 1 });
+  await service.verifyStep({ ticketId: id, stepIndex: 1 });
+  expectCode(service.authorizeWallet(id, { stepIndex: 2, attemptId }, CONTEXT), 'invalid_state');
+  const released = expectOk(service.releaseClaim(id, { stepIndex: 2, attemptId }, CONTEXT));
+  assert.equal(released.ticket.status, 'failed');
+  assert.deepEqual(released.steps.map((step) => step.status), ['mismatch','skipped','skipped']);
 });

@@ -14,17 +14,21 @@ export interface AllowedChainInfo {
   readonly name: string;
 }
 
-/**
- * Who is asking, from the verified session and the firewall. Never from the client
- * payload or the model. Passed to the agent per turn so tool calls can be scoped to it.
- */
-export interface ChatHost {
+/** Execution choice validated by the host for this request. Wallet signing is the default. */
+export interface PromptExecution {
+  readonly executionMode?: 'wallet' | 'autopay';
+  /** Hash/reference of an authorized session, never its secret token. */
+  readonly autopaySessionRef?: string;
+}
+
+/** Identity from the verified session and firewall; passed to the agent to scope tool calls. */
+export interface ChatHost extends PromptExecution {
   readonly userId: string;
   readonly chatSessionId: string;
   /** One per chat.send (RunRegistry id). Also the firewall promptId. */
   readonly turnId: string;
   readonly firewall: { readonly verdict: PassedVerdict; readonly traceId: string };
-  /** The wallet the user signed in with (SIWE); the account transaction tools act for. */
+  /** SIWE wallet at the chat boundary; the workflow uses the selected execution wallet after trusted resolution. */
   readonly walletAddress?: string;
   /** The chain verified by SIWE; transaction tools use it instead of a model-supplied chain. */
   readonly walletChainId?: number;
@@ -34,6 +38,9 @@ export interface ChatHost {
 
 /** Progress of a turn. Stages only: never prompt text, tool arguments or tool output. */
 export type ChatEvent =
+  | { readonly type: 'simulation_ready'; readonly simulationId: string }
+  | { readonly type: 'ticket_ready'; readonly ticketId: string; readonly executionMode?: 'wallet' | 'autopay' }
+  | { readonly type: 'reviewing' }
   | { readonly type: 'planning' }
   | { readonly type: 'planned'; readonly steps: number }
   | { readonly type: 'step'; readonly index: number; readonly total: number; readonly state: 'started' | 'succeeded' | 'failed' }
@@ -77,7 +84,7 @@ export interface ChatHistoryMessage {
 }
 
 /** A chat and its owner, from the verified session. Scopes vault lookups and cancels. */
-export interface ChatScope {
+export interface ChatScope extends PromptExecution {
   readonly userId: string;
   readonly chatSessionId: string;
 }

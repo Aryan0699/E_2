@@ -37,7 +37,7 @@ export type OrchestratorResult = { readonly originalOutcomes?: SimulationSummary
     readonly status: 'pre_policy_denied';
     readonly requestId: string;
     readonly stage: 'pre_policy';
-    /** Null when the complete prompt fails before the step loop. */
+    /** Null for an aggregate batch denial, including prepare()'s final surviving subset. */
     readonly stepIndex: number | null;
     readonly reasonCode: string;
     readonly message?: string;
@@ -66,11 +66,12 @@ export type OrchestratorResult = { readonly originalOutcomes?: SimulationSummary
     readonly status: 'post_policy_denied';
     readonly requestId: string;
     readonly stage: 'post_policy';
+    /** Final report's step (original numbering), not an individually denied transaction. */
     readonly stepIndex: number;
     readonly reasonCode: string;
     readonly message?: string;
     readonly policyId?: number;
-    /** All post-policy denials; later steps are still simulated. */
+    /** Batch post-policy denial, kept as a list for compatibility with stored results and clients. */
     readonly failures: readonly { readonly stepIndex: number; readonly reasonCode: string; readonly message?: string; readonly policyId?: number }[];
   }
   | {
@@ -88,6 +89,7 @@ export type OrchestratorResult = { readonly originalOutcomes?: SimulationSummary
     readonly ticketId: string;
     /** Transactions the user will be asked to sign (one per remaining step). */
     readonly stepCount: number;
+    readonly droppedSteps: readonly { stepIndex: number; reasonCode: string }[];
     /** Steps use the proposal's original numbering. */
     readonly simulation: SimulationDigest;
   }
@@ -127,6 +129,7 @@ export interface HostStepRecord {
   access?: Decision;
   prePolicy?: PrePolicyDecision;
   report?: SimulationReport;
+  /** Batch decision, recorded only on the final successfully simulated step. */
   postPolicy?: Decision;
   durationMs?: number;
 }
@@ -136,6 +139,8 @@ export interface HostStepRecord {
  * Never pass any of it to the model, its tools' output, or logs.
  */
 export interface HostOnlyRecord {
+  /** Explicit prompt opt-in, with a non-secret authorized session reference. */
+  autopay?: { readonly sessionId: string };
   /** Same runId as in the trace logs. */
   readonly runId: string;
   readonly requestId: string;
@@ -148,13 +153,49 @@ export interface HostOnlyRecord {
   executableReports?: readonly SimulationReport[];
   /** prepare() only: what the user's wallet is asked to approve and sign. */
   handoff?: ExecutionHandoff;
+  plan?: StepPlan;
+  /** prepare() only: steps removed after failing in simulation, with the report that showed the failure. */
+  droppedSteps?: Array<DroppedStep & { readonly report?: SimulationReport; readonly policy?: PrePolicyDecision }>;
   approval?: Approval;
   wallet?: WalletResult;
   /** The unexpected error behind an internal_error or simulation_failed result. */
   error?: unknown;
 }
 
+/**
+ * A proposal step excluded by simulation or an explicit per-item policy. Original numbering. HOST ONLY: holds
+ * the step's real recipient and amount so the user can see what was removed; the model gets stepIndex and
+ * reasonCode only.
+ */
+export interface DroppedStep {
+  readonly stepIndex: number;
+  readonly kind: string;
+  /** Why the simulation failed it (e.g. not_enough_eth), or `step_failed` when the simulator gave no code. */
+  readonly reasonCode: string;
+  /** The step as proposed. */
+  readonly to: string;
+  readonly value: string;
+  readonly data: string;
+  /** What the simulation reported for it: status (reverted, rejected…) and gas, when it said. */
+  readonly simulated: { readonly status: string; readonly gasUsed: string; readonly gasCost: string } | null;
+}
+
+/**
+ * How the handed-off request relates to the proposal. `keptSteps[i]` is the original number of the request's step
+ * i+1 (transaction request `stepIndex` i+1). Identity when nothing was dropped.
+ */
+export interface StepPlan {
+  readonly originalStepCount: number;
+  readonly keptSteps: readonly number[];
+  readonly droppedSteps: readonly DroppedStep[];
+}
+
+/**
+ * HOST ONLY. The checked request, ready for the user's wallet. The client shows it, the user approves exactly
+ * `intentHash`, and the wallet sends `transactionRequests` in order. Nothing in it is signed.
+ */
 export interface ExecutionHandoff {
+  readonly plan: StepPlan;
   /** Hash of the full resolved intent; the approval must name exactly this hash. */
   readonly intentHash: IntentHash;
   readonly chainId: number;

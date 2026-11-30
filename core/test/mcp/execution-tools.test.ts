@@ -196,7 +196,12 @@ test("propose → stored run and ticket → status → the user approves in the 
   // The user approves in the app (HTTP → ExecutionService), not through a tool.
   const ticket = executionTicketStore.get("mcp-run-1", Date.now());
   assert.ok(ticket);
-  assert.ok(service.claimStep(ticket.id, { stepIndex: 1 }, CONTEXT).ok);
+  const claim = service.claimStep(ticket.id, { stepIndex: 1 }, CONTEXT);
+  assert.ok(claim.ok);
+  assert.equal(claim.ticket.status, 'awaiting_approval', 'claiming alone does not authorize a wallet prompt');
+  const attemptId = claim.steps.find((step) => step.stepIndex === 1)?.attemptId;
+  assert.ok(attemptId);
+  assert.ok(service.authorizeWallet(ticket.id, { stepIndex: 1, attemptId }, CONTEXT).ok);
 
   const approved = payload(await tool("execution_status").run({ ticketId: "mcp-run-1" }));
   assert.equal(approved["status"], "executing");

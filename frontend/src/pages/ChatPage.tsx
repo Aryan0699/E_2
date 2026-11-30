@@ -20,16 +20,22 @@ import { navigateToChat } from "../app/router";
 import { EthMark, ErrorState, Loading, Modal } from "../components/common/UI";
 import { StructuredMessage } from "../components/chat/StructuredMessage";
 import type { useChatSession } from "../features/chat/useChatSession";
+import { getAutopaySessionId, onAutopaySessionId } from "../features/autopay/sessionId";
 import type { TraceEvent } from "../features/chat/backend";
 
+const MAX_PROMPT_ATTACHMENTS = 4;
+const MAX_PROMPT_ATTACHMENT_BYTES = 10 * 1024 * 1024;
+
 /** The routed chat UI. The authenticated session owns conversation and send state. */
-export function ChatView({ chat, account }: { chat: ReturnType<typeof useChatSession>; account?: ReactNode }) {
+export function ChatView({ chat, account, simulationPreview }: { chat: ReturnType<typeof useChatSession>; account?: ReactNode; simulationPreview?: ReactNode }) {
   const { recipient, setRecipient } = useApp();
   const {
     conversations, conversation, current, setCurrent, loading, busy, canSend, supportsUpload, pending, seedReview,
     backend, error, setError, failed, setFailed, load, refresh, deleting,
   } = chat;
   const [input, setInput] = useState("");
+  const [autopayAvailable, setAutopayAvailable] = useState(() => !!getAutopaySessionId());
+  useEffect(() => onAutopaySessionId((id) => setAutopayAvailable(!!id)), []);
   const [history, setHistory] = useState(false);
   const [actionsId, setActionsId] = useState<string>();
   const [renameTarget, setRenameTarget] = useState<{ id: string; title: string }>();
@@ -72,8 +78,8 @@ export function ChatView({ chat, account }: { chat: ReturnType<typeof useChatSes
     });
     return () => { cancelled = true; unsubscribe?.(); };
   }, [backend, current, openTraceId]);
-  const [attachment, setAttachment] = useState<{ chatId: string; file: File }>();
-  const selectedFile = attachment?.chatId === current ? attachment.file : undefined;
+  const [attachments, setAttachments] = useState<{ chatId: string; files: File[] }>();
+  const selectedFiles = attachments?.chatId === current ? attachments.files : [];
   const end = useRef<HTMLDivElement>(null);
   const initialScroll = useRef(true);
   const attachmentInput = useRef<HTMLInputElement>(null);
@@ -107,14 +113,14 @@ export function ChatView({ chat, account }: { chat: ReturnType<typeof useChatSes
   function newChat() {
     chat.newChat();
     setInput("");
-    setAttachment(undefined);
+    setAttachments(undefined);
   }
   async function confirmDelete() {
     if (!deleteTarget) return;
     setDeleteError("");
     try {
       if (!await chat.deleteChat(deleteTarget.id)) return;
-      setAttachment((value) => value?.chatId === deleteTarget.id ? undefined : value);
+      setAttachments((value) => value?.chatId === deleteTarget.id ? undefined : value);
       if (current === deleteTarget.id || conversations[0]?.id === deleteTarget.id) setInput("");
       setDeleteTarget(undefined);
       setHistory(false);
@@ -123,11 +129,11 @@ export function ChatView({ chat, account }: { chat: ReturnType<typeof useChatSes
     }
   }
 
-  async function send(text = input, retry = false, file: File | null | undefined = selectedFile) {
-    if (!canSend || busy || (!text.trim() && !file)) return;
+  async function send(text = input, retry = false, files: File[] = selectedFiles) {
+    if (!canSend || busy || (!text.trim() && files.length === 0)) return;
     setInput("");
-    if (await chat.send(text, retry, file)) {
-      if (file) setAttachment((value) => value?.file === file ? undefined : value);
+    if (await chat.send(text, retry, files)) {
+      if (files.length > 0) setAttachments((value) => value?.chatId === current ? undefined : value);
     }
   }
   return (
@@ -242,11 +248,12 @@ export function ChatView({ chat, account }: { chat: ReturnType<typeof useChatSes
                 error={error}
                 retry={() => {
                   setError("");
-                  if (failed?.chatId === current) void send(failed.text, true, failed.file ?? null);
+                  if (failed?.chatId === current) void send(failed.text, true, failed.files ?? []);
                   else refresh();
                 }}
               />
             )}
+            {simulationPreview && <div className="execution-view" aria-label="Reviewed simulation results">{simulationPreview}</div>}
             <div ref={end} />
           </div>
         )}
@@ -266,10 +273,24 @@ export function ChatView({ chat, account }: { chat: ReturnType<typeof useChatSes
         </Modal>
       )}
       <div className="composer-wrap">
-        {selectedFile && (
+        {selectedFiles.length > 0 && (
           <div className="row">
-            <span>{selectedFile.name}</span>
-            <button type="button" disabled={busy} onClick={() => setAttachment(undefined)}>Remove attachment</button>
+            {selectedFiles.map((file, index) => (
+              <div key={`${file.name}-${file.size}-${index}`} className="row">
+                <span>{file.name}</span>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => setAttachments((value) => {
+                    if (!value || value.chatId !== current) return value;
+                    const next = value.files.filter((_, i) => i !== index);
+                    return next.length > 0 ? { chatId: current, files: next } : undefined;
+                  })}
+                >
+                  Remove
+                </button>
+              </div>
+            ))}
           </div>
         )}
         <form
@@ -299,6 +320,11 @@ export function ChatView({ chat, account }: { chat: ReturnType<typeof useChatSes
             disabled={loading}
           />
           <div className="composer-tools">
+          {chat.supportsAutopay && <label className="composer-autopay" title={autopayAvailable ? 'Use your authorized Autopay wallet for this request only' : 'Enable Autopay in Permissions first'}>
+            <input type="checkbox" checked={chat.autopayEnabled} disabled={busy || !autopayAvailable}
+              onChange={(event) => chat.setAutopayEnabled(event.target.checked)} />
+            Use Autopay for this request
+          </label>}
           <button
             className="composer-plus"
             type="button"
@@ -313,22 +339,29 @@ export function ChatView({ chat, account }: { chat: ReturnType<typeof useChatSes
               <input
                 ref={attachmentInput}
                 hidden
+                multiple
                 type="file"
                 accept=".png,.jpg,.jpeg,.pdf,image/png,image/jpeg,application/pdf"
                 onChange={(event) => {
-                  const file = event.currentTarget.files?.[0];
+                  const picked = Array.from(event.currentTarget.files ?? []);
                   event.currentTarget.value = "";
-                  if (!file) return;
-                  if (file.size > 10 * 1024 * 1024) {
-                    setError("Attachments are limited to 10 MB");
+                  if (picked.length === 0) return;
+                  const combined = [...selectedFiles, ...picked];
+                  if (combined.length > MAX_PROMPT_ATTACHMENTS) {
+                    setError(`You can attach at most ${MAX_PROMPT_ATTACHMENTS} files per prompt`);
+                    return;
+                  }
+                  const totalBytes = combined.reduce((sum, f) => sum + f.size, 0);
+                  if (totalBytes > MAX_PROMPT_ATTACHMENT_BYTES) {
+                    setError("Total attachment size per prompt is limited to 10 MB");
                     return;
                   }
                   setError("");
-                  setAttachment({ chatId: current, file });
+                  setAttachments({ chatId: current, files: combined });
                 }}
               />
               <button className="composer-plus" type="button" aria-label="Attach image or PDF"
-                title="Attach image or PDF" disabled={loading || busy || !canSend}
+                title="Attach image or PDF" disabled={loading || busy || !canSend || selectedFiles.length >= MAX_PROMPT_ATTACHMENTS}
                 onClick={() => attachmentInput.current?.click()}>
                 <Paperclip size={20} />
               </button>
@@ -348,7 +381,7 @@ export function ChatView({ chat, account }: { chat: ReturnType<typeof useChatSes
           ) : (
             <button
               className="send-button"
-              disabled={busy || (!input.trim() && !selectedFile) || loading || !canSend}
+              disabled={busy || (!input.trim() && selectedFiles.length === 0) || loading || !canSend}
               aria-label="Send message"
               type="submit"
             >
@@ -487,6 +520,21 @@ function TraceToggle({ turnId, openTraceId, setOpenTraceId, events, error }: {
   error?: string;
 }) {
   const open = openTraceId === turnId;
+  const visibleEvents: TraceEvent[] = [];
+  const stagePositions = new Map<string, number>();
+  for (const event of events) {
+    if (event.kind !== 'firewall_stage') {
+      visibleEvents.push(event);
+      continue;
+    }
+    const position = stagePositions.get(event.label);
+    if (position === undefined) {
+      stagePositions.set(event.label, visibleEvents.length);
+      visibleEvents.push(event);
+    } else {
+      visibleEvents[position] = event;
+    }
+  }
   return (
     <div className="chat-trace">
       <button type="button" className="chat-trace-toggle" aria-expanded={open} onClick={() => setOpenTraceId(open ? undefined : turnId)}>
@@ -496,7 +544,7 @@ function TraceToggle({ turnId, openTraceId, setOpenTraceId, events, error }: {
       {open && <div className="chat-trace-events" aria-live="polite">
         {events.length === 0 && !error && <p className="muted">Loading activity…</p>}
         {error && <p className="notice warn">Could not load activity: {error}</p>}
-        {events.map((event) => (
+        {visibleEvents.map((event) => (
           <div className={`chat-trace-event ${event.status}`} key={event.id}>
             <div className="chat-trace-heading"><span>{event.label}</span><small>{event.status === 'running' ? 'In progress' : event.status}</small></div>
             {event.input && <div className="chat-trace-detail"><strong>Input</strong><pre>{event.input}</pre></div>}

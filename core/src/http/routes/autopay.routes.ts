@@ -74,23 +74,33 @@ const handle = (fn: (req: Request, res: Response) => Promise<unknown> | unknown)
  *   POST /autopay/reveal   {challengeId, signature, passphrase} → the private key, once
  *   POST /autopay/withdraw {chainId, passphrase, to?}
  */
-export function autopayRoutes(deps: { readonly auth: Auth; readonly autopay: AutopayService }): Router {
+export function autopayRoutes(deps: { readonly auth: Auth; readonly autopay?: AutopayService }): Router {
   const router = Router();
   const user = authenticate(deps.auth, ['user']);
+  const service = (): AutopayService => {
+    if (!deps.autopay) throw new HttpError(503, 'AUTOPAY_DISABLED', 'Autopay is disabled on this server.');
+    return deps.autopay;
+  };
 
-  router.get('/', user, handle((req) => deps.autopay.status(actorOf(req), ChainId.parse(req.query['chainId']))));
-  router.post('/enable', user, validateBody(EnableSchema), handle((req) => deps.autopay.enable(actorOf(req), req.body)));
-  router.post('/disable', user, validateBody(ChainSchema), handle((req) => deps.autopay.disable(actorOf(req), req.body.chainId)));
+  router.get('/', user, handle((req) => {
+    const chainId = ChainId.parse(req.query['chainId']);
+    return deps.autopay ? { ...deps.autopay.status(actorOf(req), chainId), available: true } : {
+      available: false, enabled: false, chainId, address: null, hasPassphrase: false,
+      budgetWei: null, spentWei: null, remainingWei: null, maxTxWei: null, expiresAt: null,
+    };
+  }));
+  router.post('/enable', user, validateBody(EnableSchema), handle((req) => service().enable(actorOf(req), req.body)));
+  router.post('/disable', user, validateBody(ChainSchema), handle((req) => service().disable(actorOf(req), req.body.chainId)));
   router.get('/results', user, handle((req) => ({
-    results: deps.autopay.results(
+    results: service().results(
       actorOf(req),
       ChainId.parse(req.query['chainId']),
       z.coerce.number().int().min(1).max(50).default(20).parse(req.query['limit']),
     ),
   })));
-  router.get('/results/:ticketId', user, handle((req) => deps.autopay.result(actorOf(req), TicketId.parse(req.params['ticketId']))));
-  router.post('/reveal/challenge', user, validateBody(ChainSchema), handle((req) => deps.autopay.revealChallenge(actorOf(req), req.body.chainId)));
-  router.post('/reveal', user, validateBody(RevealSchema), handle((req) => deps.autopay.reveal(actorOf(req), req.body)));
-  router.post('/withdraw', user, validateBody(WithdrawSchema), handle((req) => deps.autopay.withdraw(actorOf(req), req.body)));
+  router.get('/results/:ticketId', user, handle((req) => service().result(actorOf(req), TicketId.parse(req.params['ticketId']))));
+  router.post('/reveal/challenge', user, validateBody(ChainSchema), handle((req) => service().revealChallenge(actorOf(req), req.body.chainId)));
+  router.post('/reveal', user, validateBody(RevealSchema), handle((req) => service().reveal(actorOf(req), req.body)));
+  router.post('/withdraw', user, validateBody(WithdrawSchema), handle((req) => service().withdraw(actorOf(req), req.body)));
   return router;
 }

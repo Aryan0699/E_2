@@ -1,3 +1,4 @@
+import { SimulateTransactionSchema, simulateTransaction } from "./mcp_tools/simulate_transaction.js";
 // registry.ts
 // Every tool the server exposes. To add a tool, add one defineTool(...) entry.
 
@@ -8,6 +9,7 @@ import { getSolCode, GetSolCodeSchema } from "./mcp_tools/get_sol_code.js";
 import { resolveMcp, ResolveMcpSchema } from "./mcp_tools/resolve.js";
 import { fiatFetch, FiatFetchSchema } from "./mcp_tools/fiat_fetch.js";
 import { lookupTokenMcp, LookupTokenSchema } from "./mcp_tools/lookup_token.js";
+import { swapTokens, SwapTokensSchema } from './mcp_tools/swap_tokens.js';
 import { referenceCalculator, ReferenceCalculatorSchema } from "./mcp_tools/reference_calculator.js";
 import { getAbi, GetAbiSchema } from "./mcp_tools/get_abi.js";
 import { readChain, ReadChainSchema, READ_CHAIN_DESCRIPTION } from "./mcp_tools/read_chain.js";
@@ -18,6 +20,12 @@ import { simulationResult, SimulationResultSchema } from "./mcp_tools/simulation
 import { executionTransactions, ExecutionTransactionsSchema } from "./mcp_tools/execution_transactions.js";
 
 export const tools: ToolDef[] = [
+  defineTool({
+    name: 'swap_tokens', usesDb: true,
+    description: 'Build and queue a Uniswap V3 exact-input single-hop swap using a live on-chain quote. Supply registered token symbols, amountIn as an exact decimal string or saved number reference, and optional slippageBps (default 50 = 0.5%, maximum 500). Supports ETH input and ERC-20 input/output; native ETH output and multi-hop are unsupported. Adds exact token approval first if required. Returns only a queue receipt in chat. After all builds call simulate_transaction({}); the existing host reviews and publishes eligible send requests. Never signs or broadcasts.',
+    inputSchema: SwapTokensSchema.shape,
+    handler: swapTokens,
+  }),
   defineTool({
     name: "build_txn",
     usesDb: true, // looks up or writes app data; aborts are recorded in tool_aborts
@@ -36,7 +44,8 @@ export const tools: ToolDef[] = [
       "Builds an unsigned Ethereum transaction that calls a smart contract function. " +
       "First call get_abi for the exact function name and types, then pass them here " +
       "with the argument values. 'to' is a 0x address or a registered reference. " +
-      "Returns JSON with 'to', 'data' and 'value'. Do NOT use for plain ETH transfers. " +
+      "Pass parameter_tags aligned with parameters: recipient_address, amount_transferred, maximum_amount_transferred, asset_address, spender_address, approval_amount, other. " +
+      "Returns JSON with 'to', 'data', 'value', and 'call'. Copy call unchanged into the proposal/simulation step. Quote integers inside JSON arrays/tuples. Do NOT use for plain ETH transfers. " +
       "Does not sign or broadcast.",
     inputSchema: BuildSmartTxnSchema.shape,
     handler: buildSmartTxn,
@@ -57,7 +66,7 @@ export const tools: ToolDef[] = [
     name: "resolve",
     usesDb: true, // looks up or writes app data; aborts are recorded in tool_aborts
     description:
-      "If a recipient is a contact name, <Placeholder_Contact_nameN>, or an ENS domain (*.eth or <Placeholder_Eth_nameN>), call resolve first. " +
+      "Resolve <PlaceholderContactNameN> contact references and ENS names with resolve. <PlaceholderNameN> is only a detected person name; ask the user for an ENS name or wallet address. " +
       "Pass that exact value in the name field, and optionally destination chainId. On SUCCESS, use the returned <Placeholder_Public_addressN> " +
       "in later tool calls. If the name is not found, ask the user for a wallet address or check the spelling.",
     inputSchema: ResolveMcpSchema.shape,
@@ -76,7 +85,7 @@ export const tools: ToolDef[] = [
     description:
       "Looks up the verified contract address and decimals of a well-known token by symbol and chain id " +
       "(e.g. USDC on 1 or 11155111). Use it for every token named by symbol instead of writing an address " +
-      "yourself. Returns JSON with 'address', 'decimals', 'chain_id'. Unknown tokens return ASSET_NOT_FOUND. Read-only.",
+      "yourself. Also resolves SWAPROUTER02, QUOTERV2, and UNISWAP_V3_FACTORY by chain; contract results omit decimals. Unknown entries return ASSET_NOT_FOUND. Read-only.",
     inputSchema: LookupTokenSchema.shape,
     handler: lookupTokenMcp,
   }),
@@ -129,6 +138,12 @@ export const tools: ToolDef[] = [
     handler: extract,
   }),
   defineTool({
+    name: "simulate_transaction", usesDb: true,
+    description: "Simulate prepared transactions without creating a wallet ticket. The reviewed chat host supplies the private queue.",
+    inputSchema: SimulateTransactionSchema.shape,
+    handler: (args, ctx) => simulateTransaction(args, ctx),
+  }),
+  defineTool({
     name: "propose_transaction",
     usesDb: true,
     description:
@@ -154,7 +169,7 @@ export const tools: ToolDef[] = [
     name: "simulation_result",
     description:
       "Looks up a stored simulation for this user: pass a simulationId from simulate_transaction or a ticketId " +
-      "from propose_transaction. kind is dry_run (never signable) or proposal (has a ticket: follow it with " +
+      "from propose_transaction. kind is dry_run (no ticket yet) or proposal (has a ticket: follow it with " +
       "execution_status). Omit simulationId to list the user's most recent simulations (limit, default 5). " +
       "Statuses and codes only. Read-only.",
     inputSchema: SimulationResultSchema.shape,

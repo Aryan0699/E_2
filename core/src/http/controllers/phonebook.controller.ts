@@ -7,22 +7,24 @@ export interface PhonebookControllerDeps {
   readonly phonebook: PhonebookService;
 }
 
-const name = z.string().trim().min(1).max(64);
+const name = z.string().transform((value) => value.normalize('NFKC').toLowerCase())
+  .pipe(z.string().min(1).max(64).refine((value) => !/\s/u.test(value), 'Whitespace is not allowed in names'));
 const address = z
   .string()
-  .trim()
+  .refine((value) => !/\s/u.test(value), 'Whitespace is not allowed in addresses')
   .refine((value) => isAddress(value, { strict: false }), 'must be a 0x address')
   .transform((value) => value.toLowerCase());
 
 /** Body of POST /add and PUT /update. */
 export const contactSchema = z.object({ name, address });
 /** Body of DELETE /delete. */
-export const deleteContactSchema = z.object({ name });
+// Existing contacts with spaces can still be removed after the new naming rule.
+export const deleteContactSchema = z.object({ name: z.string().min(1).max(64) });
 
 /** Body of POST /blocked */
 export const blockContactSchema = z.object({
   blockedAddress: address,
-  name: z.string().trim().max(64).optional(),
+  name: z.union([z.literal(''), name]).optional(),
 });
 
 /** Body of DELETE /blocked */

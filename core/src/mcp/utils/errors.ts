@@ -31,6 +31,13 @@ export type ErrorCategory =
   | "internal";      // 500: a bug or bad data on our side
 
 export const ERROR_CATALOG = {
+  INSUFFICIENT_FUNDS: { category: 'invalid_input', retryable: false,
+    hint: 'Explain the insufficient balance. Do not change the amount or execution wallet without user instruction.' },
+  AUTOPAY_SESSION_INVALID: {
+    category: "conflict",
+    retryable: false,
+    hint: "Tell the user this request needs an active Autopay session for its network. Do not switch execution wallets or rebuild unchanged transactions automatically.",
+  },
     RESULT_SAVE_FAILED: {
     category: "upstream_error",
     retryable: true,

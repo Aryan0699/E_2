@@ -5,7 +5,10 @@ import { sessionStore } from "../../auth/session";
 import type { SocketLike } from "../../realtime/socket";
 import { signInWithAccount } from "../accountSignIn";
 import { createLiveChatBackend, progressLabel } from "../backend";
+import type { ChatBackend } from "../backend";
+import { uploadChatFiles } from "../useChatSession";
 import { ChatRequestError, RealtimeClient } from "../../realtime/socket";
+import { setAutopaySessionId } from "../../autopay/sessionId";
 
 interface Sent {
   readonly id: string;
@@ -45,6 +48,42 @@ class FakeSocket implements SocketLike {
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 
+test('eight used slots reject three files before uploading; a two-file retry succeeds', async () => {
+  const uploads: string[] = [];
+  const files = [{ name: 'a.pdf' }, { name: 'b.pdf' }, { name: 'c.pdf' }] as File[];
+  const backend = {
+    uploadCapacity: async () => 2,
+    upload: async (_chat: string, _file: File) => {
+      const id = `upload-${uploads.length + 1}`;
+      uploads.push(id);
+      return id;
+    },
+  } as unknown as ChatBackend;
+  await assert.rejects(uploadChatFiles(backend, 'chat', files, new AbortController().signal), /Only 2 attachment slots/);
+  assert.deepEqual(uploads, []);
+  assert.deepEqual(await uploadChatFiles(backend, 'chat', files.slice(0, 2), new AbortController().signal),
+    ['upload-1', 'upload-2']);
+});
+
+test('a mid-batch upload failure releases earlier files before retry', async () => {
+  const pending = new Set<string>();
+  let attempts = 0;
+  const backend = {
+    uploadCapacity: async () => 3,
+    upload: async () => {
+      attempts++;
+      if (attempts === 3) throw new Error('upload failed');
+      const id = `upload-${attempts}`;
+      pending.add(id);
+      return id;
+    },
+    discardUpload: async (_chat: string, id: string) => { pending.delete(id); },
+  } as unknown as ChatBackend;
+  const files = [{}, {}, {}] as File[];
+  await assert.rejects(uploadChatFiles(backend, 'chat', files, new AbortController().signal), /upload failed/);
+  assert.equal(pending.size, 0);
+});
+
 test("deletion targets only the selected conversation and keeps transaction history", async () => {
   const session = vi.spyOn(sessionStore, "load").mockReturnValue({
     token: "test-token", address: "0x0000000000000000000000000000000000000001", chainId: 1,
@@ -63,7 +102,7 @@ test("deletion targets only the selected conversation and keeps transaction hist
   }
 });
 
-function setup() {
+function setup(events?: Parameters<typeof createLiveChatBackend>[2]) {
   const sockets: FakeSocket[] = [];
   const authLost: string[] = [];
   const chat = new RealtimeClient({
@@ -86,7 +125,7 @@ function setup() {
     await tick();
     return s;
   };
-  return { chat, sockets, authLost, connect, backend: createLiveChatBackend(chat) };
+  return { chat, sockets, authLost, connect, backend: createLiveChatBackend(chat, undefined, events) };
 }
 
 test("authenticates first, then routes replies to their request", async () => {
@@ -181,7 +220,7 @@ test("chat.send streams progress and ends with the answer (warning first if the 
   const sending = backend.send("c1", "balance?", { signal: new AbortController().signal, onProgress: (l) => labels.push(l) });
   const s = await connect();
   const req = s.last("chat.send");
-  assert.deepEqual(req.payload, { chatSessionId: "c1", text: "balance?" });
+  assert.deepEqual(req.payload, { chatSessionId: "c1", text: "balance?", executionMode: "wallet" });
   for (const m of [
     { type: "chat.accepted", turnId: "t", advancedMode: true },
     { type: "chat.status", turnId: "t", event: { type: "firewall" } },
@@ -195,6 +234,48 @@ test("chat.send streams progress and ends with the answer (warning first if the 
   assert.equal(reply!.turnId, 't');
   assert.equal(reply!.traceAvailable, true);
   assert.deepEqual(labels, ["Checking your message", "Step 1 of 2"]);
+});
+
+test('Autopay requires explicit opt-in for each request and reports its ticket mode', async () => {
+  const data = new Map<string, string>();
+  vi.stubGlobal('sessionStorage', {
+    getItem: (key: string) => data.get(key) ?? null,
+    setItem: (key: string, value: string) => data.set(key, value),
+    removeItem: (key: string) => data.delete(key),
+  });
+  const token = `aps_${'a'.repeat(43)}`;
+  try {
+    setAutopaySessionId(token);
+    let ticket: unknown;
+    const { backend, connect, chat } = setup({ onTicketReady: (...args) => { ticket = args; } });
+    const signal = new AbortController().signal;
+    const manual = backend.send('c1', 'send normally', { signal });
+    const socket = await connect();
+    const first = socket.last('chat.send');
+    assert.deepEqual(first.payload, { chatSessionId: 'c1', text: 'send normally', executionMode: 'wallet' });
+    socket.receive({ type: 'chat.answer', replyTo: first.id, text: 'Done' });
+    await manual;
+
+    const automatic = backend.send('c1', 'send automatically', {
+      signal, executionMode: 'autopay',
+    });
+    await tick();
+    const second = socket.last('chat.send');
+    assert.deepEqual(second.payload, { chatSessionId: 'c1', text: 'send automatically', executionMode: 'autopay', autopaySessionId: token });
+    socket.receive({ type: 'chat.status', replyTo: second.id, event: { type: 'ticket_ready', ticketId: 'ticket-auto', executionMode: 'autopay' } });
+    socket.receive({ type: 'chat.answer', replyTo: second.id, text: 'Sent through Autopay' });
+    await automatic;
+    assert.deepEqual(ticket, ['ticket-auto', 'c1', 'autopay']);
+
+    setAutopaySessionId(undefined);
+    const before = socket.sent.length;
+    await assert.rejects(backend.send('c1', 'send', { signal, executionMode: 'autopay' }),
+      (error) => error instanceof ChatRequestError && error.code === 'AUTOPAY_SESSION_REQUIRED');
+    assert.equal(socket.sent.length, before, 'missing authorization never reaches the server');
+    chat.close();
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });
 
 test('seed-word review sends the user decision for the same turn before the final reply', async () => {
@@ -366,4 +447,25 @@ test("reconnecting never replays a sent prompt", async () => {
   assert.equal(second.last("chat.send"), undefined);
   second.receive({ type: "chat.history.result", replyTo: second.last("chat.history").id, messages: [] });
   assert.deepEqual(await history, []);
+});
+
+
+test('reviewed preview and ticket events preserve the request conversation and ignore other requests', async () => {
+  const { chat, connect } = setup();
+  const previews: string[][] = [];
+  const tickets: string[][] = [];
+  const backend = createLiveChatBackend(chat, undefined, {
+    onSimulationReady: (id, chatId) => previews.push([id,chatId]),
+    onTicketReady: (id, chatId) => tickets.push([id,chatId]),
+  });
+  const pending = backend.send('preview-chat','Prepare transfers',{signal:new AbortController().signal});
+  const socket = await connect();
+  const request = socket.last('chat.send');
+  socket.receive({type:'chat.status',replyTo:'other-request',event:{type:'simulation_ready',simulationId:'wrong'}});
+  socket.receive({type:'chat.status',replyTo:request.id,event:{type:'simulation_ready',simulationId:'sim-preview'}});
+  socket.receive({type:'chat.status',replyTo:request.id,event:{type:'ticket_ready',ticketId:'ticket-preview'}});
+  socket.receive({type:'chat.answer',replyTo:request.id,text:'Prepared'});
+  await pending;
+  assert.deepEqual(previews,[['sim-preview','preview-chat']]);
+  assert.deepEqual(tickets,[['ticket-preview','preview-chat']]);
 });

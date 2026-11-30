@@ -47,6 +47,10 @@ export interface PolicyTask {
   readonly asset: PolicyAsset;
   /** Atomic units, encoded as an unsigned decimal string. */
   readonly amount: string;
+  /** Model-tagged recipients and token amounts, validated against the encoded call. */
+  readonly additionalRecipients?: readonly string[];
+  readonly additionalSpending?: readonly { readonly asset: PolicyAsset; readonly amount: string }[];
+  readonly approvals?: readonly { readonly asset: PolicyAsset; readonly amount: string }[];
   readonly autopay?: AutopayRequest;
 }
 

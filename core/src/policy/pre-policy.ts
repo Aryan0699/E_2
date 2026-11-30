@@ -44,21 +44,25 @@ export function evaluatePrePolicy(
       return fail(finding('DENY', 'INVALID_ACCOUNT_ADDRESS', 'The selected account must be a valid address.', task.taskId));
     }
 
-    const recipientFailure = checkRecipient(task.taskId, task.recipient, phoneBook);
-    if (recipientFailure) return fail(recipientFailure);
+    for (const recipient of [task.recipient, ...(task.additionalRecipients ?? [])]) {
+      const recipientFailure = checkRecipient(task.taskId, recipient, phoneBook);
+      if (recipientFailure) return fail(recipientFailure);
+    }
 
-    const transactionLimit = findTransactionLimit(task, user);
-    if (transactionLimit) {
-      const amount = parseUint(task.amount, 'task amount');
-      if (amount > parseUint(transactionLimit.amount, 'maximum transaction amount')) {
-        return fail(
-          finding(
-            'USER_APPROVAL',
-            'TRANSACTION_LIMIT_EXCEEDED',
-            'The transaction amount exceeds your configured per-transaction limit.',
-            task.taskId,
-          ),
-        );
+    for (const spending of [task, ...(task.additionalSpending ?? []), ...(task.approvals ?? [])]) {
+      const transactionLimit = findTransactionLimit({ ...task, ...spending }, user);
+      if (transactionLimit) {
+        const amount = parseUint(spending.amount, 'task amount');
+        if (amount > parseUint(transactionLimit.amount, 'maximum transaction amount')) {
+          return fail(
+            finding(
+              'USER_APPROVAL',
+              'TRANSACTION_LIMIT_EXCEEDED',
+              'The transaction amount exceeds your configured per-transaction limit.',
+              task.taskId,
+            ),
+          );
+        }
       }
     }
     // Autopay enforcement is inactive until autopay requests are carried through

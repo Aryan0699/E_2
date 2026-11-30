@@ -5,6 +5,8 @@ import type { ChatMessage, Clarification } from "../ports/state-store.js";
 import { SYSTEM_PROMPT } from "./prompt.js";
 import { object, PREPARE_TOOLS, safeTrace, turnTools, type Observation } from "./tools.js";
 import { errorFields, flowLog } from "../flow-log.js";
+import type { TransactionWorkflow } from '../../../../core/src/transactions/intent-review.js';
+import { createIntentReviewer } from './reviewer.js';
 
 export interface WalletInput {
   request: string;
@@ -12,6 +14,8 @@ export interface WalletInput {
   clarifications: Clarification[];
   host: ChatHost;
   options: ChatTurnOptions;
+  /** Logical agent_runs task, retained when clarification spans chat turns. */
+  taskId?: string;
 }
 export interface WalletResult { status: "completed" | "failed" | "waiting" | "cancelled"; text: string }
 export interface WalletAgent { execute(input: WalletInput): Promise<WalletResult> }
@@ -26,6 +30,7 @@ export function modelInput(input: WalletInput): AgentInputItem[] {
   const context = {
     connectedWallet: host.walletAddress ? "<ConnectedWallet>" : null,
     connectedChainId: host.walletChainId ?? null,
+    executionMode: host.executionMode ?? 'wallet',
     allowedChains: host.allowedChains ?? [],
   };
   return [
@@ -57,39 +62,53 @@ export function modelTraceSummary(input: WalletInput): string {
 export function receiptResult(observations: Observation[]): WalletResult | null {
   const prepared = observations.filter((o) => PREPARE_TOOLS.has(o.tool));
   if (!prepared.length) return null;
-  const proposal = prepared.find((o) => o.tool === "propose_transaction" && object(o.result).status === "awaiting_signature");
+  const proposal = prepared.find((o) => ["propose_transaction", 'execute_txn'].includes(o.tool) && object(o.result).status === "awaiting_signature");
   const latest = proposal ?? prepared.at(-1)!;
   const r = object(latest.result);
-  if (!latest.failed && latest.tool === "propose_transaction" && r.status === "awaiting_signature" && typeof r.ticketId === "string" && r.ticketId) {
-    // when the llm should stop and the what chat showa after the backend return 
-    const simulation = object(r.simulation); 
-    const original = Array.isArray(r.originalOutcomes) ? r.originalOutcomes : undefined; // all pass + fail 
-    const steps = (original ?? (Array.isArray(simulation.steps) ? simulation.steps : [])).map(object);
-    const lines: string[] = []; // per step message 
-    const continuing: number[] = []; // successfull steps 
-    for (const step of steps) {
-      const index = original ? step.step : step.stepIndex;
-      if (typeof index !== "number" || !Number.isSafeInteger(index) || index < 1) continue;
-      const eligible = step.status === "success" && (!original || typeof step.executableStep === "number");
-      if (eligible) continuing.push(index);
-      const outcome = step.status === "success" ? (eligible ? "passed" : "passed, excluded from wallet review")
-        : step.status === "not_run" ? "not simulated" : "failed";
-      lines.push(`Step ${index}: ${outcome}${typeof step.reasonCode === "string" ? ` (${step.reasonCode.replaceAll("_", " ")})` : ""}`);
-    }
-    if (continuing.length) {
-      const label = continuing.length === 1 ? "step" : "steps";
-      lines.push(`Continuing with ${label} ${continuing.join(", ")} for wallet confirmation.`);
-    }
-    if (simulation.balanceChangesExplained === false) lines.push("Review warning: the simulation could not verify all balance changes.");
-    lines.push(`Transaction proposal ready for review in Activity. Approve and sign in your wallet; nothing has been sent.\nTicket: ${r.ticketId}`);
-    return { status: "completed", text: lines.join("\n") };
+  const swapTerms = Array.isArray(r.swapSlippageBps) && r.swapSlippageBps.length ? `\nSwap slippage limit: ${r.swapSlippageBps.map((bps) => `${Number(bps) / 100}% (${bps} bps)`).join(', ')}. The quoted minimum output is enforced on-chain.` : '';
+  const warnings = Array.isArray(object(r.review).warnings) ? '\n' + (object(r.review).warnings as string[]).join('\n') : '';
+  const simulation = object(r.simulation);
+  const original = Array.isArray(r.originalOutcomes) ? r.originalOutcomes : undefined; // all pass + fail
+  const steps = (original ?? (Array.isArray(simulation.steps) ? simulation.steps : [])).map(object);
+  const lines: string[] = []; // per step message
+  const continuing: number[] = []; // successfull steps
+  for (const step of steps) {
+    const index = original ? step.step : step.stepIndex;
+    if (typeof index !== "number" || !Number.isSafeInteger(index) || index < 1) continue;
+    const eligible = step.status === "success" && (!original || typeof step.executableStep === "number");
+    if (eligible) continuing.push(index);
+    const outcome = step.status === "success" ? (eligible ? "passed" : "passed, excluded from wallet review")
+    : step.status === "not_run" ? "not simulated" : "failed";
+    lines.push(`Step ${index}: ${outcome}${typeof step.reasonCode === "string" ? ` (${step.reasonCode.replaceAll("_", " ")})` : ""}`);
+  }
+  if (continuing.length) {
+    const label = continuing.length === 1 ? "step" : "steps";
+    lines.push(`Continuing with ${label} ${continuing.join(", ")} for wallet confirmation.`);
+  }
+  if (simulation.balanceChangesExplained === false) lines.push("Review warning: the simulation could not verify all balance changes.");
+  const outcomeText = lines.length ? `\n${lines.join("\n")}` : "";
+  const dropped = Array.isArray(r.droppedSteps) && r.droppedSteps.length
+    ? `\nDropped steps: ${JSON.stringify(r.droppedSteps)}` : "";
+  if (!latest.failed && ["propose_transaction", 'execute_txn'].includes(latest.tool) && typeof r.ticketId === "string" && r.ticketId) {
+    if (latest.tool === 'execute_txn') return { status: 'completed', text: `Transaction checks and intent review passed. Follow the transaction panel for wallet confirmations and live execution status.\nTicket: ${r.ticketId}${dropped}${outcomeText}${warnings}${swapTerms}` };
+    return { status: "completed", text: `Transaction proposal ready for review in Activity. Approve and sign in your wallet; nothing has been sent.\nTicket: ${r.ticketId}${dropped}${outcomeText}${warnings}${swapTerms}` };
+  }
+  if (r.status === 'review_complete') {
+    const review = object(r.review);
+    const findings = [...(Array.isArray(review.findings) ? review.findings : []), ...(Array.isArray(review.warnings) ? review.warnings : [])].join('\n');
+    if (review.decision === 'rebuild_required' || review.decision === 'needs_builder') return null;
+    if (review.decision === 'stop' || review.decision === 'cannot_proceed') return { status: 'failed', text: findings || 'The request does not satisfy your stated conditions. Nothing was proposed.' };
+    if (review.decision === 'approve' && review.mode === 'dry_run') return { status: 'completed', text: `Dry-run preparation and intent review completed. Nothing was proposed or sent.\nOutcome: ${String(r.preparationStatus)}${r.reasonCode ? ` (${String(r.reasonCode)})` : ''}. Eligible transactions: ${Number(r.executableCount)}.\nSimulation: ${String(r.simulationId)}${r.maximumGasCostWei ? `\nMaximum simulated gas cost: ${String(r.maximumGasCostWei)} wei.` : ''}${dropped}${findings ? `\n${findings}` : ''}${swapTerms}` };
+    if (review.decision === 'approve') return { status: 'failed', text: Number(r.executableCount) > 0
+      ? 'Intent review passed, but no execution ticket was created. Nothing was sent.'
+      : `No transactions are eligible for execution (${String(r.reasonCode ?? r.preparationStatus)}). Nothing was proposed.${dropped}` };
   }
   if (!latest.failed && latest.tool === "propose_transaction" && r.status === "simulation_passed" && typeof r.simulationId === "string") {
     const headline = Array.isArray(r.originalOutcomes) ? "Dry run completed with excluded steps." : "Dry run passed.";
     return { status: "completed", text: `${headline} Nothing was proposed or sent.\nSimulation: ${r.simulationId}\n${JSON.stringify(r.originalOutcomes ?? r.simulation ?? {})}` };
   }
   const reason = object(r.error).code ?? r.reasonCode ?? r.errorCode ?? r.status ?? "UNKNOWN_OUTCOME";
-  if (reason === "delegated_replay_effects_unverified") {  
+  if (reason === "delegated_replay_effects_unverified") {
     const step = typeof r.stepIndex === "number" ? `Step ${r.stepIndex}` : "The delegated transfer";
     return {
       status: "failed",
@@ -135,6 +154,8 @@ export type Invoke = (agent: Agent, input: AgentInputItem[], options: {
 
 export function createWalletAgent(opts: {
   model: string; maxTurns: number; maxTokensPerTurn?: number; server: MCPServer; references: ReferenceGate; allowedTools: readonly string[]; invoke?: Invoke;
+  workflowFor?(input: WalletInput): TransactionWorkflow;
+  reviewInvoke?: Invoke;
 }): WalletAgent {
   return {
     async execute(input) {
@@ -144,34 +165,44 @@ export function createWalletAgent(opts: {
       // Own controller so the token budget can stop the run; caller cancellation still propagates.
       const controller = new AbortController();
       const signal = controller.signal;
+      const cancel = () => controller.abort();
       if (callerSignal.aborted) controller.abort();
-      else callerSignal.addEventListener("abort", () => controller.abort(), { once: true });
+      else callerSignal.addEventListener("abort", cancel, { once: true });
       // Tools in call order, failed ones marked with "!", e.g. "resolve,propose_transaction!".
       const toolNames = () => observations.map((o) => o.tool + (o.failed ? "!" : "")).join(",") || "none";
       let usage: Usage | undefined;
+      let reviewTokens = 0;
       let overBudget = false;
       const budget = opts.maxTokensPerTurn ?? Infinity;
+      const maxTurns = opts.maxTurns * (opts.workflowFor ? 4 : 1);
       const usageFields = () => ({
         requests: usage?.requests ?? 0, inTokens: usage?.inputTokens ?? 0,
-        outTokens: usage?.outputTokens ?? 0, totalTokens: usage?.totalTokens ?? 0,
+        outTokens: usage?.outputTokens ?? 0, reviewTokens, totalTokens: (usage?.totalTokens ?? 0) + reviewTokens,
       });
       const track = (ctx: { usage: Usage }) => {
         usage = ctx.usage;
-        if (!overBudget && usage.totalTokens > budget) {
+        if (!overBudget && usage.totalTokens + reviewTokens > budget) {
           overBudget = true;
           flowLog("minimal-wallet", input.host, "budget.exceeded", { ...usageFields(), limit: budget });
           controller.abort();
         }
       };
+      const review = createIntentReviewer({ model: opts.model, references: opts.references, invoke: opts.reviewInvoke,
+        accountTokens: (delta) => { reviewTokens += delta; if (usage) track({ usage }); else if (reviewTokens > budget) { overBudget = true; controller.abort(); } },
+      });
       const server = turnTools({
-        ...opts, host: input.host, observations,
+        ...opts, host: input.host, observations, signal,
+        workflowFor: opts.workflowFor ? (host) => opts.workflowFor!({ ...input, host }) : undefined, request: input.request, clarifications: input.clarifications,
+        review: (packet) => { onEvent({ type: 'reviewing' }); return review(packet, input.host, signal); },
+        onSimulation: (simulationId) => onEvent({ type: 'simulation_ready', simulationId }),
+        onTicket: (ticketId, executionMode) => onEvent({ type: 'ticket_ready', ticketId, executionMode }),
         onStart: () => onEvent({ type: "step", index: 0, total: 1, state: "started" }),
         onEnd: (failed) => onEvent({ type: "step", index: 0, total: 1, state: failed ? "failed" : "succeeded" }),
         onTrace: (details) => onEvent({ type: 'trace', details }),
       });
-      const agent = new Agent({ // stoping the tool call here 
+      const agent = new Agent({ // stoping the tool call here
         name: "Wallet", model: opts.model, instructions: SYSTEM_PROMPT, mcpServers: [server],
-        toolUseBehavior: { stopAtToolNames: ["propose_transaction"] }, // specific stop 
+        toolUseBehavior: { stopAtToolNames: ["propose_transaction"] }, // specific stop
       });
       // Usage is only observable between model calls (tool boundaries and the final answer).
       agent.on("agent_tool_start", track);
@@ -179,16 +210,17 @@ export function createWalletAgent(opts: {
       agent.on("agent_end", track);
       const budgetResult = () => ({
         status: "failed" as const,
-        text: `Stopped: this request used ${usage?.totalTokens ?? 0} tokens, over the per-turn limit of ${budget}. Check Activity before retrying any transaction.`,
+        text: `Stopped: this request used ${(usage?.totalTokens ?? 0) + reviewTokens} tokens, over the per-turn limit of ${budget}. Check Activity before retrying any transaction.`,
       });
       onEvent({ type: "planning" });
       onEvent({ type: "planned", steps: 1 });
       const modelItems = modelInput(input);
       onEvent({ type: 'trace', details: { kind: 'model', label: 'Model input summary', status: 'running', input: modelTraceSummary(input) } });
       try {
-        flowLog("minimal-wallet", input.host, "model.start", { model: opts.model, history: input.history.length, clarifications: input.clarifications.length, maxTurns: opts.maxTurns });
+        flowLog("minimal-wallet", input.host, "model.start", { model: opts.model, history: input.history.length, clarifications: input.clarifications.length, maxTurns });
         const invoke: Invoke = opts.invoke ?? (async (a, i, o) => run(a, i, o));
-        const result = await invoke(agent, modelItems, { maxTurns: opts.maxTurns, signal, context: input.host });
+        const result = await invoke(agent, modelItems, { maxTurns, signal, context: input.host });
+        console.log("Wallet agent result:", result);
         if (overBudget) return receiptResult(observations) ?? budgetResult();
         if (signal.aborted) return { status: "cancelled", text: "Stopped. Check Activity before retrying any transaction." };
         onEvent({ type: "answering" });
@@ -205,7 +237,8 @@ export function createWalletAgent(opts: {
         // Never automatically repeat a run after tools might have acted.
         return receiptResult(observations) ?? { status: "failed", text: "The agent could not finish this request. Check the model configuration and try again." };
       } finally {
-        server.clearBuffer();
+        server.dispose();
+        callerSignal.removeEventListener("abort", cancel);
       }
     },
   };

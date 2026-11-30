@@ -27,6 +27,8 @@ export const SELF_RESOLVING_TOOLS: ReadonlySet<string> = new Set(["reference_cal
 
 /** What travels with a call: who is calling, and which turn (the trace id). */
 interface CallHost {
+  readonly executionMode?: 'wallet' | 'autopay';
+  readonly autopaySessionRef?: string;
   readonly userId: string;
   readonly chatSessionId: string;
   readonly walletAddress?: string;
@@ -39,6 +41,8 @@ function hostMeta(ctx: MCPToolMetaContext): Record<string, unknown> | null {
   const host = ctx.runContext.context as Partial<ChatHost> | undefined;
   if (!host?.userId || !host.chatSessionId) return null;
   const call: CallHost = {
+    ...(host.executionMode ? { executionMode: host.executionMode } : {}),
+    ...(host.autopaySessionRef ? { autopaySessionRef: host.autopaySessionRef } : {}),
     userId: host.userId,
     chatSessionId: host.chatSessionId,
     ...(host.walletAddress ? { walletAddress: host.walletAddress } : {}),
@@ -124,7 +128,7 @@ export function coerceNumbers(value: unknown, schema: unknown): unknown {
 
 function scopeFrom(meta: Record<string, unknown> | null | undefined): ChatScope | null {
   const host = meta?.[HOST_KEY] as Partial<ChatHost> | undefined;
-  return host?.userId && host.chatSessionId ? { userId: host.userId, chatSessionId: host.chatSessionId } : null;
+  return host?.userId && host.chatSessionId ? { userId: host.userId, chatSessionId: host.chatSessionId, ...(host.executionMode ? { executionMode: host.executionMode } : {}), ...(host.autopaySessionRef ? { autopaySessionRef: host.autopaySessionRef } : {}) } : null;
 }
 
 export function withReferenceGate(inner: MCPServer, gate: ReferenceGate): MCPServer {

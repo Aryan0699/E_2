@@ -9,6 +9,28 @@ import { ApiError } from "../../services/apiClient";
 // A draft stays out of history until the first prompt needs a server chat ID.
 const draft: Conversation = { id: "", title: "New conversation", messages: [] };
 
+/** Upload a turn's files as a group: a failed attempt must not use chat attachment slots. */
+export async function uploadChatFiles(backend: ChatBackend, chatId: string, files: readonly File[], signal: AbortSignal): Promise<string[]> {
+  if (!backend.upload) throw new Error("Attachments are unavailable");
+  const ids: string[] = [];
+  try {
+    if (backend.uploadCapacity) {
+      const remaining = await backend.uploadCapacity(chatId);
+      if (files.length > remaining) {
+        throw new Error(`Only ${remaining} attachment slot${remaining === 1 ? "" : "s"} remain in this chat`);
+      }
+    }
+    for (const file of files) ids.push(await backend.upload(chatId, file, signal));
+    signal.throwIfAborted();
+    return ids;
+  } catch (error) {
+    if (backend.discardUpload) {
+      await Promise.allSettled(ids.map((id) => backend.discardUpload!(chatId, id)));
+    }
+    throw error;
+  }
+}
+
 export function useChatSession(backend: ChatBackend, visible: boolean) {
   const { route } = useApp();
   const [conversations, setConversations] = useState<Conversation[]>([]),
@@ -18,8 +40,10 @@ export function useChatSession(backend: ChatBackend, visible: boolean) {
     }),
     [loading, setLoading] = useState(true),
     [error, setError] = useState(""),
-    [failed, setFailed] = useState<{ text: string; chatId: string; file?: File }>(),
+    [failed, setFailed] = useState<{ text: string; chatId: string; files?: File[]; executionMode?: 'wallet' | 'autopay' }>(),
     [pending, setPending] = useState<{ chatId: string; controller: AbortController; progress: string; turnId?: string; traceAvailable?: boolean }>();
+  const [autopayEnabled, setAutopayEnabled] = useState(false);
+  useEffect(() => { setAutopayEnabled(false); }, [current]);
   const [seedReview, setSeedReview] = useState<{ chatId: string; count: number; respond: (approved: boolean) => void }>();
   const seedReviewRef = useRef<{ respond: (approved: boolean) => void } | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -184,11 +208,13 @@ export function useChatSession(backend: ChatBackend, visible: boolean) {
       setDeleting(false);
     }
   }
-  async function send(text: string, retry: boolean, file?: File | null) {
-    const trimmed = text.trim() || (file ? "Summarize this attachment." : "");
+  async function send(text: string, retry: boolean, files?: File[] | File | null) {
+    const fileList = Array.isArray(files) ? files : files ? [files] : [];
+    const trimmed = text.trim() || (fileList.length > 0 ? "Summarize this attachment." : "");
     if (!trimmed || active.current || deleteInFlight.current || !canSend) return;
     const controller = new AbortController();
     active.current = controller;
+    const executionMode = retry && failed?.chatId === current ? failed.executionMode ?? 'wallet' : autopayEnabled ? 'autopay' : 'wallet';
     setPending({ chatId: current, controller, progress: "" });
     setError("");
     setFailed(undefined);
@@ -233,21 +259,20 @@ export function useChatSession(backend: ChatBackend, visible: boolean) {
         );
       }
 
-      let uploadId: string | undefined;
-      if (file && backend.upload) {
-        setProgress("Uploading attachment");
+      let uploadIds: string[] = [];
+      if (fileList.length > 0 && backend.upload) {
+        setProgress(fileList.length > 1 ? "Uploading attachments" : "Uploading attachment");
         upload.current = controller;
         try {
-          uploadId = await backend.upload(chatId, file, signal);
+          uploadIds = await uploadChatFiles(backend, chatId, fileList, signal);
         } finally {
           upload.current = null;
         }
-        signal.throwIfAborted();
       }
       if (!alive.current) return;
       const messages = await backend.send(chatId, trimmed, {
-        signal,
-        ...(uploadId ? { uploadId } : {}),
+        signal, executionMode,
+        ...(uploadIds.length > 0 ? { uploadIds } : {}),
         onProgress: setProgress,
         onAccepted: (turnId, traceAvailable) => setPending((value) =>
           value?.controller === controller ? { ...value, turnId, traceAvailable } : value,
@@ -268,6 +293,7 @@ export function useChatSession(backend: ChatBackend, visible: boolean) {
         }),
       });
       const assistantMessages = messages.filter((m) => m.role !== "user");
+      setAutopayEnabled(executionMode === 'autopay' && assistantMessages.some((message) => message.content.some((part) => part.kind === "clarification")));
       setConversations((list) =>
         list.map((c) =>
           c.id === chatId
@@ -282,10 +308,11 @@ export function useChatSession(backend: ChatBackend, visible: boolean) {
       setError("");
       return true;
     } catch (e) {
+      setAutopayEnabled(false);
       if ((e as Error).name !== "AbortError") {
         setError((e as Error).message);
         if (!(e instanceof ChatRequestError) || e.code !== "DELIVERY_UNKNOWN") {
-          setFailed({ text, chatId, ...(file ? { file } : {}) });
+          setFailed({ text, chatId, executionMode, ...(fileList.length > 0 ? { files: fileList } : {}) });
         }
       }
     } finally {
@@ -313,6 +340,7 @@ export function useChatSession(backend: ChatBackend, visible: boolean) {
   }
 
   return {
+    autopayEnabled, setAutopayEnabled, supportsAutopay: !!backend.supportsAutopay,
     conversations, conversation, current, setCurrent, loading, busy, canSend, supportsUpload: !!backend.upload,
     backend, pending, seedReview, error, setError, failed, setFailed, load, refresh, newChat, send, deleteChat, deleting, renameChat,
   };

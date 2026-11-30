@@ -25,3 +25,6 @@ export {
 export type { VerifierChainClient, ViemVerifierOptions } from './viem-verifier.js';
 export { recordPreparedRun } from './record-prepared-run.js';
 export type { RecordPreparedRunInput } from './record-prepared-run.js';
+
+export { createExecutionRuntime } from './execution.runtime.js';
+export { StepWatcher } from './step-watcher.js';

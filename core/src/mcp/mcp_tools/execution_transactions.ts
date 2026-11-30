@@ -18,7 +18,7 @@ export type ExecutionTransactionsInput = z.infer<typeof ExecutionTransactionsSch
  * not_sent: the user's wallet has not sent this step yet. submitted: sent, waiting for the chain.
  * confirmed / reverted: final on chain. mismatch: the wallet sent something other than what was checked.
  */
-export type TransactionState = "not_sent" | "submitted" | "confirmed" | "reverted" | "mismatch" | "unknown";
+export type TransactionState = "not_sent" | "awaiting_wallet" | "skipped" | "failed" | "submitted" | "confirmed" | "reverted" | "mismatch" | "unknown";
 
 export interface ExecutionTransactionView {
   readonly stepIndex: number;
@@ -37,7 +37,7 @@ export interface ExecutionTransactionsRuntime {
   getContext(): Promise<HostContext> | HostContext;
 }
 
-const KNOWN: ReadonlySet<string> = new Set(["submitted", "confirmed", "reverted", "mismatch"]);
+const KNOWN: ReadonlySet<string> = new Set(["awaiting_wallet", "skipped", "failed", "submitted", "confirmed", "reverted", "mismatch"]);
 const MAX_STEPS = 10;
 
 let runtime: ExecutionTransactionsRuntime | undefined;

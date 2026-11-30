@@ -69,14 +69,17 @@ export function TransactionSteps({ ticket, records, waitingForWalletStep }: {
                   {isApproval && <>Set {asset} allowance to {description.unlimited ? 'unlimited' : requestedAmount} for <code>{shortAddress(description.spender)}</code></>}
                   {description.kind === 'weth_deposit' && <>Wrap {requestedAmount} into WETH</>}
                   {description.kind === 'weth_withdraw' && <>Unwrap {requestedAmount} into ETH</>}
+                  {description.kind === 'token_swap' && <>Swap {requestedAmount} {description.inputSymbol ?? shortAddress(description.tokenIn)} for at least {compactAmount(description.minimumOutput)} {description.outputSymbol ?? shortAddress(description.tokenOut)}</>}
                   {simulated && <small className={`simulation-status ${failedSimulation ? 'warn' : 'muted'}`}>
                     {simulationLabels[simulated.status] ?? simulated.status}
                   </small>}
                   {original && original.step !== request.stepIndex && <small className="muted"> · Original step {original.step}</small>}
                 </summary>
                 {isApproval && <p className={description.unlimited ? 'warn' : 'muted'}>
-                  {description.unlimited ? 'This grants the spender an unlimited token allowance.' : 'This sets a spending permission.'}
+                  {/^0(?: units)?$/.test(description.amount) ? 'This revokes the spending permission after confirmation. Network gas is still charged.' : description.unlimited ? 'This grants the spender an unlimited token allowance.' : 'This sets a spending permission.'}
                 </p>}
+                {!!request.dependsOn?.length && <p className="muted">Waits for confirmation of step {request.dependsOn.join(', ')}. If a prerequisite is rejected or fails, this step is skipped.</p>}
+                {description.kind === 'token_swap' && <p className="muted">Minimum output is fixed by the reviewed quote and enforced on-chain. Recipient: <code>{shortAddress(description.recipient)}</code>.</p>}
                 {showMovements && (
                   <div className="transfer-evidence">
                     <strong>Asset movements reported by logs</strong>
@@ -130,7 +133,7 @@ export function TransactionSteps({ ticket, records, waitingForWalletStep }: {
                 </details>
               </details>
               {failedSimulation && simulated.reasonCode && <p className="warn step-status">{reasonText(simulated.reasonCode)}</p>}
-              <StepState record={record} done={request.stepIndex <= ticket.executedSteps} terminal={terminal}
+              <StepState record={record} done={record?.status === 'confirmed'} terminal={terminal}
                 waitingForWallet={waitingForWalletStep === request.stepIndex} />
             </li>
           );
@@ -171,6 +174,9 @@ function StepState({ record, done, waitingForWallet, terminal }: {
 }) {
   if (!record) return <div className="muted step-status">{done ? 'Confirmed' : terminal ? 'Not sent' : 'Not sent yet'}</div>;
   const label = {
+    prepared: 'Not sent yet',
+    skipped: 'Skipped — not sent',
+    failed: 'Failed',
     claiming: terminal ? 'Not sent' : 'Preparing wallet request',
     signing: terminal ? 'Broadcast unconfirmed' : waitingForWallet ? 'Waiting for wallet confirmation…' : 'Broadcast status uncertain — check your wallet activity',
     submitted: 'Sent, waiting for the chain…',

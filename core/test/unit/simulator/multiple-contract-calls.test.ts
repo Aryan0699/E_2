@@ -340,7 +340,7 @@ test('multiple contract calls: intermediate step revert marks subsequent contrac
   assert.equal(result.steps.length, 3);
   assert.equal(result.steps[0]?.status, 'success');
   assert.equal(result.steps[1]?.status, 'reverted');
-  assert.equal(result.steps[1]?.reasonCode, 'token_refused');
+  assert.equal(result.steps[1]?.reasonCode, 'contract_reverted');
   assert.equal(result.steps[2]?.status, 'not_run');
 
   // Only 2 transactions were sent on chain; 3rd was skipped
@@ -366,7 +366,7 @@ test('multiple contract calls: intermediate step revert marks subsequent contrac
   assert.equal(report.steps[2]?.estimatedGasCost, '0');
 });
 
-test('multiple contract calls: pure contract calls without unexpected token movements report balancesExplained as true', () => {
+test('multiple contract calls: arbitrary contract calls disclose unverified effects despite balanced native totals', () => {
   const intent = ExecutionIntentSchema.parse({
     version: '1',
     requestId: 'multi-call-pure-1',
@@ -443,7 +443,8 @@ test('multiple contract calls: pure contract calls without unexpected token move
   });
 
   assert.equal(report.steps.length, 2);
-  assert.equal(report.checks.balanceChangesExplained, true);
+  assert.equal(report.checks.balanceChangesExplained, false);
+  assert.ok(report.notices.includes('contract_effects_not_fully_checked'));
   assert.equal(report.accountState.native.change, '-140000');
   assert.equal(report.gas.estimated, '140000');
   assert.equal(report.gas.maximum, '270000'); // (50k + 40k) * 3

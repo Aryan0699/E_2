@@ -18,6 +18,7 @@ BLOCK_REASONS = {
     'JWT_CREDENTIAL': 'A JSON Web Token credential was detected.',
     'PASSWORD_ASSIGNMENT': 'A password or passphrase assignment was detected.',
     'PRIVATE_OR_AMBIGUOUS_HEX': 'A private-key-shaped or ambiguous hexadecimal value was detected.',
+    'CONNECTED_WALLET_PRIVATE_KEY': 'This value matches the connected wallet’s private key. Remove it from your message.',
     'KEYSTORE_JSON': 'A wallet keystore object was detected.',
     'INJECTION_BLOCK': 'The prompt exceeded the configured prompt-injection blocking threshold.',
     'MODEL_LOAD_TIMEOUT': 'The local security classifier could not load within the allowed time.',

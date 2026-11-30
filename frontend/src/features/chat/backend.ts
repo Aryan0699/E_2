@@ -5,6 +5,7 @@ import { ChatRequestError, type RealtimeClient, type ServerMessage } from "../re
 
 /** What the chat page needs from a backend (the API host over its WebSocket; stubs in tests). */
 export interface ChatBackend {
+  readonly supportsAutopay?: boolean;
   list(): Promise<Conversation[]>;
   create(): Promise<Conversation>;
   delete(conversationId: string): Promise<void>;
@@ -15,11 +16,13 @@ export interface ChatBackend {
   setAdvancedMode?(enabled: boolean): Promise<boolean>;
   watchTrace?(conversationId: string, turnId: string, onEvent: (event: TraceEvent) => void): Promise<() => void>;
   upload?(conversationId: string, file: File, signal: AbortSignal): Promise<string>;
+  uploadCapacity?(conversationId: string): Promise<number>;
+  discardUpload?(conversationId: string, uploadId: string): Promise<void>;
   /** Sends one message; resolves with the new messages (the user's, then the reply). Abort = stop the reply. */
   send(
     conversationId: string,
     text: string,
-    options: { signal: AbortSignal; uploadId?: string; onProgress?: (label: string) => void;
+    options: { signal: AbortSignal; executionMode?: 'wallet' | 'autopay'; uploadId?: string; uploadIds?: readonly string[]; onProgress?: (label: string) => void;
       onAccepted?: (turnId: string, traceAvailable: boolean) => void;
       onSeedReview?: (seedWordCount: number) => Promise<boolean> },
   ): Promise<Message[]>;
@@ -55,6 +58,8 @@ export function progressLabel(event: Record<string, unknown>): string | undefine
       return Number(event["steps"]) > 0 ? `Planned ${event["steps"]} step(s)` : "Writing the answer";
     case "step":
       return `Step ${Number(event["index"]) + 1} of ${event["total"]}${event["state"] === "started" ? "" : event["state"] === "failed" ? " failed" : " done"}`;
+    case "reviewing":
+      return "Reviewing transaction intent";
     case "answering":
       return "Writing the answer";
     case "resumed":
@@ -90,9 +95,16 @@ function replyContent(final: ServerMessage, warning: string | undefined): Messag
 }
 
 /** The API host over the WebSocket (VITE_CHAT_MODE=live). Every call is scoped to the signed-in user by the server. */
-export function createLiveChatBackend(socket: Pick<RealtimeClient, "request" | "onPush" | "onConnection" | "connected">, upload?: ChatBackend["upload"]): ChatBackend {
+export function createLiveChatBackend(
+  socket: Pick<RealtimeClient, "request" | "onPush" | "onConnection" | "connected">,
+  upload?: ChatBackend["upload"],
+  uploadManagement?: Pick<ChatBackend, "uploadCapacity" | "discardUpload"> & { onTicketReady?: (id: string, chatId: string, mode: 'wallet' | 'autopay') => void; onSimulationReady?: (id: string, chatId: string) => void },
+): ChatBackend {
+  const events = uploadManagement;
   return {
+    supportsAutopay: true,
     ...(upload ? { upload } : {}),
+    ...uploadManagement,
     async advancedMode() {
       const reply = await socket.request('chat.settings.get', {});
       return reply['advancedMode'] === true;
@@ -172,7 +184,7 @@ export function createLiveChatBackend(socket: Pick<RealtimeClient, "request" | "
       return messages.map((m) => message(m.role, [{ kind: "text", text: m.content }], m.createdAt, m.turnId, m.traceAvailable));
     },
 
-    async send(conversationId, text, { signal, onProgress, onAccepted, onSeedReview, uploadId }) {
+    async send(conversationId, text, { signal, onProgress, onAccepted, onSeedReview, uploadId, uploadIds, executionMode = 'wallet' }) {
       const user = message("user", [{ kind: "text", text }]);
       let warning: string | undefined;
       let turnId: string | undefined;
@@ -188,10 +200,12 @@ export function createLiveChatBackend(socket: Pick<RealtimeClient, "request" | "
       signal.throwIfAborted();
       signal.addEventListener("abort", stop, { once: true });
       try {
-        const autopaySessionId = getAutopaySessionId();
+        const autopaySessionId = executionMode === 'autopay' ? getAutopaySessionId() : undefined;
+        if (executionMode === 'autopay' && !autopaySessionId) throw new ChatRequestError('AUTOPAY_SESSION_REQUIRED', 'Enable Autopay in Permissions before using it for this request.');
+        const attachmentPayload = uploadIds?.length ? { uploadIds } : uploadId ? { uploadId } : {};
         const final = await socket.request(
           "chat.send",
-          { chatSessionId: conversationId, text, ...(uploadId ? { uploadId } : {}), ...(autopaySessionId ? { autopaySessionId } : {}) },
+          { chatSessionId: conversationId, text, executionMode, ...attachmentPayload, ...(autopaySessionId ? { autopaySessionId } : {}) },
           {
             isFinal: (m) => FINAL.has(m.type),
             onMessage: (m) => {
@@ -201,7 +215,10 @@ export function createLiveChatBackend(socket: Pick<RealtimeClient, "request" | "
                 onAccepted?.(turnId, traceAvailable);
                 if (signal.aborted) stop();
               } else if (m.type === "chat.status") {
-                const label = progressLabel(m["event"] as Record<string, unknown>);
+                const event = m["event"] as Record<string, unknown>;
+                if (event?.type === 'ticket_ready' && typeof event.ticketId === 'string') events?.onTicketReady?.(event.ticketId, conversationId, event.executionMode === 'autopay' ? 'autopay' : 'wallet');
+                if (event?.type === 'simulation_ready' && typeof event.simulationId === 'string') events?.onSimulationReady?.(event.simulationId, conversationId);
+                const label = progressLabel(event);
                 if (label) onProgress?.(label);
               } else if (m.type === "chat.warning") {
                 warning = String(m["message"]);

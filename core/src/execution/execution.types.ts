@@ -1,3 +1,4 @@
+import type { TokenSpending } from './token-spending.js';
 import type {
   ExecutionStepRecord,
   ExecutionStepStatus,
@@ -34,13 +35,15 @@ export interface ExecutionTicketStore {
     readonly now?: number;
   }): ExecutionTicket | undefined;
   listSteps(ticketId: string): ExecutionStepRecord[];
+  listPendingSteps(): ExecutionStepRecord[];
+  skipPrepared(ticketId: string, reasonCode: string, now: number, stepIndex?: number): void;
   claimForBroadcast(input: {
     readonly attemptId: string;
     readonly replaces?: string;
     readonly ticketId: string;
     readonly stepIndex: number;
     readonly now?: number;
-  }): 'claimed' | 'step_taken';
+  }): 'claimed' | 'step_taken' | 'wallet_busy';
   claimStep(input: {
     readonly attemptId?: string;
     readonly ticketId: string;
@@ -52,7 +55,8 @@ export interface ExecutionTicketStore {
     readonly expectedHash?: string;
     readonly ticketId: string;
     readonly stepIndex: number;
-    readonly status: Exclude<ExecutionStepStatus, 'claiming' | 'signing' | 'submitted'>;
+    readonly status: 'confirmed' | 'reverted' | 'mismatch';
+    readonly tokenSpending?: TokenSpending;
     readonly txHash: string;
     readonly blockNumber: string;
     readonly nonce: number;
@@ -93,6 +97,7 @@ export type MismatchField =
 export type Verification =
   | {
     readonly kind: 'confirmed' | 'reverted';
+    readonly tokenSpending?: TokenSpending;
     /** The mined transaction's hash: differs from the reported one when the wallet replaced it (speed up). */
     readonly txHash: `0x${string}`;
     readonly blockNumber: string;

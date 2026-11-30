@@ -40,26 +40,28 @@ test('registry exposes the phonebook resolve tool', () => {
   assert.ok(tools.some((tool) => tool.name === 'resolve'));
 });
 
-test('plain and contact-placeholder names get a public-address placeholder', async () => {
+test('plain names need user input while contact placeholders resolve', async () => {
   const writes = setup();
   assert.deepEqual(await resolveMcp({ name: 'Riddhi' }), {
-    status: 'SUCCESS', placeholder: '<Placeholder_Public_address1>',
-    message: 'This is the resolved public address for Riddhi. Use <Placeholder_Public_address1> instead of Riddhi.',
+    status: 'NEEDS_INPUT', message: 'Ask user for ENS name or wallet address',
   });
   assert.deepEqual(await resolveMcp({ name: '<Placeholder_Contact_name1>' }), {
-    status: 'SUCCESS', placeholder: '<Placeholder_Public_address2>',
-    message: 'This is the resolved public address for <Placeholder_Contact_name1>. Use <Placeholder_Public_address2> instead of <Placeholder_Contact_name1>.',
+    status: 'SUCCESS', placeholder: '<Placeholder_Public_address1>',
+    message: 'This is the resolved public address for <Placeholder_Contact_name1>. Use <Placeholder_Public_address1> instead of <Placeholder_Contact_name1>.',
   });
-  assert.equal(writes.length, 2);
+  assert.equal(writes.length, 1);
 });
 
 test('missing names and other placeholder categories never write', async () => {
   const writes = setup();
   assert.deepEqual(await resolveMcp({ name: 'Nobody' }), {
-    status: 'NOT_FOUND', message: 'No such name found in phonebook, ask user explicitly the wallet address or ens name',
+    status: 'NEEDS_INPUT', message: 'Ask user for ENS name or wallet address',
+  });
+  assert.deepEqual(await resolveMcp({ name: '<PlaceholderName1>' }), {
+    status: 'NEEDS_INPUT', message: 'Ask user for ENS name or wallet address',
   });
   assert.deepEqual(await resolveMcp({ name: '<Placeholder_Number1>' }), {
-    status: 'UNSUPPORTED_INPUT', message: 'This tool only resolves a user name to its address if it exists in the phonebook.',
+    status: 'UNSUPPORTED_INPUT', message: 'This tool resolves contact and ENS placeholders or ENS names.',
   });
   assert.equal(writes.length, 0);
 });
@@ -88,17 +90,16 @@ test('real encrypted app phonebook and vault share the resolved address flow', a
     getContact: productionContactLookup,
     getVault: () => container.vault,
   });
-  assert.deepEqual(await resolveMcp({ name: '<Placeholder_Contact_name1>' }),
+  assert.deepEqual(await resolveMcp({ name: '<PlaceholderContactName1>' }),
     { status: 'SUCCESS', placeholder: '<Placeholder_Public_address1>',
-      message: 'This is the resolved public address for <Placeholder_Contact_name1>. Use <Placeholder_Public_address1> instead of <Placeholder_Contact_name1>.' });
+      message: 'This is the resolved public address for <PlaceholderContactName1>. Use <Placeholder_Public_address1> instead of <PlaceholderContactName1>.' });
   assert.deepEqual(await resolveMcp({ name: 'aryan' }),
-    { status: 'SUCCESS', placeholder: '<Placeholder_Public_address2>',
-      message: 'This is the resolved public address for aryan. Use <Placeholder_Public_address2> instead of aryan.' });
+    { status: 'NEEDS_INPUT', message: 'Ask user for ENS name or wallet address' });
   assert.deepEqual(container.vault.queryReadOnly(
     'SELECT user_id, session_id, wallet_address, placeholder, value FROM placeholders WHERE placeholder=?',
     ['<Placeholder_Public_address1>'],
   ), [{ user_id: 'u1', session_id: 's1', wallet_address: wallet, placeholder: '<Placeholder_Public_address1>', value: recipient }]);
-  assert.equal(container.vault.countRows().placeholders, 3);
+  assert.equal(container.vault.countRows().placeholders, 2);
 });
 
 test('ENS: resolves valid .eth domain using resolveEns', async () => {

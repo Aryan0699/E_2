@@ -11,6 +11,7 @@ export const EXECUTION_TICKET_STATUSES = [
   'approved',
   'executing',
   'succeeded',
+  'partially_succeeded',
   'failed',
   'rejected',
   'expired',
@@ -21,8 +22,9 @@ export type ExecutionTicketStatus = (typeof EXECUTION_TICKET_STATUSES)[number];
 const TRANSITIONS: Readonly<Record<ExecutionTicketStatus, readonly ExecutionTicketStatus[]>> = {
   awaiting_approval: ['approved', 'executing', 'rejected', 'expired'],
   approved: ['executing', 'rejected'],
-  executing: ['executing', 'succeeded', 'failed', 'rejected'],
+  executing: ['executing', 'succeeded', 'partially_succeeded', 'failed', 'rejected'],
   succeeded: [],
+  partially_succeeded: [],
   failed: [],
   rejected: [],
   expired: [],
@@ -49,6 +51,8 @@ export function isExecutionTicketStatus(value: unknown): value is ExecutionTicke
 
 /** HOST ONLY: holds the user's real addresses and amounts (in `transactionRequests`). */
 export interface ExecutionTicket {
+  readonly executionMode?: 'wallet' | 'autopay';
+  readonly autopaySessionRef?: string | null;
   /** The orchestrator run's runId: one run hands off at most one ticket. */
   readonly id: string;
   /** Owner. Only this user's session may move the ticket. */
@@ -70,6 +74,9 @@ export interface ExecutionTicket {
    * Null for tickets stored before it was recorded.
    */
   readonly simulation: SimulationSummary | null;
+  readonly plan: import('../orchestrator/orchestrator.result.js').StepPlan | null;
+  readonly warnings?: readonly string[];
+  readonly progress?: Readonly<{ prepared: number; awaitingWallet: number; submitted: number; confirmed: number; skipped: number; failed: number }>;
   readonly transactionRequests: readonly TransactionRequest[];
   readonly stepCount: number;
   /** Steps confirmed on chain so far. */
@@ -82,7 +89,7 @@ export interface ExecutionTicket {
   readonly expiresAt: number;
 }
 
-export type ExecutionStepStatus = 'claiming' | 'signing' | 'submitted' | 'confirmed' | 'reverted' | 'mismatch';
+export type ExecutionStepStatus = 'claiming' | 'signing' | 'submitted' | 'confirmed' | 'reverted' | 'mismatch' | 'skipped' | 'failed';
 
 /** HOST ONLY. The transaction the user's wallet sent for one step, and what the chain says about it. */
 export interface ExecutionStepRecord {

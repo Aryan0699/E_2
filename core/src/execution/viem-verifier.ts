@@ -13,6 +13,7 @@ import {
 import type { TransactionRequest } from '../domain/transaction-request.js';
 import { getLogger, type Logger } from '../logger/logger.js';
 import type { ExecutionVerifier, MismatchField, Verification, VerifyInput } from './execution.types.js';
+import { receiptTokenSpending } from './token-spending.js';
 
 /** The read calls the verifier makes. A viem PublicClient fits this shape; tests can pass a fake. */
 export type VerifierChainClient = Pick<
@@ -95,7 +96,8 @@ export function createViemExecutionVerifier(options: ViemVerifierOptions): Execu
       };
       const field = firstMismatch(transaction, request);
       if (field) return { kind: 'mismatch', field, ...mined };
-      return { kind: receipt.status === 'success' ? 'confirmed' : 'reverted', ...mined };
+      if (receipt.status !== 'success') return { kind: 'reverted', ...mined };
+      return { kind: 'confirmed', ...mined, tokenSpending: receiptTokenSpending(receipt, request.from) };
     },
   };
 }

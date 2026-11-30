@@ -8,10 +8,12 @@ const MONTH_NS = 30n * DAY_NS;
 function promptTotals(request: PolicyRequest): Map<string, { chainId: number; asset: string; amount: bigint }> {
   const totals = new Map<string, { chainId: number; asset: string; amount: bigint }>();
   for (const task of request.tasks) {
-    const asset = assetKey(task.asset);
-    const key = JSON.stringify([task.chainId, asset]);
-    const previous = totals.get(key);
-    totals.set(key, { chainId: task.chainId, asset, amount: (previous?.amount ?? 0n) + parseUint(task.amount, 'task amount') });
+    for (const spending of [task, ...(task.additionalSpending ?? [])]) {
+      const asset = assetKey(spending.asset);
+      const key = JSON.stringify([task.chainId, asset]);
+      const previous = totals.get(key);
+      totals.set(key, { chainId: task.chainId, asset, amount: (previous?.amount ?? 0n) + parseUint(spending.amount, 'task amount') });
+    }
   }
   return totals;
 }
@@ -64,7 +66,7 @@ export function checkMonthlyTransactionsAcrossWallets(
     'MONTHLY_ACROSS_WALLETS_USAGE_UNAVAILABLE', 'MONTHLY_ACROSS_WALLETS_LIMIT_EXCEEDED', '30 days');
 }
 
-/** Checks every task in one prompt; the caller invokes this once per full request. */
+/** Checks totals over the supplied batch; prepare() supplies its final executable candidate. */
 export function evaluateBatchLimits(
   request: PolicyRequest,
   user: UserConfigurables,

@@ -13,6 +13,7 @@ import { describe, test } from 'node:test';
 import type { ChatAgentRuntime, ChatHost, ChatTurn, ChatTurnOptions } from '../../../src/chat/agent-runtime.js';
 import { extractImage, extractPdf } from '../../../src/chat/document-extraction.js';
 import { ChatService, type ChatLimits, type ChatOutbound } from '../../../src/chat/chat.service.js';
+import { chatHandlers } from '../../../src/http/ws/handlers/chat.handlers.js';
 import type { ChatTraceDetails } from '../../../src/chat/chat-trace.js';
 import { chatTrace } from '../../../src/chat/chat-trace.js';
 import type { PlaceholderSource } from '../../../src/chat/rehydrate.js';
@@ -315,6 +316,51 @@ describe('ChatService.send', () => {
     await attach(CHAT_A, h.uploads.put(ALICE, 'application/pdf', documentFixture('Suspicious fixture text'), CHAT_A).uploadId);
     assert.ok(types(out).includes('chat.warning'));
     assert.equal(h.agentCalls.at(-1)?.host.firewall.verdict, 'SUSPICIOUS');
+  });
+
+  test('all attachments in one turn enter one EXTERNAL scan; typed text enters a USER scan', async () => {
+    const h = harness({ maxTextChars: 3_000 });
+    const first = h.uploads.put(ALICE, 'application/pdf', documentFixture('First document'), CHAT_A);
+    const second = h.uploads.put(ALICE, 'application/pdf', documentFixture('Second document'), CHAT_A);
+    const wallet = '0x1111111111111111111111111111111111111111';
+    const out: ChatOutbound[] = [];
+    await h.service.send(ALICE, CHAT_A, 'Compare the documents', (event) => out.push(event),
+      wallet, 1, [first.uploadId, second.uploadId]);
+    assert.equal(last(out).type, 'chat.answer');
+    assert.deepEqual(h.firewallCalls.map((call) => call.source), ['USER', 'EXTERNAL']);
+    assert.equal(h.firewallCalls[0]?.prompt, 'Compare the documents');
+    assert.equal(h.firewallCalls[0]?.walletAddress, wallet);
+    assert.equal(h.firewallCalls[1]?.walletAddress, wallet);
+    const evidence = h.firewallCalls[1]?.prompt ?? '';
+    assert.match(evidence, /First document/);
+    assert.match(evidence, /Second document/);
+    const pages = (JSON.parse(evidence) as { pages: { attachmentNumber: number }[] }).pages;
+    assert.deepEqual([...new Set(pages.map((page) => page.attachmentNumber))], [1, 2]);
+    assert.match(h.agentCalls[0]?.text ?? '', /User request:\nCompare the documents/);
+    assert.match(h.agentCalls[0]?.text ?? '', /First document/);
+    assert.match(h.agentCalls[0]?.text ?? '', /Second document/);
+  });
+
+  test('attachment-only turns scan EXTERNAL evidence without inventing USER text', async () => {
+    const h = harness({ maxTextChars: 3_000 });
+    const upload = h.uploads.put(ALICE, 'application/pdf', documentFixture('Attachment only'), CHAT_A);
+    const out: ChatOutbound[] = [];
+    await h.service.send(ALICE, CHAT_A, '', (event) => out.push(event), undefined, undefined, [upload.uploadId]);
+    assert.equal(last(out).type, 'chat.answer');
+    assert.deepEqual(h.firewallCalls.map((call) => call.source), ['EXTERNAL']);
+    assert.match(h.agentCalls[0]?.text ?? '', /^Untrusted attachment evidence \(JSON\):/);
+    await assert.rejects(h.service.send(ALICE, CHAT_A, '', () => undefined), { code: 'CHAT_EMPTY' });
+  });
+
+  test('chat.send accepts up to four upload IDs and rejects an empty turn', () => {
+    const schema = chatHandlers({} as never, { maxTextChars: 100 }).find((handler) => handler.type === 'chat.send')!.schema;
+    const chatSessionId = CHAT_A;
+    const ids = [1, 2, 3, 4].map((value) => `00000000-0000-4000-8000-00000000000${value}`);
+    assert.equal(schema.safeParse({ chatSessionId, text: 'Compare', uploadIds: ids }).success, true);
+    assert.equal(schema.safeParse({ chatSessionId, text: '', uploadIds: ids }).success, true);
+    assert.equal(schema.safeParse({ chatSessionId, text: '', uploadIds: [] }).success, false);
+    assert.equal(schema.safeParse({ chatSessionId, text: 'Compare', uploadIds: [...ids, ids[0]] }).success, false);
+    assert.equal(schema.safeParse({ chatSessionId, text: 'Compare', uploadId: ids[0], uploadIds: ids }).success, false);
   });
 
   test('the verified wallet address reaches the firewall and agent host', async () => {

@@ -4,7 +4,7 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { after, before, test } from 'node:test';
+import { after, afterEach, before, test } from 'node:test';
 import { createPublicClient, custom } from 'viem';
 import { mainnet } from 'viem/chains';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
@@ -12,7 +12,7 @@ import { createSiweMessage } from 'viem/siwe';
 import { WebSocket } from 'ws';
 
 import { Auth } from '../../../src/auth.js';
-import { closeDatabase, initDatabase } from '../../../src/db/index.js';
+import { closeDatabase, initDatabase, execute } from '../../../src/db/index.js';
 import {
   createExecutionService,
   createInProcessExecutionEvents,
@@ -391,3 +391,5 @@ test('the API host serves the ticket routes under /execution, behind the Bearer 
     await new Promise<void>((resolve) => host.close(() => resolve()));
   }
 });
+
+afterEach(() => { execute('DELETE FROM execution_wallet_claims'); execute('DELETE FROM execution_trxn_reference'); execute('DELETE FROM trxn_status'); });

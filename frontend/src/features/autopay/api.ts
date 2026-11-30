@@ -1,6 +1,8 @@
 import { appConfig } from "../../config/env";
 
 export interface AutopayStatus {
+  /** Server capability, distinct from whether this user's session is enabled. */
+  readonly available?: boolean;
   readonly enabled: boolean;
   readonly chainId: number;
   readonly address: `0x${string}` | null;

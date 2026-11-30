@@ -26,11 +26,11 @@ const id = (category: MappingIdentity['category'], normalizedValue: string, over
   ...over,
 });
 
-test('creates the v8 six-column schema, encrypted, with restrictive permissions', (t) => {
+test('creates the v10 six-column schema, encrypted, with restrictive permissions', (t) => {
   const { dbPath, container, keys } = setup(t);
   const diag = container.connector.diagnostics();
   assert.equal(diag.cipher, 'sqlcipher');
-  assert.equal(diag.schemaVersion, 8);
+  assert.equal(diag.schemaVersion, 10);
   assert.deepEqual(diag.tables, ['placeholders', 'session_placeholder_counters']);
   assert.deepEqual((container.connector.db.pragma('table_info(placeholders)') as Array<{name: string}>).map((r) => r.name),
     ['user_id', 'session_id', 'wallet_address', 'source', 'placeholder', 'value']);
@@ -108,10 +108,58 @@ test('same prompt retry allocates a new mapping without prompt metadata', (t) =>
   const { vault } = setup(t);
   const first = vault.resolveMappings([id('contact_name', 'Aryan', { promptId: 'p1' })]);
   const retry = vault.resolveMappings([id('contact_name', 'Aryan', { promptId: 'p1' })]);
-  assert.equal(first[0]?.placeholderName, '<Placeholder_Contact_name1>');
+  assert.equal(first[0]?.placeholderName, '<PlaceholderContactName1>');
   assert.equal(first[0]?.reused, false);
-  assert.equal(retry[0]?.placeholderName, '<Placeholder_Contact_name2>');
+  assert.equal(retry[0]?.placeholderName, '<PlaceholderContactName2>');
   assert.equal(retry[0]?.reused, false);
+});
+
+test('verified contacts and detected names have independent session counters', (t) => {
+  const { vault } = setup(t);
+  const first = vault.resolveMappings([
+    id('contact_name', 'adarsh', { promptId: 'p1' }),
+    id('person_name', 'adarsh3', { promptId: 'p1' }),
+  ]);
+  assert.deepEqual(first.map((row) => row.placeholderName), ['<PlaceholderContactName1>', '<PlaceholderName1>']);
+  const second = vault.resolveMappings([
+    id('contact_name', 'adarsh2', { promptId: 'p2' }),
+    id('person_name', 'other', { promptId: 'p2' }),
+  ]);
+  assert.deepEqual(second.map((row) => row.placeholderName), ['<PlaceholderContactName2>', '<PlaceholderName2>']);
+  assert.deepEqual(vault.queryReadOnly(
+    'SELECT tag, next_index FROM session_placeholder_counters WHERE user_id=? AND session_id=? ORDER BY tag',
+    ['user-a', 'session-a'],
+  ), [{ tag: 'contact_name', next_index: 3 }, { tag: 'person_name', next_index: 3 }]);
+});
+
+test('unclassified values use a separate session counter', (t) => {
+  const { vault } = setup(t);
+  assert.equal(vault.resolveMappings([id('unclassified_value', '0xAbc')])[0]?.placeholderName,
+    '<Placeholder_Unclassified_Value1>');
+  assert.equal(vault.resolveMappings([id('public_address', '0x1111111111111111111111111111111111111111')])[0]?.placeholderName,
+    '<Placeholder_Public_address1>');
+});
+
+test('v8 counter table migrates to v9 while retaining existing contact indexes', (t) => {
+  const { container, config, keys, vault } = setup(t);
+  vault.resolveMappings([id('contact_name', 'adarsh')]);
+  const db = container.connector.db;
+  db.exec(`CREATE TABLE session_placeholder_counters_v8 (
+    user_id TEXT NOT NULL COLLATE BINARY, session_id TEXT NOT NULL COLLATE BINARY,
+    tag TEXT NOT NULL CHECK(tag IN ('contact_name','email_id','ethereum_name','number','phone_number','public_address','transaction_hash')),
+    next_index INTEGER NOT NULL CHECK(next_index > 0), PRIMARY KEY(user_id, session_id, tag)
+  ); INSERT INTO session_placeholder_counters_v8 SELECT * FROM session_placeholder_counters;
+  DROP TABLE session_placeholder_counters;
+  ALTER TABLE session_placeholder_counters_v8 RENAME TO session_placeholder_counters`);
+  db.pragma('user_version=8');
+  container.close();
+  const reopened = createVaultContainer(config, testLogger(config), { keyProvider: keys });
+  t.after(() => reopened.close());
+  assert.equal(reopened.connector.diagnostics().schemaVersion, 10);
+  assert.equal(reopened.vault.resolveMappings([id('contact_name', 'adarsh2', { promptId: 'p2' })])[0]?.placeholderName,
+    '<PlaceholderContactName2>');
+  assert.equal(reopened.vault.resolveMappings([id('person_name', 'adarsh3', { promptId: 'p2' })])[0]?.placeholderName,
+    '<PlaceholderName1>');
 });
 
 test('stores the authenticated wallet address in the unified mapping table', (t) => {
@@ -159,7 +207,7 @@ test('migrates unambiguous v5 mappings without dropping values', (t) => {
   container.close();
   const reopened = createVaultContainer(config, testLogger(config), { keyProvider: new StaticKeyProvider() });
   t.after(() => reopened.close());
-  assert.equal(reopened.connector.diagnostics().schemaVersion, 8);
+  assert.equal(reopened.connector.diagnostics().schemaVersion, 10);
   assert.deepEqual(reopened.vault.queryReadOnly('SELECT wallet_address, source, placeholder, value FROM placeholders'), [
     { wallet_address: null, source: 'USER', placeholder: '<Placeholder_Number1>', value: '10.0' },
   ]);
@@ -205,7 +253,7 @@ test('v6 resolution rows migrate into placeholders before the old table is dropp
   container.close();
   const migrated = createVaultContainer(config, testLogger(config), { keyProvider: new StaticKeyProvider() });
   t.after(() => migrated.close());
-  assert.equal(migrated.connector.diagnostics().schemaVersion, 8);
+  assert.equal(migrated.connector.diagnostics().schemaVersion, 10);
   assert.deepEqual(migrated.connector.diagnostics().tables, ['placeholders', 'session_placeholder_counters']);
   assert.equal(migrated.vault.findMappingsByName({ userId: 'u', sessionId: 's', source: 'USER' }, ['<Resolved1>'])[0]?.placeholder_value,
     '0x2222222222222222222222222222222222222222');
@@ -232,7 +280,7 @@ test('v7 placeholders migrate to v8 with explicit source and nullable wallet_add
 
   const migrated = createVaultContainer(config, testLogger(config), { keyProvider: new StaticKeyProvider() });
   t.after(() => migrated.close());
-  assert.equal(migrated.connector.diagnostics().schemaVersion, 8);
+  assert.equal(migrated.connector.diagnostics().schemaVersion, 10);
   assert.deepEqual(
     migrated.vault.queryReadOnly('SELECT wallet_address, source, placeholder, value FROM placeholders ORDER BY placeholder'),
     [

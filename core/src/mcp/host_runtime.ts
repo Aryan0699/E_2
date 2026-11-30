@@ -25,6 +25,9 @@
 //   access    allows every step
 // approve/sign/send are never reachable here: these tools only call prepare(), which stops at the handoff.
 
+import { selectAutopayWallet } from '../autopay/autopay.reference-gate.js';
+import { autopayRepository } from '../autopay/autopay.repository.js';
+import { configureSwapTokensRuntime } from './mcp_tools/swap_tokens.js';
 import { parseEther } from "viem";
 import { ConfigError, getConfig, loadConfig, setConfig, type AppConfig } from "../config/env.js";
 import type { ChatScope, ReferenceGate } from "../chat/agent-runtime.js";
@@ -63,7 +66,9 @@ import { ToolError } from "./utils/errors.js";
 import { currentCallHost } from "./host_context.js";
 
 export const TRANSACTION_TOOLS = [
+  'swap_tokens',
   "propose_transaction",
+  "simulate_transaction",
   "simulation_result",
   "execution_status",
   "execution_transactions",
@@ -132,8 +137,12 @@ export function resolveCallIdentity(fallback: HostIdentity | undefined): HostIde
   const host = currentCallHost();
   if (host) {
     const walletId = host.walletAddress?.toLowerCase() ?? host.userId;
-    const context: HostContext = Object.freeze({ userId: host.userId, sessionId: host.chatSessionId, walletId, source: "USER",
-      ...(host.turnId ? { turnId: host.turnId } : {}) });
+    const context: HostContext = Object.freeze({
+      userId: host.userId, sessionId: host.chatSessionId, walletId, source: "USER",
+      ...(host.turnId ? { turnId: host.turnId } : {}),
+      ...(host.executionMode ? { executionMode: host.executionMode } : {}),
+      ...(host.autopaySessionRef ? { autopaySessionRef: host.autopaySessionRef } : {}),
+    });
     const account = host.walletAddress
       ? ExecutionAccountSchema.parse({ type: "eoa", address: host.walletAddress.toLowerCase() })
       : undefined;
@@ -229,8 +238,20 @@ export function configureHostRuntimes(options: HostRuntimeOptions = {}): HostRun
   const prepare = options.prepare ?? lazy!.prepare;
   const orchestrator = { prepare };
   const getContext = () => resolveCallIdentity(fallback).context;
-  const getAccount = () => resolveCallIdentity(fallback).account;
+  const getAccount = (chainId?: number) => {
+    const identity = resolveCallIdentity(fallback);
+    const host = currentCallHost();
+    if (host?.executionMode !== 'autopay') return identity.account;
+    const scope: ChatScope = {
+      userId: host.userId, chatSessionId: host.chatSessionId, executionMode: 'autopay',
+      ...(host.autopaySessionRef ? { autopaySessionRef: host.autopaySessionRef } : {}),
+    };
+    const wallet = selectAutopayWallet(scope, chainId ?? identity.chainId, { repository: autopayRepository, enabled: config.autopay.enabled });
+    if (!wallet) throw new ToolError('AUTOPAY_SESSION_INVALID', 'This request has no matching active Autopay session for its network.');
+    return ExecutionAccountSchema.parse({ type: 'eoa', address: wallet.address });
+  };
   const getChainId = () => resolveCallIdentity(fallback).chainId;
+  configureSwapTokensRuntime({ getAccount, getChainId, getRpcUrl: (chainId) => config.execution.rpcUrls[chainId] });
 
   configureProposeTransactionRuntime(createProposeTransactionRuntime({
     orchestrator,
@@ -427,6 +448,7 @@ function lazyOrchestrator(config: AppConfig, logger: Logger) {
           })),
         }),
         history: transactionSpendingRepository,
+        onNotEvaluated: (record) => log.info(record, 'policy check not_evaluated'),
         // Raw policy reasons can hold private phone-book notes: codes only, host side.
         onDecision: ({ stage, stepIndex, result }) => {
           if (!result.success) log.info({ stage, stepIndex }, "policy denied a step");

@@ -26,6 +26,13 @@ export function sniffFileType(data: Buffer): UploadMimeType | null {
 }
 
 export function createUploadController({ uploads, assertChatOwner }: UploadControllerDeps) {
+  const ownedChat = (value: unknown, userId: string): string => {
+    const chat = z.uuid().safeParse(value);
+    if (!chat.success) throw new HttpError(400, 'INVALID_CHAT_ID', 'A valid chat ID is required');
+    assertChatOwner?.(chat.data, userId);
+    return chat.data;
+  };
+
   /**
    * Body is the raw file bytes (fetch(url, { method: 'POST', body: file })).
    * Returns an uploadId the client then puts in its chat message over the WebSocket.
@@ -44,13 +51,11 @@ export function createUploadController({ uploads, assertChatOwner }: UploadContr
     const chatSessionId = req.query['chatSessionId'];
     let scope: string | undefined;
     if (chatSessionId !== undefined || assertChatOwner) {
-      const chat = z.uuid().safeParse(chatSessionId);
-      if (!chat.success) throw new HttpError(400, 'INVALID_CHAT_ID', 'A valid chat ID is required');
-      assertChatOwner?.(chat.data, userId);
+      const chat = ownedChat(chatSessionId, userId);
       if (mimeType === 'image/gif' || mimeType === 'image/webp') {
         throw new HttpError(415, 'UNSUPPORTED_MEDIA_TYPE', 'Attach a PNG, JPEG, or PDF file');
       }
-      scope = chat.data;
+      scope = chat;
     }
     const stored = uploads.put(userId, mimeType, body, scope);
     res.status(201).json({
@@ -61,5 +66,20 @@ export function createUploadController({ uploads, assertChatOwner }: UploadContr
     });
   };
 
-  return { upload };
+  const capacity: RequestHandler = (req, res) => {
+    if (!assertChatOwner) throw new HttpError(503, 'CHAT_SCOPE_UNAVAILABLE');
+    const chatSessionId = ownedChat(req.query['chatSessionId'], req.auth!.session.userId);
+    res.set('Cache-Control', 'no-store');
+    res.json({ remaining: uploads.remaining(chatSessionId) });
+  };
+
+  const discard: RequestHandler = (req, res) => {
+    if (!assertChatOwner) throw new HttpError(503, 'CHAT_SCOPE_UNAVAILABLE');
+    const chatSessionId = ownedChat(req.query['chatSessionId'], req.auth!.session.userId);
+    const uploadId = z.uuid().parse(req.params['uploadId']);
+    uploads.discard(uploadId, req.auth!.session.userId, chatSessionId);
+    res.status(204).end();
+  };
+
+  return { upload, capacity, discard };
 }

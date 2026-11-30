@@ -25,6 +25,8 @@ class MemoryVault:
         result = {}
         prefixes = {
             Category.ETHEREUM_NAME: 'Placeholder_Eth_name',
+            Category.CONTACT_NAME: 'PlaceholderContactName',
+            Category.PERSON_NAME: 'PlaceholderName',
             Category.NUMBER: 'Placeholder_Number',
             Category.TRANSACTION_HASH: 'Placeholder_Transaction_hash',
         }
@@ -48,7 +50,7 @@ class PassSecretStage:
     def __init__(self, settings):
         pass
 
-    def run(self, request, canonical, *, seed_review_approved=False):
+    def run(self, request, canonical, *, seed_review_approved=False, contact_names=()):
         return SecretResult()
 
     def clear_user_context(self, user_id, session_id=None):
@@ -125,6 +127,82 @@ class CaptureLogs(logging.Handler):
 
 
 class ReorderedPipelineTests(unittest.TestCase):
+    def test_connected_wallet_key_is_blocked_even_when_called_a_transaction_hash(self):
+        pipeline, classifier, _, vault, _ = self.pipeline(.10)
+        pipeline.stage2 = SecretDetectionStage(Settings())
+        # The public Ethereum test vector for scalar 1; never a user credential.
+        key = '0x' + '0' * 63 + '1'
+        address = '0x7E5F4552091A69125d5DfCb7b8C2659029395Bdf'
+        result = pipeline.process('p1', 's1', f'check transaction hash {key}',
+                                  'USER', 'u1', wallet_address=address).to_dict()
+        self.assertEqual(result['reason_code'], 'CONNECTED_WALLET_PRIVATE_KEY')
+        self.assertEqual(result['blocking_stage'], 'STAGE_2')
+        self.assertEqual(classifier.views, [])
+        self.assertEqual(vault.rows, {})
+        self.assertNotIn(key, repr(result))
+        upper_prefix = pipeline.process('p2', 's1', f'check tx 0X{key[2:]}',
+                                        'USER', 'u1', wallet_address=address).to_dict()
+        self.assertEqual(upper_prefix['reason_code'], 'CONNECTED_WALLET_PRIVATE_KEY')
+
+    def test_nonmatching_hex_uses_existing_transaction_context_rule(self):
+        pipeline, _, _, vault, _ = self.pipeline(.10)
+        pipeline.stage2 = SecretDetectionStage(Settings())
+        key = '0x' + '0' * 63 + '1'
+        another_address = '0x1111111111111111111111111111111111111111'
+        allowed = pipeline.process('p1', 's1', f'check transaction hash {key}',
+                                   'USER', 'u1', wallet_address=another_address).to_dict()
+        self.assertEqual(allowed['verdict'], 'ALLOW')
+        self.assertTrue(vault.rows)
+        blocked = pipeline.process('p2', 's1', f'check {key}',
+                                   'USER', 'u1', wallet_address=another_address).to_dict()
+        self.assertEqual(blocked['reason_code'], 'PRIVATE_OR_AMBIGUOUS_HEX')
+
+    def test_invalid_private_scalar_still_uses_transaction_context_rule(self):
+        stage = SecretDetectionStage(Settings())
+        self.addCleanup(stage.close)
+        invalid = '0x' + 'f' * 64
+        wallet = '0x1111111111111111111111111111111111111111'
+        self.assertFalse(stage._scan(f'check transaction hash {invalid}', wallet_address=wallet).stop)
+        self.assertEqual(stage._scan(f'check {invalid}', wallet_address=wallet).reason_code,
+                         'PRIVATE_OR_AMBIGUOUS_HEX')
+
+    def test_phonebook_names_precede_detector_names_and_repeats_share_placeholder(self):
+        class NameDetector(RecordingDetector):
+            def detect(self, text, *, user_id):
+                spans = super().detect(text, user_id=user_id)
+                start = text.find('Bob')
+                if start >= 0:
+                    spans.append(EntitySpan(start, start + 3, Category.PERSON_NAME, 'bob'))
+                return spans
+
+        pipeline, _, _, vault, _ = self.pipeline(.10)
+        pipeline.stage2 = SecretDetectionStage(Settings())
+        pipeline.stage3.detector = NameDetector()
+        result = pipeline.process('p1', 's1', 'Pay Riddhi, riddhi and Aryan Jain, then Bob',
+                                  'USER', 'u1', contact_names=['Riddhi', 'Aryan Jain']).to_dict()
+        self.assertEqual(result['sanitized_prompt'],
+                         'Pay <PlaceholderContactName1>, <PlaceholderContactName1> and <PlaceholderContactName2>, then <PlaceholderName1>')
+        self.assertEqual(len(vault.rows), 3)
+        self.assertEqual(pipeline.process('p2', 's1', 'Pay riddhi', 'USER', 'u1',
+                                          contact_names=['Riddhi']).to_dict()['sanitized_prompt'],
+                         'Pay <PlaceholderContactName3>')
+
+    def test_phonebook_match_does_not_hide_seed_words_or_write_on_injection_block(self):
+        self.enable_source_specific_blocking()
+        pipeline, classifier, _, vault, _ = self.pipeline(.90)
+        pipeline.stage2 = SecretDetectionStage(Settings())
+        prompt = ' '.join(['abandon'] * 12) + ' to Riddhi'
+        pending = pipeline.process('p1', 's1', prompt, 'USER', 'u1',
+                                   contact_names=['abandon', 'Riddhi']).to_dict()
+        self.assertEqual(pending['reason_code'], 'SEED_WORD_REVIEW_REQUIRED')
+        self.assertEqual(pending['seed_word_count'], 12)
+        self.assertEqual(classifier.views, [])
+        self.assertEqual(vault.rows, {})
+        blocked = pipeline.process('p2', 's1', 'Pay Riddhi', 'USER', 'u1',
+                                   contact_names=['Riddhi']).to_dict()
+        self.assertEqual(blocked['reason_code'], 'INJECTION_BLOCK')
+        self.assertEqual(vault.counters, {})
+
     def test_numbered_seed_words_require_review_then_continue_without_early_vault_write(self):
         pipeline, classifier, _, vault, _ = self.pipeline(.10)
         pipeline.stage2 = SecretDetectionStage(Settings())
@@ -216,7 +294,7 @@ class ReorderedPipelineTests(unittest.TestCase):
         response = pipeline.process('p1', 's1', 'Send 5 ETH to alice.eth', 'USER', 'u1')
         output = response.to_dict()
         self.assertEqual(output['verdict'], 'BLOCK')
-        self.assertEqual(output['blocking_stage'], 'STAGE_3')
+        self.assertEqual(output['blocking_stage'], 'STAGE_4_PROMPT_INJECTION')
         self.assertEqual(output['reason_code'], 'INJECTION_BLOCK')
         self.assertIn('prompt-injection', output['block_reason'])
         self.assertNotIn('sanitized_prompt', output)
@@ -225,7 +303,7 @@ class ReorderedPipelineTests(unittest.TestCase):
         self.assertEqual(output['injection_score'], .90)
         self.assertEqual(len(vault.rows), 0)
         self.assertEqual(len(vault.counters), 0)
-        self.assertEqual(audit.events[-1].stage_reached, 'STAGE_3')
+        self.assertEqual(audit.events[-1].stage_reached, 'STAGE_4_PROMPT_INJECTION')
         self.assertEqual(audit.events[-1].entity_counts,
                          {'number': 1, 'ethereum_name': 1})
         self.assertEqual(audit.events[-1].placeholder_count, 0)
@@ -301,7 +379,7 @@ class ReorderedPipelineTests(unittest.TestCase):
                      if call.args[1] == 'stage completed']
         self.assertEqual([item['stage'] for item in completed], [
             'STAGE_1_CANONICALIZATION', 'STAGE_2_SECRET_DETECTION',
-            'STAGE_4_ENTITY_PREPARATION', 'STAGE_3_INJECTION_DETECTION',
+            'STAGE_3_ENTITY_PREPARATION', 'STAGE_4_PROMPT_INJECTION',
         ])
         self.assertEqual(completed[2]['entity_tags'], ['ethereum_name', 'number'])
         self.assertEqual(completed[3]['injection_score'], .90)
@@ -339,10 +417,10 @@ class ReorderedPipelineTests(unittest.TestCase):
                 raise GuardrailError('PLACEHOLDER_STORAGE_FAILED')
 
         pipeline, _, _, _, audit = self.pipeline(.10)
-        pipeline.stage4.vault = FailingVault()
+        pipeline.stage3.vault = FailingVault()
         result = pipeline.process('p1', 's1', 'Send 5 ETH to alice.eth', 'USER', 'u1').to_dict()
         self.assertEqual(result['reason_code'], 'PLACEHOLDER_STORAGE_FAILED')
-        self.assertEqual(result['blocking_stage'], 'STAGE_4_COMMIT')
+        self.assertEqual(result['blocking_stage'], 'VAULT_COMMIT')
         self.assertNotIn('sanitized_prompt', result)
         self.assertEqual(audit.events[-1].placeholder_count, 0)
 

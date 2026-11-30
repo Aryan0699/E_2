@@ -20,6 +20,7 @@ import {
 export const TransactionRequestSchema = z.object({
   /** 1-based intent step this transaction carries out. */
   stepIndex: z.number().int().min(1).max(10),
+  dependsOn: z.array(z.number().int().min(1).max(10)).optional(),
   chainId: z.number().int().positive().safe(),
   /** The account that must sign. A request sent from any other account does not count as this step. */
   from: AddressSchema,
@@ -51,6 +52,7 @@ export function intentToTransactionRequests(intent: ExecutionIntent): readonly T
 function toRequest(intent: ExecutionIntent, step: ExecutionStep, stepIndex: number): TransactionRequest {
   return {
     stepIndex,
+    ...(step.dependsOn ? { dependsOn: step.dependsOn } : {}),
     chainId: intent.chainId,
     from: intent.account.address,
     to: step.to,

@@ -43,9 +43,9 @@ interface Case {
 
 const cases: readonly Case[] = [
   { name: '01_prompt_limit_denied_before_loop', amounts: [4n, 4n], promptLimit: '7', gasLimit: '100000', expectedStatus: 'pre_policy_denied', expectedSimulations: 0, expectedPreBatch: false, expectedPre: [], expectedPost: [] },
-  { name: '02_blocked_recipient_stops_at_step_2', amounts: [3n, 3n, 3n], blockedStep: 2, promptLimit: '20', gasLimit: '100000', expectedStatus: 'pre_policy_denied', expectedSimulations: 1, expectedPreBatch: true, expectedPre: [true, false], expectedPost: [true] },
-  { name: '03_post_gas_denials_continue_to_step_3', amounts: [3n, 3n, 3n], promptLimit: '20', gasLimit: '30000', expectedStatus: 'post_policy_denied', expectedSimulations: 3, expectedPreBatch: true, expectedPre: [true, true, true], expectedPost: [true, false, false], expectedPostFailures: [2, 3] },
-  { name: '04_all_checks_pass', amounts: [3n, 3n], promptLimit: '20', gasLimit: '100000', expectedStatus: 'execution_succeeded', expectedSimulations: 2, expectedPreBatch: true, expectedPre: [true, true], expectedPost: [true, true] },
+  { name: '02_blocked_recipient_stops_at_step_2', amounts: [3n, 3n, 3n], blockedStep: 2, promptLimit: '20', gasLimit: '100000', expectedStatus: 'pre_policy_denied', expectedSimulations: 1, expectedPreBatch: true, expectedPre: [true, false], expectedPost: [] },
+  { name: '03_post_gas_denial_on_final_batch', amounts: [3n, 3n, 3n], promptLimit: '20', gasLimit: '30000', expectedStatus: 'post_policy_denied', expectedSimulations: 3, expectedPreBatch: true, expectedPre: [true, true, true], expectedPost: [false], expectedPostFailures: [3] },
+  { name: '04_all_checks_pass', amounts: [3n, 3n], promptLimit: '20', gasLimit: '100000', expectedStatus: 'execution_succeeded', expectedSimulations: 2, expectedPreBatch: true, expectedPre: [true, true], expectedPost: [true] },
   { name: '05_daily_limit_denied_before_loop', amounts: [3n, 3n], promptLimit: '20', gasLimit: '100000', dailyLimit: '10', expectedStatus: 'pre_policy_denied', expectedSimulations: 0, expectedPreBatch: false, expectedPre: [], expectedPost: [] },
   { name: '06_monthly_limit_denied_before_loop', amounts: [3n, 3n], promptLimit: '20', gasLimit: '100000', monthlyLimit: '14', expectedStatus: 'pre_policy_denied', expectedSimulations: 0, expectedPreBatch: false, expectedPre: [], expectedPost: [] },
 ];

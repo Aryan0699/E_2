@@ -15,6 +15,7 @@ import {
   safeCount,
   safeReasonCode,
   safeRequestId,
+  type DroppedStep,
   type HostOnlyRecord,
   type HostStepRecord,
   type IntegrityCheck,
@@ -23,14 +24,16 @@ import {
   type OrchestratorStage,
 } from './orchestrator.result.js';
 import { intentToTransactionRequests } from '../domain/transaction-request.js';
+import { selectExecutionSteps } from '../domain/execution-intent.js';
 import { RunTracer, type StageSpan } from './orchestrator.trace.js';
 import { chatTrace, type ChatTraceDetails } from '../chat/chat-trace.js';
 import { buildSimulationDigest } from './simulation-digest.js';
-import { buildSimulationSummary, type SimulationSummary } from './simulation-summary.js';
+import { buildSimulationSummary } from './simulation-summary.js';
 import type {
   GrantedApproval,
   HostContext,
   OrchestratorDependencies,
+  PrePolicyDecision,
   SimulationSessionPort,
   UnresolvedExecutionIntent,
 } from './orchestrator.types.js';
@@ -65,10 +68,10 @@ interface Checked {
  * Runs one request through the access layer. Both entry points share the same checks:
  *
  *   resolve → pre-batch policy (once, on every resolved step) → for each step N (strictly in order):
- *   [access ∥ pre-policy] → simulate steps 1..N → integrity → post-policy
+ *   [access ∥ pre-policy] → simulate steps 1..N → integrity; final successful candidate → post-policy
  *
- * Pre-policy, access, integrity and simulator infrastructure failures stop the run at once. Post-policy denials are collected
- * while later steps still run, and the run then stops with all of them (post_policy_denied, `failures`).
+ * Access, integrity and simulator infrastructure failures stop the run. prepare() may exclude eligible per-item
+ * pre-policy denials. Batch post-policy runs once on a completed candidate; a denial blocks handoff.
  *
  * then
  *
@@ -125,7 +128,10 @@ export class Orchestrator {
   ): Promise<OrchestratorRun> {
     const requestId = safeRequestId(intent?.requestId);
     const runId = this.#newRunId();
-    const hostOnly: HostOnlyRecord = { runId, requestId, steps: [] };
+    const hostOnly: HostOnlyRecord = {
+      runId, requestId, steps: [],
+      ...(context.executionMode === 'autopay' && context.autopaySessionRef ? { autopay: { sessionId: context.autopaySessionRef } } : {}),
+    };
     let traceOutput: ((event: ChatTraceDetails) => void) | undefined;
     if (context.turnId) {
       try {
@@ -196,10 +202,94 @@ export class Orchestrator {
     }
     resolveSpan.finish({ decision: 'allow' });
 
-    return this.#checkBatch(resolved, fullIntentHash, context, scope, selective);
+    return selective ? this.#checkEligible(resolved, context, scope) : this.#checkBatch(resolved, fullIntentHash, context, scope);
   }
 
-  async #checkBatch(resolved: ExecutionIntent, fullIntentHash: IntentHash, context: HostContext, scope: RunScope, selective: boolean): Promise<Checked | OrchestratorResult> {
+  /** Remove only actual item failures, then validate the remaining ordered batch on a fresh fork. */
+  async #checkEligible(original: ExecutionIntent, context: HostContext, scope: RunScope): Promise<Checked | OrchestratorResult> {
+    const { hostOnly, trace } = scope;
+    let candidate = original;
+    let positions = original.steps.map((_, index) => index + 1);
+    const removed = new Map<number, DroppedStep & { report?: SimulationReport; policy?: PrePolicyDecision }>();
+    const finish = (result: Checked | OrchestratorResult): Checked | OrchestratorResult => {
+      const executable = result.status === 'checked';
+      const droppedSteps = [...removed.values()].sort((a, b) => a.stepIndex - b.stepIndex);
+      hostOnly.droppedSteps = droppedSteps;
+      hostOnly.plan = { originalStepCount: original.steps.length, keptSteps: executable ? [...positions] : [], droppedSteps: droppedSteps.map(({ report: _report, policy: _policy, ...step }) => step) };
+      if (!removed.size) return result;
+      const outcomes = original.steps.map((_, index) => {
+        const position = index + 1;
+        const dropped = removed.get(position);
+        const offset = positions.indexOf(position);
+        const simulated = offset >= 0 ? hostOnly.simulation?.steps[offset] : undefined;
+        return { step: position, status: dropped?.simulated?.status ?? (dropped ? 'rejected' : simulated?.status ?? 'not_run'),
+          reasonCode: dropped?.reasonCode ?? simulated?.reasonCode ?? null,
+          executableStep: executable && offset >= 0 ? offset + 1 : null };
+      });
+      if (hostOnly.simulation) hostOnly.simulation = { ...hostOnly.simulation, originalOutcomes: outcomes };
+      if (result.status === 'checked') return result;
+      return { ...originalNumbering(result, positions), originalOutcomes: outcomes };
+    };
+
+    for (;;) {
+      // Do not carry an earlier candidate's reports, warnings or hash into its replacement.
+      hostOnly.steps.length = 0;
+      delete hostOnly.simulation;
+      delete hostOnly.executableReports;
+      delete hostOnly.preBatchPolicy;
+      const result = await this.#checkSteps(candidate, hashExecutionIntent(candidate), context, scope);
+      if (result.status === 'checked') {
+        // Aggregate limits apply once to the final surviving candidate. A denial never removes more items.
+        if (this.#deps.policyEngine.evaluatePreBatch) {
+          const span = trace.stage('pre_policy');
+          let decision;
+          try { decision = await attempt(() => this.#deps.policyEngine.evaluatePreBatch!(candidate, context)); }
+          catch (error) { return finish(scope.internal(span, 'pre_policy', null, error)); }
+          hostOnly.preBatchPolicy = decision;
+          if (decision?.allowed !== true) {
+            const reasonCode = scope.deny(span, decision);
+            return finish({ status: 'pre_policy_denied', requestId: scope.requestId, stage: 'pre_policy',
+              stepIndex: null, reasonCode, ...policyMessage(decision) });
+          }
+          span.finish({ decision: 'allow' });
+        }
+        if (removed.size) hostOnly.executableReports = result.reports;
+        return finish(result);
+      }
+      const itemDenied = result.status === 'pre_policy_denied' && result.stepIndex !== null
+        && ['recipient_blocked', 'transaction_limit_exceeded', 'unsupported_operation'].includes(result.reasonCode);
+      const failed = result.status === 'simulation_failed' && result.errorCode === null ? result.failedStep
+        : itemDenied && result.status === 'pre_policy_denied' ? result.stepIndex : null;
+      if (failed === null || failed < 1 || failed > candidate.steps.length || candidate.steps.some((step) => step.nonce !== undefined)) {
+        return finish(result);
+      }
+      const report = hostOnly.steps.findLast((step) => step.report !== undefined)?.report;
+      const simulated = itemDenied ? undefined : report?.steps[failed - 1];
+      const txn = candidate.steps[failed - 1]!;
+      const position = positions[failed - 1]!;
+      const reasonCode = itemDenied && result.status === 'pre_policy_denied' ? result.reasonCode
+        : simulated?.reasonCode ? safeReasonCode(simulated.reasonCode) : 'step_failed';
+      removed.set(position, { stepIndex: position, kind: txn.kind, to: txn.to, value: txn.value, data: txn.data,
+        reasonCode, simulated: simulated ? { status: simulated.status, gasUsed: simulated.gasUsed, gasCost: simulated.estimatedGasCost } : null,
+        ...(report ? { report } : {}),
+        ...(itemDenied && hostOnly.steps.at(-1)?.prePolicy ? { policy: hostOnly.steps.at(-1)!.prePolicy! } : {}) });
+      // A failed prerequisite excludes only its descendants, including transitive approval chains.
+      for (const n of positions) {
+        const dependent = original.steps[n - 1]!;
+        if (!removed.has(n) && dependent.dependsOn?.some((parent) => removed.has(parent))) {
+          removed.set(n, { stepIndex: n, kind: dependent.kind, to: dependent.to, value: dependent.value, data: dependent.data,
+            reasonCode: 'dependency_failed', simulated: null });
+        }
+      }
+      const remaining = positions.filter((n) => !removed.has(n));
+      if (!remaining.length) return finish(result);
+      positions = remaining;
+      candidate = deepFreeze(parseExecutionIntent({ ...original, steps: selectExecutionSteps(original.steps, positions) }));
+      trace.stepDropped({ stepIndex: position, reasonCode, remainingSteps: positions.length });
+    }
+  }
+
+  async #checkBatch(resolved: ExecutionIntent, fullIntentHash: IntentHash, context: HostContext, scope: RunScope): Promise<Checked | OrchestratorResult> {
     const { hostOnly, trace, internal, deny, requestId } = scope;
     // A complete-prompt limit must run once on all resolved steps, before any
     // individual step is simulated. The detailed result stays host-only.
@@ -219,7 +309,7 @@ export class Orchestrator {
       batchSpan.finish({ decision: 'allow' });
     }
 
-    return this.#checkSteps(resolved, fullIntentHash, context, scope, selective);
+    return this.#checkSteps(resolved, fullIntentHash, context, scope);
   }
 
   /** Every step's checks and simulation, strictly in order, on one private fork. */
@@ -228,18 +318,11 @@ export class Orchestrator {
     fullIntentHash: IntentHash,
     context: HostContext,
     scope: RunScope,
-    selective: boolean,
   ): Promise<Checked | OrchestratorResult> {
     const { requestId, hostOnly, trace, internal, integrity, deny, traced } = scope;
 
     // Steps, strictly one after another.
     const reports: SimulationReport[] = [];
-    const outcomes: Array<NonNullable<SimulationSummary['originalOutcomes']>[number]> = [];
-    const kept: number[] = [];
-    const delegatedCandidates = new Set<number>();
-    let excludedStep = false;
-    const allowSubset = selective && resolved.steps.every((step) => step.nonce === undefined);
-    let independenceUnknown = false;
     const postPolicyFailures: Array<{ stepIndex: number; reasonCode: string; message?: string; policyId?: number }> = [];
     let session: SimulationSessionPort | undefined;
     try {
@@ -288,12 +371,6 @@ export class Orchestrator {
         // c. Simulate step N on this request's private fork (opened on first use).
         const simulateSpan = trace.stage('simulate', stepIndex);
         const txn = resolved.steps[stepIndex - 1]!;
-        const plainTransfer = (report: SimulationReport) =>  // eip delegation behaivour analysis 
-          txn.kind === 'native_transfer' && report.steps[stepIndex - 1]?.plainNativeRecipient === true;
-        const delegatedTransfer = (report: SimulationReport) =>
-          txn.kind === 'native_transfer' && report.steps[stepIndex - 1]?.delegatedNativeRecipient === true;
-        const retain = (report: SimulationReport) => !excludedStep ||
-          (!independenceUnknown && (plainTransfer(report) || delegatedTransfer(report)));
         let report: SimulationReport;
         try {
           if (!session) {
@@ -309,7 +386,7 @@ export class Orchestrator {
               return internal(simulateSpan, 'simulate', stepIndex, new Error('session step count mismatch'));
             }
           }
-          report = deepFreeze(await session.runStep(stepIndex, allowSubset, allowSubset ? retain : undefined));
+          report = deepFreeze(await session.runStep(stepIndex));
         } catch (error) {
           if (!(error instanceof SimulatorError)) return internal(simulateSpan, 'simulate', stepIndex, error);
           hostOnly.error = error;
@@ -353,28 +430,6 @@ export class Orchestrator {
           return integrity(simulateSpan, 'simulate', stepIndex, 'report_hash');
         }
 
-        if (allowSubset && report.steps.length === stepIndex) {  // replay the successfull steps 
-          // Plain native transfers do not invoke recipient code. A shared recipient
-          // alone does not make them dependent; replay checks their combined effects.
-          const exclusionReason = own.status !== 'success' ? own.reasonCode ?? 'step_failed'
-            : independenceUnknown ? 'excluded_predecessor_has_unknown_effects' : 'step_not_eligible_native_transfer';
-          const eligible = own.status === 'success' && retain(report);
-          if (eligible) {
-            if (excludedStep && delegatedTransfer(report)) delegatedCandidates.add(stepIndex);
-            kept.push(stepIndex);
-          }
-          else {
-            excludedStep = true;
-            independenceUnknown ||= !plainTransfer(report);
-          }
-          outcomes.push({ step: stepIndex, status: own.status, reasonCode: own.reasonCode,
-            executableStep: eligible ? kept.length : null });
-          if (excludedStep) {
-            simulateSpan.finish(eligible ? { decision: 'allow' } : { decision: 'deny', reasonCode: exclusionReason });
-            continue;
-          }
-        }
-
         // e. Decide on the outcome only; reason codes and notices go to post-policy untouched.
         if (report.outcome?.allSucceeded !== true) {
           const failedStep = safeCount(report.outcome?.failedStep, MAX_STEPS);
@@ -391,7 +446,8 @@ export class Orchestrator {
         }
         simulateSpan.finish({ decision: 'allow' });
 
-        // f. Post-policy on the facts.
+        if (stepIndex < resolved.steps.length) { step.durationMs = Math.max(0, Math.round(this.#now() - stepStarted)); continue; }
+        // The active cumulative gas rule is evaluated on the final candidate.
         const postSpan = trace.stage('post_policy', stepIndex);
         let postPolicy;
         try {
@@ -434,12 +490,6 @@ export class Orchestrator {
       }
     }
 
-    if (outcomes.length === resolved.steps.length && kept.length < resolved.steps.length && hostOnly.simulation) {
-      hostOnly.simulation = {
-        ...hostOnly.simulation,
-        originalOutcomes: outcomes.map((outcome) => ({ ...outcome, executableStep: null })),
-      };
-    }
     // Every post-policy denial was collected; any one of them stops the run, for prepare() and run() alike.
     if (postPolicyFailures.length > 0) {
       // The stored run names the full request these decisions were about.
@@ -449,35 +499,6 @@ export class Orchestrator {
         status: 'post_policy_denied', requestId, stage: 'post_policy',
         stepIndex: first.stepIndex, reasonCode: first.reasonCode, ...policyMessage(first), failures: postPolicyFailures,
       };
-    }
-
-    if (outcomes.length === resolved.steps.length && kept.length < resolved.steps.length) {
-      if (!kept.length) return {
-        status: 'simulation_failed', requestId, stage: 'simulate', stepIndex: 1,
-        failedStep: outcomes.find((outcome) => outcome.status !== 'success')?.step ?? null,
-        errorCode: null, retryable: false,
-      };
-      const subset = deepFreeze(parseExecutionIntent({ ...resolved, steps: kept.map((index) => resolved.steps[index - 1]!) }));
-      const replayScope = createScope(requestId, { runId: hostOnly.runId, requestId, steps: [] }, trace);
-      const replay = await this.#checkBatch(subset, hashExecutionIntent(subset), context, replayScope, false);
-      if (replay.status !== 'checked') return replay;
-      for (const [offset, originalIndex] of kept.entries()) { // extra check for the delegated replay ,
-        if (!delegatedCandidates.has(originalIndex)) continue;
-        const report = replay.reports[offset];
-        // Balance warnings travel with the replay summary for wallet review.
-        if (report?.steps[offset]?.delegatedNativeRecipient !== true ||
-          report.checks.stateRestored !== true) {
-          return {
-            status: 'simulation_failed', requestId, stage: 'simulate', stepIndex: originalIndex,
-            failedStep: null, errorCode: null, retryable: false, reasonCode: 'delegated_replay_effects_unverified',
-          };
-        }
-      }
-      const summary = replayScope.hostOnly.simulation;
-      if (!summary) return { status: 'internal_error', requestId, stage: 'simulate', stepIndex: null };
-      hostOnly.executableReports = replay.reports;
-      hostOnly.simulation = deepFreeze({ ...summary, originalOutcomes: outcomes });
-      return replay;
     }
 
     return {
@@ -500,6 +521,7 @@ export class Orchestrator {
         return internal(span, 'handoff', null, new Error('simulation report has no fork block'));
       }
       const handoff = deepFreeze({
+        plan: hostOnly.plan ?? { originalStepCount: resolved.steps.length, keptSteps: resolved.steps.map((_, i) => i+1), droppedSteps: [] },
         intentHash,
         chainId: resolved.chainId,
         simulatedBlock,
@@ -516,7 +538,8 @@ export class Orchestrator {
         stage: 'handoff',
         ticketId: hostOnly.runId,
         stepCount: handoff.transactionRequests.length,
-        simulation,
+        droppedSteps: handoff.plan.droppedSteps.map(({ stepIndex, reasonCode }) => ({ stepIndex, reasonCode })),
+        simulation: { ...simulation, steps: simulation.steps.map((step) => ({ ...step, stepIndex: handoff.plan.keptSteps[step.stepIndex - 1] ?? step.stepIndex })) },
       };
     } catch (error) {
       return internal(span, 'handoff', null, error);
@@ -649,4 +672,14 @@ function createScope(requestId: string, hostOnly: HostOnlyRecord, trace: RunTrac
       }
     },
   };
+}
+
+/** Failures from a reduced attempt still identify the user's original item positions. */
+function originalNumbering(result: OrchestratorResult, positions: readonly number[]): OrchestratorResult {
+  const mapped = { ...result,
+    ...('stepIndex' in result && result.stepIndex !== null ? { stepIndex: positions[result.stepIndex - 1] ?? result.stepIndex } : {}),
+    ...('failedStep' in result && result.failedStep !== null ? { failedStep: positions[result.failedStep - 1] ?? result.failedStep } : {}),
+    ...('failures' in result ? { failures: result.failures.map((failure) => ({ ...failure, stepIndex: positions[failure.stepIndex - 1] ?? failure.stepIndex })) } : {}),
+  };
+  return mapped as OrchestratorResult;
 }

@@ -5,10 +5,10 @@ import { useSendTransaction, useSignMessage } from "wagmi";
 import { useAuthSession } from "../auth/useAuthSession";
 import { AutopayApiError, createAutopayApi, type AutopayReport, type AutopayStatus } from "./api";
 import { getAutopaySessionId, isAutopaySessionId, onAutopaySessionId, setAutopaySessionId } from "./sessionId";
+import { pollAutopay, readAutopay, type AutopaySnapshot } from "./polling";
 
 const HOURS = [1, 4, 12, 24] as const;
 const REVEAL_VISIBLE_MS = 60_000;
-const RESULTS_POLL_MS = 4_000;
 
 const eth = (wei: string | null | undefined) => (wei == null ? "-" : `${formatEther(BigInt(wei))} ETH`);
 const signedEth = (wei: string) => {
@@ -19,7 +19,7 @@ const short = (value: string) => (value.length > 14 ? `${value.slice(0, 8)}…${
 
 /**
  * Autopay mode. Turning it on asks for a passphrase and gives a session id (shown once). While this tab holds that id,
- * it is sent with each chat message and the assistant's checked transactions are sent from the autopay wallet
+ * it is sent only with chat requests explicitly selecting Autopay; their checked transactions use the autopay wallet
  * without a wallet prompt, within the budget set here. Each one gets a result card below.
  */
 export function AutopayPanel() {
@@ -47,23 +47,29 @@ export function AutopayPanel() {
 
   useEffect(() => onAutopaySessionId(setHeld), []);
 
+  const acceptSnapshot = useCallback(({ status, results }: AutopaySnapshot) => {
+    setStatus(status);
+    setResults(results);
+    setError("");
+    if (!status.enabled) setAutopaySessionId(undefined);
+  }, []);
+
   const refresh = useCallback(async () => {
     if (!api || chainId === undefined) return;
     try {
-      const [s, r] = await Promise.all([api.status(chainId), api.results(chainId)]);
-      setStatus(s);
-      setResults(r);
-      if (!s.enabled) setAutopaySessionId(undefined);
+      acceptSnapshot(await readAutopay(api, chainId));
     } catch (e) {
       setError(describe(e));
     }
-  }, [api, chainId]);
+  }, [api, chainId, acceptSnapshot]);
 
   useEffect(() => {
-    void refresh();
-    const timer = setInterval(() => void refresh(), RESULTS_POLL_MS);
-    return () => clearInterval(timer);
-  }, [refresh]);
+    setStatus(undefined);
+    setResults([]);
+    setError("");
+    if (!api || chainId === undefined) return;
+    return pollAutopay(api, chainId, acceptSnapshot, (error) => setError(describe(error)));
+  }, [api, chainId, acceptSnapshot]);
 
   useEffect(() => {
     if (!revealed) return;
@@ -72,6 +78,7 @@ export function AutopayPanel() {
   }, [revealed]);
 
   if (!session || !api || chainId === undefined) return <p className="notice">Sign in with your wallet to use autopay.</p>;
+  if (status?.available === false) return <p className="notice">Autopay is disabled on this server.</p>;
 
   async function run(action: () => Promise<unknown>) {
     setBusy(true);
@@ -183,7 +190,7 @@ export function AutopayPanel() {
 
       {fresh && (
         <div className="notice" role="status">
-          <p>Your autopay session id. It is shown only now; this tab keeps it until you close it. To use autopay in another tab, paste it there.</p>
+          <p>Your Autopay session ID is shown only now. This tab keeps it until you close it. Select “Use Autopay for this request” in chat for each request you want it to handle.</p>
           <code style={{ wordBreak: "break-all", userSelect: "all" }}>{fresh}</code>{" "}
           <button onClick={() => void navigator.clipboard?.writeText(fresh)}>Copy</button>{" "}
           <button onClick={() => setFresh(undefined)}>Done</button>
@@ -319,7 +326,11 @@ function describe(error: unknown): string {
       CHALLENGE_INVALID: "That request expired. Try again.",
       RATE_LIMITED: "Too many key exports this hour. Try again later.",
       INSUFFICIENT_BALANCE: "Nothing to withdraw beyond the network fee.",
-      HTTP_404: "Autopay is turned off on this server (AUTOPAY_ENABLED).",
+      HTTP_404: "Autopay is unavailable on this server. Check the server configuration.",
+      AUTOPAY_DISABLED: "Autopay is disabled on this server.",
+      NOT_FOUND: "Autopay is unavailable on this server. Check the server configuration.",
+      TOKEN_INVALID: "Your sign-in is no longer valid. Sign in again.",
+      TOKEN_EXPIRED: "Your sign-in expired. Sign in again.",
     };
     return messages[error.code] ?? `Autopay request failed (${error.code}).`;
   }

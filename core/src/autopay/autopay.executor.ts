@@ -1,5 +1,5 @@
 // autopay.executor.ts
-// Runs, without a wallet prompt, checked tickets whose sending account is a live autopay wallet, and only while the
+// Runs explicitly opted-in checked tickets without a wallet prompt, with their authorized live autopay wallet, and only while the
 // user's session token is armed (it came with the user's own message; see autopay.arming.ts).
 //
 // Same path as the browser wallet (per step: claim → authorize → sign → submit → verify on chain), plus:
@@ -10,7 +10,7 @@
 //     released, so spent_wei always equals the ledger;
 //   - a result report (attempted, simulated, actual, reason) is written for the owner after every ticket.
 
-import type { ExecutionTicket } from '../domain/execution-ticket.js';
+import { isTerminal, type ExecutionTicket } from '../domain/execution-ticket.js';
 import type { ExecutionService, ExecutionTicketStore } from '../execution/index.js';
 import type { Logger } from '../logger/logger.js';
 import type { HostContext } from '../orchestrator/index.js';
@@ -76,7 +76,7 @@ export class AutopayExecutor {
     try {
       for (const ticketId of (this.#d.candidates ?? ((n) => this.#d.repository.listCandidateTicketIds(n)))(20)) {
         const ticket = this.#d.store.get(ticketId, this.#now());
-        if (!ticket || ticket.status !== 'awaiting_approval') continue;
+        if (!ticket || ticket.status !== 'awaiting_approval' || ticket.executionMode !== 'autopay' || !ticket.autopaySessionRef) continue;
         const wallet = this.#d.repository.walletByAddress(ticket.account.address);
         if (!wallet || this.#busyWallets.has(wallet.id)) continue;
         this.#busyWallets.add(wallet.id);
@@ -102,9 +102,9 @@ export class AutopayExecutor {
     if (refusal) return this.#decline(ticket, wallet, report, refusal, null, context);
 
     const session = repository.liveSession(wallet.id, this.#now());
-    if (!session) return; // autopay off: the ticket waits for the user's own wallet, like any other
+    if (!session || session.id !== ticket.autopaySessionRef) return; // Never switch a ticket to another session or the user's wallet.
     const tokenRaw = arming.tokenFor(wallet.userId, session.id, ticket.createdAt);
-    if (!tokenRaw) return; // no session id came with the user's message: leave it for the user's wallet
+    if (!tokenRaw) return; // The signer is not armed; keep the ticket paused without opening a user-wallet prompt.
 
     try {
       // Budget: per step within the per-transaction limit; the whole ticket within what is left.
@@ -251,8 +251,7 @@ export class AutopayExecutor {
   }
 
   /**
-   * No background watcher on this branch (the browser drives verification), so autopay checks its own steps on chain
-   * until they settle or the timeout passes.
+   * Reconcile this exact item; the background watcher may already have settled it. Confirmation counts are not an item cursor.
    */
   async #waitForStep(ticketId: string, stepIndex: number): Promise<StepOutcome> {
     const deadline = this.#now() + this.#d.stepTimeoutMs;
@@ -264,11 +263,12 @@ export class AutopayExecutor {
       } catch {
         result = { outcome: 'waiting' as const };
       }
-      if (result.outcome === 'settled') return result.ticket.executedSteps >= stepIndex ? 'confirmed' : 'failed';
+      const step = this.#d.store.listSteps(ticketId).find((item) => item.stepIndex === stepIndex);
+      if (step?.status === 'confirmed') return 'confirmed';
+      if (step && ['reverted', 'mismatch', 'skipped', 'failed'].includes(step.status)) return 'failed';
       if (result.outcome === 'released') return 'failed';
       const latest = this.#d.store.get(ticketId, this.#now());
-      if (latest && latest.executedSteps >= stepIndex) return 'confirmed';
-      if (latest && (latest.status === 'failed' || latest.status === 'rejected')) return 'failed';
+      if (latest && isTerminal(latest.status)) return 'failed';
       if (this.#now() >= deadline) return 'timeout';
       await new Promise((resolve) => setTimeout(resolve, interval));
     }

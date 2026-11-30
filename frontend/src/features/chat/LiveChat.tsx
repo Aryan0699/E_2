@@ -10,6 +10,9 @@ import {
   useSwitchConnection,
 } from "wagmi";
 
+import { navigateToTicket } from '../../app/router';
+import { executionController } from '../execution/controller';
+import { SimulationPreview } from '../execution/SimulationPreview';
 import { appConfig } from "../../config/env";
 import { Loading } from "../../components/common/UI";
 import { ChatView } from "../../pages/ChatPage";
@@ -26,6 +29,7 @@ import type { ReactNode } from "react";
  * Live chat: connect the wallet → sign in (account + wallet) → chat over the API host's WebSocket.
  * The session is the same one the ticket screen uses (features/auth sessionStore), so one sign-in serves both.
  */
+type ReviewedPreviews = Readonly<Record<string, { simulationId: string; token: string }>>;
 type ChatProps = { visible: boolean; execution?: ReturnType<typeof useExecutionSession> };
 
 export function LiveChat({ visible, execution }: ChatProps) {
@@ -52,12 +56,14 @@ function LiveChatWithWallet({ visible, execution }: { visible: boolean; executio
   const { signMessageAsync } = useSignMessage();
   const { session, signOut } = execution.auth;
   const token = session?.token;
+  const [previews, setPreviews] = useState<ReviewedPreviews>({});
   const socket = execution.client;
   const backend = useMemo(() => {
     if (!socket || !token) return undefined;
+    const uploadBase = `${appConfig.apiUrl.replace(/\/$/, "")}/chat/uploads`;
     return createLiveChatBackend(socket, async (chatSessionId, file, signal) => {
       const query = new URLSearchParams({ chatSessionId });
-      const response = await fetch(`${appConfig.apiUrl.replace(/\/$/, "")}/chat/uploads?${query}`, {
+      const response = await fetch(`${uploadBase}?${query}`, {
         method: "POST",
         headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/octet-stream" },
         body: file,
@@ -68,6 +74,28 @@ function LiveChatWithWallet({ visible, execution }: { visible: boolean; executio
         throw new Error(result?.error?.message ?? result?.message ?? "Could not upload the attachment");
       }
       return result.uploadId;
+    }, {
+      onTicketReady: (id, chatId, mode) => { if (mode !== 'autopay') executionController.requestStart(id); navigateToTicket(id, chatId); },
+      onSimulationReady: (simulationId, chatId) => setPreviews((previous) => ({ ...previous, [chatId]: { simulationId, token } })),
+      async uploadCapacity(chatSessionId) {
+        const query = new URLSearchParams({ chatSessionId });
+        const response = await fetch(`${uploadBase}/capacity?${query}`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        const result = await response.json().catch(() => undefined);
+        if (!response.ok || typeof result?.remaining !== "number") {
+          throw new Error(result?.error?.message ?? result?.message ?? "Could not check attachment capacity");
+        }
+        return result.remaining;
+      },
+      async discardUpload(chatSessionId, uploadId) {
+        const query = new URLSearchParams({ chatSessionId });
+        const response = await fetch(`${uploadBase}/${encodeURIComponent(uploadId)}?${query}`, {
+          method: "DELETE",
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        if (!response.ok) throw new Error("Could not release the attachment");
+      },
     });
   }, [socket, token]);
 
@@ -163,6 +191,8 @@ function LiveChatWithWallet({ visible, execution }: { visible: boolean; executio
       key={session.token}
       visible={visible}
       backend={backend}
+      previews={previews}
+      token={session.token}
       account={visible && (
         <WalletMenu
           address={session.address}
@@ -183,9 +213,16 @@ function LiveChatWithWallet({ visible, execution }: { visible: boolean; executio
   );
 }
 
-function ChatSession({ backend, visible, account }: { backend: ChatBackend; visible: boolean; account: ReactNode }) {
+function ChatSession({ backend, visible, account, previews, token }: { backend: ChatBackend; visible: boolean; account: ReactNode; previews: ReviewedPreviews; token: string }) {
   const chat = useChatSession(backend, visible);
-  return visible ? <ChatView chat={chat} account={account} /> : null;
+  const preview = chat.current ? previews[chat.current] : undefined;
+  return visible ? <ChatView
+    chat={chat}
+    account={account}
+    simulationPreview={preview?.token === token
+      ? <SimulationPreview key={preview.simulationId} simulationId={preview.simulationId} token={token} />
+      : undefined}
+  /> : null;
 }
 
 function WalletMenu({

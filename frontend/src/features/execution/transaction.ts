@@ -46,12 +46,14 @@ export type RequestDescription =
   }
   | { readonly kind: 'token_transfer_from'; readonly token: string; readonly from: string; readonly to: string; readonly amount: string; readonly symbol: string | null }
   | { readonly kind: 'token_approval'; readonly token: string; readonly spender: string; readonly amount: string; readonly symbol: string | null; readonly unlimited: boolean }
+  | { readonly kind: 'token_swap'; readonly to: string; readonly recipient: string; readonly tokenIn: string; readonly tokenOut: string; readonly amount: string; readonly inputSymbol: string | null; readonly minimumOutput: string; readonly outputSymbol: string | null }
   | { readonly kind: 'weth_deposit' | 'weth_withdraw'; readonly amount: string }
   | { readonly kind: 'contract_call'; readonly to: string; readonly amount: string; readonly selector: string };
 
 // Matches the chain/address pair in the application's token registry.
 const MAINNET_WETH = '0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2';
-const reviewAbi = [...erc20Abi, ...parseAbi(['function deposit() payable', 'function withdraw(uint256)'])] as const;
+const reviewAbi = [...erc20Abi, ...parseAbi(['function deposit() payable', 'function withdraw(uint256)',
+  'function exactInputSingle((address tokenIn,address tokenOut,uint24 fee,address recipient,uint256 amountIn,uint256 amountOutMinimum,uint160 sqrtPriceLimitX96) params) payable returns (uint256 amountOut)'])] as const;
 
 export function describeRequest(request: TransactionRequest, simulation: SimulationSummary | null): RequestDescription {
   const value = BigInt(request.value);
@@ -62,7 +64,17 @@ export function describeRequest(request: TransactionRequest, simulation: Simulat
   try {
     const decoded = decodeFunctionData({ abi: reviewAbi, data: request.data as Hex });
     if (encodeFunctionData({ abi: reviewAbi, ...decoded }) !== request.data.toLowerCase()) return unknown;
-    const weth = request.chainId === 1 && to.toLowerCase() === MAINNET_WETH;
+    if (decoded.functionName === 'exactInputSingle') {
+      const swap = decoded.args[0];
+      const input = tokenInfo(simulation, swap.tokenIn);
+      const output = tokenInfo(simulation, swap.tokenOut);
+      return { kind: 'token_swap', to, recipient: getAddress(swap.recipient), tokenIn: swap.tokenIn, tokenOut: swap.tokenOut,
+        amount: value > 0n ? formatUnits(swap.amountIn, 18) : input?.decimals == null ? `${swap.amountIn} units` : formatUnits(swap.amountIn, input.decimals),
+        inputSymbol: value > 0n ? 'ETH' : input?.symbol ?? null,
+        minimumOutput: output?.decimals == null ? `${swap.amountOutMinimum} units` : formatUnits(swap.amountOutMinimum, output.decimals), outputSymbol: output?.symbol ?? null };
+    }
+    const weth = (request.chainId === 1 && to.toLowerCase() === MAINNET_WETH)
+      || (request.chainId === 11155111 && to.toLowerCase() === '0xfff9976782d46cc05630d1f6ebab18b2324d6b14');
     if (weth && decoded.functionName === 'deposit') return { kind: 'weth_deposit', amount: native };
     if (value !== 0n) return unknown;
     if (weth && decoded.functionName === 'withdraw') {

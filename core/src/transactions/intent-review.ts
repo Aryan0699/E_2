@@ -1,0 +1,63 @@
+import type { ExecutionStep } from '../domain/execution-intent.js';
+import type { OrchestratorRunRecord } from '../repositories/orchestrator-runs/index.js';
+
+export class ReviewWorkflowError extends Error {
+  constructor(readonly code: string, message: string) { super(message); this.name = 'ReviewWorkflowError'; }
+}
+
+export interface QueuedItem {
+  readonly itemId: string;
+  readonly position: number;
+  readonly tool: string;
+  /** Arguments as supplied to the builder, before reference resolution. */
+  readonly input: Record<string, unknown>;
+  readonly transaction: ExecutionStep;
+  /** Private deterministic builder evidence; the reviewer receives only output quote quantities and token/slippage facts. */
+  readonly quote?: Record<string, unknown>;
+}
+
+export interface ReferenceOrigin {
+  readonly ref: string;
+  readonly tool: string;
+  readonly input: Record<string, unknown>;
+  readonly inputRefs: readonly string[];
+}
+
+export interface AttemptSnapshot {
+  readonly request: string;
+  readonly clarifications: readonly { question: string; answer: string }[];
+  readonly items: readonly QueuedItem[];
+  readonly origins: readonly ReferenceOrigin[];
+}
+
+export interface IntentReview {
+  readonly decision: 'approve' | 'rebuild_required' | 'cannot_proceed' | 'needs_builder' | 'stop';
+  readonly mode: 'send' | 'dry_run' | 'unclear';
+  /** Concise findings referring to positions and placeholders, never contract-supplied instructions. */
+  readonly findings: readonly string[];
+  readonly warnings?: readonly string[];
+  /** Host-recorded comparison evidence, with references preserved and values kept private. */
+  readonly comparisonErrors?: readonly { expression: string; code: string }[];
+  readonly comparisons?: readonly { expression: string; satisfied: boolean }[];
+}
+
+export interface ReviewedExecution {
+  readonly status: 'awaiting_signature';
+  readonly ticketId: string;
+  readonly droppedSteps: readonly { stepIndex: number; reasonCode: string }[];
+}
+
+/** Trusted host port. IDs are private state, never tool arguments or choices made by the model. */
+export interface TransactionWorkflow {
+  begin(snapshot: AttemptSnapshot): string;
+  simulated(attemptId: string, simulationId: string): OrchestratorRunRecord;
+  reviewed(attemptId: string, decision: IntentReview): void;
+  execute(attemptId: string): ReviewedExecution;
+  abandon(attemptId: string): void;
+  recordOrigins(origins: readonly ReferenceOrigin[]): void;
+  origins(references: readonly string[]): ReferenceOrigin[];
+}
+
+export function referencesIn(value: unknown): string[] {
+  return [...new Set(JSON.stringify(value)?.match(/<(?:Placeholder_[A-Za-z_]+|Resolved)[1-9]\d*>/g) ?? [])];
+}

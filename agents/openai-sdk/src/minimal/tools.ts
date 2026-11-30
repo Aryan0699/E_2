@@ -1,30 +1,23 @@
 import type { MCPServer } from "@openai/agents";
+import { randomUUID } from 'node:crypto';
 import type { ChatEvent, ChatHost, ReferenceGate } from "../../../../core/src/chat/agent-runtime.js";
+import { ExecutionStepSchema, type ExecutionStep } from "../../../../core/src/domain/execution-intent.js";
 import { withHostMeta, withReferenceGate } from "../adapters/resolving-mcp-server.js";
 import { errorFields, flowLog, toolResultFields } from "../flow-log.js";
+import { ReviewWorkflowError, referencesIn, type IntentReview, type QueuedItem, type TransactionWorkflow } from '../../../../core/src/transactions/intent-review.js';
+import { reviewPacket } from './reviewer.js';
 
-// Existing registry names only. No new tool definitions, schemas, or handlers.
+// Existing registry names; the agent adapter supplies its own queue-facing contract.
 export const DEFAULT_TOOLS = [
   "read_chain", "lookup_token", "get_abi", "get_sol_code", "fiat_fetch",
-  "build_txn", "build_smart_txn", "reference_calculator", "resolve", "extract",
-  "propose_transaction", "simulation_result", "execution_status", "execution_transactions",
+  "build_txn", "build_smart_txn", "swap_tokens", "reference_calculator", "resolve", "extract",
+  "propose_transaction", "simulate_transaction", "simulation_result", "execution_status", "execution_transactions",
 ] as const;
-export const BUILDER_TOOLS = new Set(["build_txn", "build_smart_txn"]);
-export const PREPARE_TOOLS = new Set(["propose_transaction"]);
+export const PREPARE_TOOLS = new Set(["propose_transaction", "simulate_transaction", "execute_txn"]);
+const BUILD_TOOLS = new Set(["build_txn", "build_smart_txn", "swap_tokens"]);
+const MAX_QUEUED_TRANSACTIONS = 10;
 type Content = Awaited<ReturnType<MCPServer["callTool"]>>;
 export interface Observation { tool: string; result: unknown; failed: boolean }
-
-export interface BuiltStep {
-  readonly kind: "native_transfer" | "erc20_transfer" | "contract_call";
-  readonly to: string;
-  readonly value: string;
-  readonly data: string;
-}
-
-interface TurnExecutionContext {
-  readonly chainId?: number;
-  readonly accountAddress?: string;
-}
 
 export function contentValue(content: Content): unknown {
   const text = content.filter((c) => c.type === "text").map((c) => c.text).join("\n");
@@ -34,11 +27,7 @@ export function object(value: unknown): Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
 }
 const resultContent = (value: unknown): Content => [{ type: "text", text: JSON.stringify(value) }];
-export const safeTrace = (value: unknown): string => {
-  const hiddenKeys = /secret|password|private.?key|api.?key|authorization|access.?token|refresh.?token|signature|mnemonic|seed.?phrase/i;
-  const cleaned = JSON.stringify(value, (key, item) => hiddenKeys.test(key) ? '[redacted]' : item);
-  return (cleaned ?? String(value)).replace(/\b0x[0-9a-fA-F]{64}\b/g, '[redacted]').slice(0, 4000);
-};
+const toolError = (code: string, message: string): Content => resultContent({ error: { code, message } });
 function mapStrings(value: unknown, fn: (text: string) => string): unknown {
   if (typeof value === "string") return fn(value);
   if (Array.isArray(value)) return value.map((v) => mapStrings(v, fn));
@@ -60,216 +49,246 @@ export function walletReferences(base: ReferenceGate, host: ChatHost): Reference
   };
 }
 
-/** Per invocation, never shared between users. Uses the original tool names and schemas. */
+/** Consume the private builder receipt, before output masking or model observations. */
+function transactionStep(tool: string, receipt: Record<string, unknown>): ExecutionStep | null {
+  const value = typeof receipt.value === "string" && /^0x[0-9a-f]+$/i.test(receipt.value)
+    ? BigInt(receipt.value).toString(10) : receipt.value;
+  const native = tool === "build_txn";
+  const transfer = !native && value === "0" && typeof receipt.data === "string"
+    && /^0xa9059cbb[0-9a-f]{128}$/i.test(receipt.data);
+  const parsed = ExecutionStepSchema.safeParse({
+    kind: native ? "native_transfer" : transfer ? "erc20_transfer" : "contract_call",
+    to: receipt.to, value, data: native ? "0x" : receipt.data,
+    ...(!native && receipt.call !== undefined ? { call: receipt.call } : {}),
+  });
+  return parsed.success ? parsed.data : null;
+}
+
+export interface TurnTools extends MCPServer {
+  /** Discard private unsigned data when the invocation ends, without closing the shared transport. */
+  dispose(): void;
+}
+
+export const safeTrace = (value: unknown): string => {
+  const hiddenKeys = /secret|password|private.?key|api.?key|authorization|access.?token|refresh.?token|signature|mnemonic|seed.?phrase/i;
+  const cleaned = JSON.stringify(value, (key, item) => hiddenKeys.test(key) ? '[redacted]' : item);
+  return (cleaned ?? String(value)).replace(/\b0x[0-9a-fA-F]{64}\b/g, '[redacted]').slice(0, 4000);
+};
+
+/** Per invocation, never shared between users or carried into a clarification turn. */
 export function turnTools(opts: {
   server: MCPServer; references: ReferenceGate; host: ChatHost; allowedTools: readonly string[];
-  observations: Observation[]; onStart(): void; onEnd(failed: boolean): void;
+  observations: Observation[]; signal?: AbortSignal; onStart(): void; onEnd(failed: boolean): void;
+  workflow?: TransactionWorkflow;
+  workflowFor?(host: ChatHost): TransactionWorkflow;
+  review?(packet: unknown): Promise<IntentReview>;
+  request?: string;
+  clarifications?: readonly { question: string; answer: string }[];
+  onTicket?(ticketId: string, mode: 'wallet' | 'autopay'): void;
+  onSimulation?(simulationId: string): void;
   onTrace?(details: Extract<ChatEvent, { type: 'trace' }>['details']): void;
-}): MCPServer & { clearBuffer(): void } {
-  const { server, host, observations } = opts;
+}): TurnTools {
+  const { server, observations } = opts;
+  let host = { ...opts.host };
+  let workflow = opts.workflow ?? opts.workflowFor?.(host);
   const allowed = new Set(opts.allowedTools);
-  let proposalAttempted = false;
-  let preparationStopped = false;
-  let preparationInFlight = false;
-  let bufferFrozen = false;
-  let builderFailed = false;
-  const builtSteps: BuiltStep[] = [];
+  if (workflow && !opts.review) throw new Error('A transaction workflow requires an intent reviewer');
+  if (workflow) {
+    allowed.delete('propose_transaction');
+    allowed.delete('execute_txn');
+  }
+  let lockedContext: { chainId?: number; accountAddress?: string } | undefined;
   const cachedByCallId = new Map<string, Content>();
-  let builderQueue: Promise<void> = Promise.resolve();
-  let lockedContext: TurnExecutionContext | undefined;
-
-  const allowedChainSet = host.allowedChains && host.allowedChains.length > 0
-    ? new Set(host.allowedChains.map((c) => c.chainId))
-    : undefined;
-
-  function extractAccountAddress(raw: unknown): string | undefined {
-    if (typeof raw === "string" && raw.trim()) return raw.trim();
-    if (raw && typeof raw === "object" && typeof (raw as { address?: unknown }).address === "string") {
-      return (raw as { address: string }).address.trim();
+  const allowedChainSet = host.allowedChains?.length ? new Set(host.allowedChains.map((chain) => chain.chainId)) : undefined;
+  function lockContext(args: Record<string, unknown> | null): Content | undefined {
+    const chainId = typeof args?.chainId === 'number' ? args.chainId : undefined;
+    const accountAddress = typeof args?.account === 'string' ? args.account : typeof object(args?.account).address === 'string' ? String(object(args?.account).address) : undefined;
+    if (accountAddress && accountAddress.toLowerCase() !== opts.host.walletAddress?.toLowerCase()) return toolError('ACCOUNT_NOT_OWNED', 'The requested account must match the connected wallet.');
+    if (lockedContext && chainId !== undefined && chainId !== lockedContext.chainId) return toolError('CONFLICTING_EXECUTION_CONTEXT', 'Do not change the execution chain within a batch.');
+    if (!lockedContext) {
+      if (chainId !== undefined && (allowedChainSet ? !allowedChainSet.has(chainId) : chainId !== host.walletChainId)) return toolError('UNSUPPORTED_CHAIN', 'The requested chain is not allowed.');
+      lockedContext = { chainId: chainId ?? host.walletChainId, accountAddress: host.walletAddress };
+      host = { ...host, ...(lockedContext.chainId !== undefined ? { walletChainId: lockedContext.chainId } : {}) };
+      if (opts.workflowFor) workflow = opts.workflowFor(host);
     }
     return undefined;
   }
-
-  function resolveOrValidateContext(args: Record<string, unknown> | null):
-    | { ok: true; context: TurnExecutionContext }
-    | { ok: false; code: string; message: string } {
-    const reqChainId = typeof args?.chainId === "number" ? args.chainId : undefined;
-    const reqAccount = extractAccountAddress(args?.account);
-
-    if (!lockedContext) {
-      // First builder or proposal call locks the turn's execution context.
-      const effectiveChainId = reqChainId ?? host.walletChainId;
-      if (reqChainId !== undefined) {
-        if (allowedChainSet && !allowedChainSet.has(reqChainId)) {
-          return { ok: false, code: "UNSUPPORTED_CHAIN", message: `Chain ${reqChainId} is not in allowed chains.` };
-        }
-        if (!allowedChainSet && host.walletChainId !== undefined && reqChainId !== host.walletChainId) {
-          return { ok: false, code: "UNSUPPORTED_CHAIN", message: `Chain ${reqChainId} does not match connected chain ${host.walletChainId}.` };
-        }
-      }
-      const effectiveAccount = reqAccount ?? host.walletAddress;
-      if (reqAccount !== undefined && host.walletAddress && reqAccount.toLowerCase() !== host.walletAddress.toLowerCase()) {
-        return { ok: false, code: "ACCOUNT_NOT_OWNED", message: "Requested account does not match the connected wallet." };
-      }
-      lockedContext = Object.freeze({
-        ...(effectiveChainId !== undefined ? { chainId: effectiveChainId } : {}),
-        ...(effectiveAccount !== undefined ? { accountAddress: effectiveAccount } : {}),
-      });
-      return { ok: true, context: lockedContext };
-    }
-
-    if (reqChainId !== undefined && lockedContext.chainId !== undefined && reqChainId !== lockedContext.chainId) {
-      return { ok: false, code: "CONFLICTING_EXECUTION_CONTEXT", message: `Chain ${reqChainId} conflicts with established turn chain ${lockedContext.chainId}.` };
-    }
-    if (reqAccount !== undefined && lockedContext.accountAddress && reqAccount.toLowerCase() !== lockedContext.accountAddress.toLowerCase()) {
-      return { ok: false, code: "CONFLICTING_EXECUTION_CONTEXT", message: "Requested account conflicts with established turn wallet." };
-    }
-    return { ok: true, context: lockedContext };
-  }
-
-  function callIdFrom(meta: unknown, options: unknown): string | undefined {
-    const m = object(meta);
-    const o = object(options);
-    const raw = m.callId ?? m.requestId ?? o.callId ?? o.requestId;
-    return typeof raw === "string" && raw.trim() ? raw.trim() : undefined;
-  }
-
-  async function runSerializedBuilder(
-    name: string,
-    args: Record<string, unknown> | null,
-    meta: Parameters<MCPServer["callTool"]>[2],
-    options: Parameters<MCPServer["callTool"]>[3],
-  ): Promise<Content> {
-    const run = builderQueue.then(async () => {
-      if (bufferFrozen) {
-        return resultContent({ error: { code: "BUFFER_FROZEN", message: "Transaction buffer is frozen after proposal." } });
-      }
-      const callId = callIdFrom(meta, options);
-      if (callId && cachedByCallId.has(callId)) {
-        return cachedByCallId.get(callId)!;
-      }
-
-      const ctxCheck = resolveOrValidateContext(args);
-      if (!ctxCheck.ok) {
-        builderFailed = true;
-        return resultContent({ error: { code: ctxCheck.code, message: ctxCheck.message } });
-      }
-
-      const enrichedArgs: Record<string, unknown> = {
-        ...(args ?? {}),
-        ...(ctxCheck.context.chainId !== undefined ? { chainId: ctxCheck.context.chainId } : {}),
-      };
-      const content = await server.callTool(name, enrichedArgs, meta, options);
-      const parsed = object(contentValue(content));
-      if (parsed.error) {
-        builderFailed = true;
-        return content;
-      }
-
-      const kind = parsed.kind === "native_transfer" || parsed.kind === "erc20_transfer" || parsed.kind === "contract_call"
-        ? parsed.kind
-        : undefined;
-      if (!kind || typeof parsed.to !== "string" || typeof parsed.value !== "string" || typeof parsed.data !== "string") {
-        builderFailed = true;
-        return resultContent({ error: { code: "INVALID_BUILDER_OUTPUT", message: "Builder did not return a valid transaction step." } });
-      }
-
-      const stepIndex = builtSteps.length + 1;
-      builtSteps.push({ kind, to: parsed.to, value: parsed.value, data: parsed.data });
-      const minimal = resultContent({ status: "built", stepIndex, kind });
-      if (callId) cachedByCallId.set(callId, minimal);
-      return minimal;
-    });
-    builderQueue = run.then(() => undefined, () => undefined);
-    return run;
-  }
-
-  type ListedTool = Awaited<ReturnType<MCPServer["listTools"]>>[number];
-  function modelFacingTool(tool: ListedTool): ListedTool {
-    if (tool.name !== "propose_transaction" || !tool.inputSchema || typeof tool.inputSchema !== "object") return tool;
-    const { steps: _omitted, ...properties } = tool.inputSchema.properties ?? {};
-    const required = Array.isArray(tool.inputSchema.required)
-      ? tool.inputSchema.required.filter((k) => k !== "steps")
-      : tool.inputSchema.required;
-    return {
-      ...tool,
-      inputSchema: {
-        ...tool.inputSchema,
-        properties,
-        required,
-      },
-    };
-  }
-
+  let proposalAttempted = false;
+  let preparationStopped = false;
+  let preparationInFlight = false;
+  let frozen = false;
+  let disposed = false;
+  let mutations: Promise<unknown> = Promise.resolve();
+  const queue: ExecutionStep[] = [];
+  const items: QueuedItem[] = [];
+  let buildInput: Record<string, unknown> = {};
+  let attemptId: string | undefined;
+  let review: IntentReview | undefined;
+  let rebuilds = 0;
+  const clear = () => { queue.length = 0; items.length = 0; };
+  const dispose = () => {
+    disposed = true;
+    clear();
+    if (attemptId) workflow?.abandon(attemptId);
+    opts.signal?.removeEventListener("abort", dispose);
+  };
+  if (opts.signal?.aborted) dispose();
+  else opts.signal?.addEventListener("abort", dispose, { once: true });
   const raw: MCPServer = {
     name: server.name, cacheToolsList: false,
     connect: () => server.connect(), close: async () => {},
     invalidateToolsCache: () => server.invalidateToolsCache(),
-    listTools: async () => (await server.listTools()).filter((t) => allowed.has(t.name)).map(modelFacingTool),
+    listTools: async () => {
+      const tools = (await server.listTools()).filter((t) => allowed.has(t.name)).map((t) => {
+      if (BUILD_TOOLS.has(t.name)) return { ...t, description: t.name === "build_txn"
+        ? "Build and queue one unsigned native ETH transfer. value is decimal ETH or its saved placeholder. Returns only status queued and queuedCount; transaction data stays private. Does not simulate, propose, sign or send."
+        : t.name === 'swap_tokens' ? t.description
+        : "Build and queue one unsigned contract call. Use verified function types and parameter_tags aligned with parameters. Returns only status queued and queuedCount; calldata, call annotations and values stay private. Does not simulate, propose, sign or send." };
+      if (!PREPARE_TOOLS.has(t.name)) return t;
+      return { ...t,
+        description: t.name === "simulate_transaction"
+          ? workflow
+            ? 'Simulate and review the complete queued batch. Call with {} after all builds. Returns intent review findings, eligibility and exclusions. The host automatically publishes approved send results to the wallet; dry runs produce reviewed previews. On rebuild_required rebuild the entire emptied queue; on cannot_proceed report the reason without asking a question. Report advisory warnings and exclusions.'
+            : "Dry-run the complete queued batch in build order using the connected wallet and chain. Call with {} after all builds. Runs policy checks and simulation, stores the result, and creates no ticket. Freezes the queue; later builds are rejected."
+          : "Propose the complete queued batch in build order using the connected wallet and chain. Call once with {} after all builds. Runs policy checks and simulation and creates a ticket when eligible; the user reviews and signs in their wallet. Report droppedSteps. Never signs or broadcasts. A preceding dry run is optional and is simulated again here.",
+        inputSchema: { type: "object" as const, properties: {}, required: [], additionalProperties: false },
+      };
+      });
+
+      return tools;
+    },
     async callTool(name, args, meta, options) {
       if (!allowed.has(name)) return resultContent({ error: { code: "TOOL_NOT_ALLOWED", message: "This tool is not enabled." } });
-      if (BUILDER_TOOLS.has(name)) {
-        return runSerializedBuilder(name, args, meta, options);
+      if (disposed) return toolError("CANCELLED", "This invocation has ended; its transaction queue was discarded.");
+      if (BUILD_TOOLS.has(name)) {
+        if (frozen) return toolError("QUEUE_FROZEN", "Preparation already started. No more transactions can be added in this invocation.");
+        if (queue.length >= MAX_QUEUED_TRANSACTIONS) return toolError("QUEUE_FULL", "A request may contain at most 10 transactions.");
+        const contextError = lockContext(args);
+        if (contextError) return contextError;
+        const content = await server.callTool(name, { ...args, chainId: lockedContext?.chainId }, meta, options);
+        if (disposed) return toolError("CANCELLED", "The request stopped; no transaction was queued.");
+        const receipt = object(contentValue(content));
+        if (receipt.error) return content;
+        const parsed = name === 'swap_tokens' ? ExecutionStepSchema.array().min(1).max(3).safeParse(receipt.steps) : undefined;
+        const single = name === 'swap_tokens' ? null : transactionStep(name, receipt);
+        const built = parsed?.success ? parsed.data : single ? [single] : null;
+        if (!built) return toolError("INVALID_BUILDER_RESULT", "The builder did not return valid unsigned transactions. Nothing was queued.");
+        if (queue.length + built.length > MAX_QUEUED_TRANSACTIONS) return toolError('QUEUE_FULL', 'These approvals and swap exceed the 10-transaction request limit. Nothing from this build was queued.');
+        const offset = queue.length;
+        for (let i = 0; i < built.length; i++) {
+          const step = built[i]!;
+          if (step.dependsOn?.some((parent) => parent > i)) return toolError('INVALID_BUILDER_RESULT', 'Invalid construction dependency. Nothing was queued.');
+        }
+        for (const builtStep of built) {
+          const step = { ...builtStep, ...(builtStep.dependsOn ? { dependsOn: builtStep.dependsOn.map((n) => n + offset) } : {}) };
+          queue.push(step);
+          items.push({ itemId: randomUUID(), position: items.length + 1, tool: name, input: structuredClone(buildInput), transaction: step,
+            ...(name === 'swap_tokens' ? { quote: structuredClone(object(receipt.quote)) } : {}) });
+        }
+        return resultContent({ status: "queued", queuedCount: queue.length, ...(name === 'swap_tokens' ? { addedCount: built.length, slippageBps: object(receipt.quote).slippageBps } : {}) });
       }
       if (PREPARE_TOOLS.has(name)) {
-        const mode = object(args).mode === "simulate" ? "simulate" : "propose";
+        if (args && Object.keys(args).some((key) => workflow || key !== 'mode')) return toolError("INVALID_INPUT", "Call this tool with {}. Transactions come from the private build queue; the host supplies wallet and chain.");
         if (proposalAttempted || preparationStopped || preparationInFlight) return resultContent({ error: {
           code: "PREPARATION_STOPPED", message: "A preparation was already stopped or a proposal was attempted. Check Activity before retrying.",
         } });
-        if (args && "steps" in args && args.steps !== undefined) {
-          preparationStopped = true;
-          return resultContent({ error: { code: "INVALID_INPUT", message: "Transaction steps cannot be supplied or overridden by the model." } });
+        if (!queue.length) return toolError("QUEUE_EMPTY", "Build the requested transactions before preparing the batch.");
+        if (!host.walletAddress || host.walletChainId === undefined) return toolError("CONNECTED_WALLET_REQUIRED", "Connect your wallet and chain before preparing transactions.");
+        const contextError = lockContext(args);
+        if (contextError) return contextError;
+        const accountArgs = await opts.references.resolveArgs({ steps: structuredClone(queue), chainId: host.walletChainId,
+          account: { type: 'eoa', address: opts.host.walletAddress } }, { userId: host.userId, chatSessionId: host.chatSessionId,
+          ...(host.executionMode ? { executionMode: host.executionMode } : {}), ...(host.autopaySessionRef ? { autopaySessionRef: host.autopaySessionRef } : {}) });
+        if (!accountArgs.ok) return toolError(accountArgs.code, accountArgs.message);
+        const effective = object(accountArgs.args);
+        const address = object(effective.account).address;
+        if (typeof address !== 'string' || !/^0x[0-9a-f]{40}$/i.test(address) || typeof effective.chainId !== 'number') return toolError('INVALID_EXECUTION_CONTEXT', 'The trusted account resolver returned an invalid execution context.');
+        host = { ...host, walletAddress: address, walletChainId: effective.chainId };
+        if (opts.workflowFor) workflow = opts.workflowFor(host);
+        frozen = true;
+        if (workflow && name === 'simulate_transaction') {
+          const origins = workflow.origins(referencesIn({ request: opts.request, clarifications: opts.clarifications, inputs: items.map((item) => item.input) }));
+          attemptId = workflow.begin({ request: opts.request ?? '', clarifications: opts.clarifications ?? [], items: structuredClone(items), origins });
+          review = undefined;
         }
-        // Set synchronously before any await so simultaneous calls cannot both pass the gate.
+        // Set before awaiting so even simultaneous model calls cannot duplicate a proposal.
+        if (name === "propose_transaction") proposalAttempted = true;
         preparationInFlight = true;
-        try {
-          // Wait for any in-flight serialized builder calls before reading the buffer.
-          await builderQueue;
-          const ctxCheck = resolveOrValidateContext(args);
-          if (!ctxCheck.ok) {
+      }
+      try {
+        const content = await server.callTool(name, PREPARE_TOOLS.has(name) ? {
+          steps: structuredClone(queue), chainId: host.walletChainId, account: { type: 'eoa', address: host.walletAddress },
+          ...(name === 'propose_transaction' && args?.mode !== undefined ? { mode: args.mode } : {}),
+        } : args, meta, options);
+        const r = object(contentValue(content));
+        if (workflow && name === 'simulate_transaction' && attemptId && typeof r.simulationId === 'string') {
+          const record = workflow.simulated(attemptId, r.simulationId);
+          if (record.result.status === 'internal_error' || record.result.status === 'integrity_failed'
+            || (record.result.status === 'simulation_failed' && record.result.errorCode !== null)) {
+            workflow.abandon(attemptId);
             preparationStopped = true;
-            return resultContent({ error: { code: ctxCheck.code, message: ctxCheck.message } });
+            return content;
           }
-          if (builderFailed) {
-            preparationStopped = true;
-            return resultContent({ error: { code: "UNRESOLVED_BUILDER_FAILURE", message: "One or more transaction builder calls failed in this turn." } });
+          const snapshot = { request: opts.request ?? '', clarifications: opts.clarifications ?? [], items: structuredClone(items),
+            origins: workflow.origins(referencesIn({ request: opts.request, clarifications: opts.clarifications, inputs: items.map((item) => item.input) })) };
+          const packet = await reviewPacket(snapshot, record, (text) => walletReferences(opts.references, host).maskOutput(text, { userId: host.userId, chatSessionId: host.chatSessionId }));
+          review = await opts.review!(packet);
+          // Legacy reviewers remain supported, but cannot request clarification or authorize unclear sends.
+          if (review.decision === 'needs_builder' || review.decision === 'stop') review = { ...review, decision: 'cannot_proceed' };
+          if (review.mode === 'unclear') review = { ...review, mode: 'dry_run' };
+          if (disposed) return toolError('CANCELLED', 'Review stopped; no execution ticket was created.');
+          workflow.reviewed(attemptId, review);
+          if (review.decision === 'rebuild_required') {
+            clear();
+            if (review.decision === 'rebuild_required' && rebuilds++ >= 3) {
+              preparationStopped = true;
+              review = { decision: 'cannot_proceed', mode: review.mode, findings: ['Three construction corrections were exhausted. Nothing was proposed.'] };
+            } else frozen = false;
           }
-          if (builtSteps.length === 0) {
-            preparationStopped = true;
-            return resultContent({ error: { code: "EMPTY_TRANSACTION_BUFFER", message: "No transactions have been built in this turn. Call build_txn or build_smart_txn first." } });
+          if (review.decision === 'cannot_proceed') { clear(); preparationStopped = true; }
+          if (review.decision === 'approve' && packet.executableCount === 0) { clear(); preparationStopped = true; }
+          let execution: Record<string, unknown> = {};
+          if (review.decision === 'approve') {
+            if (review.mode === 'dry_run') opts.onSimulation?.(r.simulationId);
+            if (review.mode === 'send' && packet.executableCount > 0) {
+              try {
+                const result = workflow.execute(attemptId);
+                execution = { ...result };
+                opts.observations.push({ tool: 'execute_txn', result: { ...result, review, swapSlippageBps: [...new Set(items.flatMap((item) => item.quote ? [item.quote.slippageBps] : []))] }, failed: false });
+                clear();
+                opts.onTrace?.({ kind: 'ticket', label: host.executionMode === 'autopay' ? 'Reviewed transactions ready for Autopay' : 'Reviewed transactions ready for wallet confirmation', status: 'running', ticketId: result.ticketId });
+                opts.onTicket?.(result.ticketId, host.executionMode ?? 'wallet');
+              } catch (error) {
+                if (!(error instanceof ReviewWorkflowError)) throw error;
+                if (error.code === 'REVIEW_EXPIRED') { workflow.abandon(attemptId); attemptId = undefined; review = undefined; }
+                return toolError(error.code, error.message);
+              }
+            }
           }
-          if (mode === "propose") proposalAttempted = true;
-          bufferFrozen = true;
-          const proposalArgs: Record<string, unknown> = {
-            mode,
-            ...(ctxCheck.context.chainId !== undefined ? { chainId: ctxCheck.context.chainId } : {}),
-            ...(ctxCheck.context.accountAddress !== undefined
-              ? { account: { type: "eoa", address: ctxCheck.context.accountAddress } }
-              : {}),
-            steps: builtSteps.map(({ kind, to, value, data }) => ({ kind, to, value, data })),
-          };
-          const content = await server.callTool(name, proposalArgs, meta, options);
-          const r = object(contentValue(content));
-          if (!["awaiting_signature", "simulation_passed"].includes(String(r.status))) preparationStopped = true;
-          return content;
-        } catch (error) {
-          preparationStopped = true;
-          throw error;
-        } finally {
+          return resultContent({ ...execution, status: 'review_complete', simulationId: r.simulationId, preparationStatus: packet.preparationStatus,
+            executableCount: packet.executableCount, review, ...(review.decision === 'cannot_proceed' ? { error: { code: 'INTENT_REVIEW_CANNOT_PROCEED' }, message: review.findings.join(' ') } : {}), droppedSteps: record.final.droppedSteps?.map((item) => ({ stepIndex: item.stepIndex, reasonCode: item.reasonCode })) ?? r.droppedSteps ?? [], simulation: r.simulation ?? {},
+            outcomes: packet.items.map(({ position, outcome }) => ({ position, ...outcome })),
+            ...('reasonCode' in record.result ? { reasonCode: record.result.reasonCode } : {}),
+            maximumGasCostWei: packet.maximumGasCostWei, swapSlippageBps: [...new Set(items.flatMap((item) => item.quote ? [item.quote.slippageBps] : []))] });
+        }
+        if (PREPARE_TOOLS.has(name) && !["awaiting_signature", "simulation_passed"].includes(String(r.status))) preparationStopped = true;
+        return content;
+      } catch (error) {
+        if (PREPARE_TOOLS.has(name)) preparationStopped = true;
+        throw error;
+      } finally {
+        if (PREPARE_TOOLS.has(name)) {
           preparationInFlight = false;
+          if (name === "propose_transaction" || preparationStopped) clear();
         }
       }
-      return server.callTool(name, args, meta, options);
     },
   };
   const scoped = withReferenceGate(withHostMeta(raw), walletReferences(opts.references, host));
   return {
     ...scoped,
-    clearBuffer() {
-      builtSteps.length = 0;
-      cachedByCallId.clear();
-      bufferFrozen = true;
-    },
+    dispose,
+    close: async () => { dispose(); },
     async callTool(name, args, meta, options) {
       const started = Date.now();
       // Args as the model wrote them, before host placeholder resolution (placeholders, not raw values).
@@ -277,36 +296,72 @@ export function turnTools(opts: {
       opts.onTrace?.({ kind: 'tool', label: `${name} called`, status: 'running', input: safeTrace(args ?? {}) });
       opts.onStart();
       try {
-        const content = await scoped.callTool(name, args, meta, options);
+        const invoke = async () => {
+          const rawId = object(meta).callId ?? object(meta).requestId ?? object(options).callId;
+          const callId = typeof rawId === 'string' ? rawId : undefined;
+          if (BUILD_TOOLS.has(name) && callId && cachedByCallId.has(callId)) return cachedByCallId.get(callId)!;
+          if (BUILD_TOOLS.has(name)) {
+            const fields = name === 'build_txn' ? ['to', 'value']
+              : name === 'swap_tokens' ? ['tokenIn', 'tokenOut', 'amountIn', 'slippageBps']
+              : ['to', 'value', 'function_name', 'input_types', 'output_types', 'parameters', 'parameter_tags'];
+            buildInput = structuredClone(Object.fromEntries(fields.filter((key) => args && key in args).map((key) => [key, args![key]])));
+          }
+          const result = await scoped.callTool(name, args, meta, options);
+          if (BUILD_TOOLS.has(name) && callId) cachedByCallId.set(callId, result);
+          return result;
+        };
+        // Reserve order before placeholder resolution, which can itself be asynchronous.
+        // Lookups remain independent; only builders and preparation mutate this queue.
+        let pending: Promise<Content>;
+        if (BUILD_TOOLS.has(name) || PREPARE_TOOLS.has(name)) {
+          pending = mutations.then(invoke);
+          mutations = pending.catch(() => {});
+        } else pending = invoke();
+        const content = await pending;
         const result = contentValue(content);
         const r = object(result);
-        const failed = Boolean(r.error) || (PREPARE_TOOLS.has(name) && !["awaiting_signature", "simulation_passed"].includes(String(r.status)));
-        observations.push({ tool: name, result, failed });
-        flowLog("minimal-wallet", host, failed ? "tool.failed" : "tool.end", { tool: name, ...toolResultFields(result), ms: Date.now() - started });
-        opts.onTrace?.({ kind: 'tool', label: `${name} ${failed ? 'failed' : 'completed'}`, status: failed ? 'failed' : 'success', output: safeTrace(result), ...(typeof r.ticketId === 'string' ? { ticketId: r.ticketId } : {}) });
-        if (name === 'propose_transaction') {
-          const simulation = object(r.simulation);
-          for (const step of Array.isArray(simulation.steps) ? simulation.steps : []) {
-            const report = object(step);
-            opts.onTrace?.({
-              kind: 'simulation', label: `Transaction ${String(report.stepIndex ?? '?')} simulated`,
-              status: report.status === 'success' ? 'success' : 'failed',
-              output: safeTrace(report),
-              ...(typeof report.stepIndex === 'number' ? { stepIndex: report.stepIndex } : {}),
-            });
-          }
-          if (r.status === 'awaiting_signature' && typeof r.ticketId === 'string') {
-            opts.onTrace?.({ kind: 'ticket', label: 'Wallet approval requested', status: 'running', ticketId: r.ticketId, output: 'The prepared transactions are ready for your review.' });
-          }
+        const failed = Boolean(r.error) || (PREPARE_TOOLS.has(name) && !["awaiting_signature", "simulation_passed", 'review_complete'].includes(String(r.status)));
+        if (workflow && !failed && !BUILD_TOOLS.has(name) && !PREPARE_TOOLS.has(name)) {
+          const inputRefs = referencesIn(args);
+          // Only fields populated by trusted reference producers qualify. Arbitrary web/ABI text must not
+          // plant origin records merely by containing strings that look like future placeholders.
+          const data = object(r.data);
+          const generated = name === 'resolve' && r.status === 'SUCCESS' ? [r.placeholder]
+            : name === 'reference_calculator' ? [r.reference]
+            : name === 'read_chain' && r.operation === 'account_read' ? [object(data.balance).raw]
+            : name === 'read_chain' && r.operation === 'transaction_read' ? [object(data.transaction).value] : [];
+          workflow.recordOrigins(generated.filter((ref): ref is string => typeof ref === 'string'
+            && /^<Placeholder_(?:Number|Public_address)[1-9]\d*>$/.test(ref) && !inputRefs.includes(ref)).map((ref) => ({
+            ref, tool: name, input: structuredClone(args ?? {}), inputRefs,
+          })));
         }
+        observations.push({ tool: name, result, failed });
+        if (PREPARE_TOOLS.has(name)) for (const step of Array.isArray(object(r.simulation).steps) ? object(r.simulation).steps as unknown[] : []) {
+          const report = object(step);
+          opts.onTrace?.({ kind: 'simulation', label: `Transaction ${String(report.stepIndex ?? report.step ?? '?')} simulated`,
+            status: report.status === 'success' ? 'success' : 'failed', output: safeTrace(report),
+            ...(typeof (report.stepIndex ?? report.step) === 'number' ? { stepIndex: Number(report.stepIndex ?? report.step) } : {}) });
+        }
+        opts.onTrace?.({ kind: 'tool', label: `${name} ${failed ? 'failed' : 'completed'}`, status: failed ? 'failed' : 'success', output: safeTrace(result) });
+        flowLog("minimal-wallet", host, failed ? "tool.failed" : "tool.end", { tool: name, ...toolResultFields(result), ms: Date.now() - started });
         opts.onEnd(failed);
         return content;
       } catch (error) {
+        if (BUILD_TOOLS.has(name) || PREPARE_TOOLS.has(name)) {
+          // A transport or masking exception leaves the model uncertain whether the operation completed.
+          // Discard this invocation's batch rather than allow a retry to duplicate an unseen queued item.
+          frozen = true;
+          preparationStopped = true;
+          clear();
+          if (attemptId) workflow?.abandon(attemptId);
+        }
         flowLog("minimal-wallet", host, "tool.error", { tool: name, ...errorFields(error), ms: Date.now() - started });
-        opts.onTrace?.({ kind: 'tool', label: `${name} failed`, status: 'failed', output: 'The tool call could not finish.' });
         // Do not expose transport exceptions (potentially URLs/credentials) to the model or chat transcript.
-        observations.push({ tool: name, failed: true, result: { error: { code: "TOOL_TRANSPORT_FAILED" } } });
+        const result = error instanceof ReviewWorkflowError ? { error: { code: error.code, message: error.message } }
+          : { error: { code: 'TOOL_TRANSPORT_FAILED' } };
+        observations.push({ tool: name, failed: true, result });
         opts.onEnd(true);
+        if (error instanceof ReviewWorkflowError) return resultContent(result);
         throw error;
       }
     },

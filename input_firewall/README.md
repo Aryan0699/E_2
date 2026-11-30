@@ -158,7 +158,7 @@ from resolve_tool import ResolveContext, ResolveTool
 resolver = ResolveTool(guardrail.vault, providers=trusted_providers)
 resolved = resolver.call(
     {
-        "prompt": "Send <Placeholder_Number1> ETH to <Placeholder_Contact_name1>",
+        "prompt": "Send <Placeholder_Number1> ETH to <PlaceholderContactName1>",
         "other_info": None,
     },
     context=ResolveContext.validate(user_id, session_id, "USER"),
@@ -180,10 +180,46 @@ hexadecimal text, URL encoding, HTML entities, and hidden Unicode.
 
 Scans canonical and decoded views for valid BIP39 phrases, contextual recovery text,
 API/JWT/password credentials, keystore JSON, and private or ambiguous 64-hex values.
+A complete 64-hex candidate is first converted to an address locally with `eth_keys`.
+If it matches the authenticated connected wallet, Stage 2 blocks even when the text
+calls it a transaction hash. Nonmatches follow the existing nearby private-key and
+transaction-hash word rule. Neither the candidate nor derived address is logged.
 A detected secret blocks immediately. USER history is scoped by `(user_id,
 session_id)` and retained only in bounded process RAM; EXTERNAL text never enters it.
+After scanning the original text for secrets, Stage 2 also finds whole contact names
+from the signed-in user's phonebook. It passes those matches to Stage 3 in memory.
 
-### Stage 3 — injection classification
+### Stage 3 — entity preparation
+
+Entity detection merges Stage 2 phonebook matches with its own matches and prepares
+category markers for the classifier without writing to the vault. A saved phonebook
+name becomes `<PlaceholderContactNameN>` (`contact_name`); a person name detected only
+by Presidio becomes `<PlaceholderNameN>` (`person_name`). Each category has its own
+session counter. Repeated values within a prompt share one placeholder.
+
+```mermaid
+flowchart TD
+  A[Authenticated user input] --> B[Stage 1: canonicalize]
+  B --> C[Stage 2: scan original text for secrets]
+  C -->|secret or seed review required| X[Stop before vault write]
+  C -->|safe| D[Match names in user's phonebook]
+  D --> E[Stage 3: merge phonebook matches and Presidio entities]
+  E --> F[Temporary category masks for Stage 4 classifier]
+  F -->|BLOCK| X
+  F -->|ALLOW or SUSPICIOUS| G[Atomic vault commit]
+  G --> H[contact_name: PlaceholderContactName counter]
+  G --> I[person_name: PlaceholderName counter]
+  H --> J[Sanitized prompt to agent]
+  I --> J
+  J --> K{Recipient reference?}
+  K -->|contact_name| L[Resolve using phonebook]
+  K -->|person_name| M[Ask user for ENS name or wallet address]
+```
+
+Older `<Placeholder_NameN>` and `<Placeholder_Contact_nameN>` values remain readable
+as legacy contact references. They cannot be reliably reclassified retroactively.
+
+### Stage 4 — prompt injection classification
 
 The verified local Llama Prompt Guard 2 model classifies temporarily masked visible
 and decoded views after entity detection. It uses overlapping token windows and
@@ -201,21 +237,23 @@ write. SUSPICIOUS deliberately
 continues to the vault commit, returns sanitized text, persists mappings, and sets
 `requires_review=True` for later application logic.
 
-### Stage 4 — entity replacement
+### Vault commit — entity replacement
 
-Entity detection runs before Stage 3 and substitutes category markers such as
+Entity detection runs in Stage 3, before Stage 4, and substitutes category markers such as
 `<TRANSACTION_HASH>` in classifier-only views. It does not allocate placeholder
 numbers or write to the vault. Accepted prompts then commit the actual indexed
 placeholders atomically. The audit and worker logs record the score, reason code,
 detected tag counts, and number of committed mappings without raw values.
 
-Recognizes seven categories:
+Recognizes nine categories:
 
 - Ethereum names;
 - contact names;
+- detected person names (unverified);
 - phone numbers;
 - email IDs;
 - public Ethereum addresses;
+- unclassified 40-hex values with an invalid mixed-case checksum;
 - transaction hashes;
 - generic numbers, including monetary amounts.
 
@@ -233,9 +271,9 @@ Send <Placeholder_Number1> ETH to <Placeholder_Eth_name1> and <Placeholder_Numbe
 
 Another `prompt_id` continues the session counter. A new `(user_id, session_id)`
 scope starts each category at 1. Retries allocate new names because prompt IDs are
-not stored in the five-column mapping table.
+not stored in the six-column mapping table.
 
-## Encrypted vault v7
+## Encrypted vault v10
 
 Default database: `input_guardrails/data/vault_v2.db`.
 
@@ -245,13 +283,23 @@ The SQLCipher database has two tables:
 - `session_placeholder_counters`: next number per user, session, and category;
 
 The `placeholders` table has exactly `user_id`, `session_id`, `wallet_address`,
-`placeholder`, and `value`. Authenticated USER rows store the lowercase wallet
+`source`, `placeholder`, and `value`. Authenticated USER rows store the lowercase wallet
 address; EXTERNAL rows use NULL. Pre-v6 USER rows migrate with an empty wallet
 address because the old schema did not record it. Names are unique per user and
 session, and allocation and insertion are atomic across concurrent connections.
 Phonebook resolution also saves `<Placeholder_Public_addressN>` in `placeholders`
 using the same session counter. Version 6 vaults migrate old `<ResolvedN>` rows
 into `placeholders` before `tool_resolutions` is removed.
+Version 8 vaults migrate their counter table to add `person_name`; existing
+contact mappings and counter values are preserved.
+Version 9 vaults migrate their counter table to add `unclassified_value`.
+
+Stage 3 accepts a complete 40-hex value with no prefix, `0x`, or `0X`.
+Lowercase and uppercase bodies are valid unchecksummed addresses; mixed-case
+bodies must pass EIP-55. Valid addresses become lowercase `0x` values stored
+under `<Placeholder_Public_addressN>`. Invalid mixed-case values keep their
+original text in the encrypted vault under `<Placeholder_Unclassified_ValueN>`.
+The reference gate refuses unclassified values as transaction addresses.
 
 Unambiguous v5 vaults migrate atomically. A v5 vault with the same placeholder name
 assigned to different USER and EXTERNAL values cannot fit this schema and fails

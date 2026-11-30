@@ -958,4 +958,84 @@ export const APP_MIGRATIONS: readonly Migration[] = [
     name: 'chat_session_title',
     up: (db) => db.exec('ALTER TABLE agent_sessions ADD COLUMN title TEXT'),
   },
+  {
+    version: 37,
+    name: 'confirmed_token_spending',
+    // NULL means historical receipt evidence was never captured; do not backfill from input ceilings.
+    up: (db) => db.exec(`
+      ALTER TABLE trxn_status ADD COLUMN token_spending_json TEXT
+        CHECK (token_spending_json IS NULL OR json_valid(token_spending_json));
+    `),
+  },
+  {
+    version: 38,
+    name: 'transaction_intent_review',
+    up: (db) => db.exec(`
+      CREATE TABLE transaction_attempts (
+        id TEXT PRIMARY KEY,
+        task_id TEXT NOT NULL,
+        user_id TEXT NOT NULL,
+        session_id TEXT NOT NULL,
+        wallet_address TEXT NOT NULL,
+        chain_id INTEGER NOT NULL,
+        attempt_number INTEGER NOT NULL,
+        correction_count INTEGER NOT NULL,
+        status TEXT NOT NULL,
+        snapshot_json TEXT NOT NULL CHECK (json_valid(snapshot_json)),
+        simulation_id TEXT UNIQUE REFERENCES simulation_results(id) ON DELETE CASCADE,
+        review_json TEXT CHECK (review_json IS NULL OR json_valid(review_json)),
+        policy_fingerprint TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        UNIQUE (task_id, attempt_number)
+      );
+      CREATE INDEX transaction_attempts_scope ON transaction_attempts(user_id, session_id, task_id);
+      CREATE TABLE reference_origins (
+        user_id TEXT NOT NULL,
+        session_id TEXT NOT NULL,
+        reference TEXT NOT NULL,
+        origin_json TEXT NOT NULL CHECK (json_valid(origin_json)),
+        PRIMARY KEY (user_id, session_id, reference)
+      );
+    `),
+  },
+  {
+    version: 39,
+    name: 'transaction_wallet_progress',
+    up(db) {
+      // Rebuild both sides of the FK together; dropping a referenced table would cascade its references.
+      const schema = (name: string) => (db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?").get(name) as { sql: string }).sql;
+      const indexes = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'index' AND tbl_name IN ('trxn_status', 'execution_trxn_reference') AND sql IS NOT NULL").all() as { sql: string }[];
+      const trxn = schema('trxn_status').replace("IN ('prepared', ", "IN ('prepared', 'skipped', ");
+      const refs = schema('execution_trxn_reference').replace("'succeeded', 'failed'", "'succeeded', 'partially_succeeded', 'failed'");
+      db.exec('CREATE TEMP TABLE wallet_progress_transactions AS SELECT * FROM trxn_status; CREATE TEMP TABLE wallet_progress_refs AS SELECT * FROM execution_trxn_reference; DROP TABLE execution_trxn_reference; DROP TABLE trxn_status;');
+      db.exec(trxn);
+      db.exec('INSERT INTO trxn_status SELECT * FROM wallet_progress_transactions;');
+      db.exec(refs);
+      db.exec('INSERT INTO execution_trxn_reference SELECT * FROM wallet_progress_refs; DROP TABLE wallet_progress_transactions; DROP TABLE wallet_progress_refs;');
+      for (const index of indexes) db.exec(index.sql);
+      db.exec(`CREATE TABLE execution_wallet_claims (
+        chain_id INTEGER NOT NULL,
+        wallet_address TEXT NOT NULL,
+        execution_id TEXT NOT NULL,
+        step_index INTEGER NOT NULL,
+        request_id TEXT NOT NULL,
+        claim_id TEXT NOT NULL UNIQUE,
+        created_at INTEGER NOT NULL,
+        PRIMARY KEY (chain_id, wallet_address),
+        UNIQUE (execution_id, step_index),
+        FOREIGN KEY (execution_id, step_index) REFERENCES execution_trxn_reference(execution_id, step_index) ON DELETE CASCADE
+      );
+      INSERT INTO execution_wallet_claims (chain_id, wallet_address, execution_id, step_index, request_id, claim_id, created_at)
+      SELECT chain_id, wallet_address, execution_id, step_index, attempt_id, attempt_id, updated_at FROM (
+        SELECT s.chain_id, lower(json_extract(sim.final_json, '$.handoff.account.address')) AS wallet_address,
+          ref.execution_id, ref.step_index, s.attempt_id, s.updated_at,
+          row_number() OVER (PARTITION BY s.chain_id, lower(json_extract(sim.final_json, '$.handoff.account.address')) ORDER BY s.updated_at, s.id) AS position
+        FROM trxn_status s JOIN execution_trxn_reference ref ON ref.trxn_id=s.id
+        JOIN simulation_results sim ON sim.id=ref.execution_id
+        WHERE s.status IN ('claiming','signing') AND s.attempt_id IS NOT NULL
+          AND json_extract(sim.final_json, '$.handoff.account.address') IS NOT NULL
+      ) WHERE position=1;`);
+    },
+  },
 ];

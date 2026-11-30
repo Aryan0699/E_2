@@ -116,7 +116,7 @@ flowchart TD
 "Send 0.001 ETH to 0xd19a693b317719007842849c900fc484fd137ddb on chain 11155111"
         │
         ▼
-[Firewall Stage 4] ── Stores mapping in SQLCipher vault:
+[Firewall vault commit after Stage 4] ── Stores mapping in SQLCipher vault:
         │          <Placeholder_Public_address1> = 0xd19a693b317719007842849c900fc484fd137ddb
         │          <Placeholder_Number1>         = 0.001
         │          <Placeholder_Number2>         = 11155111
@@ -215,7 +215,7 @@ During integration testing, five critical bugs/flaws were identified and solved:
 ### 5. Input Firewall Injection Classifier False Positives
 - **Symptom**: Normal natural language transfer requests were classified as injection attempts (`verdict: BLOCK` or `verdict: SUSPICIOUS`).
 - **Root Cause**: The fine-tuned Horizon model scored typical wallet commands with moderate injection confidence.
-- **Resolution**: Added dynamic threshold override in [thresholds.py](file:///Users/adarsh/Projects/devlup/E_2/input_firewall/input_guardrails/config/thresholds.py) and [stage3_injection_detection.py](file:///Users/adarsh/Projects/devlup/E_2/input_firewall/input_guardrails/stages/stage3_injection_detection.py) via `INPUT_GUARDRAILS_INJECTION_THRESHOLD=1.0`.
+- **Resolution**: Added dynamic threshold override in [thresholds.py](file:///Users/adarsh/Projects/devlup/E_2/input_firewall/input_guardrails/config/thresholds.py) and [stage4_injection_detection.py](../input_firewall/input_guardrails/stages/stage4_injection_detection.py) via `INPUT_GUARDRAILS_INJECTION_THRESHOLD=1.0`.
 
 ---
 
