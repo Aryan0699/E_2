@@ -107,8 +107,8 @@ Pre-policy runs for each reached step after resolution and before that step's si
 
 1. **Non-empty batch** — the request must contain at least one task. An empty
    batch fails with `EMPTY_BATCH`.
-2. **Maximum batch size** — one request may contain at most ten tasks. A larger
-   batch fails with `BATCH_TOO_LARGE`.
+2. **Batch size** — there is no fixed transaction-count limit. Payload, model-token,
+   execution-time and configured monetary/gas limits still apply.
 3. **Unique task IDs** — every subtask in the final JSON must have a different
    `taskId`. A repeated ID fails with `DUPLICATE_TASK_ID`.
 4. **Supported operation** — each task kind must be listed in

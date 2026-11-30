@@ -33,7 +33,7 @@ export const ExecutionFeesSchema = z.object({
 
 const OptionalTransactionFields = {
   /** 1-based earlier steps that must confirm before this step can be signed. */
-  dependsOn: z.array(z.number().int().min(1).max(10)).min(1).max(9).optional(),
+  dependsOn: z.array(z.number().int().positive().safe()).min(1).optional(),
   gas: PositiveUintStringSchema.optional(),
   fees: ExecutionFeesSchema.optional(),
   nonce: UintStringSchema.optional(),
@@ -81,7 +81,7 @@ export const ExecutionIntentSchema = z.object({
   requestId: z.string().min(1).max(100),
   chainId: z.number().int().positive().safe(),
   account: ExecutionAccountSchema,
-  steps: z.array(ExecutionStepSchema).min(1).max(10),
+  steps: z.array(ExecutionStepSchema).min(1),
 }).strict().superRefine((intent, ctx) => {
   intent.steps.forEach((step, index) => {
     if (step.dependsOn?.some((n) => n > index) || new Set(step.dependsOn).size !== (step.dependsOn?.length ?? 0)) {

@@ -15,7 +15,6 @@ export const DEFAULT_TOOLS = [
 ] as const;
 export const PREPARE_TOOLS = new Set(["propose_transaction", "simulate_transaction", "execute_txn"]);
 const BUILD_TOOLS = new Set(["build_txn", "build_smart_txn", "swap_tokens"]);
-const MAX_QUEUED_TRANSACTIONS = 10;
 type Content = Awaited<ReturnType<MCPServer["callTool"]>>;
 export interface Observation { tool: string; result: unknown; failed: boolean }
 
@@ -83,6 +82,7 @@ export function turnTools(opts: {
   workflowFor?(host: ChatHost): TransactionWorkflow;
   review?(packet: unknown): Promise<IntentReview>;
   request?: string;
+  workflowContext?: import('../../../../core/src/transactions/intent-review.js').WorkflowContext;
   clarifications?: readonly { question: string; answer: string }[];
   onTicket?(ticketId: string, mode: 'wallet' | 'autopay'): void;
   onSimulation?(simulationId: string): void;
@@ -162,7 +162,6 @@ export function turnTools(opts: {
       if (disposed) return toolError("CANCELLED", "This invocation has ended; its transaction queue was discarded.");
       if (BUILD_TOOLS.has(name)) {
         if (frozen) return toolError("QUEUE_FROZEN", "Preparation already started. No more transactions can be added in this invocation.");
-        if (queue.length >= MAX_QUEUED_TRANSACTIONS) return toolError("QUEUE_FULL", "A request may contain at most 10 transactions.");
         const contextError = lockContext(args);
         if (contextError) return contextError;
         const content = await server.callTool(name, { ...args, chainId: lockedContext?.chainId }, meta, options);
@@ -173,7 +172,6 @@ export function turnTools(opts: {
         const single = name === 'swap_tokens' ? null : transactionStep(name, receipt);
         const built = parsed?.success ? parsed.data : single ? [single] : null;
         if (!built) return toolError("INVALID_BUILDER_RESULT", "The builder did not return valid unsigned transactions. Nothing was queued.");
-        if (queue.length + built.length > MAX_QUEUED_TRANSACTIONS) return toolError('QUEUE_FULL', 'These approvals and swap exceed the 10-transaction request limit. Nothing from this build was queued.');
         const offset = queue.length;
         for (let i = 0; i < built.length; i++) {
           const step = built[i]!;
@@ -208,7 +206,7 @@ export function turnTools(opts: {
         frozen = true;
         if (workflow && name === 'simulate_transaction') {
           const origins = workflow.origins(referencesIn({ request: opts.request, clarifications: opts.clarifications, inputs: items.map((item) => item.input) }));
-          attemptId = workflow.begin({ request: opts.request ?? '', clarifications: opts.clarifications ?? [], items: structuredClone(items), origins });
+          attemptId = workflow.begin({ request: opts.request ?? '', workflow: opts.workflowContext, clarifications: opts.clarifications ?? [], items: structuredClone(items), origins });
           review = undefined;
         }
         // Set before awaiting so even simultaneous model calls cannot duplicate a proposal.
@@ -229,12 +227,13 @@ export function turnTools(opts: {
             preparationStopped = true;
             return content;
           }
-          const snapshot = { request: opts.request ?? '', clarifications: opts.clarifications ?? [], items: structuredClone(items),
+          const snapshot = { request: opts.request ?? '', workflow: opts.workflowContext, clarifications: opts.clarifications ?? [], items: structuredClone(items),
             origins: workflow.origins(referencesIn({ request: opts.request, clarifications: opts.clarifications, inputs: items.map((item) => item.input) })) };
           const packet = await reviewPacket(snapshot, record, (text) => walletReferences(opts.references, host).maskOutput(text, { userId: host.userId, chatSessionId: host.chatSessionId }));
           review = await opts.review!(packet);
           // Legacy reviewers remain supported, but cannot request clarification or authorize unclear sends.
           if (review.decision === 'needs_builder' || review.decision === 'stop') review = { ...review, decision: 'cannot_proceed' };
+          if (opts.workflowContext?.prepareOnly) review = { ...review, mode: 'dry_run' };
           if (review.mode === 'unclear') review = { ...review, mode: 'dry_run' };
           if (disposed) return toolError('CANCELLED', 'Review stopped; no execution ticket was created.');
           workflow.reviewed(attemptId, review);

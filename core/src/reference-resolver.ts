@@ -66,8 +66,7 @@ const requestSchema = z.strictObject({
         z.strictObject({ kind: z.literal('erc20_transfer'), token: z.string().regex(/^[A-Za-z0-9.$_+-]{1,11}$/), to: reference, amount: reference }),
       ]),
     )
-    .min(1)
-    .max(10),
+    .min(1),
 });
 
 /** Identity of the caller. Filled from the verified session (auth), never from agent output. */

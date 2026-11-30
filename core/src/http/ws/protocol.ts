@@ -86,6 +86,8 @@ export type ServerMessage =
  * (not your chat, busy, too long, ...) arrive as a plain `error` instead.
  */
 export type ChatServerMessage =
+  | { readonly type: 'chat.workflow.update'; readonly replyTo?: string; readonly chatSessionId: string; readonly workflow: import('../../chat/agent-runtime.js').WorkflowUpdate | null }
+  | { readonly type: 'chat.workflow.unsubscribed'; readonly replyTo: string; readonly chatSessionId: string }
   | (ChatOutbound & { readonly replyTo: string })
   | { readonly type: 'chat.seed_review.result'; readonly replyTo: string; readonly turnId: string }
   | { readonly type: 'chat.created'; readonly replyTo: string; readonly chatSessionId: string }

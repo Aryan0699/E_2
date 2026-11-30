@@ -116,7 +116,7 @@ authenticated host's connected wallet and chain. The adapter normalizes hex wei 
 Native transfers, exact ERC-20 transfers and arbitrary contract calls use the existing execution schema.
 
 Builds and preparation are serialized in invocation order, including asynchronous reference resolution.
-The queue holds at most ten items, and failed builds append nothing. Preparation freezes it: no later
+The queue has no fixed transaction-count cap, and failed builds append nothing. Preparation freezes it: no later
 build can change the batch. Simulation stores a frozen attempt snapshot and its result. Intent review
 returns `approve`, `rebuild_required` or `cannot_proceed`, plus send/dry-run intent, findings and warnings.
 An approved send with an eligible subset proceeds through trusted host code, which publishes the stored
@@ -259,3 +259,8 @@ preflight or execution can fail. To obtain a new quote, prepare a new request. T
 Permissions lists recent approvals found in confirmed app transactions for the signed-in wallet and reads current allowance
 on-chain. Revocation sends `approve(spender, 0)` after an explicit wallet confirmation, then verifies the receipt and a zero
 allowance. Approvals made outside the app, older than the bounded history scan, or from a different wallet may be absent.
+
+The optional [planner-assisted runtime](../planned/README.md) is selected with
+`npm run http:planned` from `core/`. `http:minimal` keeps this runtime. Neither
+runtime imposes a fixed transaction-count cap; existing payload/time/token and
+configured policy limits continue to apply.

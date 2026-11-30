@@ -226,3 +226,45 @@ test('HTTP wallet claims skip one item and submit later items before delayed rec
   assert.equal(final.ticket.executedSteps, 2);
   bus.stop();
 });
+
+test('large tickets claim, authorize, submit and verify step 100 through the same HTTP routes', async () => {
+  const { RESOLVED } = await import('../orchestrator/fakes.js');
+  const { recordPreparedRun } = await import('../../../src/execution/index.js');
+  const intent = { ...RESOLVED, steps: Array.from({ length: 120 }, () => RESOLVED.steps[0]!) };
+  const harness = new Harness(); harness.resolve = () => intent;
+  const run = await createOrchestrator({ ...harness.dependencies(), newRunId: () => `large-${++counter}` }).prepare(intent, CONTEXT);
+  // This tests routing/storage positions, independently of the generic 1 MB report-payload budget.
+  for (const step of run.hostOnly.steps.slice(0, -1)) delete step.report;
+  if (run.hostOnly.executableReports) run.hostOnly.executableReports = run.hostOnly.executableReports.slice(-1);
+  const ticket = recordPreparedRun({ run, raw: intent, context: CONTEXT, ttlMs: 60_000 }).ticket!;
+  assert.equal(ticket.stepCount, 120);
+  execute("UPDATE trxn_status SET status = 'confirmed', tx_hash = '0x' || printf('%064x', rowid + 1000000) WHERE id IN (SELECT trxn_id FROM execution_trxn_reference WHERE execution_id = ? AND step_index < 100)", [ticket.id]);
+  execute("UPDATE execution_trxn_reference SET execution_status = 'executing', executed_steps = 99 WHERE execution_id = ?", [ticket.id]);
+  const url = `${base}/tickets/${ticket.id}/steps/100`;
+  const claim = await post(`${url}/claim`, {});
+  assert.equal(claim.status, 200);
+  const attemptId = (await claim.json()).steps.find((step: {stepIndex: number}) => step.stepIndex === 100).attemptId;
+  assert.equal((await post(`${url}/authorize`, { attemptId })).status, 200);
+  const txHash = hash(); answers.set(txHash, [confirmed(txHash, 100)]);
+  assert.equal((await post(url, { attemptId, txHash })).status, 202);
+  await runtime.service.verifyStep({ ticketId: ticket.id, stepIndex: 100 });
+  const view = runtime.service.getTicket(ticket.id, CONTEXT);
+  assert.ok(view.ok);
+  assert.equal(view.steps.find((s) => s.stepIndex === 100)?.status, 'confirmed');
+  assert.equal((await post(`${base}/tickets/${ticket.id}/steps/9007199254740992/claim`, {})).status, 400);
+  assert.equal((await post(`${base}/tickets/${ticket.id}/steps/121/claim`, {})).status, 409);
+});
+
+test('parent cancellation after claim prevents wallet authorization, releases that claim and stops remaining unsent items', async () => {
+  const { executionTicketStore } = await import('../../../src/repositories/execution-tickets/index.js');
+  let allowed = true;
+  const service = createExecutionService({ store: executionTicketStore, verifier, events: runtime.events, logger: null, mayRequestWallet: () => allowed });
+  const ticket = await newTicket();
+  const claim = service.claimStep(ticket.id, { stepIndex: 1 }, CONTEXT); assert.ok(claim.ok);
+  allowed = false;
+  const result = service.authorizeWallet(ticket.id, { stepIndex: 1, attemptId: claim.steps[0]!.attemptId! }, CONTEXT);
+  assert.equal(result.ok, false);
+  const view = service.getTicket(ticket.id, CONTEXT); assert.ok(view.ok);
+  assert.equal(view.steps.filter((s) => s.status === 'skipped').length, ticket.stepCount);
+  assert.equal(service.claimStep(ticket.id, { stepIndex: 2 }, CONTEXT).ok, false);
+});

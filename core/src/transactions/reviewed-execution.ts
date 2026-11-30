@@ -1,3 +1,4 @@
+import { enforceWorkflowLimits } from './workflow-limits.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { execute, query, queryOne, transaction } from '../db/index.js';
 import { getConfig } from '../config/env.js';
@@ -18,7 +19,7 @@ interface Row {
 const fail = (code: string, message: string): never => { throw new ReviewWorkflowError(code, message); };
 
 /** One invocation's trusted host binding; the database is authoritative for approval and publication. */
-export function createReviewedExecution(host: ChatHost, taskId: string, options: { ttlMs?: number; now?: () => number } = {}): TransactionWorkflow {
+export function createReviewedExecution(host: ChatHost, taskId: string, options: { ttlMs?: number; now?: () => number; rootRunId?: string } = {}): TransactionWorkflow {
   const now = options.now ?? Date.now;
   const wallet = host.walletAddress?.toLowerCase();
   const context = { userId: host.userId, sessionId: host.chatSessionId, walletId: wallet ?? '', source: 'USER' };
@@ -54,10 +55,10 @@ export function createReviewedExecution(host: ChatHost, taskId: string, options:
         if (previous) execute("UPDATE transaction_attempts SET status = 'superseded', updated_at = ? WHERE id = ?", [now(), previous.id]);
         const id = randomUUID();
         execute(`INSERT INTO transaction_attempts
-          (id, task_id, user_id, session_id, wallet_address, chain_id, attempt_number, correction_count, status, snapshot_json, policy_fingerprint, created_at, updated_at)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'simulating', ?, ?, ?, ?)`,
+          (id, task_id, user_id, session_id, wallet_address, chain_id, attempt_number, correction_count, status, snapshot_json, policy_fingerprint, created_at, updated_at, root_run_id)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'simulating', ?, ?, ?, ?, ?)`,
         [id, taskId, host.userId, host.chatSessionId, wallet, host.walletChainId, (previous?.attempt_number ?? 0) + 1,
-          corrections, JSON.stringify(snapshot), fingerprint(), now(), now()]);
+          corrections, JSON.stringify(snapshot), fingerprint(), now(), now(), options.rootRunId ?? null]);
         return id;
       });
     },
@@ -100,6 +101,7 @@ export function createReviewedExecution(host: ChatHost, taskId: string, options:
           || JSON.stringify(intentToTransactionRequests(candidate)) !== JSON.stringify(handoff.transactionRequests)) {
           return fail('SIMULATION_MISMATCH', 'The approved transaction snapshot no longer matches the execution batch.');
         }
+        if (options.rootRunId) enforceWorkflowLimits(options.rootRunId, host, candidate, record.final.simulation?.total.maxGasCost ?? '0');
         // The simulation is already stored. Publishing creates its ticket only, without preparing it again.
         createExecutionTicket({ run: { result: record.result, hostOnly: record.final } as OrchestratorRun, context, ttlMs: remaining, now: now() });
         execute("UPDATE transaction_attempts SET status = 'published', updated_at = ? WHERE id = ?", [now(), id]);
@@ -118,7 +120,7 @@ export function createReviewedExecution(host: ChatHost, taskId: string, options:
       const result: ReferenceOrigin[] = [];
       const pending = [...new Set(refs)];
       const seen = new Set<string>();
-      while (pending.length && seen.size < 256) {
+      while (pending.length) {
         const ref = pending.shift()!;
         if (seen.has(ref)) continue;
         seen.add(ref);

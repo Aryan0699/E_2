@@ -66,10 +66,10 @@ export function recoverInterruptedRuns(now: number = Date.now()): number {
   return transaction(() => {
     execute(
       `UPDATE agent_steps SET status = 'skipped'
-        WHERE status = 'pending' AND run_id IN (SELECT id FROM agent_runs WHERE status = 'running')`,
+        WHERE status = 'pending' AND run_id IN (SELECT id FROM agent_runs WHERE status = 'running' AND workflow_json IS NULL)`,
     );
     return execute(
-      `UPDATE agent_runs SET status = 'failed', error = 'interrupted', finished_at = ? WHERE status = 'running'`,
+      `UPDATE agent_runs SET status = 'failed', error = 'interrupted', finished_at = ? WHERE status = 'running' AND workflow_json IS NULL`,
       [now],
     ).changes;
   });

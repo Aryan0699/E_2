@@ -191,6 +191,7 @@ export class ChatService {
     walletChainId?: number,
     uploadId?: string,
     execution?: PromptExecution,
+    workflowReply?: import('./agent-runtime.js').WorkflowReply,
   ): Promise<void> {
     const { runs, limits } = this.#d;
     this.#d.sessions.assertOwner(chatSessionId, userId);
@@ -376,6 +377,7 @@ export class ChatService {
           chatSessionId,
           turnId,
           ...execution,
+          ...(workflowReply ? { workflowReply } : {}),
           firewall: { verdict, traceId: attachmentCheck?.traceId ?? check.traceId },
           ...(walletAddress ? { walletAddress } : {}),
           ...(walletChainId !== undefined ? { walletChainId } : {}),
@@ -472,6 +474,20 @@ export class ChatService {
       { role: 'assistant', content: reply.content, createdAt: reply.createdAt, turnId: reply.turnId, traceAvailable: true },
     ]);
     return [...agentMessages, ...blocked].sort((a, b) => a.createdAt - b.createdAt).slice(-limit);
+  }
+
+  workflow(userId: string, chatSessionId: string) {
+    this.#d.sessions.assertOwner(chatSessionId, userId);
+    const scope = { userId, chatSessionId };
+    const value = this.#d.runtime.workflow?.(scope) ?? null;
+    if (!value) return null;
+    const rehydrate = this.#rehydrator(scope);
+    return { ...value, subtasks: value.subtasks.map((s) => ({ ...s, task: rehydrate(s.task) })) };
+  }
+
+  subscribeWorkflow(userId: string, chatSessionId: string, listener: () => void): () => void {
+    this.#d.sessions.assertOwner(chatSessionId, userId);
+    return this.#d.runtime.subscribeWorkflow?.({ userId, chatSessionId }, listener) ?? (() => {});
   }
 
   /** Real values back for the chat owner: vault placeholders and calculator results. */

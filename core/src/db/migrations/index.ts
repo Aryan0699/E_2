@@ -1038,4 +1038,32 @@ export const APP_MIGRATIONS: readonly Migration[] = [
       ) WHERE position=1;`);
     },
   },
+  {
+    version: 40,
+    name: 'planned_workflows',
+    up: (db) => db.exec(`
+      ALTER TABLE agent_runs ADD COLUMN workflow_json TEXT CHECK (workflow_json IS NULL OR json_valid(workflow_json));
+      ALTER TABLE agent_steps ADD COLUMN runtime_json TEXT CHECK (runtime_json IS NULL OR json_valid(runtime_json));
+      ALTER TABLE transaction_attempts ADD COLUMN root_run_id TEXT REFERENCES agent_runs(id);
+      CREATE INDEX transaction_attempts_root ON transaction_attempts(root_run_id, status);
+      CREATE INDEX agent_runs_workflows ON agent_runs(session_id) WHERE workflow_json IS NOT NULL;
+    `),
+  },
+  {
+    version: 41,
+    name: 'unbounded_transaction_batches',
+    up(db) {
+      // Rebuild the referencing claims together so their FK cannot cascade-delete live claims.
+      const schema = (name: string) => (db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?").get(name) as { sql: string }).sql;
+      const refs = schema('execution_trxn_reference').replace('step_index BETWEEN 1 AND 10', 'step_index >= 1 AND step_index <= 9007199254740991');
+      const claims = schema('execution_wallet_claims');
+      const indexes = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'index' AND tbl_name IN ('execution_trxn_reference','execution_wallet_claims') AND sql IS NOT NULL").all() as { sql: string }[];
+      db.exec('CREATE TEMP TABLE unbounded_refs AS SELECT * FROM execution_trxn_reference; CREATE TEMP TABLE unbounded_claims AS SELECT * FROM execution_wallet_claims; DROP TABLE execution_wallet_claims; DROP TABLE execution_trxn_reference;');
+      db.exec(refs);
+      db.exec('INSERT INTO execution_trxn_reference SELECT * FROM unbounded_refs;');
+      db.exec(claims);
+      db.exec('INSERT INTO execution_wallet_claims SELECT * FROM unbounded_claims; DROP TABLE unbounded_refs; DROP TABLE unbounded_claims;');
+      for (const index of indexes) db.exec(index.sql);
+    },
+  },
 ];

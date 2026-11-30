@@ -28,6 +28,8 @@ mode is send only when the original request plus clarification answers authorize
 If execution authorization is ambiguous, use dry_run. Never ask questions or ask the builder to obtain clarification after review. Missing essential intent evidence produces cannot_proceed, with a precise reason.
 Return rebuild_required only for a concrete construction mismatch. Gas above a requested ceiling belongs in warnings, never stop or rebuilding. Backend policy denials remain enforced and cannot be overridden.
 Return approve when construction matches, including legitimate individual exclusions unless the user's conditions prohibit them.
+If workflow is present, review this active subtask against BOTH the original request and organized plan, including global conditions and previous verified outcomes. Later subtasks are pending, not missing transactions. The original request wins over the plan. Before approving any send, check that completed, active and pending scopes together cover every original objective; a planner omission cannot authorize partial intent. A failed prerequisite may invalidate intent even when this transaction could succeed. Never approve a staged promise of atomic all-or-none execution.
+Examples: a conversion now and a payment pending later is valid scope; the wrong recipient or amount reference requires rebuilding; an accurately built excluded item is a simulation/policy outcome; excessive user-requested gas is advisory.
 Return ONLY JSON: {"decision":"approve"|"rebuild_required"|"cannot_proceed","mode":"send"|"dry_run","findings":["concise details referring to item positions and placeholders"],"warnings":["advisory issues and affected original item positions"]}.`;
 
 /** Bounded rational arithmetic for reviewer comparisons. No eval and no floating-point money comparisons. */
@@ -100,6 +102,7 @@ export async function reviewPacket(snapshot: AttemptSnapshot, record: Orchestrat
   const kept = handoff?.plan.keptSteps ?? [];
   return {
     request: snapshot.request,
+    workflow: snapshot.workflow,
     clarificationAnswers: snapshot.clarifications,
     referenceOrigins: snapshot.origins,
     chainId: record.intent?.chainId,

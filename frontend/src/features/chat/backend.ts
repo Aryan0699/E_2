@@ -14,6 +14,7 @@ export interface ChatBackend {
   history?(conversationId: string): Promise<Message[]>;
   advancedMode?(): Promise<boolean>;
   setAdvancedMode?(enabled: boolean): Promise<boolean>;
+  watchWorkflow?(conversationId: string, onChange: (executionMode?: 'wallet' | 'autopay', status?: string) => void): Promise<() => void>;
   watchTrace?(conversationId: string, turnId: string, onEvent: (event: TraceEvent) => void): Promise<() => void>;
   upload?(conversationId: string, file: File, signal: AbortSignal): Promise<string>;
   /** Sends one message; resolves with the new messages (the user's, then the reply). Abort = stop the reply. */
@@ -94,6 +95,7 @@ function replyContent(final: ServerMessage, warning: string | undefined): Messag
 
 /** The API host over the WebSocket (VITE_CHAT_MODE=live). Every call is scoped to the signed-in user by the server. */
 export function createLiveChatBackend(socket: Pick<RealtimeClient, "request" | "onPush" | "onConnection" | "connected">, upload?: ChatBackend["upload"], events?: { onTicketReady?: (id: string, chatId: string, mode: 'wallet' | 'autopay') => void; onSimulationReady?: (id: string, chatId: string) => void }): ChatBackend {
+  const workflowReplies = new Map<string, { workflowId: string; subtaskId: string; questionVersion: number }>();
   return {
     supportsAutopay: true,
     ...(upload ? { upload } : {}),
@@ -104,6 +106,45 @@ export function createLiveChatBackend(socket: Pick<RealtimeClient, "request" | "
     async setAdvancedMode(enabled) {
       const reply = await socket.request('chat.settings.set', { advancedMode: enabled });
       return reply['advancedMode'] === true;
+    },
+    async watchWorkflow(conversationId, onChange) {
+      let stopped = false;
+      let retryTimer: ReturnType<typeof setTimeout> | undefined;
+      let revision = '';
+      const tickets = new Set<string>(), simulations = new Set<string>();
+      const receive = (msg: ServerMessage) => {
+        if (stopped || msg.type !== 'chat.workflow.update' || msg['chatSessionId'] !== conversationId) return;
+        const workflow = msg['workflow'] as { workflowId: string; status: string; activeSubtaskId?: string; questionVersion?: number; updatedAt: number; executionMode: 'wallet' | 'autopay'; ticketIds: string[]; simulationIds: string[] } | null;
+        if (!workflow) { workflowReplies.delete(conversationId); return; }
+        if (workflow.status === 'awaiting_user' && workflow.activeSubtaskId && workflow.questionVersion) workflowReplies.set(conversationId, { workflowId: workflow.workflowId, subtaskId: workflow.activeSubtaskId, questionVersion: workflow.questionVersion });
+        else workflowReplies.delete(conversationId);
+        const next = `${workflow.workflowId}:${workflow.updatedAt}`;
+        if (revision === next) return;
+        revision = next;
+        for (const id of workflow.ticketIds) if (!tickets.has(id)) { tickets.add(id); events?.onTicketReady?.(id, conversationId, workflow.executionMode); }
+        for (const id of workflow.simulationIds) if (!simulations.has(id)) { simulations.add(id); events?.onSimulationReady?.(id, conversationId); }
+        onChange(workflow.executionMode, workflow.status);
+      };
+      const subscribe = async () => receive(await socket.request('chat.workflow.subscribe', { chatSessionId: conversationId }));
+      const retry = () => {
+        if (stopped) return;
+        void subscribe().catch((error: unknown) => {
+          if (stopped || (error instanceof ChatRequestError && ['TOKEN_INVALID', 'SESSION_ENDED', 'NOT_AUTHENTICATED'].includes(error.code))) return;
+          retryTimer = setTimeout(retry, 1000);
+        });
+      };
+      const removePush = socket.onPush(receive);
+      const removeConnection = socket.onConnection((connected) => {
+        if (stopped || connected) return;
+        if (retryTimer) clearTimeout(retryTimer);
+        retryTimer = setTimeout(retry, 300);
+      });
+      try { await subscribe(); } catch (error) { removePush(); removeConnection(); throw error; }
+      return () => {
+        stopped = true; removePush(); removeConnection();
+        if (retryTimer) clearTimeout(retryTimer);
+        if (socket.connected) void socket.request('chat.workflow.unsubscribe', { chatSessionId: conversationId }).catch(() => undefined);
+      };
     },
     async watchTrace(conversationId, turnId, onEvent) {
       let stopped = false;
@@ -196,7 +237,7 @@ export function createLiveChatBackend(socket: Pick<RealtimeClient, "request" | "
         if (executionMode === 'autopay' && !autopaySessionId) throw new ChatRequestError('AUTOPAY_SESSION_REQUIRED', 'Enable Autopay in Permissions before using it for this request.');
         const final = await socket.request(
           "chat.send",
-          { chatSessionId: conversationId, text, executionMode, ...(uploadId ? { uploadId } : {}), ...(autopaySessionId ? { autopaySessionId } : {}) },
+          { chatSessionId: conversationId, text, executionMode, ...(workflowReplies.has(conversationId) ? { workflowReply: workflowReplies.get(conversationId) } : {}), ...(uploadId ? { uploadId } : {}), ...(autopaySessionId ? { autopaySessionId } : {}) },
           {
             isFinal: (m) => FINAL.has(m.type),
             onMessage: (m) => {

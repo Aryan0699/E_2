@@ -138,6 +138,37 @@ export function useChatSession(backend: ChatBackend, visible: boolean) {
       cancelled = true;
     };
   }, [backend, current, loaded, hasConversation]);
+  // Later subtasks run in the backend after the original chat.send has finished.
+  useEffect(() => {
+    if (!current || !backend.watchWorkflow || !backend.history) return;
+    let stopped = false;
+    let stop: (() => void) | undefined;
+    let fetching = false;
+    let dirty = false;
+    const refreshWorkflow = async () => {
+      dirty = true;
+      if (fetching) return;
+      fetching = true;
+      try {
+        while (dirty && !stopped) {
+          dirty = false;
+          // The current send supplies its own answer; background refresh must not duplicate it.
+          if (active.current) break;
+          const messages = await backend.history!(current);
+          if (!stopped && !active.current) setConversations((list) => list.map((c) => c.id === current ? { ...c, messages } : c));
+        }
+      } catch { /* reconnect snapshots and manual refresh recover history */ }
+      finally { fetching = false; }
+    };
+    void backend.watchWorkflow(current, (mode, status) => {
+      if (status === 'awaiting_user') setAutopayEnabled(mode === 'autopay');
+      void refreshWorkflow();
+    }).then((unsubscribe) => {
+      if (stopped) unsubscribe(); else stop = unsubscribe;
+    }).catch(() => undefined);
+    return () => { stopped = true; stop?.(); };
+  }, [backend, current]);
+
   function openDraft(replace: boolean) {
     setCurrent("");
     setError("");

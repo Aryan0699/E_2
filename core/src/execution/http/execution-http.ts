@@ -56,7 +56,7 @@ export const STATUS_BY_CODE: Readonly<Record<ExecutionErrorCode, number>> = {
   wallet_request_pending: 409,
 };
 
-const ROUTE = /^\/tickets\/([A-Za-z0-9._:-]{1,128})(?:\/(reject|steps\/([1-9][0-9]?)(?:\/(claim|authorize|release|recover))?))?$/;
+const ROUTE = /^\/tickets\/([A-Za-z0-9._:-]{1,128})(?:\/(reject|steps\/([1-9][0-9]*)(?:\/(claim|authorize|release|recover))?))?$/;
 
 class HttpError extends Error {
   constructor(readonly status: number, readonly code: string) {
@@ -118,6 +118,7 @@ export function createExecutionRequestHandler(options: ExecutionHttpOptions): Ex
 
     if (route === 'ticket') return reply(response, options.service.getTicket(ticketId, context), 200);
 
+    if (step !== undefined && !Number.isSafeInteger(Number(step))) throw new HttpError(400, 'invalid_input');
     const body = await readJson(request);
     switch (route) {
       case 'claim':

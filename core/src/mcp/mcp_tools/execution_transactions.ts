@@ -38,7 +38,6 @@ export interface ExecutionTransactionsRuntime {
 }
 
 const KNOWN: ReadonlySet<string> = new Set(["awaiting_wallet", "skipped", "failed", "submitted", "confirmed", "reverted", "mismatch"]);
-const MAX_STEPS = 10;
 
 let runtime: ExecutionTransactionsRuntime | undefined;
 
@@ -64,7 +63,7 @@ export async function executionTransactions(input: ExecutionTransactionsInput): 
   if (!response.ok) throw new ToolError("TICKET_NOT_FOUND", "No such transaction proposal for this user.");
 
   const byStep = new Map(response.steps.map((step) => [step.stepIndex, step]));
-  const stepCount = Math.min(Math.max(response.ticket.stepCount, 0), MAX_STEPS);
+  const stepCount = response.ticket.stepCount;
   const transactions: ExecutionTransactionView[] = [];
   for (let stepIndex = 1; stepIndex <= stepCount; stepIndex += 1) {
     const step = byStep.get(stepIndex);

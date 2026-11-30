@@ -20,6 +20,7 @@
     "vault:seed-test": "node --env-file-if-exists=.env --import tsx scripts/seed-test-placeholders.ts",
     "autopay:inspect": "node --env-file-if-exists=.env --import tsx scripts/autopay-inspect.ts",
     "http": "node --env-file-if-exists=.env --import tsx src/http/server.ts",
+    "http:planned": "node --env-file-if-exists=.env --import tsx scripts/start-planned-chat.ts",
     "http:minimal": "node --env-file-if-exists=.env --import tsx scripts/start-minimal-chat.ts",
     "chat:client": "node --env-file-if-exists=.env --import tsx scripts/chat-client.ts",
     "propose": "node --env-file-if-exists=.env --import tsx scripts/propose.ts",

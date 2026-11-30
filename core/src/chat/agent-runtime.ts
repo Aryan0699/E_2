@@ -4,6 +4,8 @@
 // CHAT_AGENT_MODULE with a dynamic import() and checks it exports `createChatAgentRuntime`.
 // That keeps core's build free of agent code and the runtime swappable.
 
+import type { ExecutionEvents } from '../execution/execution-events.js';
+import type { ExecutionService } from '../execution/execution.service.js';
 import type { Logger } from '../logger/logger.js';
 
 /** Firewall verdicts that let a prompt reach the agent (BLOCK never does). */
@@ -22,7 +24,10 @@ export interface PromptExecution {
 }
 
 /** Identity from the verified session and firewall; passed to the agent to scope tool calls. */
+export interface WorkflowReply { readonly workflowId: string; readonly subtaskId: string; readonly questionVersion: number }
+
 export interface ChatHost extends PromptExecution {
+  readonly workflowReply?: WorkflowReply;
   readonly userId: string;
   readonly chatSessionId: string;
   /** One per chat.send (RunRegistry id). Also the firewall promptId. */
@@ -104,6 +109,19 @@ export interface ReferenceGate {
   maskOutput(text: string, scope: ChatScope): Promise<string>;
 }
 
+/** Owner-only workflow progress. Sanitized text; no raw transactions or session secrets. */
+export interface WorkflowUpdate {
+  readonly workflowId: string;
+  readonly activeSubtaskId?: string;
+  readonly questionVersion?: number;
+  readonly status: string;
+  readonly updatedAt: number;
+  readonly subtasks: readonly { readonly id: string; readonly task: string; readonly status: string }[];
+  readonly ticketIds: readonly string[];
+  readonly simulationIds: readonly string[];
+  readonly executionMode: 'wallet' | 'autopay';
+}
+
 export interface ChatAgentRuntime {
   /** One turn. Resolves even on failure or abort (status says which); rejects only on bugs. */
   handle(text: string, host: ChatHost, options: ChatTurnOptions): Promise<ChatTurn>;
@@ -111,10 +129,14 @@ export interface ChatAgentRuntime {
   cancelWaiting(chat: ChatScope): Promise<ChatTurn | null>;
   /** Last `limit` messages of a chat, oldest first. */
   history(chatSessionId: string, limit: number): ChatHistoryMessage[];
+  workflow?(scope: ChatScope): WorkflowUpdate | null;
+  subscribeWorkflow?(scope: ChatScope, listener: (update: WorkflowUpdate) => void): () => void;
   close(): Promise<void>;
 }
 
 export interface ChatAgentRuntimeDeps {
+  readonly runTimeoutMs?: number;
+  readonly execution?: { readonly service: Pick<ExecutionService, 'getTicket' | 'reject'>; readonly events: ExecutionEvents };
   readonly logger: Logger;
   /** Absent until reference resolution is wired; tools then see placeholders unchanged. */
   readonly references?: ReferenceGate;

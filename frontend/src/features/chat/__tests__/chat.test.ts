@@ -431,3 +431,21 @@ test('reviewed preview and ticket events preserve the request conversation and i
   assert.deepEqual(previews,[['sim-preview','preview-chat']]);
   assert.deepEqual(tickets,[['ticket-preview','preview-chat']]);
 });
+
+test('workflow snapshots deliver later tickets and questions independently of chat.send, with deduplicated replay', async () => {
+  const tickets: string[] = []; let changes = 0;
+  const { backend, connect, chat } = setup({ onTicketReady: (id) => tickets.push(id) });
+  const watching = backend.watchWorkflow!('chat-id', () => { changes++; });
+  const socket = await connect();
+  const workflow = { workflowId: 'root', status: 'awaiting_execution', updatedAt: 1, ticketIds: ['first'], simulationIds: [], executionMode: 'wallet' };
+  socket.receive({ type: 'chat.workflow.update', chatSessionId: 'chat-id', replyTo: socket.last('chat.workflow.subscribe').id, workflow });
+  const stop = await watching;
+  assert.deepEqual(tickets, ['first']);
+  socket.receive({ type: 'chat.workflow.update', chatSessionId: 'other-chat', workflow: { ...workflow, updatedAt: 2, ticketIds: ['foreign'] } });
+  socket.receive({ type: 'chat.workflow.update', chatSessionId: 'chat-id', workflow });
+  assert.equal(changes, 1);
+  socket.receive({ type: 'chat.workflow.update', chatSessionId: 'chat-id', workflow: { ...workflow, updatedAt: 2, ticketIds: ['first','second'] } });
+  socket.receive({ type: 'chat.workflow.update', chatSessionId: 'chat-id', workflow: { ...workflow, updatedAt: 3, status: 'awaiting_user' } });
+  assert.deepEqual(tickets, ['first','second']); assert.equal(changes, 3);
+  stop(); await tick(); assert.ok(socket.last('chat.workflow.unsubscribe')); chat.close();
+});

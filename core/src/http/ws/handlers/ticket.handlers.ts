@@ -16,7 +16,7 @@ const TicketPayload = z.strictObject({
 // 
 const VerifyStepPayload = z.strictObject({
   ticketId: z.string().regex(/^[A-Za-z0-9._:-]{1,128}$/, 'invalid ticket id'),
-  stepIndex: z.number().int().min(1).max(10),
+  stepIndex: z.number().int().positive().safe(),
 });
 
 export interface TicketHandlerDeps {

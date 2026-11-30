@@ -17,9 +17,6 @@ export function evaluatePrePolicy(
   if (request.tasks.length === 0) {
     return fail(finding('DENY', 'EMPTY_BATCH', 'At least one task is required.'));
   }
-  if (request.tasks.length > 10) {
-    return fail(finding('DENY', 'BATCH_TOO_LARGE', 'A request may contain at most 10 tasks.'));
-  }
 
   for (const task of request.tasks) {
     if (ids.has(task.taskId)) {

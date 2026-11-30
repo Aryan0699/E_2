@@ -388,3 +388,20 @@ test('trusted autopay account selection binds the review workflow and the simula
   assert.deepEqual(bases, [{ type: 'eoa', address: host.walletAddress }, { type: 'eoa', address: host.walletAddress }]);
   assert.ok(events.some((event) => object(event).type === 'ticket_ready' && object(event).executionMode === 'autopay'));
 });
+
+test('a combined workflow preview passes scoped context to review and cannot publish even if reviewer returns send', async () => {
+  const workflow = new Workflow();
+  let packet: Record<string, unknown> | undefined;
+  const agent = createWalletAgent({ model: 'test', maxTurns: 6, server: server(), references: gate, allowedTools: DEFAULT_TOOLS,
+    workflowFor: () => workflow,
+    reviewInvoke: async (_agent, items) => { const body = object(items[0]).content; packet = JSON.parse(typeof body === 'string' ? body : (body as unknown[]).map((part) => object(part).text ?? '').join('')); return { finalOutput: JSON.stringify(approve) }; },
+    invoke: async (agent) => {
+      await call(agent.mcpServers[0]!, 'build_txn', { to: '<Placeholder_Public_address1>', value: '<Placeholder_Number1>' });
+      await call(agent.mcpServers[0]!, 'simulate_transaction'); return final('simulation', 'Preview');
+    },
+  });
+  const context = { rootId: 'root', organizedRequest: 'Prepare payment', constraints: [], activeSubtask: { id: 'preview', task: 'Prepare payment', dependsOn: [] }, completed: [], remaining: [], referenceOrigins: [], prepareOnly: true };
+  const result = await agent.execute({ request: 'Prepare payment', history: [], clarifications: [], workflow: context, host, options: options() });
+  assert.equal(workflow.executions, 0); assert.equal(result.status, 'completed');
+  assert.deepEqual(packet?.workflow, context);
+});

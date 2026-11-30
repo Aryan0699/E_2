@@ -83,6 +83,8 @@ export interface ExecutionServiceDependencies {
   readonly logger?: Logger | null;
   /** Every ticket change is published here (e.g. to WebSocket subscribers). */
   readonly events?: ExecutionEvents;
+  /** Host workflow cancellation gate. Never blocks reporting/verifying already broadcast transactions. */
+  readonly mayRequestWallet?: (ticket: ExecutionTicket) => boolean;
   readonly onStepSubmitted?: (ref: { ticketId: string; stepIndex: number }) => void;
 }
 
@@ -108,10 +110,12 @@ export class ExecutionService {
   readonly #now: () => number;
   readonly #log: Logger | undefined;
   readonly #events: ExecutionEvents | undefined;
+  readonly #mayRequestWallet: ExecutionServiceDependencies['mayRequestWallet'];
   readonly #onStepSubmitted: ExecutionServiceDependencies['onStepSubmitted'];
 
   constructor(dependencies: ExecutionServiceDependencies) {
     this.#events = dependencies.events;
+    this.#mayRequestWallet = dependencies.mayRequestWallet;
     this.#onStepSubmitted = dependencies.onStepSubmitted;
     this.#store = dependencies.store;
     this.#verifier = dependencies.verifier;
@@ -167,6 +171,10 @@ export class ExecutionService {
     const ticket = this.#owned(ticketId, context);
     if (!ticket) return this.#fail('claim', ticketId, 'ticket_not_found');
     const { stepIndex } = input ?? {};
+    if (this.#mayRequestWallet?.(ticket) === false) {
+      this.#store.skipPrepared(ticketId, 'workflow_cancelled', this.#now());
+      return this.#fail('claim', ticketId, 'invalid_state', this.#refreshTicket(ticketId));
+    }
     if (!Number.isSafeInteger(stepIndex)) return this.#fail('claim', ticketId, 'invalid_input', ticket);
     if (ticket.status === 'expired') return this.#fail('claim', ticketId, 'ticket_expired', ticket);
     if (ticket.status !== 'awaiting_approval' && ticket.status !== 'approved' && ticket.status !== 'executing') {
@@ -203,6 +211,11 @@ export class ExecutionService {
       const result = this.#store.atomic(() => {
         const ticket = this.#owned(ticketId, context);
         if (!ticket) return this.#fail('authorize', ticketId, 'ticket_not_found');
+        if (this.#mayRequestWallet?.(ticket) === false) {
+          if (typeof input.attemptId === 'string') this.#store.releaseAttempt(ticketId, input.stepIndex, input.attemptId, false);
+          this.#store.skipPrepared(ticketId, 'workflow_cancelled', this.#now());
+          return this.#fail('authorize', ticketId, 'invalid_state', this.#refreshTicket(ticketId));
+        }
         if (this.#now() >= ticket.expiresAt) return this.#fail('authorize', ticketId, 'ticket_expired', ticket);
         if (isTerminal(ticket.status) || this.#store.listSteps(ticketId).some((step) => step.status === 'mismatch')) return this.#fail('authorize', ticketId, 'invalid_state', ticket);
         if (ticket.transactionRequests[input.stepIndex - 1]?.dependsOn?.some((parent) => !this.#store.listSteps(ticketId).some((step) => step.stepIndex === parent && step.status === 'confirmed'))) return this.#fail('authorize', ticketId, 'step_pending', ticket);

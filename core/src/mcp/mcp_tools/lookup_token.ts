@@ -38,7 +38,7 @@ export const TOKENS: readonly TokenEntry[] = [
   { symbol: "AAVE", name: "Aave Token", chainId: 1, address: "0x7Fc66500c84A76Ad7e9c93437bFc5Ac33E2DDaE9", decimals: 18 },
   // Sepolia
   { symbol: "WETH", name: "Wrapped Ether", chainId: 11155111, address: "0xfFf9976782d46CC05630D1f6eBAb18b2324d6B14", decimals: 18 },
-  { symbol: "USDC", name: "USD Coin (Circle testnet)", chainId: 11155111, address: "0xDa317C1d3E835dD5F1BE459006471aCAA1289068", decimals: 6 },
+  { symbol: "USDC", name: "USD Coin (Circle testnet)", chainId: 11155111, address: "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238", decimals: 6 },
   { symbol: "LINK", name: "ChainLink Token", chainId: 11155111, address: "0x779877A7B0D9E8603169DdbD7836e478b4624789", decimals: 18 },
 ];
 

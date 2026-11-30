@@ -496,3 +496,19 @@ test("turnTools strips steps from propose_transaction schema, blocks LLM-supplie
   assert.equal(object(rejected.error).code, "INVALID_INPUT");
   assert.equal(seenProposals.length, 2);
 });
+
+test('private construction queue accepts more than ten transactions and forwards every one in order', async () => {
+  let forwarded: Record<string, unknown>[] = [];
+  const server = wrapped(fakeServer(async (name, args) => {
+    if (name === 'build_txn') return content({ to: host.walletAddress, value: '0x1' });
+    forwarded = args?.steps as Record<string, unknown>[];
+    return content({ status: 'simulation_passed', simulationId: 'large', simulation: {} });
+  }));
+  for (let i = 0; i < 120; i++) {
+    const result = contentValue(await call(server, 'build_txn', { to: '<ConnectedWallet>', value: '0.000000000000000001' }));
+    assert.equal(object(result).queuedCount, i + 1);
+  }
+  await call(server, 'simulate_transaction');
+  assert.equal(forwarded.length, 120);
+  assert.equal(forwarded[119]?.value, '1');
+});

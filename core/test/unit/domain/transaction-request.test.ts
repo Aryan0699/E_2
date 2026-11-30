@@ -76,3 +76,14 @@ test('the schema rejects unknown fields and malformed values', () => {
   assert.throws(() => TransactionRequestSchema.parse({ ...valid, data: '0xabc' }));
   assert.throws(() => TransactionRequestSchema.parse({ ...valid, stepIndex: 0 }));
 });
+
+test('large batches retain every transaction and backward dependency above ten; unsafe indexes remain invalid', () => {
+  const steps = Array.from({ length: 120 }, (_, i) => ({ kind: 'native_transfer', to: RECIPIENT, value: '1', data: '0x',
+    ...(i > 0 ? { dependsOn: [i] } : {}) }));
+  const intent = parseExecutionIntent({ ...base, steps });
+  const requests = intentToTransactionRequests(intent);
+  assert.equal(requests.length, 120);
+  assert.deepEqual(requests[119]?.dependsOn, [119]);
+  assert.throws(() => parseExecutionIntent({ ...base, steps: steps.map((s, i) => i === 119 ? { ...s, dependsOn: [120] } : s) }));
+  assert.throws(() => TransactionRequestSchema.parse({ ...requests[0], stepIndex: Number.MAX_SAFE_INTEGER + 1 }));
+});

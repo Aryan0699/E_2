@@ -31,7 +31,6 @@
     "steps": {
       "type": "array",
       "minItems": 1,
-      "maxItems": 10,
       "items": { "$ref": "#/$defs/step" }
     },
     "gas": { "$ref": "#/$defs/gasSummary" },
@@ -92,7 +91,7 @@
         "allSucceeded": { "type": "boolean" },
         "failedStep": {
           "oneOf": [
-            { "type": "integer", "minimum": 1, "maximum": 10 },
+            { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
             { "type": "null" }
           ]
         }
@@ -111,7 +110,7 @@
         "maxGasCost"
       ],
       "properties": {
-        "index": { "type": "integer", "minimum": 1, "maximum": 10 },
+        "index": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
         "kind": { "enum": ["native_transfer", "erc20_transfer", "contract_call"] },
         "status": { "enum": ["success", "reverted", "rejected", "not_run"] },
         "reasonCode": {

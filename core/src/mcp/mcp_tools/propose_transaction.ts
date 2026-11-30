@@ -36,7 +36,7 @@ const ProposedStepTransportSchema = z.object({
   call: CallAnnotationsSchema.optional(),
   gas: Value.optional(),
   nonce: Value.optional(),
-  dependsOn: z.array(z.number().int().min(1).max(10)).min(1).max(9).optional(),
+  dependsOn: z.array(z.number().int().positive().safe()).min(1).optional(),
   fees: z.object({ maxFeePerGas: Value, maxPriorityFeePerGas: Value }).strict().optional(),
 }).strict();
 
@@ -57,7 +57,7 @@ export const ProposeTransactionModelSchema = z.object({
 }).strict();
 
 function proposalSteps<T extends typeof ProposedStepTransportSchema | typeof ProposedStepSchema>(step: T) {
-  return z.array(step).min(1).max(10)
+  return z.array(step).min(1)
     .describe("Transactions in the order they must happen; each runs on top of the previous ones.");
 }
 

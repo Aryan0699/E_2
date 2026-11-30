@@ -26,10 +26,10 @@ const host: ChatHost = { userId: CONTEXT.userId, chatSessionId: CONTEXT.sessionI
   walletAddress: RESOLVED.account.address, walletChainId: RESOLVED.chainId, firewall: { verdict: 'ALLOW', traceId: 'trace' } };
 const approve: IntentReview = { decision: 'approve', mode: 'send', findings: [] };
 let count = 0;
-function fixture(execution: Pick<ChatHost, 'executionMode' | 'autopaySessionRef'> = {}) {
+function fixture(execution: Pick<ChatHost, 'executionMode' | 'autopaySessionRef'> = {}, rootRunId?: string) {
   const n = ++count;
   const harness = new Harness();
-  const workflow = createReviewedExecution({ ...host, ...execution }, `task-${n}`, { ttlMs: 60_000 });
+  const workflow = createReviewedExecution({ ...host, ...execution }, `task-${n}`, { ttlMs: 60_000, ...(rootRunId ? { rootRunId } : {}) });
   const context = { ...CONTEXT, ...execution };
   const snapshot: AttemptSnapshot = { request: 'Send <Placeholder_Number1> ETH to each recipient', clarifications: [], origins: [],
     items: RESOLVED.steps.map((transaction, i) => ({ itemId: `item-${i}`, position: i + 1, tool: 'build_txn',
@@ -186,4 +186,30 @@ test('a reviewed partially failing simulation publishes exactly its stored survi
   assert.deepEqual(ticket.plan?.keptSteps,[2,4]);
   assert.deepEqual(ticket.transactionRequests.map((request) => request.value),['222','444']);
   assert.deepEqual(ticket.simulation?.originalOutcomes?.map((outcome) => outcome.executableStep),[null,1,null,2]);
+});
+
+
+test('staged publication keeps a parent spending budget and counts confirmed usage rather than resetting per subtask', async () => {
+  execute('INSERT OR IGNORE INTO agent_sessions (id,created_at,updated_at) VALUES (?,1,1)', [host.chatSessionId]);
+  const root = 'root-spending';
+  execute("INSERT INTO agent_runs (id,session_id,user_message,status,started_at,workflow_json) VALUES (?,?,'send','running',1,?)", [root, host.chatSessionId, JSON.stringify({ status: 'running', host })]);
+  const amount = BigInt(RESOLVED.steps[0]!.value);
+  userPolicyStore.update(host.userId, host.walletAddress!, () => parseUserConfigurables({ version: '1', supportedOperations: [], allowedChains: [], maximumTransactionAmounts: [],
+    maximumPromptAmounts: [{ chainId: RESOLVED.chainId, asset: 'native', amount: String(amount * 4n) }], maximumGasCosts: [], dailySpendingLimits: [], autopay: { enabled: false, maximumTransactionAmount: '0' } }));
+  const first = fixture({}, root); const a = await first.prepare(); first.workflow.reviewed(a.id, approve); first.workflow.execute(a.id);
+  execute("UPDATE trxn_status SET status = 'confirmed', token_spending_json = '{}' WHERE id IN (SELECT trxn_id FROM execution_trxn_reference WHERE execution_id = ?)", [a.sim]);
+  const second = fixture({}, root); const b = await second.prepare(); second.workflow.reviewed(b.id, approve);
+  assert.throws(() => second.workflow.execute(b.id), /parent-request limit/);
+  assert.equal(getExecutionTicket(b.sim), undefined);
+  assert.equal(queryOne<{root_run_id: string}>('SELECT root_run_id FROM transaction_attempts WHERE id = ?', [b.id])?.root_run_id, root);
+  execute("UPDATE trxn_status SET status = 'skipped' WHERE id IN (SELECT trxn_id FROM execution_trxn_reference WHERE execution_id = ?)", [a.sim]);
+  assert.equal(second.workflow.execute(b.id).ticketId, b.sim);
+});
+
+test('cancelled parent requests cannot publish a reviewed child ticket', async () => {
+  const root = 'root-cancelled';
+  execute("INSERT INTO agent_runs (id,session_id,user_message,status,started_at,workflow_json) VALUES (?,?,'send','running',1,?)", [root, host.chatSessionId, JSON.stringify({ status: 'cancelled', host })]);
+  const child = fixture({}, root); const result = await child.prepare(); child.workflow.reviewed(result.id, approve);
+  assert.throws(() => child.workflow.execute(result.id), /parent request/);
+  assert.equal(getExecutionTicket(result.sim), undefined);
 });

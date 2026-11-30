@@ -19,8 +19,8 @@ import {
  */
 export const TransactionRequestSchema = z.object({
   /** 1-based intent step this transaction carries out. */
-  stepIndex: z.number().int().min(1).max(10),
-  dependsOn: z.array(z.number().int().min(1).max(10)).optional(),
+  stepIndex: z.number().int().positive().safe(),
+  dependsOn: z.array(z.number().int().positive().safe()).optional(),
   chainId: z.number().int().positive().safe(),
   /** The account that must sign. A request sent from any other account does not count as this step. */
   from: AddressSchema,

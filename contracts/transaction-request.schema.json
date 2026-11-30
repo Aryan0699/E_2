@@ -10,10 +10,10 @@
     "stepIndex": {
       "type": "integer",
       "minimum": 1,
-      "maximum": 10,
+      "maximum": 9007199254740991,
       "description": "1-based intent step this transaction carries out. Independent steps advance after hash acknowledgement; dependsOn prerequisites must confirm first."
     },
-    "dependsOn": { "type": "array", "items": { "type": "integer", "minimum": 1, "maximum": 10 }, "description": "Prerequisite steps that must be confirmed before signing." },
+    "dependsOn": { "type": "array", "items": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 }, "description": "Prerequisite steps that must be confirmed before signing." },
     "chainId": {
       "type": "integer",
       "minimum": 1,

@@ -146,6 +146,31 @@ describe('chat over /ws', () => {
     ws.close();
   });
 
+  test('workflow subscriptions enforce ownership and push later updates without a chat.send request', async () => {
+    const { ws, inbox } = await connect(url);
+    const workflow = { workflowId: 'root', status: 'awaiting_execution', updatedAt: 1, subtasks: [], ticketIds: ['t1'], simulationIds: [], executionMode: 'wallet' as const };
+    let push: (() => void) | undefined; let stopped = 0;
+    runtime.workflow = () => workflow;
+    runtime.subscribeWorkflow = (_scope, cb) => { push = () => cb(workflow); return () => { stopped++; }; };
+    try {
+      ws.send(JSON.stringify({ id: 'a', type: 'auth', payload: { token: 'tok-alice' } }));
+      await waitFor(inbox, (m) => m.type === 'auth.ok');
+      ws.send(JSON.stringify({ id: 'create', type: 'chat.create', payload: {} }));
+      const created = await waitFor(inbox, (m) => m.type === 'chat.created');
+      const chatSessionId = created['chatSessionId'];
+      ws.send(JSON.stringify({ id: 'sub', type: 'chat.workflow.subscribe', payload: { chatSessionId } }));
+      const snapshot = await waitFor(inbox, (m) => m.replyTo === 'sub');
+      assert.equal(snapshot.type, 'chat.workflow.update');
+      push!();
+      await waitFor(inbox, (m) => m.type === 'chat.workflow.update' && m.replyTo === undefined);
+      ws.send(JSON.stringify({ id: 'foreign', type: 'chat.workflow.subscribe', payload: { chatSessionId: '00000000-0000-4000-8000-999999999999' } }));
+      const foreign = await waitFor(inbox, (m) => m.replyTo === 'foreign');
+      assert.equal(foreign['code'], 'CHAT_NOT_FOUND');
+      ws.send(JSON.stringify({ id: 'stop', type: 'chat.workflow.unsubscribe', payload: { chatSessionId } }));
+      await waitFor(inbox, (m) => m.replyTo === 'stop'); assert.equal(stopped, 1);
+    } finally { delete runtime.workflow; delete runtime.subscribeWorkflow; ws.close(); }
+  });
+
   test('bad payloads are rejected by the schema: VALIDATION_FAILED', async () => {
     const { ws, inbox } = await connect(url);
     ws.send(JSON.stringify({ id: 'a1', type: 'auth', payload: { token: 'tok-alice' } }));

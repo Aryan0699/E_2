@@ -198,7 +198,6 @@ export function policyReasonCode(reason: unknown): string {
 /** Safe messages for policy results. Never forward text from a raw policy reason. */
 const POLICY_MESSAGES: Readonly<Record<string, string>> = {
   empty_batch: 'At least one task is required.',
-  batch_too_large: 'A request may contain at most 10 tasks.',
   duplicate_task_id: 'Every task must have a unique task ID.',
   unsupported_operation: 'This operation is not enabled.',
   unsupported_chain: 'This chain is not enabled.',

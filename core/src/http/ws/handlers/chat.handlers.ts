@@ -68,6 +68,7 @@ export function chatHandlers(
         autopaySessionId: z.string().regex(/^aps_[A-Za-z0-9_-]{43}$/).optional(),
         text: z.string().trim().min(1).max(limits.maxTextChars),
         uploadId: z.uuid().optional(),
+        workflowReply: z.strictObject({ workflowId: z.uuid(), subtaskId: z.string().min(1).max(64), questionVersion: z.int().positive().safe() }).optional(),
       }),
       async handle({ conn, session, payload, messageId }) {
         let execution: PromptExecution | undefined;
@@ -93,6 +94,7 @@ export function chatHandlers(
           session.chainId,
           payload.uploadId,
           execution,
+          payload.workflowReply,
         );
       },
     }),
@@ -104,6 +106,27 @@ export function chatHandlers(
       handle({ conn, session, payload, messageId }) {
         chat.reviewSeedWords(session.userId, payload.chatSessionId, payload.turnId, payload.approved);
         conn.send({ type: 'chat.seed_review.result', replyTo: messageId, turnId: payload.turnId });
+      },
+    }),
+
+    defineHandler({
+      type: 'chat.workflow.subscribe', allowed: ['user'], schema: z.strictObject({ chatSessionId: ChatId }),
+      handle({ conn, session, payload, messageId }) {
+        const key = `workflow:${payload.chatSessionId}`;
+        if (!conn.hasSubscription(key)) {
+          if (conn.subscriptionCount('workflow:') >= 20) throw new HttpError(429, 'TOO_MANY_SUBSCRIPTIONS');
+          conn.addSubscription(key, chat.subscribeWorkflow(session.userId, payload.chatSessionId, () => {
+            conn.send({ type: 'chat.workflow.update', chatSessionId: payload.chatSessionId, workflow: chat.workflow(session.userId, payload.chatSessionId) });
+          }));
+        }
+        conn.send({ type: 'chat.workflow.update', replyTo: messageId, chatSessionId: payload.chatSessionId, workflow: chat.workflow(session.userId, payload.chatSessionId) });
+      },
+    }),
+    defineHandler({
+      type: 'chat.workflow.unsubscribe', allowed: ['user'], schema: z.strictObject({ chatSessionId: ChatId }),
+      handle({ conn, payload, messageId }) {
+        conn.removeSubscription(`workflow:${payload.chatSessionId}`);
+        conn.send({ type: 'chat.workflow.unsubscribed', replyTo: messageId, chatSessionId: payload.chatSessionId });
       },
     }),
 

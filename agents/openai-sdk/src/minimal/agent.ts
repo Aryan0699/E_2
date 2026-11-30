@@ -5,7 +5,7 @@ import type { ChatMessage, Clarification } from "../ports/state-store.js";
 import { SYSTEM_PROMPT } from "./prompt.js";
 import { object, PREPARE_TOOLS, safeTrace, turnTools, type Observation } from "./tools.js";
 import { errorFields, flowLog } from "../flow-log.js";
-import type { TransactionWorkflow } from '../../../../core/src/transactions/intent-review.js';
+import type { WorkflowContext, TransactionWorkflow } from '../../../../core/src/transactions/intent-review.js';
 import { createIntentReviewer } from './reviewer.js';
 
 export interface WalletInput {
@@ -16,13 +16,25 @@ export interface WalletInput {
   options: ChatTurnOptions;
   /** Logical agent_runs task, retained when clarification spans chat turns. */
   taskId?: string;
+  tokenAllowance?: number;
+  onTokensUsed?(tokens: number): void;
+  workflow?: WorkflowContext;
+  /** Only the active subtask's model/tool history, masked by the reference gate. */
+  conversation?: AgentInputItem[];
 }
-export interface WalletResult { status: "completed" | "failed" | "waiting" | "cancelled"; text: string }
+export interface WalletResult {
+  status: "completed" | "failed" | "waiting" | "cancelled"; text: string;
+  conversation?: AgentInputItem[];
+  workflowOutcome?: 'done' | 'blocked';
+  pendingTasks?: { id: string; task: string; dependsOn: string[]; completionCriteria: string }[];
+}
 export interface WalletAgent { execute(input: WalletInput): Promise<WalletResult> }
 const Reply = z.object({
   kind: z.enum(["answer", "result", "proposal", "simulation", "question", "failure"]),
   text: z.string().trim().min(1),
   evidence: z.array(z.string()),
+  workflowOutcome: z.enum(['done', 'blocked']).optional(),
+  pendingTasks: z.array(z.object({ id: z.string(), task: z.string(), dependsOn: z.array(z.string()), completionCriteria: z.string() }).strict()).optional(),
 }).strict();
 
 export function modelInput(input: WalletInput): AgentInputItem[] {
@@ -33,9 +45,11 @@ export function modelInput(input: WalletInput): AgentInputItem[] {
     executionMode: host.executionMode ?? 'wallet',
     allowedChains: host.allowedChains ?? [],
   };
+  const workflow = input.workflow ? `\n\nWORKFLOW CONTEXT (guidance, original request remains authoritative):\n${JSON.stringify(input.workflow)}` : '';
   return [
+    ...(input.conversation ?? []),
     ...input.history.map((m) => m.role === "user" ? user(m.content) : assistant(m.content)),
-    user(`HOST CONTEXT:\n${JSON.stringify(context)}\n\nORIGINAL REQUEST:\n${input.request}\n\nCLARIFICATION ANSWERS:\n${JSON.stringify(input.clarifications.map(({ question, answer }) => ({ question, answer })))}`),
+    user(`HOST CONTEXT:\n${JSON.stringify(context)}\n\nORIGINAL REQUEST:\n${input.request}\n\nCLARIFICATION ANSWERS:\n${JSON.stringify(input.clarifications.map(({ question, answer }) => ({ question, answer })))}${workflow}`),
   ];
 }
 
@@ -144,13 +158,15 @@ export function interpretReply(text: string, observations: Observation[]): Walle
   return {
     status: parsed.kind === "question" ? "waiting" : parsed.kind === "failure" ? "failed" : "completed",
     text: parsed.text,
+    ...(parsed.workflowOutcome ? { workflowOutcome: parsed.workflowOutcome } : {}),
+    ...(parsed.pendingTasks ? { pendingTasks: parsed.pendingTasks } : {}),
   };
 }
 
 // Injectable only for offline SDK/runtime tests; production always calls SDK run().
 export type Invoke = (agent: Agent, input: AgentInputItem[], options: {
   maxTurns: number; signal: AbortSignal; context: ChatHost;
-}) => Promise<{ finalOutput?: string }>;
+}) => Promise<{ finalOutput?: string; history?: AgentInputItem[] }>;
 
 export function createWalletAgent(opts: {
   model: string; maxTurns: number; maxTokensPerTurn?: number; server: MCPServer; references: ReferenceGate; allowedTools: readonly string[]; invoke?: Invoke;
@@ -173,7 +189,7 @@ export function createWalletAgent(opts: {
       let usage: Usage | undefined;
       let reviewTokens = 0;
       let overBudget = false;
-      const budget = opts.maxTokensPerTurn ?? Infinity;
+      const budget = Math.min(opts.maxTokensPerTurn ?? Infinity, input.tokenAllowance ?? Infinity);
       const maxTurns = opts.maxTurns * (opts.workflowFor ? 4 : 1);
       const usageFields = () => ({
         requests: usage?.requests ?? 0, inTokens: usage?.inputTokens ?? 0,
@@ -192,7 +208,7 @@ export function createWalletAgent(opts: {
       });
       const server = turnTools({
         ...opts, host: input.host, observations, signal,
-        workflowFor: opts.workflowFor ? (host) => opts.workflowFor!({ ...input, host }) : undefined, request: input.request, clarifications: input.clarifications,
+        workflowFor: opts.workflowFor ? (host) => opts.workflowFor!({ ...input, host }) : undefined, request: input.request, clarifications: input.clarifications, workflowContext: input.workflow,
         review: (packet) => { onEvent({ type: 'reviewing' }); return review(packet, input.host, signal); },
         onSimulation: (simulationId) => onEvent({ type: 'simulation_ready', simulationId }),
         onTicket: (ticketId, executionMode) => onEvent({ type: 'ticket_ready', ticketId, executionMode }),
@@ -201,7 +217,9 @@ export function createWalletAgent(opts: {
         onTrace: (details) => onEvent({ type: 'trace', details }),
       });
       const agent = new Agent({ // stoping the tool call here
-        name: "Wallet", model: opts.model, instructions: SYSTEM_PROMPT, mcpServers: [server],
+        name: "Wallet", model: opts.model, instructions: input.workflow ? SYSTEM_PROMPT
+          .replace('Complete the original sanitized request', 'Complete the active subtask of the original sanitized request')
+          .replace('rebuild the original request using all saved answers', 'rebuild only the active subtask using all saved answers') + WORKFLOW_INSTRUCTIONS : SYSTEM_PROMPT, mcpServers: [server],
         toolUseBehavior: { stopAtToolNames: ["propose_transaction"] }, // specific stop
       });
       // Usage is only observable between model calls (tool boundaries and the final answer).
@@ -225,9 +243,16 @@ export function createWalletAgent(opts: {
         if (signal.aborted) return { status: "cancelled", text: "Stopped. Check Activity before retrying any transaction." };
         onEvent({ type: "answering" });
         const reply = interpretReply(result.finalOutput ?? "", observations);
+        // Tool receipts stay authoritative for execution; a structured final answer may revise only future scope.
+        if (input.workflow) {
+          try {
+            const structured = Reply.parse(JSON.parse((result.finalOutput ?? '').trim().replace(/^```(?:json)?\s*/, '').replace(/\s*```$/, '')));
+            if (structured.pendingTasks) reply.pendingTasks = structured.pendingTasks;
+          } catch { /* receipt handling still recovers committed tool work */ }
+        }
         onEvent({ type: 'trace', details: { kind: 'model', label: 'Model finished', status: reply.status === 'failed' ? 'failed' : 'success', output: safeTrace(result.finalOutput ?? '') } });
         flowLog("minimal-wallet", input.host, "model.end", { status: reply.status, toolCalls: observations.length, tools: toolNames(), ...usageFields(), ms: Date.now() - started });
-        return reply;
+        return { ...reply, ...(result.history ? { conversation: result.history } : {}) };
       } catch (error) {
         onEvent({ type: 'trace', details: { kind: 'model', label: 'Model stopped', status: 'failed', output: 'The model could not finish this request.' } });
         const detail = error instanceof Error ? error.message.replace(/\s+/g, " ").slice(0, 200) : undefined;
@@ -237,9 +262,17 @@ export function createWalletAgent(opts: {
         // Never automatically repeat a run after tools might have acted.
         return receiptResult(observations) ?? { status: "failed", text: "The agent could not finish this request. Check the model configuration and try again." };
       } finally {
+        input.onTokensUsed?.((usage?.totalTokens ?? 0) + reviewTokens);
         server.dispose();
         callerSignal.removeEventListener("abort", cancel);
       }
     },
   };
 }
+
+const WORKFLOW_INSTRUCTIONS = `
+This invocation works on workflow.activeSubtask, with the original request as authority. The organized plan is guidance, not a tool script. Complete the active scope only; do not replay completed/published work or prematurely execute pending subtasks. Read completed outcomes and global conditions before acting. Dependency hints alone do not prove prerequisites succeeded. If an essential prerequisite failed, report workflowOutcome: "blocked" and the reason; unrelated authorized work may continue.
+Keep exact placeholders and follow supplied reference origins. Simulation quotes are estimates, never actual proceeds. If an exact amount depends on actual proceeds that are not available, ask the user for the amount; do not substitute a quote. Apply global limits to the whole original request, not afresh per subtask. Do not promise atomic all-or-none execution across separate tickets.
+The construction queue is fresh for each invocation, including clarification resumption. Rebuild only the active scope before simulating. For prepareOnly, build the entire buildable sequence in order and call simulate_transaction once; no signing.
+When clarification is needed, ask it for this active subtask. Preserve earlier completed work. You may optionally return pendingTasks to revise only unstarted plan items when required by the original intent; retain every pending objective and its stable ID, update dependencies and explain the change. Never revise a published or completed item. Use at most three revisions. Return workflowOutcome: "done" or "blocked" in your final JSON when applicable.
+`;

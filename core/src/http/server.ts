@@ -8,7 +8,7 @@ import { createReferenceGate } from '../chat/reference-gate.js';
 import { ChatService } from '../chat/chat.service.js';
 import { chatTrace } from '../chat/chat-trace.js';
 import { assertChatOwner, createChatSession, listChatSessions, recoverInterruptedRuns } from '../chat/chat-sessions.js';
-import { initDatabase } from '../db/index.js';
+import { initDatabase, queryOne } from '../db/index.js';
 import type { Logger } from '../logger/logger.js';
 import { ConfigError, loadConfig, setConfig, type AppConfig } from '../config/env.js';
 import { createFirewallContainer } from '../container.js';
@@ -63,12 +63,12 @@ function requireServerConfig(config: AppConfig) {
  * Loads the agent runtime named by CHAT_AGENT_MODULE. A dynamic import keeps agent code out
  * of core's static import graph and build; the shape is checked here because the import is untyped.
  */
-async function loadChatRuntime(modulePath: string, logger: Logger, references: ReferenceGate): Promise<ChatAgentRuntime> {
+async function loadChatRuntime(modulePath: string, logger: Logger, references: ReferenceGate, execution: NonNullable<import('../chat/agent-runtime.js').ChatAgentRuntimeDeps['execution']>, runTimeoutMs: number): Promise<ChatAgentRuntime> {
   const mod = (await import(pathToFileURL(modulePath).href)) as { createChatAgentRuntime?: unknown };
   if (typeof mod.createChatAgentRuntime !== 'function') {
     throw new Error(`CHAT_AGENT_MODULE ${modulePath} does not export a createChatAgentRuntime function`);
   }
-  return (mod.createChatAgentRuntime as CreateChatAgentRuntime)({ logger: logger.child({ module: 'agent' }), references });
+  return (mod.createChatAgentRuntime as CreateChatAgentRuntime)({ logger: logger.child({ module: 'agent' }), references, execution, runTimeoutMs });
 }
 
 /**
@@ -125,8 +125,27 @@ async function main(): Promise<void> {
     vault: container.vault,
   }), { repository: autopayRepository, enabled: config.autopay.enabled });
 
+  initDatabase({ vault: container.vault });
+  const executionEvents = createInProcessExecutionEvents();
+  let stepWatcher: StepWatcher | undefined;
+  const executionService = createExecutionService({
+    mayRequestWallet: (ticket) => {
+      const row = queryOne<{ status: string }>(`SELECT json_extract(r.workflow_json, '$.status') AS status FROM transaction_attempts a
+        JOIN agent_runs r ON r.id = a.root_run_id WHERE a.simulation_id = ? AND a.user_id = ? AND a.status = 'published'`, [ticket.id, ticket.userId]);
+      return !row || row.status === 'running' || row.status === 'awaiting_execution';
+    },
+    onStepSubmitted: (ref) => stepWatcher?.track(ref),
+    store: executionTicketStore,
+    verifier: createConfiguredExecutionVerifier(config.execution),
+    events: executionEvents,
+    logger,
+  });
+  stepWatcher = new StepWatcher({ service: executionService, store: executionTicketStore, logger });
+  stepWatcher.start();
+  const execution = { service: executionService, events: executionEvents };
+
   // Starts the agent (and its MCP tool server child) before accepting connections.
-  const runtime = await loadChatRuntime(config.chat.agentModule, logger, references);
+  const runtime = await loadChatRuntime(config.chat.agentModule, logger, references, execution, config.chat.runTimeoutMs);
   let firewallReady = false;
   const chat = new ChatService({
     runtime,
@@ -143,19 +162,6 @@ async function main(): Promise<void> {
   });
   // Execution tickets: the service (review, claim, report a step, reject) and the event bus every change is
   // published on (pushed to clients over the WebSocket). Verification is frontend-driven via ticket.verify_step.
-  initDatabase({ vault: container.vault });
-  const executionEvents = createInProcessExecutionEvents();
-  let stepWatcher: StepWatcher | undefined;
-  const executionService = createExecutionService({
-    onStepSubmitted: (ref) => stepWatcher?.track(ref),
-    store: executionTicketStore,
-    verifier: createConfiguredExecutionVerifier(config.execution),
-    events: executionEvents,
-    logger,
-  });
-  stepWatcher = new StepWatcher({ service: executionService, store: executionTicketStore, logger });
-  stepWatcher.start();
-  const execution = { service: executionService, events: executionEvents };
   const ticketListeners = new Map<string, () => void>();
   chatTrace.onTicket((ticketId, scope) => {
     if (ticketListeners.has(ticketId)) return;

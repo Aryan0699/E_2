@@ -38,7 +38,6 @@ import type {
   UnresolvedExecutionIntent,
 } from './orchestrator.types.js';
 
-const MAX_STEPS = 10;
 
 /** The run's shared state and stop helpers, built once per run and used by every phase. */
 interface RunScope {
@@ -432,7 +431,7 @@ export class Orchestrator {
 
         // e. Decide on the outcome only; reason codes and notices go to post-policy untouched.
         if (report.outcome?.allSucceeded !== true) {
-          const failedStep = safeCount(report.outcome?.failedStep, MAX_STEPS);
+          const failedStep = safeCount(report.outcome?.failedStep, resolved.steps.length);
           simulateSpan.finish({ decision: 'deny', reasonCode: 'step_failed' });
           return {
             status: 'simulation_failed',

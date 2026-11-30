@@ -17,6 +17,7 @@ test('looks up by symbol (case-insensitive) and chain', () => {
   assert.equal(usdc.address, '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48');
   assert.equal(usdc.decimals, 6);
   assert.notEqual(lookupToken('USDC', 11155111).address, usdc.address);
+  assert.equal(lookupToken('USDC', 11155111).address, '0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238');
 });
 
 test('unknown token or chain → ASSET_NOT_FOUND, never a guess', () => {

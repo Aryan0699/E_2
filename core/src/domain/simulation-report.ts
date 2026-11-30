@@ -30,7 +30,7 @@ export const SimulatedAccountSchema = ExecutionAccountSchema;
 
 export const SimulationOutcomeSchema = z.object({
   allSucceeded: z.boolean(),
-  failedStep: z.number().int().min(1).max(10).nullable(),
+  failedStep: z.number().int().positive().safe().nullable(),
 }).strict();
 
 const TransferFields = {
@@ -45,7 +45,7 @@ export const SimulatedTransferSchema = z.union([
 ]);
 
 export const SimulatedStepSchema = z.object({
-  index: z.number().int().min(1).max(10),
+  index: z.number().int().positive().safe(),
   kind: z.enum(['native_transfer', 'erc20_transfer', 'contract_call']),
   plainNativeRecipient: z.boolean().optional(),    // no code in the observed before and the after state 
   delegatedNativeRecipient: z.boolean().optional(), // native transfer to the delegate wallet 
@@ -152,7 +152,7 @@ export const SimulationReportSchema = z.object({
   chain: SimulatedChainSchema,
   account: SimulatedAccountSchema,
   outcome: SimulationOutcomeSchema,
-  steps: z.array(SimulatedStepSchema).min(1).max(10),
+  steps: z.array(SimulatedStepSchema).min(1),
   gas: GasSummarySchema,
   accountState: AccountStateSchema,
   notices: z.array(SimulationReasonCodeSchema).refine(

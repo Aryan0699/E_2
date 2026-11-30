@@ -25,6 +25,7 @@ export interface ReferenceOrigin {
 
 export interface AttemptSnapshot {
   readonly request: string;
+  readonly workflow?: WorkflowContext;
   readonly clarifications: readonly { question: string; answer: string }[];
   readonly items: readonly QueuedItem[];
   readonly origins: readonly ReferenceOrigin[];
@@ -60,4 +61,17 @@ export interface TransactionWorkflow {
 
 export function referencesIn(value: unknown): string[] {
   return [...new Set(JSON.stringify(value)?.match(/<(?:Placeholder_[A-Za-z_]+|Resolved)[1-9]\d*>/g) ?? [])];
+}
+
+/** Sanitized context shared by builder and fresh reviewer. Planner output remains guidance. */
+export interface WorkflowContext {
+  readonly rootId: string;
+  readonly organizedRequest: string;
+  readonly constraints: readonly string[];
+  readonly activeSubtask: { readonly id: string; readonly task: string; readonly dependsOn: readonly string[] };
+  readonly completed: readonly { readonly id: string; readonly task: string; readonly status: string; readonly summary: string;
+    readonly transactions?: readonly { readonly stepIndex: number; readonly status: string; readonly reasonCode: string | null }[] }[];
+  readonly remaining: readonly { readonly id: string; readonly task: string }[];
+  readonly referenceOrigins: readonly ReferenceOrigin[];
+  readonly prepareOnly: boolean;
 }

@@ -1,7 +1,6 @@
 import type { SimulationReport } from '../simulator/index.js';
 import { safeCount, safeReasonCode } from './orchestrator.result.js';
 
-const MAX_STEPS = 10;
 const STEP_KINDS = ['native_transfer', 'erc20_transfer', 'contract_call'] as const;
 const STEP_STATUSES = ['success', 'reverted', 'rejected', 'not_run'] as const;
 
@@ -38,11 +37,11 @@ export function buildSimulationDigest(reports: readonly SimulationReport[]): Sim
   const steps = Array.isArray(last.steps) ? last.steps : [];
   return {
     allSucceeded: last.outcome?.allSucceeded === true,
-    failedStep: safeCount(last.outcome?.failedStep, MAX_STEPS),
+    failedStep: safeCount(last.outcome?.failedStep, steps.length),
     balanceChangesExplained: last.checks?.balanceChangesExplained === true,
     notices: Array.isArray(last.notices) ? last.notices.map(safeReasonCode) : [],
-    steps: steps.slice(0, MAX_STEPS).map((step, offset) => ({
-      stepIndex: safeCount(step?.index, MAX_STEPS) ?? offset + 1,
+    steps: steps.map((step, offset) => ({
+      stepIndex: safeCount(step?.index, steps.length) ?? offset + 1,
       kind: oneOf(STEP_KINDS, step?.kind),
       status: oneOf(STEP_STATUSES, step?.status),
       reasonCode: step?.reasonCode === null || step?.reasonCode === undefined ? null : safeReasonCode(step.reasonCode),
