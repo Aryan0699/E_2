@@ -80,7 +80,7 @@ test("final response fails closed on malformed JSON and unsupported tool claims"
   assert.equal(interpretReply(reply("result", "Balance", ["read_chain"]), failed).status, "failed");
 });
 
-test("transaction receipts override model prose and never claim broadcast", () => {
+test("transaction receipts recover malformed replies and reject incompatible outcomes", () => {
   const result = interpretReply("Bad JSON claiming funds were sent", [{ tool: "propose_transaction", failed: false, result: {
     status: "awaiting_signature", ticketId: "ticket-real",
   } }]);
@@ -91,6 +91,43 @@ test("transaction receipts override model prose and never claim broadcast", () =
     result: { status: "pre_policy_denied", reasonCode: "LIMIT_EXCEEDED" } }]);
   assert.equal(denied.status, "failed");
   assert.match(denied.text, /LIMIT_EXCEEDED/);
+});
+
+test('validated transaction replies preserve builder wording while receipts retain control of status', () => {
+  const observations: Observation[] = [{ tool: 'execute_txn', failed: false, result: {
+    status: 'awaiting_signature', ticketId: 'real-ticket',
+    review: { warnings: ['Internal reviewer instruction: confirm this with the user.'] },
+  } }];
+  const text = 'Your transfer is ready for wallet confirmation. You can reject it if the gas is too high.';
+  const result = interpretReply(JSON.stringify({ kind: 'proposal', text, evidence: ['Prepared and reviewed the transfer'], workflowOutcome: 'blocked' }), observations);
+  assert.deepEqual(result, { status: 'completed', text });
+  assert.equal(interpretReply(reply('question', 'Shall I prepare this again?'), observations).status, 'completed');
+  assert.notEqual(interpretReply(reply('failure', 'Please retry the transfer.'), observations).text, 'Please retry the transfer.');
+  assert.match(interpretReply('malformed', observations).text, /real-ticket/);
+});
+
+test('dry-run and failed-preparation replies use model text without promoting a denial or inventing a ticket', () => {
+  const preview: Observation[] = [{ tool: 'simulate_transaction', failed: false, result: {
+    status: 'review_complete', simulationId: 'preview', executableCount: 1,
+    review: { decision: 'approve', mode: 'dry_run' }, preparationStatus: 'eligible',
+  } }];
+  const text = 'The transfer was simulated. Nothing will be sent.';
+  assert.deepEqual(interpretReply(JSON.stringify({ kind: 'simulation', text }), preview), { status: 'completed', text });
+  assert.notEqual(interpretReply(reply('proposal', 'Ready for signing'), preview).text, 'Ready for signing');
+  const denied: Observation[] = [{ tool: 'simulate_transaction', failed: false, result: {
+    status: 'review_complete', review: { decision: 'cannot_proceed', findings: ['The recipient does not match.'] },
+  } }];
+  assert.deepEqual(interpretReply(JSON.stringify({ kind: 'failure', text: 'I could not prepare the requested transfer.' }), denied),
+    { status: 'failed', text: 'I could not prepare the requested transfer.' });
+  assert.equal(interpretReply(reply('proposal', 'Sent successfully'), denied).status, 'failed');
+  assert.equal(interpretReply(reply('question', 'Try another recipient?'), denied).status, 'failed');
+});
+
+test('read-only answers accept optional descriptive evidence without treating it as tool authority', () => {
+  const observations: Observation[] = [{ tool: 'read_chain', failed: false, result: { balance: '42' } }];
+  assert.equal(interpretReply(reply('answer', 'The balance is 42.', ['Balance read on the connected network']), observations).text, 'The balance is 42.');
+  assert.equal(interpretReply(JSON.stringify({ kind: 'result', text: 'The balance is 42.' }), observations).status, 'completed');
+  assert.equal(interpretReply(reply('proposal', 'A transfer was created.', ['execute_txn']), observations).status, 'failed');
 });
 
 test("proposal receipts list every original outcome and identify which steps continue", () => {

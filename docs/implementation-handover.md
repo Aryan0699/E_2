@@ -14,6 +14,7 @@ file for integration history.
 ## 1. What is implemented
 
 - Exact token-to-base-unit conversion via `to_base_units`, with verified decimals and saved provenance.
+- Builder-written chat replies with receipt-backed status/fallbacks and concise workflow completion messages.
 - Two selectable chat runtimes: minimal builder/reviewer and planner-assisted builder/reviewer.
 - Shared startup outside both architectures; each runtime owns its coordinator/extra agents.
 - Host-owned transaction construction queue; the model receives confirmations/counts instead of unsigned transaction JSON.
@@ -114,6 +115,14 @@ reviewer includes conditional workflow instructions, but minimal supplies no wor
    can stop the workflow; continuation is not unconditional after every error.
 7. Only the active stage's detailed conversation is carried through clarification. Later
    stages receive structured prior outcomes and builder reports, not all previous SDK history.
+8. Chat displays compatible validated builder text instead of replacing it with a receipt
+   template. Receipts still own preparation status, ticket publication and execution progress;
+   optional legacy evidence labels are not authorization. Malformed/incompatible responses
+   recover through receipt fallbacks. Reviewer warnings are available for the builder to
+   summarize rather than appended to a valid answer. Verified per-stage summaries stay
+   internal; settlement closes with `Request completed.` (or an explicit partial/unsuccessful
+   message). No post-settlement LLM call is made. JSON validation does not verify every
+   sentence of model prose; transaction state and details remain authoritative in Activity.
 
 Grouping is semantic and model-selected. Conversion/payment examples are guidance, not
 operation-name branching. A payment to several recipients can legitimately remain one
@@ -508,6 +517,11 @@ execution-tool, calculator, reviewed-execution and token-registry suites also pa
 Conversion coverage includes encrypted persistence, exact calldata, decimal precision,
 uint256 bounds and rejection of floating-point reuse of converted references.
 
+The reply-rendering change passed agent typecheck, 27 minimal tests, 17 reviewer tests,
+11 planned lifecycle tests and one planned persistence test. These cover builder text
+preservation, receipt fallback, unsupported outcome kinds, read-only answers, gas warnings,
+preview visibility, partial/failed settlement and completion without another model call.
+
 The complete repository suite and fresh live model/wallet execution were not run for
 this change. Offline fakes cannot establish live model interpretation, liquidity, RPC
 consistency or extension behavior.
@@ -543,9 +557,9 @@ Priorities below are a proposed handover order. “Confirmed” means supported 
 | Priority | Item / current status | Next action and done condition |
 | --- | --- | --- |
 | Done | **Exact amount-conversion tool — implemented.** `to_base_units` resolves numeric references, verifies decimals, preserves exact integer strings and saves unit/source provenance; both runtimes expose it and reviewer follows its origins. | See [conversion contract and tests](exact-amount-conversion.md). Keep custom-token live RPC checks in the regression matrix. General exact arithmetic and reconstruction of legacy rounded values without provenance remain outside this conversion API. |
-| P1 | **Final LLM output / evidence rendering — reported and code-supported risk.** Evidence must contain called tool names; prose labels fail validation. `workflowOutcome` embedded inside text is not the structured field. SDK result dumps make this hard to diagnose. | Enforce/validate the reply contract clearly, preserve useful failure reasons and typed workflow outcomes, and render human-facing results cleanly. Test malformed evidence, tool failure, blocked stages, partial success and questions without weakening ticket-based action claims. |
+| Done | **Conversational reply rendering — implemented.** Validated builder text is displayed; receipt status and fallback recovery stay authoritative. Optional evidence labels no longer reject reasonable prose. Technical stage messages are omitted; completion is concise, with partial/failure distinguished. | Live-check wording and exclusions/warnings in both runtimes. Model prose is not a transaction-state authority. Structured `workflowOutcome`/`pendingTasks` are still required when changing future workflow scope; text embedded in a sentence is not a control field. |
 | P1 | **Live regression matrix — incomplete.** Latest commit reports convert-and-send progress, but broad end-to-end coverage is not established. | Validate both runtimes with real configured models and a test wallet: native/token sends, exclusions, one-item rejection, approve→swap continuation, fixed-amount swap→pay, prepare-only, Autopay, reconnect and restart. Record model/network/contract and actual observed results. |
-| P1 | **Firewall/privacy critical audit — still outstanding.** Earlier user request was not completed by the planner work. Full SDK and reviewer `console.log` dumps still exist. | Audit source trust, reference scoping/collisions, mask/rehydration boundaries, external extraction, host metadata and logs. Replace unbounded result dumps with structured redacted diagnostics. Add meaningful cross-user/chat and adversarial fixtures; document findings separately. |
+| P1 | **Firewall/privacy critical audit — still outstanding.** Earlier user request was not completed by the planner work. The full builder SDK result dump was removed; the reviewer `console.log` dump remains. | Audit source trust, reference scoping/collisions, mask/rehydration boundaries, external extraction, host metadata and logs. Replace unbounded result dumps with structured redacted diagnostics. Add meaningful cross-user/chat and adversarial fixtures; document findings separately. |
 | P2 | **Planner grouping and wording consistency — reported.** “Convert” vs “swap”/token recognition and five-independent-operation grouping need evaluation. Several recipients in one payment task is intentionally valid. | Add semantic fixtures distinguishing one multi-recipient objective from unrelated objectives; preserve all original constraints/references. Inspect actual plans and builder/reviewer outputs before changing examples. Do not hardcode a split for each transaction or keyword. |
 | P2 | **Preview/detail and partial-result presentation — reported UI gap.** Reviewed previews exist; parity/readability across Chat and Activity still needs a live review. | Show original/excluded/executable positions consistently, separate simulation eligibility from execution success, and make warnings/gas/approvals/dependency waits understandable. Confirm prepare-only never offers unintended signing. |
 | P2 | **Large-batch storage/performance — confirmed limit.** Count caps are gone, but cumulative reports can exceed the 1 MB storage bound. | Reduce report duplication or version the storage model while preserving every original outcome, review evidence and executable item. Benchmark growing requests; retain explicit resource errors and avoid silent truncation or a replacement arbitrary count cap. |

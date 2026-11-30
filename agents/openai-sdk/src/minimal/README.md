@@ -166,9 +166,10 @@ alias and masks it on return. Existing firewall placeholders retain their normal
 - `prompt.ts` contains the complete system prompt, adapted from the current planner/executor/answerer.
 - `agent.ts` owns the SDK loop and validates its final JSON. Plain malformed prose is never accepted
   as successful execution. Live-result replies require observed successful tool evidence.
-- Proposal and simulation replies are rendered from actual tool receipts, including dropped steps,
-  even if the model fails after the tool succeeds. This minimal formatter prioritizes the transaction
-  receipt over an additional model-written explanation of a compound request.
+- Validated final replies show the builder's user-facing text. Backend receipts control preparation
+  status and whether a proposal/simulation reply is supported; optional legacy `evidence` labels
+  do not authorize tools or establish execution facts. Reviewer findings reach the builder to summarize.
+  Receipt templates recover missing, malformed or incompatible replies without replaying transactions.
 - `tools.ts` adapts builder receipts and preparation schemas while calling the existing handlers. It enforces the allowlist,
   forwards authenticated identity, resolves/masks references, blocks repeated proposals in a turn,
   and owns the bounded construction-correction loop. Transport failures are not blindly replayed.

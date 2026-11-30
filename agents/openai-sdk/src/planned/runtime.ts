@@ -46,13 +46,16 @@ export function createPlannedRuntime(opts: {
     if (!id || watched.has(id)) return;
     watched.set(id, opts.execution.events.subscribe(id, () => { void dispatch(s.id).catch(() => undefined); }));
   }
-  function finish(s: WorkflowState): ChatTurn {
+  function finish(s: WorkflowState, responses: string[]): ChatTurn {
     const status = s.stages.every((s) => s.status === 'completed') ? 'completed' : 'partial';
     s.status = status;
-    const text = `Workflow ${status}.\n${s.stages.map((s) => `${s.id}: ${s.status}${s.summary ? ` — ${s.summary}` : ''}`).join('\n')}`;
+    const text = status === 'completed' ? 'Request completed.'
+      : s.stages.some((s) => s.status === 'completed' || s.status === 'partial')
+        ? 'Request partially completed. Check Activity for details.'
+        : 'Request could not be completed. Check Activity for details.';
     opts.store.finishRun(s.id, 'completed', text, null);
     note(s, text); notify(s);
-    return { runId: s.id, status: 'completed', text };
+    return { runId: s.id, status: 'completed', text: [...responses, text].join('\n\n') };
   }
   async function cancel(s: WorkflowState): Promise<ChatTurn> {
     controllers.get(s.id)?.abort();
@@ -74,6 +77,7 @@ export function createPlannedRuntime(opts: {
     const controller = new AbortController();
     controllers.set(id, controller);
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(opts.runTimeoutMs), ...(turnOptions ? [turnOptions.signal] : [])]);
+    const responses: string[] = [];
     try {
       while (!closed && s.index < s.stages.length && unfinished(s)) {
         const stage = s.stages[s.index]!;
@@ -83,7 +87,7 @@ export function createPlannedRuntime(opts: {
           if (!view.ok) throw new Error('Workflow ticket is unavailable; no stage was replayed.');
           if (!isTerminal(view.ticket.status) || view.steps.some((step) => ['submitted', 'claiming', 'signing'].includes(step.status))) {
             watch(s);
-            return { runId: id, status: 'completed', text: `${stage.summary || `Waiting for wallet execution of ${stage.id}.`}\nThe next subtask starts automatically after settlement.` };
+            return { runId: id, status: 'completed', text: responses.length ? responses.join('\n\n') : stage.summary || 'Waiting for wallet execution. Follow Activity for progress.' };
           }
           stage.transactions = view.steps.map(({ stepIndex, status, reasonCode }) => ({ stepIndex, status, reasonCode }));
           const excluded = (view.ticket.plan?.keptSteps.length ?? view.ticket.stepCount) < (view.ticket.plan?.originalStepCount ?? view.ticket.stepCount);
@@ -91,7 +95,6 @@ export function createPlannedRuntime(opts: {
             : view.ticket.status === 'partially_succeeded' ? 'partial' : 'failed';
           stage.summary = `Verified execution: ${view.ticket.status}; ${view.ticket.executedSteps}/${view.ticket.stepCount} confirmed${excluded ? '; some original transactions were excluded' : ''}.`;
           watched.get(stage.ticketId!)?.(); watched.delete(stage.ticketId!);
-          note(s, `${stage.id}: ${stage.summary}`);
           delete stage.conversation;
           s.index++; s.status = 'running'; notify(s);
           continue;
@@ -122,6 +125,7 @@ export function createPlannedRuntime(opts: {
         const result = await opts.agent.execute(input);
         // A concurrent /cancel wins over any late model result.
         if (opts.workflows.load(id)?.status === 'cancelled') return { runId: id, status: 'cancelled', text: 'Workflow cancelled.' };
+        responses.push(result.text);
         stage.ticketId ??= opts.published(stage.taskId);
         if (result.pendingTasks) {
           if (s.revisions >= 3 || s.plan.mode !== 'send') throw new Error('Pending-plan revision limit reached or preview is already combined.');
@@ -145,16 +149,16 @@ export function createPlannedRuntime(opts: {
           opts.store.setWaiting(s.id, { kind: 'executor_question', stepId: stage.id, question: result.text,
             questionsAsked: s.questionsAsked, reaskCount: 0, clarifications: s.clarifications });
           note(s, result.text); notify(s);
-          return { runId: id, status: 'waiting', text: result.text };
+          return { runId: id, status: 'waiting', text: responses.join('\n\n') };
         }
         stage.status = result.workflowOutcome === 'blocked' ? 'blocked' : result.status === 'failed' ? 'failed' : 'completed';
         // Reported reasoning stays labelled; only transaction statuses above are backend-verified.
         stage.summary = `Builder report: ${result.text}`;
         delete stage.conversation;
-        note(s, `${stage.id}: ${result.text}`);
+        note(s, result.text);
         s.index++; notify(s);
       }
-      return finish(s);
+      return finish(s, responses);
     } catch (error) {
       s = opts.workflows.load(id) ?? s;
       if (s.status === 'cancelled') return { runId: id, status: 'cancelled', text: 'Workflow cancelled.' };

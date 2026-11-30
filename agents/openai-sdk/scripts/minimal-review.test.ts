@@ -188,7 +188,7 @@ test('reviewed send excludes direct proposal, rebuilds an empty batch, and publi
     clarifications: [{ kind: 'planner_question', stepId: null, question: 'Which chain?', answer: 'Ethereum' }], host,
     options: { ...options(), onEvent(event) { if (event.type === 'ticket_ready') events.push(event.ticketId); } } });
   assert.equal(result.status, 'completed');
-  assert.match(result.text, /published-once/);
+  assert.equal(result.text, 'Ready');
   assert.equal(workflow.executions, 1);
   assert.equal(workflow.snapshots.length, 2);
   assert.equal(workflow.snapshots[1]?.items.length, 1);
@@ -247,7 +247,8 @@ test('at most three construction rebuilds are allowed, and malformed review outp
   const result = await agent.execute({ request: 'Send', history: [], clarifications: [], host, options: options() });
   assert.equal(workflow.snapshots.length, 4);
   assert.equal(workflow.executions, 0);
-  assert.match(result.text, /exhausted/);
+  assert.equal(result.status, 'failed');
+  assert.equal(result.text, 'Stopped');
   const malformed = createIntentReviewer({ model: 'test', references: gate, invoke: async () => ({ finalOutput: 'Looks fine!' }) });
   await assert.rejects(malformed({}, host, new AbortController().signal));
 });
@@ -285,7 +286,7 @@ test('the actual SDK loop completes build -> fresh reviewer -> automatic host ha
   assert.equal(builderCalls, 3);
   assert.equal(reviewerCalls, 1);
   assert.equal(workflow.executions, 1);
-  assert.match(result.text, /published-once/);
+  assert.equal(result.text, 'Ready');
 });
 
 test('advisory gas findings publish a matching send without a rebuild or clarification', async () => {
@@ -299,7 +300,8 @@ test('advisory gas findings publish a matching send without a rebuild or clarifi
       await call(tools, 'build_txn', { to: '<Placeholder_Public_address1>', value: '<Placeholder_Number1>' });
       const receipt = object(await call(tools, 'simulate_transaction'));
       assert.equal(receipt.ticketId, 'published-once');
-      return final('proposal', 'Ready');
+      assert.deepEqual(object(receipt.review).warnings, [warning]);
+      return final('proposal', 'The transfer is ready. Its estimated fee exceeds the gas ceiling you requested; you can reject it in your wallet.');
     },
   });
   const result = await agent.execute({ request: 'Send ETH with gas below my ceiling', history: [], clarifications: [], host, options: options() });

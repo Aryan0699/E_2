@@ -100,10 +100,52 @@ test('prepare mode combines the buildable sequence into one review scope without
   const inputs: WalletInput[] = [];
   const h = harness(async (input) => { inputs.push(input); return { status: 'completed', text: 'Preview' }; }, { ...plan, mode: 'prepare' });
   try {
-    await h.runtime.handle('Prepare these operations', host, options());
+    const reply = await h.runtime.handle('Prepare these operations', host, options());
+    assert.equal(reply.text, 'Preview\n\nRequest completed.');
+    assert.deepEqual(h.store.loadRecentMessages(host.chatSessionId, 10).filter((m) => m.role === 'assistant').map((m) => m.content), ['Preview', 'Request completed.']);
     assert.equal(inputs.length, 1); assert.equal(inputs[0]?.workflow?.prepareOnly, true);
     assert.match(inputs[0]!.workflow!.activeSubtask.task, /Convert ETH/);
     assert.match(inputs[0]!.workflow!.activeSubtask.task, /Pay from/);
+  } finally { await h.runtime.close(); }
+});
+
+test('settlement closes with a short request message without another model call or technical chat updates', async () => {
+  for (const [status, message] of [
+    ['succeeded', 'Request completed.'],
+    ['partially_succeeded', 'Request partially completed. Check Activity for details.'],
+    ['failed', 'Request could not be completed. Check Activity for details.'],
+  ] as const) {
+    let calls = 0;
+    let h: ReturnType<typeof harness>;
+    h = harness(async (input) => {
+      calls++;
+      h.ticket('send', 'executing');
+      input.options.onEvent({ type: 'ticket_ready', ticketId: 'send' });
+      return { status: 'completed', text: 'Your transfer is ready for wallet confirmation.' };
+    }, { ...plan, subtasks: [plan.subtasks[0]!] });
+    try {
+      const first = await h.runtime.handle('Send', host, options());
+      assert.equal(first.text, 'Your transfer is ready for wallet confirmation.');
+      assert.equal(h.workflows.load(first.runId!)?.status, 'awaiting_execution');
+      assert.equal(h.store.loadRecentMessages(host.chatSessionId, 10).some((m) => m.content === message), false);
+      const ticket = h.ticket('send', status);
+      h.events.publish({ ticket, steps: [] });
+      h.events.publish({ ticket, steps: [] });
+      await until(() => ['completed', 'partial'].includes(h.workflows.load(first.runId!)?.status ?? ''));
+      const messages = h.store.loadRecentMessages(host.chatSessionId, 10).filter((m) => m.role === 'assistant').map((m) => m.content);
+      assert.deepEqual(messages, ['Your transfer is ready for wallet confirmation.', message]);
+      assert.equal(calls, 1, 'settlement must not invoke a summarizer or replay construction');
+      assert.match(h.workflows.load(first.runId!)!.stages[0]!.summary, /Verified execution/);
+    } finally { await h.runtime.close(); }
+  }
+});
+
+test('synchronous subtasks retain each builder response without exposing internal stage IDs', async () => {
+  const h = harness(async (input) => ({ status: 'completed', text: `Result for ${input.workflow!.activeSubtask.task}.` }));
+  try {
+    const reply = await h.runtime.handle('Read the requested information', host, options());
+    assert.equal(reply.text, `${plan.subtasks.map((s) => `Result for ${s.task}.`).join('\n\n')}\n\nRequest completed.`);
+    assert.equal(h.store.loadRecentMessages(host.chatSessionId, 10).some((m) => /^(convert|pay|read):|Workflow completed/.test(m.content)), false);
   } finally { await h.runtime.close(); }
 });
 

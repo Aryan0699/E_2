@@ -32,7 +32,8 @@ export interface WalletAgent { execute(input: WalletInput): Promise<WalletResult
 const Reply = z.object({
   kind: z.enum(["answer", "result", "proposal", "simulation", "question", "failure"]),
   text: z.string().trim().min(1),
-  evidence: z.array(z.string()),
+  // Accepted for older responses, but prose labels are not execution evidence.
+  evidence: z.array(z.string()).optional(),
   workflowOutcome: z.enum(['done', 'blocked']).optional(),
   pendingTasks: z.array(z.object({ id: z.string(), task: z.string(), dependsOn: z.array(z.string()), completionCriteria: z.string() }).strict()).optional(),
 }).strict();
@@ -138,21 +139,28 @@ export function receiptResult(observations: Observation[]): WalletResult | null 
 
 export function interpretReply(text: string, observations: Observation[]): WalletResult {
   const receipt = receiptResult(observations);
-  if (receipt) return receipt;
   let parsed: z.infer<typeof Reply>;
   try {
     // Accept a single JSON fence, but never arbitrary prose as successful execution.
     const clean = text.trim().replace(/^```(?:json)?\s*/, "").replace(/\s*```$/, "");
     parsed = Reply.parse(JSON.parse(clean));
   } catch {
-    return { status: "failed", text: "The model returned an invalid response. Please try again." };
+    return receipt ?? { status: "failed", text: "The model returned an invalid response. Please try again." };
+  }
+  if (receipt) {
+    const published = observations.some((o) => !o.failed && ['propose_transaction', 'execute_txn'].includes(o.tool)
+      && object(o.result).status === 'awaiting_signature' && typeof object(o.result).ticketId === 'string' && object(o.result).ticketId);
+    // A completed preparation cannot become a clarification/retry through model text,
+    // and a denied preparation cannot become successful. Receipts own the status;
+    // a compatible model response owns only the user-facing wording.
+    const compatible = receipt.status === 'failed' ? parsed.kind === 'failure'
+      : ['answer', 'result'].includes(parsed.kind) || (parsed.kind === 'proposal' && published)
+        || (parsed.kind === 'simulation' && !published);
+    if (!compatible) return receipt;
+    return { ...receipt, text: parsed.text, ...(parsed.pendingTasks ? { pendingTasks: parsed.pendingTasks } : {}) };
   }
   const successful = new Set(observations.filter((o) => !o.failed).map((o) => o.tool));
-  const called = new Set(observations.map((o) => o.tool));
-  if (parsed.evidence.some((t) => !called.has(t)) ||
-    (parsed.kind === "result" && (!parsed.evidence.length || parsed.evidence.some((t) => !successful.has(t)))) ||
-    ["proposal", "simulation"].includes(parsed.kind) ||
-    (parsed.kind === "answer" && observations.length > 0)) {
+  if ((parsed.kind === 'result' && !successful.size) || ['proposal', 'simulation'].includes(parsed.kind)) {
     return { status: "failed", text: "The response was not supported by successful tool results." };
   }
   return {
@@ -238,7 +246,6 @@ export function createWalletAgent(opts: {
         flowLog("minimal-wallet", input.host, "model.start", { model: opts.model, history: input.history.length, clarifications: input.clarifications.length, maxTurns });
         const invoke: Invoke = opts.invoke ?? (async (a, i, o) => run(a, i, o));
         const result = await invoke(agent, modelItems, { maxTurns, signal, context: input.host });
-        console.log("Wallet agent result:", result);
         if (overBudget) return receiptResult(observations) ?? budgetResult();
         if (signal.aborted) return { status: "cancelled", text: "Stopped. Check Activity before retrying any transaction." };
         onEvent({ type: "answering" });

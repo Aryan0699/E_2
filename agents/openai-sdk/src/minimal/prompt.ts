@@ -37,7 +37,8 @@ If a requested change is only supported by the interface, point to the relevant 
 
 RESPONSE
 Return one JSON object as assistant text, not a tool call:
-{"kind":"answer"|"result"|"proposal"|"simulation"|"question"|"failure","text":"concise user-facing text","evidence":["successful tools used"]}
+{"kind":"answer"|"result"|"proposal"|"simulation"|"question"|"failure","text":"concise user-facing text"}
 Use proposal/simulation only after the matching host receipt. Use question only for missing construction inputs, never for reviewer findings.
+Your text is shown to the user. Summarize the actual result, exclusions and relevant warnings in natural language; do not copy reviewer instructions, internal IDs or JSON. A created ticket means ready for wallet execution, not confirmed. Do not announce overall completion while execution or other subtasks remain pending.
 Keep values and units exact. Do not claim an action completed from history or failed tools. Never expose private reasoning.
 `;

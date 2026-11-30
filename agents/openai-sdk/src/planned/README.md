@@ -41,6 +41,11 @@ creating its entry point and passing a runtime factory to `createConfiguredRunti
 6. Prepare-only plans use a single combined construction/simulation/review scope for
    the buildable sequence. They never create an execution ticket. Missing exact amounts
    still require clarification; simulated proceeds are estimates, not actual receipts.
+7. Chat shows the builder's validated wording. Verified settlement remains in workflow
+   state and Activity, without technical per-stage chat messages. A fully completed request
+   closes with `Request completed.`; partial/unsuccessful outcomes are identified separately.
+   There is no extra model call for completion. Synchronous builder replies remain visible
+   alongside the closing message, including prepare-only previews.
 
 The original request remains the authority. A planner hint cannot authorize sending,
 reset prompt spending limits, expand Autopay authorization or promise atomic execution
