@@ -145,8 +145,15 @@ export function validateTestSuite(testCases: unknown): asserts testCases is Test
           c["accountBalances"].forEach((entry: unknown, i: number) => {
             const e = (entry ?? {}) as Record<string, unknown>;
             const where = `expectedBlockchainState.accountBalances[${i}]`;
-            if (!(typeof e["address"] === "string" && ADDRESS.test(e["address"]))) problem(`${where}.address must be a 0x address.`);
+            if (!(typeof e["address"] === "string" && (ADDRESS.test(e["address"]) || e["address"] === "{{wallet}}"))) problem(`${where}.address must be a 0x address or {{wallet}}.`);
             if (e["expectedBalance"] !== undefined && !(typeof e["expectedBalance"] === "string" && WEI.test(e["expectedBalance"]))) problem(`${where}.expectedBalance must be wei as a decimal string.`);
+            if (e["expectedBalanceChange"] !== undefined) {
+              const r = (e["expectedBalanceChange"] ?? {}) as Record<string, unknown>;
+              for (const bound of ["min", "max"]) {
+                if (r[bound] !== undefined && !(typeof r[bound] === "string" && /^-?\d+(\.\d{1,18})?$/.test(r[bound] as string))) problem(`${where}.expectedBalanceChange.${bound} must be a signed ETH amount string, e.g. "-0.1".`);
+              }
+              if (typeof r["min"] === "string" && typeof r["max"] === "string" && Number(r["min"]) > Number(r["max"])) problem(`${where}.expectedBalanceChange.min must not exceed max.`);
+            }
             validateTransaction(e["expectedTransaction"], `${where}.expectedTransaction`);
           });
         }

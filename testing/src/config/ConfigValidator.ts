@@ -234,6 +234,32 @@ export class ConfigValidator {
       );
     }
 
+    // Validate optional fork settings.
+    const forkUrl = config.anvilForkUrl;
+    if (
+      forkUrl !== undefined &&
+      (typeof forkUrl !== "string" || !/^(https?|wss?):\/\/\S+$/.test(forkUrl.trim()))
+    ) {
+      errors.push("anvilForkUrl must be an http(s) or ws(s) URL when provided.");
+    }
+    const forkBlock = config.anvilForkBlockNumber;
+    if (
+      forkBlock !== undefined &&
+      (typeof forkBlock !== "number" || !Number.isSafeInteger(forkBlock) || forkBlock < 1)
+    ) {
+      errors.push("anvilForkBlockNumber must be a positive integer when provided.");
+    }
+    if (forkBlock !== undefined && forkUrl === undefined) {
+      errors.push("anvilForkBlockNumber needs anvilForkUrl (TEST_ANVIL_FORK_URL).");
+    }
+    // A real chain ID without a fork gives an empty chain that the core worker
+    // treats as that real chain (e.g. ENS via RPC_URL_1 would point at it and fail).
+    if (config.chainId !== 31337 && forkUrl === undefined) {
+      errors.push(
+        `chainId ${String(config.chainId)} needs a fork: set TEST_ANVIL_FORK_URL, or use chainId 31337 for a plain local chain.`
+      );
+    }
+
     // Validate Anvil reset strategy.
     if (
       config.anvilResetStrategy !== "snapshot" &&

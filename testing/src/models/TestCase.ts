@@ -4,6 +4,11 @@ export interface ExpectedBlockchainState {
     address: string;
     /** Wei as a decimal string. */
     expectedBalance?: string;
+    /**
+     * Signed change (after - before) in ETH, as an inclusive range, e.g. { "min": "-0.11", "max": "-0.1" }
+     * for sending 0.1 ETH plus gas. Omit a bound to leave it open; { "min": "0", "max": "0" } = unchanged.
+     */
+    expectedBalanceChange?: { min?: string; max?: string };
     expectedTransaction?: ExpectedTransaction;
   }[];
 }

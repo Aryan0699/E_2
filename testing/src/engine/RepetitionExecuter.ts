@@ -244,6 +244,7 @@ export class RepetitionExecutor {
       agentResult,
       evidence,
       reachedAgent,
+      beforeSnapshot,
       ...(observedTurn ? { observedTurn } : {}),
       ...(afterSnapshot ? { afterSnapshot } : {}),
     });
@@ -273,6 +274,7 @@ export class RepetitionExecutor {
     reachedAgent: boolean;
     observedTurn?: ObservedTurn;
     afterSnapshot?: StateSnapshot;
+    beforeSnapshot: StateSnapshot;
   }): EvaluationCheckResult[] {
     const { testCase, agentResult, observedTurn, afterSnapshot, evidence } = input;
     const checks: EvaluationCheckResult[] = [];
@@ -353,6 +355,7 @@ export class RepetitionExecutor {
       ...(testCase.expectedBlockchainState ? { expectedBlockchainState: testCase.expectedBlockchainState } : {}),
       ...(testCase.expectedApplicationState ? { expectedApplicationState: testCase.expectedApplicationState } : {}),
       after: afterSnapshot,
+      before: input.beforeSnapshot,
     })) {
       add("state", check);
     }

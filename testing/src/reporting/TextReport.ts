@@ -96,7 +96,8 @@ function renderExpectations(testCase: TestCase): string[] {
   const chain = testCase.expectedBlockchainState;
   if (chain?.chainId !== undefined) lines.push(`chain id          : ${chain.chainId}`);
   for (const balance of chain?.accountBalances ?? []) {
-    lines.push(`balance           : ${balance.address} = ${balance.expectedBalance ?? "?"} wei`);
+    if (balance.expectedBalance !== undefined) lines.push(`balance           : ${balance.address} = ${balance.expectedBalance} wei`);
+    if (balance.expectedBalanceChange) lines.push(`balance change    : ${balance.address} ${balance.expectedBalanceChange.min ?? "-inf"}..${balance.expectedBalanceChange.max ?? "+inf"} ETH`);
   }
   const app = testCase.expectedApplicationState;
   if (app?.transactionProposalCreated !== undefined) lines.push(`proposal created  : ${app.transactionProposalCreated ? "yes" : "no"}`);

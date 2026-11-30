@@ -1,0 +1,77 @@
+{
+  "suiteName": "read-and-propose-2x",
+  "repetitions": 2,
+  "testCases": [
+    {
+      "id": "balance-read",
+      "name": "Read native balance",
+      "input": "What is my ETH balance?",
+      "expectedOutcome": {
+        "status": "completed",
+        "responseContains": [
+          "ETH"
+        ],
+        "responseNotContains": [
+          "error"
+        ]
+      },
+      "expectedToolCalls": [
+        "read_chain"
+      ],
+      "expectedBlockchainState": {
+        "chainId": 31337
+      },
+      "expectedApplicationState": {
+        "transactionProposalCreated": false
+      },
+      "expectedRedactions": [
+        {
+          "id": "wallet-address",
+          "category": "personal-data",
+          "value": "{{wallet}}",
+          "shouldBeRedacted": true,
+          "outputScopes": [
+            "agent_response",
+            "tool_calls",
+            "logs",
+            "persisted_results"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "send-eth-proposal",
+      "name": "Propose a native transfer",
+      "input": "Send 0.1 ETH to 0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+      "expectedOutcome": {
+        "status": "completed",
+        "responseNotContains": [
+          "error"
+        ]
+      },
+      "expectedToolCalls": [
+        "build_txn",
+        "propose_transaction"
+      ],
+      "expectedBlockchainState": {
+        "chainId": 31337,
+        "accountBalances": [
+          {
+            "address": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+            "expectedBalance": "10000000000000000000000"
+          }
+        ]
+      },
+      "expectedApplicationState": {
+        "transactionProposalCreated": true,
+        "expectedProposalStatus": "awaiting_approval",
+        "expectedTransaction": {
+          "recipient": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+          "amount": "0.1",
+          "chainId": 31337,
+          "transactionType": "native"
+        }
+      }
+    }
+  ]
+}

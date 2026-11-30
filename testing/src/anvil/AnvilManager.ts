@@ -283,7 +283,13 @@ export class AnvilManager {
         "--chain-id",
         String(input.environmentConfig.chainId),
         "--balance",
-        input.environmentConfig.initialBalanceEth
+        input.environmentConfig.initialBalanceEth,
+        ...(input.environmentConfig.anvilForkUrl !== undefined
+          ? ["--fork-url", input.environmentConfig.anvilForkUrl.trim()]
+          : []),
+        ...(input.environmentConfig.anvilForkBlockNumber !== undefined
+          ? ["--fork-block-number", String(input.environmentConfig.anvilForkBlockNumber)]
+          : [])
       ],
       stdio: ["ignore", "pipe", "pipe"]
     };

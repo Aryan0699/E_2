@@ -44,6 +44,8 @@ export const environmentEnvironmentKeys: Record<string, string> = {
   anvilHost: "TEST_ANVIL_HOST",
   initialBalanceEth: "TEST_INITIAL_BALANCE_ETH",
   anvilExecutablePath: "TEST_ANVIL_EXECUTABLE_PATH",
+  anvilForkUrl: "TEST_ANVIL_FORK_URL",
+  anvilForkBlockNumber: "TEST_ANVIL_FORK_BLOCK_NUMBER",
   anvilResetStrategy: "TEST_ANVIL_RESET_STRATEGY",
   appWorkingDirectory: "TEST_APP_WORKING_DIRECTORY",
   appStartCommand: "TEST_APP_START_COMMAND",
@@ -56,6 +58,7 @@ export const environmentEnvironmentParsers: Record<
   EnvironmentValueParser
 > = {
   chainId: (value) => Number(value),
+  anvilForkBlockNumber: (value) => Number(value),
 
   // These two variables must contain valid JSON.
   // Example: ["run", "http"]

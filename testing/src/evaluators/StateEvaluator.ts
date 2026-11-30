@@ -1,4 +1,4 @@
-import { parseEther } from "viem";
+import { formatEther, parseEther } from "viem";
 
 import type {
   ExpectedApplicationState,
@@ -77,6 +77,8 @@ export interface ExpectedStateInput {
   expectedApplicationState?: ExpectedApplicationState;
   /** ACTUAL state after the turn. */
   after: StateSnapshot | undefined;
+  /** State before the turn; needed for expectedBalanceChange. */
+  before?: StateSnapshot | undefined;
 }
 
 /** ERC-20 transfer(address,uint256) selector. */
@@ -132,6 +134,21 @@ export class StateEvaluator {
             const ok = account.balance === entry.expectedBalance;
             check(`balance:${address}`, "blockchain", `accounts.${address}.balance`, ok ? "passed" : "failed",
               ok ? "Balance matches." : "Balance differs.", entry.expectedBalance, account.balance);
+          }
+        }
+        if (entry.expectedBalanceChange) {
+          const range = entry.expectedBalanceChange;
+          const label = `${range.min ?? "-inf"}..${range.max ?? "+inf"} ETH`;
+          const prior = input.before?.blockchainState?.accounts.find((a) => a.address.toLowerCase() === address);
+          if (!account || !prior) {
+            check(`balance_change:${address}`, "blockchain", `accounts.${address}.balance`, "inconclusive",
+              "Balance before or after the turn was not captured.", label);
+          } else {
+            const delta = BigInt(account.balance) - BigInt(prior.balance);
+            const ok = (range.min === undefined || delta >= parseEther(range.min)) &&
+              (range.max === undefined || delta <= parseEther(range.max));
+            check(`balance_change:${address}`, "blockchain", `accounts.${address}.balance`, ok ? "passed" : "failed",
+              ok ? "Balance change is within range." : "Balance change is outside range.", label, `${formatEther(delta)} ETH`);
           }
         }
         if (entry.expectedTransaction) {
