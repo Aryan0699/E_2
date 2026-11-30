@@ -44,6 +44,12 @@ class Canonicalized:
     decoded_segments: tuple[DecodedSegment, ...]
     flags: frozenset[str]
 
+@dataclass(frozen=True, repr=False)
+class ContactMatch:
+    start: int
+    end: int
+    name: str
+
 @dataclass(frozen=True)
 class SecretResult:
     detected: bool = False
@@ -52,6 +58,8 @@ class SecretResult:
     stop: bool = False
     flags: frozenset[str] = frozenset()
     seed_word_count: int = 0
+    clean_contacts: tuple[ContactMatch, ...] = ()
+    decoded_contacts: tuple[tuple[ContactMatch, ...], ...] = ()
 
 @dataclass(frozen=True, repr=False)
 class MappingIdentity:

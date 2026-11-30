@@ -8,6 +8,7 @@ import {
 } from './connectors/sqlcipher/index.js';
 import { InputFirewall } from './firewall/index.js';
 import type { Logger } from './logger/logger.js';
+import { listContacts } from './phonebook/database.js';
 import { ReferenceResolver, type TokenConfig } from './reference-resolver.js';
 import { ensureVaultSchema, VaultRepository } from './repositories/vault/index.js';
 
@@ -29,6 +30,8 @@ export interface ContainerOptions {
   readonly readonly?: boolean;
   /** Override for tests; production uses the OS keyring. */
   readonly keyProvider?: KeyProvider;
+  /** Test override; production reads the encrypted per-user phonebook. */
+  readonly getContactNames?: (userId: string) => readonly string[];
 }
 
 /** Composition root for the vault: one connector, one schema check, one repository. */
@@ -61,6 +64,7 @@ export function createFirewallContainer(config: AppConfig, logger: Logger, optio
     logLevel: config.log.level,
     vault: base.vault,
     logger,
+    getContactNames: options.getContactNames ?? ((userId) => listContacts(userId).map((contact) => contact.name)),
   });
   return {
     ...base,

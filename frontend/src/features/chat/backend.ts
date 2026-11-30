@@ -16,11 +16,13 @@ export interface ChatBackend {
   setAdvancedMode?(enabled: boolean): Promise<boolean>;
   watchTrace?(conversationId: string, turnId: string, onEvent: (event: TraceEvent) => void): Promise<() => void>;
   upload?(conversationId: string, file: File, signal: AbortSignal): Promise<string>;
+  uploadCapacity?(conversationId: string): Promise<number>;
+  discardUpload?(conversationId: string, uploadId: string): Promise<void>;
   /** Sends one message; resolves with the new messages (the user's, then the reply). Abort = stop the reply. */
   send(
     conversationId: string,
     text: string,
-    options: { signal: AbortSignal; executionMode?: 'wallet' | 'autopay'; uploadId?: string; onProgress?: (label: string) => void;
+    options: { signal: AbortSignal; executionMode?: 'wallet' | 'autopay'; uploadId?: string; uploadIds?: readonly string[]; onProgress?: (label: string) => void;
       onAccepted?: (turnId: string, traceAvailable: boolean) => void;
       onSeedReview?: (seedWordCount: number) => Promise<boolean> },
   ): Promise<Message[]>;
@@ -93,10 +95,16 @@ function replyContent(final: ServerMessage, warning: string | undefined): Messag
 }
 
 /** The API host over the WebSocket (VITE_CHAT_MODE=live). Every call is scoped to the signed-in user by the server. */
-export function createLiveChatBackend(socket: Pick<RealtimeClient, "request" | "onPush" | "onConnection" | "connected">, upload?: ChatBackend["upload"], events?: { onTicketReady?: (id: string, chatId: string, mode: 'wallet' | 'autopay') => void; onSimulationReady?: (id: string, chatId: string) => void }): ChatBackend {
+export function createLiveChatBackend(
+  socket: Pick<RealtimeClient, "request" | "onPush" | "onConnection" | "connected">,
+  upload?: ChatBackend["upload"],
+  uploadManagement?: Pick<ChatBackend, "uploadCapacity" | "discardUpload"> & { onTicketReady?: (id: string, chatId: string, mode: 'wallet' | 'autopay') => void; onSimulationReady?: (id: string, chatId: string) => void },
+): ChatBackend {
+  const events = uploadManagement;
   return {
     supportsAutopay: true,
     ...(upload ? { upload } : {}),
+    ...uploadManagement,
     async advancedMode() {
       const reply = await socket.request('chat.settings.get', {});
       return reply['advancedMode'] === true;
@@ -176,7 +184,7 @@ export function createLiveChatBackend(socket: Pick<RealtimeClient, "request" | "
       return messages.map((m) => message(m.role, [{ kind: "text", text: m.content }], m.createdAt, m.turnId, m.traceAvailable));
     },
 
-    async send(conversationId, text, { signal, onProgress, onAccepted, onSeedReview, uploadId, executionMode = 'wallet' }) {
+    async send(conversationId, text, { signal, onProgress, onAccepted, onSeedReview, uploadId, uploadIds, executionMode = 'wallet' }) {
       const user = message("user", [{ kind: "text", text }]);
       let warning: string | undefined;
       let turnId: string | undefined;
@@ -194,9 +202,10 @@ export function createLiveChatBackend(socket: Pick<RealtimeClient, "request" | "
       try {
         const autopaySessionId = executionMode === 'autopay' ? getAutopaySessionId() : undefined;
         if (executionMode === 'autopay' && !autopaySessionId) throw new ChatRequestError('AUTOPAY_SESSION_REQUIRED', 'Enable Autopay in Permissions before using it for this request.');
+        const attachmentPayload = uploadIds?.length ? { uploadIds } : uploadId ? { uploadId } : {};
         const final = await socket.request(
           "chat.send",
-          { chatSessionId: conversationId, text, executionMode, ...(uploadId ? { uploadId } : {}), ...(autopaySessionId ? { autopaySessionId } : {}) },
+          { chatSessionId: conversationId, text, executionMode, ...attachmentPayload, ...(autopaySessionId ? { autopaySessionId } : {}) },
           {
             isFinal: (m) => FINAL.has(m.type),
             onMessage: (m) => {

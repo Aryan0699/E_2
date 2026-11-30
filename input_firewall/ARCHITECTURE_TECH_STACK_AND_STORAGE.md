@@ -1,6 +1,6 @@
 # Input Guardrails: Architecture, Tech Stack, and Storage
 
-**Current implementation:** v0.4.0 / vault schema v7
+**Current implementation:** v0.4.0 / vault schema v10
 
 Entity detection prepares masked classifier views without vault writes. Injection
 classification then blocks unsafe prompts before indexed placeholders are stored.
@@ -16,25 +16,25 @@ Application
 Stage 1: canonicalization and bounded decoding
   |
   v
-Stage 2: secret detection --------------------------> BLOCK
+Stage 2: secret detection, then user phonebook name matching --> BLOCK on secrets
   |
   v
-Stage 4 prepare: Presidio/entity detection and temporary masking
+Stage 3 entity preparation: merge verified contacts with Presidio names; temporary masking
   | no vault write
   v
-Stage 3: local Llama Prompt Guard 2 classification of masked views -> BLOCK
+Stage 4 prompt injection: local Llama Prompt Guard 2 classification of masked views -> BLOCK
   |                         |
   | ALLOW or SUSPICIOUS     | SUSPICIOUS retains requires_review=True
   v
-Stage 4 commit: indexed replacement
+Vault commit: indexed replacement
   |
   | atomically allocate and store session-scoped placeholders
   v
 Sanitized GuardrailResponse + metadata-only audit event
 ```
 
-SUSPICIOUS reaches the Stage-4 commit. BLOCK at Stage 2 prevents entity detection;
-BLOCK at Stage 3 prevents vault writes and counter advances.
+SUSPICIOUS reaches the vault commit. BLOCK at Stage 2 prevents entity detection;
+BLOCK at Stage 4 prevents vault writes and counter advances.
 
 The public call is:
 
@@ -53,8 +53,8 @@ placeholder counter and conversation-history scope, and `user_id` isolates users
 | `main.py` / `bootstrap.py` | Construct model, detector, vault, audit logger, and pipeline |
 | `core/pipeline.py` | Validate, enforce the one-instance gate, order stages, fail closed, build response/audit event |
 | Stages 1-2 | Build canonical request views and maintain bounded session secret history |
-| Prompt Guard worker / Stage 3 | Own model lifecycle, token windows, score, and injection verdict |
-| Presidio detector / Stage 4 | Detect and normalize spans, resolve overlap, replace entities, request atomic mappings |
+| Prompt Guard worker / Stage 4 | Own model lifecycle, token windows, score, and injection verdict |
+| Presidio detector / Stage 3 | Detect and normalize spans, resolve overlap, replace entities, request atomic mappings |
 | SQLCipher vault | Allocate session-scoped mappings and implement the standalone resolver store contract |
 | Audit logger | Write metadata-only operational records |
 
@@ -81,7 +81,7 @@ The hand-off rule is:
 | `verdict=SUSPICIOUS` | Keep `sanitized_prompt` behind the review gate. |
 | `verdict=ALLOW` | Forward `sanitized_prompt` to the next core policy/LLM boundary. |
 
-`sanitized_prompt` means entities have been replaced and Stage 3 did not block. It is
+`sanitized_prompt` means entities have been replaced and Stage 4 did not block. It is
 not wallet authorization and does not bypass the core policy, planning, or approval
 gates.
 
@@ -144,7 +144,7 @@ pipeline closes.
 
 The separate spawned worker contains the verified Prompt Guard 2 model, tokenizer, temporary
 token windows, tensors, logits, and scores. It receives temporarily masked visible and
-decoded views at Stage 3, after entity detection. The model stays loaded until close,
+decoded views at Stage 4, after entity detection. The model stays loaded until close,
 timeout, crash, or termination.
 
 ### OS keyring
@@ -155,7 +155,7 @@ stored in source, `.env`, reports, logs, or the database.
 
 The account label is not an authorization mechanism and the key is not derived from
 the path. OS credential-store permissions decide whether the running account may
-retrieve it. Mapping rows use direct parameterized SQL lookups; schema v7 has no HMAC
+retrieve it. Mapping rows use direct parameterized SQL lookups; schema v10 has no HMAC
 lookup column.
 
 ### Encryption lifecycle
@@ -165,7 +165,7 @@ First open
   -> lock initialization
   -> generate a random 32-byte key in the approved OS keyring
   -> create/open the SQLCipher file with that key
-  -> create or migrate and validate schema v7
+  -> create or migrate and validate schema v10
 
 Later open
   -> retrieve the same key under OS keyring access controls
@@ -196,7 +196,7 @@ Two encrypted tables are used:
 
 | Table | Purpose |
 |---|---|
-| `placeholders` | all seven input-firewall categories |
+| `placeholders` | all nine input-firewall categories |
 | `session_placeholder_counters` | next category index per user and session |
 
 Each row stores:
@@ -205,6 +205,7 @@ Each row stores:
 user_id
 session_id
 wallet_address
+source
 placeholder
 value (normalized original)
 ```
@@ -224,17 +225,27 @@ scores, Stage-2 history, or audit events.
 
 ```text
 ethereum_name     <Placeholder_Eth_name1>
-contact_name      <Placeholder_Contact_name1>
+contact_name      <PlaceholderContactName1>  (Stage 2 phonebook match)
+person_name       <PlaceholderName1>         (Stage 3 Presidio/alias)
 phone_number      <Placeholder_Phone_number1>
 email_id          <Placeholder_Email_id1>
 public_address    <Placeholder_Public_address1>
+unclassified_value <Placeholder_Unclassified_Value1>
 transaction_hash  <Placeholder_Transaction_hash1>
 number            <Placeholder_Number1>
 ```
 
+`contact_name`, `person_name`, and `unclassified_value` have different rows in
+`session_placeholder_counters`. Only `contact_name` may be passed to the phonebook
+resolve tool. A `person_name` reference in a transaction argument is stopped at
+the reference gate until the user supplies an ENS name or wallet address. Existing
+`<Placeholder_NameN>` and `<Placeholder_Contact_nameN>` rows remain readable as
+legacy contact references; their original detection source cannot be recovered.
+
 Repeated normalized values share a placeholder within a request. Different prompt
-IDs in that session share the counter but receive new names. Schema v7 has no TTL.
-Stage-4 commit writes atomically for both
+IDs in that session share the category counter but receive new names. The two name
+categories have independent counters. Schema v10 has no TTL.
+The vault commit writes atomically for both
 ALLOW and SUSPICIOUS outcomes.
 
 The vault structurally implements the separately packaged resolver's `ResolveStore`
@@ -280,9 +291,9 @@ Permanent vault removal also requires removal of its matching keyring credential
 ## Output and persistence
 
 ```text
-ALLOW       -> Stage-4 commit runs, mappings stored, sanitized text returned
-SUSPICIOUS  -> Stage-4 commit runs, mappings stored, sanitized text returned,
+ALLOW       -> vault commit runs, mappings stored, sanitized text returned
+SUSPICIOUS  -> vault commit runs, mappings stored, sanitized text returned,
                requires_review=True
-BLOCK       -> no Stage-4 mapping write, no sanitized text/placeholders returned,
+BLOCK       -> no vault mapping write, no sanitized text/placeholders returned,
                safe reason_code + block_reason returned
 ```

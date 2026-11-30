@@ -65,11 +65,15 @@ class PresidioDetector:
                     continue
                 if all(name.split('.')):
                     add(m.start(), m.end(), Category.ETHEREUM_NAME, name)
-            for m in re.finditer(r'(?<!\w)0x[0-9a-fA-F]{40}(?!\w)', text):
+            for m in re.finditer(r'(?<![\w])(?:0[xX])?[0-9a-fA-F]{40}(?!\w)', text):
                 raw = m.group()
-                body = raw[2:]
-                if body.islower() or body.isupper() or not any(c.isalpha() for c in body) or self._checksum(raw):
-                    add(m.start(), m.end(), Category.PUBLIC_ADDRESS, raw.lower())
+                body = raw[2:] if raw[:2].lower() == '0x' else raw
+                candidate = '0x' + body
+                if (body == body.lower() or body == body.upper()
+                        or self._checksum(candidate)):
+                    add(m.start(), m.end(), Category.PUBLIC_ADDRESS, candidate.lower())
+                else:
+                    add(m.start(), m.end(), Category.UNCLASSIFIED_VALUE, raw)
             for m in re.finditer(r'(?<!\w)(?:0x)?[0-9a-fA-F]{64}(?!\w)', text):
                 add(m.start(), m.end(), Category.TRANSACTION_HASH, m.group().removeprefix('0x').lower())
             for m in re.finditer(r'(?<![\w@.+-])[\w.!#$%&\x27*+/=?^`{|}~-]+@[\w-]+(?:\.[\w-]+)+(?![\w@.-])', text):
@@ -87,12 +91,12 @@ class PresidioDetector:
                 if not alias.strip() or not canonical.strip():
                     raise GuardrailError('INVALID_CONTACT_ALIAS')
                 for m in re.finditer(r'(?<!\w)' + re.escape(alias) + r'(?!\w)', text, re.I):
-                    add(m.start(), m.end(), Category.CONTACT_NAME, canonical.casefold())
+                    add(m.start(), m.end(), Category.PERSON_NAME, canonical.casefold())
             for result in self._analyzer.analyze(text=text, language=s.language, entities=['PERSON'], score_threshold=s.person_threshold):
                 name = text[result.start:result.end]
                 threshold = s.ambiguous_person_threshold if name.casefold() in s.ambiguous_names else s.person_threshold
                 if result.score >= threshold:
-                    add(result.start, result.end, Category.CONTACT_NAME, name.casefold())
+                    add(result.start, result.end, Category.PERSON_NAME, name.casefold())
             # Generic numbers run last. Span resolution prevents digits inside a
             # higher-priority phone/address/hash/email/name from being replaced twice.
             number_pattern = re.compile(

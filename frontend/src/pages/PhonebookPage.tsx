@@ -102,6 +102,10 @@ function Phonebook() {
   );
 
   async function save() {
+    if (!form.name || /\s/u.test(form.name.normalize('NFKC'))) {
+      setFormError('Use a contact name without spaces or other whitespace.');
+      return;
+    }
     if (!/^0x[a-fA-F0-9]{40}$/.test(form.address)) {
       setFormError(
         "Enter a valid Ethereum address: 0x followed by 40 hexadecimal characters.",
@@ -129,6 +133,10 @@ function Phonebook() {
   }
 
   async function handleBlock(address: string, name?: string) {
+    if (name && /\s/u.test(name.normalize('NFKC'))) {
+      setFormError('Use a blocked-list name without spaces or other whitespace.');
+      return;
+    }
     if (!/^0x[a-fA-F0-9]{40}$/.test(address)) {
       setFormError("Enter a valid 0x Ethereum address.");
       return;
@@ -428,7 +436,7 @@ function Phonebook() {
             </Field>
             <Field label="Label / Name (optional)">
               <input
-                placeholder="e.g. Malicious Contract, Phishing..."
+                placeholder="e.g. phishing"
                 value={blockForm.name}
                 onChange={(e) =>
                   setBlockForm({ ...blockForm, name: e.target.value })

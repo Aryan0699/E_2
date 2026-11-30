@@ -19,7 +19,9 @@ function setup(t: Parameters<typeof tempDir>[0]) {
     FIREWALL_REQUEST_TIMEOUT_MS: '20000',
     INPUT_GUARDRAILS_TEST_PACKAGE_DIR: path.join(REPO_ROOT, 'input_firewall'),
   });
-  const container = createFirewallContainer(config, testLogger(config), { keyProvider: new StaticKeyProvider() });
+  const container = createFirewallContainer(config, testLogger(config), {
+    keyProvider: new StaticKeyProvider(), getContactNames: () => [],
+  });
   t.after(() => container.close());
   return container;
 }
@@ -76,7 +78,9 @@ test('missing interpreter is reported with a clear startup error', async (t) => 
     VAULT_DB_PATH: path.join(tempDir(t), 'vault.db'),
     FIREWALL_PYTHON_BIN: '/nonexistent/python',
   });
-  const container = createFirewallContainer(config, testLogger(config), { keyProvider: new StaticKeyProvider() });
+  const container = createFirewallContainer(config, testLogger(config), {
+    keyProvider: new StaticKeyProvider(), getContactNames: () => [],
+  });
   t.after(() => container.close());
   await assert.rejects(container.firewall.start(), (e: unknown) => e instanceof FirewallError && e.code === 'PYTHON_NOT_FOUND');
 });

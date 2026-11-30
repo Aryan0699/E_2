@@ -70,11 +70,11 @@
         "source": { "$ref": "#/$defs/source" },
         "user_id": { "type": "string" },
         "wallet_address": { "type": ["string", "null"] },
-        "seed_review_approved": { "type": "boolean", "description": "Trusted host confirmation for this turn; Stage 2 still blocks confirmed credentials." }
+        "seed_review_approved": { "type": "boolean", "description": "Trusted host confirmation for this turn; other secret checks remain active." }
       }
     },
     "vault.resolve.params": {
-      "description": "Sent by the worker during Stage 4. Core reuses/allocates placeholders in one transaction, commits, then replies.",
+      "description": "Sent by the worker during the vault commit after Stage 4. Core reuses/allocates placeholders in one transaction, commits, then replies.",
       "type": "object",
       "required": ["identities"],
       "properties": {

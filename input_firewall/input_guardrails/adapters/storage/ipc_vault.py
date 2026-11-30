@@ -1,7 +1,7 @@
 """Vault adapter that delegates storage to the TypeScript core over stdio IPC.
 
 The core owns the only SQLCipher connection. ``resolve`` is still called from
-inside Stage 4, and the core commits the mapping transaction before replying, so
+after Stage 4, and the core commits the mapping transaction before replying, so
 placeholders are persisted before ``sanitized_prompt`` is built, exactly as with
 the in-process ``SQLiteVault``.
 """
@@ -21,6 +21,7 @@ _PLACEHOLDER = {
     category: re.compile(r'<' + re.escape(prefix) + r'[1-9]\d*>')
     for category, prefix in PLACEHOLDER_PREFIX.items()
 }
+_LEGACY_CONTACT = re.compile(r'<Placeholder_(?:Contact_name|Name)[1-9]\d*>')
 
 logger = logging.getLogger('input_guardrails.ipc_vault')
 
@@ -78,7 +79,9 @@ class IpcVault:
             value = item.get('placeholder_value') if isinstance(item, dict) else None
             created = item.get('created_at') if isinstance(item, dict) else None
             if (not isinstance(name, str)
-                    or _PLACEHOLDER[Category(identity.category)].fullmatch(name) is None
+                    or (_PLACEHOLDER[Category(identity.category)].fullmatch(name) is None
+                        and (identity.category != Category.CONTACT_NAME
+                             or _LEGACY_CONTACT.fullmatch(name) is None))
                     or value != identity.normalized_value
                     or isinstance(created, bool) or not isinstance(created, (int, float))
                     or not math.isfinite(created)):

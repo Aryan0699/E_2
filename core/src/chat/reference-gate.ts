@@ -15,7 +15,7 @@ export interface ReferenceVault {
 }
 
 const TOKEN = /<([A-Za-z_]+?)([1-9]\d{0,8})>/g;
-const KNOWN_REFERENCE = /^<(?:Placeholder_(?:Eth_name|Contact_name|Phone_number|Email_id|Public_address|Transaction_hash|Number)|Resolved)[1-9]\d*>$/;
+const KNOWN_REFERENCE = /^<(?:(?:PlaceholderContactName|PlaceholderName)|Placeholder_(?:Eth_name|Name|Contact_name|Phone_number|Email_id|Public_address|Unclassified_Value|Transaction_hash|Number)|Resolved)[1-9]\d*>$/;
 /** Values this short (or numbers) would mask unrelated text, e.g. every "5" in a tool's output. */
 const MIN_MASK_LENGTH = 6;
 const MAX_ROWS = 10_000;
@@ -79,6 +79,12 @@ export function createReferenceGate(deps: {
         if (!valueOf.has(token)) return fail('REFERENCE_NOT_FOUND', `${token} is not a known reference in this chat.`);
         if (rows.find((row) => row.placeholder_name === token)?.tag === 'contact_name') {
           return fail('CONTACT_NEEDS_RESOLUTION', `${token} is a contact name. Call resolve to look it up in the phonebook first.`);
+        }
+        if (rows.find((row) => row.placeholder_name === token)?.tag === 'person_name') {
+          return fail('NAME_NEEDS_INPUT', `${token} is a detected name, not a saved contact. Ask the user for an ENS name or wallet address.`);
+        }
+        if (rows.find((row) => row.placeholder_name === token)?.tag === 'unclassified_value') {
+          return fail('UNCLASSIFIED_VALUE', `${token} is not a verified address. Ask the user for a valid wallet address.`);
         }
       }
       const realArgs = replaceStrings(args, (s) =>

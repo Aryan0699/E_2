@@ -3,7 +3,7 @@ from input_guardrails.core.exceptions import GuardrailError
 from input_guardrails.core.types import Request
 from input_guardrails.output.response_models import GuardrailResponse
 from input_guardrails.output.reasons import block_reason
-from input_guardrails.stages.stage4_entity_replacement import PreparedEntities
+from input_guardrails.stages.stage3_entity_replacement import PreparedEntities
 
 class ResponseBuilder:
     def build(self, request: Request, trace_id: str, verdict: Verdict, flags,

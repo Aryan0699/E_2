@@ -5,8 +5,8 @@ stdout carries only protocol messages (see ``input_guardrails.ipc.channel``);
 everything else, including third-party library output, is redirected to stderr
 as structured JSON log lines.
 
-The worker never opens the SQLCipher vault. Stage 4 prepares classifier views
-without storage, then commits accepted mappings through ``IpcVault``.
+The worker never opens the SQLCipher vault. Stage 3 prepares classifier views
+without storage; accepted mappings are committed through ``IpcVault`` after Stage 4.
 """
 from dataclasses import dataclass
 import json
@@ -104,12 +104,12 @@ def _instrument_stages(pipeline, channel=None) -> None:
         ('stage2', 'run', 'STAGE_2_SECRET_DETECTION', lambda r: {
             'secret_detected': r.detected, 'stop': r.stop, 'reason_code': r.reason_code,
             'seed_word_count': r.seed_word_count}),
-        ('stage4', 'prepare', 'STAGE_4_ENTITY_PREPARATION', lambda r: {
+        ('stage3', 'prepare', 'STAGE_3_ENTITY_PREPARATION', lambda r: {
             'entity_tags': sorted(r.entity_counts), 'entity_counts': r.entity_counts,
             'vault_committed': False}),
-        ('stage3', 'run', 'STAGE_3_INJECTION_DETECTION', lambda r: {
+        ('stage4', 'run', 'STAGE_4_PROMPT_INJECTION', lambda r: {
             'verdict': r.verdict.value, 'injection_score': r.score}),
-        ('stage4', 'commit', 'STAGE_4_VAULT_COMMIT', lambda r: {
+        ('stage3', 'commit', 'VAULT_COMMIT', lambda r: {
             'placeholder_count': len(r.mappings), 'flags': sorted(r.flags),
             'vault_committed': True}),
     )
@@ -206,7 +206,7 @@ def _build_pipeline(settings: Settings, worker: WorkerSettings, channel: StdioCh
             _log(logging.INFO, 'injection model loaded', model_version=classifier.version,
                  duration_ms=round((monotonic() - started) * 1000, 3))
         except GuardrailError as exc:
-            # Not fatal: Stage 3 fails closed (BLOCK) on every request until fixed.
+            # Not fatal: Stage 4 fails closed (BLOCK) on every request until fixed.
             components['injection_classifier'] = {
                 'status': 'unavailable', 'reason_code': exc.code}
             _log(logging.ERROR, 'injection model unavailable; stage 3 will block every request',
@@ -244,6 +244,7 @@ def _handle(pipeline, components: dict, message: dict) -> tuple[dict | None, str
                 user_id=params.get('user_id'),
                 wallet_address=params.get('wallet_address'),
                 seed_review_approved=params.get('seed_review_approved') is True,
+                contact_names=params.get('contact_names', []),
             )
         finally:
             pipeline._trace_request_id = None

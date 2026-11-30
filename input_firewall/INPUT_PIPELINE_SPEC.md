@@ -17,7 +17,7 @@ The pipeline MUST process input through exactly four ordered stages:
 4. local prompt-injection classification of masked views.
 
 For ALLOW and SUSPICIOUS only, a final commit allocates indexed placeholders and
-persists mappings atomically. This commit is part of Stage 4's completion.
+persists mappings atomically after Stage 4 accepts the input.
 
 It MUST NOT execute prompts, call a main LLM, authorize tools or wallets, or treat an
 ALLOW verdict as downstream authorization.
@@ -50,13 +50,13 @@ the same instance MUST return `PIPELINE_BUSY`, not enter an unbounded queue.
 Validate five fields
     -> Stage 1
     -> Stage 2 (secret => BLOCK)
-    -> Stage 4 prepare (detect and mask, no vault write)
-    -> Stage 3 (injection BLOCK => BLOCK, no vault write)
-    -> Stage 4 commit for ALLOW or SUSPICIOUS
+    -> Stage 3 entity preparation (detect and mask, no vault write)
+    -> Stage 4 prompt injection (BLOCK => BLOCK, no vault write)
+    -> vault commit for ALLOW or SUSPICIOUS
     -> response and audit
 ```
 
-SUSPICIOUS MUST continue through Stage 4, persist mappings, return sanitized text,
+SUSPICIOUS MUST continue through the vault commit, persist mappings, return sanitized text,
 and set `requires_review=True`.
 
 ## 4. Stage 1 — canonicalization
@@ -95,8 +95,19 @@ Stage 2 MUST scan `scan_text` and every decoded segment for:
 - keystore JSON structures;
 - private or ambiguous 64-hex values.
 
+For each complete 64-hex candidate (bare, `0x`, or `0X`), Stage 2 MUST derive its
+EOA address locally with `eth_keys` and compare it with the verified connected
+wallet address when available. A match MUST block with `CONNECTED_WALLET_PRIVATE_KEY`
+before transaction-context words are considered. Nonmatches and invalid private-key
+scalars follow the existing private-context/transaction-context rule. A missing
+`eth_keys` dependency fails startup. Raw candidates and derived addresses MUST NOT
+appear in results, logs, or audit records.
+
 A detected secret MUST block before Stage 3. Results and logs MUST NOT contain the
 secret value.
+After checking the original text for secrets, Stage 2 matches complete, case-insensitive
+names from the current user's phonebook in the clean text and decoded views. It only
+passes match positions and names in memory; it MUST NOT allocate vault counters.
 
 USER history MUST be scoped by `(user_id, session_id)`, kept only in process RAM,
 bounded to five turns/1,024 scopes/1 MiB by default, and clearable at session end.
@@ -105,10 +116,82 @@ EXTERNAL text MUST NOT enter history.
 Known deviation: a valid BIP39 phrase split across narrative-prefixed turns may not
 be assembled. This remains tracked by `STATEFUL_SCENARIOS_012`.
 
-## 6. Stage 3 — Llama Prompt Guard 2 classification
+## 6. Stage 3 — entity detection and replacement
 
-Stage 3 MUST receive the Stage-4 masked visible view plus every masked decoded view.
-Unmasked surrounding instructions MUST remain visible. Stage 3 MUST run locally
+Stage-3 preparation MUST run after Stage 2 and before Stage 4 for every prompt
+that reaches classification. It MUST NOT write mappings or advance counters.
+Vault commit MUST run only for ALLOW and SUSPICIOUS.
+Stage 3 MUST merge Stage 2 phonebook matches before its own PERSON matches, deduplicate
+repeated names in one prompt, and avoid overlapping replacements.
+
+### 6.1 Categories
+
+| Tag | Placeholder form |
+|---|---|
+| `ethereum_name` | `<Placeholder_Eth_name1>` |
+| `contact_name` (verified phonebook match) | `<PlaceholderContactName1>` |
+| `person_name` (Presidio or configured alias) | `<PlaceholderName1>` |
+| `phone_number` | `<Placeholder_Phone_number1>` |
+| `email_id` | `<Placeholder_Email_id1>` |
+| `public_address` | `<Placeholder_Public_address1>` |
+| `unclassified_value` (invalid mixed-case 40-hex value) | `<Placeholder_Unclassified_Value1>` |
+| `transaction_hash` | `<Placeholder_Transaction_hash1>` |
+| `number` | `<Placeholder_Number1>` |
+
+The detector MUST validate/normalize ENS names, Ethereum addresses, transaction
+hashes, emails, and phones. Only Stage 2 phonebook matches are `contact_name`.
+Presidio PERSON matches and configured aliases are `person_name` and cannot be used
+as recipients without user clarification. Generic numbers include integers, decimals, grouped values, signed
+values, and monetary amounts.
+
+Span precedence MUST be:
+
+```text
+ethereum_name -> email_id -> public_address -> unclassified_value -> transaction_hash
+-> phone_number -> contact_name -> person_name -> number
+```
+
+Therefore digits inside a higher-priority span MUST NOT also become generic numbers.
+For a complete 40-hex value, a missing prefix is supplied for validation and `0X`
+is normalized to `0x`. All-lowercase and all-uppercase bodies are accepted as
+unchecksummed addresses. Mixed-case bodies require a valid EIP-55 checksum.
+Accepted addresses are stored as lowercase `0x` values. Invalid mixed-case values
+retain their original text in the encrypted vault under `unclassified_value` and
+MUST NOT be dereferenced into a transaction address.
+
+### 6.2 Session-scoped indexing
+
+The mapping identity MUST be:
+
+```text
+(user_id, session_id, wallet_address, category, normalized_value)
+```
+
+Requirements:
+
+- every category starts at index 1 for a new session scope;
+- category counters are independent;
+- `contact_name` and `person_name` use separate durable counters;
+- repeated normalized values within one request use one placeholder and one row;
+- retries allocate a new placeholder because prompt IDs are not stored;
+- a new prompt ID continues each category counter;
+- different users, sessions, and categories have separate counters;
+- newly introduced values under an existing session continue from the stored maximum.
+
+Encoded segments containing protected entities MUST be sanitized and their visible
+source region replaced with `<REDACTED_ENCODED>`, or the request MUST block if the
+source cannot be rewritten safely.
+
+### 6.3 Persistence
+
+All accepted mappings MUST be resolved and inserted atomically in the Vault commit.
+A storage, schema, constraint, or source-rewrite failure MUST block without returning
+sanitized text. Rejected prompts MUST NOT write mappings or advance counters.
+
+## 7. Stage 4 — Llama Prompt Guard 2 classification
+
+Stage 4 MUST receive the Stage-3 masked visible view plus every masked decoded view.
+Unmasked surrounding instructions MUST remain visible. Stage 4 MUST run locally
 using the locally verified Llama Prompt Guard 2 86M checkpoint.
 
 The adapter MUST verify:
@@ -132,70 +215,10 @@ be the maximum MALICIOUS softmax probability across every window and decoded vie
 The classifier blocks when its source-specific blocking threshold is reached.
 Other stages retain their BLOCK behavior.
 
-BLOCK MUST prevent the Stage-4 commit and all mapping writes. Timeout, crash,
-incompatible runtime, incomplete coverage, or invalid output MUST also block at Stage 3.
+BLOCK MUST prevent the Vault commit and all mapping writes. Timeout, crash,
+incompatible runtime, incomplete coverage, or invalid output MUST also block at Stage 4.
 
-## 7. Stage 4 — entity detection and replacement
-
-Stage-4 preparation MUST run after Stage 2 and before Stage 3 for every prompt
-that reaches classification. It MUST NOT write mappings or advance counters.
-Stage-4 commit MUST run only for ALLOW and SUSPICIOUS.
-
-### 7.1 Categories
-
-| Tag | Placeholder form |
-|---|---|
-| `ethereum_name` | `<Placeholder_Eth_name1>` |
-| `contact_name` | `<Placeholder_Contact_name1>` |
-| `phone_number` | `<Placeholder_Phone_number1>` |
-| `email_id` | `<Placeholder_Email_id1>` |
-| `public_address` | `<Placeholder_Public_address1>` |
-| `transaction_hash` | `<Placeholder_Transaction_hash1>` |
-| `number` | `<Placeholder_Number1>` |
-
-The detector MUST validate/normalize ENS names, Ethereum addresses, transaction
-hashes, emails, and phones. Contact names MAY come from local PERSON NER or configured
-per-user aliases. Generic numbers include integers, decimals, grouped values, signed
-values, and monetary amounts.
-
-Span precedence MUST be:
-
-```text
-ethereum_name -> email_id -> public_address -> transaction_hash
--> phone_number -> contact_name -> number
-```
-
-Therefore digits inside a higher-priority span MUST NOT also become generic numbers.
-
-### 7.2 Session-scoped indexing
-
-The mapping identity MUST be:
-
-```text
-(user_id, session_id, wallet_address, category, normalized_value)
-```
-
-Requirements:
-
-- every category starts at index 1 for a new session scope;
-- category counters are independent;
-- repeated normalized values within one request use one placeholder and one row;
-- retries allocate a new placeholder because prompt IDs are not stored;
-- a new prompt ID continues each category counter;
-- different users, sessions, and categories have separate counters;
-- newly introduced values under an existing session continue from the stored maximum.
-
-Encoded segments containing protected entities MUST be sanitized and their visible
-source region replaced with `<REDACTED_ENCODED>`, or the request MUST block if the
-source cannot be rewritten safely.
-
-### 7.3 Persistence
-
-All accepted mappings MUST be resolved and inserted atomically in the Stage-4 commit.
-A storage, schema, constraint, or source-rewrite failure MUST block without returning
-sanitized text. Rejected prompts MUST NOT write mappings or advance counters.
-
-## 8. Encrypted vault schema v7
+## 8. Encrypted vault schema v10
 
 Default path: `input_guardrails/data/vault_v2.db`.
 
@@ -210,12 +233,13 @@ placeholders
 session_placeholder_counters
 ```
 
-The Stage-4 mapping table contains exactly:
+The vault mapping table contains exactly:
 
 ```text
 user_id
 session_id
 wallet_address
+source
 placeholder
 value
 ```
@@ -296,10 +320,10 @@ The implementation MUST map internal failures to controlled explanations. Exampl
 | `VALID_BIP39` | Valid recovery phrase detected |
 | `API_CREDENTIAL` | API credential detected |
 | `PRIVATE_OR_AMBIGUOUS_HEX` | Private-key-shaped value detected |
-| `INJECTION_BLOCK` | Stage-3 score crossed the blocking threshold |
+| `INJECTION_BLOCK` | Stage-4 score crossed the blocking threshold |
 | `MODEL_OUTPUT_INVALID` | Local model returned invalid output |
 | `ENTITY_MATCH_LIMIT` | Entity bound exceeded |
-| `PLACEHOLDER_STORAGE_FAILED` | Stage-4 mapping transaction failed |
+| `PLACEHOLDER_STORAGE_FAILED` | Vault mapping transaction failed |
 | `VAULT_SCHEMA_UNSUPPORTED` | Incompatible encrypted schema |
 | `PIPELINE_BUSY` | Instance already has an active request |
 
@@ -314,8 +338,8 @@ A conforming implementation MUST verify:
 - exact four-stage ordering;
 - secret blocks before Prompt Guard 2;
 - injection blocks before Presidio/database writes;
-- SUSPICIOUS continues through Stage 4 and requires review;
-- all seven entity categories and overlap precedence;
+- SUSPICIOUS continues through the vault commit and requires review;
+- all nine entity categories and overlap precedence;
 - repeated-value deduplication within a request and independent per-category indexes;
 - new names across prompts and user/session isolation;
 - two SQLCipher tables, constraints, indexes, permissions, and ordinary-

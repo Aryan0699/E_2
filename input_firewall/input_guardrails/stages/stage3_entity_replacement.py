@@ -1,4 +1,4 @@
-"""Prepare masked classifier views, then persist mappings after classification."""
+"""Stage 3: prepare masked views; commit mappings after Stage 4."""
 from dataclasses import dataclass
 from collections import Counter
 
@@ -6,7 +6,7 @@ from input_guardrails.config.settings import Settings
 from input_guardrails.core.enums import Category
 from input_guardrails.core.exceptions import GuardrailError, LimitExceeded
 from input_guardrails.core.interfaces import EntityDetector, EntitySpan, Vault
-from input_guardrails.core.types import Canonicalized, DecodedSegment, Mapping, MappingIdentity, Request
+from input_guardrails.core.types import Canonicalized, ContactMatch, DecodedSegment, Mapping, MappingIdentity, Request, SecretResult
 from input_guardrails.security.span_utils import resolve_spans
 
 
@@ -55,16 +55,23 @@ class EntityReplacementStage:
     def __init__(self, settings: Settings, detector: EntityDetector, vault: Vault):
         self.settings, self.detector, self.vault = settings, detector, vault
 
-    def prepare(self, request: Request, canonical: Canonicalized) -> EntityPlan:
+    def prepare(self, request: Request, canonical: Canonicalized,
+                secret: SecretResult | None = None) -> EntityPlan:
         total = 0
 
-        def detect(text: str) -> list[EntitySpan]:
+        def detect(text: str, contacts: tuple[ContactMatch, ...]) -> list[EntitySpan]:
             nonlocal total
             matches = self.detector.detect(text, user_id=request.user_id)
-            total += len(matches)
+            trusted = [EntitySpan(match.start, match.end, Category.CONTACT_NAME, match.name)
+                       for match in contacts]
+            # A phonebook match wins over an overlapping PERSON detection. More
+            # specific addresses, ENS names and email matches keep their priority.
+            matches = [span for span in matches if span.category != Category.PERSON_NAME
+                       or not any(span.start < item.end and item.start < span.end for item in trusted)]
+            total += len(matches) + len(trusted)
             if total > self.settings.max_entity_matches:
                 raise LimitExceeded('ENTITY_MATCH_LIMIT')
-            return resolve_spans(matches, text, self.settings.max_entity_matches)
+            return resolve_spans([*trusted, *matches], text, self.settings.max_entity_matches)
 
         def identity(span: EntitySpan) -> MappingIdentity:
             return MappingIdentity(
@@ -78,7 +85,7 @@ class EntityReplacementStage:
             )
 
         try:
-            clean_spans = detect(canonical.clean_text)
+            clean_spans = detect(canonical.clean_text, secret.clean_contacts if secret else ())
             decoded_spans: list[tuple[DecodedSegment, list[EntitySpan]]] = []
             source_regions: list[tuple[int, int]] = []
             ordered_identities: list[MappingIdentity] = []
@@ -90,13 +97,21 @@ class EntityReplacementStage:
                     seen.add(item)
                     ordered_identities.append(item)
 
+            # Stage 2 phonebook names take the first contact-name numbers. The
+            # vault still allocates them only after Stage 4 accepts this plan.
             for span in clean_spans:
-                remember(span)
-            for segment in canonical.decoded_segments:
-                spans = detect(segment.text)
+                if secret and any(span.start == match.start and span.end == match.end
+                                  and span.category == Category.CONTACT_NAME
+                                  for match in secret.clean_contacts):
+                    remember(span)
+            for segment_index, segment in enumerate(canonical.decoded_segments):
+                contacts = secret.decoded_contacts[segment_index] if secret else ()
+                spans = detect(segment.text, contacts)
                 decoded_spans.append((segment, spans))
                 for span in spans:
-                    remember(span)
+                    if any(span.start == match.start and span.end == match.end
+                           and span.category == Category.CONTACT_NAME for match in contacts):
+                        remember(span)
                 if spans:
                     if segment.depth > 1:
                         raise GuardrailError('NESTED_ENTITY_SOURCE_UNSAFE')
@@ -104,6 +119,11 @@ class EntityReplacementStage:
                     if not 0 <= start < end <= len(canonical.clean_text):
                         raise GuardrailError('ENCODED_ENTITY_SOURCE_UNSAFE')
                     source_regions.append((start, end))
+            for span in clean_spans:
+                remember(span)
+            for _, spans in decoded_spans:
+                for span in spans:
+                    remember(span)
 
             merged: list[tuple[int, int]] = []
             for start, end in sorted(source_regions):
@@ -123,7 +143,7 @@ class EntityReplacementStage:
                         merged.append((start, end))
 
             # These category markers are classification-only. No vault lookup or
-            # counter allocation occurs until Stage 3 accepts the masked views.
+            # counter allocation occurs until Stage 4 accepts the masked views.
             replacements = [(start, end, '<REDACTED_ENCODED>') for start, end in merged]
             for span in clean_spans:
                 if any(span.start < end and start < span.end for start, end in merged):
@@ -175,5 +195,5 @@ class EntityReplacementStage:
             raise GuardrailError('ENTITY_STAGE_FAILED') from None
 
     def run(self, request: Request, canonical: Canonicalized) -> PreparedEntities:
-        """Standalone Stage 4 entry point; the pipeline uses prepare/commit."""
+        """Standalone entity entry point; the pipeline uses prepare/commit."""
         return self.commit(self.prepare(request, canonical))

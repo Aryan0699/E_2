@@ -10,6 +10,9 @@ export function uploadRoutes(deps: UploadControllerDeps & { readonly auth: Auth 
   const controller = createUploadController(deps);
   const router = Router();
 
+  router.get('/capacity', authenticate(deps.auth, ['user']), controller.capacity);
+  router.delete('/:uploadId', authenticate(deps.auth, ['user']), controller.discard);
+
   router.post(
     '/',
     // Auth before reading the body: unauthenticated clients can't make us buffer 10 MB.

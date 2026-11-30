@@ -60,9 +60,10 @@ function LiveChatWithWallet({ visible, execution }: { visible: boolean; executio
   const socket = execution.client;
   const backend = useMemo(() => {
     if (!socket || !token) return undefined;
+    const uploadBase = `${appConfig.apiUrl.replace(/\/$/, "")}/chat/uploads`;
     return createLiveChatBackend(socket, async (chatSessionId, file, signal) => {
       const query = new URLSearchParams({ chatSessionId });
-      const response = await fetch(`${appConfig.apiUrl.replace(/\/$/, "")}/chat/uploads?${query}`, {
+      const response = await fetch(`${uploadBase}?${query}`, {
         method: "POST",
         headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/octet-stream" },
         body: file,
@@ -76,6 +77,25 @@ function LiveChatWithWallet({ visible, execution }: { visible: boolean; executio
     }, {
       onTicketReady: (id, chatId, mode) => { if (mode !== 'autopay') executionController.requestStart(id); navigateToTicket(id, chatId); },
       onSimulationReady: (simulationId, chatId) => setPreviews((previous) => ({ ...previous, [chatId]: { simulationId, token } })),
+      async uploadCapacity(chatSessionId) {
+        const query = new URLSearchParams({ chatSessionId });
+        const response = await fetch(`${uploadBase}/capacity?${query}`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        const result = await response.json().catch(() => undefined);
+        if (!response.ok || typeof result?.remaining !== "number") {
+          throw new Error(result?.error?.message ?? result?.message ?? "Could not check attachment capacity");
+        }
+        return result.remaining;
+      },
+      async discardUpload(chatSessionId, uploadId) {
+        const query = new URLSearchParams({ chatSessionId });
+        const response = await fetch(`${uploadBase}/${encodeURIComponent(uploadId)}?${query}`, {
+          method: "DELETE",
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        if (!response.ok) throw new Error("Could not release the attachment");
+      },
     });
   }, [socket, token]);
 

@@ -7,7 +7,11 @@
 
 import { randomUUID } from 'node:crypto';
 import { extractImage, extractPdf } from './document-extraction.js';
-import type { UploadStore } from '../http/services/upload-store.js';
+import {
+  MAX_PROMPT_ATTACHMENT_BYTES,
+  MAX_PROMPT_ATTACHMENTS,
+  type UploadStore,
+} from '../http/services/upload-store.js';
 import type { FirewallInput, FirewallResult } from '../firewall/index.js';
 import type { FirewallStageEvent } from '../firewall/types.js';
 import { HttpError, toErrorResponse } from '../http/errors.js';
@@ -189,10 +193,12 @@ export class ChatService {
     walletAddress?: string,
     /** The SIWE-verified chain, so tools cannot act on a model-selected chain. */
     walletChainId?: number,
-    uploadId?: string,
+    upload?: string | readonly string[],
     execution?: PromptExecution,
   ): Promise<void> {
     const { runs, limits } = this.#d;
+    const uploadIds = typeof upload === 'string' ? [upload] : (upload ?? []);
+    if (!text.trim() && uploadIds.length === 0) throw new HttpError(400, 'CHAT_EMPTY', 'A message or attachment is required');
     this.#d.sessions.assertOwner(chatSessionId, userId);
     if (text.length > limits.maxTextChars) throw new HttpError(413, 'CHAT_TEXT_TOO_LONG', 'Message is too long');
     if (runs.listActive(userId).length >= limits.maxRunsPerUser) {
@@ -230,22 +236,36 @@ export class ChatService {
 
     try {
       let attachmentEvidence: string | undefined;
-      if (uploadId) {
+      if (uploadIds.length > 0) {
         if (!this.#d.uploads) throw new HttpError(503, 'UPLOADS_UNAVAILABLE', 'Attachments are unavailable');
+        if (uploadIds.length > MAX_PROMPT_ATTACHMENTS) {
+          throw new HttpError(400, 'TOO_MANY_ATTACHMENTS', `At most ${MAX_PROMPT_ATTACHMENTS} attachments are allowed per prompt`);
+        }
         if (this.#activeExtractions >= 2) throw new HttpError(503, 'DOCUMENT_BUSY', 'Document processing is busy; try again shortly');
-        const upload = this.#d.uploads.take(uploadId, userId, chatSessionId);
+        const uploads = this.#d.uploads.takeMany(uploadIds, userId, chatSessionId, MAX_PROMPT_ATTACHMENT_BYTES);
         emit({ type: 'chat.status', turnId, event: { type: 'extracting_document' } });
         record({ kind: 'attachment', label: 'Reading attachment', status: 'running' });
         this.#activeExtractions++;
         const extractionDeadline = AbortSignal.timeout(45_000);
         const extractionSignal = AbortSignal.any([signal, extractionDeadline]);
         try {
-          const document = await (upload.mimeType === 'application/pdf' ? extractPdf : extractImage)(upload.data, extractionSignal);
-          if (!document.pages.some((page) => page.text)) {
-            throw new HttpError(422, 'DOCUMENT_NO_TEXT', 'No readable text was found in the attachment');
+          const allPages: { attachmentNumber: number; pageNumber: number; text: string; method: string; confidence: number | null }[] = [];
+          const allWarnings: string[] = [];
+          for (const [index, item] of uploads.entries()) {
+            const document = await (item.mimeType === 'application/pdf' ? extractPdf : extractImage)(item.data, extractionSignal);
+            if (!document.pages.some((page) => page.text)) {
+              throw new HttpError(422, 'DOCUMENT_NO_TEXT', 'No readable text was found in the attachment');
+            }
+            allPages.push(...document.pages.map((page) => ({ attachmentNumber: index + 1, ...page })));
+            allWarnings.push(...document.warnings.map((warning) => `Attachment ${index + 1}: ${warning}`));
           }
-          record({ kind: 'attachment', label: 'Attachment read', status: 'success', output: `${document.pages.length} page(s) read` });
-          const evidence = JSON.stringify({ pages: document.pages, warnings: document.warnings });
+          record({
+            kind: 'attachment',
+            label: 'Attachment read',
+            status: 'success',
+            output: `${uploads.length} attachment(s), ${allPages.length} page(s) read`,
+          });
+          const evidence = JSON.stringify({ pages: allPages, warnings: allWarnings });
           attachmentEvidence = evidence;
           if (`User request:\n${text}\n\n${ATTACHMENT_HEADING}\n${evidence}`.length > limits.maxTextChars) {
             throw new HttpError(413, 'DOCUMENT_TEXT_TOO_LONG', 'The message and attachment exceed the chat text limit');
@@ -276,16 +296,15 @@ export class ChatService {
         kind: 'firewall_stage', label: event.stage.replaceAll('_', ' ').toLowerCase(), status: event.status,
         ...(event.status === 'running' ? {} : { output: JSON.stringify(event.summary) }),
       });
-      let check: FirewallResult;
-      this.#pendingFirewall += 1;
-      try {
-        check = await this.#d.firewall.run(firewallInput, onFirewallStage);
-      } finally {
-        this.#pendingFirewall -= 1;
+      let check: FirewallResult | undefined;
+      if (text.trim()) {
+        this.#pendingFirewall += 1;
+        try { check = await this.#d.firewall.run(firewallInput, onFirewallStage); }
+        finally { this.#pendingFirewall -= 1; }
+        log.info({ verdict: check.verdict, traceId: check.traceId, reasonCode: check.reasonCode,
+          seedWordCount: check.seedWordCount, ms: check.durationMs }, 'firewall verdict');
       }
-      log.info({ verdict: check.verdict, traceId: check.traceId, reasonCode: check.reasonCode,
-        seedWordCount: check.seedWordCount, ms: check.durationMs }, 'firewall verdict');
-      if (check.reasonCode === 'SEED_WORD_REVIEW_REQUIRED') {
+      if (check?.reasonCode === 'SEED_WORD_REVIEW_REQUIRED') {
         record({ kind: 'firewall', label: 'Possible seed words detected', status: 'warning',
           output: `${check.seedWordCount} possible BIP-39 words detected. Waiting for user confirmation.` });
         const decision = await this.#waitForSeedReview(userId, chatSessionId, turnId, check.seedWordCount, signal, emit);
@@ -307,7 +326,7 @@ export class ChatService {
         try { check = await this.#d.firewall.run(firewallInput, onFirewallStage, { seedReviewApproved: true }); }
         finally { this.#pendingFirewall -= 1; }
       }
-      record({
+      if (check) record({
         kind: 'firewall', label: 'Input firewall', status: check.blocked ? 'failed' : check.verdict === 'SUSPICIOUS' ? 'warning' : 'success',
         output: `Verdict: ${check.verdict}; reason: ${check.reasonCode}; possible seed words: ${check.seedWordCount}; injection score: ${check.injectionScore ?? 'unavailable'}; flags: ${check.flags.join(', ') || 'none'}; placeholders: ${check.placeholders.map((p) => `${p.placeholder} (${p.tag})`).join(', ') || 'none'}`,
       });
@@ -318,17 +337,17 @@ export class ChatService {
         return;
       }
       // BLOCK never falls back to the original text.
-      if (check.blocked || check.verdict === 'BLOCK' || check.sanitizedPrompt === null) {
+      if (check && (check.blocked || check.verdict === 'BLOCK' || check.sanitizedPrompt === null)) {
         emit({ type: 'chat.blocked', turnId, reasonCode: check.reasonCode, message: BLOCKED_MESSAGE });
         recordBlocked(BLOCKED_MESSAGE);
         final = 'completed';
         return;
       }
-      let sanitizedPrompt = check.sanitizedPrompt;
+      let sanitizedPrompt = check?.sanitizedPrompt ?? '';
       let attachmentCheck: FirewallResult | undefined;
       if (attachmentEvidence !== undefined) {
         const attachmentInput: FirewallInput = {
-          userId, sessionId: chatSessionId, prompt: attachmentEvidence,
+          userId, sessionId: chatSessionId, ...(walletAddress ? { walletAddress } : {}), prompt: attachmentEvidence,
           source: 'EXTERNAL', promptId: `${turnId}-attachment`,
         };
         this.#pendingFirewall += 1;
@@ -341,7 +360,7 @@ export class ChatService {
           : 'stage 4 prompt injection';
         record({ kind: 'firewall_stage', label: attachmentStage,
           status: attachmentCheck.blocked ? 'failed' : attachmentCheck.verdict === 'SUSPICIOUS' ? 'warning' : 'success',
-          output: `User: ${check.verdict} (score ${check.injectionScore ?? 'unavailable'}); attachment (EXTERNAL): ${attachmentCheck.verdict} (score ${attachmentCheck.injectionScore ?? 'unavailable'}); reason: ${attachmentCheck.reasonCode}` });
+          output: `User: ${check?.verdict ?? 'not supplied'} (score ${check?.injectionScore ?? 'unavailable'}); attachment (EXTERNAL): ${attachmentCheck.verdict} (score ${attachmentCheck.injectionScore ?? 'unavailable'}); reason: ${attachmentCheck.reasonCode}` });
         if (signal.aborted) { final = this.#emitAborted(emit, turnId, null, timeout.aborted); return; }
         if (attachmentCheck.blocked || attachmentCheck.sanitizedPrompt === null) {
           emit({ type: 'chat.blocked', turnId, reasonCode: attachmentCheck.reasonCode, message: BLOCKED_MESSAGE });
@@ -349,9 +368,13 @@ export class ChatService {
           final = 'completed';
           return;
         }
-        sanitizedPrompt = `User request:\n${sanitizedPrompt}\n\n${ATTACHMENT_HEADING}\n${attachmentCheck.sanitizedPrompt}`;
+        sanitizedPrompt = sanitizedPrompt
+          ? `User request:\n${sanitizedPrompt}\n\n${ATTACHMENT_HEADING}\n${attachmentCheck.sanitizedPrompt}`
+          : `${ATTACHMENT_HEADING}\n${attachmentCheck.sanitizedPrompt}`;
       }
-      const verdict = check.verdict === 'SUSPICIOUS' || attachmentCheck?.verdict === 'SUSPICIOUS' ? 'SUSPICIOUS' : 'ALLOW';
+      const scanned = attachmentCheck ?? check;
+      if (!scanned) throw new Error('No firewall input was scanned');
+      const verdict = check?.verdict === 'SUSPICIOUS' || attachmentCheck?.verdict === 'SUSPICIOUS' ? 'SUSPICIOUS' : 'ALLOW';
       if (verdict === 'SUSPICIOUS') emit({ type: 'chat.warning', turnId, code: 'INPUT_SUSPICIOUS', message: SUSPICIOUS_MESSAGE });
 
       let allowedChains: readonly AllowedChainInfo[] | undefined;
@@ -376,7 +399,7 @@ export class ChatService {
           chatSessionId,
           turnId,
           ...execution,
-          firewall: { verdict, traceId: attachmentCheck?.traceId ?? check.traceId },
+          firewall: { verdict, traceId: scanned.traceId },
           ...(walletAddress ? { walletAddress } : {}),
           ...(walletChainId !== undefined ? { walletChainId } : {}),
           ...(allowedChains ? { allowedChains } : {}),

@@ -28,9 +28,9 @@ flowchart TD
         Worker["input_guardrails.worker (stdio)"]
         Stage1["Stage 1: Decoding & Canonicalization"]
         Stage2["Stage 2: Secret & Key Detection (BLOCK)"]
-        Stage4P["Stage 4 Pre: Entity Detection (Presidio NER)"]
-        Stage3["Stage 3: Horizon Injection Classification (PyTorch)"]
-        Stage4C["Stage 4 Commit: Placeholders Allocation"]
+        Stage3["Stage 3: Entity Preparation (Presidio NER)"]
+        Stage4["Stage 4: Prompt Injection Classification"]
+        VaultCommit["Vault Commit: Placeholder Allocation"]
     end
 
     subgraph AgentRuntime["4. Agent Subsystem (OpenAI SDK / LangGraph)"]
@@ -64,8 +64,8 @@ flowchart TD
     
     %% Stdio IPC link 1
     FWSupervisor <-->|stdio NDJSON IPC\n(Bidirectional RPC)| Worker
-    Worker --> Stage1 --> Stage2 --> Stage4P --> Stage3 --> Stage4C
-    Stage4C -.->|RPC request: vault.resolve| FWSupervisor
+    Worker --> Stage1 --> Stage2 --> Stage3 --> Stage4 --> VaultCommit
+    VaultCommit -.->|RPC request: vault.resolve| FWSupervisor
     FWSupervisor <--> VaultRepo
     VaultRepo <--> SQLCipher
 
@@ -123,14 +123,14 @@ A clear separation of transport protocols is enforced to uphold security, isolat
 
 ### Module B: `input_firewall/input_guardrails` (Python Guardrail Engine)
 * **Purpose**: Multi-stage detection pipeline sanitizing prompts, detecting leaked private keys/secrets, preventing prompt injections, and masking PII/crypto entities.
-* **Key Files**: `worker.py`, `core/pipeline.py`, `stages/stage1_canonicalization.py`, `stages/stage2_secret_detection.py`, `stages/stage3_injection_detection.py`, `stages/stage4_entity_replacement.py`
+* **Key Files**: `worker.py`, `core/pipeline.py`, `stages/stage1_canonicalization.py`, `stages/stage2_secret_detection.py`, `stages/stage3_entity_replacement.py`, `stages/stage4_injection_detection.py`
 * **Key Functions**:
   - `run_pipeline(prompt, session_id, user_id)`: Orchestrates the sequential pipeline stages.
   - `stage1_canonicalize(text)`: Decodes obfuscated encodings (Base64, hex, zero-width spaces, Unicode homoglyphs).
   - `stage2_detect_secrets(canonical_text)`: Scans for raw EVM private keys (`0x[a-fA-F0-9]{64}`), seed phrases (BIP-39 wordlists), and API keys. Returns immediate `BLOCK` on violation.
-  - `stage4_prepare_masking(canonical_text)`: Runs Microsoft Presidio + spaCy NER to identify crypto addresses, ENS names, amounts, and dates; creates masked views.
-  - `stage3_classify_injection(masked_text)`: Uses local PyTorch model (`Horizon-Labs/prompt-injection-guard-base`) to score injection probability on masked views.
-  - `stage4_commit_replacements()`: Sends `vault.resolve` via stdio RPC to Core TypeScript daemon to allocate persistent placeholders, returning the final sanitized prompt.
+  - `stage3_prepare_masking(canonical_text)`: Identifies crypto addresses, ENS names, amounts, and dates; creates masked views.
+  - `stage4_classify_injection(masked_text)`: Uses the configured local classifier to score injection probability on masked views.
+  - `vault_commit_replacements()`: Sends `vault.resolve` via stdio RPC to Core TypeScript daemon after Stage 4 to allocate persistent placeholders, returning the final sanitized prompt.
 
 ---
 
@@ -225,12 +225,12 @@ sequenceDiagram
     User->>CoreHTTP: Submit Prompt (WS: chat:send)
     CoreHTTP->>Chat: processUserMessage(rawPrompt)
     Chat->>PyWorker: NDJSON: process(prompt, session_id)
-    Note over PyWorker: Stage 1: Canonicalize<br/>Stage 2: Secret Check<br/>Stage 4: Detect Entities
+    Note over PyWorker: Stage 1: Canonicalize<br/>Stage 2: Secret Check<br/>Stage 3: Prepare Entities
     PyWorker->>Chat: RPC: vault.resolve(detectedEntities)
     Chat->>Vault: Atomic BEGIN IMMEDIATE & Insert
     Vault-->>Chat: Placeholders allocated
     Chat-->>PyWorker: RPC Response: {placeholders}
-    Note over PyWorker: Stage 3: Horizon Injection Model<br/>Stage 4: Build Sanitized Prompt
+    Note over PyWorker: Stage 4: Prompt Injection Model<br/>Vault Commit: Build Sanitized Prompt
     PyWorker-->>Chat: FirewallResult (ALLOW, sanitizedPrompt)
     
     Chat->>Agent: Orchestrator.run(sanitizedPrompt)

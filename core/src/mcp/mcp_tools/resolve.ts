@@ -114,11 +114,13 @@ export async function resolveEnsAddress(
   }
 }
 
-const CONTACT_REFERENCE = /^<Placeholder_Contact_name[1-9]\d*>$/;
+const CONTACT_REFERENCE = /^<(?:PlaceholderContactName|Placeholder_(?:Name|Contact_name))[1-9]\d*>$/;
+const PERSON_REFERENCE = /^<PlaceholderName[1-9]\d*>$/;
 const ETH_NAME_REFERENCE = /^<Placeholder_Eth_name[1-9]\d*>$/;
 const ANY_REFERENCE = /^<[^<>]+>$/;
-const ONLY_NAMES = 'This tool only resolves a user name to its address if it exists in the phonebook.';
+const ONLY_NAMES = 'This tool resolves contact and ENS placeholders or ENS names.';
 const NOT_FOUND_PHONEBOOK = 'No such name found in phonebook, ask user explicitly the wallet address or ens name';
+const ASK_FOR_DESTINATION = 'Ask user for ENS name or wallet address';
 
 export async function resolveMcp(input: ResolveMcpInput, ctx: ToolContext = {}): Promise<{ status: string; placeholder?: string; message?: string }> {
   const parsed = ResolveMcpSchema.safeParse(input);
@@ -129,6 +131,9 @@ export async function resolveMcp(input: ResolveMcpInput, ctx: ToolContext = {}):
     throw new ToolError('INTERNAL_ERROR', 'A connected wallet is required for contact resolution.');
   }
   const inputName = parsed.data.name;
+  if (PERSON_REFERENCE.test(inputName)) {
+    return { status: 'NEEDS_INPUT', message: ASK_FOR_DESTINATION };
+  }
   if (ANY_REFERENCE.test(inputName) && !CONTACT_REFERENCE.test(inputName) && !ETH_NAME_REFERENCE.test(inputName)) {
     return { status: 'UNSUPPORTED_INPUT', message: ONLY_NAMES };
   }
@@ -177,14 +182,14 @@ export async function resolveMcp(input: ResolveMcpInput, ctx: ToolContext = {}):
     };
   }
 
-  let name = inputName;
-  if (CONTACT_REFERENCE.test(inputName)) {
-    const row = runtime.getVault().findMappingsByName(
-      { userId: identity.userId, sessionId: identity.sessionId, source: 'USER' }, [inputName],
-    )[0];
-    if (!row || row.tag !== 'contact_name') return { status: 'NOT_FOUND', message: NOT_FOUND_PHONEBOOK };
-    name = row.placeholder_value;
+  if (!CONTACT_REFERENCE.test(inputName)) {
+    return { status: 'NEEDS_INPUT', message: ASK_FOR_DESTINATION };
   }
+  const row = runtime.getVault().findMappingsByName(
+    { userId: identity.userId, sessionId: identity.sessionId, source: 'USER' }, [inputName],
+  )[0];
+  if (!row || row.tag !== 'contact_name') return { status: 'NOT_FOUND', message: NOT_FOUND_PHONEBOOK };
+  const name = row.placeholder_value;
   const contact = runtime.getContact(identity.userId, name);
   if (!contact) return { status: 'NOT_FOUND', message: NOT_FOUND_PHONEBOOK };
   throwIfAborted(ctx.signal);

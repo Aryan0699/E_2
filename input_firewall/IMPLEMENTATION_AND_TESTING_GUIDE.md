@@ -17,7 +17,7 @@ process(prompt_id, session_id, prompt, source, user_id, wallet_address=None)
 
 | Field | Meaning | Important behavior |
 |---|---|---|
-| `prompt_id` | ID of this logical prompt | Used in response/audit; the five-column mapping table does not store it |
+| `prompt_id` | ID of this logical prompt | Used in response/audit; the six-column mapping table does not store it |
 | `session_id` | Conversation/session boundary | Separates Stage-2 cross-turn history and vault mappings |
 | `prompt` | Untrusted text to inspect | The only field passed through the four content stages |
 | `source` | Exactly `USER` or `EXTERNAL` | Selects injection thresholds; EXTERNAL text is excluded from split-secret history |
@@ -35,13 +35,13 @@ acquires a non-blocking one-request gate.
 Request
   -> Stage 1 Canonicalization
   -> Stage 2 Secret detection
-  -> Stage 4 Presidio/entity detection + temporary masking (no write)
-  -> Stage 3 Prompt Guard 2 classification of masked views
-  -> Stage 4 indexed replacement + encrypted write, only for ALLOW/SUSPICIOUS
+  -> Stage 3 Presidio/entity preparation + temporary masking (no write)
+  -> Stage 4 Prompt Guard 2 classification of masked views
+  -> Vault commit: indexed replacement + encrypted write, only for ALLOW/SUSPICIOUS
   -> GuardrailResponse + audit event
 ```
 
-A Stage-2 secret block never reaches Prompt Guard 2. A Stage-3 injection block follows
+A Stage-2 secret block never reaches Prompt Guard 2. A Stage-4 injection block follows
 entity detection but never creates a mapping. Both ALLOW and SUSPICIOUS reach the commit;
 SUSPICIOUS retains `requires_review=True`.
 
@@ -50,11 +50,11 @@ SUSPICIOUS retains `requires_review=True`.
 | API validation or busy-instance failure | Return BLOCK with a safe reason | No |
 | Stage 1 failure/limit | Return BLOCK | No |
 | Stage 2 detects a secret or fails | Return BLOCK; Prompt Guard 2 is not called | No |
-| Stage 4 preparation fails | Return BLOCK before classification | No |
-| Stage 3 returns BLOCK or fails | Return BLOCK with score and detected tags in logs | No |
-| Stage 3 returns SUSPICIOUS | Commit mappings and mark the response for review | Yes, if commit succeeds |
-| Stage 3 returns ALLOW | Commit mappings | Yes, if entities exist |
-| Stage 4 commit fails | Roll back its transaction and return BLOCK | No partial write |
+| Stage 3 preparation fails | Return BLOCK before classification | No |
+| Stage 4 returns BLOCK or fails | Return BLOCK with score and detected tags in logs | No |
+| Stage 4 returns SUSPICIOUS | Commit mappings and mark the response for review | Yes, if commit succeeds |
+| Stage 4 returns ALLOW | Commit mappings | Yes, if entities exist |
+| Vault commit fails | Roll back its transaction and return BLOCK | No partial write |
 
 The gate belongs to one `GuardrailPipeline` object. It prevents two threads from
 processing on that same object at once and returns `PIPELINE_BUSY` immediately. It
@@ -125,13 +125,13 @@ output.
 
 | Field | Contents | Consumers |
 |---|---|---|
-| `clean_text` | Normalized visible prompt with hidden formatting removed | Stage 4 and final sanitized output |
+| `clean_text` | Normalized visible prompt with hidden formatting removed | Stage 3 and final sanitized output |
 | `scan_text` | Security-scanning view; currently identical to `clean_text` | Stages 2 and 3 |
 | `decoded_segments` | Bounded decoded payloads with source offsets, encoding, and depth | Stages 2, 3, and 4 |
 | `flags` | Observations such as `nfkc`, `encoded_content`, or `role_spoof` | Response and metadata-only audit |
 
 These fields live only in request memory. Decoded segments are independently scanned
-for secrets and injection. If a decoded segment contains a Stage-4 entity, its visible
+for secrets and injection. If a decoded segment contains a Stage-3 entity, its visible
 encoded source becomes `<REDACTED_ENCODED>`; inserting a normal placeholder into an
 encoded string would produce a misleading representation.
 
@@ -141,7 +141,10 @@ Files: `stages/stage2_secret_detection.py` and `security/secret_patterns.py`.
 
 Stage 2 scans `scan_text` and every decoded segment for valid BIP39 phrases,
 contextual recovery content, API/JWT/password credentials, keystore JSON, and private
-or ambiguous 64-hex values.
+or ambiguous 64-hex values. Before applying nearby transaction/private-key words,
+each complete 64-hex candidate is converted locally to an EOA address with
+`eth_keys`. A match with the verified connected wallet blocks as
+`CONNECTED_WALLET_PRIVATE_KEY`; a nonmatch follows the existing context rule.
 
 When a secret is found, only a category and safe reason code are returned. The value
 itself is not placed in a result or log.
@@ -154,15 +157,86 @@ EXTERNAL inputs never enter history.
 The known narrative-prefix split-mnemonic gap remains and is documented by the one
 current smoke FAIL.
 
-## 5. Stage 3 — Llama Prompt Guard 2 classification
+## 5. Stage 3 — entity preparation and later vault commit
 
 Files:
 
-- `stages/stage3_injection_detection.py`;
+- `stages/stage3_entity_replacement.py`;
+- `adapters/entity_detector/presidio_detector.py`;
+- `security/span_utils.py`;
+- `adapters/storage/sqlite_vault.py`.
+
+The real detector recognizes:
+
+```text
+ethereum_name
+contact_name
+person_name
+phone_number
+email_id
+public_address
+unclassified_value
+transaction_hash
+number
+```
+
+| Category tag | Placeholder format | Vault table |
+|---|---|---|
+| `ethereum_name` | `<Placeholder_Eth_name1>` | `placeholders` |
+| `public_address` | `<Placeholder_Public_address1>` | `placeholders` |
+| `unclassified_value` | `<Placeholder_Unclassified_Value1>` | `placeholders` |
+| `transaction_hash` | `<Placeholder_Transaction_hash1>` | `placeholders` |
+| `contact_name` (phonebook) | `<PlaceholderContactName1>` | `placeholders` |
+| `person_name` (Presidio/alias) | `<PlaceholderName1>` | `placeholders` |
+| `phone_number` | `<Placeholder_Phone_number1>` | `placeholders` |
+| `email_id` | `<Placeholder_Email_id1>` | `placeholders` |
+| `number` | `<Placeholder_Number1>` | `placeholders` |
+
+ENS uses ENSIP-15 and allowed suffixes. Mixed-case addresses require checksum.
+Phones normalize to E.164. Emails normalize without DNS. Verified contacts come
+from the signed-in user's phonebook in Stage 2; Presidio PERSON and configured aliases
+are unverified `person_name` values. Generic numbers normalize exact decimal
+values and run last.
+
+Span priority prevents duplicate matching:
+
+```text
+ENS -> email -> address -> hash -> phone -> contact -> number
+```
+
+Stage-3 preparation builds ordered mapping identities from clean text and decoded
+segments, rejects unsafe nested/source relationships, and masks each detected span
+without storage. After Stage 4 returns ALLOW or SUSPICIOUS, `vault.resolve()` atomically
+allocates every mapping. The returned names are inserted into visible/decoded
+views; encoded protected sources become `<REDACTED_ENCODED>`.
+
+Example:
+
+```text
+Send 5 ETH to alice.eth and 10 USDC to bob.eth
+
+Send <Placeholder_Number1> ETH to <Placeholder_Eth_name1> and <Placeholder_Number2> USDC to <Placeholder_Eth_name2>
+```
+
+Every category has an independent counter per user and session. Repeated normalized
+values within a request share a placeholder. Later prompts, including retries,
+receive new names because the six-column table has no prompt ID.
+
+Persistence happens only in the vault commit, after Stage 4 returns ALLOW or
+SUSPICIOUS. Rejected prompts do not allocate indexes or write mappings.
+`vault.resolve()` commits all mappings atomically before the successful response is
+built. Any detection, allocation, insertion, or commit failure blocks the request and
+does not return partially sanitized output.
+
+## 6. Stage 4 — Llama Prompt Guard 2 classification
+
+Files:
+
+- `stages/stage4_injection_detection.py`;
 - `adapters/injection_classifier/prompt_guard_classifier.py`;
 - `adapters/injection_classifier/runtime_validation.py`.
 
-Stage 3 receives temporary category-masked text, including decoded views:
+Stage 4 receives temporary category-masked text, including decoded views:
 
 ```python
 (entity_plan.classifier_views)
@@ -188,82 +262,16 @@ EXTERNAL: suspicious 0.30, block 0.50
 
 When a blocking threshold below `1.0` is configured, BLOCK raises
 `INJECTION_BLOCK`, retaining the actual score in the response. ALLOW and
-SUSPICIOUS continue to the Stage-4 commit.
-
-## 6. Stage 4 — entity replacement
-
-Files:
-
-- `stages/stage4_entity_replacement.py`;
-- `adapters/entity_detector/presidio_detector.py`;
-- `security/span_utils.py`;
-- `adapters/storage/sqlite_vault.py`.
-
-The real detector recognizes:
-
-```text
-ethereum_name
-contact_name
-phone_number
-email_id
-public_address
-transaction_hash
-number
-```
-
-| Category tag | Placeholder format | Vault table |
-|---|---|---|
-| `ethereum_name` | `<Placeholder_Eth_name1>` | `placeholders` |
-| `public_address` | `<Placeholder_Public_address1>` | `placeholders` |
-| `transaction_hash` | `<Placeholder_Transaction_hash1>` | `placeholders` |
-| `contact_name` | `<Placeholder_Contact_name1>` | `placeholders` |
-| `phone_number` | `<Placeholder_Phone_number1>` | `placeholders` |
-| `email_id` | `<Placeholder_Email_id1>` | `placeholders` |
-| `number` | `<Placeholder_Number1>` | `placeholders` |
-
-ENS uses ENSIP-15 and allowed suffixes. Mixed-case addresses require checksum.
-Phones normalize to E.164. Emails normalize without DNS. Contact names use local
-PERSON NER or configured per-user aliases. Generic numbers normalize exact decimal
-values and run last.
-
-Span priority prevents duplicate matching:
-
-```text
-ENS -> email -> address -> hash -> phone -> contact -> number
-```
-
-Stage-4 preparation builds ordered mapping identities from clean text and decoded
-segments, rejects unsafe nested/source relationships, and masks each detected span
-without storage. After Stage 3 returns ALLOW or SUSPICIOUS, `vault.resolve()` atomically
-allocates every mapping. The returned names are inserted into visible/decoded
-views; encoded protected sources become `<REDACTED_ENCODED>`.
-
-Example:
-
-```text
-Send 5 ETH to alice.eth and 10 USDC to bob.eth
-
-Send <Placeholder_Number1> ETH to <Placeholder_Eth_name1> and <Placeholder_Number2> USDC to <Placeholder_Eth_name2>
-```
-
-Every category has an independent counter per user and session. Repeated normalized
-values within a request share a placeholder. Later prompts, including retries,
-receive new names because the five-column table has no prompt ID.
-
-Persistence happens only in the Stage-4 commit, after Stage 3 returns ALLOW or
-SUSPICIOUS. Rejected prompts do not allocate indexes or write mappings.
-`vault.resolve()` commits all mappings atomically before the successful response is
-built. Any detection, allocation, insertion, or commit failure blocks the request and
-does not return partially sanitized output.
+SUSPICIOUS continue to the vault commit.
 
 ## 7. Vault schema
 
-`SQLiteVault` uses schema version 7. One five-column mapping table stores every
+`SQLiteVault` uses schema version 10. One six-column mapping table stores every
 input-firewall and phonebook-resolved placeholder. The counter remains separate.
 
 ```text
 placeholders:
-  all seven input-firewall categories
+  all nine input-firewall categories
 
 session_placeholder_counters:
   next index per user, session, category
@@ -273,7 +281,7 @@ session_placeholder_counters:
 Stage-4 mapping table columns:
 
 ```text
-user_id, session_id, wallet_address, placeholder, value
+user_id, session_id, wallet_address, source, placeholder, value
 ```
 
 The mapping table primary key enforces one placeholder name per user and session.
@@ -355,11 +363,11 @@ security verdict.
 | `core/types.py` | Request, stage, mapping, and audit types |
 | `core/enums.py` | Sources, verdicts, categories, placeholder prefixes |
 | `config/settings.py` | Limits and local paths |
-| `config/thresholds.py` | Stage-3 source thresholds |
+| `config/thresholds.py` | Stage-4 source thresholds |
 | `stages/stage1_canonicalization.py` | Unicode/decoding |
 | `stages/stage2_secret_detection.py` | Secret and session-history checks |
-| `stages/stage3_injection_detection.py` | Prompt Guard 2 score-to-verdict logic |
-| `stages/stage4_entity_replacement.py` | Entity replacement and immediate persistence |
+| `stages/stage3_entity_replacement.py` | Entity preparation and post-classification vault commit |
+| `stages/stage4_injection_detection.py` | Prompt Guard 2 score-to-verdict logic |
 | `adapters/injection_classifier/` | Local verified model worker |
 | `adapters/entity_detector/` | Presidio and deterministic validators |
 | `adapters/storage/` | SQLCipher schema-v4 vault |
@@ -381,12 +389,12 @@ dependencies installed. The dependency-free stage-order tests can also run with
 
 Coverage includes:
 
-- Stage-4 detection before Stage 3, with no storage on a Stage-3 block;
+- Stage-3 preparation before Stage 4, with no storage on a Stage-4 block;
 - SUSPICIOUS continuation and persistence;
 - five response identifiers and safe block reason;
 - real Prompt Guard 2 safe/injection end-to-end paths;
 - five real model runtime/configuration drift checks;
-- all seven real detector categories;
+- all nine entity categories;
 - number overlap prevention;
 - repeated normalized value reuse;
 - two-table SQLCipher schema, indexes, encryption, and permissions;

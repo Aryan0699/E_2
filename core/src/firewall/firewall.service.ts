@@ -42,6 +42,8 @@ export interface InputFirewallDeps {
   readonly logLevel: AppConfig['log']['level'];
   readonly vault: VaultRepository;
   readonly logger: Logger;
+  /** Trusted, user-scoped phonebook lookup. Only names cross the worker boundary. */
+  readonly getContactNames?: (userId: string) => readonly string[];
 }
 
 /**
@@ -55,6 +57,7 @@ export class InputFirewall {
   readonly #rootLogger: Logger;
   readonly #worker: PythonWorker;
   readonly #env: Readonly<Record<string, string>>;
+  readonly #getContactNames: (userId: string) => readonly string[];
   /** The Python pipeline accepts one active request; serialize here. */
   #queue: Promise<unknown> = Promise.resolve();
   #starting: Promise<unknown> | null = null;
@@ -64,6 +67,7 @@ export class InputFirewall {
     this.#config = deps.config;
     this.#rootLogger = deps.logger;
     this.#logger = deps.logger.child({ module: 'firewall.service' });
+    this.#getContactNames = deps.getContactNames ?? (() => []);
     this.#env = buildWorkerEnv(deps.config, deps.logLevel);
     this.#worker = new PythonWorker(
       {
@@ -141,6 +145,7 @@ export class InputFirewall {
     log.debug('dispatching to python pipeline');
     let response: GuardrailResponse;
     try {
+      const contactNames = this.#getContactNames(request.userId);
       response = await this.#worker.call(
         'firewall.process',
         {
@@ -151,6 +156,7 @@ export class InputFirewall {
           user_id: request.userId,
           wallet_address: request.walletAddress ?? null,
           seed_review_approved: options?.seedReviewApproved === true,
+          contact_names: contactNames,
         },
         GuardrailResponse,
         this.#config.requestTimeoutMs,

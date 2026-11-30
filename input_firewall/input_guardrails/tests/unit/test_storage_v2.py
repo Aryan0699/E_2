@@ -36,11 +36,11 @@ class SessionScopedVaultTests(unittest.TestCase):
         self.addCleanup(vault.close)
         return vault
 
-    def test_encrypted_v8_schema_indexes_and_permissions(self):
+    def test_encrypted_v10_schema_indexes_and_permissions(self):
         vault = self.vault()
         diagnostic = vault.diagnostics()
         self.assertEqual(diagnostic['tables'], sorted(TABLES))
-        self.assertEqual(diagnostic['schema_version'], 8)
+        self.assertEqual(diagnostic['schema_version'], 10)
         self.assertTrue(diagnostic['cipher_version'])
         self.assertEqual(diagnostic['cipher_integrity_errors'], 0)
         self.assertEqual(diagnostic['database_mode'], '0o600')
@@ -78,8 +78,8 @@ class SessionScopedVaultTests(unittest.TestCase):
         vault = self.vault()
         first = identity(Category.CONTACT_NAME, 'Aryan', prompt='p1')
         retry = identity(Category.CONTACT_NAME, 'Aryan', prompt='p1')
-        self.assertEqual(vault.resolve([first])[first].placeholder_name, '<Placeholder_Contact_name1>')
-        self.assertEqual(vault.resolve([retry])[retry].placeholder_name, '<Placeholder_Contact_name2>')
+        self.assertEqual(vault.resolve([first])[first].placeholder_name, '<PlaceholderContactName1>')
+        self.assertEqual(vault.resolve([retry])[retry].placeholder_name, '<PlaceholderContactName2>')
 
     def test_wallet_address_is_stored_with_placeholder_and_value(self):
         vault = self.vault()
@@ -111,7 +111,7 @@ class SessionScopedVaultTests(unittest.TestCase):
         db.execute('PRAGMA user_version=5')
         vault.close()
         migrated = self.vault()
-        self.assertEqual(migrated.diagnostics()['schema_version'], 8)
+        self.assertEqual(migrated.diagnostics()['schema_version'], 10)
         self.assertEqual(migrated._connection.execute(
             'SELECT wallet_address, source, placeholder, value FROM placeholders'
         ).fetchone(), (None, 'USER', '<Placeholder_Number1>', '10.0'))

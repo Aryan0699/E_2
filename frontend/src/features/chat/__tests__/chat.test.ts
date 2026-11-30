@@ -5,6 +5,8 @@ import { sessionStore } from "../../auth/session";
 import type { SocketLike } from "../../realtime/socket";
 import { signInWithAccount } from "../accountSignIn";
 import { createLiveChatBackend, progressLabel } from "../backend";
+import type { ChatBackend } from "../backend";
+import { uploadChatFiles } from "../useChatSession";
 import { ChatRequestError, RealtimeClient } from "../../realtime/socket";
 import { setAutopaySessionId } from "../../autopay/sessionId";
 
@@ -45,6 +47,42 @@ class FakeSocket implements SocketLike {
 }
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+test('eight used slots reject three files before uploading; a two-file retry succeeds', async () => {
+  const uploads: string[] = [];
+  const files = [{ name: 'a.pdf' }, { name: 'b.pdf' }, { name: 'c.pdf' }] as File[];
+  const backend = {
+    uploadCapacity: async () => 2,
+    upload: async (_chat: string, _file: File) => {
+      const id = `upload-${uploads.length + 1}`;
+      uploads.push(id);
+      return id;
+    },
+  } as unknown as ChatBackend;
+  await assert.rejects(uploadChatFiles(backend, 'chat', files, new AbortController().signal), /Only 2 attachment slots/);
+  assert.deepEqual(uploads, []);
+  assert.deepEqual(await uploadChatFiles(backend, 'chat', files.slice(0, 2), new AbortController().signal),
+    ['upload-1', 'upload-2']);
+});
+
+test('a mid-batch upload failure releases earlier files before retry', async () => {
+  const pending = new Set<string>();
+  let attempts = 0;
+  const backend = {
+    uploadCapacity: async () => 3,
+    upload: async () => {
+      attempts++;
+      if (attempts === 3) throw new Error('upload failed');
+      const id = `upload-${attempts}`;
+      pending.add(id);
+      return id;
+    },
+    discardUpload: async (_chat: string, id: string) => { pending.delete(id); },
+  } as unknown as ChatBackend;
+  const files = [{}, {}, {}] as File[];
+  await assert.rejects(uploadChatFiles(backend, 'chat', files, new AbortController().signal), /upload failed/);
+  assert.equal(pending.size, 0);
+});
 
 test("deletion targets only the selected conversation and keeps transaction history", async () => {
   const session = vi.spyOn(sessionStore, "load").mockReturnValue({
