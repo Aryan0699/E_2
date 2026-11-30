@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -363,6 +364,8 @@ export async function createRunExecutor(): Promise<TestRunExecutor> {
     beforeSnapshotProvider: {
       capture: (input) => captureSnapshot("before", input),
     },
+    // A reused wallet would carry core state between repetitions, so it needs the full reset.
+    isolationMode: (testCase) => (fixedKey ? "full" : testCase.isolation ?? "session"),
   });
 
   const repository = new ResultRepository({
@@ -546,6 +549,8 @@ export async function compareStoredRuns(request: CompareRequest): Promise<void> 
 }
 
 export async function main(argv: readonly string[] = process.argv.slice(2)): Promise<void> {
+  const testingEnvFile = path.join(TESTING_ROOT, ".env");
+  if (existsSync(testingEnvFile)) process.loadEnvFile(testingEnvFile);
   const options = parseArguments(argv);
   const cli = new CLI(
     new RunCommand({

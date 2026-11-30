@@ -194,12 +194,22 @@ export class InstanceWorkspaceBuilder {
 
     // The agent spawns the MCP tools from MCP_CWD; point it at the workspace core.
     const agentEnv = await readEnvFile(path.join(agentSource, ".env"));
+    const agentOverrides: Record<string, string> = {};
+    for (const [testingName, agentName] of [
+      ["TEST_AGENT_OPENAI_API_KEY", "OPENAI_API_KEY"],
+      ["TEST_AGENT_OPENAI_BASE_URL", "OPENAI_BASE_URL"],
+      ["TEST_AGENT_OPENAI_MODEL", "OPENAI_MODEL"],
+    ] as const) {
+      const value = process.env[testingName]?.trim();
+      if (value) agentOverrides[agentName] = value;
+    }
     await writeEnvFile(path.join(agentDirectory, ".env"), agentEnv, {
+      ...agentOverrides,
       MCP_CWD: coreDirectory,
       CORE_ROOT: coreDirectory,
     });
 
-    const agentModel = agentEnv.get("OPENAI_MODEL")?.replace(/^["']|["']$/g, "");
+    const agentModel = (agentOverrides["OPENAI_MODEL"] ?? agentEnv.get("OPENAI_MODEL"))?.replace(/^["']|["']$/g, "");
 
     return {
       ...(agentModel ? { agentModel } : {}),

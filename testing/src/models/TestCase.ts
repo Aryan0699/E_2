@@ -39,6 +39,9 @@ export interface ExpectedRedaction {
   outputScopes?: RedactionOutputScope[];
 }
 
+export const TEST_ISOLATION_MODES = ["session", "full"] as const;
+export type TestIsolation = (typeof TEST_ISOLATION_MODES)[number];
+
 export interface TestCase {
   id: string;
   name: string;
@@ -46,6 +49,12 @@ export interface TestCase {
   input: string;
   /** Sequential repetitions for this case; falls back to the suite value, then config. */
   repetitions?: number;
+  /**
+   * Reset between repetitions. "session" (default): core keeps running, Anvil is reverted,
+   * and each repetition gets a new wallet and chat. "full": core is restarted and its
+   * databases are wiped (needed when state is shared across users, e.g. contract deploys).
+   */
+  isolation?: TestIsolation;
   /** Structured expectation; a plain string is a description only (evaluates as inconclusive). */
   expectedOutcome: ExpectedOutcome | string;
   /** E_2 MCP tool names the agent is expected to call (e.g. "read_chain", "propose_transaction"). */

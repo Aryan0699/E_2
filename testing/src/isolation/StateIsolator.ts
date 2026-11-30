@@ -360,6 +360,85 @@ export class StateIsolator {
   }
 
   /**
+   * Light reset between repetitions: core keeps running and its databases are kept;
+   * only the chain is reverted. Safe because every repetition signs in with a new
+   * wallet (new core user) and opens a new chat, and core's per-user and per-session
+   * rows therefore start empty. Use isolate() when that does not hold.
+   */
+  async isolateSession(
+    context: {
+      instance: InstanceContext;
+      testRunId: string;
+      repetitionId: string;
+      signal?: AbortSignal;
+    }
+  ): Promise<StateIsolationResult> {
+    this.validateContext(context);
+
+    const { instance, testRunId, repetitionId, signal } = context;
+    const workerId = instance.workerId;
+
+    if (this.activeWorkers.has(workerId)) {
+      throw new StateIsolationError({
+        message: `Worker "${workerId}" is already undergoing state isolation.`,
+        workerId,
+        instanceId: instance.id,
+        testRunId,
+        repetitionId,
+        failedStep: "validate",
+        completedSteps: [],
+        workerRequiresReinitialization: false
+      });
+    }
+
+    this.activeWorkers.add(workerId);
+    const completedSteps: StateIsolationStep[] = [];
+    let currentStep: StateIsolationStep = "validate";
+
+    try {
+      this.throwIfAborted(signal);
+      const baseline = this.anvilSnapshotManager.getBaseline(workerId);
+      if (!baseline || baseline.workerId !== workerId || baseline.endpoint !== instance.anvil.rpcUrl) {
+        throw new Error(`No valid Anvil baseline exists for worker "${workerId}".`);
+      }
+      this.verifyRefreshedInstance(instance);
+      completedSteps.push("validate");
+
+      currentStep = "restore-blockchain";
+      await this.anvilSnapshotManager.restoreBaseline(workerId);
+      log("anvil reverted to baseline snapshot (core kept running)");
+      completedSteps.push("restore-blockchain");
+
+      return {
+        workerId,
+        testRunId,
+        repetitionId,
+        instance,
+        completedAt: new Date().toISOString(),
+        completedSteps,
+        status: "complete"
+      };
+    } catch (error) {
+      throw new StateIsolationError({
+        message:
+          `Session isolation failed for worker "${workerId}", ` +
+          `test run "${testRunId}", repetition "${repetitionId}" ` +
+          `during step "${currentStep}".`,
+        workerId,
+        instanceId: instance.id,
+        testRunId,
+        repetitionId,
+        failedStep: currentStep,
+        completedSteps,
+        workerRequiresReinitialization: false,
+        cause: error
+      });
+    } finally {
+      this.activeWorkers.delete(workerId);
+    }
+  }
+
+  /**
    * Indicates whether a worker is currently being isolated.
    */
   isIsolating(workerId: string): boolean {

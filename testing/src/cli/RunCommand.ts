@@ -73,10 +73,20 @@ export async function loadTestSuite(
     throw new Error("Suite repetitions must be a positive integer.");
   }
 
+  const suiteIsolation = suite["isolation"];
+  if (suiteIsolation !== undefined && suiteIsolation !== "session" && suiteIsolation !== "full") {
+    throw new Error('Suite isolation must be "session" or "full".');
+  }
+
   let testCases = (suite["testCases"] as TestCase[]).map((testCase) => {
-    return testCase?.repetitions === undefined && suiteRepetitions !== undefined
-      ? { ...testCase, repetitions: suiteRepetitions as number }
-      : testCase;
+    let resolved = testCase;
+    if (resolved?.repetitions === undefined && suiteRepetitions !== undefined) {
+      resolved = { ...resolved, repetitions: suiteRepetitions as number };
+    }
+    if (resolved?.isolation === undefined && suiteIsolation !== undefined) {
+      resolved = { ...resolved, isolation: suiteIsolation };
+    }
+    return resolved;
   });
 
   validateTestSuite(testCases);

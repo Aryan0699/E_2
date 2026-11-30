@@ -50,18 +50,21 @@ export interface TestSpec {
   description?: string;
   prompt: string;
   repeat?: number;
+  isolation?: "session" | "full";
   expect?: ExpectSpec;
 }
 
 export interface SuiteSpec {
   name: string;
   repeat?: number;
+  isolation?: "session" | "full";
   tests: TestSpec[];
 }
 
 export interface SuiteFile {
   suiteName: string;
   repetitions?: number;
+  isolation?: "session" | "full";
   testCases: TestCase[];
 }
 
@@ -144,6 +147,7 @@ export function toTestCase(test: TestSpec): TestCase {
     ...(test.description !== undefined ? { description: test.description } : {}),
     input: test.prompt,
     ...(test.repeat !== undefined ? { repetitions: test.repeat } : {}),
+    ...(test.isolation !== undefined ? { isolation: test.isolation } : {}),
     expectedOutcome: toOutcome(expect),
     ...(expect.tools !== undefined ? { expectedToolCalls: expect.tools } : {}),
     ...(blockchain ? { expectedBlockchainState: blockchain } : {}),
@@ -159,6 +163,7 @@ export function toSuiteFile(suite: SuiteSpec): SuiteFile {
   return {
     suiteName: suite.name,
     ...(suite.repeat !== undefined ? { repetitions: suite.repeat } : {}),
+    ...(suite.isolation !== undefined ? { isolation: suite.isolation } : {}),
     testCases,
   };
 }

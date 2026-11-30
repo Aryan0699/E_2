@@ -3,6 +3,7 @@ import type { EnvironmentConfig } from "../config/EnvironmentConfig.js";
 
 import {
   EXPECTED_OUTCOME_STATUSES,
+  TEST_ISOLATION_MODES,
   PROPOSAL_STATUSES,
   type TestCase,
 } from "../models/TestCase.js";
@@ -94,6 +95,10 @@ export function validateTestSuite(testCases: unknown): asserts testCases is Test
     if (testCase["repetitions"] !== undefined &&
       (!Number.isSafeInteger(testCase["repetitions"]) || (testCase["repetitions"] as number) <= 0)) {
       problem('"repetitions" must be a positive integer.');
+    }
+
+    if (testCase["isolation"] !== undefined && !(TEST_ISOLATION_MODES as readonly unknown[]).includes(testCase["isolation"])) {
+      problem(`"isolation" must be one of ${TEST_ISOLATION_MODES.join(", ")}.`);
     }
 
     const outcome = testCase["expectedOutcome"];

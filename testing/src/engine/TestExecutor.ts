@@ -49,6 +49,8 @@ export interface TestExecutorOptions {
   stateIsolator: StateIsolator;
   executionContextFactory: ExecutionContextFactory;
   beforeSnapshotProvider: BeforeSnapshotProvider;
+  /** "full" (default) restarts core and wipes its databases; "session" only reverts Anvil. */
+  isolationMode?: (testCase: TestCase) => "session" | "full";
 }
 
 export interface TestCaseExecutionOutput {
@@ -68,6 +70,7 @@ export interface TestCaseExecutionInput {
 export class TestExecutor {
   private readonly repetitionExecutor: RepetitionExecutionHandler;
   private readonly stateIsolator: StateIsolator;
+  private readonly isolationMode: (testCase: TestCase) => "session" | "full";
   private readonly executionContextFactory: ExecutionContextFactory;
   private readonly beforeSnapshotProvider: BeforeSnapshotProvider;
 
@@ -90,6 +93,7 @@ export class TestExecutor {
 
     this.repetitionExecutor = options.repetitionExecutor;
     this.stateIsolator = options.stateIsolator;
+    this.isolationMode = options.isolationMode ?? (() => "full");
     this.executionContextFactory = options.executionContextFactory;
     this.beforeSnapshotProvider = options.beforeSnapshotProvider;
   }
@@ -219,7 +223,12 @@ export class TestExecutor {
 
         try {
           if (testRun.config.resetStateBeforeEachRepetition) {
-            const isolationResult = await this.stateIsolator.isolate({
+            const mode = this.isolationMode(testCase);
+            log(`state reset mode: ${mode}`);
+            const isolate = mode === "session"
+              ? this.stateIsolator.isolateSession.bind(this.stateIsolator)
+              : this.stateIsolator.isolate.bind(this.stateIsolator);
+            const isolationResult = await isolate({
               instance: currentInstance,
               testRunId: testRun.id,
               repetitionId: repetition.id,

@@ -51,6 +51,7 @@ export function renderRunReport(input: {
     out.push(`Run id      : ${c.testRun.id}`);
     out.push(`Status      : ${c.testRun.status.toUpperCase()}`);
     out.push(`Prompt      : ${c.testCase.input}`);
+    out.push(`Isolation   : ${c.testCase.isolation ?? "session"} (state reset between repetitions)`);
     if (c.logFiles) {
       out.push(`Framework log: ${c.logFiles.framework}`);
       out.push(`Core log     : ${c.logFiles.core}`);
