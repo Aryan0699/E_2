@@ -6,6 +6,7 @@ from input_guardrails.core.enums import Category
 from input_guardrails.core.exceptions import DependencyUnavailable, GuardrailError, LimitExceeded
 from input_guardrails.core.interfaces import EntitySpan
 from input_guardrails.security.span_utils import resolve_spans
+from input_guardrails.security.non_person_terms import is_non_person, NUMBER_PREFIX_RE
 
 
 class PresidioDetector:
@@ -94,6 +95,8 @@ class PresidioDetector:
                     add(m.start(), m.end(), Category.PERSON_NAME, canonical.casefold())
             for result in self._analyzer.analyze(text=text, language=s.language, entities=['PERSON'], score_threshold=s.person_threshold):
                 name = text[result.start:result.end]
+                if is_non_person(name):
+                    continue
                 threshold = s.ambiguous_person_threshold if name.casefold() in s.ambiguous_names else s.person_threshold
                 if result.score >= threshold:
                     add(result.start, result.end, Category.PERSON_NAME, name.casefold())
@@ -103,6 +106,8 @@ class PresidioDetector:
                 r'(?<![\w.])[-+]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?(?![\w.])'
             )
             for m in number_pattern.finditer(text):
+                if NUMBER_PREFIX_RE.search(text[max(0, m.start() - 12):m.start()]):
+                    continue
                 normalized = self._number(m.group())
                 if normalized is not None:
                     add(m.start(), m.end(), Category.NUMBER, normalized)
