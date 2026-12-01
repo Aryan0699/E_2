@@ -231,6 +231,7 @@ async function main(): Promise<void> {
   const app = createApp({
     auth,
     firewall: container.firewall,
+    vault: container.vault,
     sockets,
     uploads,
     assertUploadChatOwner: assertChatOwner,

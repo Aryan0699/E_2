@@ -1,6 +1,6 @@
 import type { Address } from 'viem';
 
-import { parseExecutionIntent, type ExecutionIntent } from '../domain/execution-intent.js';
+import { deployedAddress, parseExecutionIntent, type ExecutionIntent } from '../domain/execution-intent.js';
 import { SimulatorError } from './simulator.errors.js';
 import { decodeAnnotatedCall } from '../domain/call-annotations.js';
 
@@ -66,6 +66,11 @@ export function buildStateReadPlan(intent: ExecutionIntent): StateReadPlan {
   }
 
   return { account, tokens, codeAddresses };
+}
+
+/** Addresses the intent's contract_deploy steps create, lower-case, in step order. */
+export function createdAddresses(intent: ExecutionIntent): Address[] {
+  return intent.steps.flatMap((step) => (step.kind === 'contract_deploy' ? [deployedAddress(step) as Address] : []));
 }
 
 export function decodeErc20TransferData(data: string): Erc20TransferData {

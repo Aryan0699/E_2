@@ -5,7 +5,7 @@ import {
 } from 'viem';
 
 import type { ExecutionIntent } from '../domain/execution-intent.js';
-import { buildStateReadPlan } from './request-adapter.js';
+import { buildStateReadPlan, createdAddresses } from './request-adapter.js';
 import { SimulatorError } from './simulator.errors.js';
 
 const SAFE_SYMBOL_PATTERN = /^[A-Za-z0-9.$_+\-]{1,11}$/;
@@ -97,6 +97,7 @@ export class SimulatorStateReader {
     options: StateReadOptions = {},
   ): Promise<ObservedAccountState> {
     const plan = buildStateReadPlan(intent);
+    const created = new Set<string>(createdAddresses(intent));
     const tokensToRead: Address[] = [...plan.tokens];
     for (const token of options.extraTokens ?? []) {
       const normalized = token.toLowerCase() as Address;
@@ -115,7 +116,9 @@ export class SimulatorStateReader {
       const [nativeBalance, nonce, tokens, code] = await Promise.all([
         this.#client.getBalance({ address: plan.account, blockNumber: pinnedBlock }),
         this.#client.getTransactionCount({ address: plan.account, blockNumber: pinnedBlock }),
-        Promise.all(tokensToRead.map((token) => this.#readToken(token, plan.account, pinnedBlock))),
+        Promise.all(tokensToRead.map((token) => created.has(token)
+          ? this.#readCreatedToken(token, plan.account, pinnedBlock, stage)
+          : this.#readToken(token, plan.account, pinnedBlock))),
         Promise.all(plan.codeAddresses.map(async (address) => ({
           address,
           kind: classifyCode(
@@ -141,6 +144,18 @@ export class SimulatorStateReader {
       if (cause instanceof SimulatorError) throw cause;
       throw stateReadError(stage, cause);
     }
+  }
+
+  /** A token this intent deploys holds no balances before it has code: report zero, not "unreadable". */
+  async #readCreatedToken(
+    token: Address,
+    account: Address,
+    blockNumber: bigint,
+    stage: 'before_state' | 'after_state',
+  ): Promise<ObservedTokenState> {
+    const code = classifyCode(await this.#client.getCode({ address: token, blockNumber }), stage);
+    if (code === 'none') return { token, balance: 0n, symbol: null, symbolHidden: false, decimals: null };
+    return this.#readToken(token, account, blockNumber);
   }
 
   async #readToken(

@@ -12,6 +12,7 @@ import {
 } from '../chain-fork.js';
 import { buildEoaSimulationReport } from '../report-adapter.js';
 import { parseIntentForSimulation } from '../request-adapter.js';
+import { runIntentProbe, type IntentCheck } from '../intent-probes.js';
 import { SimulatorError } from '../simulator.errors.js';
 import type { Simulator } from '../simulator.types.js';
 import {
@@ -54,6 +55,8 @@ export interface EoaSimulatorDependencies {
   readonly stateReader: EoaSimulationStateReader;
   readonly executor: EoaSimulationExecutor;
   readonly chainClient: EoaSimulationChainClient;
+  /** Deployed-contract checks (see intent-probes.ts). */
+  readonly intentProbe?: (intent: ExecutionIntent) => Promise<readonly IntentCheck[] | undefined>;
 }
 
 export interface EoaSimulatorOptions {
@@ -67,6 +70,7 @@ interface EoaSimulationFacts {
   readonly after: ObservedAccountState;
   readonly execution: EoaExecutionResult;
   readonly baseFeePerGas: bigint;
+  readonly intentChecks: readonly IntentCheck[] | undefined;
 }
 
 /** Complete EOA simulation pipeline. Policy and approval decisions stay outside. */
@@ -123,7 +127,10 @@ export class EoaSimulator implements Simulator {
           stage: 'after_state',
           ...(extraTokens.length === 0 ? {} : { extraTokens }),
         });
-        return { before, after, execution, baseFeePerGas };
+        const allRan = execution.steps.every((step) => step.status === 'success');
+        // Read-only probes, still inside the snapshot.
+        const intentChecks = allRan ? await this.#dependencies.intentProbe?.(intent) : undefined;
+        return { before, after, execution, baseFeePerGas, intentChecks };
       },
       async () => {
         // A failed initial read cannot mutate chain state; block restoration is sufficient.
@@ -147,6 +154,7 @@ export class EoaSimulator implements Simulator {
       execution: facts.execution,
       stateRestored: true,
       durationMs,
+      ...(facts.intentChecks ? { intentChecks: facts.intentChecks } : {}),
     });
   }
 }
@@ -195,6 +203,7 @@ export function createEoaSimulatorFromViem(
         getChainId: () => clients.publicClient.getChainId(),
         getBlock: (args) => clients.publicClient.getBlock(args),
       },
+      intentProbe: (intent) => runIntentProbe(intent, clients.publicClient),
     },
     {
       ...(options.simulationIdFactory === undefined

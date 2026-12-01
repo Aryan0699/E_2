@@ -18,6 +18,9 @@ const NOTICES: Readonly<Record<string, string>> = {
   recipient_is_delegated: 'The receiver is a wallet that runs code when it receives funds.',
   duplicate_symbol: 'Different tokens in this request use the same symbol (one may be a copy).',
   symbol_hidden: "A token's name looked unusual and was hidden.",
+  contract_created: 'A new contract is created by this request.',
+  created_token: 'You receive tokens from the contract this request creates.',
+  intent_check_failed: 'The contract that would be created does NOT match what you asked for. Do not approve.',
 };
 
 const REASONS: Readonly<Record<string, string>> = {
@@ -35,6 +38,8 @@ const REASONS: Readonly<Record<string, string>> = {
   token_refused: 'The token contract refused the transfer.',
   contract_reverted: 'The contract call reverted.',
   recipient_refused: 'The recipient refused the payment.',
+  contract_call_failed: 'Creating or setting up the contract failed.',
+  intent_check_failed: 'The created contract does not match your request.',
   node_refused: 'The network node refused the transaction.',
   receipt_timeout: 'The simulation timed out waiting for this step.',
   out_of_gas_or_unknown: 'It would fail (out of gas or another reason).',

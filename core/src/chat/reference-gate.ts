@@ -6,6 +6,7 @@
 // Scope is always the chat's owner and chat session, from the verified host, never the model.
 
 import type { MappingFilter, MappingRow, ResolutionScope } from '../repositories/vault/index.js';
+import { LITERAL_FIELDS } from '../contracts/catalog.js';
 import type { ChatScope, ReferenceGate } from './agent-runtime.js';
 
 /** Vault reads the gate needs; VaultRepository satisfies it. */
@@ -18,6 +19,7 @@ const TOKEN = /<([A-Za-z_]+?)([1-9]\d{0,8})>/g;
 const KNOWN_REFERENCE = /^<(?:(?:PlaceholderContactName|PlaceholderName)|Placeholder_(?:Eth_name|Name|Contact_name|Phone_number|Email_id|Public_address|Unclassified_Value|Transaction_hash|Number)|Resolved)[1-9]\d*>$/;
 /** Values this short (or numbers) would mask unrelated text, e.g. every "5" in a tool's output. */
 const MIN_MASK_LENGTH = 6;
+const MIN_WORD_MASK_LENGTH = 3;
 const MAX_ROWS = 10_000;
 const ADDRESS = /^0x[0-9a-f]{40}$/;
 
@@ -29,6 +31,10 @@ function collectStrings(value: unknown, out: string[]): void {
   else if (value && typeof value === 'object') for (const v of Object.values(value)) collectStrings(v, out);
 }
 
+function fail(code: string, message: string): Failure {
+  return { ok: false, code, message };
+}
+
 function replaceStrings(value: unknown, fn: (s: string) => string): unknown {
   if (typeof value === 'string') return fn(value);
   if (Array.isArray(value)) return value.map((v) => replaceStrings(v, fn));
@@ -36,6 +42,22 @@ function replaceStrings(value: unknown, fn: (s: string) => string): unknown {
     return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, replaceStrings(v, fn)]));
   }
   return value;
+}
+
+/** Placeholders that are identities, never text: they must not become a token name. */
+const NEVER_LITERAL: ReadonlySet<string> = new Set(['public_address', 'transaction_hash', 'email_id', 'phone_number']);
+
+function getPath(value: unknown, path: string): unknown {
+  return path.split('.').reduce<unknown>((v, key) => (v && typeof v === 'object' ? (v as Record<string, unknown>)[key] : undefined), value);
+}
+
+function setPath(value: Record<string, unknown>, path: string, next: string): Record<string, unknown> {
+  const [head = '', ...rest] = path.split('.');
+  const child = value[head];
+  return {
+    ...value,
+    [head]: rest.length === 0 ? next : setPath((child && typeof child === 'object' ? child : {}) as Record<string, unknown>, rest.join('.'), next),
+  };
 }
 
 const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -62,8 +84,27 @@ export function createReferenceGate(deps: {
   const { vault } = deps;
 
   return {
-    async resolveArgs(args, scope) {
-      if (!args) return { ok: true, args };
+    async resolveArgs(rawArgs: Record<string, unknown> | null, scope: ChatScope, toolName?: string) {
+      if (!rawArgs) return { ok: true, args: rawArgs };
+      let args: Record<string, unknown> = rawArgs;
+      // Literal text fields (a contract's name/symbol): a placeholder becomes the exact words the user typed,
+      // never an identity lookup. Without those words saved, the user is asked to type the name again.
+      for (const path of (toolName ? LITERAL_FIELDS[toolName] : undefined) ?? []) {
+        const text = getPath(args, path);
+        if (typeof text !== 'string') continue;
+        const names = [...new Set([...text.matchAll(TOKEN)].map((m) => m[0]))];
+        if (names.length === 0) continue;
+        const literalRows = vault.findMappingsByName({ userId: scope.userId, sessionId: scope.chatSessionId, source: 'USER' }, names);
+        const byName = new Map(literalRows.map((row) => [row.placeholder_name, row]));
+        for (const name of names) {
+          const row = byName.get(name);
+          if (row && NEVER_LITERAL.has(row.tag)) {
+            return fail('LITERAL_FIELD_REJECTED', 'An address, email, phone number or transaction hash cannot be used as a contract name or symbol.');
+          }
+          if (!row?.display_value) return fail('LITERAL_VALUE_UNAVAILABLE', `${name} cannot be used as text here; ask the user to type the name again.`);
+        }
+        args = setPath(args, path, text.replace(TOKEN, (token) => byName.get(token)?.display_value ?? token));
+      }
       const strings: string[] = [];
       collectStrings(args, strings);
       const tokens = new Set(strings.flatMap((s) => [...s.matchAll(TOKEN)].map((m) => m[0])));
@@ -74,11 +115,18 @@ export function createReferenceGate(deps: {
         ...vault.findMappingsByName({ userId: scope.userId, sessionId: scope.chatSessionId, source: 'USER' }, vaultNames),
         ...vault.findMappingsByName({ userId: scope.userId, sessionId: scope.chatSessionId, source: 'EXTERNAL' }, vaultNames),
       ] : [];
+      // Contract tools take no contact as an address: a name in their text fields (description, quotes, requirements)
+      // is the user's own wording, e.g. what a DAO is called. It must never send the model to the phonebook.
+      const proseTool = toolName !== undefined && toolName in LITERAL_FIELDS;
+      const words = new Map<string, string>();
       const valueOf = new Map(rows.map((row) => [row.placeholder_name, row.placeholder_value]));
       for (const token of vaultNames) {
         if (!valueOf.has(token)) return fail('REFERENCE_NOT_FOUND', `${token} is not a known reference in this chat.`);
-        if (rows.find((row) => row.placeholder_name === token)?.tag === 'contact_name') {
-          return fail('CONTACT_NEEDS_RESOLUTION', `${token} is a contact name. Call resolve to look it up in the phonebook first.`);
+        const row = rows.find((candidate) => candidate.placeholder_name === token);
+        if (row?.tag === 'contact_name') {
+          if (!proseTool) return fail('CONTACT_NEEDS_RESOLUTION', `${token} is a contact name. Call resolve to look it up in the phonebook first.`);
+          if (!row.display_value) return fail('LITERAL_VALUE_UNAVAILABLE', `${token} cannot be used as text here; ask the user to type the name again.`);
+          words.set(token, row.display_value);
         }
         if (rows.find((row) => row.placeholder_name === token)?.tag === 'person_name') {
           return fail('NAME_NEEDS_INPUT', `${token} is a detected name, not a saved contact. Ask the user for an ENS name or wallet address.`);
@@ -88,7 +136,7 @@ export function createReferenceGate(deps: {
         }
       }
       const realArgs = replaceStrings(args, (s) =>
-        s.replace(TOKEN, (token) => valueOf.get(token) ?? token),
+        s.replace(TOKEN, (token) => words.get(token) ?? valueOf.get(token) ?? token),
       ) as Record<string, unknown>;
       return { ok: true, args: realArgs };
     },
@@ -106,13 +154,19 @@ export function createReferenceGate(deps: {
       const bare = new Map<string, string>();
       for (const [value, name] of placeholderOf) if (ADDRESS.test(value)) bare.set(value.slice(2), name);
       const values = [...placeholderOf.keys()].filter((v) => v.length >= MIN_MASK_LENGTH);
+      // REDACTION (disabled for now): short private values (e.g. a 4-letter name) masked as whole words too.
+      // Re-enable by using `short` instead of [] below.
+      // const short = [...placeholderOf.keys()].filter((v) => v.length >= MIN_WORD_MASK_LENGTH && v.length < MIN_MASK_LENGTH);
+      const short: string[] = [];
+      void MIN_WORD_MASK_LENGTH;
       const alternatives = [
         ...values.map((v) => ({ v, src: escapeRegExp(v) })),
+        ...short.map((v) => ({ v, src: `(?<![\\p{L}\\p{N}_])${escapeRegExp(v)}(?![\\p{L}\\p{N}_])` })),
         ...[...bare.keys()].map((v) => ({ v, src: `(?<=0{24})${v}|(?<![0-9a-f])${v}(?![0-9a-f])` })),
       ].sort((a, b) => b.v.length - a.v.length);
       if (alternatives.length === 0) return text;
       // Case-insensitive: addresses come back checksummed or lowercased.
-      const pattern = new RegExp(alternatives.map((a) => a.src).join('|'), 'gi');
+      const pattern = new RegExp(alternatives.map((a) => a.src).join('|'), 'giu');
       return text.replace(pattern, (match) => {
         const key = match.toLowerCase();
         return placeholderOf.get(key) ?? bare.get(key) ?? match;
@@ -120,8 +174,3 @@ export function createReferenceGate(deps: {
     },
   };
 }
-
-function fail(code: string, message: string): Failure {
-  return { ok: false, code, message };
-}
-

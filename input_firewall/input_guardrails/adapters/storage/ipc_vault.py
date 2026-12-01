@@ -16,6 +16,7 @@ from input_guardrails.core.exceptions import GuardrailError
 from input_guardrails.core.types import Mapping, MappingIdentity
 from input_guardrails.ipc.channel import ChannelClosed, StdioChannel
 
+_MAX_DISPLAY_CHARS = 256
 _CODE = re.compile(r'[A-Z0-9_]{1,64}')
 _PLACEHOLDER = {
     category: re.compile(r'<' + re.escape(prefix) + r'[1-9]\d*>')
@@ -32,7 +33,8 @@ class IpcVault:
         self._timeout = timeout_seconds
         self._closed = False
 
-    def resolve(self, identities: list[MappingIdentity]) -> dict[MappingIdentity, Mapping]:
+    def resolve(self, identities: list[MappingIdentity], *,
+                display_values: dict[MappingIdentity, str] | None = None) -> dict[MappingIdentity, Mapping]:
         if self._closed:
             raise GuardrailError('VAULT_CLOSED')
         if len(set(identities)) != len(identities):
@@ -43,15 +45,23 @@ class IpcVault:
         if len(scope) != 1:
             raise GuardrailError('MAPPING_SCOPE_MISMATCH')
 
-        payload = [{
-            'user_id': i.user_id,
-            'session_id': i.session_id,
-            'prompt_id': i.prompt_id,
-            'source': i.source.value,
-            'category': Category(i.category).value,
-            'normalized_value': i.normalized_value,
-            'wallet_address': i.wallet_address,
-        } for i in identities]
+        payload = []
+        for i in identities:
+            item = {
+                'user_id': i.user_id,
+                'session_id': i.session_id,
+                'prompt_id': i.prompt_id,
+                'source': i.source.value,
+                'category': Category(i.category).value,
+                'normalized_value': i.normalized_value,
+                'wallet_address': i.wallet_address,
+            }
+            # The exact words the user typed. Core accepts at most 256 characters; a longer value is simply not
+            # kept, and the literal-field check then asks the user to type the name again.
+            text = (display_values or {}).get(i)
+            if text and len(text) <= 256:
+                item['display_value'] = text
+            payload.append(item)
         started = monotonic()
         logger.info('vault.resolve request', extra={'fields': {'identity_count': len(payload)}})
         try:

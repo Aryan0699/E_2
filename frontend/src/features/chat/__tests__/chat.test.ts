@@ -220,7 +220,7 @@ test("chat.send streams progress and ends with the answer (warning first if the 
   const sending = backend.send("c1", "balance?", { signal: new AbortController().signal, onProgress: (l) => labels.push(l) });
   const s = await connect();
   const req = s.last("chat.send");
-  assert.deepEqual(req.payload, { chatSessionId: "c1", text: "balance?", executionMode: "wallet" });
+  assert.deepEqual(req.payload, { chatSessionId: "c1", text: "balance?", executionMode: "wallet", contractMode: false });
   for (const m of [
     { type: "chat.accepted", turnId: "t", advancedMode: true },
     { type: "chat.status", turnId: "t", event: { type: "firewall" } },
@@ -252,7 +252,7 @@ test('Autopay requires explicit opt-in for each request and reports its ticket m
     const manual = backend.send('c1', 'send normally', { signal });
     const socket = await connect();
     const first = socket.last('chat.send');
-    assert.deepEqual(first.payload, { chatSessionId: 'c1', text: 'send normally', executionMode: 'wallet' });
+    assert.deepEqual(first.payload, { chatSessionId: 'c1', text: 'send normally', executionMode: 'wallet', contractMode: false });
     socket.receive({ type: 'chat.answer', replyTo: first.id, text: 'Done' });
     await manual;
 
@@ -261,7 +261,7 @@ test('Autopay requires explicit opt-in for each request and reports its ticket m
     });
     await tick();
     const second = socket.last('chat.send');
-    assert.deepEqual(second.payload, { chatSessionId: 'c1', text: 'send automatically', executionMode: 'autopay', autopaySessionId: token });
+    assert.deepEqual(second.payload, { chatSessionId: 'c1', text: 'send automatically', executionMode: 'autopay', contractMode: false, autopaySessionId: token });
     socket.receive({ type: 'chat.status', replyTo: second.id, event: { type: 'ticket_ready', ticketId: 'ticket-auto', executionMode: 'autopay' } });
     socket.receive({ type: 'chat.answer', replyTo: second.id, text: 'Sent through Autopay' });
     await automatic;
@@ -509,7 +509,7 @@ test('a clarification with multiple attachments preserves workflow metadata in t
   const sending = backend.send('chat-id', 'Use these details', { signal: new AbortController().signal, uploadIds });
   await tick();
   const request = socket.last('chat.send');
-  assert.deepEqual(request.payload, { chatSessionId: 'chat-id', text: 'Use these details', executionMode: 'wallet', uploadIds, workflowReply });
+  assert.deepEqual(request.payload, { chatSessionId: 'chat-id', text: 'Use these details', executionMode: 'wallet', contractMode: false, uploadIds, workflowReply });
   socket.receive({ type: 'chat.answer', replyTo: request.id, text: 'The transfer is ready for wallet confirmation.' });
   assert.deepEqual((await sending)[1]!.content, [{ kind: 'text', text: 'The transfer is ready for wallet confirmation.' }]);
   stop(); chat.close();

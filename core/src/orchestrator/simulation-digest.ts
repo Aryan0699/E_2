@@ -1,7 +1,7 @@
 import type { SimulationReport } from '../simulator/index.js';
 import { safeCount, safeReasonCode } from './orchestrator.result.js';
 
-const STEP_KINDS = ['native_transfer', 'erc20_transfer', 'contract_call'] as const;
+const STEP_KINDS = ['native_transfer', 'erc20_transfer', 'contract_deploy', 'contract_setup', 'contract_call'] as const;
 const STEP_STATUSES = ['success', 'reverted', 'rejected', 'not_run'] as const;
 
 /**

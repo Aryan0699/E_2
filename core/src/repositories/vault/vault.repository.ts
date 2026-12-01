@@ -38,8 +38,8 @@ export class VaultRepository {
     if (!db.readonly) {
       this.#insertMapping = db.prepare(
         `INSERT INTO ${PLACEHOLDER_TABLE}
-         (user_id, session_id, wallet_address, source, placeholder, value)
-         VALUES (?,?,?,?,?,?)`,
+         (user_id, session_id, wallet_address, source, placeholder, value, display_value)
+         VALUES (?,?,?,?,?,?,?)`,
       );
       this.#getCounter = db.prepare(
         `SELECT next_index FROM ${COUNTER_TABLE}
@@ -113,6 +113,7 @@ export class VaultRepository {
       identity.source,
       placeholderName,
       identity.normalizedValue,
+      identity.source === 'EXTERNAL' ? null : (identity.displayValue ?? null),
     );
     return { placeholderName, placeholderValue: identity.normalizedValue, createdAt: now, reused: false };
   }
@@ -181,14 +182,14 @@ export class VaultRepository {
   /** Save a phonebook address under the next public-address name in one transaction. */
   addPhonebookAddress(scope: ResolutionScope, walletAddress: string, address: string): string {
     if (!scope.userId?.trim() || !scope.sessionId?.trim() || scope.source !== 'USER' ||
-        !/^0x[0-9a-fA-F]{40}$/.test(walletAddress) || !/^0x[0-9a-fA-F]{40}$/.test(address)) {
+      !/^0x[0-9a-fA-F]{40}$/.test(walletAddress) || !/^0x[0-9a-fA-F]{40}$/.test(address)) {
       throw new VaultError('INVALID_MAPPING_IDENTITY');
     }
     try {
       return this.#db.transaction(() => {
         const index = this.#nextIndex(scope, 'public_address');
         const name = `<${PLACEHOLDER_PREFIX.public_address}${index}>`;
-        this.#insertMapping!.run(scope.userId, scope.sessionId, walletAddress.toLowerCase(), scope.source, name, address.toLowerCase());
+        this.#insertMapping!.run(scope.userId, scope.sessionId, walletAddress.toLowerCase(), scope.source, name, address.toLowerCase(), null);
         return name;
       }).immediate();
     } catch (cause) {
@@ -212,7 +213,7 @@ export class VaultRepository {
       const placeholderName = this.#db.transaction(() => {
         const index = this.#nextIndex(scope, 'number');
         const name = `<${PLACEHOLDER_PREFIX.number}${index}>`;
-        this.#insertMapping!.run(scope.userId, scope.sessionId, null, scope.source, name, value);
+        this.#insertMapping!.run(scope.userId, scope.sessionId, null, scope.source, name, value, null);
         return name;
       }).immediate();
       this.#logger.info({ category: 'number', placeholderName }, 'number placeholder committed');
@@ -295,7 +296,7 @@ export class VaultRepository {
       wallet_address: filter.walletAddress?.toLowerCase(),
     });
     return this.#query(
-      `SELECT rowid AS id, user_id, session_id, wallet_address, source, placeholder, value
+      `SELECT rowid AS id, user_id, session_id, wallet_address, source, placeholder, value, display_value
        FROM ${PLACEHOLDER_TABLE} ${clause} ORDER BY rowid LIMIT ?`,
       [...params, filter.limit],
     ).map(toMappingRow);
@@ -307,7 +308,7 @@ export class VaultRepository {
     if (unique.length === 0) return [];
     if (unique.length > 512) throw new VaultError('VAULT_QUERY_FAILED');
     return this.#query(
-      `SELECT rowid AS id, user_id, session_id, wallet_address, source, placeholder, value
+      `SELECT rowid AS id, user_id, session_id, wallet_address, source, placeholder, value, display_value
        FROM ${PLACEHOLDER_TABLE}
        WHERE user_id=? AND session_id=? AND source=?
          AND placeholder IN (${unique.map(() => '?').join(',')}) ORDER BY rowid`,
@@ -370,6 +371,7 @@ function toMappingRow(raw: Record<string, unknown>): MappingRow {
     source: raw['source'] === 'EXTERNAL' ? 'EXTERNAL' : 'USER',
     placeholder_name: name,
     placeholder_value: String(raw['value']),
+    display_value: raw['display_value'] == null ? null : String(raw['display_value']),
     tag: /^<Resolved[1-9]\d*>$/.test(name)
       ? (/^0x[0-9a-fA-F]{40}$/.test(String(raw['value'])) ? 'public_address' : 'number')
       : categoryForPlaceholder(name),

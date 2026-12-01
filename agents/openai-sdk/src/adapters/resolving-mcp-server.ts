@@ -18,6 +18,10 @@ const HOST_KEY = "__wallet_agent_host";
 /** The _meta key core's tool server reads (core/src/mcp/host_context.ts). Keep the two in sync. */
 export const HOST_META_KEY = "wallet-agent/host";
 
+/** Argument the host (never the model) fills for contract tools; see core/src/mcp/mcp_tools/build_contract.ts. */
+const HOST_ARG = "_host";
+const HOST_SCOPED_TOOLS: ReadonlySet<string> = new Set(["build_standard_contract", "build_custom_contract"]);
+
 /**
  * Tools that resolve placeholders themselves (resolve, to_base_units and reference_calculator accept references,
  * not their raw values). The gate must NOT rewrite their
@@ -100,6 +104,15 @@ function relaxSchema(schema: unknown): unknown {
   return out;
 }
 
+/** The model never sees the host-only argument. */
+function hideHostArg(schema: unknown): unknown {
+  if (!schema || typeof schema !== "object") return schema;
+  const s = schema as { properties?: Record<string, unknown>; required?: string[] };
+  if (!s.properties || !(HOST_ARG in s.properties)) return schema;
+  const { [HOST_ARG]: _hidden, ...properties } = s.properties;
+  return { ...s, properties, ...(s.required ? { required: s.required.filter((k) => k !== HOST_ARG) } : {}) };
+}
+
 const INTEGER = /^-?\d+$/;
 const DECIMAL = /^-?\d+(\.\d+)?$/;
 
@@ -155,7 +168,7 @@ export function withReferenceGate(inner: MCPServer, gate: ReferenceGate): MCPSer
     async listTools(): Promise<McpTool[]> {
       const tools = await inner.listTools();
       for (const t of tools) schemas.set(t.name, t.inputSchema);
-      return tools.map((t) => ({ ...t, inputSchema: relaxSchema(t.inputSchema) as McpTool["inputSchema"] }));
+      return tools.map((t) => ({ ...t, inputSchema: hideHostArg(relaxSchema(t.inputSchema)) as McpTool["inputSchema"] }));
     },
 
     async callTool(toolName, args, meta, options): Promise<ToolContent> {
@@ -163,20 +176,28 @@ export function withReferenceGate(inner: MCPServer, gate: ReferenceGate): MCPSer
       // Not called from a chat turn (e.g. the CLI): no references to resolve.
       if (!scope) return inner.callTool(toolName, args, meta, options);
 
+      // Never accept a host field from the model.
+      const modelArgs = args ? Object.fromEntries(Object.entries(args).filter(([key]) => key !== HOST_ARG)) : args;
+
       let content: ToolContent;
       if (SELF_RESOLVING_TOOLS.has(toolName)) {
         // Placeholders stay as-is: the tool resolves them through the same gate itself, for the caller that
         // withHostMeta sends in _meta.
-        content = await inner.callTool(toolName, args, meta, options);
+        content = await inner.callTool(toolName, modelArgs, meta, options);
       } else {
-        const resolved = await gate.resolveArgs(args, scope);
+        const resolved = await gate.resolveArgs(modelArgs, scope, toolName);
         if (!resolved.ok) {
           // Same shape as core's tool errors, so the model reads it like any other tool failure.
           return [{ type: "text", text: JSON.stringify({ error: { code: resolved.code, message: resolved.message } }) }] as ToolContent;
         }
         // The private host meta goes on to the inner server (withHostMeta), which sends only the caller's identity.
         const args_ = coerceNumbers(resolved.args, await schemaOf(toolName)) as typeof resolved.args;
-        content = await inner.callTool(toolName, args_, meta, options);
+        // Contract tools check the request against the user's own words: they get the chat scope and the args as the
+        // model wrote them (placeholders intact), both from this trusted host.
+        const callArgs = HOST_SCOPED_TOOLS.has(toolName) && args_
+          ? { ...args_, [HOST_ARG]: { userId: scope.userId, chatSessionId: scope.chatSessionId, unresolvedArgs: modelArgs } }
+          : args_;
+        content = await inner.callTool(toolName, callArgs, meta, options);
       }
       return Promise.all(
         content.map(async (item) =>

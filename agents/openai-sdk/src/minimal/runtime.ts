@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
 import type { ChatAgentRuntime, ChatHost, ChatTurn } from "../../../../core/src/chat/agent-runtime.js";
 import type { Clarification, StateStore } from "../ports/state-store.js";
-import type { WalletAgent, WalletResult } from "./agent.js";
+import { DEPLOY_QUESTION, type WalletAgent, type WalletResult } from "./agent.js";
+import { classifyDeployAnswer, DEPLOY_NO, DEPLOY_YES } from "./deploy-answer.js";
 import { errorFields, flowLog } from "../flow-log.js";
 
 // Persist a runtime/context marker in existing plan_json. No synthetic plan steps or new tables.
@@ -57,7 +58,11 @@ export function createMinimalRuntime(opts: {
           runId = waiting.runId;
           request = waiting.userMessage;
           questionsAsked = waiting.questionsAsked;
-          clarifications = [...waiting.clarifications, { kind: "planner_question", stepId: null, question: waiting.question, answer: text }];
+          // The deploy question: any synonym of yes/no is recorded as the canonical answer, so the model and the intent
+          // reviewer both see an unambiguous "yes, deploy" (or "no").
+          const deployAnswer = waiting.question.includes(DEPLOY_QUESTION) ? classifyDeployAnswer(text) : null;
+          const answer = deployAnswer === "yes" ? DEPLOY_YES : deployAnswer === "no" ? DEPLOY_NO : text;
+          clarifications = [...waiting.clarifications, { kind: "planner_question", stepId: null, question: waiting.question, answer }];
           store.saveClarifications(runId, clarifications);
           options.onEvent({ type: "resumed" });
           flowLog("minimal-wallet", host, "run.resumed", { run: runId.slice(0, 8), clarifications: clarifications.length });
@@ -71,12 +76,14 @@ export function createMinimalRuntime(opts: {
         flowLog("minimal-wallet", host, "run.result", { run: runId.slice(0, 8), status: result.status });
         if (options.signal.aborted) return finish(sessionId, runId, { status: "cancelled", text: "Stopped. Check Activity before retrying any transaction." }, host.turnId);
         if (result.status !== "waiting") return finish(sessionId, runId, result, host.turnId);
-        if (questionsAsked >= opts.clarify.maxQuestions) return finish(sessionId, runId, {
-          status: "cancelled", text: "More information is needed. Please send a new request with the recipient, asset, amount, and chain where relevant.",
+        if (!result.deployQuestion && questionsAsked >= opts.clarify.maxQuestions) return finish(sessionId, runId, {
+          // Asked the maximum number of questions and the last answer still was not enough: say so plainly.
+          status: "failed", text: `I couldn't gather enough information to complete this request after ${opts.clarify.maxQuestions} questions, so nothing was built or sent. Please send a new request that includes everything at once (for a contract: who can do what, where funds go, amounts and any time limits; for a payment: recipient, asset, amount and chain).`,
         }, host.turnId);
         store.setWaiting(runId, {
           kind: "planner_question", stepId: null, question: result.text,
-          questionsAsked: questionsAsked + 1, reaskCount: 0, clarifications,
+          // The deploy question is not a clarification: it does not use up one of the allowed questions.
+          questionsAsked: questionsAsked + (result.deployQuestion ? 0 : 1), reaskCount: 0, clarifications,
         });
         store.appendMessage(sessionId, "assistant", result.text, runId, host.turnId);
         flowLog("minimal-wallet", host, "question.saved", { questions: questionsAsked + 1 });

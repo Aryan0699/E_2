@@ -161,7 +161,7 @@ export function toPolicyTask(intent: ExecutionIntent, stepIndex: number): Policy
       ...(tagged.approvals?.length ? { approvals: tagged.approvals } : {}),
     };
   }
-  if (step.kind === 'native_transfer') {
+  if (step.kind === 'native_transfer' || step.kind === 'contract_deploy' || step.kind === 'contract_setup') {
     return { ...common, recipient: step.to, asset: { kind: 'native' }, amount: step.value };
   }
   if (step.kind === 'erc20_transfer') {

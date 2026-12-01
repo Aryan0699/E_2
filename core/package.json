@@ -28,12 +28,18 @@
     "mcp:check": "node --env-file-if-exists=.env --import tsx scripts/check-mcp.ts",
     "test:blocked-manual": "node --env-file-if-exists=.env --import tsx scripts/test-blocked-contacts.ts",
     "auth:token": "node --import tsx scripts/get-session-token.ts",
-    "aborts:list": "node --env-file-if-exists=.env --import tsx scripts/list-aborts.ts"
+    "aborts:list": "node --env-file-if-exists=.env --import tsx scripts/list-aborts.ts",
+    "eval:contracts": "node --env-file-if-exists=.env --import tsx scripts/contract-routing-eval.ts",
+    "test:contracts-e2e": "RUN_SIMULATOR_E2E=1 node --env-file-if-exists=.env --import tsx --test \"test/integration/contracts/*.test.ts\"",
+    "eval:rag": "node --env-file-if-exists=.env --import tsx scripts/contract-rag-eval.ts"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.2",
     "@mozilla/readability": "^0.6.0",
     "@napi-rs/keyring": "^2.1.2",
+    "@openzeppelin/contracts": "5.7.0",
+    "@openzeppelin/contracts-upgradeable": "5.7.0",
+    "@openzeppelin/wizard": "0.10.17",
     "better-sqlite3-multiple-ciphers": "^13.1.1",
     "cors": "^2.8.6",
     "crawlee": "3.18.2",
@@ -42,6 +48,7 @@
     "pdfjs-dist": "^6.5.438",
     "pino": "^10.4.0",
     "playwright": "^1.65.1",
+    "solc": "0.8.39",
     "viem": "2.57.19",
     "ws": "^8.23.0",
     "zod": "^4.6.7"

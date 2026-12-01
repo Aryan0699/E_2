@@ -1,4 +1,4 @@
-import { decodeFunctionData, encodeFunctionData, erc20Abi, formatUnits, getAddress, isAddressEqual, maxUint256, parseAbi } from 'viem';
+import { decodeFunctionData, encodeFunctionData, erc20Abi, formatUnits, getAddress, isAddressEqual, maxUint256, parseAbi, getContractAddress } from 'viem';
 
 import type { Hex, SimulationSummary, TokenChange, TransactionRequest } from './types.js';
 
@@ -48,7 +48,12 @@ export type RequestDescription =
   | { readonly kind: 'token_approval'; readonly token: string; readonly spender: string; readonly amount: string; readonly symbol: string | null; readonly unlimited: boolean }
   | { readonly kind: 'token_swap'; readonly to: string; readonly recipient: string; readonly tokenIn: string; readonly tokenOut: string; readonly amount: string; readonly inputSymbol: string | null; readonly minimumOutput: string; readonly outputSymbol: string | null }
   | { readonly kind: 'weth_deposit' | 'weth_withdraw'; readonly amount: string }
-  | { readonly kind: 'contract_call'; readonly to: string; readonly amount: string; readonly selector: string };
+  | { readonly kind: 'contract_call'; readonly to: string; readonly amount: string; readonly selector: string }
+  /** A call to the CREATE2 factory: the address is computed here from the request's own bytes. */
+  | { readonly kind: 'contract_deploy'; readonly creates: string; readonly amount: string };
+
+/** The deterministic CREATE2 deployment proxy core deploys every contract through. */
+const CREATE2_FACTORY = '0x4e59b44847b379578588920ca78fbf26c0b4956c';
 
 // Matches the chain/address pair in the application's token registry.
 const MAINNET_WETH = '0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2';
@@ -60,6 +65,12 @@ export function describeRequest(request: TransactionRequest, simulation: Simulat
   const native = `${formatUnits(value, 18)} ETH`;
   const to = getAddress(request.to);
   if (request.data === '0x') return { kind: 'native_transfer', to, amount: native };
+  if (request.to.toLowerCase() === CREATE2_FACTORY && /^0x[0-9a-fA-F]{66,}$/.test(request.data)) {
+    const creates = getContractAddress({
+      opcode: 'CREATE2', from: CREATE2_FACTORY, salt: `0x${request.data.slice(2, 66)}`, bytecode: `0x${request.data.slice(66)}`,
+    });
+    return { kind: 'contract_deploy', creates, amount: native };
+  }
   const unknown: RequestDescription = { kind: 'contract_call', to, amount: native, selector: request.data.slice(0, 10) };
   try {
     const decoded = decodeFunctionData({ abi: reviewAbi, data: request.data as Hex });

@@ -1,0 +1,9 @@
+.venv/
+__pycache__/
+.pytest_cache/
+artifacts/
+data/index/
+data/processed/
+data/manifests/*.json
+tools/
+.env

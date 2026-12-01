@@ -286,6 +286,11 @@ export function ExecutionPanel({
               ))}
             </ul>
           )}
+          {simulation.simulation.intentChecks && simulation.simulation.intentChecks.length > 0 && (
+            simulation.simulation.intentChecks.every((check) => check.passed)
+              ? <p className="notice">{simulation.simulation.intentChecks.length} intent tests passed: checked that the deployed contract is in accordance with what you asked for.</p>
+              : <p className="warn">{simulation.simulation.intentChecks.filter((c) => c.passed).length} of {simulation.simulation.intentChecks.length} intent tests passed. The deployed contract is NOT in accordance with what you asked for: {simulation.simulation.intentChecks.filter((c) => !c.passed).map((c) => c.id).join(', ')}.</p>
+          )}
           {balanceIncomplete && (
             <details className="notice warn review-warnings">
               <summary>Balance verification incomplete</summary>
@@ -464,5 +469,7 @@ export function heroFor(description: RequestDescription | undefined, count: numb
       return { verb: 'Unwrapping', amount: compactAmount(description.amount) };
     case 'contract_call':
       return { verb: 'Contract call', amount: compactAmount(description.amount), to: description.to, toRow: 'Contract' };
+    case 'contract_deploy':
+      return { verb: 'Deploying a contract', amount: compactAmount(description.amount), to: description.creates, toLabel: 'At', toRow: 'New contract' };
   }
 }

@@ -30,6 +30,7 @@ export function describeStep(description: RequestDescription): string {
     case 'token_transfer': return `Send ${description.amount} ${description.symbol ?? 'token'} to ${shortAddress(description.to)}`;
     case 'native_transfer': return `Send ${description.amount} to ${shortAddress(description.to)}`;
     case 'contract_call': return `Contract call to ${shortAddress(description.to)}, value ${description.amount}`;
+    case 'contract_deploy': return `Deploy a new contract at ${shortAddress(description.creates)}${description.amount !== '0 ETH' ? `, value ${description.amount}` : ''}`;
   }
 }
 
@@ -66,7 +67,7 @@ export function SimulationPreview({ simulationId, token }: { simulationId: strin
   const total = preview.simulation?.total;
 
   return (
-    <section className="panel tx-panel tx-panel-card prepared-card">
+    <section className="panel tx-panel tx-panel-card prepared-card simulation-preview" style={{ maxWidth: '100%', overflowWrap: 'anywhere' }}>
       <header className="tx-card-header">
         <div className="tx-card-top">
           <span className="tx-card-icon prepared" aria-hidden><FlaskConical size={18} /></span>
@@ -115,7 +116,7 @@ export function SimulationPreview({ simulationId, token }: { simulationId: strin
       {steps.some(({ item }) => item.data !== '0x') && (
         <details className="prepared-calldata">
           <summary>Call data</summary>
-          {steps.filter(({ item }) => item.data !== '0x').map(({ item }) => <code key={item.position} className="wrap">{item.data}</code>)}
+          {steps.filter(({ item }) => item.data !== '0x').map(({ item }) => <code key={item.position} className="wrap" style={{ display: 'block', wordBreak: 'break-all', whiteSpace: 'pre-wrap', maxHeight: '12rem', overflow: 'auto' }}>{item.data}</code>)}
         </details>
       )}
 

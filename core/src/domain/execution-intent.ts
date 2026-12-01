@@ -1,4 +1,4 @@
-import { keccak256, stringToHex } from 'viem';
+import { getContractAddress, keccak256, stringToHex, type Hex } from 'viem';
 import { z } from 'zod';
 import { CallAnnotationsSchema, decodeAnnotatedCall } from './call-annotations.js';
 
@@ -60,6 +60,32 @@ export const Erc20TransferStepSchema = z.object({
   ...OptionalTransactionFields,
 }).strict();
 
+/**
+ * The deterministic CREATE2 deployment proxy (same address on every chain that has it). Contract deployments only
+ * ever call this address; the server builds their data from a stored artifact, never from model input.
+ */
+export const CREATE2_FACTORY_ADDRESS = '0x4e59b44847b379578588920ca78fbf26c0b4956c';
+/** keccak256 of the factory's runtime code, checked on-chain before a deploy is simulated. */
+export const CREATE2_FACTORY_CODE_HASH = '0x2fa86add0aed31f33a762c9d88e807c475bd51d0f52bd0955754b2608f7e4989';
+
+export const ContractDeployStepSchema = z.object({
+  kind: z.literal('contract_deploy'),
+  to: AddressSchema.refine((a) => a.toLowerCase() === CREATE2_FACTORY_ADDRESS, 'contract_deploy must call the CREATE2 factory'),
+  value: UintStringSchema,
+  /** 32-byte salt followed by the creation code. */
+  data: z.string().max(200_000).regex(/^0x[0-9a-fA-F]{64}(?:[0-9a-fA-F]{2})+$/, 'Expected salt + creation code'),
+  ...OptionalTransactionFields,
+}).strict();
+
+/** A setup call (e.g. role wiring) into a contract created by an earlier step of the SAME intent, never elsewhere. */
+export const ContractSetupStepSchema = z.object({
+  kind: z.literal('contract_setup'),
+  to: AddressSchema,
+  value: z.literal('0'),
+  data: z.string().max(20_000).regex(/^0x[0-9a-fA-F]{8}(?:[0-9a-fA-F]{2})*$/, 'Expected calldata'),
+  ...OptionalTransactionFields,
+}).strict();
+
 /** Raw call to an existing address, including payable and fallback calls. Not a contract deployment. */
 export const ContractCallStepSchema = z.object({
   kind: z.literal('contract_call'),
@@ -74,7 +100,19 @@ export const ExecutionStepSchema = z.discriminatedUnion('kind', [
   NativeTransferStepSchema,
   Erc20TransferStepSchema,
   ContractCallStepSchema,
+  ContractDeployStepSchema,
+  ContractSetupStepSchema,
 ]);
+
+/** Address a contract_deploy step creates (CREATE2 through the factory), lower-case. */
+export function deployedAddress(step: { readonly to: string; readonly data: string }): string {
+  return getContractAddress({
+    opcode: 'CREATE2',
+    from: step.to as Hex,
+    salt: `0x${step.data.slice(2, 66)}` as Hex,
+    bytecode: `0x${step.data.slice(66)}` as Hex,
+  }).toLowerCase();
+}
 
 export const ExecutionIntentSchema = z.object({
   version: z.literal('1'),
@@ -104,6 +142,14 @@ export const ExecutionIntentSchema = z.object({
     return;
   }
 
+  const created = new Set<string>();
+  intent.steps.forEach((step, index) => {
+    if (step.kind === 'contract_deploy') created.add(deployedAddress(step));
+    if (step.kind === 'contract_setup' && !created.has(step.to.toLowerCase())) {
+      ctx.addIssue({ code: 'custom', path: ['steps', index, 'to'], message: 'contract_setup may only call a contract created earlier in this intent' });
+    }
+  });
+
   for (let index = 1; index < intent.steps.length; index += 1) {
     const previous = intent.steps[index - 1];
     const current = intent.steps[index];
@@ -122,6 +168,8 @@ export type ExecutionAccount = z.infer<typeof ExecutionAccountSchema>;
 export type ExecutionFees = z.infer<typeof ExecutionFeesSchema>;
 export type NativeTransferStep = z.infer<typeof NativeTransferStepSchema>;
 export type Erc20TransferStep = z.infer<typeof Erc20TransferStepSchema>;
+export type ContractDeployStep = z.infer<typeof ContractDeployStepSchema>;
+export type ContractSetupStep = z.infer<typeof ContractSetupStepSchema>;
 export type ContractCallStep = z.infer<typeof ContractCallStepSchema>;
 export type ExecutionStep = z.infer<typeof ExecutionStepSchema>;
 export type ExecutionIntent = z.infer<typeof ExecutionIntentSchema>;

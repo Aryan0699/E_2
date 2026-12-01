@@ -1,6 +1,8 @@
 import { simulationRoutes } from './routes/simulation.routes.js';
 import { portfolioRoutes } from './routes/portfolio.routes.js';
 import { chatTrace } from '../chat/chat-trace.js';
+import { contractAnalyzeRoutes, contractDeployRoutes, contractsRoutes } from './routes/contracts.routes.js';
+import type { PlaceholderSource } from '../chat/rehydrate.js';
 import cors from 'cors';
 import express, { type Express } from 'express';
 import type { Auth } from '../auth.js';
@@ -34,6 +36,8 @@ import { chatHistoryRepository } from '../repositories/chat-history.repository.j
 export interface AppDeps {
   readonly auth: Auth;
   readonly firewall: InputFirewall;
+  /** Vault reads for putting real values back into analyzer summaries (firewall placeholders). */
+  readonly vault?: PlaceholderSource;
   readonly sockets: SessionSockets;
   readonly uploads: UploadStore;
   readonly assertUploadChatOwner?: (chatSessionId: string, userId: string) => void;
@@ -100,9 +104,14 @@ export function createApp(deps: AppDeps): Express {
 
   // JSON bodies are small (login is the largest); chat text goes over the WebSocket.
   // Only parses Content-Type: application/json, so file uploads pass through untouched.
+  // User-supplied contract code: its own larger body limit, so it is mounted before the app-wide parser.
+  app.use('/contracts/analyze', contractAnalyzeRoutes(deps.auth, deps.vault ? { firewall: deps.firewall, vault: deps.vault } : undefined));
+  app.use('/contracts/deploy', contractDeployRoutes(deps.auth, deps.vault ? { firewall: deps.firewall, vault: deps.vault } : undefined));
   app.use(express.json({ limit: '32kb' }));
 
   app.use('/chat/simulations', simulationRoutes(deps.auth));
+  // Generated smart contract source (from contract_artifacts), for the chat's "Contract code" button.
+  app.use('/contracts', contractsRoutes(deps.auth));
   app.use('/health', healthRoutes({ firewall: deps.firewall }));
   app.use(
     '/auth',

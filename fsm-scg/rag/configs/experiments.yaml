@@ -1,0 +1,29 @@
+generator:
+  provider: groq
+  base_url: https://api.groq.com/openai/v1
+  model: openai/gpt-oss-120b
+  temperature: 0.2
+  top_p: 0.9
+  # Hard cases can require a full contract plus JSON envelope. Groq permits
+  # substantially more for GPT-OSS-120B. v7 still cut off 5 hard cases at 8192
+  # (json_validate_failed), so the budget is doubled.
+  max_tokens: 16384
+  # Retries for 429 / 503 / json_validate_failed, waiting 20s, 40s, 60s.
+  max_attempts: 4
+  retry_base_seconds: 20
+  # Phase 2: compile-repair rounds (same LLM), each gated by the intent guard in solidity_rag/repair.py.
+  repair_rounds: 2
+  # Slither High findings: one repair round (same LLM); accepted only if the intent guard passes,
+  # it still compiles and High findings strictly drop. No call when a contract has no High findings.
+  security_rounds: 1
+  reasoning_effort: low
+  reasoning_format: hidden
+  original_request_token_budget: 800
+  approved_spec_token_budget: 7000
+  evidence_token_budget: 6000
+experiments:
+  E1: {mode: dense, top_k: 5}
+  E2: {mode: hybrid, top_k: 5}
+  # Phase 1: same hybrid retrieval, k=8 (silver R@8 0.44 vs R@5 0.30; P@8 0.57 vs 0.61) on the cleaned + extended corpus.
+  # hybrid_multi (per-section queries) measured worse (nDCG@8 0.44 vs 0.54) and is kept available but unused.
+  E3: {mode: hybrid, top_k: 8}

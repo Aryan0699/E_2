@@ -1,5 +1,5 @@
 """Stage 3: prepare masked views; commit mappings after Stage 4."""
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from collections import Counter
 
 from input_guardrails.config.settings import Settings
@@ -39,6 +39,8 @@ class EntityPlan:
     source_regions: list[tuple[int, int]]
     identities: list[MappingIdentity]
     classifier_views: tuple[str, ...]
+    # First exact text seen per identity; sent to the vault for storage only.
+    display_values: dict[MappingIdentity, str] = field(default_factory=dict)
 
     @property
     def entity_counts(self) -> dict[str, int]:
@@ -90,12 +92,15 @@ class EntityReplacementStage:
             source_regions: list[tuple[int, int]] = []
             ordered_identities: list[MappingIdentity] = []
             seen: set[MappingIdentity] = set()
+            display_values: dict[MappingIdentity, str] = {}
 
             def remember(span: EntitySpan) -> None:
                 item = identity(span)
                 if item not in seen:
                     seen.add(item)
                     ordered_identities.append(item)
+                if span.original_text and item not in display_values:
+                    display_values[item] = span.original_text
 
             # Stage 2 phonebook names take the first contact-name numbers. The
             # vault still allocates them only after Stage 4 accepts this plan.
@@ -157,7 +162,8 @@ class EntityReplacementStage:
                     [(span.start, span.end, f'<{span.category.value.upper()}>') for span in spans],
                 ))
             return EntityPlan(canonical, clean_spans, decoded_spans, merged,
-                              ordered_identities, (classifier_visible, *classifier_decoded))
+                              ordered_identities, (classifier_visible, *classifier_decoded),
+                              display_values)
         except GuardrailError:
             raise
         except Exception:
@@ -165,7 +171,7 @@ class EntityReplacementStage:
 
     def commit(self, plan: EntityPlan) -> PreparedEntities:
         try:
-            resolved = self.vault.resolve(plan.identities)
+            resolved = self.vault.resolve(plan.identities, display_values=plan.display_values)
             if set(resolved) != set(plan.identities):
                 raise GuardrailError('VAULT_CONTRACT_VIOLATION')
 

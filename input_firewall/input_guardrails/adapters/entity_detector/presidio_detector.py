@@ -50,7 +50,7 @@ class PresidioDetector:
             raise LimitExceeded('ENTITY_TEXT_BYTE_LIMIT')
         spans = []
         def add(start, end, category, value):
-            spans.append(EntitySpan(start, end, category, value))
+            spans.append(EntitySpan(start, end, category, value, text[start:end]))
             if len(spans) > s.max_entity_matches:
                 raise LimitExceeded('ENTITY_MATCH_LIMIT')
         try:

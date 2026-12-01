@@ -10,7 +10,7 @@ import {
 } from './vault.constants.js';
 import { VaultError } from './vault.errors.js';
 
-const MAPPING_COLUMNS = ['user_id', 'session_id', 'wallet_address', 'source', 'placeholder', 'value'];
+const MAPPING_COLUMNS = ['user_id', 'session_id', 'wallet_address', 'source', 'placeholder', 'value', 'display_value'];
 const COUNTER_COLUMNS = ['user_id', 'session_id', 'tag', 'next_index'];
 const LEGACY_RESOLUTION_TABLE = 'tool_resolutions';
 
@@ -27,6 +27,7 @@ function mappingTableDdl(): string {
             source TEXT NOT NULL CHECK(source IN ('USER', 'EXTERNAL')),
             placeholder TEXT NOT NULL COLLATE BINARY,
             value TEXT NOT NULL COLLATE BINARY,
+            display_value TEXT COLLATE BINARY,
             PRIMARY KEY(user_id, session_id, placeholder)
         )`;
 }
@@ -199,8 +200,17 @@ export function ensureVaultSchema(db: SqliteDatabase, logger: Logger, options: {
                SELECT user_id, session_id, tag, next_index FROM ${COUNTER_TABLE}`);
       db.exec(`DROP TABLE ${COUNTER_TABLE}`);
       db.exec(`ALTER TABLE session_placeholder_counters_v10 RENAME TO ${COUNTER_TABLE}`);
+      db.pragma('user_version=10');
+      version = 10;
+      log.info({ version }, 'vault schema migrated to v10');
+    }
+    if (!options.readonly && version === 10 && sameSet(existing, VAULT_TABLES)) {
+      // Additive and atomic with the rest of this transaction. A table created by the steps above already has the column.
+      const columns = (db.pragma(`table_info(${PLACEHOLDER_TABLE})`) as Array<{ name: string }>).map((c) => c.name);
+      if (!columns.includes('display_value')) db.exec(`ALTER TABLE ${PLACEHOLDER_TABLE} ADD COLUMN display_value TEXT COLLATE BINARY`);
       db.pragma(`user_version=${VAULT_SCHEMA_VERSION}`);
       version = VAULT_SCHEMA_VERSION;
+      log.info({ version }, 'vault schema migrated');
     }
     if (!sameSet(existing, VAULT_TABLES) || version !== VAULT_SCHEMA_VERSION) {
       log.error({ tables: [...existing], version }, 'vault schema unsupported');

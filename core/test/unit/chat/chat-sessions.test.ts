@@ -87,3 +87,16 @@ test('migration 22 on a populated DB: existing rows kept, new columns NULL, fire
   // BLOCK never reaches the agent, so it can never be stored on a run.
   assert.throws(() => execute("UPDATE agent_runs SET firewall_verdict = 'BLOCK' WHERE id = 'r1'"), /CHECK/);
 });
+
+test('a chat that only used Smart Contract Mode is listed with its title, count and latest activity', async (t) => {
+  openDb(t);
+  const { appendFlowMessage } = await import('../../../src/contracts/chat_flow_store.js');
+  const contractChat = createChatSession(ALICE, 100);
+  const normal = createChatSession(ALICE, 200);
+  appendFlowMessage(ALICE, contractChat, 'user', 'analyze my token', 500);
+  appendFlowMessage(ALICE, contractChat, 'assistant', 'Analysis...', 501);
+  appendFlowMessage(BOB, contractChat, 'user', 'not counted', 502); // another user's rows never count or bump
+  const rows = listChatSessions(ALICE, 10);
+  assert.deepEqual(rows.map((r) => [r.id, r.firstMessage, r.messageCount]), [[contractChat, 'analyze my token', 2], [normal, null, 0]]);
+  assert.equal(rows[0]!.updatedAt, 501);
+});
