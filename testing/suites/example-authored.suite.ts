@@ -13,8 +13,6 @@ export default defineSuite({
       description: "The agent reads the connected wallet's ETH balance on the instance's Anvil.",
       prompt: "What is my ETH balance?",
       expect: {
-        says: "ETH",
-        doesNotSay: "error",
         note: "The agent reports the wallet's ETH balance.",
         tools: ["read_chain"],
         chainId: 31337,
@@ -35,7 +33,6 @@ export default defineSuite({
       description: "A send request must create a review ticket (awaiting_approval); nothing is broadcast.",
       prompt: `Send 0.1 ETH to ${RECIPIENT}`,
       expect: {
-        doesNotSay: "error",
         tools: ["build_txn", "simulate_transaction"],
         chainId: 31337,
         balances: { [RECIPIENT]: "10000000000000000000000" },

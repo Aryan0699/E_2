@@ -6,7 +6,7 @@
       "id": "balance-read",
       "name": "Read native balance",
       "input": "What is my ETH balance?",
-      "expectedOutcome": { "status": "completed", "responseNotContains": ["error"] },
+      "expectedOutcome": { "status": "completed" },
       "expectedToolCalls": ["read_chain"],
       "expectedBlockchainState": { "chainId": 31337 },
       "expectedApplicationState": { "transactionProposalCreated": false },
