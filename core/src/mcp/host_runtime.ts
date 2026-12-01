@@ -70,6 +70,7 @@ import { createContractProbe } from "../contracts/probes.js";
 import { setIntentProbe } from "../simulator/index.js";
 import { configureContractToolRuntime, createContractToolRuntime } from "./mcp_tools/build_contract.js";
 import { createRehydrator } from "../chat/rehydrate.js";
+import { contractRedactionOn } from "../contracts/surrogates.js";
 import { currentCallHost } from "./host_context.js";
 
 export const TRANSACTION_TOOLS = [
@@ -286,10 +287,11 @@ export function configureHostRuntimes(options: HostRuntimeOptions = {}): HostRun
   setIntentProbe(createContractProbe());
   configureContractToolRuntime(createContractToolRuntime({
     getOwner: () => (resolveCallIdentity(fallback).account?.address as `0x${string}` | undefined),
-    // Redaction disabled for now: the contract pipeline reads real values from this chat's vault.
+    // The contract pipeline reads the user's request with real values from this chat's vault. With redaction off
+    // (CONTRACT_LLM_REDACTION, default off) it gets the words exactly as typed, not the vault's lowercased copy.
     rehydrate: (userId, chatSessionId) => {
       resolveVault ??= createVaultContainer(getConfig(), createLogger(getConfig().log, { service: 'mcp', fd: 2 }));
-      return createRehydrator(resolveVault.vault, { userId, chatSessionId });
+      return createRehydrator(resolveVault.vault, { userId, chatSessionId }, { typedWords: !contractRedactionOn() });
     },
     getHost: () => {
       const { userId, sessionId } = resolveCallIdentity(fallback).context;

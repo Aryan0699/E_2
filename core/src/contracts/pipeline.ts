@@ -14,7 +14,7 @@ import { extractRequirements, type RagClient } from './rag.js';
 import { decideRoute, type RouteDecision, type RoutingMode, type ToolChoice } from './route.js';
 import { buildRiskReport, riskSummaryLines, type RiskReport } from './risk.js';
 // applyOutbound + redactForLlm: redacts Ethereum addresses for LLM and RAG calls; token names, symbols and numeric values pass through verbatim.
-import { applyOutbound, redactForLlm, restoreSource, type SurrogatePlan } from './surrogates.js';
+import { applyOutbound, contractRedactionOn, NO_SURROGATES, redactForLlm, restoreSource, type SurrogatePlan } from './surrogates.js';
 import { mapSpec, type ContractSpec, type MappedSpec } from './spec.js';
 import { getArtifact, getJob, logRouting, saveArtifact, saveJob } from './store.js';
 import { CREATE2_FACTORY_ADDRESS } from '../domain/execution-intent.js';
@@ -153,9 +153,13 @@ async function startRag(req: BuildRequest, deps: PipelineDeps, mapped: MappedSpe
     return { status: 'needs_fix', problems: [`The request uses ${[...userText.missing].join(', ')} but the tool input does not contain ${userText.missing.size > 1 ? 'them' : 'it'}. Include the user's complete request (every value) in the description/spec.`],
       next: 'Call the tool again with every value the user gave.' };
   }
-  // Redact names and contract addresses (never numeric values) before sending to LLM or RAG.
-  const { text: redactedText, plan } = redactForLlm(userText.value, req.placeholderValues ?? {});
-  process.stderr.write(`[pipeline] extractRequirements → LLM (redactedLength=${redactedText.length})\n`);
+  // CONTRACT_LLM_REDACTION=on: names and contract addresses (never numeric values) become stand-ins before the LLM and
+  // RAG calls. Off (default): the request goes as the user typed it, and there is nothing to restore afterwards.
+  const redact = contractRedactionOn();
+  const { text: redactedText, plan } = redact
+    ? redactForLlm(userText.value, req.placeholderValues ?? {})
+    : { text: userText.value, plan: NO_SURROGATES };
+  process.stderr.write(`[pipeline] extractRequirements → LLM (redaction=${redact ? 'on' : 'off'}, length=${redactedText.length})\n`);
   const { extracted } = await extractRequirements(deps.llm, redactedText);
   if (extracted.ambiguities[0]) {
     return { status: 'needs_clarification', question: extracted.ambiguities[0], next: 'Ask the user this question, then call the tool again.' };

@@ -123,10 +123,15 @@ export function createReferenceGate(deps: {
       for (const token of vaultNames) {
         if (!valueOf.has(token)) return fail('REFERENCE_NOT_FOUND', `${token} is not a known reference in this chat.`);
         const row = rows.find((candidate) => candidate.placeholder_name === token);
-        if (row?.tag === 'contact_name') {
-          if (!proseTool) return fail('CONTACT_NEEDS_RESOLUTION', `${token} is a contact name. Call resolve to look it up in the phonebook first.`);
+        // In a contract tool's text fields any name-like value is the user's own wording (a payee, a DAO's name):
+        // put back exactly what they typed. Elsewhere these still need resolving or a real address.
+        if (proseTool && row && (row.tag === 'contact_name' || row.tag === 'person_name' || row.tag === 'unclassified_value')) {
           if (!row.display_value) return fail('LITERAL_VALUE_UNAVAILABLE', `${token} cannot be used as text here; ask the user to type the name again.`);
           words.set(token, row.display_value);
+          continue;
+        }
+        if (row?.tag === 'contact_name') {
+          return fail('CONTACT_NEEDS_RESOLUTION', `${token} is a contact name. Call resolve to look it up in the phonebook first.`);
         }
         if (rows.find((row) => row.placeholder_name === token)?.tag === 'person_name') {
           return fail('NAME_NEEDS_INPUT', `${token} is a detected name, not a saved contact. Ask the user for an ENS name or wallet address.`);

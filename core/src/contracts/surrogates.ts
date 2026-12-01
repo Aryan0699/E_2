@@ -27,6 +27,20 @@ function mask(value: string): string {
   return value;
 }
 
+/**
+ * CONTRACT_LLM_REDACTION: whether the contract pipeline swaps names and addresses for stand-ins (Value1, 0x…5aFE0001)
+ * before its LLM calls (requirement extraction, RAG generation and tests).
+ *   off (default): the user's request goes to those LLMs exactly as typed (real names, real addresses).
+ *   on:            stand-ins are applied and the real values are put back into the generated source afterwards.
+ * Only affects the contract pipeline; the wallet agent always gets the firewall's placeholders.
+ */
+export function contractRedactionOn(env: NodeJS.ProcessEnv = process.env): boolean {
+  return (env['CONTRACT_LLM_REDACTION'] ?? 'off').trim().toLowerCase() === 'on';
+}
+
+/** No stand-ins: nothing to swap out, nothing to restore. */
+export const NO_SURROGATES: SurrogatePlan = { outbound: {}, restore: [], bindings: [] };
+
 export interface SurrogatePlan {
   /** placeholder -> stand-in (what the RAG service sees) */
   readonly outbound: Readonly<Record<string, string>>;
