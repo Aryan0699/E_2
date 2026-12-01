@@ -79,9 +79,13 @@ describe("router", () => {
       assert.deepEqual(route, { view: "chat", chatId: "48b111a4-1234-5678" });
     });
 
-    it("parses ?page=activity, ?page=permissions, and ?page=phonebook", () => {
+    it("parses ?page=activity, ?page=settings, and ?page=phonebook", () => {
       assert.deepEqual(parseCurrentRoute("?page=activity"), { view: "page", page: "Activity" });
-      assert.deepEqual(parseCurrentRoute("?page=Permissions"), { view: "page", page: "Permissions" });
+      assert.deepEqual(parseCurrentRoute("?page=settings"), { view: "page", page: "Settings", tab: "general" });
+      assert.deepEqual(parseCurrentRoute("?page=settings&tab=developer"), { view: "page", page: "Settings", tab: "developer" });
+      assert.deepEqual(parseCurrentRoute("?page=settings&tab=bogus"), { view: "page", page: "Settings", tab: "general" });
+      // Permissions now lives in Settings; old links still land there.
+      assert.deepEqual(parseCurrentRoute("?page=Permissions"), { view: "page", page: "Settings", tab: "permissions" });
       assert.deepEqual(parseCurrentRoute("?page=phonebook"), { view: "page", page: "Phonebook" });
     });
 
@@ -124,8 +128,9 @@ describe("router", () => {
     });
 
     it("navigates to page and clears chat params", () => {
-      navigateToPage("Permissions");
-      assert.match(window.location.search, /page=permissions/);
+      navigateToPage("Settings", false, "permissions");
+      assert.match(window.location.search, /page=settings/);
+      assert.match(window.location.search, /tab=permissions/);
       assert.doesNotMatch(window.location.search, /chat=/);
     });
 

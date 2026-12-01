@@ -1,17 +1,21 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowRight, ArrowUpRight, ChevronLeft, ChevronRight, FileCode2, MessageSquare, Send, X } from "lucide-react";
+import { ArrowRight, ArrowUpRight, ChevronLeft, Download, FileCode2, FlaskConical, MessageSquare, Send, Trash2, X } from "lucide-react";
 import { formatEther } from "viem";
 import { useResource } from "../hooks/useResource";
 import {
   transactionsService,
-  type MonthStats,
+  type PreparedRecord,
   type TransactionFlow,
   type TransactionRecord,
 } from "../services/transactionsService";
+import { describeStep, SimulationPreview } from "../features/execution/SimulationPreview";
+import { describeRequest } from "../features/execution/transaction";
+import { sessionStore } from "../features/auth/session";
 import { statusText, reasonText } from "../features/execution/labels";
-import { CopyButton, Empty, ErrorState, Loading, shortAddress } from "../components/common/UI";
+import { CopyButton, downloadJson, Empty, ErrorState, Loading, Modal, shortAddress } from "../components/common/UI";
 import { navigateToChat, navigateToTicket } from "../app/router";
 import { RequireSession } from "../features/auth/RequireSession";
+import { ActivityChart, Kpis, PeriodPicker, useActivityRange, useDailyLimit, type View } from "../features/activity/ActivityChart";
 import { appConfig } from "../config/env";
 import type { TicketStatus } from "../features/execution/types";
 import { formatToken, tokenInfo, type TokenInfo } from "../features/wallet/tokens";
@@ -59,73 +63,89 @@ export function ActivityPage({ revision = 0 }: { revision?: number } = {}) {
 
 function Activity({ revision }: { revision: number }) {
   const { data, error, loading, reload } = useResource(transactionsService.list);
-  const now = new Date();
-  const [month, setMonth] = useState({ year: now.getFullYear(), month: now.getMonth() + 1 });
+  const [view, setView] = useState<View>("week");
+  const [anchor, setAnchor] = useState(() => new Date());
   const [selected, setSelected] = useState<TransactionRecord>();
   const [showAll, setShowAll] = useState(false);
-  const statsLoader = useCallback(() => transactionsService.monthStats(month.year, month.month), [month]);
-  const stats = useResource(statsLoader);
-  const reloadStats = stats.reload;
+  const [dayFilter, setDayFilter] = useState<{ key: string; label: string }>();
+  /** Sent transactions, or prepared-only (simulated, never proposed) requests. */
+  const [listKind, setListKind] = useState<"transactions" | "prepared">("transactions");
+  const transactions = useMemo(() => data ?? [], [data]);
+  const range = useActivityRange(view, anchor, transactions, revision);
+  const dailyLimit = useDailyLimit();
   const previousRevision = useRef(revision);
   useEffect(() => {
     if (previousRevision.current === revision) return;
     previousRevision.current = revision;
     void reload();
-    void reloadStats();
-  }, [revision, reload, reloadStats]);
+  }, [revision, reload]);
 
-  const step = (delta: number) =>
-    setMonth(({ year, month: m }) => {
-      const date = new Date(year, m - 1 + delta, 1);
-      return { year: date.getFullYear(), month: date.getMonth() + 1 };
-    });
+  const step = (delta: number) => setAnchor((current) => {
+    const d = new Date(current);
+    if (view === "day") d.setDate(d.getDate() + delta);
+    else if (view === "week") d.setDate(d.getDate() + 7 * delta);
+    else d.setMonth(d.getMonth() + delta, 1);
+    return d;
+  });
+  const today = new Date();
+  const canNext = view === "day" ? anchor.toDateString() !== today.toDateString()
+    : view === "week" ? anchor.getTime() + 7 * 86_400_000 <= today.getTime() + 86_400_000
+    : anchor.getFullYear() < today.getFullYear() || anchor.getMonth() < today.getMonth();
 
-  const rows = data ?? [];
-  const visible = showAll ? rows : rows.slice(0, 6);
-  const monthLabel = new Date(month.year, month.month - 1, 1).toLocaleDateString([], { month: "long", year: "numeric" });
+  const localDay = (at: number) => { const d = new Date(at); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+  const rows = dayFilter ? transactions.filter((t) => localDay(t.updatedAt) === dayFilter.key) : transactions;
+  const visible = showAll || dayFilter ? rows : rows.slice(0, 6);
 
   return (
     <div className="activity-page">
       <header className="activity-header">
         <div>
           <h1>Activity</h1>
-          <p className="activity-summary mono">
-            {stats.data
-              ? `${stats.data.total.count} transaction${stats.data.total.count === 1 ? "" : "s"} · ${eth(stats.data.total.sentWei)} ETH sent · ${eth(stats.data.total.estimatedGasWei, 5)} ETH gas`
-              : stats.loading ? "Loading this month…" : " "}
-          </p>
+          <p className="activity-summary">Your transactions, spending and gas over time.</p>
         </div>
-        <div className="month-picker">
-          <button className="icon-button" aria-label="Previous month" disabled={stats.loading || (stats.data ? !stats.data.hasPrev : false)} onClick={() => step(-1)}>
-            <ChevronLeft size={16} />
-          </button>
-          <span>{monthLabel}</span>
-          <button className="icon-button" aria-label="Next month" disabled={stats.loading || (stats.data ? !stats.data.hasNext : true)} onClick={() => step(1)}>
-            <ChevronRight size={16} />
-          </button>
-        </div>
+        <PeriodPicker view={view} setView={(next) => { setView(next); setDayFilter(undefined); }}
+          title={range.range?.title ?? "…"} onStep={(delta) => { setDayFilter(undefined); step(delta); }} canNext={canNext} />
       </header>
 
-      <section className="activity-section">
-        {stats.error ? (
-          <ErrorState error={stats.error} retry={stats.reload} />
-        ) : stats.data ? (
-          <DailyChart stats={stats.data} />
-        ) : (
-          <div className="chart-placeholder" />
-        )}
-      </section>
+      {range.error ? (
+        <ErrorState error={range.error} retry={() => setAnchor((d) => new Date(d))} />
+      ) : range.range ? (
+        <>
+          <Kpis range={range.range} view={view} />
+          <section className="activity-section ac-card">
+            <ActivityChart range={range.range} view={view} dailyLimit={dailyLimit}
+              onPick={(bucket) => { if (view !== "day") setDayFilter({ key: bucket.key, label: bucket.longLabel }); }} />
+          </section>
+        </>
+      ) : (
+        <div className="chart-placeholder" />
+      )}
 
       <TokenAllocation />
 
       <section className="activity-section">
-        <h2 className="section-label">Recent transactions</h2>
-        {loading ? (
+        <div className="section-row">
+          <div className="activity-kind" role="tablist" aria-label="Show">
+            <button type="button" role="tab" aria-selected={listKind === "transactions"} className={listKind === "transactions" ? "active" : ""}
+              onClick={() => setListKind("transactions")}>Transactions</button>
+            <button type="button" role="tab" aria-selected={listKind === "prepared"} className={listKind === "prepared" ? "active" : ""}
+              onClick={() => setListKind("prepared")}>Prepared</button>
+          </div>
+          {listKind === "transactions" && dayFilter && (
+            <span className="section-row-end">
+              <small className="muted">{dayFilter.label}</small>
+              <button className="text-button" onClick={() => setDayFilter(undefined)}>Show all</button>
+            </span>
+          )}
+        </div>
+        {listKind === "prepared" ? (
+          <PreparedList revision={revision} />
+        ) : loading ? (
           <Loading />
         ) : error ? (
           <ErrorState error={error} retry={reload} />
         ) : rows.length === 0 ? (
-          <Empty>No transactions yet. Ask the assistant in Chat to send something.</Empty>
+          <Empty>{dayFilter ? "No transactions on this day." : "No transactions yet. Ask the assistant in Chat to send something."}</Empty>
         ) : (
           <>
             <div className="tx-list">
@@ -133,7 +153,7 @@ function Activity({ revision }: { revision: number }) {
                 <TransactionRow key={t.ticketId} t={t} onOpen={() => setSelected(t)} />
               ))}
             </div>
-            {rows.length > 6 && (
+            {!dayFilter && rows.length > 6 && (
               <button className="text-button show-all" onClick={() => setShowAll((value) => !value)}>
                 {showAll ? "Show less" : `Show all ${rows.length}`}
               </button>
@@ -142,75 +162,77 @@ function Activity({ revision }: { revision: number }) {
         )}
       </section>
 
-      {selected && <TransactionDrawer t={selected} onClose={() => setSelected(undefined)} />}
+      {selected && <TransactionDrawer t={selected} onClose={() => setSelected(undefined)}
+        onDeleted={() => { setSelected(undefined); void reload(); setAnchor((d) => new Date(d)); }} />}
     </div>
   );
 }
 
-type Metric = "count" | "sent" | "gas";
-const METRICS: { key: Metric; label: string }[] = [
-  { key: "count", label: "Transactions" },
-  { key: "sent", label: "ETH sent" },
-  { key: "gas", label: "Gas paid" },
-];
+/** Prepared-only requests ("prepare 0.001 ETH to lashmi"): simulated and reviewed, nothing proposed or sent. */
+function PreparedList({ revision }: { revision: number }) {
+  const { data, error, loading, reload } = useResource(transactionsService.prepared);
+  const [open, setOpen] = useState<PreparedRecord>();
+  const [showAll, setShowAll] = useState(false);
+  const previousRevision = useRef(revision);
+  useEffect(() => {
+    if (previousRevision.current === revision) return;
+    previousRevision.current = revision;
+    void reload();
+  }, [revision, reload]);
+  const token = sessionStore.load()?.token;
 
-/** One bar per day of the month. The metric switch doubles as the daily/monthly gas tracker. */
-function DailyChart({ stats }: { stats: MonthStats }) {
-  const [metric, setMetric] = useState<Metric>("count");
-  const values = useMemo(
-    () =>
-      stats.days.map((day) =>
-        metric === "count"
-          ? day.count
-          : Number(formatEther(BigInt(metric === "sent" ? day.sentWei : day.estimatedGasWei ?? "0"))),
-      ),
-    [stats, metric],
-  );
-  const max = Math.max(...values, 0);
-  const today = new Date();
-  const todayKey = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
-  const peak = max > 0 ? values.indexOf(max) : -1;
-  const format = (value: number) => (metric === "count" ? String(value) : `${value.toFixed(metric === "gas" ? 5 : 4).replace(/\.?0+$/, "")} ETH`);
-  const labels = [1, 10, 20, stats.days.length];
-
+  if (loading) return <Loading />;
+  if (error) return <ErrorState error={error} retry={reload} />;
+  const rows = data ?? [];
+  if (rows.length === 0) {
+    return <Empty>Nothing prepared yet. Ask the assistant to “prepare” a transaction to simulate it without sending.</Empty>;
+  }
+  const visible = showAll ? rows : rows.slice(0, 6);
   return (
-    <div className="daily-chart">
-      <div className="chart-head">
-        <div className="segmented" role="tablist" aria-label="Chart metric">
-          {METRICS.map(({ key, label }) => (
-            <button key={key} role="tab" aria-selected={metric === key} className={metric === key ? "active" : ""} onClick={() => setMetric(key)}>
-              {label}
-            </button>
-          ))}
-        </div>
-        {peak >= 0 && (
-          <small>
-            Peak {format(max)} on {new Date(`${stats.days[peak].date}T00:00:00`).toLocaleDateString([], { month: "short", day: "numeric" })}
-          </small>
-        )}
+    <>
+      <div className="tx-list">
+        {visible.map((p) => <PreparedRow key={p.simulationId} p={p} onOpen={() => setOpen(p)} />)}
       </div>
-      <div className="bars" role="img" aria-label={`${METRICS.find((m) => m.key === metric)?.label} per day`}>
-        {stats.days.map((day, index) => {
-          const value = values[index];
-          const height = max > 0 ? Math.max((value / max) * 100, value > 0 ? 4 : 0) : 0;
-          return (
-            <div
-              key={day.date}
-              className={`bar ${value > 0 ? "filled" : ""} ${index === peak ? "peak" : ""} ${day.date === todayKey ? "today" : ""}`}
-              title={`${new Date(`${day.date}T00:00:00`).toLocaleDateString([], { month: "short", day: "numeric" })}: ${format(value)}`}
-            >
-              <span style={{ height: `${height}%` }} />
-            </div>
-          );
-        })}
-      </div>
-      <div className="bar-axis mono">
-        {labels.map((day) => <span key={day}>{day}</span>)}
-      </div>
-      {metric === "gas" && stats.total.estimatedGasWei === null && (
-        <small className="muted">Some confirmed transactions have no recorded gas fee, so gas totals are partial.</small>
+      {rows.length > 6 && (
+        <button className="text-button show-all" onClick={() => setShowAll((value) => !value)}>
+          {showAll ? "Show less" : `Show all ${rows.length}`}
+        </button>
       )}
-    </div>
+      {open && (
+        <Modal title="Prepared transaction" onClose={() => setOpen(undefined)}>
+          {token ? <SimulationPreview simulationId={open.simulationId} token={token} /> : <p className="notice warn">Sign in again to view this.</p>}
+          <div className="modal-actions">
+            <button type="button" onClick={() => { setOpen(undefined); navigateToChat(open.chatId); }}>
+              <MessageSquare size={15} /> Open chat
+            </button>
+          </div>
+        </Modal>
+      )}
+    </>
+  );
+}
+
+function PreparedRow({ p, onOpen }: { p: PreparedRecord; onOpen: () => void }) {
+  const first = p.items[0];
+  const title = first
+    ? describeStep(describeRequest({ stepIndex: first.position, chainId: p.chainId, from: p.walletAddress, to: first.to, value: first.value, data: first.data }, null))
+    : "Prepared request";
+  const more = p.items.length > 1 ? ` + ${p.items.length - 1} more` : "";
+  return (
+    <button className="tx-row" onClick={onOpen}>
+      <span className="tx-icon prepared" aria-hidden>
+        <FlaskConical size={16} />
+      </span>
+      <span className="tx-main">
+        <strong>{title}{more}</strong>
+        <small>
+          {chainName(p.chainId)} · Simulation only{p.maxGasCost ? ` · gas up to ${Number(formatEther(BigInt(p.maxGasCost))).toPrecision(2)} ETH` : ""}
+          {p.reasonCode ? ` · ${reasonText(p.reasonCode)}` : ""}
+        </small>
+      </span>
+      <span className="status-dot info">Prepared</span>
+      <time className="tx-time">{relativeTime(p.updatedAt)}</time>
+    </button>
   );
 }
 
@@ -234,7 +256,39 @@ function TransactionRow({ t, onOpen }: { t: TransactionRecord; onOpen: () => voi
 }
 
 /** App 8: the right-hand panel with a ticket's flow, details and links. */
-function TransactionDrawer({ t, onClose }: { t: TransactionRecord; onClose: () => void }) {
+function TransactionDrawer({ t, onClose, onDeleted }: { t: TransactionRecord; onClose: () => void; onDeleted: () => void }) {
+  const [confirming, setConfirming] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
+  const [downloading, setDownloading] = useState(false);
+  const active = t.status === "awaiting_approval" || t.status === "approved" || t.status === "executing";
+
+  async function download() {
+    setDownloading(true);
+    try {
+      const [flowData, trace] = await Promise.all([
+        transactionsService.flow(t.ticketId).catch(() => null),
+        transactionsService.trace(t.ticketId).catch(() => []),
+      ]);
+      downloadJson(`transaction-${t.ticketId}.json`, { exportedAt: new Date().toISOString(), transaction: t, flow: flowData, executionLog: trace });
+    } finally {
+      setDownloading(false);
+    }
+  }
+
+  async function remove() {
+    setDeleting(true);
+    setDeleteError("");
+    try {
+      await transactionsService.remove(t.ticketId);
+      onDeleted();
+    } catch (error) {
+      setDeleteError((error as Error).message);
+    } finally {
+      setDeleting(false);
+    }
+  }
+
   const loader = useCallback(() => transactionsService.flow(t.ticketId), [t.ticketId]);
   const flow = useResource(loader);
   useEffect(() => {
@@ -306,6 +360,13 @@ function TransactionDrawer({ t, onClose }: { t: TransactionRecord; onClose: () =
         <ExecutionLog ticketId={t.ticketId} />
 
         <section className="drawer-section drawer-links">
+          <button className="link-row" disabled={downloading} onClick={() => void download()}>
+            <Download size={16} /> {downloading ? "Preparing download…" : "Download details (JSON)"}
+          </button>
+          <button className="link-row danger" disabled={active} title={active ? "Decline or finish this transaction first" : undefined}
+            onClick={() => { setDeleteError(""); setConfirming(true); }}>
+            <Trash2 size={16} /> Delete transaction
+          </button>
           <button className="link-row" onClick={() => navigateToTicket(t.ticketId)}>
             <FileCode2 size={16} /> Open review screen <ArrowUpRight size={14} />
           </button>
@@ -315,6 +376,19 @@ function TransactionDrawer({ t, onClose }: { t: TransactionRecord; onClose: () =
             </button>
           )}
         </section>
+        {confirming && (
+          <Modal title="Delete this transaction?" onClose={() => { if (!deleting) setConfirming(false); }}>
+            <p>This permanently deletes the transaction's steps, statuses, simulation and review records. It can't be undone.</p>
+            <p><strong>It will also stop counting toward your daily and monthly spending limits.</strong> Saved contacts and names are kept, and anything already sent on chain stays on chain.</p>
+            {deleteError && <p className="notice warn" role="alert">{deleteError}</p>}
+            <div className="modal-actions">
+              <button type="button" disabled={deleting} onClick={() => setConfirming(false)}>Cancel</button>
+              <button type="button" className="danger-button" disabled={deleting} onClick={() => void remove()}>
+                {deleting ? "Deleting…" : "Delete transaction"}
+              </button>
+            </div>
+          </Modal>
+        )}
       </aside>
     </div>
   );
@@ -370,7 +444,18 @@ function useTokenInfo(flow: TransactionFlow) {
   return tokens;
 }
 
-const SLICE_COLORS = ["var(--primary)", "var(--status-success)", "var(--status-warning)", "var(--secondary)", "var(--text-muted)"];
+/** A fixed colour per token, so ETH is always the same blue in the donut and legend. */
+const TOKEN_COLORS: Readonly<Record<string, string>> = {
+  ETH: "#627EEA", WETH: "#A78BFA", USDC: "#38BDF8", USDT: "#34D399", DAI: "#FBBF24",
+  WBTC: "#F97316", LINK: "#2DD4BF", UNI: "#F472B6", AAVE: "#C084FC",
+};
+function tokenColor(symbol: string): string {
+  const known = TOKEN_COLORS[symbol.toUpperCase()];
+  if (known) return known;
+  let hash = 0;
+  for (const ch of symbol) hash = (hash * 31 + ch.charCodeAt(0)) % 360;
+  return `hsl(${hash} 65% 60%)`;
+}
 
 /** Donut of what the wallet holds, by USD value (App 6). */
 function TokenAllocation() {
@@ -381,6 +466,12 @@ function TokenAllocation() {
   if (!data) return null;
   const valued = data.holdings.filter((h) => (h.usdValue ?? 0) > 0);
   const total = data.totalUsd ?? 0;
+  // With prices, slices are sized by USD value. Without them, every held token still gets an equal,
+  // coloured slice so the chart is never empty; the legend says the sizes are not values then.
+  const priced = total > 0 && valued.length > 0;
+  const slices = priced
+    ? valued.map((h) => ({ symbol: h.symbol, share: h.usdValue! / total }))
+    : data.holdings.filter((h) => BigInt(h.balance) > 0n).map((h, _i, all) => ({ symbol: h.symbol, share: 1 / all.length }));
   const r = 52;
   const c = 2 * Math.PI * r;
   let offset = 0;
@@ -390,28 +481,26 @@ function TokenAllocation() {
       <div className="allocation">
         <svg viewBox="0 0 140 140" className="donut" role="img" aria-label="Holdings by value">
           <circle cx="70" cy="70" r={r} fill="none" stroke="var(--surface-2)" strokeWidth="16" />
-          {total > 0 && valued.map((h, i) => {
-            const share = h.usdValue! / total;
-            const dash = Math.max(share * c - 3, 0.5);
+          {slices.map((slice, i) => {
+            const dash = Math.max(slice.share * c - (slices.length > 1 ? 3 : 0), 0.5);
             const el = (
-              <circle key={h.symbol + i} cx="70" cy="70" r={r} fill="none" stroke={SLICE_COLORS[i % SLICE_COLORS.length]}
-                strokeWidth="16" strokeLinecap="round" strokeDasharray={`${dash} ${c}`} strokeDashoffset={-offset * c}
+              <circle key={slice.symbol + i} cx="70" cy="70" r={r} fill="none" stroke={tokenColor(slice.symbol)}
+                strokeWidth="16" strokeLinecap={slices.length > 1 ? "round" : "butt"} strokeDasharray={`${dash} ${c}`} strokeDashoffset={-offset * c}
                 transform="rotate(-90 70 70)" />
             );
-            offset += share;
+            offset += slice.share;
             return el;
           })}
           <text x="70" y="68" textAnchor="middle" className="donut-total">
-            {data.totalUsd === null ? "–" : `$${total.toLocaleString(undefined, { maximumFractionDigits: 2 })}`}
+            {priced ? `$${total.toLocaleString(undefined, { maximumFractionDigits: 2 })}` : `${slices.length} token${slices.length === 1 ? "" : "s"}`}
           </text>
-          <text x="70" y="86" textAnchor="middle" className="donut-label">total</text>
+          <text x="70" y="86" textAnchor="middle" className="donut-label">{priced ? "total" : "held"}</text>
         </svg>
         <ul className="allocation-legend">
           {data.holdings.map((h, i) => {
-            const slot = valued.indexOf(h);
             return (
               <li key={h.symbol + i}>
-                <span className="legend-dot" style={{ background: slot >= 0 ? SLICE_COLORS[slot % SLICE_COLORS.length] : "var(--border)" }} />
+                <span className="legend-dot" style={{ background: tokenColor(h.symbol) }} />
                 <strong>{h.symbol}</strong>
                 <span className="mono">{h.formatted}</span>
                 <span className="muted">{h.usdValue === null ? "no price" : total > 0 ? `${Math.round((h.usdValue / total) * 100)}%` : "0%"}</span>
@@ -420,7 +509,8 @@ function TokenAllocation() {
           })}
         </ul>
       </div>
-      {data.priceNote && <small className="muted">{data.priceNote}</small>}
+      {!priced && slices.length > 0 && <small className="muted">Prices are unavailable, so slices show which tokens you hold, not their value.</small>}
+      {priced && data.priceNote && <small className="muted">{data.priceNote}</small>}
     </section>
   );
 }

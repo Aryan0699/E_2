@@ -1,16 +1,16 @@
 import { useMemo, useState } from "react";
-import { Activity, BookUser, Ellipsis, Layers, PanelLeftClose, Plus, Search, Settings, SquarePen, Trash2, X } from "lucide-react";
+import { Activity, BookUser, Ellipsis, PanelLeftClose, Plus, Search, Settings, SquarePen, Trash2, X } from "lucide-react";
 import type { Page } from "../../types";
 import type { Conversation } from "../../types";
 import { EthMark, Modal } from "../common/UI";
 import { useApp } from "../../app/AppContext";
 import { useChatNav } from "../../features/chat/chatNav";
-import { SettingsModal } from "./SettingsModal";
+import { ProfileMenu } from "./ProfileMenu";
+import { WalletSwitcher } from "./WalletSwitcher";
 
 const links = [
-  { name: "Activity", icon: Activity },
-  { name: "Permissions", icon: Layers },
   { name: "Phonebook", icon: BookUser },
+  { name: "Activity", icon: Activity },
 ] as const;
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -48,7 +48,6 @@ export function Sidebar({ open, onClose, onCollapse }: { open: boolean; onClose:
   const [deleteTarget, setDeleteTarget] = useState<Conversation>();
   const [working, setWorking] = useState(false);
   const [actionError, setActionError] = useState("");
-  const [settingsOpen, setSettingsOpen] = useState(false);
 
   const onChat = route.view === "chat";
   const filtered = useMemo(() => {
@@ -149,6 +148,18 @@ export function Sidebar({ open, onClose, onCollapse }: { open: boolean; onClose:
               <span>Search chats</span>
             </button>
           )}
+          {links.map(({ name, icon: Icon }) => (
+            <button
+              key={name}
+              className={`sidebar-row ${page === name ? "active" : ""}`}
+              aria-current={page === name ? "page" : undefined}
+              onClick={() => go(name)}
+            >
+              <Icon size={17} />
+              <span>{name}</span>
+            </button>
+          ))}
+          <WalletSwitcher />
         </div>
 
         <nav className="sidebar-chats" aria-label="Chats">
@@ -210,26 +221,14 @@ export function Sidebar({ open, onClose, onCollapse }: { open: boolean; onClose:
           ))}
         </nav>
 
-        <div className="sidebar-footer">
-          {links.map(({ name, icon: Icon }) => (
-            <button
-              key={name}
-              className={`sidebar-row ${page === name ? "active" : ""}`}
-              aria-current={page === name ? "page" : undefined}
-              onClick={() => go(name)}
-            >
-              <Icon size={17} />
-              <span>{name}</span>
-            </button>
-          ))}
-          <button className="sidebar-row" onClick={() => setSettingsOpen(true)}>
-            <Settings size={17} />
-            <span>Settings</span>
+        <div className="sidebar-footer sidebar-footer-row">
+          <ProfileMenu onOpenSettings={() => go("Settings")} />
+          <button className={`icon-button sidebar-settings ${page === "Settings" ? "active" : ""}`} aria-label="Settings" title="Settings"
+            aria-current={page === "Settings" ? "page" : undefined} onClick={() => go("Settings")}>
+            <Settings size={18} />
           </button>
         </div>
       </aside>
-
-      {settingsOpen && <SettingsModal onClose={() => setSettingsOpen(false)} />}
 
       {renameTarget && (
         <Modal title="Rename chat" onClose={() => { if (!working) setRenameTarget(undefined); }}>

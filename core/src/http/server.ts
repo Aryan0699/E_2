@@ -248,7 +248,7 @@ async function main(): Promise<void> {
     allowedOrigins: config.http.allowedOrigins,
     maxPayload: config.firewall.maxMessageBytes,
     handlers: [
-      ...chatHandlers(chat, config.chat, autopay?.arming, executionService),
+      ...chatHandlers(chat, config.chat, autopay?.arming, executionService, (scope) => createRehydrator(container.vault, scope)),
       ...createTicketHandlers({ service: execution.service, events: execution.events }),
       ...createStatsHandlers({ visualization: transactionVisualizationRepository, events: execution.events }),
     ],

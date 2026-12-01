@@ -2,6 +2,7 @@ import { listRecordedApprovals } from '../../repositories/transaction-history.re
 import { getPublicClient } from '../../mcp/mcp_tools/read_chain_tool/src/clients/viem-client.js';
 import { erc20Abi, type Address } from 'viem';
 import type { RequestHandler } from 'express';
+import { HttpError } from '../errors.js';
 import { z } from 'zod';
 import type { TransactionHistoryRepository } from '../../repositories/transaction-history.repository.js';
 
@@ -58,6 +59,15 @@ export function createTransactionHistoryController({ transactions, rehydrate }: 
     res.json({ transactions: items.map((item) => (item.title ? { ...item, title: restore(item.sessionId, item.title) } : item)) });
   };
 
+  /** DELETE /:ticketId → 204. 404 when missing or not the caller's; 409 while it is still in progress. */
+  const deleteTransaction: RequestHandler = (req, res) => {
+    const { ticketId } = z.strictObject({ ticketId: z.string().regex(/^[A-Za-z0-9._:-]{1,128}$/) }).parse(req.params);
+    const result = transactions.deleteForUser(req.auth!.session.userId, ticketId);
+    if (result === 'not_found') throw new HttpError(404, 'TRANSACTION_NOT_FOUND', 'Transaction not found');
+    if (result === 'active') throw new HttpError(409, 'TRANSACTION_IN_PROGRESS', 'Decline or finish this transaction before deleting it');
+    res.status(204).end();
+  };
+
   const listApprovals: RequestHandler = async (req, res) => {
     z.strictObject({}).parse(req.query);
     const { userId, address, chainId } = req.auth!.session;
@@ -86,5 +96,5 @@ export function createTransactionHistoryController({ transactions, rehydrate }: 
     res.json({ approvals, account: address, chainId });
   };
 
-  return { listTransactions, listApprovals };
+  return { listTransactions, listApprovals, deleteTransaction };
 }

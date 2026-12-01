@@ -185,8 +185,8 @@ test('puts totals and expiry in the overview, groups warnings, and disables sign
     const html = renderToStaticMarkup(<ExecutionPanel api={{} as never} client={{} as never} ticketId={ticket.id} />);
     expect(html).toMatch(/<header class="tx-card-header".*Expires in.*1h 30m.*Estimated network fee.*Estimated total.*<\/header>/);
     expect(html).toContain('<details class="notice warn review-warnings"><summary>Balance verification incomplete</summary>');
-    expect(html).toContain('A token balance could not be read');
-    expect(html).toContain('different ETH change than expected');
+    expect(html).toContain('couldn’t read one of your token balances');
+    expect(html).toContain('ETH would change by a different amount than expected');
     expect(html).toContain('token_balance_unavailable, balance_changes_unexplained, eth_change_unexplained');
     expect(html).toContain('Switch to the signing wallet to continue');
     expect(html).toMatch(/<button[^>]+disabled[^>]*>Open wallet to sign/);
@@ -252,13 +252,13 @@ test('treats contract recipients as informational only for intentional contract-
     steps: [simulation.steps[2]!],
   } }, steps: [] };
   const render = () => renderToStaticMarkup(<ExecutionPanel api={{} as never} client={{} as never} ticketId={ticket.id} />);
-  expect(render()).toContain('This request calls contract code.');
-  expect(render()).toContain('A recipient is a delegated wallet');
+  expect(render()).toContain('This request calls a smart contract.');
+  expect(render()).toContain('a wallet that runs code when it receives funds');
   panel.update = { ...panel.update, ticket: { ...panel.update.ticket, simulation: {
     ...panel.update.ticket.simulation!, steps: simulation.steps,
   } } };
-  expect(render()).toContain('A recipient is a contract');
-  expect(render()).not.toContain('This request calls contract code.');
+  expect(render()).toContain('The receiver is a smart contract');
+  expect(render()).not.toContain('This request calls a smart contract.');
 });
 
 

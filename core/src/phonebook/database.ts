@@ -106,25 +106,33 @@ const toBlockedEntry = (row: BlockedRow): BlockedContactEntry => ({
   name: row.name,
 });
 
-/** List all blocked contacts for a user and wallet (including global '*' blocks) */
-export function listBlockedContacts(userId: string, walletId: string): BlockedContactEntry[] {
+/**
+ * Blocked addresses apply to the whole account, not to one wallet: a contract blocked while using one wallet
+ * is blocked for every wallet the user signs in with. New blocks are stored with wallet_id '*'; rows saved per
+ * wallet before this change still count, for every wallet. `walletId` is kept in the signatures for callers
+ * but no longer narrows anything.
+ */
+const ALL_WALLETS = '*';
+
+/** List the user's blocked addresses (account-wide), one entry per address. */
+export function listBlockedContacts(userId: string, _walletId?: string): BlockedContactEntry[] {
   return query<BlockedRow>(
-    `SELECT user_id, wallet_id, blocked_address, name 
-     FROM phonebook_blocked 
-     WHERE user_id = ? AND wallet_id IN (?, '*')
+    `SELECT user_id, '*' AS wallet_id, blocked_address, MAX(name) AS name
+     FROM phonebook_blocked
+     WHERE user_id = ?
+     GROUP BY blocked_address
      ORDER BY name, blocked_address`,
-    [userId, walletId.toLowerCase()],
+    [userId],
   ).map(toBlockedEntry);
 }
 
-/** Add or update a blocked contact entry */
+/** Block an address for the whole account (adds it, or updates its name). */
 export function blockContact(
   userId: string,
-  walletId: string,
+  _walletId: string,
   input: BlockContactInput,
 ): BlockedContactEntry {
   const normAddress = input.blockedAddress.toLowerCase();
-  const normWallet = walletId.toLowerCase();
   const name = (input.name ?? '').trim();
 
   execute(
@@ -132,33 +140,33 @@ export function blockContact(
      VALUES (?, ?, ?, ?)
      ON CONFLICT (user_id, wallet_id, blocked_address) DO UPDATE SET
        name = excluded.name`,
-    [userId, normWallet, normAddress, name],
+    [userId, ALL_WALLETS, normAddress, name],
   );
 
   return {
     userId,
-    walletId: normWallet,
+    walletId: ALL_WALLETS,
     blockedAddress: normAddress,
     name,
   };
 }
 
-/** Unblock a contact for this wallet */
-export function unblockContact(userId: string, walletId: string, blockedAddress: string): boolean {
+/** Unblock an address for the whole account, including any older per-wallet rows for it. */
+export function unblockContact(userId: string, _walletId: string, blockedAddress: string): boolean {
   return (
     execute(
-      'DELETE FROM phonebook_blocked WHERE user_id = ? AND wallet_id = ? AND blocked_address = ?',
-      [userId, walletId.toLowerCase(), blockedAddress.toLowerCase()],
+      'DELETE FROM phonebook_blocked WHERE user_id = ? AND blocked_address = ?',
+      [userId, blockedAddress.toLowerCase()],
     ).changes > 0
   );
 }
 
-/** Check if an address is blocked for this user and wallet */
-export function isContactBlocked(userId: string, walletId: string, blockedAddress: string): boolean {
+/** Whether the address is blocked for this user, whichever wallet is in use. */
+export function isContactBlocked(userId: string, _walletId: string, blockedAddress: string): boolean {
   const row = queryOne<{ count: number }>(
-    `SELECT count(*) as count FROM phonebook_blocked 
-     WHERE user_id = ? AND wallet_id IN (?, '*') AND blocked_address = ?`,
-    [userId, walletId.toLowerCase(), blockedAddress.toLowerCase()],
+    `SELECT count(*) as count FROM phonebook_blocked
+     WHERE user_id = ? AND blocked_address = ?`,
+    [userId, blockedAddress.toLowerCase()],
   );
   return (row?.count ?? 0) > 0;
 }

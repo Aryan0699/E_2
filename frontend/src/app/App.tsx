@@ -6,7 +6,7 @@ import { closeTicketToChat } from "./router";
 import { Sidebar } from "../components/layout/Sidebar";
 import { LiveChat } from "../features/chat/LiveChat";
 import { ActivityPage } from "../pages/ActivityPage";
-import { PermissionsPage } from "../pages/PermissionsPage";
+import { SettingsPage } from "../pages/SettingsPage";
 import { PhonebookPage } from "../pages/PhonebookPage";
 import { ExecutionView, useExecutionSession } from "../features/execution/ExecutionView";
 import { wagmiConfig } from "../features/wallet/wagmi";
@@ -71,7 +71,7 @@ function AppShell({ execution }: { execution?: ReturnType<typeof useExecutionSes
           </div>
         ) : page !== "Chat" ? (
           <div className="page-content" key={page}>
-            {page === "Activity" ? <ActivityPage revision={execution?.activityRevision} /> : page === "Permissions" ? <PermissionsPage /> : <PhonebookPage />}
+            {page === "Activity" ? <ActivityPage revision={execution?.activityRevision} /> : page === "Settings" ? <SettingsPage /> : <PhonebookPage />}
           </div>
         ) : null}
       </main>

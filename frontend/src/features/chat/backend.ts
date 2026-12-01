@@ -81,7 +81,7 @@ function replyContent(final: ServerMessage, warning: string | undefined): Messag
   const text = String(final["text"] ?? final["message"] ?? "");
   switch (final.type) {
     case "chat.answer":
-      parts.push(final["status"] === "failed" ? { kind: "warning", text } : { kind: "text", text });
+      parts.push(final["status"] === "failed" ? { kind: "error", text } : { kind: "text", text });
       return parts;
     case "chat.question":
       parts.push({ kind: "clarification", text, options: [] });
@@ -196,7 +196,7 @@ export function createLiveChatBackend(socket: Pick<RealtimeClient, "request" | "
       signal.addEventListener("abort", stop, { once: true });
       try {
         const autopaySessionId = executionMode === 'autopay' ? getAutopaySessionId() : undefined;
-        if (executionMode === 'autopay' && !autopaySessionId) throw new ChatRequestError('AUTOPAY_SESSION_REQUIRED', 'Enable Autopay in Permissions before using it for this request.');
+        if (executionMode === 'autopay' && !autopaySessionId) throw new ChatRequestError('AUTOPAY_SESSION_REQUIRED', 'Enable Autopay in Settings → Permissions before using it for this request.');
         const final = await socket.request(
           "chat.send",
           { chatSessionId: conversationId, text, executionMode, ...(uploadId ? { uploadId } : {}), ...(autopaySessionId ? { autopaySessionId } : {}) },

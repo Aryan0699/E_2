@@ -9,6 +9,9 @@ export interface WalletInfo {
   readonly connectorUid?: string;
   readonly providers: readonly { uid: string; name: string; status: string; active: boolean }[];
   readonly switchProvider: (uid: string) => void;
+  readonly chainId?: number;
+  readonly networks: readonly { id: number; name: string }[];
+  readonly switchNetwork: (chainId: number) => void;
   readonly signOut: () => void;
 }
 

@@ -1,4 +1,5 @@
-export type Page = "Chat" | "Activity" | "Permissions" | "Phonebook";
+export type Page = "Chat" | "Activity" | "Settings" | "Phonebook";
+export type SettingsTab = "general" | "developer" | "permissions";
 export interface Contact {
   id: string;
   name: string;
@@ -18,6 +19,8 @@ export type MessageContent =
   | { kind: "clarification"; text: string; options: string[] }
   | { kind: "tool"; name: string; status: string }
   | { kind: "warning"; text: string }
+  /** The request did not finish (not a security event). */
+  | { kind: "error"; text: string }
   | { kind: "result"; success: boolean; text: string; hash?: string };
 export interface Message {
   id: string;

@@ -65,12 +65,15 @@ export function ExecutionPanel({
   client,
   ticketId,
   variant = 'page',
+  onFinal,
 }: {
   readonly api: ExecutionApi;
   readonly client: RealtimeClient;
   readonly ticketId: string;
   /** 'card' is the compact version shown inside the chat; 'page' is the full review screen. */
   readonly variant?: 'page' | 'card';
+  /** Called once the ticket reaches a final status (succeeded, failed, rejected, expired...). */
+  readonly onFinal?: () => void;
 }) {
   const { update, connected, refused } = useTicket(client, ticketId);
   const connection = useConnection();
@@ -84,6 +87,8 @@ export function ExecutionPanel({
   const outcome = localOutcome ?? shared.outcome;
   const [recoveryHash, setRecoveryHash] = useState('');
   const now = useNow(1_000);
+  const isFinal = !!update && FINAL_STATUSES.has(update.ticket.status);
+  useEffect(() => { if (isFinal) onFinal?.(); }, [isFinal, onFinal]);
 
   const wallet = useMemo<WalletPort>(() => ({
     account: () => wagmiConfig ? getAccount(wagmiConfig).address : undefined,
@@ -147,11 +152,19 @@ export function ExecutionPanel({
   const network = appConfig.chains.find((chain) => chain.id === ticket.chainId)?.name ?? `Network ${ticket.chainId}`;
   const notices = new Set(simulation?.simulation.notices);
   const balanceDetails = ['token_balance_unavailable', 'eth_change_unexplained'].filter((code) => notices.delete(code));
-  const balanceIncomplete = notices.delete('balance_changes_unexplained') || balanceDetails.length > 0 ||
+  let balanceIncomplete = notices.delete('balance_changes_unexplained') || balanceDetails.length > 0 ||
     simulation?.simulation.balanceChangesExplained === false;
   // The summary has batch-level notices. Mixed batches cannot attribute these to a particular step.
   const contractOnly = !!simulation?.steps.length && simulation.steps.every((step) => step.kind === 'contract_call');
-  const intentionalContractNotice = contractOnly && notices.delete('recipient_is_contract');
+  // Recognised swaps, approvals and ETH wrapping are contract calls whose extra token change is the point
+  // (e.g. LINK arriving from a swap). Show one plain note for them instead of generic warnings.
+  const knownCalls = ticket.transactionRequests.length > 0 && ticket.transactionRequests.every((request) =>
+    ['token_swap', 'token_approval', 'weth_deposit', 'weth_withdraw'].includes(describeRequest(request, simulation ?? null).kind));
+  const expectedSwapNotices = knownCalls
+    && ['contract_effects_not_fully_checked', 'unexpected_token', 'recipient_is_contract'].map((code) => notices.delete(code)).some(Boolean);
+  // The "couldn't match" summary only stays when something other than the expected swap output is unexplained.
+  if (expectedSwapNotices && balanceDetails.length === 0 && notices.size === 0) balanceIncomplete = false;
+  const intentionalContractNotice = !knownCalls && contractOnly && notices.delete('recipient_is_contract');
   const totals = simulation?.total;
   const nativeChange = totals && formatSignedEth(totals.nativeChange);
   const estimatedFees = totals && `${formatUnits(BigInt(totals.gasCost), 18)} ETH`;
@@ -284,7 +297,8 @@ export function ExecutionPanel({
           {notices.size > 0 && <ul className="notice warn excluded-steps">
             {[...notices].map((code) => <li key={code}>{noticeText(code)}</li>)}
           </ul>}
-          {intentionalContractNotice && <p className="notice muted">This request calls contract code.</p>}
+          {intentionalContractNotice && <p className="notice muted">This request calls a smart contract.</p>}
+          {expectedSwapNotices && <p className="notice muted">This uses a known contract (like a Uniswap swap). The token you receive is expected; your wallet shows the full details before you confirm.</p>}
         </>
       )}
 
@@ -427,7 +441,7 @@ function useNow(intervalMs: number): number {
 }
 
 /** The big line at the top of the card: what this request does, its amount and counterparty. */
-function heroFor(description: RequestDescription | undefined, count: number, nativeChange: string | undefined):
+export function heroFor(description: RequestDescription | undefined, count: number, nativeChange: string | undefined):
   { verb: string; amount: string; to?: string; toLabel?: string; toRow?: string } {
   if (!description) {
     return { verb: `${count} transactions`, amount: nativeChange ? compactAmount(nativeChange.replace(/^-/, '')) : '' };

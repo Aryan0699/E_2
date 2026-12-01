@@ -41,7 +41,7 @@ export function ExecutionLog({ ticketId }: { ticketId: string }) {
             <p className="muted">No log for this transaction. Turn on Advanced mode in Settings before asking, and the next requests will keep one.</p>
           )}
           {!!events?.length && <TraceTimeline events={events} />}
-          <p className="execution-log-note">Values stay redacted.</p>
+          <p className="execution-log-note">Shown with your real names and addresses. Keys, passwords and signatures stay hidden.</p>
         </>
       )}
     </section>

@@ -81,11 +81,15 @@ export const chatTrace = {
   },
   /** The trace of the chat turn that created a ticket; null when that turn had advanced mode off. */
   forTicket(userId: string, ticketId: string): ChatTraceEvent[] | null {
+    return this.forTicketScoped(userId, ticketId)?.events ?? null;
+  },
+  /** Like forTicket, with the chat the events belong to (for restoring placeholders). */
+  forTicketScoped(userId: string, ticketId: string): { chatSessionId: string; events: ChatTraceEvent[] } | null {
     const row = queryOne<{ chat_session_id: string; turn_id: string }>(
       "SELECT chat_session_id, turn_id FROM chat_trace_events WHERE user_id = ? AND kind = 'ticket' AND json_extract(payload_json, '$.ticketId') = ? ORDER BY id DESC LIMIT 1",
       [userId, ticketId],
     );
-    return row ? this.list(userId, row.chat_session_id, row.turn_id) : null;
+    return row ? { chatSessionId: row.chat_session_id, events: this.list(userId, row.chat_session_id, row.turn_id) } : null;
   },
   latestExecution(userId: string, sessionId: string, turnId: string): ChatTraceDetails | undefined {
     const row = queryOne<{ payload_json: string }>(
@@ -107,3 +111,16 @@ export const chatTrace = {
     });
   },
 };
+
+/**
+ * The event as its owner sees it: placeholders in the label, input and output replaced with real
+ * values. Stored events keep their placeholders; only what is sent to the owner is restored.
+ */
+export function restoreTraceEvent(event: ChatTraceEvent, restore: (text: string) => string): ChatTraceEvent {
+  return {
+    ...event,
+    label: restore(event.label),
+    ...(event.input === undefined ? {} : { input: restore(event.input) }),
+    ...(event.output === undefined ? {} : { output: restore(event.output) }),
+  };
+}

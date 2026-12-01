@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useState } from "react";
 import type { ReactNode } from "react";
-import type { Page } from "../types";
+import type { Page, SettingsTab } from "../types";
 import { type AppRoute, parseCurrentRoute, navigateToPage } from "./router";
 
 function useAppState() {
@@ -13,8 +13,8 @@ function useAppState() {
     return () => window.removeEventListener("popstate", onPop);
   }, []);
 
-  const setPage = (next: Page) => {
-    navigateToPage(next);
+  const setPage = (next: Page, tab?: SettingsTab) => {
+    navigateToPage(next, false, tab);
   };
 
   /** Set by the phonebook's "send" action; the chat prefills its input with it. */

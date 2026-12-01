@@ -33,6 +33,12 @@ before(async () => {
 });
 after(async () => { await server?.close(); closeDatabase(); fs.rmSync(dir, { recursive: true, force: true }); });
 
+test('prepared list requires authentication and hides runs that are not yet approved', async () => {
+  assert.equal((await fetch(server.url('/'))).status, 401);
+  const response = await fetch(server.url('/'), { headers: bearer() });
+  assert.equal(response.status, 200);
+  assert.deepEqual(((await response.json()) as any).prepared, []);
+});
 test('preview requires authentication and successful intent review', async () => {
   assert.equal((await fetch(server.url(`/${simulationId}`))).status, 401);
   assert.equal((await fetch(server.url(`/${simulationId}`), { headers: bearer() })).status, 404);
@@ -49,9 +55,22 @@ test('approved preparation returns full preview and warnings without creating a 
   assert.equal(preview.warnings.length, 1);
   assert.equal(getExecutionTicket(simulationId), undefined);
 });
+test('prepared list shows the approved dry run with its items and gas', async () => {
+  const response = await fetch(server.url('/'), { headers: bearer() });
+  assert.equal(response.status, 200);
+  const { prepared } = await response.json() as any;
+  assert.equal(prepared.length, 1);
+  assert.equal(prepared[0].simulationId, simulationId);
+  assert.equal(prepared[0].chatId, CONTEXT.sessionId);
+  assert.equal(prepared[0].chainId, RESOLVED.chainId);
+  assert.equal(prepared[0].items.length, 3);
+  assert.equal(prepared[0].items[0].to, RESOLVED.steps[0]!.to);
+});
 test('another user and a superseded attempt cannot be read as an approved preview', async () => {
   execute('UPDATE transaction_attempts SET user_id = ? WHERE id = ?', ['other-user', attemptId]);
   assert.equal((await fetch(server.url(`/${simulationId}`), { headers: bearer() })).status, 404);
+  assert.deepEqual(((await (await fetch(server.url('/'), { headers: bearer() })).json()) as any).prepared, []);
   execute("UPDATE transaction_attempts SET user_id = ?, status = 'superseded' WHERE id = ?", [CONTEXT.userId, attemptId]);
   assert.equal((await fetch(server.url(`/${simulationId}`), { headers: bearer() })).status, 404);
+  assert.deepEqual(((await (await fetch(server.url('/'), { headers: bearer() })).json()) as any).prepared, []);
 });

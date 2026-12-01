@@ -48,7 +48,7 @@ function chainName(chainId: number, customChains: readonly CustomChain[]): strin
 
 export function PermissionsPage() {
   return (
-    <RequireSession page="Permissions">
+    <RequireSession page="Permissions" embedded>
       <Permissions />
       <section className="perm-group">
         <h2 className="section-label">Autopay</h2>
@@ -177,7 +177,7 @@ function Permissions() {
   }
 
   return <div className="permissions-page">
-    <div className="page-heading"><div><h1>Permissions</h1><p>Limits the assistant must stay within. Anything left unset adds no limit.</p></div><button type="button" onClick={reload}>Refresh</button></div>
+    <div className="page-heading settings-section-heading"><div><h2>Permissions</h2><p>Limits the assistant must stay within. Anything left unset adds no limit.</p></div><button type="button" onClick={reload}>Refresh</button></div>
 
     <section className="perm-group">
       <h2 className="section-label">Safety level</h2>

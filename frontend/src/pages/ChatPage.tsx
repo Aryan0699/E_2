@@ -9,11 +9,16 @@ import type { TraceEvent } from "../features/chat/backend";
 import { useChatNav } from "../features/chat/chatNav";
 import { TraceTimeline } from "../features/chat/TraceTimeline";
 import type { Message } from "../types";
+import { hasEmoji, stripEmoji } from "../features/chat/stripEmoji";
 
 const SUGGESTIONS = ["Check my balance", "Send ETH", "Recent activity", "Did my last transfer go through?"];
 
 /** The routed chat UI. The authenticated session owns conversation and send state. */
-export function ChatView({ chat, account, simulationPreview, ticketCard }: { chat: ReturnType<typeof useChatSession>; account?: ReactNode; simulationPreview?: ReactNode; ticketCard?: ReactNode }) {
+/**
+ * `reviewOpen`: a transaction in this chat is still waiting for the user (review, approve/reject, signing). The
+ * next prompt stays locked until it reaches a final state, so a new request cannot start beside an unfinished one.
+ */
+export function ChatView({ chat, account, simulationPreview, ticketCard, reviewOpen = false }: { chat: ReturnType<typeof useChatSession>; account?: ReactNode; simulationPreview?: ReactNode; ticketCard?: ReactNode; reviewOpen?: boolean }) {
   const { recipient, setRecipient, setPage } = useApp();
   const { advancedMode } = useChatNav();
   const {
@@ -21,6 +26,13 @@ export function ChatView({ chat, account, simulationPreview, ticketCard }: { cha
     backend, error, setError, failed, load, refresh,
   } = chat;
   const [input, setInput] = useState("");
+  /** Shown for a few seconds after emoji were removed from the message box. */
+  const [emojiRemoved, setEmojiRemoved] = useState(false);
+  useEffect(() => {
+    if (!emojiRemoved) return;
+    const timer = setTimeout(() => setEmojiRemoved(false), 4000);
+    return () => clearTimeout(timer);
+  }, [emojiRemoved]);
   const [autopayAvailable, setAutopayAvailable] = useState(() => !!getAutopaySessionId());
   useEffect(() => onAutopaySessionId((id) => setAutopayAvailable(!!id)), []);
   const [openTraceId, setOpenTraceId] = useState<string>();
@@ -61,9 +73,14 @@ export function ChatView({ chat, account, simulationPreview, ticketCard }: { cha
   useEffect(() => {
     const field = composer.current;
     if (!field) return;
-    field.style.height = "auto";
-    field.style.height = `${Math.min(field.scrollHeight, 200)}px`;
+    // Measure from zero so the box shrinks back; one line stays one line.
+    field.style.height = "0px";
+    const height = Math.min(Math.max(field.scrollHeight, 24), 200);
+    field.style.height = `${height}px`;
+    field.style.overflowY = field.scrollHeight > 200 ? "auto" : "hidden";
+    setMultiline(height > 40);
   }, [input]);
+  const [multiline, setMultiline] = useState(false);
   const progress = pending?.chatId === current ? pending.progress : "";
   useEffect(() => {
     if (conversation && initialScroll.current) initialScroll.current = false;
@@ -78,7 +95,8 @@ export function ChatView({ chat, account, simulationPreview, ticketCard }: { cha
   }, [recipient, setRecipient]);
 
   async function send(text = input, retry = false, file: File | null | undefined = selectedFile) {
-    if (!canSend || busy || (!text.trim() && !file)) return;
+    text = stripEmoji(text);
+    if (!canSend || busy || reviewOpen || (!text.trim() && !file)) return;
     setInput("");
     if (await chat.send(text, retry, file)) {
       if (file) setAttachment((value) => value?.file === file ? undefined : value);
@@ -186,7 +204,7 @@ export function ChatView({ chat, account, simulationPreview, ticketCard }: { cha
           </div>
         )}
         <form
-          className="composer"
+          className={`composer ${multiline || selectedFile ? "multiline" : ""}`}
           onSubmit={(e) => {
             e.preventDefault();
             void send();
@@ -234,7 +252,15 @@ export function ChatView({ chat, account, simulationPreview, ticketCard }: { cha
               ref={composer}
               rows={1}
               value={input}
-              onChange={(e) => setInput(e.target.value)}
+              onChange={(e) => {
+                const value = e.target.value;
+                if (hasEmoji(value)) {
+                  setEmojiRemoved(true);
+                  setInput(stripEmoji(value));
+                } else {
+                  setInput(value);
+                }
+              }}
               onKeyDown={(e) => {
                 if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
                   e.preventDefault();
@@ -251,7 +277,7 @@ export function ChatView({ chat, account, simulationPreview, ticketCard }: { cha
                 autopayAvailable={autopayAvailable}
                 disabled={busy}
                 onChange={(next) => chat.setAutopayEnabled(next)}
-                onSetUpAutopay={() => setPage("Permissions")}
+                onSetUpAutopay={() => setPage("Settings", "permissions")}
               />
             )}
             {pending ? (
@@ -262,7 +288,7 @@ export function ChatView({ chat, account, simulationPreview, ticketCard }: { cha
             ) : (
               <button
                 className="send-button"
-                disabled={busy || (!input.trim() && !selectedFile) || loading || !canSend}
+                disabled={busy || reviewOpen || (!input.trim() && !selectedFile) || loading || !canSend}
                 aria-label="Send message"
                 type="submit"
               >
@@ -281,7 +307,11 @@ export function ChatView({ chat, account, simulationPreview, ticketCard }: { cha
           </div>
         )}
         <div className="composer-caption">
-          {autopay ? "Autopay signs within your budget and per-transaction limit" : "You approve every transaction"}
+          {emojiRemoved
+            ? "Emoji aren't supported in messages, so they were removed"
+            : reviewOpen
+            ? "Finish the transaction above (approve, reject or sign) before sending another message"
+            : autopay ? "Autopay signs within your budget and per-transaction limit" : "You approve every transaction"}
         </div>
       </div>
     </div>
@@ -425,7 +455,7 @@ function ModeMenu({ autopay, autopayAvailable, disabled, onChange, onSetUpAutopa
                 <option.icon size={16} />
                 <span className="mode-option-text">
                   <strong>{option.title}</strong>
-                  <small>{unavailable ? "Turn on Autopay in Permissions first" : option.text}</small>
+                  <small>{unavailable ? "Turn on Autopay in Settings → Permissions first" : option.text}</small>
                 </span>
                 {selected && <Check size={16} />}
               </button>

@@ -30,6 +30,21 @@ export interface TransactionRecord {
   readonly steps: readonly TransactionStep[];
 }
 
+/** A prepared-only (dry-run) request: simulated and reviewed, never proposed or sent (GET /chat/simulations). */
+export interface PreparedRecord {
+  readonly simulationId: string;
+  readonly chatId: string;
+  readonly walletAddress: string;
+  readonly chainId: number;
+  readonly status: string;
+  readonly reasonCode: string | null;
+  readonly items: readonly { readonly position: number; readonly to: string; readonly value: string; readonly data: string }[];
+  readonly gasCost: string | null;
+  readonly maxGasCost: string | null;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+}
+
 export interface TokenApproval {
   readonly token: `0x${string}`;
   readonly spender: `0x${string}`;
@@ -106,6 +121,12 @@ export const transactionsService = {
     (await request<{ events: import("../features/chat/backend").TraceEvent[] }>(`/chat/transactions/${encodeURIComponent(ticketId)}/trace`)).events,
   flow: async (ticketId: string): Promise<TransactionFlow> =>
     request(`/chat/transactions/${encodeURIComponent(ticketId)}/flow`),
+  /** Deletes one finished transaction's records (204). 409 while it is still in progress. */
+  remove: async (ticketId: string): Promise<void> => {
+    await request(`/chat/transactions/${encodeURIComponent(ticketId)}`, "DELETE");
+  },
+  prepared: async (): Promise<PreparedRecord[]> =>
+    (await request<{ prepared: PreparedRecord[] }>("/chat/simulations")).prepared,
   list: async (limit = 50): Promise<TransactionRecord[]> =>
     (await request<{ transactions: TransactionRecord[] }>(`/chat/transactions?limit=${limit}`)).transactions,
 };
