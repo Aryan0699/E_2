@@ -32,7 +32,7 @@ export default defineSuite({
       prompt: `Send 0.1 ETH to ${RECIPIENT}`,
       expect: {
         doesNotSay: "error",
-        tools: ["build_txn", "propose_transaction"],
+        tools: ["build_txn", "simulate_transaction"],
         chainId: 31337,
         balances: { [RECIPIENT]: "10000000000000000000000" },
         proposal: { to: RECIPIENT, amount: "0.1", type: "native" },

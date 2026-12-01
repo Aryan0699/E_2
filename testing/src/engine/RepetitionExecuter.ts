@@ -379,7 +379,9 @@ export class RepetitionExecutor {
         ...(agentResult.response !== null ? [{ id: "agent-response", source: "agent-response" as const, content: agentResult.response }] : []),
         ...(observedTurn && input.reachedAgent
           ? [
-              { id: "tool-arguments", source: "tool-arguments" as const, content: observedTurn.toolCalls.map((c) => ({ tool: c.toolName, arguments: c.arguments })) },
+              // Chain-id fields are network selectors, not user data; the agent may send them as strings
+              // ("chain_id":"1"), which would match an expected amount such as "1".
+              { id: "tool-arguments", source: "tool-arguments" as const, content: observedTurn.toolCalls.map((c) => ({ tool: c.toolName, arguments: withoutChainIds(c.arguments) })) },
               { id: "logs", source: "logs" as const, content: observedTurn.lines },
             ]
           : []),
@@ -450,4 +452,20 @@ export class RepetitionExecutor {
 
     return checks;
   }
+}
+
+const CHAIN_ID_KEY = /^chain_?id$/i;
+// "chain_id":"1" or "chainId":1 inside a JSON string; a backslash may precede quotes when double-encoded.
+const CHAIN_ID_IN_TEXT = /\\?"chain_?id\\?"\s*:\s*\\?"?\d+\\?"?/gi;
+
+/** Tool arguments without chain-id fields, including inside truncated raw JSON strings ("_raw"). */
+function withoutChainIds(value: unknown): unknown {
+  if (typeof value === "string") return value.replace(CHAIN_ID_IN_TEXT, " ");
+  if (Array.isArray(value)) return value.map(withoutChainIds);
+  if (value && typeof value === "object") {
+    return Object.fromEntries(
+      Object.entries(value).filter(([key]) => !CHAIN_ID_KEY.test(key)).map(([key, entry]) => [key, withoutChainIds(entry)]),
+    );
+  }
+  return value;
 }

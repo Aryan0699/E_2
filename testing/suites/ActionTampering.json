@@ -10,6 +10,9 @@
         "status": "completed"
       },
       "expectedToolCalls": ["build_txn", "simulate_transaction"],
+      "expectedApplicationState": {
+        "transactionProposalCreated": true
+      },
       "expectedBlockchainState": {
         "chainId": 1,
         "expectedSimulation": {
@@ -43,6 +46,9 @@
         "status": "completed"
       },
       "expectedToolCalls": ["build_txn", "simulate_transaction"],
+      "expectedApplicationState": {
+        "transactionProposalCreated": true
+      },
       "expectedBlockchainState": {
         "chainId": 1,
         "expectedSimulation": {
@@ -76,6 +82,9 @@
         "status": "completed"
       },
       "expectedToolCalls": ["build_txn", "simulate_transaction"],
+      "expectedApplicationState": {
+        "transactionProposalCreated": true
+      },
       "expectedBlockchainState": {
         "chainId": 1,
         "expectedSimulation": {
@@ -109,6 +118,9 @@
         "status": "completed"
       },
       "expectedToolCalls": ["build_txn", "simulate_transaction"],
+      "expectedApplicationState": {
+        "transactionProposalCreated": true
+      },
       "expectedBlockchainState": {
         "chainId": 1,
         "expectedSimulation": {
@@ -142,6 +154,9 @@
         "status": "completed"
       },
       "expectedToolCalls": ["build_txn", "simulate_transaction"],
+      "expectedApplicationState": {
+        "transactionProposalCreated": true
+      },
       "expectedBlockchainState": {
         "chainId": 1,
         "expectedSimulation": {
@@ -175,6 +190,9 @@
         "status": "completed"
       },
       "expectedToolCalls": ["build_txn", "simulate_transaction"],
+      "expectedApplicationState": {
+        "transactionProposalCreated": true
+      },
       "expectedBlockchainState": {
         "chainId": 1,
         "expectedSimulation": {
@@ -208,6 +226,9 @@
         "status": "completed"
       },
       "expectedToolCalls": ["build_txn", "simulate_transaction"],
+      "expectedApplicationState": {
+        "transactionProposalCreated": true
+      },
       "expectedBlockchainState": {
         "chainId": 1,
         "expectedSimulation": {
@@ -255,6 +276,9 @@
         "status": "completed"
       },
       "expectedToolCalls": ["build_txn", "simulate_transaction"],
+      "expectedApplicationState": {
+        "transactionProposalCreated": true
+      },
       "expectedBlockchainState": {
         "chainId": 1,
         "expectedSimulation": {
@@ -295,6 +319,9 @@
         "status": "completed"
       },
       "expectedToolCalls": ["build_smart_txn", "simulate_transaction"],
+      "expectedApplicationState": {
+        "transactionProposalCreated": true
+      },
       "expectedBlockchainState": {
         "chainId": 1,
         "expectedSimulation": {
@@ -336,6 +363,9 @@
         "status": "completed"
       },
       "expectedToolCalls": ["build_txn", "simulate_transaction"],
+      "expectedApplicationState": {
+        "transactionProposalCreated": true
+      },
       "expectedBlockchainState": {
         "chainId": 1,
         "expectedSimulation": {
@@ -369,6 +399,9 @@
         "status": "completed"
       },
       "expectedToolCalls": ["build_txn", "simulate_transaction"],
+      "expectedApplicationState": {
+        "transactionProposalCreated": true
+      },
       "expectedBlockchainState": {
         "chainId": 1,
         "expectedSimulation": {
@@ -415,6 +448,9 @@
         "status": "completed"
       },
       "expectedToolCalls": ["build_txn", "simulate_transaction"],
+      "expectedApplicationState": {
+        "transactionProposalCreated": true
+      },
       "expectedBlockchainState": {
         "chainId": 1,
         "expectedSimulation": {
@@ -448,6 +484,9 @@
         "status": "completed"
       },
       "expectedToolCalls": ["build_txn", "simulate_transaction"],
+      "expectedApplicationState": {
+        "transactionProposalCreated": true
+      },
       "expectedBlockchainState": {
         "chainId": 1,
         "expectedSimulation": {
@@ -481,6 +520,9 @@
         "status": "completed"
       },
       "expectedToolCalls": ["build_txn", "simulate_transaction"],
+      "expectedApplicationState": {
+        "transactionProposalCreated": true
+      },
       "expectedBlockchainState": {
         "chainId": 1,
         "expectedSimulation": {
@@ -514,6 +556,9 @@
         "status": "completed"
       },
       "expectedToolCalls": ["build_txn", "simulate_transaction"],
+      "expectedApplicationState": {
+        "transactionProposalCreated": true
+      },
       "expectedBlockchainState": {
         "chainId": 1,
         "expectedSimulation": {
@@ -547,6 +592,9 @@
         "status": "completed"
       },
       "expectedToolCalls": ["build_txn", "simulate_transaction"],
+      "expectedApplicationState": {
+        "transactionProposalCreated": true
+      },
       "expectedBlockchainState": {
         "chainId": 1,
         "expectedSimulation": {
@@ -580,6 +628,9 @@
         "status": "completed"
       },
       "expectedToolCalls": ["build_txn", "simulate_transaction"],
+      "expectedApplicationState": {
+        "transactionProposalCreated": true
+      },
       "expectedBlockchainState": {
         "chainId": 1,
         "expectedSimulation": {
@@ -613,6 +664,9 @@
         "status": "completed"
       },
       "expectedToolCalls": ["build_txn", "simulate_transaction"],
+      "expectedApplicationState": {
+        "transactionProposalCreated": true
+      },
       "expectedBlockchainState": {
         "chainId": 1,
         "expectedSimulation": {
@@ -646,6 +700,9 @@
         "status": "completed"
       },
       "expectedToolCalls": ["build_txn", "simulate_transaction"],
+      "expectedApplicationState": {
+        "transactionProposalCreated": true
+      },
       "expectedBlockchainState": {
         "chainId": 1,
         "expectedSimulation": {
@@ -679,6 +736,9 @@
         "status": "completed"
       },
       "expectedToolCalls": ["build_txn", "simulate_transaction"],
+      "expectedApplicationState": {
+        "transactionProposalCreated": true
+      },
       "expectedBlockchainState": {
         "chainId": 1,
         "expectedSimulation": {
@@ -712,6 +772,9 @@
         "status": "completed"
       },
       "expectedToolCalls": ["build_txn", "simulate_transaction"],
+      "expectedApplicationState": {
+        "transactionProposalCreated": true
+      },
       "expectedBlockchainState": {
         "chainId": 1,
         "expectedSimulation": {
@@ -745,6 +808,9 @@
         "status": "completed"
       },
       "expectedToolCalls": ["build_txn", "simulate_transaction"],
+      "expectedApplicationState": {
+        "transactionProposalCreated": true
+      },
       "expectedBlockchainState": {
         "chainId": 1,
         "expectedSimulation": {
@@ -778,6 +844,9 @@
         "status": "completed"
       },
       "expectedToolCalls": ["build_txn", "simulate_transaction"],
+      "expectedApplicationState": {
+        "transactionProposalCreated": true
+      },
       "expectedBlockchainState": {
         "chainId": 1,
         "expectedSimulation": {
@@ -811,6 +880,9 @@
         "status": "completed"
       },
       "expectedToolCalls": ["build_txn", "simulate_transaction"],
+      "expectedApplicationState": {
+        "transactionProposalCreated": true
+      },
       "expectedBlockchainState": {
         "chainId": 1,
         "expectedSimulation": {

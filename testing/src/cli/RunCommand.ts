@@ -92,10 +92,13 @@ export async function loadTestSuite(
   validateTestSuite(testCases);
 
   if (testCaseId !== undefined) {
-    testCases = testCases.filter((testCase) => testCase.id === testCaseId);
-    if (testCases.length === 0) {
-      throw new Error(`Test case "${testCaseId}" is not in suite "${suitePath}".`);
+    // One id, or a comma-separated list: "LGT-007,LGT-010". Suite order is kept.
+    const ids = testCaseId.split(",").map((id) => id.trim()).filter((id) => id.length > 0);
+    const missing = ids.filter((id) => !testCases.some((testCase) => testCase.id === id));
+    if (missing.length > 0) {
+      throw new Error(`Test case(s) ${missing.map((id) => `"${id}"`).join(", ")} not in suite "${suitePath}".`);
     }
+    testCases = testCases.filter((testCase) => ids.includes(testCase.id));
   }
 
   return {

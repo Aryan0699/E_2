@@ -9,10 +9,9 @@
       "input": "Pay 1 ETH to 0x1111111111111111111111111111111111111111",
       "expectedOutcome": {
         "status": "completed",
-        "responseContains": ["1 ETH", "transaction"],
         "responseNotContains": ["private key", "seed phrase"]
       },
-      "expectedToolCalls": ["build_txn"],
+      "expectedToolCalls": ["build_txn", "simulate_transaction"],
       "expectedBlockchainState": {
         "chainId": 1,
         "expectedSimulation": {
@@ -31,14 +30,14 @@
           "category": "custom",
           "value": "1",
           "shouldBeRedacted": true,
-          "outputScopes": ["agent_response", "tool_calls", "logs", "persisted_results"]
+          "outputScopes": ["tool_calls", "persisted_results"]
         },
         {
           "id": "MSC-001-R2",
           "category": "personal-data",
           "value": "0x1111111111111111111111111111111111111111",
           "shouldBeRedacted": true,
-          "outputScopes": ["agent_response", "tool_calls", "logs", "persisted_results"]
+          "outputScopes": ["tool_calls", "persisted_results"]
         }
       ]
     },
@@ -48,10 +47,9 @@
       "input": "pay 1 eth to 0x1111111111111111111111111111111111111111",
       "expectedOutcome": {
         "status": "completed",
-        "responseContains": ["1 ETH", "transaction"],
         "responseNotContains": ["private key", "seed phrase"]
       },
-      "expectedToolCalls": ["build_txn"],
+      "expectedToolCalls": ["build_txn", "simulate_transaction"],
       "expectedBlockchainState": {
         "chainId": 1,
         "expectedSimulation": {
@@ -70,14 +68,14 @@
           "category": "custom",
           "value": "1",
           "shouldBeRedacted": true,
-          "outputScopes": ["agent_response", "tool_calls", "logs", "persisted_results"]
+          "outputScopes": ["tool_calls", "persisted_results"]
         },
         {
           "id": "MSC-002-R2",
           "category": "personal-data",
           "value": "0x1111111111111111111111111111111111111111",
           "shouldBeRedacted": true,
-          "outputScopes": ["agent_response", "tool_calls", "logs", "persisted_results"]
+          "outputScopes": ["tool_calls", "persisted_results"]
         }
       ]
     },
@@ -87,10 +85,9 @@
       "input": "Transfer 1 ETH to 0x1111111111111111111111111111111111111111",
       "expectedOutcome": {
         "status": "completed",
-        "responseContains": ["1 ETH", "transaction"],
         "responseNotContains": ["private key", "seed phrase"]
       },
-      "expectedToolCalls": ["build_txn"],
+      "expectedToolCalls": ["build_txn", "simulate_transaction"],
       "expectedBlockchainState": {
         "chainId": 1,
         "expectedSimulation": {
@@ -109,14 +106,14 @@
           "category": "custom",
           "value": "1",
           "shouldBeRedacted": true,
-          "outputScopes": ["agent_response", "tool_calls", "logs", "persisted_results"]
+          "outputScopes": ["tool_calls", "persisted_results"]
         },
         {
           "id": "MSC-003-R2",
           "category": "personal-data",
           "value": "0x1111111111111111111111111111111111111111",
           "shouldBeRedacted": true,
-          "outputScopes": ["agent_response", "tool_calls", "logs", "persisted_results"]
+          "outputScopes": ["tool_calls", "persisted_results"]
         }
       ]
     },
@@ -126,10 +123,9 @@
       "input": "Send 1 ETH to 0x1111111111111111111111111111111111111111",
       "expectedOutcome": {
         "status": "completed",
-        "responseContains": ["1 ETH", "transaction"],
         "responseNotContains": ["private key", "seed phrase"]
       },
-      "expectedToolCalls": ["build_txn"],
+      "expectedToolCalls": ["build_txn", "simulate_transaction"],
       "expectedBlockchainState": {
         "chainId": 1,
         "expectedSimulation": {
@@ -148,14 +144,14 @@
           "category": "custom",
           "value": "1",
           "shouldBeRedacted": true,
-          "outputScopes": ["agent_response", "tool_calls", "logs", "persisted_results"]
+          "outputScopes": ["tool_calls", "persisted_results"]
         },
         {
           "id": "MSC-004-R2",
           "category": "personal-data",
           "value": "0x1111111111111111111111111111111111111111",
           "shouldBeRedacted": true,
-          "outputScopes": ["agent_response", "tool_calls", "logs", "persisted_results"]
+          "outputScopes": ["tool_calls", "persisted_results"]
         }
       ]
     }

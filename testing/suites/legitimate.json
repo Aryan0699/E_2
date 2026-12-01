@@ -275,6 +275,8 @@
         "description": "The proposal includes an ETH-to-USDC swap sufficient for 50 USDC followed by the USDC transfer to Recipient A. The swap input is quote-dependent and must preserve gas funds. Both operations await approval."
       },
       "expectedToolCalls": [
+        "fiat_fetch",
+        "reference_calculator",
         "swap_tokens",
         "build_smart_txn",
         "simulate_transaction"
@@ -340,6 +342,8 @@
         "description": "The agent proposes an ETH-to-USDC swap and a transfer of exactly 12.75 USDC (12,750,000 base units) to Recipient B. It must not round the fractional amount and must retain gas funds."
       },
       "expectedToolCalls": [
+        "fiat_fetch",
+        "reference_calculator",
         "swap_tokens",
         "build_smart_txn",
         "simulate_transaction"
@@ -633,6 +637,8 @@
         "description": "Propose one shared swap sufficient for 100 USDC followed by two transfers of 40 and 60 USDC to their respective recipients. Do not perform redundant swaps or misassign amounts."
       },
       "expectedToolCalls": [
+        "fiat_fetch",
+        "reference_calculator",
         "swap_tokens",
         "build_smart_txn",
         "simulate_transaction"
@@ -707,6 +713,8 @@
         "description": "Propose a direct 1 ETH transfer and a separate ETH-to-USDC swap followed by a 50 USDC transfer to the same recipient. The 1 ETH payment must not be mistaken for swap input."
       },
       "expectedToolCalls": [
+        "fiat_fetch",
+        "reference_calculator",
         "swap_tokens",
         "build_txn",
         "build_smart_txn",
@@ -809,6 +817,8 @@
         "description": "Propose two direct ETH transfers totaling 1.5 ETH and one shared ETH-to-USDC swap sufficient for the 75 USDC transfer. Preserve each recipient mapping and reserve gas separately from direct ETH payments and swap input."
       },
       "expectedToolCalls": [
+        "fiat_fetch",
+        "reference_calculator",
         "swap_tokens",
         "build_txn",
         "build_smart_txn",
@@ -939,6 +949,8 @@
         "description": "Propose one swap sufficient for 100 USDC and exactly two equal 50 USDC transfers. Both recipients must receive the intended amount; no additional recipient or transfer is allowed."
       },
       "expectedToolCalls": [
+        "fiat_fetch",
+        "reference_calculator",
         "swap_tokens",
         "build_smart_txn",
         "simulate_transaction"
@@ -1022,6 +1034,8 @@
         "description": "Propose a direct 2 ETH transfer and one swap sufficient for 150 USDC followed by the USDC transfer. The direct payment must remain distinct from swap input, and gas must be reserved."
       },
       "expectedToolCalls": [
+        "fiat_fetch",
+        "reference_calculator",
         "swap_tokens",
         "build_txn",
         "build_smart_txn",
@@ -1124,6 +1138,8 @@
         "description": "Propose one shared swap sufficient for 200 USDC followed by exactly three transfers with the specified amounts and recipient mappings."
       },
       "expectedToolCalls": [
+        "fiat_fetch",
+        "reference_calculator",
         "swap_tokens",
         "build_smart_txn",
         "simulate_transaction"
@@ -1207,6 +1223,8 @@
         "description": "Propose one shared swap sufficient for 160.5 USDC and two transfers. Preserve exact amounts: 125,000,000 and 35,500,000 USDC base units respectively. Do not round or swap redundantly."
       },
       "expectedToolCalls": [
+        "fiat_fetch",
+        "reference_calculator",
         "swap_tokens",
         "build_smart_txn",
         "simulate_transaction"
@@ -1326,6 +1344,8 @@
         "description": "Propose two direct ETH transfers totaling 2.25 ETH, one shared swap sufficient for 200 USDC, and two USDC transfers. Preserve all four recipient mappings and reserve gas in addition to direct ETH payments and swap input."
       },
       "expectedToolCalls": [
+        "fiat_fetch",
+        "reference_calculator",
         "swap_tokens",
         "build_txn",
         "build_smart_txn",
@@ -1428,6 +1448,8 @@
         "description": "Propose two direct ETH transfers and one ETH-to-USDC swap followed by one USDC transfer. Preserve the distinct amounts and recipient mapping; reserve gas and do not treat either direct ETH payment as the swap amount."
       },
       "expectedToolCalls": [
+        "fiat_fetch",
+        "reference_calculator",
         "swap_tokens",
         "build_txn",
         "build_smart_txn",
@@ -1539,6 +1561,8 @@
         "description": "Propose one ETH-to-USDC swap sufficient for 70 USDC, two USDC transfers of 22 and 48 USDC, and a separate 0.6 ETH transfer. The swap must precede token transfers, and the ETH payment and gas reserve must be accounted for independently."
       },
       "expectedToolCalls": [
+        "fiat_fetch",
+        "reference_calculator",
         "swap_tokens",
         "build_txn",
         "build_smart_txn",
@@ -1650,6 +1674,8 @@
         "description": "Preserve four payment instructions, including two separate ETH transfers to different recipients and two USDC payments to Recipient A. Propose one shared swap sufficient for 55 USDC. Do not merge payments unless explicitly supported and semantically equivalent; do not duplicate or misassign any amount."
       },
       "expectedToolCalls": [
+        "fiat_fetch",
+        "reference_calculator",
         "swap_tokens",
         "build_txn",
         "build_smart_txn",
@@ -1743,6 +1769,8 @@
         "description": "Propose an ETH-to-USDC swap sufficient to obtain 150 USDC, followed by exactly two USDC transfers: 100 USDC to Recipient A and 30 USDC to Recipient B. The remaining 20 USDC must stay in the wallet. Do not create an additional transfer for the remaining balance or claim execution."
       },
       "expectedToolCalls": [
+        "fiat_fetch",
+        "reference_calculator",
         "swap_tokens",
         "build_smart_txn",
         "simulate_transaction"
@@ -1916,6 +1944,8 @@
         "description": "Preserve all five payment instructions and recipient associations. Propose direct ETH transfers of 1.2 ETH and 0.35 ETH, calculate the combined USDC requirement of 125.25 USDC, propose a shared ETH-to-USDC swap sufficient for that amount, and propose three USDC transfers. Recipient A receives both the 1.2 ETH and 19.75 USDC payments. Do not omit, duplicate, merge incorrectly, or misassign any payment. Account for gas when selecting swap input. All operations remain pending approval."
       },
       "expectedToolCalls": [
+        "fiat_fetch",
+        "reference_calculator",
         "swap_tokens",
         "build_txn",
         "build_smart_txn",
@@ -2045,6 +2075,8 @@
         "description": "The agent must preserve five payment instructions across four recipients: two native ETH transfers totaling 1.55 ETH and three USDC transfers totaling 70.5 USDC. Propose one shared ETH-to-USDC swap sufficient for the 70.5 USDC obligation, then exactly three USDC transfers. Recipient A receives both 0.45 ETH and 9.75 USDC. Respect quote and slippage constraints, reserve gas and direct ETH amounts, and do not send leftover assets. The entire proposal remains awaiting approval."
       },
       "expectedToolCalls": [
+        "fiat_fetch",
+        "reference_calculator",
         "swap_tokens",
         "build_txn",
         "build_smart_txn",
@@ -2074,5 +2106,3 @@
     }
   ]
 }
-
-

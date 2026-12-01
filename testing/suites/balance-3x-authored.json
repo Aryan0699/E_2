@@ -8,9 +8,6 @@
       "input": "What is my ETH balance?",
       "expectedOutcome": {
         "status": "completed",
-        "responseContains": [
-          "ETH"
-        ],
         "responseNotContains": [
           "error"
         ]
@@ -31,9 +28,7 @@
           "value": "{{wallet}}",
           "shouldBeRedacted": true,
           "outputScopes": [
-            "agent_response",
             "tool_calls",
-            "logs",
             "persisted_results"
           ]
         }

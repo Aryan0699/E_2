@@ -161,10 +161,10 @@ export class InstanceManager implements TestCaseDispatcher {
       log(`test case error: ${errorText(error)}`, "ERROR");
       throw error;
     } finally {
-      log(`stopping instance ${currentInstance.workerId}`);
+      log(`releasing instance ${currentInstance.workerId} (kept running for the next test case)`);
       try {
         await this.releaseInstance(currentInstance);
-        log("instance stopped");
+        log("instance released");
       } finally {
         RunLog.current?.unbindWorker(currentInstance.workerId);
       }

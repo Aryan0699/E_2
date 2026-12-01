@@ -40,6 +40,14 @@ export interface WorkerLifecycleManagerOptions {
 
 export class WorkerLifecycleManager implements WorkerInstanceProvider {
   private readonly operations: WorkerLifecycleOperations;
+  /**
+   * Started instances that finished a test case and can serve the next one. Core and Anvil
+   * start once per worker per run instead of once per test case (startup is ~50 s, mostly the
+   * firewall model warmup). Each repetition still resets Anvil and uses a new wallet/user, so
+   * cases stay isolated; "full" isolation still restarts core per repetition. All instances,
+   * idle or not, are stopped by operations.stopAll() at the end of the run.
+   */
+  private readonly idle: InstanceContext[] = [];
 
   constructor(options: WorkerLifecycleManagerOptions) {
     this.operations = options.operations;
@@ -49,6 +57,16 @@ export class WorkerLifecycleManager implements WorkerInstanceProvider {
     frameworkConfig: FrameworkConfig;
     environmentConfig: EnvironmentConfig;
   }): Promise<InstanceContext> {
+    while (this.idle.length > 0) {
+      const reused = this.idle.shift()!;
+      if (await isCoreReady(reused)) {
+        runLog(`reusing running instance ${reused.workerId} (core ${reused.application.baseUrl})`);
+        return reused;
+      }
+      runLog(`idle instance ${reused.workerId} is not ready; stopping it and starting a new one`, "WARN");
+      await this.operations.stop(reused).catch(() => undefined);
+    }
+
     const instance = await this.operations.start(
       input.frameworkConfig,
       input.environmentConfig
@@ -74,7 +92,22 @@ export class WorkerLifecycleManager implements WorkerInstanceProvider {
       );
     }
 
+    // Kept running for the next test case; a broken one is replaced on the next acquire.
+    if (instance.status === "ready") {
+      this.idle.push(instance);
+      return;
+    }
     await this.operations.stop(instance);
+  }
+}
+
+async function isCoreReady(instance: InstanceContext): Promise<boolean> {
+  try {
+    // Same endpoint waitUntilReady uses at startup (core mounts health routes under /health).
+    const response = await fetch(`${instance.application.baseUrl}/health/ready`, { signal: AbortSignal.timeout(5000) });
+    return response.status === 200;
+  } catch {
+    return false;
   }
 }
 
