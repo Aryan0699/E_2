@@ -24,6 +24,15 @@ export const WalletLoginBody = z.strictObject({
 });
 type WalletLoginBody = z.infer<typeof WalletLoginBody>;
 
+export const ResumeLoginBody = z.strictObject({
+  /** From POST /auth/login; proves the password step passed. */
+  loginToken: z.string().min(1).max(128),
+  address: z.string().regex(/^0x[0-9a-fA-F]{40}$/, 'must be a 0x address'),
+  chainId: z.number().int().positive(),
+  accountType: z.enum(['eoa', 'simple', 'kernel']).default('eoa'),
+});
+type ResumeLoginBody = z.infer<typeof ResumeLoginBody>;
+
 export interface AuthControllerDeps {
   readonly auth: Auth;
   readonly sockets: SessionSockets;
@@ -70,6 +79,22 @@ export function createAuthController({ auth, sockets, siweDomain, chainIds }: Au
     });
   };
 
+  /** Step 3b (fast path): resume a session for an already-linked wallet without a new SIWE signature. */
+  const resume: RequestHandler = (req, res) => {
+    const { loginToken, address, chainId, accountType } = req.body as ResumeLoginBody;
+    const token = auth.resumeSession(loginToken, address as `0x${string}`, chainId, accountType);
+    const session = auth.authenticate(token, ['user']);
+    res.set('Cache-Control', 'no-store');
+    res.json({
+      token,
+      userId: session.userId,
+      expiresAt: session.expiresAt,
+      address: session.address,
+      chainId: session.chainId,
+      accountType: session.accountType,
+    });
+  };
+
   /** Who am I: lets any client with a session token read its userId. */
   const me: RequestHandler = (req, res) => {
     const { session } = req.auth!;
@@ -91,5 +116,5 @@ export function createAuthController({ auth, sockets, siweDomain, chainIds }: Au
     res.status(204).end();
   };
 
-  return { signup, login, nonce, walletLogin, me, logout };
+  return { signup, login, nonce, walletLogin, resume, me, logout };
 }

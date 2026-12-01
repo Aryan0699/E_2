@@ -30,7 +30,8 @@ export type AuthErrorCode =
   | 'CREDENTIALS_INVALID'
   | 'ACCOUNT_LOCKED'
   | 'POLICY_PASSWORD_REQUIRED'
-  | 'WALLET_TAKEN';
+  | 'WALLET_TAKEN'
+  | 'WALLET_NOT_LINKED';
 
 export class AuthError extends Error {
   constructor(readonly code: AuthErrorCode) {
@@ -250,6 +251,41 @@ export class Auth {
       address,
       accountType,
       chainId: fields.chainId,
+      actor: 'user',
+      expiresAt: this.#opts.now() + this.#opts.sessionTtlMs,
+    });
+  }
+
+  /**
+   * Login step 2 (fast path): resume a session for a wallet already linked to this account without
+   * requiring another SIWE signature. Consumes `loginToken`.
+   */
+  resumeSession(
+    loginToken: string,
+    walletAddress: `0x${string}`,
+    chainId: number,
+    accountType: AccountType = 'eoa',
+  ): string {
+    const login = this.#logins.get(loginToken);
+    this.#logins.delete(loginToken);
+    if (!login) throw new AuthError('TOKEN_INVALID');
+    if (login.expiresAt <= this.#opts.now()) throw new AuthError('TOKEN_EXPIRED');
+    if (!this.#opts.chainIds.includes(chainId)) throw new AuthError('CHAIN_NOT_ALLOWED');
+
+    const user = this.#opts.users.findById(login.userId);
+    if (!user) throw new AuthError('TOKEN_INVALID');
+
+    const address = walletAddress.toLowerCase() as Address;
+    if (!this.#opts.users.listWallets(user.userId).includes(address)) {
+      throw new AuthError('WALLET_NOT_LINKED');
+    }
+
+    return this.#issue({
+      authSessionId: token(),
+      userId: user.userId,
+      address,
+      accountType,
+      chainId,
       actor: 'user',
       expiresAt: this.#opts.now() + this.#opts.sessionTtlMs,
     });

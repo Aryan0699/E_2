@@ -19,7 +19,7 @@ import { EthMark, Loading } from "../../components/common/UI";
 import { ChatView } from "../../pages/ChatPage";
 import { sessionStore, SignInError } from "../auth/session";
 import { wagmiConfig } from "../wallet/wagmi";
-import { logInAccount, signInWallet, type AccountLogin } from "./accountSignIn";
+import { logInAccount, resumeWalletSession, signInWallet, type AccountLogin } from "./accountSignIn";
 import { createLiveChatBackend } from "./backend";
 import type { useExecutionSession } from "../execution/ExecutionView";
 import type { ChatBackend } from "./backend";
@@ -210,7 +210,32 @@ function LiveChatWithWallet({ visible, execution }: { visible: boolean; executio
       );
     }
     if (!login) {
-      return <AccountStep notice={restartReason} onDone={(next) => { setRestartReason(undefined); setOnboarding(true); setLogin(next); }} />;
+      return (
+        <AccountStep
+          notice={restartReason}
+          onDone={async (next) => {
+            setRestartReason(undefined);
+            const alreadyLinked =
+              isConnected &&
+              !!address &&
+              chainSupported &&
+              chainId !== undefined &&
+              next.wallets.some((wallet) => wallet.toLowerCase() === address.toLowerCase());
+            if (alreadyLinked) {
+              const resumed = await resumeWalletSession({
+                apiUrl: appConfig.apiUrl,
+                loginToken: next.loginToken,
+                address,
+                chainId,
+              });
+              sessionStore.save(resumed);
+              return;
+            }
+            setOnboarding(true);
+            setLogin(next);
+          }}
+        />
+      );
     }
     // Each Back goes exactly one step back: 2 → 1 forgets the password step, 3 → 2 disconnects the wallet,
     // 4 → 3 reopens the network choice.
@@ -494,7 +519,7 @@ function signInMessage(caught: unknown) {
 }
 
 /** Step 1: the account. Username and password only; no wallet is touched yet. */
-function AccountStep({ notice, onDone }: { notice?: string; onDone: (login: AccountLogin) => void }) {
+function AccountStep({ notice, onDone }: { notice?: string; onDone: (login: AccountLogin) => Promise<void> | void }) {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [createAccount, setCreateAccount] = useState(false);
@@ -505,7 +530,7 @@ function AccountStep({ notice, onDone }: { notice?: string; onDone: (login: Acco
     setWorking(true);
     setError(undefined);
     try {
-      onDone(await logInAccount({ apiUrl: appConfig.apiUrl, username, password, createAccount }));
+      await onDone(await logInAccount({ apiUrl: appConfig.apiUrl, username, password, createAccount }));
     } catch (caught) {
       setError(signInMessage(caught));
       setWorking(false);

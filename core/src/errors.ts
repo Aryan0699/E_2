@@ -16,6 +16,7 @@ export const ERROR_MESSAGES: Readonly<Record<string, string>> = {
   USERNAME_TAKEN: 'That username is taken. Sign in instead, or choose another.',
   ACCOUNT_LOCKED: 'Too many wrong passwords. Try again later.',
   WALLET_TAKEN: 'This wallet belongs to another account.',
+  WALLET_NOT_LINKED: 'This wallet is not linked to your account yet. Sign in with your wallet once to link it.',
 
   // HTTP / Validation / Chat
   VALIDATION_FAILED: 'Request is invalid',

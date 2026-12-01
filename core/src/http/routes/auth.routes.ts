@@ -2,6 +2,7 @@ import { Router } from 'express';
 import {
   createAuthController,
   LoginBody,
+  ResumeLoginBody,
   SignupBody,
   WalletLoginBody,
   type AuthControllerDeps,
@@ -21,6 +22,7 @@ export function authRoutes(deps: AuthControllerDeps): Router {
   router.post('/login', validateBody(LoginBody), controller.login);
   router.get('/nonce', controller.nonce);
   router.post('/siwe', validateBody(WalletLoginBody), controller.walletLogin);
+  router.post('/resume', validateBody(ResumeLoginBody), controller.resume);
   router.get('/me', authenticate(deps.auth, ['user', 'agent']), controller.me);
   router.post('/logout', authenticate(deps.auth, ['user']), controller.logout);
 

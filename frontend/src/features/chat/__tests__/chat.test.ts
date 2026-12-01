@@ -3,7 +3,7 @@ import { test, vi } from "vitest";
 import { sessionStore } from "../../auth/session";
 
 import type { SocketLike } from "../../realtime/socket";
-import { signInWithAccount } from "../accountSignIn";
+import { resumeWalletSession, signInWithAccount } from "../accountSignIn";
 import { createLiveChatBackend, progressLabel } from "../backend";
 import type { ChatBackend } from "../backend";
 import { uploadChatFiles } from "../useChatSession";
@@ -407,6 +407,35 @@ test("account sign-in: wrong password and unsupported network give readable erro
       : new Response(JSON.stringify({ loginToken: "lt" }))) as unknown as typeof fetch;
   await assert.rejects(signInWithAccount({ ...base, fetch: wrongChain }), /Switch your wallet/);
   assert.deepEqual(signed, []);
+});
+
+test("resumeWalletSession exchanges loginToken for a session without signing", async () => {
+  const calls: { path: string; body?: Record<string, unknown> }[] = [];
+  const fetchStub = (async (url: string, init?: RequestInit) => {
+    const path = url.replace("/api", "");
+    calls.push({ path, ...(init?.body ? { body: JSON.parse(String(init.body)) } : {}) });
+    if (path === "/auth/resume") {
+      return new Response(JSON.stringify({ token: "RESUMED", expiresAt: 12345, address: "0x70997970c51812dc3a010c7d01b50e0d17dc79c8", chainId: 11155111 }), { status: 200 });
+    }
+    return new Response("{}", { status: 404 });
+  }) as typeof fetch;
+
+  const session = await resumeWalletSession({
+    apiUrl: "/api",
+    loginToken: "lt-1",
+    address: "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+    chainId: 11155111,
+    fetch: fetchStub,
+  });
+  assert.deepEqual(session, {
+    token: "RESUMED",
+    expiresAt: 12345,
+    address: "0x70997970c51812dc3a010c7d01b50e0d17dc79c8",
+    chainId: 11155111,
+  });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0]!.path, "/auth/resume");
+  assert.equal(calls[0]!.body!["loginToken"], "lt-1");
 });
 
 test("ticket verification resolves while a chat is still waiting on the same connection", async () => {

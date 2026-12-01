@@ -35,6 +35,7 @@ const AUTH_STATUS: Record<AuthErrorCode, number> = {
   ACCOUNT_LOCKED: 429,
   POLICY_PASSWORD_REQUIRED: 423,
   WALLET_TAKEN: 409,
+  WALLET_NOT_LINKED: 403,
 };
 
 /**

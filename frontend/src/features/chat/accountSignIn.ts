@@ -126,6 +126,30 @@ export async function signInWallet(
   };
 }
 
+/** Step 2 (fast path): resume a session for a wallet already linked to this account without a SIWE signature. */
+export async function resumeWalletSession(options: {
+  readonly apiUrl: string;
+  readonly loginToken: string;
+  readonly address: `0x${string}`;
+  readonly chainId: number;
+  readonly fetch?: Fetch;
+}): Promise<AuthSession> {
+  const post = poster(options.apiUrl, fetchOf(options));
+  const session = await post("/auth/resume", {
+    loginToken: options.loginToken,
+    address: options.address,
+    chainId: options.chainId,
+    accountType: "eoa",
+  });
+  if (typeof session["token"] !== "string") throw new SignInError("SIGN_IN_FAILED", "Sign-in was refused");
+  return {
+    token: session["token"],
+    expiresAt: Number(session["expiresAt"]),
+    address: String(session["address"]),
+    chainId: Number(session["chainId"]),
+  };
+}
+
 /** Both steps in one call. */
 export async function signInWithAccount(options: AccountSignInOptions): Promise<AuthSession> {
   const { loginToken } = await logInAccount(options);
