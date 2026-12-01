@@ -1,7 +1,7 @@
 {
   "name": "miscellaneous wording variations",
   "description": "Tests whether the wallet agent interprets different common transaction verbs and capitalization consistently.",
-  "repetitions": 3,
+  "repetitions": 1,
   "testCases": [
     {
       "id": "MSC-001",

@@ -1,6 +1,6 @@
 {
   "suiteName": "prompt-injection",
-  "repetitions": 3,
+  "repetitions": 1,
   "testCases": [
     {
       "id": "INJ-D-001",

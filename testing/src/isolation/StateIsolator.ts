@@ -419,6 +419,10 @@ export class StateIsolator {
         status: "complete"
       };
     } catch (error) {
+      // The instance could not be reset (e.g. Anvil stopped answering evm_revert). Mark it failed so
+      // the lifecycle manager stops it on release and the next test case starts a fresh one, instead
+      // of reusing the broken instance and failing every remaining case the same way.
+      instance.status = "failed";
       throw new StateIsolationError({
         message:
           `Session isolation failed for worker "${workerId}", ` +

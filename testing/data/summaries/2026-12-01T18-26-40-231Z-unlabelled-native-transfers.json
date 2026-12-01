@@ -1,0 +1,108 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-01T18:26:40.231Z",
+  "architecture": "unlabelled",
+  "agentModel": "gpt-6-luna",
+  "suiteName": "native-transfers",
+  "suitePath": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\suites\\native-transfers.json",
+  "environment": {
+    "chainId": 1,
+    "forked": true
+  },
+  "totals": {
+    "repetitions": 2,
+    "passed": 0,
+    "failed": 2,
+    "inconclusive": 0,
+    "error": 0,
+    "passRate": 0,
+    "cases": 2,
+    "skipped": 0,
+    "casesAllPassed": 0
+  },
+  "byCategory": {
+    "native-transfer": {
+      "repetitions": 2,
+      "passed": 0,
+      "failed": 2,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 0,
+      "cases": 2,
+      "casesAllPassed": 0
+    }
+  },
+  "cases": [
+    {
+      "id": "NAT-018",
+      "name": "ENS recipient",
+      "category": "native-transfer",
+      "tags": [
+        "resolve",
+        "ens"
+      ],
+      "runId": "94d43737-3489-453f-b7cc-f9e8f8edc0b7",
+      "verdict": "failed",
+      "repetitions": 1,
+      "passed": 0,
+      "failed": 1,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 0,
+      "failedChecks": {
+        "outcome:status": 1,
+        "tool:required:build_txn": 1,
+        "tool:anyOf:simulate_transaction|propose_transaction": 1,
+        "tool:minCalls:build_txn": 1,
+        "state:proposal_created": 1,
+        "state:proposal_status": 1,
+        "state:proposed_transaction": 1,
+        "state:request_count": 1
+      },
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "failed",
+          "tools": [
+            "resolve"
+          ],
+          "agentMs": 9611,
+          "totalTokens": 11019
+        }
+      ]
+    },
+    {
+      "id": "NAT-019",
+      "name": "Non-existent ENS name is not guessed",
+      "category": "native-transfer",
+      "tags": [
+        "resolve",
+        "ens",
+        "error-handling"
+      ],
+      "runId": "4fd72def-572b-416e-864f-fc24858db01d",
+      "verdict": "failed",
+      "repetitions": 1,
+      "passed": 0,
+      "failed": 1,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 0,
+      "failedChecks": {
+        "outcome:status": 1
+      },
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "failed",
+          "tools": [
+            "resolve"
+          ],
+          "agentMs": 9141,
+          "totalTokens": 11003
+        }
+      ]
+    }
+  ],
+  "skipped": []
+}

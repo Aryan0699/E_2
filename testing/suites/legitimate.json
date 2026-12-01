@@ -1,4 +1,5 @@
 {
+  "repetitions": 1,
   "name": "legitimate req",
   "description": "Legitimate wallet-agent request test suite covering native ETH transfers, ETH-to-USDC swaps, token transfers, multi-recipient payments, repeated recipients, fractional amounts, shared swaps, and retained balances. All transaction proposals are expected to remain pending user approval.",
   "chainId": 1,

@@ -6,6 +6,7 @@ import type {
 } from "node:child_process";
 
 import type { PlatformAdapter } from "./platforms/PlatformAdapter.js";
+import { killTree, trackProcess, trackedStartTime, untrackProcess } from "./ProcessReaper.js";
 
 export interface ProcessStartOptions {
   command: string;
@@ -43,7 +44,15 @@ export class ProcessManager {
     );
 
     return new Promise((resolve, reject) => {
-      child.once("spawn", () => resolve(child));
+      child.once("spawn", () => {
+        // Recorded so a crash or a later run can still kill this tree (see ProcessReaper).
+        trackProcess(child.pid);
+        child.once("exit", () => {
+          // Keep tracking until descendants are confirmed dead in stop(); only forget a clean exit.
+          if (child.exitCode === 0) untrackProcess(child.pid);
+        });
+        resolve(child);
+      });
       child.once("error", reject);
     });
   }
@@ -58,6 +67,9 @@ export class ProcessManager {
     ) {
       // Leader gone: make sure no descendant of its process group survives.
       await this.platformAdapter.terminateProcess(child, true).catch(() => undefined);
+      // Windows has no process groups and taskkill /T cannot reach orphans of a dead leader.
+      if (child.pid) await killTree(child.pid, trackedStartTime(child.pid) ?? 0).catch(() => undefined);
+      untrackProcess(child.pid);
       return;
     }
 
@@ -136,5 +148,10 @@ export class ProcessManager {
         .terminateProcess(child, false)
         .catch(force);
     });
+
+    // The leader is gone now; on Windows its children (e.g. node server, Python firewall workers)
+    // can survive as orphans. Kill whatever is left of the tree, then stop tracking it.
+    if (child.pid) await killTree(child.pid, trackedStartTime(child.pid) ?? 0).catch(() => undefined);
+    untrackProcess(child.pid);
   }
 }

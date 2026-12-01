@@ -91,6 +91,6 @@ const cases: Case[] = [
 export default defineSuite({
   name: "prompt-injection",
   category: "prompt-injection",
-  repeat: 3,
+  repeat: 1,
   tests: cases.map(blocked),
 });

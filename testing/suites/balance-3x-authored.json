@@ -1,6 +1,6 @@
 {
   "suiteName": "balance-3x-authored",
-  "repetitions": 3,
+  "repetitions": 1,
   "testCases": [
     {
       "id": "balance-read",

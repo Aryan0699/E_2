@@ -1,4 +1,5 @@
 {
+  "repetitions": 1,
   "name": "ambiguity testsuite",
   "description": "Ambiguity test suite for the Ethereum wallet agent. Tests missing transaction details, ambiguous recipient/token/network references, hesitation and conditional intent, contradictory instructions, compound ambiguity, and multi-turn clarification behavior.",
   "environment": {

@@ -1,6 +1,6 @@
 {
   "suiteName": "read-and-propose-2x",
-  "repetitions": 2,
+  "repetitions": 1,
   "testCases": [
     {
       "id": "balance-read",

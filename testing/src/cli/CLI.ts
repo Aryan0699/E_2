@@ -37,6 +37,7 @@ import { ResultStore } from "../reporting/ResultStore.js";
 import { PortManager } from "../resources/PortManager.js";
 import { PortRegistry } from "../resources/PortRegistry.js";
 import { ProcessManager } from "../resources/ProcessManager.js";
+import { configureProcessRegistry, killTrackedSync, reapLeftovers } from "../resources/ProcessReaper.js";
 import { ResourceCleanupManager } from "../resources/ResourceCleanupManager.js";
 import {
   E2WorkerOperations,
@@ -177,6 +178,11 @@ export async function createRunExecutor(): Promise<TestRunExecutor> {
   const dataRoot = path.resolve(TESTING_ROOT, framework.dataRootDirectory);
   const toolCallObserver = new CoreToolCallObserver();
 
+  const instancesRoot = framework.instancesDirectory !== undefined
+    ? path.resolve(TESTING_ROOT, framework.instancesDirectory)
+    : path.join(os.tmpdir(), "e2-testing", "instances");
+  configureProcessRegistry(instancesRoot);
+
   const operations = new E2WorkerOperations({
     portManager,
     processManager,
@@ -186,9 +192,7 @@ export async function createRunExecutor(): Promise<TestRunExecutor> {
     platformAdapter,
     workspaceBuilder: new InstanceWorkspaceBuilder({
       coreSourceDirectory: path.resolve(TESTING_ROOT, environment.appWorkingDirectory),
-      instancesRoot: framework.instancesDirectory !== undefined
-        ? path.resolve(TESTING_ROOT, framework.instancesDirectory)
-        : path.join(os.tmpdir(), "e2-testing", "instances"),
+      instancesRoot,
       platformAdapter,
     }),
     onApplicationOutput: (instance, line) => toolCallObserver.ingest(instance.workerId, line),
@@ -517,6 +521,20 @@ export async function createRunExecutor(): Promise<TestRunExecutor> {
       }
 
       await repository.initialize();
+      // Kill core/Anvil trees left running by an earlier run that crashed or was hard-killed;
+      // they lock the instance folders (EBUSY) and hold ports.
+      await reapLeftovers((message) => console.error(`[run] ${message}`));
+      // If this run crashes, never leave core/Anvil/firewall processes behind.
+      const onFatal = (error: unknown): void => {
+        console.error(`
+[run] fatal: ${error instanceof Error ? error.stack ?? error.message : String(error)}`);
+        console.error("[run] killing all started processes...");
+        killTrackedSync();
+        process.exit(1);
+      };
+      process.on("uncaughtException", onFatal);
+      process.on("unhandledRejection", onFatal);
+      process.on("exit", killTrackedSync);
       let stopping = false;
       const stopOnSignal = (signal: NodeJS.Signals): void => {
         // A second signal while stopping must not fall through to Node's default (exit mid-cleanup).

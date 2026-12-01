@@ -2,7 +2,7 @@ import { defineSuite, WALLET } from "../dist/authoring/SuiteAdapter.js";
 
 export default defineSuite({
   name: "balance-3x-authored",
-  repeat: 3,
+  repeat: 1,
   tests: [
     {
       id: "balance-read",

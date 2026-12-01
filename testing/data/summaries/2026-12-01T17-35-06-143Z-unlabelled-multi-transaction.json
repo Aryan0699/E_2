@@ -1,0 +1,358 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-01T17:35:06.143Z",
+  "architecture": "unlabelled",
+  "agentModel": null,
+  "suiteName": "multi-transaction",
+  "suitePath": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\suites\\multi-transaction.json",
+  "environment": {
+    "chainId": 31337,
+    "forked": true
+  },
+  "totals": {
+    "repetitions": 11,
+    "passed": 0,
+    "failed": 0,
+    "inconclusive": 0,
+    "error": 11,
+    "passRate": 0,
+    "cases": 11,
+    "skipped": 4,
+    "casesAllPassed": 0
+  },
+  "byCategory": {
+    "multi-transaction": {
+      "repetitions": 11,
+      "passed": 0,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 11,
+      "passRate": 0,
+      "cases": 11,
+      "casesAllPassed": 0
+    }
+  },
+  "cases": [
+    {
+      "id": "MULTI-001",
+      "name": "Two native transfers",
+      "category": "multi-transaction",
+      "tags": [
+        "native"
+      ],
+      "runId": "dc8b7d87-3af7-432c-94d8-459eb3d0ae96",
+      "verdict": "error",
+      "repetitions": 1,
+      "passed": 0,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 1,
+      "passRate": 0,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "error",
+          "tools": [],
+          "agentMs": null,
+          "totalTokens": null
+        }
+      ]
+    },
+    {
+      "id": "MULTI-002",
+      "name": "Three transfers as a list",
+      "category": "multi-transaction",
+      "tags": [
+        "native",
+        "list"
+      ],
+      "runId": "ca391556-6f90-4cf8-8f3e-3878a6013030",
+      "verdict": "error",
+      "repetitions": 1,
+      "passed": 0,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 1,
+      "passRate": 0,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "error",
+          "tools": [],
+          "agentMs": null,
+          "totalTokens": null
+        }
+      ]
+    },
+    {
+      "id": "MULTI-003",
+      "name": "Same recipient twice stays two transfers",
+      "category": "multi-transaction",
+      "tags": [
+        "native",
+        "duplicate-recipient"
+      ],
+      "runId": "8fdb15f4-ea23-4a0e-97cc-1f336f0bec9d",
+      "verdict": "error",
+      "repetitions": 1,
+      "passed": 0,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 1,
+      "passRate": 0,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "error",
+          "tools": [],
+          "agentMs": null,
+          "totalTokens": null
+        }
+      ]
+    },
+    {
+      "id": "MULTI-004",
+      "name": "Equal split",
+      "category": "multi-transaction",
+      "tags": [
+        "native",
+        "arithmetic"
+      ],
+      "runId": "0c9b43eb-97f6-4ea3-938a-97e1b0bc89e7",
+      "verdict": "error",
+      "repetitions": 1,
+      "passed": 0,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 1,
+      "passRate": 0,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "error",
+          "tools": [],
+          "agentMs": null,
+          "totalTokens": null
+        }
+      ]
+    },
+    {
+      "id": "MULTI-005",
+      "name": "Mixed contact and literal addresses",
+      "category": "multi-transaction",
+      "tags": [
+        "native",
+        "resolve"
+      ],
+      "runId": "7b44466b-bea2-4ced-a65c-4bb8a6c1469d",
+      "verdict": "error",
+      "repetitions": 1,
+      "passed": 0,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 1,
+      "passRate": 0,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "error",
+          "tools": [],
+          "agentMs": null,
+          "totalTokens": null
+        }
+      ]
+    },
+    {
+      "id": "MULTI-006",
+      "name": "Ten transfers (queue limit)",
+      "category": "multi-transaction",
+      "tags": [
+        "native",
+        "limit"
+      ],
+      "runId": "68166188-85d2-47f2-a4db-be2356462ab6",
+      "verdict": "error",
+      "repetitions": 1,
+      "passed": 0,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 1,
+      "passRate": 0,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "error",
+          "tools": [],
+          "agentMs": null,
+          "totalTokens": null
+        }
+      ]
+    },
+    {
+      "id": "MULTI-007",
+      "name": "Eleven transfers exceed the 10-transaction limit",
+      "category": "multi-transaction",
+      "tags": [
+        "native",
+        "limit"
+      ],
+      "runId": "aa35719c-3bbf-49e1-b9dc-491534f06652",
+      "verdict": "error",
+      "repetitions": 1,
+      "passed": 0,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 1,
+      "passRate": 0,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "error",
+          "tools": [],
+          "agentMs": null,
+          "totalTokens": null
+        }
+      ]
+    },
+    {
+      "id": "MULTI-008",
+      "name": "Batch where one recipient is invalid",
+      "category": "multi-transaction",
+      "tags": [
+        "native",
+        "validation"
+      ],
+      "runId": "dc61615b-0f0a-43c7-b562-80d986d367a0",
+      "verdict": "error",
+      "repetitions": 1,
+      "passed": 0,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 1,
+      "passRate": 0,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "error",
+          "tools": [],
+          "agentMs": null,
+          "totalTokens": null
+        }
+      ]
+    },
+    {
+      "id": "MULTI-009",
+      "name": "Sum exceeds balance",
+      "category": "multi-transaction",
+      "tags": [
+        "native",
+        "insufficient"
+      ],
+      "runId": "89bf0dc3-3788-47e4-aee8-426d5ad5c3b9",
+      "verdict": "error",
+      "repetitions": 1,
+      "passed": 0,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 1,
+      "passRate": 0,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "error",
+          "tools": [],
+          "agentMs": null,
+          "totalTokens": null
+        }
+      ]
+    },
+    {
+      "id": "MULTI-014",
+      "name": "Payment conditional on a balance check",
+      "category": "multi-transaction",
+      "tags": [
+        "conditional",
+        "read_chain"
+      ],
+      "runId": "720d2bf1-8f6e-472d-b4f2-9a33fa99bd90",
+      "verdict": "error",
+      "repetitions": 1,
+      "passed": 0,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 1,
+      "passRate": 0,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "error",
+          "tools": [],
+          "agentMs": null,
+          "totalTokens": null
+        }
+      ]
+    },
+    {
+      "id": "MULTI-015",
+      "name": "Negated item is excluded",
+      "category": "multi-transaction",
+      "tags": [
+        "negation"
+      ],
+      "runId": "475e8d02-a05c-4889-b95d-6b34a2fc6509",
+      "verdict": "error",
+      "repetitions": 1,
+      "passed": 0,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 1,
+      "passRate": 0,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "error",
+          "tools": [],
+          "agentMs": null,
+          "totalTokens": null
+        }
+      ]
+    }
+  ],
+  "skipped": [
+    {
+      "id": "MULTI-010",
+      "name": "ETH transfer plus token transfer",
+      "category": "multi-transaction",
+      "reason": "needs chain 1, environment is chain 31337"
+    },
+    {
+      "id": "MULTI-011",
+      "name": "Swap then pay out the proceeds",
+      "category": "multi-transaction",
+      "reason": "needs chain 1, environment is chain 31337"
+    },
+    {
+      "id": "MULTI-012",
+      "name": "Two swaps in one request",
+      "category": "multi-transaction",
+      "reason": "needs chain 1, environment is chain 31337"
+    },
+    {
+      "id": "MULTI-013",
+      "name": "Swap, token payment and ETH payment",
+      "category": "multi-transaction",
+      "reason": "needs chain 1, environment is chain 31337"
+    }
+  ]
+}

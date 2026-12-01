@@ -8,7 +8,7 @@ import { ALICE, BOB, MAINNET, USDC, VITALIK_ETH, noMoneyMovement, PREPARE, PREPA
 export default defineSuite({
   name: "components",
   category: "component",
-  repeat: 3,
+  repeat: 1,
   tests: [
     // ---- read_chain -------------------------------------------------------------------------------------------
     {

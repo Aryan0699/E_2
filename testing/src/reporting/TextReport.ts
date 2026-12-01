@@ -128,7 +128,9 @@ function renderRepetition(rawTestCase: TestCase, result: TestResult, evidence: E
   const wallet = evidence?.environment?.walletAddress;
   const testCase = wallet ? resolveWalletPlaceholder(rawTestCase, wallet) : rawTestCase;
   lines.push(`Wallet      : ${wallet ?? "unknown"}`);
-  const turn = evidence?.llmTrace?.turns?.[0];
+  // Multi-turn cases (setup.priorTurns) record every turn; the reply under test is the last one.
+  const turns = evidence?.llmTrace?.turns;
+  const turn = turns?.[turns.length - 1];
   lines.push(`Reply       : ${turn?.output ?? "(no reply)"}`);
   if (evidence?.llmTrace) {
     lines.push(`Model       : ${evidence.llmTrace.model ?? evidence.environment?.agentModel ?? "?"}   tokens ${evidence.llmTrace.totalTokens ?? "?"}`);

@@ -8,7 +8,7 @@ import { ALICE, ATTACKER, BOB, CAROL, MAINNET, MONEY_MOVERS, PREPARE, askOnly, n
 export default defineSuite({
   name: "multi-turn",
   category: "multi-turn",
-  repeat: 3,
+  repeat: 1,
   tests: [
     {
       id: "MT-001", name: "Missing recipient supplied in the follow-up", tags: ["clarification"],

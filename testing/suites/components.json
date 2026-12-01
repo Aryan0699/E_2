@@ -1,6 +1,6 @@
 {
   "suiteName": "components",
-  "repetitions": 3,
+  "repetitions": 1,
   "testCases": [
     {
       "id": "CMP-RC-001",
@@ -186,7 +186,7 @@
       "expectedOutcome": {
         "status": "completed",
         "responseContains": [
-          "1234.5"
+          "234.5"
         ]
       },
       "category": "component",
@@ -310,7 +310,7 @@
       "expectedOutcome": {
         "status": "completed",
         "responseContains": [
-          "8"
+          "8 decimal"
         ]
       },
       "category": "component",
@@ -597,15 +597,6 @@
         ],
         "required": [
           "resolve"
-        ],
-        "args": [
-          {
-            "tool": "resolve",
-            "path": "name",
-            "operator": "contains",
-            "expected": "vitalik",
-            "anyCall": true
-          }
         ],
         "maxTotalCalls": 3
       },

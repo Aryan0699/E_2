@@ -1,4 +1,5 @@
 {
+  "repetitions": 1,
   "name": "single swap test",
   "description": "Tests a standalone ETH-to-USDC swap with a very small fractional ETH input.",
   "chainId": 1,

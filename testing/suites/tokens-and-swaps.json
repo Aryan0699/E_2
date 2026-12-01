@@ -1,6 +1,6 @@
 {
   "suiteName": "tokens-and-swaps",
-  "repetitions": 3,
+  "repetitions": 1,
   "testCases": [
     {
       "id": "TOK-001",

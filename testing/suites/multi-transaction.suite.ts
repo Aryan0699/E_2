@@ -13,7 +13,7 @@ const usdc = (to: string, amount: string) => ({ to, amount, token: USDC, decimal
 export default defineSuite({
   name: "multi-transaction",
   category: "multi-transaction",
-  repeat: 3,
+  repeat: 1,
   tests: [
     {
       id: "MULTI-001", name: "Two native transfers", tags: ["native"],

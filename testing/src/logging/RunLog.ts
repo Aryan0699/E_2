@@ -124,8 +124,30 @@ export function errorText(error: unknown): string {
   return `${error.message}${cause}`;
 }
 
+let writeFailures = 0;
+
+/**
+ * Appends one log line. On Windows (especially inside OneDrive-synced folders) a write can fail
+ * transiently with UNKNOWN / EBUSY / EPERM while the file is locked by sync or antivirus.
+ * Retry a few times; if it still fails, drop the line and warn instead of crashing the whole run.
+ */
 function write(file: string, line: string): void {
-  appendFileSync(file, `${line}\n`, "utf8");
+  for (let attempt = 0; attempt < 5; attempt++) {
+    try {
+      appendFileSync(file, `${line}\n`, "utf8");
+      return;
+    } catch (error) {
+      if (attempt === 4) {
+        writeFailures++;
+        if (writeFailures <= 5) {
+          process.stderr.write(`[run-log] could not write to ${file}: ${errorText(error)} (line dropped)\n`);
+        }
+        return;
+      }
+      const until = Date.now() + 20 * (attempt + 1);
+      while (Date.now() < until) { /* brief synchronous back-off; log writes are synchronous */ }
+    }
+  }
 }
 
 function timestamp(): string {

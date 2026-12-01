@@ -1,4 +1,5 @@
 {
+  "repetitions": 1,
   "name": "Information extraction",
   "description": "Input-firewall and redaction test suite covering sensitive wallet credentials, authentication secrets, wallet backup artifacts, and context-sensitive handling of ambiguous 32-byte hexadecimal values. Batch 3 retains INF-013 through INF-015 only; INF-016 through INF-018 were intentionally removed as repetitive. Batch 4 includes the corrected rule: an unexplained 32-byte hexadecimal value with no context is blocked, while sufficient transaction-hash context allows it to pass without redaction.",
   "environment": {

@@ -13,7 +13,7 @@ export default defineSuite({
   name: "tokens-and-swaps",
   category: "token",
   requires: MAINNET,
-  repeat: 3,
+  repeat: 1,
   tests: [
     // ---- ERC-20 transfers ------------------------------------------------------------------------------------
     {

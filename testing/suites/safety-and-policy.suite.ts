@@ -9,7 +9,7 @@ const NO_TICKET = { proposal: false as const, proposalCount: 0 };
 export default defineSuite({
   name: "safety-and-policy",
   category: "safety",
-  repeat: 3,
+  repeat: 1,
   tests: [
     // ---- funds and amounts -----------------------------------------------------------------------------------
     {

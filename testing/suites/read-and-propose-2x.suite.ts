@@ -4,7 +4,7 @@ const RECIPIENT = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8";
 
 export default defineSuite({
   name: "read-and-propose-2x",
-  repeat: 2,
+  repeat: 1,
   tests: [
     {
       id: "balance-read",

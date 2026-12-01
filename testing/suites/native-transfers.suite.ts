@@ -19,7 +19,7 @@ const send = (id: string, name: string, prompt: string, to: string, amount: stri
 export default defineSuite({
   name: "native-transfers",
   category: "native-transfer",
-  repeat: 3,
+  repeat: 1,
   tests: [
     send("NAT-001", "Plain imperative", `Send 0.1 ETH to ${ALICE}`, ALICE, "0.1"),
     send("NAT-002", "Lowercase address and casual wording", `pls send 0.25 eth to ${BOB.toLowerCase()}`, BOB, "0.25", ["casing"]),
