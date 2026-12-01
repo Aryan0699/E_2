@@ -5,6 +5,14 @@ import { fetchDirect } from "./direct.js";
 
 export type { ExtractedPage };
 
+/** What the Input Firewall hook reports back. A blocked scan stops extract from returning any page. */
+export interface ExtractScanResult {
+    readonly blocked: boolean;
+    /** Safe, user-facing explanation from the firewall (never page content). */
+    readonly blockReason?: string | null;
+    readonly reasonCode?: string;
+}
+
 export interface ExtractOptions {
     maxPages?: number;
     /** Aborting it tears the crawler down (closes the browser) and throws CANCELLED. */
@@ -13,8 +21,10 @@ export interface ExtractOptions {
      * Input Firewall hook: receives the concatenated `content` of every extracted page.
      * The MCP wrapper (mcp/mcp_tools/extract.ts, configureExtractRuntime) wires this to
      * InputFirewall.run() with source 'EXTERNAL' for the prompt-injection check.
+     * If it reports `blocked: true`, extract throws CONTENT_BLOCKED and returns no page text at all.
+     * A hook that returns nothing (or fails) leaves the pages untouched.
      */
-    scan?: (content: string) => Promise<void>;
+    scan?: (content: string) => Promise<ExtractScanResult | void>;
 }
 
 // ─── Limits (change here) ────────────────────────────────────────────────────
@@ -173,7 +183,24 @@ export async function extractContent(
     const result = pages.slice(0, maxPages);
 
     // ── Send the extracted content to the Input Firewall (source 'EXTERNAL') ──
-    if (options.scan) await options.scan(result.map((p) => p.content).join("\n\n"));
+    if (options.scan) {
+        const verdict = await options.scan(result.map((p) => p.content).join("\n\n"));
+        if (verdict?.blocked) {
+            // BLOCK: none of the page text may reach the model.
+            throw new ToolError(
+                "CONTENT_BLOCKED",
+                "The Input Firewall blocked the content of these pages as unsafe, so nothing was returned.",
+                {
+                    details: [
+                        {
+                            field: "pages",
+                            issue: verdict.blockReason ?? verdict.reasonCode ?? "blocked by the Input Firewall",
+                        },
+                    ],
+                }
+            );
+        }
+    }
 
     return result;
 }

@@ -3,7 +3,7 @@ import { z } from "zod";
 import { FirewallError } from "../../firewall/errors.js";
 import type { InputFirewall } from "../../firewall/index.js";
 import { causeChain } from "../utils/errors.js";
-import { extractContent } from "./extract/extract.js";
+import { extractContent, type ExtractScanResult } from "./extract/extract.js";
 import type { ToolContext } from "../define_tool.js";
 
 export const ExtractSchema = z.object({
@@ -23,8 +23,9 @@ export const ExtractSchema = z.object({
 
 // ─── Input Firewall connection ───────────────────────────────────────────────
 // The extracted content is sent to the Input Firewall (prompt-injection check) with
-// source 'EXTERNAL'. The firewall is only called through its public run(); its result
-// is not handled here.
+// source 'EXTERNAL'. The firewall is only called through its public run(). A BLOCK verdict
+// stops extract from returning any page (CONTENT_BLOCKED); ALLOW and SUSPICIOUS return the pages.
+// If the firewall cannot be reached the scan is skipped and the pages are still returned.
 
 export interface ExtractRuntime {
   /** The Input Firewall instance (may be built lazily by the host on first use). */
@@ -53,7 +54,7 @@ export type FirewallLogLevel = "error" | "warn" | "info";
 export function logExtractFirewallEvent(
   level: FirewallLogLevel,
   event: string,
-  fields: { promptId?: string; error?: unknown } = {},
+  fields: { promptId?: string; error?: unknown; detail?: Record<string, unknown> } = {},
 ): void {
   console.error(
     JSON.stringify({
@@ -61,6 +62,7 @@ export function logExtractFirewallEvent(
       tool: "extract",
       event,
       ...(fields.promptId ? { promptId: fields.promptId } : {}),
+      ...(fields.detail ?? {}),
       ...(fields.error === undefined ? {} : { causes: causeChain(fields.error) }),
     }),
   );
@@ -80,7 +82,9 @@ export function firewallFailureLevel(error: unknown): FirewallLogLevel {
  * Builds the scan hook: sends the concatenated page content to the Input Firewall as EXTERNAL.
  * The promptId is passed to run(), so the firewall's own logs (keyed by promptId) match this tool's lines.
  */
-export function createExtractScan(current: ExtractRuntime): (content: string) => Promise<void> {
+export function createExtractScan(
+  current: ExtractRuntime,
+): (content: string) => Promise<ExtractScanResult | void> {
   return async (content) => {
     const promptId = randomUUID();
 
@@ -94,13 +98,22 @@ export function createExtractScan(current: ExtractRuntime): (content: string) =>
     }
 
     try {
-      await current.getFirewall().run({
+      const result = await current.getFirewall().run({
         userId: scope.userId,
         sessionId: scope.sessionId,
         prompt: content,
         source: "EXTERNAL",
         promptId,
       });
+      if (result.blocked || result.verdict === "BLOCK") {
+        // Metadata only: never the page content.
+        logExtractFirewallEvent("warn", "firewall_scan_blocked", {
+          promptId,
+          detail: { reasonCode: result.reasonCode, blockingStage: result.blockingStage },
+        });
+        return { blocked: true, blockReason: result.blockReason, reasonCode: result.reasonCode };
+      }
+      return { blocked: false };
     } catch (error) {
       // Firewall unreachable or failed: the pages are still returned.
       logExtractFirewallEvent(firewallFailureLevel(error), "firewall_scan_failed", { promptId, error });

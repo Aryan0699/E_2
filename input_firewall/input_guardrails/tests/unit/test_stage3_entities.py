@@ -8,10 +8,11 @@ from input_guardrails.adapters.entity_detector.presidio_detector import Presidio
 from input_guardrails.adapters.storage.sqlite_vault import SQLiteVault
 from input_guardrails.config.settings import Settings
 from input_guardrails.core.enums import Category
-from input_guardrails.core.types import Request
+from input_guardrails.core.types import ContactMatch, Request, SecretResult
 from input_guardrails.stages.stage1_canonicalization import CanonicalizationStage
 from input_guardrails.stages.stage3_entity_replacement import EntityReplacementStage
 from input_guardrails.security.non_person_terms import is_non_person
+from input_guardrails.security.indian_names import indian_first_names
 
 
 class StaticTestKeyStore:
@@ -126,6 +127,29 @@ class Stage4EntityTests(unittest.TestCase):
         self.assertIn('<Placeholder_Eth_name1>', first.sanitized_text)
         self.assertIn('<Placeholder_Eth_name2>', second.sanitized_text)
         self.assertIn('<Placeholder_Number1>', second.sanitized_text)
+
+    def test_name_lists_extend_presidio_and_reuse_person_counter(self):
+        names = indian_first_names()
+        self.assertIn('priya', names)
+        self.assertIn('aaban', names)
+        self.assertNotIn('sharma', names)
+        text = 'Pay Priya, then PRIYA and aaban; ask Alice Johnson'
+        prepared = self.stage.run(Request.validate('names', 'names-session', text, 'USER', 'user-b'),
+                                  self.canonicalizer.run(text))
+        self.assertEqual(prepared.sanitized_text.count('<PlaceholderName1>'), 2)
+        self.assertNotIn('aaban', prepared.sanitized_text)
+        self.assertNotIn('Alice Johnson', prepared.sanitized_text)
+        self.assertEqual(len([item for item in prepared.placeholders if item['tag'] == 'person_name']), 3)
+
+    def test_saved_contact_wins_over_list_name(self):
+        text = 'Pay Anand and anand'
+        first, second = text.index('Anand'), text.index('anand')
+        contacts = (ContactMatch(first, first + 5, 'anand'), ContactMatch(second, second + 5, 'anand'))
+        request = Request.validate('contact', 'contact-session', text, 'USER', 'user-b')
+        plan = self.stage.prepare(request, self.canonicalizer.run(text), SecretResult(clean_contacts=contacts))
+        prepared = self.stage.commit(plan)
+        self.assertEqual(prepared.sanitized_text.count('<PlaceholderContactName1>'), 2)
+        self.assertNotIn('<PlaceholderName', prepared.sanitized_text)
 
     def test_ethereum_terms_and_standard_numbers_remain_visible(self):
         cases = (

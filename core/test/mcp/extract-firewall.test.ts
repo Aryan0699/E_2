@@ -18,6 +18,7 @@ import {
   resetExtractRuntimeForTests,
 } from "../../src/mcp/mcp_tools/extract.js";
 import { extractContent } from "../../src/mcp/mcp_tools/extract/extract.js";
+import { ToolError } from "../../src/mcp/utils/errors.js";
 
 const SCOPE = { userId: "user-1", sessionId: "session-1" };
 const realFetch = globalThis.fetch;
@@ -30,7 +31,14 @@ function stubTextFetch(t: TestContext): void {
 }
 
 function result(verdict: FirewallResult["verdict"]): FirewallResult {
-  return { verdict } as FirewallResult; // only the verdict matters to these tests
+  // only these fields matter to these tests
+  return {
+    verdict,
+    blocked: verdict === "BLOCK",
+    reasonCode: verdict === "BLOCK" ? "INJECTION_BLOCK" : "SCAN_COMPLETE",
+    blockReason: verdict === "BLOCK" ? "The prompt exceeded the configured prompt-injection blocking threshold." : null,
+    blockingStage: verdict === "BLOCK" ? "STAGE_4_PROMPT_INJECTION" : null,
+  } as FirewallResult;
 }
 
 /** A firewall mock that records every run() input and answers with `verdict`. */
@@ -69,7 +77,7 @@ test("extract sends the concatenated page content to the firewall with source EX
   assert.match(promptId ?? "", /^[0-9a-f-]{36}$/);
 });
 
-for (const verdict of ["ALLOW", "SUSPICIOUS", "BLOCK"] as const) {
+for (const verdict of ["ALLOW", "SUSPICIOUS"] as const) {
   test(`extract returns the pages unchanged when the firewall answers ${verdict}`, async (t) => {
     stubTextFetch(t);
     const { calls, firewall } = mockFirewall(verdict);
@@ -82,6 +90,40 @@ for (const verdict of ["ALLOW", "SUSPICIOUS", "BLOCK"] as const) {
     assert.equal(pages[0]!.content, "text of https://a.example/x.txt");
   });
 }
+
+test("extract returns NO page text when the firewall answers BLOCK", async (t) => {
+  stubTextFetch(t);
+  const logs = captureLogs(t);
+  const { calls, firewall } = mockFirewall("BLOCK");
+  configureExtractRuntime({ getFirewall: () => firewall, getScope: () => SCOPE });
+
+  await assert.rejects(
+    () => extract({ urls: ["https://a.example/x.txt", "https://b.example/y.txt"] }),
+    (error: unknown) => {
+      assert.ok(error instanceof ToolError);
+      assert.equal(error.code, "CONTENT_BLOCKED");
+      const text = JSON.stringify(error);
+      assert.ok(!text.includes("text of https://"), "page content must not appear in the error");
+      return true;
+    },
+  );
+  assert.equal(calls.length, 1);
+  const blocked = logs.find((line) => line.event === "firewall_scan_blocked");
+  assert.ok(blocked, "a block is logged");
+  assert.equal(blocked.level, "warn");
+  assert.equal((blocked as unknown as { reasonCode?: string }).reasonCode, "INJECTION_BLOCK");
+});
+
+test("extractContent throws CONTENT_BLOCKED when the scan hook reports blocked", async (t) => {
+  stubTextFetch(t);
+  await assert.rejects(
+    () =>
+      extractContent(["https://a.example/1.txt"], {
+        scan: async () => ({ blocked: true, reasonCode: "PRIVATE_OR_AMBIGUOUS_HEX" }),
+      }),
+    (error: unknown) => error instanceof ToolError && error.code === "CONTENT_BLOCKED",
+  );
+});
 
 test("a failing firewall does not fail extract", async (t) => {
   stubTextFetch(t);
@@ -233,9 +275,9 @@ test("log: no caller identity is logged at warn as skipped, and the firewall is 
   assert.equal(logs[0]!.causes?.[0]?.message, "no signed-in user");
 });
 
-test("log: a successful scan writes nothing (the firewall logs its own verdict)", async (t) => {
+test("log: an ALLOW or SUSPICIOUS scan writes nothing (the firewall logs its own verdict)", async (t) => {
   const logs = captureLogs(t);
-  for (const verdict of ["ALLOW", "SUSPICIOUS", "BLOCK"] as const) {
+  for (const verdict of ["ALLOW", "SUSPICIOUS"] as const) {
     const { firewall } = mockFirewall(verdict);
     await createExtractScan({ getFirewall: () => firewall, getScope: () => SCOPE })("page text");
   }

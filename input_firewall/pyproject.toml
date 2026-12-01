@@ -14,3 +14,6 @@ dependencies = {file = ["requirements.txt"]}
 [tool.setuptools.packages.find]
 include = ["input_guardrails*"]
 exclude = ["input_guardrails.tests*"]
+
+[tool.setuptools.package-data]
+"input_guardrails.security" = ["*.csv", "*.txt"]

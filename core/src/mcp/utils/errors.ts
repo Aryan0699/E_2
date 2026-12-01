@@ -113,6 +113,14 @@ export const ERROR_CATALOG = {
       "Check the function name's spelling, or call again without function_name " +
       "to get the full source and find the right name.",
   },
+  CONTENT_BLOCKED: {
+    category: "forbidden",
+    retryable: false,
+    hint:
+      "The Input Firewall blocked this web content as unsafe, so no page text is available. " +
+      "Do not retry, do not try to read the same pages another way, and do not guess what they said. " +
+      "Tell the user the content was blocked for safety.",
+  },
   UPSTREAM_ERROR: {
     category: "upstream_error",
     retryable: true,

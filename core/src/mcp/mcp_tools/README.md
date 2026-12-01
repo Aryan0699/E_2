@@ -17,13 +17,16 @@ Input Firewall for the prompt-injection check:
 - After all pages are collected, their `content` is joined into one string and passed to
   `InputFirewall.run({ userId, sessionId, prompt, source: 'EXTERNAL' })`. `userId` and
   `sessionId` are the current call's signed-in user and chat session.
-- Only the firewall's public `run()` is used; no firewall code is changed. The firewall's
-  verdict is not acted on here: the pages are returned as extracted.
+- Only the firewall's public `run()` is used; no firewall code is changed. A **BLOCK**
+  verdict stops extract: it throws `CONTENT_BLOCKED` (category `forbidden`, not retryable) and
+  returns no page text, so nothing blocked reaches the LLM. The pages are scanned as one joined
+  prompt, so one blocked page blocks the whole result. ALLOW and SUSPICIOUS return the pages as
+  extracted. A block is logged as `firewall_scan_blocked` (reason code and stage, never content).
 - If the firewall cannot be reached (worker down, invalid config, no caller identity) the
-  failure is logged and `extract` still returns its pages.
+  failure is logged and `extract` still returns its pages (an unreachable firewall is not a verdict).
 - Logging: one JSON line on stderr per failure, in the same shape as `defineTool`'s error
   log: `level`, `tool: "extract"`, `event`, `promptId`, `causes` (full `causeChain`).
-  Events: `firewall_scan_failed`, `firewall_scan_skipped_no_identity`,
+  Events: `firewall_scan_blocked`, `firewall_scan_failed`, `firewall_scan_skipped_no_identity`,
   `firewall_warmup_ready`, `firewall_warmup_failed`. Level: `error` for firewall
   `INVALID_INPUT` (our bad request) and non-firewall errors, `warn` for worker crash,
   timeout or startup failures and a missing caller identity. Each scan passes its
