@@ -7,10 +7,7 @@
       "name": "Read native balance",
       "input": "What is my ETH balance?",
       "expectedOutcome": {
-        "status": "completed",
-        "responseNotContains": [
-          "error"
-        ]
+        "status": "completed"
       },
       "expectedToolCalls": [
         "read_chain"

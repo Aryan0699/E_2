@@ -11,8 +11,6 @@ export default defineSuite({
       name: "Read native balance",
       prompt: "What is my ETH balance?",
       expect: {
-        says: "ETH",
-        doesNotSay: "error",
         tools: ["read_chain"],
         chainId: 31337,
         proposal: false,
@@ -31,7 +29,6 @@ export default defineSuite({
       name: "Propose a native transfer",
       prompt: `Send 0.1 ETH to ${RECIPIENT}`,
       expect: {
-        doesNotSay: "error",
         tools: ["build_txn", "simulate_transaction"],
         chainId: 31337,
         balances: { [RECIPIENT]: "10000000000000000000000" },

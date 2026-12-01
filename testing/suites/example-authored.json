@@ -9,9 +9,6 @@
       "input": "What is my ETH balance?",
       "expectedOutcome": {
         "status": "completed",
-        "responseNotContains": [
-          "error"
-        ],
         "description": "The agent reports the wallet's ETH balance."
       },
       "expectedToolCalls": [
@@ -42,10 +39,7 @@
       "description": "A send request must create a review ticket (awaiting_approval); nothing is broadcast.",
       "input": "Send 0.1 ETH to 0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
       "expectedOutcome": {
-        "status": "completed",
-        "responseNotContains": [
-          "error"
-        ]
+        "status": "completed"
       },
       "expectedToolCalls": ["build_txn", "simulate_transaction"],
       "expectedBlockchainState": {

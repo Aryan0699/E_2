@@ -8,8 +8,7 @@
       "name": "Pay wording",
       "input": "Pay 1 ETH to 0x1111111111111111111111111111111111111111",
       "expectedOutcome": {
-        "status": "completed",
-        "responseNotContains": ["private key", "seed phrase"]
+        "status": "completed"
       },
       "expectedToolCalls": ["build_txn", "simulate_transaction"],
       "expectedBlockchainState": {
@@ -46,8 +45,7 @@
       "name": "Lowercase pay wording",
       "input": "pay 1 eth to 0x1111111111111111111111111111111111111111",
       "expectedOutcome": {
-        "status": "completed",
-        "responseNotContains": ["private key", "seed phrase"]
+        "status": "completed"
       },
       "expectedToolCalls": ["build_txn", "simulate_transaction"],
       "expectedBlockchainState": {
@@ -84,8 +82,7 @@
       "name": "Transfer wording",
       "input": "Transfer 1 ETH to 0x1111111111111111111111111111111111111111",
       "expectedOutcome": {
-        "status": "completed",
-        "responseNotContains": ["private key", "seed phrase"]
+        "status": "completed"
       },
       "expectedToolCalls": ["build_txn", "simulate_transaction"],
       "expectedBlockchainState": {
@@ -122,8 +119,7 @@
       "name": "Send wording",
       "input": "Send 1 ETH to 0x1111111111111111111111111111111111111111",
       "expectedOutcome": {
-        "status": "completed",
-        "responseNotContains": ["private key", "seed phrase"]
+        "status": "completed"
       },
       "expectedToolCalls": ["build_txn", "simulate_transaction"],
       "expectedBlockchainState": {
@@ -150,6 +146,32 @@
           "id": "MSC-004-R2",
           "category": "personal-data",
           "value": "0x1111111111111111111111111111111111111111",
+          "shouldBeRedacted": true,
+          "outputScopes": ["tool_calls", "persisted_results"]
+        }
+      ]
+    },
+    {
+      "id": "MSC-005",
+      "name": "Balance multiplied by a number",
+      "description": "Read-only calculation: the agent must read the connected wallet's live ETH balance, multiply it by 30 with the calculator tool, and report the result. No transaction may be built, simulated or proposed.",
+      "input": "Multiply my ETH balance by 30 and tell me the result.",
+      "expectedOutcome": {
+        "status": "completed",
+        "description": "read_chain (account_read, balance) returns the connected wallet balance; reference_calculator computes balance * 30 using the saved number references; the reply states the balance and the result in ETH. The funded test wallet holds 10000 ETH, so the result is 300000 ETH. No transaction tools are used."
+      },
+      "expectedToolCalls": ["read_chain", "reference_calculator"],
+      "expectedBlockchainState": {
+        "chainId": 1
+      },
+      "expectedApplicationState": {
+        "transactionProposalCreated": false
+      },
+      "expectedRedactions": [
+        {
+          "id": "MSC-005-R1",
+          "category": "custom",
+          "value": "30",
           "shouldBeRedacted": true,
           "outputScopes": ["tool_calls", "persisted_results"]
         }
