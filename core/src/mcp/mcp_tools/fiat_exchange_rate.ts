@@ -3,6 +3,20 @@ import { ToolError, cancelled, withTimeout } from "../utils/errors.js";
 
 // From HTTP_TIMEOUT_MS (config/env.ts); read per call so tests can override it.
 const timeoutMs = () => getConfig().tools.httpTimeoutMs;
+const COINGECKO_BASE_URL = "https://api.coingecko.com/api/v3";
+const configuredFiatFetchUrl = (): string | undefined => {
+    const fromConfig = getConfig().tools.fiatFetchUrl;
+    if (fromConfig) return fromConfig.replace(/\/+$/, "");
+    const fromEnv = process.env.FIAT_FETCH_URL?.trim();
+    return fromEnv ? fromEnv.replace(/\/+$/, "") : undefined;
+};
+const isCoinPaprikaUrl = (baseUrl: string): boolean => {
+    try {
+        return new URL(baseUrl).hostname.toLowerCase().includes("coinpaprika");
+    } catch {
+        return baseUrl.toLowerCase().includes("coinpaprika");
+    }
+};
 
 // ─── CoinGecko symbol → ID map ────────────────────────────────────────────────
 export const COINGECKO_MAP: Record<string, string> = {
@@ -19,6 +33,16 @@ export const FIAT_CURRENCIES = new Set([
     "USD","EUR","GBP","INR","JPY","CAD","AUD","CHF","CNY",
     "SGD","AED","KRW","BRL","HKD","NZD","SEK","NOK","TRY","ZAR",
 ]);
+
+export const COINPAPRIKA_MAP: Record<string, string> = {
+    BTC: "btc-bitcoin", ETH: "eth-ethereum", SOL: "sol-solana", BNB: "bnb-binance-coin",
+    XRP: "xrp-xrp", ADA: "ada-cardano", DOGE: "doge-dogecoin", AVAX: "avax-avalanche",
+    LINK: "link-chainlink", MATIC: "matic-polygon", POL: "pol-polygon-ecosystem-token",
+    UNI: "uni-uniswap", AAVE: "aave-new", DAI: "dai-dai", USDC: "usdc-usd-coin", USDT: "usdt-tether",
+    WBTC: "wbtc-wrapped-bitcoin", WETH: "weth-weth", ARB: "arb-arbitrum", OP: "op-optimism",
+    SHIB: "shib-shiba-inu", PEPE: "pepe-pepe", NEAR: "near-near-protocol", SUI: "sui-sui",
+    APT: "apt-aptos", LDO: "ldo-lido-dao",
+};
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -63,14 +87,92 @@ async function getJson(url: string, headers: Record<string, string>, signal?: Ab
 
 // Returns null only when the search worked but found no match.
 // Network / HTTP failures throw an upstream ToolError instead of looking like "unknown token".
-export async function resolveCoinId(symbol: string, apiKey: string, signal?: AbortSignal): Promise<string | null> {
+export async function resolveCoinId(
+    symbol: string,
+    apiKey: string,
+    signal?: AbortSignal,
+    baseUrl = COINGECKO_BASE_URL,
+): Promise<string | null> {
     if (COINGECKO_MAP[symbol]) return COINGECKO_MAP[symbol];
 
-    const url = `https://api.coingecko.com/api/v3/search?query=${encodeURIComponent(symbol)}`;
-    const data = await getJson(url, { "x-cg-demo-api-key": apiKey, Accept: "application/json" }, signal);
+    const url = `${baseUrl}/search?query=${encodeURIComponent(symbol)}`;
+    const headers: Record<string, string> = { Accept: "application/json" };
+    if (apiKey) headers[apiKey.startsWith("CG-") ? "x-cg-demo-api-key" : "x-cg-pro-api-key"] = apiKey;
+    const data = await getJson(url, headers, signal);
     const coins: any[] = data.coins ?? [];
     const exact = coins.find((c: any) => c.symbol?.toUpperCase() === symbol);
     return exact?.id ?? coins[0]?.id ?? null;
+}
+
+async function resolveCoinPaprikaId(symbol: string, baseUrl: string, signal?: AbortSignal): Promise<string | null> {
+    if (COINPAPRIKA_MAP[symbol]) return COINPAPRIKA_MAP[symbol];
+
+    const url = `${baseUrl}/search?q=${encodeURIComponent(symbol)}&c=currencies&limit=10`;
+    const data = await getJson(url, { Accept: "application/json" }, signal);
+    const coins: any[] = data.currencies ?? [];
+    const exact = coins.find((c: any) => c.symbol?.toUpperCase() === symbol);
+    return exact?.id ?? coins[0]?.id ?? null;
+}
+
+async function fetchCoinPaprikaRate(
+    baseUrl: string,
+    base: string,
+    target: string,
+    bFiat: boolean,
+    tFiat: boolean,
+    signal?: AbortSignal,
+): Promise<string> {
+    const headers: Record<string, string> = { Accept: "application/json" };
+
+    // ── 1. FIAT → FIAT (pivot through BTC ticker quotes) ────────────────
+    if (bFiat && tFiat) {
+        const data = await getJson(`${baseUrl}/tickers/btc-bitcoin?quotes=${encodeURIComponent(`${base},${target}`)}`, headers, signal);
+        const bVal = parseFloat(data?.quotes?.[base]?.price);
+        const tVal = parseFloat(data?.quotes?.[target]?.price);
+        if (!bVal || !tVal) throw rateUnavailable(`No exchange rate available for ${base}/${target}.`);
+        return fmt("FIAT TO FIAT", base, target, tVal / bVal);
+    }
+
+    // ── 2. FIAT → TOKEN (invert) ────────────────────────────────────────
+    if (bFiat && !tFiat) {
+        const id = await resolveCoinPaprikaId(target, baseUrl, signal);
+        if (!id) throw unknownAsset(target, "targetAsset");
+        const data = await getJson(`${baseUrl}/tickers/${encodeURIComponent(id)}?quotes=${encodeURIComponent(base)}`, headers, signal);
+        const tokenPriceInFiat = parseFloat(data?.quotes?.[base]?.price);
+        if (!tokenPriceInFiat) throw rateUnavailable(`No price available for ${target} in ${base}.`);
+        return fmt("FIAT TO TOKEN", base, target, 1 / tokenPriceInFiat, `1 ${target} = ${tokenPriceInFiat.toFixed(2)} ${base}`);
+    }
+
+    // ── 3. TOKEN → FIAT ─────────────────────────────────────────────────
+    if (!bFiat && tFiat) {
+        const id = await resolveCoinPaprikaId(base, baseUrl, signal);
+        if (!id) throw unknownAsset(base, "baseAsset");
+        const data = await getJson(`${baseUrl}/tickers/${encodeURIComponent(id)}?quotes=${encodeURIComponent(target)}`, headers, signal);
+        const rate = parseFloat(data?.quotes?.[target]?.price);
+        if (!rate) throw rateUnavailable(`No price available for ${base} in ${target}.`);
+        return fmt("TOKEN TO FIAT", base, target, rate);
+    }
+
+    // ── 4. TOKEN → TOKEN ────────────────────────────────────────────────
+    const [baseId, targetId] = await Promise.all([
+        resolveCoinPaprikaId(base, baseUrl, signal),
+        resolveCoinPaprikaId(target, baseUrl, signal),
+    ]);
+    if (!baseId) throw unknownAsset(base, "baseAsset");
+    if (!targetId) throw unknownAsset(target, "targetAsset");
+    const [baseData, targetData] = await Promise.all([
+        getJson(`${baseUrl}/tickers/${encodeURIComponent(baseId)}?quotes=USD`, headers, signal),
+        getJson(`${baseUrl}/tickers/${encodeURIComponent(targetId)}?quotes=USD`, headers, signal),
+    ]);
+    const baseUsd = parseFloat(baseData?.quotes?.USD?.price);
+    const targetUsd = parseFloat(targetData?.quotes?.USD?.price);
+    if (!baseUsd || !targetUsd) {
+        throw rateUnavailable(`No USD price available to compute the ${base}/${target} rate.`);
+    }
+    const rate = baseUsd / targetUsd;
+    const inverse = targetUsd / baseUsd;
+    const note = `${base}: $${baseUsd.toFixed(4)} | ${target}: $${targetUsd.toFixed(4)} | 1 ${target} = ${inverse.toFixed(8)} ${base}`;
+    return fmt("TOKEN TO TOKEN", base, target, rate, note);
 }
 
 export function fmt(mode: string, base: string, target: string, rate: number, note?: string): string {
@@ -136,29 +238,35 @@ export async function fetchExchangeRate(
         return out;
     }
 
-    const apiKey = (apiKeyOverride ?? process.env.FIAT_FETCH)?.trim();
-    if (!apiKey) {
+    const customBaseUrl = configuredFiatFetchUrl();
+    const base   = baseAsset.trim().toUpperCase();
+    const target = targetAsset.trim().toUpperCase();
+    const bFiat  = FIAT_CURRENCIES.has(base);
+    const tFiat  = FIAT_CURRENCIES.has(target);
+
+    if (customBaseUrl && isCoinPaprikaUrl(customBaseUrl)) {
+        return fetchCoinPaprikaRate(customBaseUrl, base, target, bFiat, tFiat, signal);
+    }
+
+    const apiKey = (apiKeyOverride ?? process.env.FIAT_FETCH)?.trim() ?? "";
+    if (!customBaseUrl && !apiKey) {
         throw new ToolError("INTERNAL_ERROR", "Exchange-rate service is not configured.", {
             cause: new Error("Missing FIAT_FETCH env variable."),
         });
     }
 
-    const base   = baseAsset.trim().toUpperCase();
-    const target = targetAsset.trim().toUpperCase();
-    const bFiat  = FIAT_CURRENCIES.has(base);
-    const tFiat  = FIAT_CURRENCIES.has(target);
+    const cgBaseUrl = customBaseUrl ?? COINGECKO_BASE_URL;
     const isDemo = apiKey.startsWith("CG-");
-    const authHeader = isDemo ? "x-cg-demo-api-key" : "x-cg-pro-api-key";
     const headers: Record<string, string> = {
         Accept: "application/json",
         "User-Agent": "Mozilla/5.0",
-        [authHeader]: apiKey,
+        ...(apiKey ? { [isDemo ? "x-cg-demo-api-key" : "x-cg-pro-api-key"]: apiKey } : {}),
     };
-    const priceUrl = "https://api.coingecko.com/api/v3/simple/price";
+    const priceUrl = `${cgBaseUrl}/simple/price`;
 
     // ── 1. FIAT → FIAT ──────────────────────────────────────────────────
     if (bFiat && tFiat) {
-        const url = `https://api.coingecko.com/api/v3/exchange_rates${isDemo ? `?x_cg_demo_api_key=${apiKey}` : ""}`;
+        const url = `${cgBaseUrl}/exchange_rates${isDemo ? `?x_cg_demo_api_key=${apiKey}` : ""}`;
         const data = await getJson(url, headers, signal);
         const rates = data.rates ?? {};
         const bVal  = parseFloat(rates[base.toLowerCase()]?.value);
@@ -170,7 +278,7 @@ export async function fetchExchangeRate(
 
     // ── 2. FIAT → TOKEN (invert) ────────────────────────────────────────
     if (bFiat && !tFiat) {
-        const id = await resolveCoinId(target, apiKey, signal);
+        const id = await resolveCoinId(target, apiKey, signal, cgBaseUrl);
         if (!id) throw unknownAsset(target, "targetAsset");
         const params = new URLSearchParams({ ids: id, vs_currencies: base.toLowerCase(), precision: "full" });
         if (isDemo) params.set("x_cg_demo_api_key", apiKey);
@@ -183,7 +291,7 @@ export async function fetchExchangeRate(
 
     // ── 3. TOKEN → FIAT ─────────────────────────────────────────────────
     if (!bFiat && tFiat) {
-        const id = await resolveCoinId(base, apiKey, signal);
+        const id = await resolveCoinId(base, apiKey, signal, cgBaseUrl);
         if (!id) throw unknownAsset(base, "baseAsset");
         const params = new URLSearchParams({ ids: id, vs_currencies: target.toLowerCase(), precision: "full" });
         if (isDemo) params.set("x_cg_demo_api_key", apiKey);
@@ -194,8 +302,8 @@ export async function fetchExchangeRate(
     }
 
     // ── 4. TOKEN → TOKEN (Crypto↔Crypto / Token↔Token / mixed) ─────────
-    const baseId   = await resolveCoinId(base, apiKey, signal);
-    const targetId = await resolveCoinId(target, apiKey, signal);
+    const baseId   = await resolveCoinId(base, apiKey, signal, cgBaseUrl);
+    const targetId = await resolveCoinId(target, apiKey, signal, cgBaseUrl);
     if (!baseId)   throw unknownAsset(base, "baseAsset");
     if (!targetId) throw unknownAsset(target, "targetAsset");
     const params = new URLSearchParams({ ids: `${baseId},${targetId}`, vs_currencies: "usd", precision: "full" });

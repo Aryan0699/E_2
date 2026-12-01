@@ -1788,6 +1788,32 @@
 .prepared-note {
   color: var(--text-muted);
 }
+.activity-asset-filter {
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  padding: 3px 3px 6px;
+  margin-bottom: 8px;
+}
+.activity-asset-filter button {
+  flex: 0 0 auto;
+  padding: 7px 14px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text-muted);
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.activity-asset-filter button[aria-pressed="true"] {
+  border-color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 12%, var(--surface));
+  color: var(--text);
+}
 .activity-kind {
   display: inline-grid;
   grid-auto-flow: column;
@@ -2184,6 +2210,11 @@ textarea:focus-visible {
 }
 .composer:has(textarea:focus) {
   border-color: color-mix(in srgb, var(--text) 25%, var(--border));
+}
+.composer.composer-drop-active {
+  border-color: var(--primary);
+  outline: 2px dashed var(--primary);
+  outline-offset: 3px;
 }
 .composer-bar {
   align-items: flex-end;

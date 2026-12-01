@@ -27,6 +27,7 @@ export interface TransactionRecord {
   readonly expiresAt: number;
   /** Short label written by the assistant ("Send 0.05 ETH to alice"); null for older transactions. */
   readonly title?: string | null;
+  readonly assets?: readonly string[];
   readonly steps: readonly TransactionStep[];
 }
 

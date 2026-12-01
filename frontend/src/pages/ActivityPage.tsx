@@ -4,6 +4,7 @@ import { formatEther } from "viem";
 import { useResource } from "../hooks/useResource";
 import {
   transactionsService,
+  type Portfolio,
   type PreparedRecord,
   type TransactionFlow,
   type TransactionRecord,
@@ -33,6 +34,12 @@ const TONE: Partial<Record<TicketStatus, Tone>> = {
 };
 
 const chainName = (id: number) => appConfig.chains.find((chain) => chain.id === id)?.name ?? `Chain ${id}`;
+const PRICE_REFRESH_MS = 10 * 60_000;
+
+function assetLabel(asset: string): string {
+  const [chain, address] = asset.split(":");
+  return address ? `${shortAddress(address)} · ${chainName(Number(chain))}` : asset;
+}
 
 /** Wei string to a short ETH figure: up to 4 decimals, trailing zeros dropped. */
 export function eth(wei: string | null | undefined, digits = 4): string {
@@ -63,11 +70,14 @@ export function ActivityPage({ revision = 0 }: { revision?: number } = {}) {
 
 function Activity({ revision }: { revision: number }) {
   const { data, error, loading, reload } = useResource(transactionsService.list);
+  const portfolio = useResource(transactionsService.portfolio);
+  const { reload: reloadPortfolio } = portfolio;
   const [view, setView] = useState<View>("week");
   const [anchor, setAnchor] = useState(() => new Date());
   const [selected, setSelected] = useState<TransactionRecord>();
   const [showAll, setShowAll] = useState(false);
   const [dayFilter, setDayFilter] = useState<{ key: string; label: string }>();
+  const [assetFilter, setAssetFilter] = useState("");
   /** Sent transactions, or prepared-only (simulated, never proposed) requests. */
   const [listKind, setListKind] = useState<"transactions" | "prepared">("transactions");
   const transactions = useMemo(() => data ?? [], [data]);
@@ -78,7 +88,15 @@ function Activity({ revision }: { revision: number }) {
     if (previousRevision.current === revision) return;
     previousRevision.current = revision;
     void reload();
-  }, [revision, reload]);
+    void reloadPortfolio();
+  }, [revision, reload, reloadPortfolio]);
+  useEffect(() => {
+    if (portfolio.loading) return;
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") void reloadPortfolio();
+    }, PRICE_REFRESH_MS);
+    return () => window.clearInterval(timer);
+  }, [portfolio.loading, reloadPortfolio]);
 
   const step = (delta: number) => setAnchor((current) => {
     const d = new Date(current);
@@ -93,7 +111,14 @@ function Activity({ revision }: { revision: number }) {
     : anchor.getFullYear() < today.getFullYear() || anchor.getMonth() < today.getMonth();
 
   const localDay = (at: number) => { const d = new Date(at); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
-  const rows = dayFilter ? transactions.filter((t) => localDay(t.updatedAt) === dayFilter.key) : transactions;
+  const assetOptions = new Set(["USDC", "ETH", "WETH"]);
+  for (const holding of portfolio.data?.holdings ?? []) assetOptions.add(holding.symbol);
+  for (const ticket of transactions) for (const asset of ticket.assets ?? []) assetOptions.add(asset);
+  if (assetFilter) assetOptions.add(assetFilter);
+  const rows = transactions.filter((ticket) =>
+    (!dayFilter || localDay(ticket.updatedAt) === dayFilter.key) &&
+    (!assetFilter || ticket.assets?.includes(assetFilter)),
+  );
   const visible = showAll || dayFilter ? rows : rows.slice(0, 6);
 
   return (
@@ -121,9 +146,26 @@ function Activity({ revision }: { revision: number }) {
         <div className="chart-placeholder" />
       )}
 
-      <TokenAllocation />
+      <TokenAllocation portfolio={portfolio} />
 
       <section className="activity-section">
+        {listKind === "transactions" && (
+          <div className="activity-asset-filter" role="group" aria-label="Transaction asset">
+            {["", ...assetOptions].map((asset) => (
+              <button
+                key={asset}
+                type="button"
+                aria-pressed={assetFilter === asset}
+                onClick={() => {
+                  setAssetFilter(asset);
+                  setShowAll(false);
+                }}
+              >
+                {asset ? assetLabel(asset) : "All"}
+              </button>
+            ))}
+          </div>
+        )}
         <div className="section-row">
           <div className="activity-kind" role="tablist" aria-label="Show">
             <button type="button" role="tab" aria-selected={listKind === "transactions"} className={listKind === "transactions" ? "active" : ""}
@@ -134,7 +176,7 @@ function Activity({ revision }: { revision: number }) {
           {listKind === "transactions" && dayFilter && (
             <span className="section-row-end">
               <small className="muted">{dayFilter.label}</small>
-              <button className="text-button" onClick={() => setDayFilter(undefined)}>Show all</button>
+              <button className="text-button" onClick={() => setDayFilter(undefined)}>Clear date</button>
             </span>
           )}
         </div>
@@ -145,7 +187,8 @@ function Activity({ revision }: { revision: number }) {
         ) : error ? (
           <ErrorState error={error} retry={reload} />
         ) : rows.length === 0 ? (
-          <Empty>{dayFilter ? "No transactions on this day." : "No transactions yet. Ask the assistant in Chat to send something."}</Empty>
+          <Empty>{assetFilter ? `No ${assetLabel(assetFilter)} transactions${dayFilter ? " on this day" : ""}.`
+            : dayFilter ? "No transactions on this day." : "No transactions yet. Ask the assistant in Chat to send something."}</Empty>
         ) : (
           <>
             <div className="tx-list">
@@ -458,17 +501,18 @@ function tokenColor(symbol: string): string {
 }
 
 /** Donut of what the wallet holds, by USD value (App 6). */
-function TokenAllocation() {
-  const { data, error, loading, reload } = useResource(transactionsService.portfolio);
+function TokenAllocation({ portfolio }: { portfolio: ReturnType<typeof useResource<Portfolio>> }) {
+  const { data, error, loading, reload } = portfolio;
   const heading = <h2 className="section-label">Token allocation</h2>;
-  if (loading) return <section className="activity-section">{heading}<Loading /></section>;
-  if (error) return <section className="activity-section">{heading}<ErrorState error={error} retry={reload} /></section>;
+  if (!data && loading) return <section className="activity-section">{heading}<Loading /></section>;
+  if (!data && error) return <section className="activity-section">{heading}<ErrorState error={error} retry={reload} /></section>;
   if (!data) return null;
   const valued = data.holdings.filter((h) => (h.usdValue ?? 0) > 0);
   const total = data.totalUsd ?? 0;
   // With prices, slices are sized by USD value. Without them, every held token still gets an equal,
   // coloured slice so the chart is never empty; the legend says the sizes are not values then.
   const priced = total > 0 && valued.length > 0;
+  const partlyPriced = data.holdings.some((holding) => holding.usdValue === null && holding.balance !== "0");
   const slices = priced
     ? valued.map((h) => ({ symbol: h.symbol, share: h.usdValue! / total }))
     : data.holdings.filter((h) => BigInt(h.balance) > 0n).map((h, _i, all) => ({ symbol: h.symbol, share: 1 / all.length }));
@@ -494,7 +538,7 @@ function TokenAllocation() {
           <text x="70" y="68" textAnchor="middle" className="donut-total">
             {priced ? `$${total.toLocaleString(undefined, { maximumFractionDigits: 2 })}` : `${slices.length} token${slices.length === 1 ? "" : "s"}`}
           </text>
-          <text x="70" y="86" textAnchor="middle" className="donut-label">{priced ? "total" : "held"}</text>
+          <text x="70" y="86" textAnchor="middle" className="donut-label">{priced ? (partlyPriced ? "priced assets" : "total") : "held"}</text>
         </svg>
         <ul className="allocation-legend">
           {data.holdings.map((h, i) => {
@@ -511,6 +555,7 @@ function TokenAllocation() {
       </div>
       {!priced && slices.length > 0 && <small className="muted">Prices are unavailable, so slices show which tokens you hold, not their value.</small>}
       {priced && data.priceNote && <small className="muted">{data.priceNote}</small>}
+      <small className="muted">Powered by CoinPaprika</small>
     </section>
   );
 }

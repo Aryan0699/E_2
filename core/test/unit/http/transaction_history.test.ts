@@ -149,6 +149,22 @@ describe('transactionHistoryRepository.listForUser', () => {
     execute(`UPDATE trxn_status SET tx_hash = NULL WHERE id IN (SELECT trxn_id FROM execution_trxn_reference WHERE user_id = 'alice')`);
     assert.deepEqual(list({ userId: 'alice' })[0]!.steps, []);
   });
+
+  test('returns transfer assets from stored steps without treating token approvals as transfers', () => {
+    const ticket = seedTicket('alice', 'chat-a', T0, 3);
+    const usdc = '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48';
+    const weth = '0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2';
+    const recipient = '0x0000000000000000000000000000000000000002';
+    const transfer = encodeFunctionData({ abi: erc20Abi, functionName: 'transfer', args: [recipient, 1_000_000n] });
+    const approval = encodeFunctionData({ abi: erc20Abi, functionName: 'approve', args: [recipient, 1n] });
+    execute("UPDATE trxn_status SET to_address = ?, data = ? WHERE id = ?", [usdc, transfer, `${ticket}-s1`]);
+    execute("UPDATE trxn_status SET value = '1', tx_hash = NULL, status = 'prepared' WHERE id = ?", [`${ticket}-s2`]);
+    execute("UPDATE trxn_status SET to_address = ?, data = ? WHERE id = ?", [weth, approval, `${ticket}-s3`]);
+
+    const [row] = list({ userId: 'alice' });
+    assert.deepEqual(row?.assets, ['USDC', 'ETH']);
+    assert.deepEqual(row?.steps.map((step) => step.stepIndex), [1, 3]);
+  });
 });
 
 // ─── Route over real HTTP ────────────────────────────────────────────────────

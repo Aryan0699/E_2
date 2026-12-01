@@ -1,6 +1,7 @@
-import { decodeFunctionData, erc20Abi, type Hex } from 'viem';
+import { decodeFunctionData, erc20Abi, parseAbi, type Hex } from 'viem';
 import type { ExecutionStepStatus, ExecutionTicketStatus } from '../domain/execution-ticket.js';
 import { execute, query, queryOne, transaction } from '../db/index.js';
+import { SWAP_CONTRACTS, TOKENS } from '../mcp/mcp_tools/lookup_token.js';
 
 /**
  * Read-only access to one user's transaction history.
@@ -53,6 +54,8 @@ export interface TransactionRecord {
   readonly expiresAt: number;
   /** The model's short label ("Send 0.05 ETH to <Contact_1>"), sanitized; null for older tickets. */
   readonly title: string | null;
+  /** Symbols for registered assets, or chain-qualified contract addresses for other tokens. */
+  readonly assets: readonly string[];
   /** The transactions the wallet sent, in step order. Empty until the first one is submitted. */
   readonly steps: readonly TransactionStep[];
 }
@@ -90,7 +93,11 @@ interface TicketRow {
 interface StepRow {
   ticket_id: string;
   step_index: number;
-  tx_hash: string;
+  tx_hash: string | null;
+  chain_id: number;
+  to_address: string;
+  value: string;
+  data: string | null;
   status: TransactionStep['status'];
   block_number: string | null;
   nonce: number | null;
@@ -134,6 +141,10 @@ const LIST_TICKETS = `
 const LIST_STEPS = `
   SELECT ref.execution_id AS ticket_id,
          ref.step_index,
+         s.chain_id,
+         s.to_address,
+         s.value,
+         s.data,
          s.tx_hash,
          s.status,
          s.block_number,
@@ -144,8 +155,32 @@ const LIST_STEPS = `
     FROM execution_trxn_reference ref
     JOIN trxn_status s ON s.id = ref.trxn_id
    WHERE ref.execution_id IN (SELECT value FROM json_each(@ticketIds))
-     AND (s.tx_hash IS NOT NULL OR s.status IN ('awaiting_wallet', 'skipped', 'failed'))
    ORDER BY ref.execution_id, ref.step_index`;
+
+const SWAP_ABI = parseAbi([
+  'function exactInputSingle((address tokenIn,address tokenOut,uint24 fee,address recipient,uint256 amountIn,uint256 amountOutMinimum,uint160 sqrtPriceLimitX96) params) payable returns (uint256 amountOut)',
+]);
+const tokenAssets = new Map(TOKENS.map((token) => [`${token.chainId}:${token.address.toLowerCase()}`, token.symbol]));
+const swapRouters = new Set(SWAP_CONTRACTS.filter((entry) => entry.symbol === 'SWAPROUTER02')
+  .map((entry) => `${entry.chainId}:${entry.address.toLowerCase()}`));
+
+function collectAssets(assets: Set<string>, step: StepRow): void {
+  const native = /^(?:[1-9][0-9]*|0x0*[1-9a-f][0-9a-f]*)$/i.test(step.value);
+  if (native) assets.add('ETH');
+  const addToken = (address: string) => {
+    const key = `${step.chain_id}:${address.toLowerCase()}`;
+    assets.add(tokenAssets.get(key) ?? key);
+  };
+  if (step.data && /^0xa9059cbb[0-9a-f]{128}$/i.test(step.data)) {
+    addToken(step.to_address);
+  } else if (step.data && swapRouters.has(`${step.chain_id}:${step.to_address.toLowerCase()}`)) {
+    try {
+      const { args: [swap] } = decodeFunctionData({ abi: SWAP_ABI, data: step.data as Hex });
+      if (!native) addToken(swap.tokenIn);
+      addToken(swap.tokenOut);
+    } catch { /* Other router calls do not identify a supported swap. */ }
+  }
+}
 
 /**
  * Removes a ticket from the steps (execution_trxn_reference), status (trxn_status), execution
@@ -191,7 +226,12 @@ export const transactionHistoryRepository: TransactionHistoryRepository = {
 
       const steps = query<StepRow>(LIST_STEPS, { ticketIds: JSON.stringify(tickets.map((t) => t.id)) });
       const stepsByTicket = new Map<string, TransactionStep[]>();
+      const assetsByTicket = new Map<string, Set<string>>();
       for (const s of steps) {
+        const assets = assetsByTicket.get(s.ticket_id) ?? new Set<string>();
+        collectAssets(assets, s);
+        assetsByTicket.set(s.ticket_id, assets);
+        if (s.tx_hash === null && !['awaiting_wallet', 'skipped', 'failed'].includes(s.status)) continue;
         const list = stepsByTicket.get(s.ticket_id) ?? [];
         list.push({
           stepIndex: s.step_index,
@@ -221,6 +261,7 @@ export const transactionHistoryRepository: TransactionHistoryRepository = {
         updatedAt: t.updated_at,
         expiresAt: t.expires_at,
         title: t.title ?? null,
+        assets: [...(assetsByTicket.get(t.id) ?? [])],
         steps: stepsByTicket.get(t.id) ?? [],
       }));
     });

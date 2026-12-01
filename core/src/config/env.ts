@@ -98,6 +98,10 @@ const EnvSchema = z.object({
   EXECUTION_RPC_TIMEOUT_MS: positiveInt.default(10_000),
   /** Per-request limit for the MCP tools' external HTTP calls (Etherscan, CoinGecko). */
   HTTP_TIMEOUT_MS: positiveInt.default(10_000),
+  /** Base URL, including the API version, for Activity portfolio quotes. */
+  COINPAPRIKA_API_BASE_URL: z.preprocess((value) => value === '' ? undefined : value, httpUrl.optional()),
+  /** Optional base URL override for fiat_fetch (e.g. https://api.coinpaprika.com/v1). Defaults to CoinGecko when unset. */
+  FIAT_FETCH_URL: z.preprocess((value) => value === '' ? undefined : value, httpUrl.optional()),
   /** HTTP + WebSocket server. Optional here so other entry points (MCP, scripts) still load; server.ts requires them. */
   HTTP_HOST: z.string().min(1).default('127.0.0.1'),
   HTTP_PORT: port.default(8_787),
@@ -250,6 +254,8 @@ export interface AppConfig {
   readonly tools: {
     /** Per-request limit for the MCP tools' external HTTP calls. */
     readonly httpTimeoutMs: number;
+    readonly coinPaprikaApiBaseUrl: string | undefined;
+    readonly fiatFetchUrl: string | undefined;
   };
   readonly http: {
     readonly host: string;
@@ -376,7 +382,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       rpcTimeoutMs: e.EXECUTION_RPC_TIMEOUT_MS,
       rpcUrls: Object.freeze(rpcUrls),
     },
-    tools: { httpTimeoutMs: e.HTTP_TIMEOUT_MS },
+    tools: {
+      httpTimeoutMs: e.HTTP_TIMEOUT_MS,
+      coinPaprikaApiBaseUrl: e.COINPAPRIKA_API_BASE_URL,
+      fiatFetchUrl: e.FIAT_FETCH_URL,
+    },
     http: {
       host: e.HTTP_HOST,
       port: e.HTTP_PORT,

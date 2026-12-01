@@ -10,9 +10,7 @@ import { useChatNav } from "../features/chat/chatNav";
 import { TraceTimeline } from "../features/chat/TraceTimeline";
 import type { Message } from "../types";
 import { hasEmoji, stripEmoji } from "../features/chat/stripEmoji";
-
-const MAX_PROMPT_ATTACHMENTS = 4;
-const MAX_PROMPT_ATTACHMENT_BYTES = 10 * 1024 * 1024;
+import { ATTACHMENT_ACCEPT, MAX_PROMPT_ATTACHMENTS, attachmentValidationError, namePastedImage } from "../features/chat/attachments";
 
 const SUGGESTIONS = ["Check my balance", "Send ETH", "Recent activity", "Did my last transfer go through?"];
 
@@ -76,8 +74,21 @@ export function ChatView({ chat, account, simulationPreview, ticketCard, reviewO
     });
     return () => { cancelled = true; unsubscribe?.(); };
   }, [backend, current, openTraceId]);
-  const [attachments, setAttachments] = useState<Record<string, File[]>>({});
-  const selectedFiles = attachments[current] ?? [];
+  const [attachments, setAttachments] = useState<Record<string, { files: File[]; error?: string }>>({});
+  const selectedFiles = attachments[current]?.files ?? [];
+  const attachmentError = attachments[current]?.error;
+  const canAttach = supportsUpload && canSend && !busy;
+  const [draggingFiles, setDraggingFiles] = useState(false);
+  const dragDepth = useRef(0);
+  function addAttachments(files: File[]) {
+    if (!canAttach || files.length === 0) return;
+    setAttachments((previous) => {
+      const existing = previous[current]?.files ?? [];
+      const combined = [...existing, ...files];
+      const error = attachmentValidationError(combined);
+      return { ...previous, [current]: error ? { files: existing, error } : { files: combined } };
+    });
+  }
   const end = useRef<HTMLDivElement>(null);
   const initialScroll = useRef(true);
   const attachmentInput = useRef<HTMLInputElement>(null);
@@ -111,7 +122,7 @@ export function ChatView({ chat, account, simulationPreview, ticketCard, reviewO
     if (!canSend || busy || reviewOpen || (!text.trim() && files.length === 0)) return;
     if (!retry) {
       setInputs((previous) => ({ ...previous, [current]: "" }));
-      if (files.length > 0) setAttachments((previous) => ({ ...previous, [current]: [] }));
+      setAttachments((previous) => ({ ...previous, [current]: { files: [] } }));
     }
     await chat.send(text, retry, files);
   }
@@ -120,7 +131,32 @@ export function ChatView({ chat, account, simulationPreview, ticketCard, reviewO
   const autopay = chat.autopayEnabled;
 
   return (
-    <div className={`chat-page ${empty ? "is-empty" : ""}`}>
+    <div
+      className={`chat-page ${empty ? "is-empty" : ""}`}
+      onDragEnter={(event) => {
+        if (!event.dataTransfer.types.includes("Files")) return;
+        event.preventDefault();
+        dragDepth.current++;
+        setDraggingFiles(true);
+      }}
+      onDragOver={(event) => {
+        if (!event.dataTransfer.types.includes("Files")) return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = canAttach ? "copy" : "none";
+      }}
+      onDragLeave={(event) => {
+        if (!event.dataTransfer.types.includes("Files")) return;
+        dragDepth.current = Math.max(0, dragDepth.current - 1);
+        if (dragDepth.current === 0) setDraggingFiles(false);
+      }}
+      onDrop={(event) => {
+        if (event.dataTransfer.files.length === 0 && !event.dataTransfer.types.includes("Files")) return;
+        event.preventDefault();
+        dragDepth.current = 0;
+        setDraggingFiles(false);
+        addAttachments(Array.from(event.dataTransfer.files));
+      }}
+    >
       <header className="chat-header">
         <div className="chat-header-left">
           <div className="chat-title">
@@ -217,7 +253,7 @@ export function ChatView({ chat, account, simulationPreview, ticketCard, reviewO
           </div>
         )}
         <form
-          className={`composer ${multiline || selectedFiles.length > 0 ? "multiline" : ""}`}
+          className={`composer ${multiline || selectedFiles.length > 0 ? "multiline" : ""}${draggingFiles && canAttach ? " composer-drop-active" : ""}`}
           onSubmit={(e) => {
             e.preventDefault();
             void send();
@@ -229,7 +265,7 @@ export function ChatView({ chat, account, simulationPreview, ticketCard, reviewO
               <span>{file.name}</span>
               <button type="button" className="icon-button" aria-label={`Remove ${file.name}`} disabled={busy}
                 onClick={() => setAttachments((previous) => ({
-                  ...previous, [current]: selectedFiles.filter((_, i) => i !== index),
+                  ...previous, [current]: { files: selectedFiles.filter((_, i) => i !== index) },
                 }))}>
                 <X size={14} />
               </button>
@@ -244,26 +280,16 @@ export function ChatView({ chat, account, simulationPreview, ticketCard, reviewO
                     hidden
                     multiple
                     type="file"
-                    accept=".png,.jpg,.jpeg,.pdf,image/png,image/jpeg,application/pdf"
+                    accept={ATTACHMENT_ACCEPT}
                     onChange={(event) => {
                       const picked = Array.from(event.currentTarget.files ?? []);
                       event.currentTarget.value = "";
-                      if (picked.length === 0) return;
-                      const combined = [...selectedFiles, ...picked];
-                      if (combined.length > MAX_PROMPT_ATTACHMENTS) {
-                        setError(`You can attach at most ${MAX_PROMPT_ATTACHMENTS} files per prompt`);
-                        return;
-                      }
-                      if (combined.reduce((sum, f) => sum + f.size, 0) > MAX_PROMPT_ATTACHMENT_BYTES) {
-                        setError("Total attachment size per prompt is limited to 10 MB");
-                        return;
-                      }
-                      setError("");
-                      setAttachments((previous) => ({ ...previous, [current]: combined }));
+                      addAttachments(picked);
                     }}
                   />
                   <button className="composer-icon" type="button" aria-label="Attach image or PDF"
-                    title="Attach image or PDF" disabled={loading || busy || !canSend || selectedFiles.length >= MAX_PROMPT_ATTACHMENTS}
+                    title="Attach PNG, JPG, JPEG, or PDF. You can also paste an image or drop files into chat."
+                    disabled={!canAttach || selectedFiles.length >= MAX_PROMPT_ATTACHMENTS}
                     onClick={() => attachmentInput.current?.click()}>
                     <Paperclip size={18} />
                   </button>
@@ -274,6 +300,13 @@ export function ChatView({ chat, account, simulationPreview, ticketCard, reviewO
               ref={composer}
               rows={1}
               value={input}
+              onPaste={(event) => {
+                if (!canAttach) return;
+                const images = Array.from(event.clipboardData.files).filter((file) => file.type.startsWith("image/"));
+                if (images.length === 0) return;
+                event.preventDefault();
+                addAttachments(images.map(namePastedImage));
+              }}
               onChange={(e) => {
                 const value = e.target.value;
                 if (hasEmoji(value)) {
@@ -329,11 +362,14 @@ export function ChatView({ chat, account, simulationPreview, ticketCard, reviewO
           </div>
         )}
         <div className="composer-caption">
-          {emojiRemoved
+          {attachmentError && <span role="alert">{attachmentError}</span>}
+          {!attachmentError && (draggingFiles && canAttach
+            ? `Drop up to ${MAX_PROMPT_ATTACHMENTS} PNG, JPG, JPEG, or PDF files`
+            : emojiRemoved
             ? "Emoji aren't supported in messages, so they were removed"
             : reviewOpen
             ? "Finish the transaction above (approve, reject or sign) before sending another message"
-            : autopay ? "Autopay signs within your budget and per-transaction limit" : "You approve every transaction"}
+            : autopay ? "Autopay signs within your budget and per-transaction limit" : "You approve every transaction")}
         </div>
       </div>
     </div>
