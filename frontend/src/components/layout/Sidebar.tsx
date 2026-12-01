@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Activity, BookUser, Ellipsis, PanelLeftClose, Plus, Search, Settings, SquarePen, Trash2, X } from "lucide-react";
+import { Activity, BookUser, Ellipsis, LoaderCircle, PanelLeftClose, Plus, Search, Settings, SquarePen, Trash2, X } from "lucide-react";
 import type { Page } from "../../types";
 import type { Conversation } from "../../types";
 import { EthMark, Modal } from "../common/UI";
@@ -111,14 +111,14 @@ export function Sidebar({ open, onClose, onCollapse }: { open: boolean; onClose:
                 <PanelLeftClose size={18} />
               </button>
             )}
-            <button className="icon-button" aria-label="New chat" title="New chat" disabled={nav.busy} onClick={startChat}>
+            <button className="icon-button" aria-label="New chat" title="New chat" disabled={nav.newChatDisabled} onClick={startChat}>
               <SquarePen size={18} />
             </button>
           </div>
         </div>
 
         <div className="sidebar-actions">
-          <button className="sidebar-row" disabled={nav.busy} onClick={startChat}>
+          <button className="sidebar-row" disabled={nav.newChatDisabled} onClick={startChat}>
             <Plus size={17} />
             <span>New chat</span>
           </button>
@@ -169,6 +169,7 @@ export function Sidebar({ open, onClose, onCollapse }: { open: boolean; onClose:
               <h3 className="sidebar-group">{group.label}</h3>
               {group.chats.map((c) => {
                 const active = onChat && nav.current === c.id;
+                const running = nav.runningChatIds.includes(c.id);
                 return (
                   <div
                     key={c.id}
@@ -180,13 +181,14 @@ export function Sidebar({ open, onClose, onCollapse }: { open: boolean; onClose:
                     <button
                       className="sidebar-chat-title"
                       aria-current={active ? "page" : undefined}
+                      aria-label={running ? `${c.title}, reply in progress` : undefined}
                       title={c.title}
                       onClick={() => {
                         nav.open(c.id);
                         onClose();
                       }}
                     >
-                      {c.title}
+                      {running && <LoaderCircle className="spin inline-block align-middle" size={13} aria-hidden="true" />} {c.title}
                     </button>
                     <button
                       className="icon-button sidebar-chat-menu"

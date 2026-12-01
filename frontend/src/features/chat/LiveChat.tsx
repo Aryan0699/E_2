@@ -336,11 +336,7 @@ function LiveChatWithWallet({ visible, execution }: { visible: boolean; executio
 }
 
 function ChatSession({ backend, visible, account, previews, ticketCard, reviewOpen, onPromptStart, token }: { backend: ChatBackend; visible: boolean; account: ReactNode; previews: ReviewedPreviews; ticketCard: (chatId: string) => ReactNode; reviewOpen: (chatId: string) => boolean; onPromptStart: (chatId: string) => void; token: string }) {
-  const chat = useChatSession(backend, visible);
-  const startedFor = chat.pending?.chatId;
-  const startPrompt = useRef(onPromptStart);
-  startPrompt.current = onPromptStart;
-  useEffect(() => { if (startedFor !== undefined) startPrompt.current(startedFor); }, [startedFor]);
+  const chat = useChatSession(backend, visible, onPromptStart);
   const [advancedMode, setAdvancedMode] = useState(false);
   useEffect(() => {
     let cancelled = false;
@@ -355,8 +351,6 @@ function ChatSession({ backend, visible, account, previews, ticketCard, reviewOp
   useEffect(() => {
     publishChatNav({
       open: (chatId) => {
-        latest.current.setError("");
-        latest.current.setFailed(undefined);
         navigateToChat(chatId, false);
       },
       newChat: () => {
@@ -378,10 +372,12 @@ function ChatSession({ backend, visible, account, previews, ticketCard, reviewOp
       ready: !chat.loading,
       conversations: chat.conversations,
       current: chat.current,
-      busy: chat.busy || chat.loading,
+      busy: chat.loading || chat.deleting || chat.creatingChat || chat.runningChatIds.length > 0,
+      newChatDisabled: chat.loading || chat.deleting || chat.creatingChat,
+      runningChatIds: chat.runningChatIds,
       advancedMode,
     });
-  }, [chat.loading, chat.conversations, chat.current, chat.busy, advancedMode]);
+  }, [chat.loading, chat.conversations, chat.current, chat.deleting, chat.creatingChat, chat.runningChatIds, advancedMode]);
   const preview = chat.current ? previews[chat.current] : undefined;
   return visible ? <ChatView
     chat={chat}

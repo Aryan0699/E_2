@@ -25,6 +25,8 @@ export interface ChatNavState {
   readonly conversations: readonly Conversation[];
   readonly current: string;
   readonly busy: boolean;
+  readonly newChatDisabled: boolean;
+  readonly runningChatIds: readonly string[];
   readonly advancedMode: boolean;
   readonly supportsAdvancedMode: boolean;
   readonly open: (chatId: string) => void;
@@ -41,6 +43,8 @@ const initial: ChatNavState = {
   conversations: [],
   current: "",
   busy: false,
+  newChatDisabled: false,
+  runningChatIds: [],
   advancedMode: false,
   supportsAdvancedMode: false,
   open: noop,

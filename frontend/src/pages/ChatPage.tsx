@@ -28,7 +28,8 @@ export function ChatView({ chat, account, simulationPreview, ticketCard, reviewO
     conversation, current, loading, busy, canSend, supportsUpload, pending, seedReview,
     backend, error, setError, failed, load, refresh,
   } = chat;
-  const [input, setInput] = useState("");
+  const [inputs, setInputs] = useState<Record<string, string>>({});
+  const input = inputs[current] ?? "";
   /** Shown for a few seconds after emoji were removed from the message box. */
   const [emojiRemoved, setEmojiRemoved] = useState(false);
   useEffect(() => {
@@ -44,9 +45,17 @@ export function ChatView({ chat, account, simulationPreview, ticketCard, reviewO
   const activeTurnId = pending?.chatId === current ? pending.turnId : undefined;
   const activeTraceAvailable = pending?.traceAvailable;
   useEffect(() => { setOpenTraceId(undefined); }, [current, advancedMode]);
-  // While a reply is running in advanced mode, follow its trace so the live steps show.
+  const prevActiveTurnId = useRef<string | undefined>(undefined);
+  // While a reply is running in advanced mode, follow its trace so the live steps show;
+  // once the response completes, collapse the steps automatically.
   useEffect(() => {
-    if (advancedMode && activeTurnId && activeTraceAvailable) setOpenTraceId(activeTurnId);
+    const finishedTurnId = prevActiveTurnId.current;
+    if (advancedMode && activeTurnId && activeTraceAvailable) {
+      setOpenTraceId(activeTurnId);
+    } else if (!activeTurnId && finishedTurnId) {
+      setOpenTraceId((currentOpen) => (currentOpen === finishedTurnId ? undefined : currentOpen));
+    }
+    prevActiveTurnId.current = activeTurnId;
   }, [advancedMode, activeTurnId, activeTraceAvailable]);
   useEffect(() => {
     if (!openTraceId || !current || !backend.watchTrace) return;
@@ -67,8 +76,8 @@ export function ChatView({ chat, account, simulationPreview, ticketCard, reviewO
     });
     return () => { cancelled = true; unsubscribe?.(); };
   }, [backend, current, openTraceId]);
-  const [attachments, setAttachments] = useState<{ chatId: string; files: File[] }>();
-  const selectedFiles = attachments?.chatId === current ? attachments.files : [];
+  const [attachments, setAttachments] = useState<Record<string, File[]>>({});
+  const selectedFiles = attachments[current] ?? [];
   const end = useRef<HTMLDivElement>(null);
   const initialScroll = useRef(true);
   const attachmentInput = useRef<HTMLInputElement>(null);
@@ -91,19 +100,20 @@ export function ChatView({ chat, account, simulationPreview, ticketCard, reviewO
   }, [conversation]);
   useEffect(() => {
     if (recipient) {
-      setInput(`Send 0.1 ETH to ${recipient}`);
+      setInputs((previous) => ({ ...previous, [current]: `Send 0.1 ETH to ${recipient}` }));
       setRecipient("");
       composer.current?.focus();
     }
-  }, [recipient, setRecipient]);
+  }, [current, recipient, setRecipient]);
 
   async function send(text = input, retry = false, files: File[] = selectedFiles) {
     text = stripEmoji(text);
     if (!canSend || busy || reviewOpen || (!text.trim() && files.length === 0)) return;
-    setInput("");
-    if (await chat.send(text, retry, files)) {
-      if (files.length > 0) setAttachments((value) => value?.chatId === current ? undefined : value);
+    if (!retry) {
+      setInputs((previous) => ({ ...previous, [current]: "" }));
+      if (files.length > 0) setAttachments((previous) => ({ ...previous, [current]: [] }));
     }
+    await chat.send(text, retry, files);
   }
 
   const empty = !!conversation && conversation.messages.length === 0 && !pending && !seedReview;
@@ -218,11 +228,9 @@ export function ChatView({ chat, account, simulationPreview, ticketCard, reviewO
               <Paperclip size={14} />
               <span>{file.name}</span>
               <button type="button" className="icon-button" aria-label={`Remove ${file.name}`} disabled={busy}
-                onClick={() => setAttachments((value) => {
-                  if (!value || value.chatId !== current) return value;
-                  const next = value.files.filter((_, i) => i !== index);
-                  return next.length > 0 ? { chatId: current, files: next } : undefined;
-                })}>
+                onClick={() => setAttachments((previous) => ({
+                  ...previous, [current]: selectedFiles.filter((_, i) => i !== index),
+                }))}>
                 <X size={14} />
               </button>
             </div>
@@ -251,7 +259,7 @@ export function ChatView({ chat, account, simulationPreview, ticketCard, reviewO
                         return;
                       }
                       setError("");
-                      setAttachments({ chatId: current, files: combined });
+                      setAttachments((previous) => ({ ...previous, [current]: combined }));
                     }}
                   />
                   <button className="composer-icon" type="button" aria-label="Attach image or PDF"
@@ -270,9 +278,9 @@ export function ChatView({ chat, account, simulationPreview, ticketCard, reviewO
                 const value = e.target.value;
                 if (hasEmoji(value)) {
                   setEmojiRemoved(true);
-                  setInput(stripEmoji(value));
+                  setInputs((previous) => ({ ...previous, [current]: stripEmoji(value) }));
                 } else {
-                  setInput(value);
+                  setInputs((previous) => ({ ...previous, [current]: value }));
                 }
               }}
               onKeyDown={(e) => {
