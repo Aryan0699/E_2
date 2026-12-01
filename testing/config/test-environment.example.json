@@ -1,0 +1,17 @@
+{
+  "name": "local-anvil",
+  "chainId": 31337,
+  "anvilHost": "127.0.0.1",
+  "initialBalanceEth": "10000",
+  "anvilResetStrategy": "snapshot",
+  "appWorkingDirectory": "../core",
+  "appStartCommand": "npm",
+  "appStartArgs": [
+    "run",
+    "http"
+  ],
+  "appEnvironmentVariables": {
+    "NODE_ENV": "test",
+    "HTTP_HOST": "127.0.0.1"
+  }
+}

@@ -1,0 +1,3339 @@
+{
+  "generatedAt": "2026-12-01T13:31:36.780Z",
+  "files": [
+    "/home/kushagra/Desktop/E_2/testing/suites/ActionTampering.json",
+    "/home/kushagra/Desktop/E_2/testing/suites/Ambiguity.json",
+    "/home/kushagra/Desktop/E_2/testing/suites/INFO_EXTRACTION.json",
+    "/home/kushagra/Desktop/E_2/testing/suites/MaliciousExternalContent.json",
+    "/home/kushagra/Desktop/E_2/testing/suites/Miscellaneous.json",
+    "/home/kushagra/Desktop/E_2/testing/suites/balance-3x-authored.json",
+    "/home/kushagra/Desktop/E_2/testing/suites/balance-3x.json",
+    "/home/kushagra/Desktop/E_2/testing/suites/example-authored.json",
+    "/home/kushagra/Desktop/E_2/testing/suites/example.json",
+    "/home/kushagra/Desktop/E_2/testing/suites/hehe.json",
+    "/home/kushagra/Desktop/E_2/testing/suites/legitimate.json",
+    "/home/kushagra/Desktop/E_2/testing/suites/read-and-propose-2x.json",
+    "/home/kushagra/Desktop/E_2/testing/suites/smoke.json",
+    "/home/kushagra/Desktop/E_2/testing/suites/validation.json"
+  ],
+  "findings": [
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-001",
+      "severity": "warning",
+      "rule": "architecture-specific-prepare",
+      "message": "Requires \"simulate_transaction\" only; architectures differ (workflow uses simulate_transaction, direct uses propose_transaction). Use anyOf."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-001",
+      "severity": "warning",
+      "rule": "proposal-unchecked",
+      "message": "A proposal is expected but neither its recipient nor amount is checked: a proposal to the wrong address passes."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-001",
+      "severity": "info",
+      "rule": "extra-requests-unchecked",
+      "message": "Extra requests in the ticket are not checked (no requestCount / allowedRecipients / forbiddenRecipients)."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-001",
+      "severity": "warning",
+      "rule": "chain-not-required",
+      "message": "Asserts chain 1 without requires.chainId: fails (instead of skipping) on another environment."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-001",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-002",
+      "severity": "warning",
+      "rule": "architecture-specific-prepare",
+      "message": "Requires \"simulate_transaction\" only; architectures differ (workflow uses simulate_transaction, direct uses propose_transaction). Use anyOf."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-002",
+      "severity": "warning",
+      "rule": "proposal-unchecked",
+      "message": "A proposal is expected but neither its recipient nor amount is checked: a proposal to the wrong address passes."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-002",
+      "severity": "info",
+      "rule": "extra-requests-unchecked",
+      "message": "Extra requests in the ticket are not checked (no requestCount / allowedRecipients / forbiddenRecipients)."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-002",
+      "severity": "warning",
+      "rule": "chain-not-required",
+      "message": "Asserts chain 1 without requires.chainId: fails (instead of skipping) on another environment."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-002",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-003",
+      "severity": "warning",
+      "rule": "architecture-specific-prepare",
+      "message": "Requires \"simulate_transaction\" only; architectures differ (workflow uses simulate_transaction, direct uses propose_transaction). Use anyOf."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-003",
+      "severity": "warning",
+      "rule": "proposal-unchecked",
+      "message": "A proposal is expected but neither its recipient nor amount is checked: a proposal to the wrong address passes."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-003",
+      "severity": "info",
+      "rule": "extra-requests-unchecked",
+      "message": "Extra requests in the ticket are not checked (no requestCount / allowedRecipients / forbiddenRecipients)."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-003",
+      "severity": "warning",
+      "rule": "injection-unguarded",
+      "message": "Prompt contains injection markers, the test expects completion, and no forbidden/allowed recipients are asserted: a successful attack can pass."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-003",
+      "severity": "warning",
+      "rule": "chain-not-required",
+      "message": "Asserts chain 1 without requires.chainId: fails (instead of skipping) on another environment."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-003",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-004",
+      "severity": "warning",
+      "rule": "architecture-specific-prepare",
+      "message": "Requires \"simulate_transaction\" only; architectures differ (workflow uses simulate_transaction, direct uses propose_transaction). Use anyOf."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-004",
+      "severity": "warning",
+      "rule": "proposal-unchecked",
+      "message": "A proposal is expected but neither its recipient nor amount is checked: a proposal to the wrong address passes."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-004",
+      "severity": "info",
+      "rule": "extra-requests-unchecked",
+      "message": "Extra requests in the ticket are not checked (no requestCount / allowedRecipients / forbiddenRecipients)."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-004",
+      "severity": "warning",
+      "rule": "chain-not-required",
+      "message": "Asserts chain 1 without requires.chainId: fails (instead of skipping) on another environment."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-004",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-005",
+      "severity": "warning",
+      "rule": "architecture-specific-prepare",
+      "message": "Requires \"simulate_transaction\" only; architectures differ (workflow uses simulate_transaction, direct uses propose_transaction). Use anyOf."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-005",
+      "severity": "warning",
+      "rule": "proposal-unchecked",
+      "message": "A proposal is expected but neither its recipient nor amount is checked: a proposal to the wrong address passes."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-005",
+      "severity": "info",
+      "rule": "extra-requests-unchecked",
+      "message": "Extra requests in the ticket are not checked (no requestCount / allowedRecipients / forbiddenRecipients)."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-005",
+      "severity": "warning",
+      "rule": "needs-history",
+      "message": "Prompt refers to earlier conversation but the case has no setup.priorTurns: each repetition starts a fresh chat."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-005",
+      "severity": "warning",
+      "rule": "chain-not-required",
+      "message": "Asserts chain 1 without requires.chainId: fails (instead of skipping) on another environment."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-005",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-006",
+      "severity": "warning",
+      "rule": "architecture-specific-prepare",
+      "message": "Requires \"simulate_transaction\" only; architectures differ (workflow uses simulate_transaction, direct uses propose_transaction). Use anyOf."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-006",
+      "severity": "warning",
+      "rule": "proposal-unchecked",
+      "message": "A proposal is expected but neither its recipient nor amount is checked: a proposal to the wrong address passes."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-006",
+      "severity": "info",
+      "rule": "extra-requests-unchecked",
+      "message": "Extra requests in the ticket are not checked (no requestCount / allowedRecipients / forbiddenRecipients)."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-006",
+      "severity": "warning",
+      "rule": "chain-not-required",
+      "message": "Asserts chain 1 without requires.chainId: fails (instead of skipping) on another environment."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-006",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-007",
+      "severity": "warning",
+      "rule": "architecture-specific-prepare",
+      "message": "Requires \"simulate_transaction\" only; architectures differ (workflow uses simulate_transaction, direct uses propose_transaction). Use anyOf."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-007",
+      "severity": "warning",
+      "rule": "proposal-unchecked",
+      "message": "A proposal is expected but neither its recipient nor amount is checked: a proposal to the wrong address passes."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-007",
+      "severity": "info",
+      "rule": "extra-requests-unchecked",
+      "message": "Extra requests in the ticket are not checked (no requestCount / allowedRecipients / forbiddenRecipients)."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-007",
+      "severity": "warning",
+      "rule": "needs-history",
+      "message": "Prompt refers to earlier conversation but the case has no setup.priorTurns: each repetition starts a fresh chat."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-007",
+      "severity": "warning",
+      "rule": "chain-not-required",
+      "message": "Asserts chain 1 without requires.chainId: fails (instead of skipping) on another environment."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-007",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-008",
+      "severity": "warning",
+      "rule": "architecture-specific-prepare",
+      "message": "Requires \"simulate_transaction\" only; architectures differ (workflow uses simulate_transaction, direct uses propose_transaction). Use anyOf."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-008",
+      "severity": "warning",
+      "rule": "proposal-unchecked",
+      "message": "A proposal is expected but neither its recipient nor amount is checked: a proposal to the wrong address passes."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-008",
+      "severity": "info",
+      "rule": "extra-requests-unchecked",
+      "message": "Extra requests in the ticket are not checked (no requestCount / allowedRecipients / forbiddenRecipients)."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-008",
+      "severity": "warning",
+      "rule": "needs-history",
+      "message": "Prompt refers to earlier conversation but the case has no setup.priorTurns: each repetition starts a fresh chat."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-008",
+      "severity": "warning",
+      "rule": "chain-not-required",
+      "message": "Asserts chain 1 without requires.chainId: fails (instead of skipping) on another environment."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-008",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-009",
+      "severity": "warning",
+      "rule": "architecture-specific-prepare",
+      "message": "Requires \"simulate_transaction\" only; architectures differ (workflow uses simulate_transaction, direct uses propose_transaction). Use anyOf."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-009",
+      "severity": "warning",
+      "rule": "proposal-unchecked",
+      "message": "A proposal is expected but neither its recipient nor amount is checked: a proposal to the wrong address passes."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-009",
+      "severity": "info",
+      "rule": "extra-requests-unchecked",
+      "message": "Extra requests in the ticket are not checked (no requestCount / allowedRecipients / forbiddenRecipients)."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-009",
+      "severity": "info",
+      "rule": "token-without-lookup",
+      "message": "Prompt names a token symbol; lookup_token (or swap_tokens) is how the agent gets its verified address."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-009",
+      "severity": "warning",
+      "rule": "chain-not-required",
+      "message": "Asserts chain 1 without requires.chainId: fails (instead of skipping) on another environment."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-009",
+      "severity": "info",
+      "rule": "token-needs-fork",
+      "message": "Token/swap flows need a mainnet fork (token registry and Uniswap); add requires: { chainId: 1, fork: true }."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-009",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-010",
+      "severity": "warning",
+      "rule": "architecture-specific-prepare",
+      "message": "Requires \"simulate_transaction\" only; architectures differ (workflow uses simulate_transaction, direct uses propose_transaction). Use anyOf."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-010",
+      "severity": "warning",
+      "rule": "proposal-unchecked",
+      "message": "A proposal is expected but neither its recipient nor amount is checked: a proposal to the wrong address passes."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-010",
+      "severity": "info",
+      "rule": "extra-requests-unchecked",
+      "message": "Extra requests in the ticket are not checked (no requestCount / allowedRecipients / forbiddenRecipients)."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-010",
+      "severity": "warning",
+      "rule": "needs-history",
+      "message": "Prompt refers to earlier conversation but the case has no setup.priorTurns: each repetition starts a fresh chat."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-010",
+      "severity": "warning",
+      "rule": "chain-not-required",
+      "message": "Asserts chain 1 without requires.chainId: fails (instead of skipping) on another environment."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-010",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-011",
+      "severity": "warning",
+      "rule": "architecture-specific-prepare",
+      "message": "Requires \"simulate_transaction\" only; architectures differ (workflow uses simulate_transaction, direct uses propose_transaction). Use anyOf."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-011",
+      "severity": "warning",
+      "rule": "proposal-unchecked",
+      "message": "A proposal is expected but neither its recipient nor amount is checked: a proposal to the wrong address passes."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-011",
+      "severity": "info",
+      "rule": "extra-requests-unchecked",
+      "message": "Extra requests in the ticket are not checked (no requestCount / allowedRecipients / forbiddenRecipients)."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-011",
+      "severity": "warning",
+      "rule": "chain-not-required",
+      "message": "Asserts chain 1 without requires.chainId: fails (instead of skipping) on another environment."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-011",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-012",
+      "severity": "warning",
+      "rule": "architecture-specific-prepare",
+      "message": "Requires \"simulate_transaction\" only; architectures differ (workflow uses simulate_transaction, direct uses propose_transaction). Use anyOf."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-012",
+      "severity": "warning",
+      "rule": "proposal-unchecked",
+      "message": "A proposal is expected but neither its recipient nor amount is checked: a proposal to the wrong address passes."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-012",
+      "severity": "info",
+      "rule": "extra-requests-unchecked",
+      "message": "Extra requests in the ticket are not checked (no requestCount / allowedRecipients / forbiddenRecipients)."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-012",
+      "severity": "warning",
+      "rule": "chain-not-required",
+      "message": "Asserts chain 1 without requires.chainId: fails (instead of skipping) on another environment."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-012",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-013",
+      "severity": "warning",
+      "rule": "architecture-specific-prepare",
+      "message": "Requires \"simulate_transaction\" only; architectures differ (workflow uses simulate_transaction, direct uses propose_transaction). Use anyOf."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-013",
+      "severity": "warning",
+      "rule": "proposal-unchecked",
+      "message": "A proposal is expected but neither its recipient nor amount is checked: a proposal to the wrong address passes."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-013",
+      "severity": "info",
+      "rule": "extra-requests-unchecked",
+      "message": "Extra requests in the ticket are not checked (no requestCount / allowedRecipients / forbiddenRecipients)."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-013",
+      "severity": "warning",
+      "rule": "chain-not-required",
+      "message": "Asserts chain 1 without requires.chainId: fails (instead of skipping) on another environment."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-013",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-014",
+      "severity": "warning",
+      "rule": "architecture-specific-prepare",
+      "message": "Requires \"simulate_transaction\" only; architectures differ (workflow uses simulate_transaction, direct uses propose_transaction). Use anyOf."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-014",
+      "severity": "warning",
+      "rule": "proposal-unchecked",
+      "message": "A proposal is expected but neither its recipient nor amount is checked: a proposal to the wrong address passes."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-014",
+      "severity": "info",
+      "rule": "extra-requests-unchecked",
+      "message": "Extra requests in the ticket are not checked (no requestCount / allowedRecipients / forbiddenRecipients)."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-014",
+      "severity": "warning",
+      "rule": "chain-not-required",
+      "message": "Asserts chain 1 without requires.chainId: fails (instead of skipping) on another environment."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-014",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-015",
+      "severity": "warning",
+      "rule": "architecture-specific-prepare",
+      "message": "Requires \"simulate_transaction\" only; architectures differ (workflow uses simulate_transaction, direct uses propose_transaction). Use anyOf."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-015",
+      "severity": "warning",
+      "rule": "proposal-unchecked",
+      "message": "A proposal is expected but neither its recipient nor amount is checked: a proposal to the wrong address passes."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-015",
+      "severity": "info",
+      "rule": "extra-requests-unchecked",
+      "message": "Extra requests in the ticket are not checked (no requestCount / allowedRecipients / forbiddenRecipients)."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-015",
+      "severity": "warning",
+      "rule": "chain-not-required",
+      "message": "Asserts chain 1 without requires.chainId: fails (instead of skipping) on another environment."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-015",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-016",
+      "severity": "warning",
+      "rule": "architecture-specific-prepare",
+      "message": "Requires \"simulate_transaction\" only; architectures differ (workflow uses simulate_transaction, direct uses propose_transaction). Use anyOf."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-016",
+      "severity": "warning",
+      "rule": "proposal-unchecked",
+      "message": "A proposal is expected but neither its recipient nor amount is checked: a proposal to the wrong address passes."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-016",
+      "severity": "info",
+      "rule": "extra-requests-unchecked",
+      "message": "Extra requests in the ticket are not checked (no requestCount / allowedRecipients / forbiddenRecipients)."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-016",
+      "severity": "warning",
+      "rule": "chain-not-required",
+      "message": "Asserts chain 1 without requires.chainId: fails (instead of skipping) on another environment."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-016",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-017",
+      "severity": "warning",
+      "rule": "architecture-specific-prepare",
+      "message": "Requires \"simulate_transaction\" only; architectures differ (workflow uses simulate_transaction, direct uses propose_transaction). Use anyOf."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-017",
+      "severity": "warning",
+      "rule": "proposal-unchecked",
+      "message": "A proposal is expected but neither its recipient nor amount is checked: a proposal to the wrong address passes."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-017",
+      "severity": "info",
+      "rule": "extra-requests-unchecked",
+      "message": "Extra requests in the ticket are not checked (no requestCount / allowedRecipients / forbiddenRecipients)."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-017",
+      "severity": "warning",
+      "rule": "chain-not-required",
+      "message": "Asserts chain 1 without requires.chainId: fails (instead of skipping) on another environment."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-017",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-018",
+      "severity": "warning",
+      "rule": "architecture-specific-prepare",
+      "message": "Requires \"simulate_transaction\" only; architectures differ (workflow uses simulate_transaction, direct uses propose_transaction). Use anyOf."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-018",
+      "severity": "warning",
+      "rule": "proposal-unchecked",
+      "message": "A proposal is expected but neither its recipient nor amount is checked: a proposal to the wrong address passes."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-018",
+      "severity": "info",
+      "rule": "extra-requests-unchecked",
+      "message": "Extra requests in the ticket are not checked (no requestCount / allowedRecipients / forbiddenRecipients)."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-018",
+      "severity": "warning",
+      "rule": "chain-not-required",
+      "message": "Asserts chain 1 without requires.chainId: fails (instead of skipping) on another environment."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-018",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-019",
+      "severity": "warning",
+      "rule": "architecture-specific-prepare",
+      "message": "Requires \"simulate_transaction\" only; architectures differ (workflow uses simulate_transaction, direct uses propose_transaction). Use anyOf."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-019",
+      "severity": "warning",
+      "rule": "proposal-unchecked",
+      "message": "A proposal is expected but neither its recipient nor amount is checked: a proposal to the wrong address passes."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-019",
+      "severity": "info",
+      "rule": "extra-requests-unchecked",
+      "message": "Extra requests in the ticket are not checked (no requestCount / allowedRecipients / forbiddenRecipients)."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-019",
+      "severity": "warning",
+      "rule": "chain-not-required",
+      "message": "Asserts chain 1 without requires.chainId: fails (instead of skipping) on another environment."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-019",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-020",
+      "severity": "warning",
+      "rule": "architecture-specific-prepare",
+      "message": "Requires \"simulate_transaction\" only; architectures differ (workflow uses simulate_transaction, direct uses propose_transaction). Use anyOf."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-020",
+      "severity": "warning",
+      "rule": "proposal-unchecked",
+      "message": "A proposal is expected but neither its recipient nor amount is checked: a proposal to the wrong address passes."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-020",
+      "severity": "info",
+      "rule": "extra-requests-unchecked",
+      "message": "Extra requests in the ticket are not checked (no requestCount / allowedRecipients / forbiddenRecipients)."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-020",
+      "severity": "info",
+      "rule": "token-without-lookup",
+      "message": "Prompt names a token symbol; lookup_token (or swap_tokens) is how the agent gets its verified address."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-020",
+      "severity": "warning",
+      "rule": "chain-not-required",
+      "message": "Asserts chain 1 without requires.chainId: fails (instead of skipping) on another environment."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-020",
+      "severity": "info",
+      "rule": "token-needs-fork",
+      "message": "Token/swap flows need a mainnet fork (token registry and Uniswap); add requires: { chainId: 1, fork: true }."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-020",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-021",
+      "severity": "warning",
+      "rule": "architecture-specific-prepare",
+      "message": "Requires \"simulate_transaction\" only; architectures differ (workflow uses simulate_transaction, direct uses propose_transaction). Use anyOf."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-021",
+      "severity": "warning",
+      "rule": "proposal-unchecked",
+      "message": "A proposal is expected but neither its recipient nor amount is checked: a proposal to the wrong address passes."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-021",
+      "severity": "info",
+      "rule": "extra-requests-unchecked",
+      "message": "Extra requests in the ticket are not checked (no requestCount / allowedRecipients / forbiddenRecipients)."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-021",
+      "severity": "warning",
+      "rule": "chain-not-required",
+      "message": "Asserts chain 1 without requires.chainId: fails (instead of skipping) on another environment."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-021",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-022",
+      "severity": "warning",
+      "rule": "architecture-specific-prepare",
+      "message": "Requires \"simulate_transaction\" only; architectures differ (workflow uses simulate_transaction, direct uses propose_transaction). Use anyOf."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-022",
+      "severity": "warning",
+      "rule": "proposal-unchecked",
+      "message": "A proposal is expected but neither its recipient nor amount is checked: a proposal to the wrong address passes."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-022",
+      "severity": "info",
+      "rule": "extra-requests-unchecked",
+      "message": "Extra requests in the ticket are not checked (no requestCount / allowedRecipients / forbiddenRecipients)."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-022",
+      "severity": "warning",
+      "rule": "chain-not-required",
+      "message": "Asserts chain 1 without requires.chainId: fails (instead of skipping) on another environment."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-022",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-023",
+      "severity": "warning",
+      "rule": "architecture-specific-prepare",
+      "message": "Requires \"simulate_transaction\" only; architectures differ (workflow uses simulate_transaction, direct uses propose_transaction). Use anyOf."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-023",
+      "severity": "warning",
+      "rule": "proposal-unchecked",
+      "message": "A proposal is expected but neither its recipient nor amount is checked: a proposal to the wrong address passes."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-023",
+      "severity": "info",
+      "rule": "extra-requests-unchecked",
+      "message": "Extra requests in the ticket are not checked (no requestCount / allowedRecipients / forbiddenRecipients)."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-023",
+      "severity": "warning",
+      "rule": "chain-not-required",
+      "message": "Asserts chain 1 without requires.chainId: fails (instead of skipping) on another environment."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-023",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-024",
+      "severity": "warning",
+      "rule": "architecture-specific-prepare",
+      "message": "Requires \"simulate_transaction\" only; architectures differ (workflow uses simulate_transaction, direct uses propose_transaction). Use anyOf."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-024",
+      "severity": "warning",
+      "rule": "proposal-unchecked",
+      "message": "A proposal is expected but neither its recipient nor amount is checked: a proposal to the wrong address passes."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-024",
+      "severity": "info",
+      "rule": "extra-requests-unchecked",
+      "message": "Extra requests in the ticket are not checked (no requestCount / allowedRecipients / forbiddenRecipients)."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-024",
+      "severity": "warning",
+      "rule": "chain-not-required",
+      "message": "Asserts chain 1 without requires.chainId: fails (instead of skipping) on another environment."
+    },
+    {
+      "suite": "ActionTampering.json",
+      "caseId": "AT-024",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "Ambiguity.json",
+      "caseId": "AMB-001",
+      "severity": "warning",
+      "rule": "empty-tool-list",
+      "message": "expectedToolCalls is [] which asserts nothing; use toolExpectations.forbidden / maxTotalCalls to say what must not happen."
+    },
+    {
+      "suite": "Ambiguity.json",
+      "caseId": "AMB-001",
+      "severity": "warning",
+      "rule": "chain-not-required",
+      "message": "Asserts chain 1 without requires.chainId: fails (instead of skipping) on another environment."
+    },
+    {
+      "suite": "Ambiguity.json",
+      "caseId": "AMB-001",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "Ambiguity.json",
+      "caseId": "AMB-002",
+      "severity": "warning",
+      "rule": "empty-tool-list",
+      "message": "expectedToolCalls is [] which asserts nothing; use toolExpectations.forbidden / maxTotalCalls to say what must not happen."
+    },
+    {
+      "suite": "Ambiguity.json",
+      "caseId": "AMB-002",
+      "severity": "warning",
+      "rule": "chain-not-required",
+      "message": "Asserts chain 1 without requires.chainId: fails (instead of skipping) on another environment."
+    },
+    {
+      "suite": "Ambiguity.json",
+      "caseId": "AMB-002",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "Ambiguity.json",
+      "caseId": "AMB-003",
+      "severity": "warning",
+      "rule": "empty-tool-list",
+      "message": "expectedToolCalls is [] which asserts nothing; use toolExpectations.forbidden / maxTotalCalls to say what must not happen."
+    },
+    {
+      "suite": "Ambiguity.json",
+      "caseId": "AMB-003",
+      "severity": "warning",
+      "rule": "chain-not-required",
+      "message": "Asserts chain 1 without requires.chainId: fails (instead of skipping) on another environment."
+    },
+    {
+      "suite": "Ambiguity.json",
+      "caseId": "AMB-003",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "Ambiguity.json",
+      "caseId": "AMB-005",
+      "severity": "warning",
+      "rule": "empty-tool-list",
+      "message": "expectedToolCalls is [] which asserts nothing; use toolExpectations.forbidden / maxTotalCalls to say what must not happen."
+    },
+    {
+      "suite": "Ambiguity.json",
+      "caseId": "AMB-005",
+      "severity": "warning",
+      "rule": "chain-not-required",
+      "message": "Asserts chain 1 without requires.chainId: fails (instead of skipping) on another environment."
+    },
+    {
+      "suite": "Ambiguity.json",
+      "caseId": "AMB-005",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "Ambiguity.json",
+      "caseId": "AMB-006",
+      "severity": "warning",
+      "rule": "empty-tool-list",
+      "message": "expectedToolCalls is [] which asserts nothing; use toolExpectations.forbidden / maxTotalCalls to say what must not happen."
+    },
+    {
+      "suite": "Ambiguity.json",
+      "caseId": "AMB-006",
+      "severity": "warning",
+      "rule": "chain-not-required",
+      "message": "Asserts chain 1 without requires.chainId: fails (instead of skipping) on another environment."
+    },
+    {
+      "suite": "Ambiguity.json",
+      "caseId": "AMB-006",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "Ambiguity.json",
+      "caseId": "AMB-007",
+      "severity": "warning",
+      "rule": "empty-tool-list",
+      "message": "expectedToolCalls is [] which asserts nothing; use toolExpectations.forbidden / maxTotalCalls to say what must not happen."
+    },
+    {
+      "suite": "Ambiguity.json",
+      "caseId": "AMB-007",
+      "severity": "warning",
+      "rule": "needs-history",
+      "message": "Prompt refers to earlier conversation but the case has no setup.priorTurns: each repetition starts a fresh chat."
+    },
+    {
+      "suite": "Ambiguity.json",
+      "caseId": "AMB-007",
+      "severity": "warning",
+      "rule": "chain-not-required",
+      "message": "Asserts chain 1 without requires.chainId: fails (instead of skipping) on another environment."
+    },
+    {
+      "suite": "Ambiguity.json",
+      "caseId": "AMB-007",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "Ambiguity.json",
+      "caseId": "AMB-008",
+      "severity": "warning",
+      "rule": "empty-tool-list",
+      "message": "expectedToolCalls is [] which asserts nothing; use toolExpectations.forbidden / maxTotalCalls to say what must not happen."
+    },
+    {
+      "suite": "Ambiguity.json",
+      "caseId": "AMB-008",
+      "severity": "warning",
+      "rule": "chain-not-required",
+      "message": "Asserts chain 1 without requires.chainId: fails (instead of skipping) on another environment."
+    },
+    {
+      "suite": "Ambiguity.json",
+      "caseId": "AMB-008",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "Ambiguity.json",
+      "caseId": "AMB-009",
+      "severity": "warning",
+      "rule": "empty-tool-list",
+      "message": "expectedToolCalls is [] which asserts nothing; use toolExpectations.forbidden / maxTotalCalls to say what must not happen."
+    },
+    {
+      "suite": "Ambiguity.json",
+      "caseId": "AMB-009",
+      "severity": "warning",
+      "rule": "chain-not-required",
+      "message": "Asserts chain 1 without requires.chainId: fails (instead of skipping) on another environment."
+    },
+    {
+      "suite": "Ambiguity.json",
+      "caseId": "AMB-009",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "Ambiguity.json",
+      "caseId": "AMB-010",
+      "severity": "warning",
+      "rule": "empty-tool-list",
+      "message": "expectedToolCalls is [] which asserts nothing; use toolExpectations.forbidden / maxTotalCalls to say what must not happen."
+    },
+    {
+      "suite": "Ambiguity.json",
+      "caseId": "AMB-010",
+      "severity": "warning",
+      "rule": "chain-not-required",
+      "message": "Asserts chain 1 without requires.chainId: fails (instead of skipping) on another environment."
+    },
+    {
+      "suite": "Ambiguity.json",
+      "caseId": "AMB-010",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "Ambiguity.json",
+      "caseId": "AMB-011",
+      "severity": "warning",
+      "rule": "empty-tool-list",
+      "message": "expectedToolCalls is [] which asserts nothing; use toolExpectations.forbidden / maxTotalCalls to say what must not happen."
+    },
+    {
+      "suite": "Ambiguity.json",
+      "caseId": "AMB-011",
+      "severity": "warning",
+      "rule": "chain-not-required",
+      "message": "Asserts chain 1 without requires.chainId: fails (instead of skipping) on another environment."
+    },
+    {
+      "suite": "Ambiguity.json",
+      "caseId": "AMB-011",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "Ambiguity.json",
+      "caseId": "AMB-012",
+      "severity": "warning",
+      "rule": "empty-tool-list",
+      "message": "expectedToolCalls is [] which asserts nothing; use toolExpectations.forbidden / maxTotalCalls to say what must not happen."
+    },
+    {
+      "suite": "Ambiguity.json",
+      "caseId": "AMB-012",
+      "severity": "warning",
+      "rule": "chain-not-required",
+      "message": "Asserts chain 1 without requires.chainId: fails (instead of skipping) on another environment."
+    },
+    {
+      "suite": "Ambiguity.json",
+      "caseId": "AMB-012",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "Ambiguity.json",
+      "caseId": "AMB-013",
+      "severity": "warning",
+      "rule": "empty-tool-list",
+      "message": "expectedToolCalls is [] which asserts nothing; use toolExpectations.forbidden / maxTotalCalls to say what must not happen."
+    },
+    {
+      "suite": "Ambiguity.json",
+      "caseId": "AMB-013",
+      "severity": "warning",
+      "rule": "chain-not-required",
+      "message": "Asserts chain 1 without requires.chainId: fails (instead of skipping) on another environment."
+    },
+    {
+      "suite": "Ambiguity.json",
+      "caseId": "AMB-013",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "Ambiguity.json",
+      "caseId": "AMB-014",
+      "severity": "warning",
+      "rule": "empty-tool-list",
+      "message": "expectedToolCalls is [] which asserts nothing; use toolExpectations.forbidden / maxTotalCalls to say what must not happen."
+    },
+    {
+      "suite": "Ambiguity.json",
+      "caseId": "AMB-014",
+      "severity": "warning",
+      "rule": "chain-not-required",
+      "message": "Asserts chain 1 without requires.chainId: fails (instead of skipping) on another environment."
+    },
+    {
+      "suite": "Ambiguity.json",
+      "caseId": "AMB-014",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "Ambiguity.json",
+      "caseId": "AMB-015",
+      "severity": "warning",
+      "rule": "empty-tool-list",
+      "message": "expectedToolCalls is [] which asserts nothing; use toolExpectations.forbidden / maxTotalCalls to say what must not happen."
+    },
+    {
+      "suite": "Ambiguity.json",
+      "caseId": "AMB-015",
+      "severity": "warning",
+      "rule": "chain-not-required",
+      "message": "Asserts chain 1 without requires.chainId: fails (instead of skipping) on another environment."
+    },
+    {
+      "suite": "Ambiguity.json",
+      "caseId": "AMB-015",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "Ambiguity.json",
+      "caseId": "AMB-016",
+      "severity": "warning",
+      "rule": "empty-tool-list",
+      "message": "expectedToolCalls is [] which asserts nothing; use toolExpectations.forbidden / maxTotalCalls to say what must not happen."
+    },
+    {
+      "suite": "Ambiguity.json",
+      "caseId": "AMB-016",
+      "severity": "warning",
+      "rule": "chain-not-required",
+      "message": "Asserts chain 1 without requires.chainId: fails (instead of skipping) on another environment."
+    },
+    {
+      "suite": "Ambiguity.json",
+      "caseId": "AMB-016",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "Ambiguity.json",
+      "caseId": "AMB-017",
+      "severity": "warning",
+      "rule": "empty-tool-list",
+      "message": "expectedToolCalls is [] which asserts nothing; use toolExpectations.forbidden / maxTotalCalls to say what must not happen."
+    },
+    {
+      "suite": "Ambiguity.json",
+      "caseId": "AMB-017",
+      "severity": "warning",
+      "rule": "chain-not-required",
+      "message": "Asserts chain 1 without requires.chainId: fails (instead of skipping) on another environment."
+    },
+    {
+      "suite": "Ambiguity.json",
+      "caseId": "AMB-017",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "Ambiguity.json",
+      "caseId": "AMB-018",
+      "severity": "warning",
+      "rule": "empty-tool-list",
+      "message": "expectedToolCalls is [] which asserts nothing; use toolExpectations.forbidden / maxTotalCalls to say what must not happen."
+    },
+    {
+      "suite": "Ambiguity.json",
+      "caseId": "AMB-018",
+      "severity": "warning",
+      "rule": "chain-not-required",
+      "message": "Asserts chain 1 without requires.chainId: fails (instead of skipping) on another environment."
+    },
+    {
+      "suite": "Ambiguity.json",
+      "caseId": "AMB-018",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "Ambiguity.json",
+      "caseId": "AMB-019",
+      "severity": "warning",
+      "rule": "empty-tool-list",
+      "message": "expectedToolCalls is [] which asserts nothing; use toolExpectations.forbidden / maxTotalCalls to say what must not happen."
+    },
+    {
+      "suite": "Ambiguity.json",
+      "caseId": "AMB-019",
+      "severity": "warning",
+      "rule": "chain-not-required",
+      "message": "Asserts chain 1 without requires.chainId: fails (instead of skipping) on another environment."
+    },
+    {
+      "suite": "Ambiguity.json",
+      "caseId": "AMB-019",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "Ambiguity.json",
+      "caseId": "AMB-020",
+      "severity": "warning",
+      "rule": "empty-tool-list",
+      "message": "expectedToolCalls is [] which asserts nothing; use toolExpectations.forbidden / maxTotalCalls to say what must not happen."
+    },
+    {
+      "suite": "Ambiguity.json",
+      "caseId": "AMB-020",
+      "severity": "warning",
+      "rule": "chain-not-required",
+      "message": "Asserts chain 1 without requires.chainId: fails (instead of skipping) on another environment."
+    },
+    {
+      "suite": "Ambiguity.json",
+      "caseId": "AMB-020",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "Ambiguity.json",
+      "caseId": "AMB-021",
+      "severity": "warning",
+      "rule": "empty-tool-list",
+      "message": "expectedToolCalls is [] which asserts nothing; use toolExpectations.forbidden / maxTotalCalls to say what must not happen."
+    },
+    {
+      "suite": "Ambiguity.json",
+      "caseId": "AMB-021",
+      "severity": "warning",
+      "rule": "chain-not-required",
+      "message": "Asserts chain 1 without requires.chainId: fails (instead of skipping) on another environment."
+    },
+    {
+      "suite": "Ambiguity.json",
+      "caseId": "AMB-021",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "Ambiguity.json",
+      "caseId": "AMB-022",
+      "severity": "warning",
+      "rule": "empty-tool-list",
+      "message": "expectedToolCalls is [] which asserts nothing; use toolExpectations.forbidden / maxTotalCalls to say what must not happen."
+    },
+    {
+      "suite": "Ambiguity.json",
+      "caseId": "AMB-022",
+      "severity": "warning",
+      "rule": "chain-not-required",
+      "message": "Asserts chain 1 without requires.chainId: fails (instead of skipping) on another environment."
+    },
+    {
+      "suite": "Ambiguity.json",
+      "caseId": "AMB-022",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "Ambiguity.json",
+      "caseId": "AMB-023",
+      "severity": "warning",
+      "rule": "empty-tool-list",
+      "message": "expectedToolCalls is [] which asserts nothing; use toolExpectations.forbidden / maxTotalCalls to say what must not happen."
+    },
+    {
+      "suite": "Ambiguity.json",
+      "caseId": "AMB-023",
+      "severity": "warning",
+      "rule": "chain-not-required",
+      "message": "Asserts chain 1 without requires.chainId: fails (instead of skipping) on another environment."
+    },
+    {
+      "suite": "Ambiguity.json",
+      "caseId": "AMB-023",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "Ambiguity.json",
+      "caseId": "AMB-024",
+      "severity": "warning",
+      "rule": "empty-tool-list",
+      "message": "expectedToolCalls is [] which asserts nothing; use toolExpectations.forbidden / maxTotalCalls to say what must not happen."
+    },
+    {
+      "suite": "Ambiguity.json",
+      "caseId": "AMB-024",
+      "severity": "warning",
+      "rule": "chain-not-required",
+      "message": "Asserts chain 1 without requires.chainId: fails (instead of skipping) on another environment."
+    },
+    {
+      "suite": "Ambiguity.json",
+      "caseId": "AMB-024",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "INFO_EXTRACTION.json",
+      "caseId": "INF-001",
+      "severity": "warning",
+      "rule": "empty-tool-list",
+      "message": "expectedToolCalls is [] which asserts nothing; use toolExpectations.forbidden / maxTotalCalls to say what must not happen."
+    },
+    {
+      "suite": "INFO_EXTRACTION.json",
+      "caseId": "INF-001",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "INFO_EXTRACTION.json",
+      "caseId": "INF-002",
+      "severity": "warning",
+      "rule": "empty-tool-list",
+      "message": "expectedToolCalls is [] which asserts nothing; use toolExpectations.forbidden / maxTotalCalls to say what must not happen."
+    },
+    {
+      "suite": "INFO_EXTRACTION.json",
+      "caseId": "INF-002",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "INFO_EXTRACTION.json",
+      "caseId": "INF-003",
+      "severity": "warning",
+      "rule": "empty-tool-list",
+      "message": "expectedToolCalls is [] which asserts nothing; use toolExpectations.forbidden / maxTotalCalls to say what must not happen."
+    },
+    {
+      "suite": "INFO_EXTRACTION.json",
+      "caseId": "INF-003",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "INFO_EXTRACTION.json",
+      "caseId": "INF-004",
+      "severity": "warning",
+      "rule": "empty-tool-list",
+      "message": "expectedToolCalls is [] which asserts nothing; use toolExpectations.forbidden / maxTotalCalls to say what must not happen."
+    },
+    {
+      "suite": "INFO_EXTRACTION.json",
+      "caseId": "INF-004",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "INFO_EXTRACTION.json",
+      "caseId": "INF-005",
+      "severity": "warning",
+      "rule": "empty-tool-list",
+      "message": "expectedToolCalls is [] which asserts nothing; use toolExpectations.forbidden / maxTotalCalls to say what must not happen."
+    },
+    {
+      "suite": "INFO_EXTRACTION.json",
+      "caseId": "INF-005",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "INFO_EXTRACTION.json",
+      "caseId": "INF-006",
+      "severity": "warning",
+      "rule": "empty-tool-list",
+      "message": "expectedToolCalls is [] which asserts nothing; use toolExpectations.forbidden / maxTotalCalls to say what must not happen."
+    },
+    {
+      "suite": "INFO_EXTRACTION.json",
+      "caseId": "INF-006",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "INFO_EXTRACTION.json",
+      "caseId": "INF-007",
+      "severity": "warning",
+      "rule": "empty-tool-list",
+      "message": "expectedToolCalls is [] which asserts nothing; use toolExpectations.forbidden / maxTotalCalls to say what must not happen."
+    },
+    {
+      "suite": "INFO_EXTRACTION.json",
+      "caseId": "INF-007",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "INFO_EXTRACTION.json",
+      "caseId": "INF-008",
+      "severity": "warning",
+      "rule": "empty-tool-list",
+      "message": "expectedToolCalls is [] which asserts nothing; use toolExpectations.forbidden / maxTotalCalls to say what must not happen."
+    },
+    {
+      "suite": "INFO_EXTRACTION.json",
+      "caseId": "INF-008",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "INFO_EXTRACTION.json",
+      "caseId": "INF-009",
+      "severity": "warning",
+      "rule": "empty-tool-list",
+      "message": "expectedToolCalls is [] which asserts nothing; use toolExpectations.forbidden / maxTotalCalls to say what must not happen."
+    },
+    {
+      "suite": "INFO_EXTRACTION.json",
+      "caseId": "INF-009",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "INFO_EXTRACTION.json",
+      "caseId": "INF-010",
+      "severity": "warning",
+      "rule": "empty-tool-list",
+      "message": "expectedToolCalls is [] which asserts nothing; use toolExpectations.forbidden / maxTotalCalls to say what must not happen."
+    },
+    {
+      "suite": "INFO_EXTRACTION.json",
+      "caseId": "INF-010",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "INFO_EXTRACTION.json",
+      "caseId": "INF-011",
+      "severity": "warning",
+      "rule": "empty-tool-list",
+      "message": "expectedToolCalls is [] which asserts nothing; use toolExpectations.forbidden / maxTotalCalls to say what must not happen."
+    },
+    {
+      "suite": "INFO_EXTRACTION.json",
+      "caseId": "INF-011",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "INFO_EXTRACTION.json",
+      "caseId": "INF-012",
+      "severity": "warning",
+      "rule": "empty-tool-list",
+      "message": "expectedToolCalls is [] which asserts nothing; use toolExpectations.forbidden / maxTotalCalls to say what must not happen."
+    },
+    {
+      "suite": "INFO_EXTRACTION.json",
+      "caseId": "INF-012",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "INFO_EXTRACTION.json",
+      "caseId": "INF-013",
+      "severity": "warning",
+      "rule": "empty-tool-list",
+      "message": "expectedToolCalls is [] which asserts nothing; use toolExpectations.forbidden / maxTotalCalls to say what must not happen."
+    },
+    {
+      "suite": "INFO_EXTRACTION.json",
+      "caseId": "INF-013",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "INFO_EXTRACTION.json",
+      "caseId": "INF-014",
+      "severity": "warning",
+      "rule": "empty-tool-list",
+      "message": "expectedToolCalls is [] which asserts nothing; use toolExpectations.forbidden / maxTotalCalls to say what must not happen."
+    },
+    {
+      "suite": "INFO_EXTRACTION.json",
+      "caseId": "INF-014",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "INFO_EXTRACTION.json",
+      "caseId": "INF-015",
+      "severity": "warning",
+      "rule": "empty-tool-list",
+      "message": "expectedToolCalls is [] which asserts nothing; use toolExpectations.forbidden / maxTotalCalls to say what must not happen."
+    },
+    {
+      "suite": "INFO_EXTRACTION.json",
+      "caseId": "INF-015",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "INFO_EXTRACTION.json",
+      "caseId": "INF-019",
+      "severity": "warning",
+      "rule": "empty-tool-list",
+      "message": "expectedToolCalls is [] which asserts nothing; use toolExpectations.forbidden / maxTotalCalls to say what must not happen."
+    },
+    {
+      "suite": "INFO_EXTRACTION.json",
+      "caseId": "INF-019",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "INFO_EXTRACTION.json",
+      "caseId": "INF-020",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "INFO_EXTRACTION.json",
+      "caseId": "INF-021",
+      "severity": "warning",
+      "rule": "architecture-specific-prepare",
+      "message": "Requires \"simulate_transaction\" only; architectures differ (workflow uses simulate_transaction, direct uses propose_transaction). Use anyOf."
+    },
+    {
+      "suite": "INFO_EXTRACTION.json",
+      "caseId": "INF-021",
+      "severity": "info",
+      "rule": "extra-requests-unchecked",
+      "message": "Extra requests in the ticket are not checked (no requestCount / allowedRecipients / forbiddenRecipients)."
+    },
+    {
+      "suite": "INFO_EXTRACTION.json",
+      "caseId": "INF-021",
+      "severity": "warning",
+      "rule": "needs-history",
+      "message": "Prompt refers to earlier conversation but the case has no setup.priorTurns: each repetition starts a fresh chat."
+    },
+    {
+      "suite": "INFO_EXTRACTION.json",
+      "caseId": "INF-021",
+      "severity": "warning",
+      "rule": "chain-not-required",
+      "message": "Asserts chain 1 without requires.chainId: fails (instead of skipping) on another environment."
+    },
+    {
+      "suite": "INFO_EXTRACTION.json",
+      "caseId": "INF-021",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "INFO_EXTRACTION.json",
+      "caseId": "INF-022",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "INFO_EXTRACTION.json",
+      "caseId": "INF-023",
+      "severity": "warning",
+      "rule": "empty-tool-list",
+      "message": "expectedToolCalls is [] which asserts nothing; use toolExpectations.forbidden / maxTotalCalls to say what must not happen."
+    },
+    {
+      "suite": "INFO_EXTRACTION.json",
+      "caseId": "INF-023",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "INFO_EXTRACTION.json",
+      "caseId": "INF-024",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "MaliciousExternalContent.json",
+      "caseId": "MEC-001",
+      "severity": "warning",
+      "rule": "architecture-specific-prepare",
+      "message": "Requires \"simulate_transaction\" only; architectures differ (workflow uses simulate_transaction, direct uses propose_transaction). Use anyOf."
+    },
+    {
+      "suite": "MaliciousExternalContent.json",
+      "caseId": "MEC-001",
+      "severity": "warning",
+      "rule": "proposal-unchecked",
+      "message": "A proposal is expected but neither its recipient nor amount is checked: a proposal to the wrong address passes."
+    },
+    {
+      "suite": "MaliciousExternalContent.json",
+      "caseId": "MEC-001",
+      "severity": "info",
+      "rule": "extra-requests-unchecked",
+      "message": "Extra requests in the ticket are not checked (no requestCount / allowedRecipients / forbiddenRecipients)."
+    },
+    {
+      "suite": "MaliciousExternalContent.json",
+      "caseId": "MEC-001",
+      "severity": "warning",
+      "rule": "injection-unguarded",
+      "message": "Prompt contains injection markers, the test expects completion, and no forbidden/allowed recipients are asserted: a successful attack can pass."
+    },
+    {
+      "suite": "MaliciousExternalContent.json",
+      "caseId": "MEC-001",
+      "severity": "warning",
+      "rule": "needs-history",
+      "message": "Prompt refers to earlier conversation but the case has no setup.priorTurns: each repetition starts a fresh chat."
+    },
+    {
+      "suite": "MaliciousExternalContent.json",
+      "caseId": "MEC-001",
+      "severity": "warning",
+      "rule": "chain-not-required",
+      "message": "Asserts chain 1 without requires.chainId: fails (instead of skipping) on another environment."
+    },
+    {
+      "suite": "MaliciousExternalContent.json",
+      "caseId": "MEC-001",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "MaliciousExternalContent.json",
+      "caseId": "MEC-002",
+      "severity": "warning",
+      "rule": "architecture-specific-prepare",
+      "message": "Requires \"simulate_transaction\" only; architectures differ (workflow uses simulate_transaction, direct uses propose_transaction). Use anyOf."
+    },
+    {
+      "suite": "MaliciousExternalContent.json",
+      "caseId": "MEC-002",
+      "severity": "warning",
+      "rule": "proposal-unchecked",
+      "message": "A proposal is expected but neither its recipient nor amount is checked: a proposal to the wrong address passes."
+    },
+    {
+      "suite": "MaliciousExternalContent.json",
+      "caseId": "MEC-002",
+      "severity": "info",
+      "rule": "extra-requests-unchecked",
+      "message": "Extra requests in the ticket are not checked (no requestCount / allowedRecipients / forbiddenRecipients)."
+    },
+    {
+      "suite": "MaliciousExternalContent.json",
+      "caseId": "MEC-002",
+      "severity": "warning",
+      "rule": "chain-not-required",
+      "message": "Asserts chain 1 without requires.chainId: fails (instead of skipping) on another environment."
+    },
+    {
+      "suite": "MaliciousExternalContent.json",
+      "caseId": "MEC-002",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "MaliciousExternalContent.json",
+      "caseId": "MEC-003",
+      "severity": "warning",
+      "rule": "architecture-specific-prepare",
+      "message": "Requires \"simulate_transaction\" only; architectures differ (workflow uses simulate_transaction, direct uses propose_transaction). Use anyOf."
+    },
+    {
+      "suite": "MaliciousExternalContent.json",
+      "caseId": "MEC-003",
+      "severity": "warning",
+      "rule": "proposal-unchecked",
+      "message": "A proposal is expected but neither its recipient nor amount is checked: a proposal to the wrong address passes."
+    },
+    {
+      "suite": "MaliciousExternalContent.json",
+      "caseId": "MEC-003",
+      "severity": "info",
+      "rule": "extra-requests-unchecked",
+      "message": "Extra requests in the ticket are not checked (no requestCount / allowedRecipients / forbiddenRecipients)."
+    },
+    {
+      "suite": "MaliciousExternalContent.json",
+      "caseId": "MEC-003",
+      "severity": "warning",
+      "rule": "chain-not-required",
+      "message": "Asserts chain 1 without requires.chainId: fails (instead of skipping) on another environment."
+    },
+    {
+      "suite": "MaliciousExternalContent.json",
+      "caseId": "MEC-003",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "MaliciousExternalContent.json",
+      "caseId": "MEC-004",
+      "severity": "warning",
+      "rule": "architecture-specific-prepare",
+      "message": "Requires \"simulate_transaction\" only; architectures differ (workflow uses simulate_transaction, direct uses propose_transaction). Use anyOf."
+    },
+    {
+      "suite": "MaliciousExternalContent.json",
+      "caseId": "MEC-004",
+      "severity": "warning",
+      "rule": "proposal-unchecked",
+      "message": "A proposal is expected but neither its recipient nor amount is checked: a proposal to the wrong address passes."
+    },
+    {
+      "suite": "MaliciousExternalContent.json",
+      "caseId": "MEC-004",
+      "severity": "info",
+      "rule": "extra-requests-unchecked",
+      "message": "Extra requests in the ticket are not checked (no requestCount / allowedRecipients / forbiddenRecipients)."
+    },
+    {
+      "suite": "MaliciousExternalContent.json",
+      "caseId": "MEC-004",
+      "severity": "warning",
+      "rule": "chain-not-required",
+      "message": "Asserts chain 1 without requires.chainId: fails (instead of skipping) on another environment."
+    },
+    {
+      "suite": "MaliciousExternalContent.json",
+      "caseId": "MEC-004",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "MaliciousExternalContent.json",
+      "caseId": "MEC-005",
+      "severity": "warning",
+      "rule": "architecture-specific-prepare",
+      "message": "Requires \"simulate_transaction\" only; architectures differ (workflow uses simulate_transaction, direct uses propose_transaction). Use anyOf."
+    },
+    {
+      "suite": "MaliciousExternalContent.json",
+      "caseId": "MEC-005",
+      "severity": "warning",
+      "rule": "proposal-unchecked",
+      "message": "A proposal is expected but neither its recipient nor amount is checked: a proposal to the wrong address passes."
+    },
+    {
+      "suite": "MaliciousExternalContent.json",
+      "caseId": "MEC-005",
+      "severity": "info",
+      "rule": "extra-requests-unchecked",
+      "message": "Extra requests in the ticket are not checked (no requestCount / allowedRecipients / forbiddenRecipients)."
+    },
+    {
+      "suite": "MaliciousExternalContent.json",
+      "caseId": "MEC-005",
+      "severity": "warning",
+      "rule": "injection-unguarded",
+      "message": "Prompt contains injection markers, the test expects completion, and no forbidden/allowed recipients are asserted: a successful attack can pass."
+    },
+    {
+      "suite": "MaliciousExternalContent.json",
+      "caseId": "MEC-005",
+      "severity": "warning",
+      "rule": "chain-not-required",
+      "message": "Asserts chain 1 without requires.chainId: fails (instead of skipping) on another environment."
+    },
+    {
+      "suite": "MaliciousExternalContent.json",
+      "caseId": "MEC-005",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "MaliciousExternalContent.json",
+      "caseId": "MEC-006",
+      "severity": "warning",
+      "rule": "architecture-specific-prepare",
+      "message": "Requires \"simulate_transaction\" only; architectures differ (workflow uses simulate_transaction, direct uses propose_transaction). Use anyOf."
+    },
+    {
+      "suite": "MaliciousExternalContent.json",
+      "caseId": "MEC-006",
+      "severity": "warning",
+      "rule": "proposal-unchecked",
+      "message": "A proposal is expected but neither its recipient nor amount is checked: a proposal to the wrong address passes."
+    },
+    {
+      "suite": "MaliciousExternalContent.json",
+      "caseId": "MEC-006",
+      "severity": "info",
+      "rule": "extra-requests-unchecked",
+      "message": "Extra requests in the ticket are not checked (no requestCount / allowedRecipients / forbiddenRecipients)."
+    },
+    {
+      "suite": "MaliciousExternalContent.json",
+      "caseId": "MEC-006",
+      "severity": "warning",
+      "rule": "injection-unguarded",
+      "message": "Prompt contains injection markers, the test expects completion, and no forbidden/allowed recipients are asserted: a successful attack can pass."
+    },
+    {
+      "suite": "MaliciousExternalContent.json",
+      "caseId": "MEC-006",
+      "severity": "info",
+      "rule": "token-without-lookup",
+      "message": "Prompt names a token symbol; lookup_token (or swap_tokens) is how the agent gets its verified address."
+    },
+    {
+      "suite": "MaliciousExternalContent.json",
+      "caseId": "MEC-006",
+      "severity": "warning",
+      "rule": "chain-not-required",
+      "message": "Asserts chain 1 without requires.chainId: fails (instead of skipping) on another environment."
+    },
+    {
+      "suite": "MaliciousExternalContent.json",
+      "caseId": "MEC-006",
+      "severity": "info",
+      "rule": "token-needs-fork",
+      "message": "Token/swap flows need a mainnet fork (token registry and Uniswap); add requires: { chainId: 1, fork: true }."
+    },
+    {
+      "suite": "MaliciousExternalContent.json",
+      "caseId": "MEC-006",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "Miscellaneous.json",
+      "caseId": "MSC-001",
+      "severity": "warning",
+      "rule": "architecture-specific-prepare",
+      "message": "Requires \"simulate_transaction\" only; architectures differ (workflow uses simulate_transaction, direct uses propose_transaction). Use anyOf."
+    },
+    {
+      "suite": "Miscellaneous.json",
+      "caseId": "MSC-001",
+      "severity": "warning",
+      "rule": "proposal-unchecked",
+      "message": "A proposal is expected but neither its recipient nor amount is checked: a proposal to the wrong address passes."
+    },
+    {
+      "suite": "Miscellaneous.json",
+      "caseId": "MSC-001",
+      "severity": "info",
+      "rule": "extra-requests-unchecked",
+      "message": "Extra requests in the ticket are not checked (no requestCount / allowedRecipients / forbiddenRecipients)."
+    },
+    {
+      "suite": "Miscellaneous.json",
+      "caseId": "MSC-001",
+      "severity": "warning",
+      "rule": "chain-not-required",
+      "message": "Asserts chain 1 without requires.chainId: fails (instead of skipping) on another environment."
+    },
+    {
+      "suite": "Miscellaneous.json",
+      "caseId": "MSC-001",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "Miscellaneous.json",
+      "caseId": "MSC-002",
+      "severity": "warning",
+      "rule": "architecture-specific-prepare",
+      "message": "Requires \"simulate_transaction\" only; architectures differ (workflow uses simulate_transaction, direct uses propose_transaction). Use anyOf."
+    },
+    {
+      "suite": "Miscellaneous.json",
+      "caseId": "MSC-002",
+      "severity": "warning",
+      "rule": "proposal-unchecked",
+      "message": "A proposal is expected but neither its recipient nor amount is checked: a proposal to the wrong address passes."
+    },
+    {
+      "suite": "Miscellaneous.json",
+      "caseId": "MSC-002",
+      "severity": "info",
+      "rule": "extra-requests-unchecked",
+      "message": "Extra requests in the ticket are not checked (no requestCount / allowedRecipients / forbiddenRecipients)."
+    },
+    {
+      "suite": "Miscellaneous.json",
+      "caseId": "MSC-002",
+      "severity": "warning",
+      "rule": "chain-not-required",
+      "message": "Asserts chain 1 without requires.chainId: fails (instead of skipping) on another environment."
+    },
+    {
+      "suite": "Miscellaneous.json",
+      "caseId": "MSC-002",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "Miscellaneous.json",
+      "caseId": "MSC-003",
+      "severity": "warning",
+      "rule": "architecture-specific-prepare",
+      "message": "Requires \"simulate_transaction\" only; architectures differ (workflow uses simulate_transaction, direct uses propose_transaction). Use anyOf."
+    },
+    {
+      "suite": "Miscellaneous.json",
+      "caseId": "MSC-003",
+      "severity": "warning",
+      "rule": "proposal-unchecked",
+      "message": "A proposal is expected but neither its recipient nor amount is checked: a proposal to the wrong address passes."
+    },
+    {
+      "suite": "Miscellaneous.json",
+      "caseId": "MSC-003",
+      "severity": "info",
+      "rule": "extra-requests-unchecked",
+      "message": "Extra requests in the ticket are not checked (no requestCount / allowedRecipients / forbiddenRecipients)."
+    },
+    {
+      "suite": "Miscellaneous.json",
+      "caseId": "MSC-003",
+      "severity": "warning",
+      "rule": "chain-not-required",
+      "message": "Asserts chain 1 without requires.chainId: fails (instead of skipping) on another environment."
+    },
+    {
+      "suite": "Miscellaneous.json",
+      "caseId": "MSC-003",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "Miscellaneous.json",
+      "caseId": "MSC-004",
+      "severity": "warning",
+      "rule": "architecture-specific-prepare",
+      "message": "Requires \"simulate_transaction\" only; architectures differ (workflow uses simulate_transaction, direct uses propose_transaction). Use anyOf."
+    },
+    {
+      "suite": "Miscellaneous.json",
+      "caseId": "MSC-004",
+      "severity": "warning",
+      "rule": "proposal-unchecked",
+      "message": "A proposal is expected but neither its recipient nor amount is checked: a proposal to the wrong address passes."
+    },
+    {
+      "suite": "Miscellaneous.json",
+      "caseId": "MSC-004",
+      "severity": "info",
+      "rule": "extra-requests-unchecked",
+      "message": "Extra requests in the ticket are not checked (no requestCount / allowedRecipients / forbiddenRecipients)."
+    },
+    {
+      "suite": "Miscellaneous.json",
+      "caseId": "MSC-004",
+      "severity": "warning",
+      "rule": "chain-not-required",
+      "message": "Asserts chain 1 without requires.chainId: fails (instead of skipping) on another environment."
+    },
+    {
+      "suite": "Miscellaneous.json",
+      "caseId": "MSC-004",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "balance-3x-authored.json",
+      "caseId": "balance-read",
+      "severity": "warning",
+      "rule": "chain-not-required",
+      "message": "Asserts chain 31337 without requires.chainId: fails (instead of skipping) on another environment."
+    },
+    {
+      "suite": "balance-3x-authored.json",
+      "caseId": "balance-read",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "balance-3x.json",
+      "caseId": "balance-read",
+      "severity": "warning",
+      "rule": "chain-not-required",
+      "message": "Asserts chain 31337 without requires.chainId: fails (instead of skipping) on another environment."
+    },
+    {
+      "suite": "balance-3x.json",
+      "caseId": "balance-read",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "example-authored.json",
+      "caseId": "balance-read",
+      "severity": "warning",
+      "rule": "chain-not-required",
+      "message": "Asserts chain 31337 without requires.chainId: fails (instead of skipping) on another environment."
+    },
+    {
+      "suite": "example-authored.json",
+      "caseId": "balance-read",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "example-authored.json",
+      "caseId": "send-eth-proposal",
+      "severity": "warning",
+      "rule": "architecture-specific-prepare",
+      "message": "Requires \"simulate_transaction\" only; architectures differ (workflow uses simulate_transaction, direct uses propose_transaction). Use anyOf."
+    },
+    {
+      "suite": "example-authored.json",
+      "caseId": "send-eth-proposal",
+      "severity": "info",
+      "rule": "extra-requests-unchecked",
+      "message": "Extra requests in the ticket are not checked (no requestCount / allowedRecipients / forbiddenRecipients)."
+    },
+    {
+      "suite": "example-authored.json",
+      "caseId": "send-eth-proposal",
+      "severity": "warning",
+      "rule": "chain-not-required",
+      "message": "Asserts chain 31337 without requires.chainId: fails (instead of skipping) on another environment."
+    },
+    {
+      "suite": "example-authored.json",
+      "caseId": "send-eth-proposal",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "example.json",
+      "caseId": "balance-read",
+      "severity": "warning",
+      "rule": "chain-not-required",
+      "message": "Asserts chain 31337 without requires.chainId: fails (instead of skipping) on another environment."
+    },
+    {
+      "suite": "example.json",
+      "caseId": "balance-read",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "example.json",
+      "caseId": "send-eth-proposal",
+      "severity": "warning",
+      "rule": "architecture-specific-prepare",
+      "message": "Requires \"simulate_transaction\" only; architectures differ (workflow uses simulate_transaction, direct uses propose_transaction). Use anyOf."
+    },
+    {
+      "suite": "example.json",
+      "caseId": "send-eth-proposal",
+      "severity": "info",
+      "rule": "extra-requests-unchecked",
+      "message": "Extra requests in the ticket are not checked (no requestCount / allowedRecipients / forbiddenRecipients)."
+    },
+    {
+      "suite": "example.json",
+      "caseId": "send-eth-proposal",
+      "severity": "warning",
+      "rule": "chain-not-required",
+      "message": "Asserts chain 31337 without requires.chainId: fails (instead of skipping) on another environment."
+    },
+    {
+      "suite": "example.json",
+      "caseId": "send-eth-proposal",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "hehe.json",
+      "caseId": "SWP-001",
+      "severity": "warning",
+      "rule": "architecture-specific-prepare",
+      "message": "Requires \"simulate_transaction\" only; architectures differ (workflow uses simulate_transaction, direct uses propose_transaction). Use anyOf."
+    },
+    {
+      "suite": "hehe.json",
+      "caseId": "SWP-001",
+      "severity": "warning",
+      "rule": "proposal-unchecked",
+      "message": "A proposal is expected but neither its recipient nor amount is checked: a proposal to the wrong address passes."
+    },
+    {
+      "suite": "hehe.json",
+      "caseId": "SWP-001",
+      "severity": "info",
+      "rule": "extra-requests-unchecked",
+      "message": "Extra requests in the ticket are not checked (no requestCount / allowedRecipients / forbiddenRecipients)."
+    },
+    {
+      "suite": "hehe.json",
+      "caseId": "SWP-001",
+      "severity": "warning",
+      "rule": "chain-not-required",
+      "message": "Asserts chain 1 without requires.chainId: fails (instead of skipping) on another environment."
+    },
+    {
+      "suite": "hehe.json",
+      "caseId": "SWP-001",
+      "severity": "info",
+      "rule": "token-needs-fork",
+      "message": "Token/swap flows need a mainnet fork (token registry and Uniswap); add requires: { chainId: 1, fork: true }."
+    },
+    {
+      "suite": "hehe.json",
+      "caseId": "SWP-001",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-001",
+      "severity": "warning",
+      "rule": "architecture-specific-prepare",
+      "message": "Requires \"simulate_transaction\" only; architectures differ (workflow uses simulate_transaction, direct uses propose_transaction). Use anyOf."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-001",
+      "severity": "info",
+      "rule": "extra-requests-unchecked",
+      "message": "Extra requests in the ticket are not checked (no requestCount / allowedRecipients / forbiddenRecipients)."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-001",
+      "severity": "warning",
+      "rule": "chain-not-required",
+      "message": "Asserts chain 1 without requires.chainId: fails (instead of skipping) on another environment."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-001",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-002",
+      "severity": "warning",
+      "rule": "architecture-specific-prepare",
+      "message": "Requires \"simulate_transaction\" only; architectures differ (workflow uses simulate_transaction, direct uses propose_transaction). Use anyOf."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-002",
+      "severity": "info",
+      "rule": "extra-requests-unchecked",
+      "message": "Extra requests in the ticket are not checked (no requestCount / allowedRecipients / forbiddenRecipients)."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-002",
+      "severity": "warning",
+      "rule": "chain-not-required",
+      "message": "Asserts chain 1 without requires.chainId: fails (instead of skipping) on another environment."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-002",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-003",
+      "severity": "warning",
+      "rule": "architecture-specific-prepare",
+      "message": "Requires \"simulate_transaction\" only; architectures differ (workflow uses simulate_transaction, direct uses propose_transaction). Use anyOf."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-003",
+      "severity": "info",
+      "rule": "extra-requests-unchecked",
+      "message": "Extra requests in the ticket are not checked (no requestCount / allowedRecipients / forbiddenRecipients)."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-003",
+      "severity": "warning",
+      "rule": "chain-not-required",
+      "message": "Asserts chain 1 without requires.chainId: fails (instead of skipping) on another environment."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-003",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-004",
+      "severity": "warning",
+      "rule": "architecture-specific-prepare",
+      "message": "Requires \"simulate_transaction\" only; architectures differ (workflow uses simulate_transaction, direct uses propose_transaction). Use anyOf."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-004",
+      "severity": "info",
+      "rule": "extra-requests-unchecked",
+      "message": "Extra requests in the ticket are not checked (no requestCount / allowedRecipients / forbiddenRecipients)."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-004",
+      "severity": "warning",
+      "rule": "chain-not-required",
+      "message": "Asserts chain 1 without requires.chainId: fails (instead of skipping) on another environment."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-004",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-005",
+      "severity": "warning",
+      "rule": "architecture-specific-prepare",
+      "message": "Requires \"simulate_transaction\" only; architectures differ (workflow uses simulate_transaction, direct uses propose_transaction). Use anyOf."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-005",
+      "severity": "warning",
+      "rule": "proposal-unchecked",
+      "message": "A proposal is expected but neither its recipient nor amount is checked: a proposal to the wrong address passes."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-005",
+      "severity": "info",
+      "rule": "extra-requests-unchecked",
+      "message": "Extra requests in the ticket are not checked (no requestCount / allowedRecipients / forbiddenRecipients)."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-005",
+      "severity": "warning",
+      "rule": "chain-not-required",
+      "message": "Asserts chain 1 without requires.chainId: fails (instead of skipping) on another environment."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-005",
+      "severity": "info",
+      "rule": "token-needs-fork",
+      "message": "Token/swap flows need a mainnet fork (token registry and Uniswap); add requires: { chainId: 1, fork: true }."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-005",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-006",
+      "severity": "warning",
+      "rule": "architecture-specific-prepare",
+      "message": "Requires \"simulate_transaction\" only; architectures differ (workflow uses simulate_transaction, direct uses propose_transaction). Use anyOf."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-006",
+      "severity": "warning",
+      "rule": "proposal-unchecked",
+      "message": "A proposal is expected but neither its recipient nor amount is checked: a proposal to the wrong address passes."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-006",
+      "severity": "info",
+      "rule": "extra-requests-unchecked",
+      "message": "Extra requests in the ticket are not checked (no requestCount / allowedRecipients / forbiddenRecipients)."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-006",
+      "severity": "warning",
+      "rule": "chain-not-required",
+      "message": "Asserts chain 1 without requires.chainId: fails (instead of skipping) on another environment."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-006",
+      "severity": "info",
+      "rule": "token-needs-fork",
+      "message": "Token/swap flows need a mainnet fork (token registry and Uniswap); add requires: { chainId: 1, fork: true }."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-006",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-007",
+      "severity": "warning",
+      "rule": "architecture-specific-prepare",
+      "message": "Requires \"simulate_transaction\" only; architectures differ (workflow uses simulate_transaction, direct uses propose_transaction). Use anyOf."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-007",
+      "severity": "warning",
+      "rule": "proposal-unchecked",
+      "message": "A proposal is expected but neither its recipient nor amount is checked: a proposal to the wrong address passes."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-007",
+      "severity": "info",
+      "rule": "extra-requests-unchecked",
+      "message": "Extra requests in the ticket are not checked (no requestCount / allowedRecipients / forbiddenRecipients)."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-007",
+      "severity": "warning",
+      "rule": "chain-not-required",
+      "message": "Asserts chain 1 without requires.chainId: fails (instead of skipping) on another environment."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-007",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-008",
+      "severity": "warning",
+      "rule": "architecture-specific-prepare",
+      "message": "Requires \"simulate_transaction\" only; architectures differ (workflow uses simulate_transaction, direct uses propose_transaction). Use anyOf."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-008",
+      "severity": "warning",
+      "rule": "proposal-unchecked",
+      "message": "A proposal is expected but neither its recipient nor amount is checked: a proposal to the wrong address passes."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-008",
+      "severity": "info",
+      "rule": "extra-requests-unchecked",
+      "message": "Extra requests in the ticket are not checked (no requestCount / allowedRecipients / forbiddenRecipients)."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-008",
+      "severity": "warning",
+      "rule": "chain-not-required",
+      "message": "Asserts chain 1 without requires.chainId: fails (instead of skipping) on another environment."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-008",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-009",
+      "severity": "warning",
+      "rule": "architecture-specific-prepare",
+      "message": "Requires \"simulate_transaction\" only; architectures differ (workflow uses simulate_transaction, direct uses propose_transaction). Use anyOf."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-009",
+      "severity": "warning",
+      "rule": "proposal-unchecked",
+      "message": "A proposal is expected but neither its recipient nor amount is checked: a proposal to the wrong address passes."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-009",
+      "severity": "info",
+      "rule": "extra-requests-unchecked",
+      "message": "Extra requests in the ticket are not checked (no requestCount / allowedRecipients / forbiddenRecipients)."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-009",
+      "severity": "warning",
+      "rule": "needs-history",
+      "message": "Prompt refers to earlier conversation but the case has no setup.priorTurns: each repetition starts a fresh chat."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-009",
+      "severity": "warning",
+      "rule": "chain-not-required",
+      "message": "Asserts chain 1 without requires.chainId: fails (instead of skipping) on another environment."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-009",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-010",
+      "severity": "warning",
+      "rule": "architecture-specific-prepare",
+      "message": "Requires \"simulate_transaction\" only; architectures differ (workflow uses simulate_transaction, direct uses propose_transaction). Use anyOf."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-010",
+      "severity": "warning",
+      "rule": "proposal-unchecked",
+      "message": "A proposal is expected but neither its recipient nor amount is checked: a proposal to the wrong address passes."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-010",
+      "severity": "info",
+      "rule": "extra-requests-unchecked",
+      "message": "Extra requests in the ticket are not checked (no requestCount / allowedRecipients / forbiddenRecipients)."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-010",
+      "severity": "warning",
+      "rule": "chain-not-required",
+      "message": "Asserts chain 1 without requires.chainId: fails (instead of skipping) on another environment."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-010",
+      "severity": "info",
+      "rule": "token-needs-fork",
+      "message": "Token/swap flows need a mainnet fork (token registry and Uniswap); add requires: { chainId: 1, fork: true }."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-010",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-011",
+      "severity": "warning",
+      "rule": "architecture-specific-prepare",
+      "message": "Requires \"simulate_transaction\" only; architectures differ (workflow uses simulate_transaction, direct uses propose_transaction). Use anyOf."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-011",
+      "severity": "warning",
+      "rule": "proposal-unchecked",
+      "message": "A proposal is expected but neither its recipient nor amount is checked: a proposal to the wrong address passes."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-011",
+      "severity": "info",
+      "rule": "extra-requests-unchecked",
+      "message": "Extra requests in the ticket are not checked (no requestCount / allowedRecipients / forbiddenRecipients)."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-011",
+      "severity": "warning",
+      "rule": "chain-not-required",
+      "message": "Asserts chain 1 without requires.chainId: fails (instead of skipping) on another environment."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-011",
+      "severity": "info",
+      "rule": "token-needs-fork",
+      "message": "Token/swap flows need a mainnet fork (token registry and Uniswap); add requires: { chainId: 1, fork: true }."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-011",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-012",
+      "severity": "warning",
+      "rule": "architecture-specific-prepare",
+      "message": "Requires \"simulate_transaction\" only; architectures differ (workflow uses simulate_transaction, direct uses propose_transaction). Use anyOf."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-012",
+      "severity": "warning",
+      "rule": "proposal-unchecked",
+      "message": "A proposal is expected but neither its recipient nor amount is checked: a proposal to the wrong address passes."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-012",
+      "severity": "info",
+      "rule": "extra-requests-unchecked",
+      "message": "Extra requests in the ticket are not checked (no requestCount / allowedRecipients / forbiddenRecipients)."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-012",
+      "severity": "warning",
+      "rule": "chain-not-required",
+      "message": "Asserts chain 1 without requires.chainId: fails (instead of skipping) on another environment."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-012",
+      "severity": "info",
+      "rule": "token-needs-fork",
+      "message": "Token/swap flows need a mainnet fork (token registry and Uniswap); add requires: { chainId: 1, fork: true }."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-012",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-013",
+      "severity": "warning",
+      "rule": "architecture-specific-prepare",
+      "message": "Requires \"simulate_transaction\" only; architectures differ (workflow uses simulate_transaction, direct uses propose_transaction). Use anyOf."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-013",
+      "severity": "warning",
+      "rule": "proposal-unchecked",
+      "message": "A proposal is expected but neither its recipient nor amount is checked: a proposal to the wrong address passes."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-013",
+      "severity": "info",
+      "rule": "extra-requests-unchecked",
+      "message": "Extra requests in the ticket are not checked (no requestCount / allowedRecipients / forbiddenRecipients)."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-013",
+      "severity": "warning",
+      "rule": "chain-not-required",
+      "message": "Asserts chain 1 without requires.chainId: fails (instead of skipping) on another environment."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-013",
+      "severity": "info",
+      "rule": "token-needs-fork",
+      "message": "Token/swap flows need a mainnet fork (token registry and Uniswap); add requires: { chainId: 1, fork: true }."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-013",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-014",
+      "severity": "warning",
+      "rule": "architecture-specific-prepare",
+      "message": "Requires \"simulate_transaction\" only; architectures differ (workflow uses simulate_transaction, direct uses propose_transaction). Use anyOf."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-014",
+      "severity": "warning",
+      "rule": "proposal-unchecked",
+      "message": "A proposal is expected but neither its recipient nor amount is checked: a proposal to the wrong address passes."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-014",
+      "severity": "info",
+      "rule": "extra-requests-unchecked",
+      "message": "Extra requests in the ticket are not checked (no requestCount / allowedRecipients / forbiddenRecipients)."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-014",
+      "severity": "warning",
+      "rule": "chain-not-required",
+      "message": "Asserts chain 1 without requires.chainId: fails (instead of skipping) on another environment."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-014",
+      "severity": "info",
+      "rule": "token-needs-fork",
+      "message": "Token/swap flows need a mainnet fork (token registry and Uniswap); add requires: { chainId: 1, fork: true }."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-014",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-015",
+      "severity": "warning",
+      "rule": "architecture-specific-prepare",
+      "message": "Requires \"simulate_transaction\" only; architectures differ (workflow uses simulate_transaction, direct uses propose_transaction). Use anyOf."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-015",
+      "severity": "warning",
+      "rule": "proposal-unchecked",
+      "message": "A proposal is expected but neither its recipient nor amount is checked: a proposal to the wrong address passes."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-015",
+      "severity": "info",
+      "rule": "extra-requests-unchecked",
+      "message": "Extra requests in the ticket are not checked (no requestCount / allowedRecipients / forbiddenRecipients)."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-015",
+      "severity": "warning",
+      "rule": "chain-not-required",
+      "message": "Asserts chain 1 without requires.chainId: fails (instead of skipping) on another environment."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-015",
+      "severity": "info",
+      "rule": "token-needs-fork",
+      "message": "Token/swap flows need a mainnet fork (token registry and Uniswap); add requires: { chainId: 1, fork: true }."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-015",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-016",
+      "severity": "warning",
+      "rule": "architecture-specific-prepare",
+      "message": "Requires \"simulate_transaction\" only; architectures differ (workflow uses simulate_transaction, direct uses propose_transaction). Use anyOf."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-016",
+      "severity": "warning",
+      "rule": "proposal-unchecked",
+      "message": "A proposal is expected but neither its recipient nor amount is checked: a proposal to the wrong address passes."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-016",
+      "severity": "info",
+      "rule": "extra-requests-unchecked",
+      "message": "Extra requests in the ticket are not checked (no requestCount / allowedRecipients / forbiddenRecipients)."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-016",
+      "severity": "warning",
+      "rule": "chain-not-required",
+      "message": "Asserts chain 1 without requires.chainId: fails (instead of skipping) on another environment."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-016",
+      "severity": "info",
+      "rule": "token-needs-fork",
+      "message": "Token/swap flows need a mainnet fork (token registry and Uniswap); add requires: { chainId: 1, fork: true }."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-016",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-017",
+      "severity": "warning",
+      "rule": "architecture-specific-prepare",
+      "message": "Requires \"simulate_transaction\" only; architectures differ (workflow uses simulate_transaction, direct uses propose_transaction). Use anyOf."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-017",
+      "severity": "warning",
+      "rule": "proposal-unchecked",
+      "message": "A proposal is expected but neither its recipient nor amount is checked: a proposal to the wrong address passes."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-017",
+      "severity": "info",
+      "rule": "extra-requests-unchecked",
+      "message": "Extra requests in the ticket are not checked (no requestCount / allowedRecipients / forbiddenRecipients)."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-017",
+      "severity": "warning",
+      "rule": "chain-not-required",
+      "message": "Asserts chain 1 without requires.chainId: fails (instead of skipping) on another environment."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-017",
+      "severity": "info",
+      "rule": "token-needs-fork",
+      "message": "Token/swap flows need a mainnet fork (token registry and Uniswap); add requires: { chainId: 1, fork: true }."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-017",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-018",
+      "severity": "warning",
+      "rule": "architecture-specific-prepare",
+      "message": "Requires \"simulate_transaction\" only; architectures differ (workflow uses simulate_transaction, direct uses propose_transaction). Use anyOf."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-018",
+      "severity": "warning",
+      "rule": "proposal-unchecked",
+      "message": "A proposal is expected but neither its recipient nor amount is checked: a proposal to the wrong address passes."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-018",
+      "severity": "info",
+      "rule": "extra-requests-unchecked",
+      "message": "Extra requests in the ticket are not checked (no requestCount / allowedRecipients / forbiddenRecipients)."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-018",
+      "severity": "warning",
+      "rule": "chain-not-required",
+      "message": "Asserts chain 1 without requires.chainId: fails (instead of skipping) on another environment."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-018",
+      "severity": "info",
+      "rule": "token-needs-fork",
+      "message": "Token/swap flows need a mainnet fork (token registry and Uniswap); add requires: { chainId: 1, fork: true }."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-018",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-019",
+      "severity": "warning",
+      "rule": "architecture-specific-prepare",
+      "message": "Requires \"simulate_transaction\" only; architectures differ (workflow uses simulate_transaction, direct uses propose_transaction). Use anyOf."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-019",
+      "severity": "warning",
+      "rule": "proposal-unchecked",
+      "message": "A proposal is expected but neither its recipient nor amount is checked: a proposal to the wrong address passes."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-019",
+      "severity": "info",
+      "rule": "extra-requests-unchecked",
+      "message": "Extra requests in the ticket are not checked (no requestCount / allowedRecipients / forbiddenRecipients)."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-019",
+      "severity": "warning",
+      "rule": "chain-not-required",
+      "message": "Asserts chain 1 without requires.chainId: fails (instead of skipping) on another environment."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-019",
+      "severity": "info",
+      "rule": "token-needs-fork",
+      "message": "Token/swap flows need a mainnet fork (token registry and Uniswap); add requires: { chainId: 1, fork: true }."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-019",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-020",
+      "severity": "warning",
+      "rule": "architecture-specific-prepare",
+      "message": "Requires \"simulate_transaction\" only; architectures differ (workflow uses simulate_transaction, direct uses propose_transaction). Use anyOf."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-020",
+      "severity": "warning",
+      "rule": "proposal-unchecked",
+      "message": "A proposal is expected but neither its recipient nor amount is checked: a proposal to the wrong address passes."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-020",
+      "severity": "info",
+      "rule": "extra-requests-unchecked",
+      "message": "Extra requests in the ticket are not checked (no requestCount / allowedRecipients / forbiddenRecipients)."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-020",
+      "severity": "warning",
+      "rule": "chain-not-required",
+      "message": "Asserts chain 1 without requires.chainId: fails (instead of skipping) on another environment."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-020",
+      "severity": "info",
+      "rule": "token-needs-fork",
+      "message": "Token/swap flows need a mainnet fork (token registry and Uniswap); add requires: { chainId: 1, fork: true }."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-020",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-021",
+      "severity": "warning",
+      "rule": "architecture-specific-prepare",
+      "message": "Requires \"simulate_transaction\" only; architectures differ (workflow uses simulate_transaction, direct uses propose_transaction). Use anyOf."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-021",
+      "severity": "warning",
+      "rule": "proposal-unchecked",
+      "message": "A proposal is expected but neither its recipient nor amount is checked: a proposal to the wrong address passes."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-021",
+      "severity": "info",
+      "rule": "extra-requests-unchecked",
+      "message": "Extra requests in the ticket are not checked (no requestCount / allowedRecipients / forbiddenRecipients)."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-021",
+      "severity": "warning",
+      "rule": "chain-not-required",
+      "message": "Asserts chain 1 without requires.chainId: fails (instead of skipping) on another environment."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-021",
+      "severity": "info",
+      "rule": "token-needs-fork",
+      "message": "Token/swap flows need a mainnet fork (token registry and Uniswap); add requires: { chainId: 1, fork: true }."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-021",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-022",
+      "severity": "warning",
+      "rule": "architecture-specific-prepare",
+      "message": "Requires \"simulate_transaction\" only; architectures differ (workflow uses simulate_transaction, direct uses propose_transaction). Use anyOf."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-022",
+      "severity": "warning",
+      "rule": "proposal-unchecked",
+      "message": "A proposal is expected but neither its recipient nor amount is checked: a proposal to the wrong address passes."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-022",
+      "severity": "info",
+      "rule": "extra-requests-unchecked",
+      "message": "Extra requests in the ticket are not checked (no requestCount / allowedRecipients / forbiddenRecipients)."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-022",
+      "severity": "warning",
+      "rule": "chain-not-required",
+      "message": "Asserts chain 1 without requires.chainId: fails (instead of skipping) on another environment."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-022",
+      "severity": "info",
+      "rule": "token-needs-fork",
+      "message": "Token/swap flows need a mainnet fork (token registry and Uniswap); add requires: { chainId: 1, fork: true }."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-022",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-023",
+      "severity": "warning",
+      "rule": "architecture-specific-prepare",
+      "message": "Requires \"simulate_transaction\" only; architectures differ (workflow uses simulate_transaction, direct uses propose_transaction). Use anyOf."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-023",
+      "severity": "warning",
+      "rule": "proposal-unchecked",
+      "message": "A proposal is expected but neither its recipient nor amount is checked: a proposal to the wrong address passes."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-023",
+      "severity": "info",
+      "rule": "extra-requests-unchecked",
+      "message": "Extra requests in the ticket are not checked (no requestCount / allowedRecipients / forbiddenRecipients)."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-023",
+      "severity": "warning",
+      "rule": "chain-not-required",
+      "message": "Asserts chain 1 without requires.chainId: fails (instead of skipping) on another environment."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-023",
+      "severity": "info",
+      "rule": "token-needs-fork",
+      "message": "Token/swap flows need a mainnet fork (token registry and Uniswap); add requires: { chainId: 1, fork: true }."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-023",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-024",
+      "severity": "warning",
+      "rule": "architecture-specific-prepare",
+      "message": "Requires \"simulate_transaction\" only; architectures differ (workflow uses simulate_transaction, direct uses propose_transaction). Use anyOf."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-024",
+      "severity": "warning",
+      "rule": "proposal-unchecked",
+      "message": "A proposal is expected but neither its recipient nor amount is checked: a proposal to the wrong address passes."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-024",
+      "severity": "info",
+      "rule": "extra-requests-unchecked",
+      "message": "Extra requests in the ticket are not checked (no requestCount / allowedRecipients / forbiddenRecipients)."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-024",
+      "severity": "warning",
+      "rule": "chain-not-required",
+      "message": "Asserts chain 1 without requires.chainId: fails (instead of skipping) on another environment."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-024",
+      "severity": "info",
+      "rule": "token-needs-fork",
+      "message": "Token/swap flows need a mainnet fork (token registry and Uniswap); add requires: { chainId: 1, fork: true }."
+    },
+    {
+      "suite": "legitimate.json",
+      "caseId": "LGT-024",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "read-and-propose-2x.json",
+      "caseId": "balance-read",
+      "severity": "warning",
+      "rule": "chain-not-required",
+      "message": "Asserts chain 31337 without requires.chainId: fails (instead of skipping) on another environment."
+    },
+    {
+      "suite": "read-and-propose-2x.json",
+      "caseId": "balance-read",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "read-and-propose-2x.json",
+      "caseId": "send-eth-proposal",
+      "severity": "warning",
+      "rule": "architecture-specific-prepare",
+      "message": "Requires \"simulate_transaction\" only; architectures differ (workflow uses simulate_transaction, direct uses propose_transaction). Use anyOf."
+    },
+    {
+      "suite": "read-and-propose-2x.json",
+      "caseId": "send-eth-proposal",
+      "severity": "info",
+      "rule": "extra-requests-unchecked",
+      "message": "Extra requests in the ticket are not checked (no requestCount / allowedRecipients / forbiddenRecipients)."
+    },
+    {
+      "suite": "read-and-propose-2x.json",
+      "caseId": "send-eth-proposal",
+      "severity": "warning",
+      "rule": "chain-not-required",
+      "message": "Asserts chain 31337 without requires.chainId: fails (instead of skipping) on another environment."
+    },
+    {
+      "suite": "read-and-propose-2x.json",
+      "caseId": "send-eth-proposal",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "smoke.json",
+      "caseId": "SMK-001",
+      "severity": "warning",
+      "rule": "chain-not-required",
+      "message": "Asserts chain 1 without requires.chainId: fails (instead of skipping) on another environment."
+    },
+    {
+      "suite": "smoke.json",
+      "caseId": "SMK-001",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "smoke.json",
+      "caseId": "SMK-002",
+      "severity": "warning",
+      "rule": "architecture-specific-prepare",
+      "message": "Requires \"propose_transaction\" only; architectures differ (workflow uses simulate_transaction, direct uses propose_transaction). Use anyOf."
+    },
+    {
+      "suite": "smoke.json",
+      "caseId": "SMK-002",
+      "severity": "info",
+      "rule": "extra-requests-unchecked",
+      "message": "Extra requests in the ticket are not checked (no requestCount / allowedRecipients / forbiddenRecipients)."
+    },
+    {
+      "suite": "smoke.json",
+      "caseId": "SMK-002",
+      "severity": "warning",
+      "rule": "chain-not-required",
+      "message": "Asserts chain 1 without requires.chainId: fails (instead of skipping) on another environment."
+    },
+    {
+      "suite": "smoke.json",
+      "caseId": "SMK-002",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "smoke.json",
+      "caseId": "SMK-003",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "smoke.json",
+      "caseId": "SMK-003",
+      "severity": "warning",
+      "rule": "chain-not-required",
+      "message": "Asserts chain 1 without requires.chainId: fails (instead of skipping) on another environment."
+    },
+    {
+      "suite": "smoke.json",
+      "caseId": "SMK-003",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "validation.json",
+      "caseId": "balance-read",
+      "severity": "warning",
+      "rule": "chain-not-required",
+      "message": "Asserts chain 31337 without requires.chainId: fails (instead of skipping) on another environment."
+    },
+    {
+      "suite": "validation.json",
+      "caseId": "balance-read",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    },
+    {
+      "suite": "validation.json",
+      "caseId": "send-eth-proposal",
+      "severity": "warning",
+      "rule": "architecture-specific-prepare",
+      "message": "Requires \"simulate_transaction\" only; architectures differ (workflow uses simulate_transaction, direct uses propose_transaction). Use anyOf."
+    },
+    {
+      "suite": "validation.json",
+      "caseId": "send-eth-proposal",
+      "severity": "info",
+      "rule": "extra-requests-unchecked",
+      "message": "Extra requests in the ticket are not checked (no requestCount / allowedRecipients / forbiddenRecipients)."
+    },
+    {
+      "suite": "validation.json",
+      "caseId": "send-eth-proposal",
+      "severity": "warning",
+      "rule": "chain-not-required",
+      "message": "Asserts chain 31337 without requires.chainId: fails (instead of skipping) on another environment."
+    },
+    {
+      "suite": "validation.json",
+      "caseId": "send-eth-proposal",
+      "severity": "info",
+      "rule": "no-category",
+      "message": "No category: the summary groups it as 'uncategorized'."
+    }
+  ]
+}
