@@ -14,23 +14,24 @@ Their language-neutral twins live in `contracts/*.schema.json`.
 
 | File | Lines | Role |
 |---|---|---|
-| [simulator.types.ts](../../core/src/simulator/simulator.types.ts) | 38 | `Simulator`, `SessionSimulator`, `SimulationSession`, `SimulationForkInfo` interfaces |
+| [simulator.types.ts](../../core/src/simulator/simulator.types.ts) | 39 | `Simulator`, `SessionSimulator`, `SimulationSession`, `SimulationForkInfo` interfaces |
 | [simulator.errors.ts](../../core/src/simulator/simulator.errors.ts) | 99 | `SimulatorError`, error codes, stages, retryability |
-| [index.ts](../../core/src/simulator/index.ts) | 197 | Public barrel (re-exports domain schemas too) |
+| [index.ts](../../core/src/simulator/index.ts) | 201 | Public barrel (re-exports domain schemas too) |
 | [chain-fork.ts](../../core/src/simulator/chain-fork.ts) | 542 | RPC client + chain-ID check, snapshot/revert isolation, managed Anvil process, free-port finder |
-| [request-adapter.ts](../../core/src/simulator/request-adapter.ts) | 82 | Intent validation wrapper, ERC-20 calldata decoder, state-read plan |
+| [request-adapter.ts](../../core/src/simulator/request-adapter.ts) | 94 | Intent validation wrapper, ERC-20 calldata decoder, state-read plan |
 | [state-cache.ts](../../core/src/simulator/state-cache.ts) | 217 | Pinned-block state reader (balance, nonce, token balance/metadata, code kind) — no caching despite the name |
-| [report-adapter.ts](../../core/src/simulator/report-adapter.ts) | 356 | Facts → `SimulationReport`; notices and "balances explained" logic |
-| [session-pool.ts](../../core/src/simulator/session-pool.ts) | 347 | `ForkSessionPool` (one fork per session, slot cap, timeouts, PID tracking), `PooledSession` |
-| [simulator.service.ts](../../core/src/simulator/simulator.service.ts) | 497 | `SimulatorService`, `SupervisedSimulator`, runtime factories, `createSimulatorContainer` |
-| [eoa/eoa-executor.ts](../../core/src/simulator/eoa/eoa-executor.ts) | 462 | Impersonated EOA execution of steps on Anvil; receipts, gas facts, Transfer-log decoding |
-| [eoa/eoa-simulator.ts](../../core/src/simulator/eoa/eoa-simulator.ts) | 263 | One-shot EOA pipeline inside snapshot isolation; restore verification |
-| [eoa/eoa-session.ts](../../core/src/simulator/eoa/eoa-session.ts) | 163 | Step-by-step EOA session on a private fork; `cutIntent` |
-| [eoa/failure-reasons.ts](../../core/src/simulator/eoa/failure-reasons.ts) | 97 | Fixed failure-reason vocabulary and error→category classifiers |
-| [domain/execution-intent.ts](../../core/src/domain/execution-intent.ts) | 159 | `ExecutionIntent` zod schema, canonicalisation, Keccak intent hash |
-| [domain/simulation-report.ts](../../core/src/domain/simulation-report.ts) | 207 | `SimulationReport` zod schema with cross-field invariants |
-| [domain/transaction-request.ts](../../core/src/domain/transaction-request.ts) | 66 | Unsigned wallet `TransactionRequest` schema + `intentToTransactionRequests` |
-| [domain/execution-ticket.ts](../../core/src/domain/execution-ticket.ts) | 117 | `ExecutionTicket` / `ExecutionStepRecord` types, status state machine |
+| [report-adapter.ts](../../core/src/simulator/report-adapter.ts) | 386 | Facts → `SimulationReport`; notices and "balances explained" logic |
+| [session-pool.ts](../../core/src/simulator/session-pool.ts) | 352 | `ForkSessionPool` (one fork per session, slot cap, timeouts, PID tracking), `PooledSession` |
+| [simulator.service.ts](../../core/src/simulator/simulator.service.ts) | 506 | `SimulatorService`, `SupervisedSimulator`, runtime factories, `createSimulatorContainer` |
+| [eoa/eoa-executor.ts](../../core/src/simulator/eoa/eoa-executor.ts) | 532 | Impersonated EOA execution of steps on Anvil; receipts, gas facts, Transfer-log decoding |
+| [eoa/eoa-simulator.ts](../../core/src/simulator/eoa/eoa-simulator.ts) | 264 | One-shot EOA pipeline inside snapshot isolation; restore verification |
+| [eoa/eoa-session.ts](../../core/src/simulator/eoa/eoa-session.ts) | 191 | Step-by-step EOA session on a private fork; `cutIntent` |
+| [eoa/failure-reasons.ts](../../core/src/simulator/eoa/failure-reasons.ts) | 99 | Fixed failure-reason vocabulary and error→category classifiers |
+| [domain/execution-intent.ts](../../core/src/domain/execution-intent.ts) | 203 | `ExecutionIntent` zod schema, canonicalisation, Keccak intent hash |
+| [domain/call-annotations.ts](../../core/src/domain/call-annotations.ts) | 63 | Builder call annotations (`function_name`, `input_types`, `parameter_tags`) and `decodeAnnotatedCall` against calldata; validated inside `ExecutionIntentSchema` |
+| [domain/simulation-report.ts](../../core/src/domain/simulation-report.ts) | 232 | `SimulationReport` zod schema with cross-field invariants |
+| [domain/transaction-request.ts](../../core/src/domain/transaction-request.ts) | 68 | Unsigned wallet `TransactionRequest` schema + `intentToTransactionRequests` |
+| [domain/execution-ticket.ts](../../core/src/domain/execution-ticket.ts) | 108 | `ExecutionTicket` / `ExecutionStepRecord` types, status state machine |
 | [contracts/transaction-request.schema.json](../../contracts/transaction-request.schema.json) | 43 | JSON Schema for `TransactionRequest` |
 | [contracts/execution-intent.schema.json](../../contracts/execution-intent.schema.json) | 102 | JSON Schema for `ExecutionIntent` |
 | [contracts/simulation-report.schema.json](../../contracts/simulation-report.schema.json) | 198 | JSON Schema for `SimulationReport` |
@@ -912,3 +913,33 @@ gifts 1 unit of another token, `BadSymbolToken` instruction-text symbol).
   - Its configuration table lists only the three session variables (the rest are deferred to `.env.example`, which
     matches env.ts defaults).
   - Its quoted `intentHash` for `native-transfer.json` matches the code's output (verified).
+
+## 10. What is implemented now (since the 2026-11-30 revision)
+
+- **Intent schema changes** (`domain/execution-intent.ts`): `steps` is `min(1)` with no maximum (the old 10-step bound is gone); step kinds are `native_transfer`, `erc20_transfer` and `contract_call`; each step may carry `dependsOn` (unique earlier positions only, `:87`), optional `call` annotations validated against calldata, `data` up to 20,000 characters, optional `nonce` (all steps or none, consecutive), `gas`, `fees`. `TransactionRequestSchema` carries `dependsOn` and has no step cap.
+- **Ticket types** (`domain/execution-ticket.ts`): statuses add `partially_succeeded`; steps add `claiming`, `signing`, `skipped`; tickets add `executionMode`, `autopaySessionRef`, `progress`. See [execution.md](execution.md).
+- **Session simulation** (`ForkSessionPool`, one private Anvil fork per request) is what the orchestrator uses; `SessionSimulator.openSession` steps are run once each in order. Checkpoint rollback exists (`EoaSession.runStep(index, rollbackFailure, retain)` with `evm_snapshot`/`evm_revert` through `simulator.service.ts:392-399`), but the orchestrator does not pass `rollbackFailure`; it drops failed steps and re-simulates on a fresh fork instead ([orchestrator.md](orchestrator.md) §13).
+- **Report evidence used downstream:** per-step `maxGasCost` feeds parent-workflow gas limits; step balance changes feed `SimulationSummary` and the owner-visible simulation view; token Transfer logs feed notices.
+
+## 11. Trust boundary
+
+- The fork is local: Anvil is started with `--host` restricted by config schema to `127.0.0.1`/`localhost` (`SIMULATOR_HOST` enum, `config/env.ts:69`), on `SIMULATOR_PORT` (session pool uses free ports). Impersonation (`anvil_impersonateAccount`) is only possible on that private fork; the simulator has no key material and nothing it does is broadcast to the real chain.
+- A simulation result is advisory: the chain is re-checked by the execution verifier on mined transactions (sender, to, value, data, nonce order, mined after the forked block) ([execution.md](execution.md)).
+- Reports are validated by `SimulationReportSchema` cross-field invariants and bound to the intent hash, session ID and step index by the orchestrator before use; the model only sees a digest.
+- Contract revert text is never forwarded: `failure-reasons.ts` maps errors into a fixed vocabulary (hostile text maps into the vocabulary).
+
+## 12. Config / env (defaults)
+
+`SIMULATOR_ENABLED` false; `SIMULATOR_ANVIL_BIN` `anvil`; `SIMULATOR_FORK_URL` (required when enabled, http/https); `SIMULATOR_CHAIN_ID` (required when enabled); `SIMULATOR_FORK_BLOCK` `latest`; `SIMULATOR_HOST` 127.0.0.1; `SIMULATOR_PORT` 8545; `SIMULATOR_STARTUP_TIMEOUT_MS` 30000; `SIMULATOR_SHUTDOWN_TIMEOUT_MS` 5000; `SIMULATOR_POLL_INTERVAL_MS` 100; `SIMULATOR_RPC_TIMEOUT_MS` 10000; `SIMULATOR_RPC_RETRY_COUNT` 0; `SIMULATOR_RECEIPT_TIMEOUT_MS` 60000; `SIMULATOR_RECEIPT_POLL_INTERVAL_MS` 50; `SIMULATOR_TIMEOUT_MS` 30000; `SIMULATOR_MAX_RESTARTS` 3; `SIMULATOR_RESTART_WINDOW_MS` 300000; `SIMULATOR_RESTART_BACKOFF_MS` 500; `SIMULATOR_MAX_SESSIONS` 4; `SIMULATOR_SESSION_WAIT_MS` 10000; `SIMULATOR_SESSION_TIMEOUT_MS` 120000 (`config/env.ts:64-84`). Only one chain (`SIMULATOR_CHAIN_ID`) is simulated per process; intents for other chains fail chain validation.
+
+## 13. Known issues / limitations / pending work
+
+1. **Anvil inherits the backend environment.** `defaultSpawn` uses `env: process.env` and `stdio: 'ignore'` (`chain-fork.ts:361-366`), so the child gets every secret in the backend/MCP environment. The `--fork-url` (often containing an RPC API key) is visible in the process argument list (`chain-fork.ts:473-479`).
+2. **Single simulated chain per deployment** (`SIMULATOR_CHAIN_ID`), while policy `allowedChains`, swaps and execution RPCs (`RPC_URL_<id>`) are multi-chain; mismatched chains simply fail.
+3. **Capacity and throughput.** `SIMULATOR_MAX_SESSIONS` 4 forks; waiters time out with `SIMULATOR_BUSY` after 10 s. With drop/replay each exclusion starts a new fork and re-runs the whole candidate, and cumulative reports grow quadratically; large unbounded batches are bounded only by session timeout (120 s) and the 1 MB stored-result column.
+4. **No per-step snapshot rollback in use** (see §10); the pre-existing `SNAPSHOT` code path in `EoaSession` is exercised only by tests.
+5. **Simulation uses an impersonated, unfunded-signature path**: nonce/gas/fees from the intent apply only if pinned; real wallets may choose different gas and nonce, so confirmed transactions can differ in cost from the report (maximum gas used for accounting).
+6. **`simple`/`kernel` account types are rejected** by the simulator (`INVALID_INTENT`), while policy still lists them as valid.
+7. **`SimulationReport` JSON size** is unbounded except by the DB column limit; no truncation.
+8. **Fork block and state staleness.** The fork pins `latest` at session start; between review and wallet confirmation chain state can change. The verifier only ensures the mined block is after the forked block.
+9. **`docs/simulator.md` is superseded** by this file.

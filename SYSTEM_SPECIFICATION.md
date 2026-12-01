@@ -1,269 +1,289 @@
 # Technical Specification & System Architecture Document
-**Target System:** `mcp_tools` (Web3 Agentic Wallet, Input Firewall, and Execution Engine)
+**Target system:** Ethereum AI wallet agent (React/wagmi client, TypeScript core host, Python input firewall, selectable OpenAI-Agents-SDK runtimes, MCP tool server, Anvil fork simulation, browser-wallet and Autopay execution)
+**Branch described:** `single_agent_and_planner_agent` (December 2026). Paths are relative to the repository root and were checked against the tree.
 
 ---
 
-## 1. Executive Summary & Architecture Overview
+## 1. Executive summary and architecture overview
 
-The system is a secure, verifiable Web3 Agentic execution platform. It allows users to prompt an LLM agent with natural-language instructions (e.g., *"Send 50 USDC to vitalik.eth"*, *"Check balance of 0x..."*), safely shields sensitive data and secrets via an AI/NLP **Input Firewall**, plans and evaluates tasks with an **OpenAI Agent Orchestrator**, validates guardrails through a deterministic **Policy Engine**, tests execution on private local **Anvil EVM Simulation Forks**, and coordinates user confirmation and on-chain verification through **Execution Tickets** via a React frontend.
+The system is a local-first access layer between an existing open-source/third-party language model and an Ethereum wallet. The user states an intent in natural language. Before any model sees it, an **input firewall** blocks secrets, replaces addresses/contacts/amounts/dates with vaulted placeholders and scores prompt injection. A **runtime** (one of two, chosen at start-up) lets a model call MCP tools to resolve references, read the chain, convert exact amounts, and queue unsigned transactions in a **host-owned queue**. The host simulates the queue on private Anvil forks under deterministic **policy**, stores the result, and a fresh **reviewer** model checks that the construction matches the request. Approved sends are **published as an execution ticket from the stored simulation** (no second simulation). The user's browser wallet signs each transaction (or an explicitly opted-in **Autopay** wallet sends within a budget); core verifies receipts on chain. The model never signs, never holds keys and never chooses the user identity.
 
 ```mermaid
 flowchart TD
-    subgraph ClientLayer["1. Client & User Interface"]
-        UI["Frontend (React + Vite + Wagmi)\n(/frontend)"]
+    subgraph Browser["1. Browser (frontend/)"]
+        UI["React + Vite + wagmi UI\nchat, activity, permissions, phonebook, ticket review"]
+        Wallet["Wallet extension (injected EIP-1193)\nuser signatures: SIWE, transactions"]
     end
 
-    subgraph CoreDaemon["2. Core Backend (TypeScript Daemon)"]
-        HTTP["HTTP API & WebSocket Server\n(src/http)"]
-        ChatSvc["Chat Service & Reference Gate\n(src/chat)"]
-        PolicyEngine["Deterministic Policy Engine\n(src/policy)"]
-        Simulator["Anvil Simulator Service\n(src/simulator)"]
-        ExecSvc["Execution Service & Runtime\n(src/execution)"]
-        VaultRepo["Vault & Phonebook Repositories\n(src/repositories)"]
-        SQLCipher["SQLCipher Encrypted DB (app.db)\n(src/connectors/sqlcipher)"]
-        FWSupervisor["Firewall Supervisor (PythonWorker)\n(src/firewall)"]
+    subgraph Core["2. Core host process (core/, Node >= 22.9)"]
+        HTTP["HTTP + WebSocket server\nsrc/http/server.ts, app.ts, ws/"]
+        Auth["Auth: account + SIWE sessions\nsrc/auth.ts"]
+        ChatSvc["Chat service, run limits, reference gate\nsrc/chat/"]
+        Orch["Deterministic orchestrator\nsrc/orchestrator/"]
+        Policy["Policy engine\nsrc/policy/"]
+        Sim["Simulator service + fork pool\nsrc/simulator/"]
+        Tx["Intent review records, reviewed publication\nsrc/transactions/"]
+        Exec["Execution service, claims, receipt verification\nsrc/execution/"]
+        Auto["Autopay: keystore, arming, executor\nsrc/autopay/"]
+        Store[("Encrypted app DB (SQLCipher)\nvault DB (SQLCipher)\nsrc/db, src/repositories, src/connectors/sqlcipher")]
+        FWSup["Firewall supervisor\nsrc/firewall/"]
+        Docs["Attachment extraction (OCR)\nsrc/chat/document-extraction.ts"]
     end
 
-    subgraph PythonFirewall["3. Input Guardrails Subprocess (Python 3.11-3.14)"]
-        Worker["input_guardrails.worker (stdio)"]
-        Stage1["Stage 1: Decoding & Canonicalization"]
-        Stage2["Stage 2: Secret & Key Detection (BLOCK)"]
-        Stage3["Stage 3: Entity Preparation (Presidio NER)"]
-        Stage4["Stage 4: Prompt Injection Classification"]
-        VaultCommit["Vault Commit: Placeholder Allocation"]
+    subgraph Runtime["3. Selectable agent runtime (in-process in core, agents/openai-sdk/src/)"]
+        Shared["shared/chat-runtime.ts\nconfig, model provider, DB adapter, MCP connection"]
+        Min["minimal/ : builder + reviewer"]
+        Plan["planned/ : tool-free planner + code coordinator + same builder + reviewer"]
+        Queue["Host-owned build queue (minimal/tools.ts)"]
+        Rev["Fresh intent reviewer (minimal/reviewer.ts)"]
     end
 
-    subgraph AgentRuntime["4. Agent Subsystem (OpenAI SDK / LangGraph)"]
-        Orchestrator["Agent Orchestrator\n(src/orchestrator.ts)"]
-        Planner["Planner Agent (LLM, No tools)"]
-        Executor["Executor Agent (LLM + MCP tools)"]
-        Answerer["Answerer Agent (LLM, No tools)"]
-        StdioAdapter["StdioToolProvider (@openai/agents)"]
+    subgraph PyFW["4. Python input firewall process (input_firewall/)"]
+        Stages["Stage 1 canonicalize, 2 secrets (BLOCK),\n3 entities (Presidio/spaCy), 4 injection (Llama Prompt Guard 2)"]
     end
 
-    subgraph MCPServerProcess["5. MCP Tools Server Process (Node.js)"]
-        MCPServer["MCP Server (server.ts)\nStdio Transport"]
-        ChainTools["read_chain, get_abi, get_sol_code, fiat_fetch"]
-        TxTools["build_txn, build_smart_txn"]
+    subgraph MCP["5. MCP tool server child process (core/src/mcp/server.ts, stdio)"]
+        Tools["registry.ts: resolve, to_base_units, swap_tokens, build_txn,\nbuild_smart_txn, read_chain, get_abi, get_sol_code, fiat_fetch,\nlookup_token, reference_calculator, extract, propose/simulate/\nsimulation_result/execution_status/execution_transactions"]
+        HostRT["host_runtime.ts: per-call trusted identity,\nlazy Anvil forks, own firewall for extract"]
     end
 
-    subgraph SimulationEnv["6. Isolated Fork Simulation"]
-        AnvilFork["Private Anvil Node\n(Local Port Fork per Request)"]
+    subgraph Forks["6. Anvil forks (Foundry, local ports)"]
+        Anvil["one fork session per simulation,\nbounded by SIMULATOR_MAX_SESSIONS"]
     end
 
-    subgraph ExternalWeb3["7. External Web3 Infrastructure"]
-        EVM["Live EVM RPC Nodes\n(Alchemy / Infura)"]
-        Etherscan["Block Explorers / Etherscan API"]
+    subgraph External["7. External services"]
+        Model["Model provider API (OpenAI-compatible)"]
+        RPC["EVM RPC nodes"]
+        Scan["Etherscan / fiat price APIs / crawled web pages"]
     end
 
-    %% Flow Connections
-    UI <-->|HTTP REST & WebSocket (JSON)| HTTP
+    UI <-->|"REST + WebSocket /ws (Bearer / first auth message)"| HTTP
+    UI <-->|"EIP-1193 requests"| Wallet
+    HTTP --> Auth
     HTTP --> ChatSvc
-    HTTP --> ExecSvc
-    ChatSvc --> FWSupervisor
-    
-    %% Stdio IPC link 1
-    FWSupervisor <-->|stdio NDJSON IPC\n(Bidirectional RPC)| Worker
-    Worker --> Stage1 --> Stage2 --> Stage3 --> Stage4 --> VaultCommit
-    VaultCommit -.->|RPC request: vault.resolve| FWSupervisor
-    FWSupervisor <--> VaultRepo
-    VaultRepo <--> SQLCipher
-
-    %% Agent Invocation
-    ChatSvc --> Orchestrator
-    Orchestrator --> Planner --> Executor --> Answerer
-    Executor --> StdioAdapter
-
-    %% Stdio IPC link 2
-    StdioAdapter <-->|stdio JSON-RPC (MCP)| MCPServer
-    MCPServer --> ChainTools & TxTools
-
-    %% Policy & Simulation Pipeline
-    Orchestrator -->|Proposed Intent| PolicyEngine
-    PolicyEngine -->|Pre-policy checks OK| Simulator
-    Simulator <-->|HTTP JSON-RPC\n(Fork RPC)| AnvilFork
-    AnvilFork -.->|Fork state from| EVM
-    Simulator -->|SimulationReport (Gas, Asset Diff)| PolicyEngine
-    PolicyEngine -->|Post-policy validation OK| ExecSvc
-
-    %% External Network Links
-    ChainTools <-->|HTTP JSON-RPC| EVM
-    ChainTools <-->|HTTPS REST| Etherscan
+    HTTP --> Exec
+    HTTP --> Auto
+    ChatSvc --> FWSup
+    ChatSvc --> Docs
+    FWSup <-->|"stdio NDJSON RPC (vault.resolve)"| Stages
+    FWSup <--> Store
+    ChatSvc -->|"CHAT_AGENT_MODULE selects one"| Shared
+    Shared --> Min
+    Shared --> Plan
+    Plan -->|"active subtask + prior outcomes"| Min
+    Min --> Queue
+    Queue -->|"simulate_transaction({})"| Orch
+    Orch --> Policy
+    Orch --> Sim
+    Sim <-->|"HTTP JSON-RPC"| Anvil
+    Anvil -.->|"fork state"| RPC
+    Orch --> Tx
+    Tx --> Store
+    Tx --> Rev
+    Rev -->|"approve send: publish stored simulation"| Exec
+    Exec -->|"ticket + WS ticket.update"| UI
+    Exec --> Auto
+    Exec -->|"receipts"| RPC
+    Shared <-->|"stdio MCP (JSON-RPC)"| Tools
+    Tools --> HostRT
+    HostRT --> Orch
+    Tools <-->|"HTTPS / JSON-RPC"| RPC
+    Tools <-->|"HTTPS"| Scan
+    Min <-->|"HTTPS"| Model
+    Plan <-->|"HTTPS"| Model
 ```
 
+**Two runtimes, one host.** `npm run http:minimal` or `npm run http:planned` (core) set `CHAT_AGENT_MODULE` and import `src/http/server.ts` (`core/scripts/start-minimal-chat.ts`, `start-planned-chat.ts`); `npm run http` uses the env value, whose code default is `../agents/openai-sdk/src/minimal/chat-runtime.ts` (`core/src/config/env.ts:133`). The core server dynamically imports the module's `createChatAgentRuntime`. Both entry points call the same `shared/chat-runtime.ts` with a `RuntimeDefinition`; there is no central architecture flag. The minimal runtime handles the whole request in one builder invocation. The planned runtime adds a tool-free planner and a code coordinator that dispatches subtasks sequentially to the same builder and waits for each ticket to settle before the next logical stage.
+
 ---
 
-## 2. Communication Boundaries: HTTP / WebSocket vs. Stdio IPC
+## 2. Communication boundaries
 
-A clear separation of transport protocols is enforced to uphold security, isolation, and least-privilege boundaries:
-
-| Boundary / Link | Protocol & Format | Transport | Why this Transport is Chosen |
+| Boundary / link | Protocol and format | Transport | Notes |
 |---|---|---|---|
-| **Frontend $\leftrightarrow$ Core Backend** | HTTP REST & WebSocket (WSS) | TCP / Network Socket | Standard browser-to-backend communication. WebSockets handle live chat streaming, approval requests, and execution ticket status updates. |
-| **Core Backend $\leftrightarrow$ Python Firewall** | Bidirectional NDJSON RPC | **`stdio` (stdin / stdout)** | Subprocess sandboxing. Python never accesses DB or network directly; it communicates strictly via structured newline-delimited JSON over stdio streams. Python sends `vault.resolve` back to TypeScript through stdout, and TypeScript returns placeholders via stdin. |
-| **Agent Runtime $\leftrightarrow$ MCP Tools Server** | Model Context Protocol (MCP JSON-RPC 2.0) | **`stdio` (stdin / stdout)** | Subprocess isolation. The MCP server runs as a separate Node.js process (`server.ts`). Child process does NOT inherit parent LLM keys. All tools are invoked over standard input/output. |
-| **Simulator Service $\leftrightarrow$ Anvil Node** | JSON-RPC 2.0 (Anvil RPC) | **HTTP (Localhost TCP port)** | Communicates with an ephemeral, locally spawned Anvil process fork (`anvil --fork-url <RPC> -p <free_port>`). |
-| **Core MCP Tools $\leftrightarrow$ EVM Blockchains** | JSON-RPC 2.0 (e.g. `eth_call`, `eth_getBalance`) | **HTTP / HTTPS** | Interacting with blockchain RPC providers (e.g., Infura, Alchemy) via `viem`. |
-| **Core MCP Tools $\leftrightarrow$ Etherscan / Fiat APIs** | REST JSON | **HTTPS** | Contract ABI retrieval (`api.etherscan.io`) and exchange rate lookups (`CoinGecko/CoinCap`). |
+| Browser to core | REST JSON (`Authorization: Bearer`), WebSocket `/ws` with `{id,type,payload}` envelopes; token sent in the first `auth` message, never the URL | HTTP(S) / WS(S); dev proxy `/api` | Chat, workflow and trace subscriptions, ticket updates and submitted-step verification share one socket (`docs/spec/frontend.md`) |
+| Browser to wallet | EIP-1193 via wagmi `injected()` | Extension messaging | SIWE and every transaction are signed here; core never receives the user's key |
+| Browser to RPC | JSON-RPC (balance, gas, nonce preflight) | HTTPS to `VITE_RPC_URL_<id>` | Public config; separate from core's RPCs |
+| Core to Python firewall | Bidirectional NDJSON RPC | child-process **stdio** | Python never opens a database; vault writes go through `vault.resolve` handled in `src/firewall/vaultBridge.ts` |
+| Core to agent runtime | Typed `ChatAgentRuntime` / `ChatHost` interface | **in-process** dynamic import | Identity, wallet, chain, execution mode and reference gate are supplied by core, not by the model (`src/chat/agent-runtime.ts`) |
+| Agent runtime to MCP server | Model Context Protocol JSON-RPC 2.0 | child-process **stdio** (`node --import tsx src/mcp/server.ts`) | Static tool allowlist `MCP_ALLOWED_TOOLS`; per-call host identity in MCP `_meta`; child receives only keyring/session-bus env plus explicit `MCP_*` |
+| MCP server to orchestrator/simulator/execution | In-process calls (`host_runtime.ts`) | same process as the MCP child | Own DB connection, lazy Anvil forks, own firewall instance for the `extract` tool |
+| Simulator to Anvil | JSON-RPC 2.0 | HTTP on `127.0.0.1:<free port>` | `anvil --fork-url ...` per session; bounded by `SIMULATOR_MAX_SESSIONS` |
+| Runtime to model provider | HTTPS (OpenAI Responses or chat-completions via `OPENAI_BASE_URL`) | internet or local gateway | Sanitized prompt only; `OPENAI_API_KEY` stays in the host process, never forwarded to MCP |
+| MCP tools to chain / explorers / web | JSON-RPC, REST, crawled HTML | HTTPS | viem, Etherscan, fiat sources, crawlee/Playwright for `extract` |
+| Core to RPC (verification, auth) | JSON-RPC | HTTPS | ERC-1271/SIWE verification via `AUTH_RPC_URL`; receipt checks in `src/execution/viem-verifier.ts` |
+| Core to OCR tools | argv, no shell | child processes `tesseract`, `pdftoppm` | `src/chat/document-extraction.ts` (lines 98, 203) |
+| Core to disk | SQLCipher | file | App DB `core/data/app.db`, vault DB `core/data/firewall_vault.db`; keys from OS keyring (`@napi-rs/keyring`) |
 
 ---
 
-## 3. Detailed Module Breakdown & Functions
+## 3. Module breakdown
 
-### Module A: `core/src/firewall` (Supervisor & Protocol Bridge)
-* **Purpose**: Manages lifecycle of Python input guardrail worker, handles bidirectional NDJSON communication, and bridges entity resolution into the SQLCipher encrypted vault.
-* **Key Files**: `pythonWorker.ts`, `firewall.service.ts`, `vaultBridge.ts`, `ndjson.ts`, `protocol.ts`
-* **Key Functions**:
-  - `PythonWorker.start()`: Spawns the Python process (`python -m input_guardrails.worker`), verifies readiness handshake (`ready` event), and hooks stdio streams.
-  - `PythonWorker.request(method, params, timeout)`: Sends an NDJSON request to worker via `stdin` and registers a timeout promise pending response from `stdout`.
-  - `VaultBridge.resolve(params)`: Handler invoked when the Python worker issues a `vault.resolve` RPC. Calls `VaultRepository.resolveMappings()` inside an atomic transaction and returns mapped placeholders (`<Placeholder_Eth_address1>`).
-  - `FirewallService.run(request)`: High-level entry point validating input, forwarding it to `PythonWorker`, and returning `FirewallResult` (`ALLOW`, `SUSPICIOUS`, or `BLOCK`).
+### 3.1 `frontend/` (React, Vite, wagmi, viem)
+Pages: Chat, Activity, Permissions, Phonebook, plus the `?ticket=<id>` review screen. Key code: `src/features/chat` (live backend, workflow subscriptions, attachments, seed review, trace), `src/features/execution` (shared controller, wallet runner, previews, approvals), `src/features/realtime/socket.ts` (single reconnecting WebSocket), `src/features/autopay`, `src/features/auth`. Full detail, browser storage and known issues: [docs/spec/frontend.md](docs/spec/frontend.md).
 
----
+### 3.2 `core/src/http` (API host)
+`server.ts` composes everything, requires `HTTP_ALLOWED_ORIGINS`, `AUTH_SIWE_DOMAIN`, `AUTH_CHAIN_IDS`, `AUTH_RPC_URL`; `app.ts` mounts routes (`routes/auth, policy, phonebook, autopay, upload, simulation, transaction_history, transaction_visualization, delete_chat_history, cancel_prompt, health`), execution routes via `src/execution/http/execution-http.ts`; `ws/ws-server.ts`, `ws/dispatcher.ts`, `ws/handlers/{chat,ticket,stats}.handlers.ts` implement the WebSocket protocol; `middleware/` has authentication, validation and the policy-unlock guard.
 
-### Module B: `input_firewall/input_guardrails` (Python Guardrail Engine)
-* **Purpose**: Multi-stage detection pipeline sanitizing prompts, detecting leaked private keys/secrets, preventing prompt injections, and masking PII/crypto entities.
-* **Key Files**: `worker.py`, `core/pipeline.py`, `stages/stage1_canonicalization.py`, `stages/stage2_secret_detection.py`, `stages/stage3_entity_replacement.py`, `stages/stage4_injection_detection.py`
-* **Key Functions**:
-  - `run_pipeline(prompt, session_id, user_id)`: Orchestrates the sequential pipeline stages.
-  - `stage1_canonicalize(text)`: Decodes obfuscated encodings (Base64, hex, zero-width spaces, Unicode homoglyphs).
-  - `stage2_detect_secrets(canonical_text)`: Scans for raw EVM private keys (`0x[a-fA-F0-9]{64}`), seed phrases (BIP-39 wordlists), and API keys. Returns immediate `BLOCK` on violation.
-  - `stage3_prepare_masking(canonical_text)`: Identifies crypto addresses, ENS names, amounts, and dates; creates masked views.
-  - `stage4_classify_injection(masked_text)`: Uses the configured local classifier to score injection probability on masked views.
-  - `vault_commit_replacements()`: Sends `vault.resolve` via stdio RPC to Core TypeScript daemon after Stage 4 to allocate persistent placeholders, returning the final sanitized prompt.
+### 3.3 `core/src/auth.ts`, `core/src/users`
+Account signup/login (password hash, lockout), SIWE nonce/verify with an allowed domain and chain list, session tokens (default TTL 12 h, max 7 days), wallet-to-account linking. Persistence in `src/users/database.ts` (`DbUserStore`, `DbSessionStore`).
 
----
+### 3.4 `core/src/chat`
+`chat.service.ts` runs the firewall-first turn pipeline with per-user run and pending-firewall limits; `chat-sessions.ts` owns chat rows and run recovery; `reference-gate.ts` resolves scoped placeholders on tool input and masks known values on tool output; `rehydrate.ts` gives real values back to the authenticated owner; `document-extraction.ts` extracts PDF/image attachments (Poppler `pdftoppm`, Tesseract) and treats the output as external content; `chat-trace.ts` backs the advanced trace stream; `agent-runtime.ts` is the contract the runtimes implement.
 
-### Module C: `agents/openai-sdk` (Agent Planning & Orchestration)
-* **Purpose**: Consumes sanitized prompt, formulates an execution plan, executes tools via MCP, and summarizes findings or requests clarification.
-* **Key Files**: `orchestrator.ts`, `agent/planner.ts`, `agent/executor.ts`, `agent/answerer.ts`, `adapters/stdio-tool-provider.ts`
-* **Key Functions**:
-  - `Orchestrator.run(prompt, context)`: Controls the three-step lifecycle:
-    1. Loads prior messages from `StateStore`.
-    2. Runs `Planner` to generate execution steps.
-    3. Runs `Executor` on steps needing MCP tools.
-    4. Runs `Answerer` to construct final conversational reply.
-  - `Planner.plan(prompt)`: Formulates discrete actionable steps without tools; detects ambiguities and generates `clarifying_question`.
-  - `Executor.executeStep(step)`: Runs allowlisted MCP tools (e.g., `read_chain`, `fiat_fetch`) to acquire context or build parameters.
-  - `StdioToolProvider.connect()` / `listTools()`: Spawns the MCP server via `MCPServerStdio` and applies a strict static tool filter (`MCP_ALLOWED_TOOLS`).
+### 3.5 `core/src/firewall` and `input_firewall/input_guardrails`
+TypeScript supervisor (`pythonWorker.ts`, `firewall.service.ts`, `vaultBridge.ts`, `ndjson.ts`, `protocol.ts`, `modelProvisioner.ts`) spawns `python -m input_guardrails.worker`. Python pipeline (`core/pipeline.py`, `stages/stage1_canonicalization.py`, `stage2_secret_detection.py`, `stage3_entity_replacement.py`, `stage4_injection_detection.py`; adapters `entity_detector/presidio_detector.py`, `injection_classifier/prompt_guard_classifier.py`, `storage/ipc_vault.py`): canonicalize, block secrets and seed phrases, prepare entities, classify injection, then commit placeholders to the vault via IPC. Details: [docs/spec/firewall.md](docs/spec/firewall.md).
 
----
+### 3.6 `agents/openai-sdk/src` (runtimes)
+- `shared/chat-runtime.ts`: configuration (`config.ts`), model provider (`adapters/model-provider.ts`), core DB adapter (`adapters/core-db-store.ts`), MCP connection (`adapters/stdio-tool-provider.ts`, `resolving-mcp-server.ts`), reviewed wallet builder setup.
+- `minimal/`: `runtime.ts`, `chat-runtime.ts`, `agent.ts` (builder loop), `prompt.ts`, `tools.ts` (host-owned queue and tool adapter), `reviewer.ts` (fresh reviewer with a `ReviewSchema` verdict).
+- `planned/`: `planner.ts` (tool-free planner, `PLANNER_MAX_STEPS`), `runtime.ts` (coordinator), `store.ts` (persistent workflow state), `chat-runtime.ts`.
+- `ports/` (state store, tool provider), `adapters/` (in-memory, local SQLite and core-DB stores), `flow-log.ts`.
+Other agent directories (`agents/langgraph`, `agents/conformance`, `agents/planner_executor`) are placeholders or documentation only. See [docs/spec/agents.md](docs/spec/agents.md).
 
-### Module D: `core/src/mcp` & `core/src/tools` (MCP Server & Tool Definitions)
-* **Purpose**: Core tool registry exposing EVM capabilities over Model Context Protocol.
-* **Key Files**: `mcp/server.ts`, `mcp/registry.ts`, `tools/read_chain_tool`, `tools/get_abi`, `tools/fiat_fetch.ts`, `tools/transaction_tools.ts`
-* **Key Functions**:
-  - `read_chain(args)`: Low-level blockchain state queries via Viem (`readContract`, `getBalance`, `getStorageAt`, `getLogs`).
-  - `get_abi(contractAddress, chainId)`: Retrieves verified smart contract ABI from Etherscan/Blockscan.
-  - `get_sol_code(contractAddress, chainId)`: Fetches verified Solidity source code.
-  - `fiat_fetch(tokenSymbol)`: Retrieves live USD spot price for crypto assets.
-  - `build_txn(to, value, data)` / `build_smart_txn(contract, method, args)`: Drafts unsigned execution intents validated against policy schemas.
+### 3.7 `core/src/mcp` and `core/src/mcp/mcp_tools`
+`server.ts` registers every entry of `registry.ts` on an `McpServer` (stdio). `host_runtime.ts` supplies the trusted caller (from MCP `_meta`, else `MCP_HOST_*` for the CLI, else fails closed) and lazily builds simulator, orchestrator, execution service and an `extract` firewall. Tool files live under `mcp_tools/` (for example `swap_tokens.ts`, `to_base_units.ts`, `resolve.ts`, `build_txn.ts`, `build_smart_txn.ts`, `read_chain.ts` + `read_chain_tool/`, `extract.ts` + `extract/`, `simulate_transaction.ts`, `propose_transaction.ts`, `execution_status.ts`). Tools never sign or broadcast. See [docs/spec/mcp.md](docs/spec/mcp.md) and [docs/spec/tools.md](docs/spec/tools.md).
+
+### 3.8 `core/src/orchestrator`, `core/src/policy`
+`orchestrator.ts` runs pre-policy, fork simulation and post-policy for an intent and records the run (`orchestrator.result.ts`, `orchestrator.trace.ts`, `simulation-summary.ts`, `simulation-digest.ts`); `adapters/policy-engine.adapter.ts` connects the policy engine. `policy/` has `pre-policy.ts`, `post-policy.ts`, `batch-limits.ts` (the fixed ten-transaction cap was removed), `policy_validator.ts`, `config-loader.ts`, `tagged-call.ts`. User policies and across-wallet limits are stored in the app DB (`repositories/user-policy.repository.ts`, `across-wallet-policy.repository.ts`, `policy-usage.repository.ts`). See [docs/spec/orchestrator.md](docs/spec/orchestrator.md), [docs/spec/policy.md](docs/spec/policy.md).
+
+### 3.9 `core/src/simulator`
+`simulator.service.ts`, `chain-fork.ts` (Anvil process, free-port allocation, RPC client), `session-pool.ts` (bounded fork sessions), `state-cache.ts`, `request-adapter.ts`, `report-adapter.ts`, and `eoa/` (EOA session, simulator, executor, failure reasons). See [docs/spec/simulator.md](docs/spec/simulator.md).
+
+### 3.10 `core/src/transactions`
+`intent-review.ts` (review snapshots, queued items, reference origins, attempts), `reviewed-execution.ts` (`createReviewedExecution`: publication of an approved stored simulation, prepare-only previews), `workflow-limits.ts` (parent workflow limits). See the reviewer spec listed in the index.
+
+### 3.11 `core/src/execution`
+`execution.service.ts` (ticket state machine, claims, wallet authorization, hash reports, recovery), `execution.runtime.ts`, `viem-verifier.ts` (receipt verification: a mined transaction must match the ticket step), `step-watcher.ts`, `execution-events.ts`, `token-spending.ts`, `record-prepared-run.ts`, `http/execution-http.ts` (`/execution/tickets/*`). See [docs/spec/execution.md](docs/spec/execution.md).
+
+### 3.12 `core/src/autopay`
+Per-request opt-in server-side wallet: `autopay.keystore.ts` and `autopay.crypto.ts` (key hierarchy, encrypted wallet), `autopay.arming.ts` (passphrase-armed sessions with budget, per-transaction cap and expiry), `autopay.executor.ts` (sends checked tickets), `autopay.reference-gate.ts`, `autopay.report.ts`, `autopay.service.ts`, `autopay.repository.ts`. Enabled only when `AUTOPAY_ENABLED` is true. See [docs/spec/autopay.md](docs/spec/autopay.md).
+
+### 3.13 `core/src/db`, `core/src/repositories`, `core/src/connectors/sqlcipher`, `core/src/phonebook`
+SQLCipher connector (only place a database connection is opened), numbered migrations (`db/migrations`), repositories (vault under `repositories/vault`, chat history, execution tickets, orchestrator runs, transaction history/visualization/spending, reference origins, tool aborts), phonebook storage (`phonebook/database.ts`: contacts and blocked addresses). Keys come from the OS keyring. See [docs/spec/data-layer.md](docs/spec/data-layer.md).
+
+### 3.14 Shared config and contracts
+`core/src/config/env.ts` is the only reader of `process.env` for core (zod-validated); `agents/openai-sdk/src/config.ts` for runtime settings. `contracts/*.schema.json` (execution intent, transaction request, simulation report, policy decision, firewall protocol) are the cross-boundary JSON schemas. `core/src/math/exact-arithmetic.ts` supports exact decimal/base-unit conversion (see [docs/exact-amount-conversion.md](docs/exact-amount-conversion.md)).
 
 ---
 
-### Module E: `core/src/policy` (Deterministic Policy Engine)
-* **Purpose**: Enforces strict financial limits, allowed chains, recipient whitelists (phone-book), and gas caps before transactions reach wallet signing.
-* **Key Files**: `policy/index.ts`, `policy/pre-policy.ts`, `policy/post-policy.ts`, `policy/batch-limits.ts`, `policy/policy_validator.ts`
-* **Key Functions**:
-  - `evaluatePrePolicy(intent, userPolicy, context)`: Validates static parameters before simulation:
-    - Verifies allowed Chain ID, valid account & recipient addresses.
-    - Enforces prompt caps, 24-hour spending caps, and 30-day spending limits across user wallets.
-    - Checks address against blocked list and phonebook entries.
-  - `evaluatePostPolicy(intent, simulationReport, userPolicy)`: Validates runtime behavior after Anvil fork simulation:
-    - Inspects maximum gas costs and gas report validity.
-    - Verifies balance change / asset difference matches the user's intent.
-
----
-
-### Module F: `core/src/simulator` (Anvil Fork Simulation Engine)
-* **Purpose**: Performs dry-run simulations of proposed transactions in an isolated local Anvil fork before presenting them to the user.
-* **Key Files**: `simulator/simulator.service.ts`, `simulator/chain-fork.ts`, `simulator/session-pool.ts`, `simulator/state-cache.ts`
-* **Key Functions**:
-  - `AnvilForkProcess.spawn(rpcUrl)`: Spawns an ephemeral `anvil` process on a dynamically allocated free port, forking the target EVM chain state.
-  - `SimulatorService.simulate(intent)`: Executes transaction against the local fork using Viem test/wallet clients.
-  - `generateSimulationReport()`: Outputs state changes, asset diffs, event logs, and gas consumption into a validated `SimulationReport`.
-  - `SessionPool.recycle()`: Cleans up ephemeral fork processes and state caches after evaluation completes.
-
----
-
-### Module G: `core/src/chat` & `core/src/execution` (Execution Pipeline & Rehydration)
-* **Purpose**: Coordinates the handoff from agent responses to user approval and on-chain execution.
-* **Key Files**: `chat/chat.service.ts`, `chat/reference-gate.ts`, `chat/vault-resolver.ts`, `execution/execution.service.ts`, `execution/viem-verifier.ts`
-* **Key Functions**:
-  - `ReferenceGate.rehydrate(sanitizedText)`: Swaps `<Placeholder_Eth_address1>` back to original addresses (`0x123...`) before sending to user review or execution verification.
-  - `ExecutionService.createTicket(intent)`: Creates an `ExecutionTicket` containing transaction details, simulation results, and required signatures.
-  - `ViemVerifier.verify(txHash, expectedTicket)`: Watches the blockchain via Viem to confirm that the mined transaction matches ticket parameters exactly (recipient, amount, calldata).
-
----
-
-### Module H: `core/src/http` & WebSocket (`/src/http`)
-* **Purpose**: Exposes authenticated REST endpoints and WebSocket channels for the frontend.
-* **Key Files**: `http/server.ts`, `http/app.ts`, `http/routes/*.routes.ts`, `http/ws/ws-server.ts`, `http/controllers/auth.controller.ts`
-* **Key Functions**:
-  - `createApp()`: Configures Express app with helmet, CORS, body parsers, and route mounts (`/auth`, `/policy`, `/phonebook`, `/transactions`).
-  - `attachWebSocket(httpServer)`: Mounts WebSocket server managing authenticated bidirectional subscriptions (`chat:message`, `chat:chunk`, `ticket:proposed`, `ticket:signed`).
-  - `AuthController.login()` / `verifySiwe()`: Handles Sign-In with Ethereum (SIWE / ERC-4361) and password authentication, issuing scoped JWTs.
-
----
-
-## 4. End-to-End Request Lifecycle & Sequence Flow
+## 4. End-to-end request lifecycle
 
 ```mermaid
 sequenceDiagram
     autonumber
-    actor User as User (Frontend)
-    participant CoreHTTP as Core HTTP / WS Server
-    participant Chat as ChatService & Gate
-    participant PyWorker as Python Worker (stdio)
-    participant Vault as Vault Repo (SQLCipher)
-    participant Agent as Agent Orchestrator
-    participant MCP as MCP Server (stdio)
-    participant Policy as Policy Engine
-    participant Sim as Anvil Simulator
-    participant Chain as EVM Blockchain
+    actor User
+    participant FE as Frontend
+    participant Core as Core HTTP/WS + ChatService
+    participant FW as Python firewall
+    participant RT as Runtime (minimal or planned)
+    participant MCP as MCP server (stdio)
+    participant Orch as Orchestrator + Policy + Simulator
+    participant Rev as Fresh reviewer
+    participant Exec as Execution service
+    participant W as Wallet extension / Autopay
+    participant Chain as EVM
 
-    User->>CoreHTTP: Submit Prompt (WS: chat:send)
-    CoreHTTP->>Chat: processUserMessage(rawPrompt)
-    Chat->>PyWorker: NDJSON: process(prompt, session_id)
-    Note over PyWorker: Stage 1: Canonicalize<br/>Stage 2: Secret Check<br/>Stage 3: Prepare Entities
-    PyWorker->>Chat: RPC: vault.resolve(detectedEntities)
-    Chat->>Vault: Atomic BEGIN IMMEDIATE & Insert
-    Vault-->>Chat: Placeholders allocated
-    Chat-->>PyWorker: RPC Response: {placeholders}
-    Note over PyWorker: Stage 4: Prompt Injection Model<br/>Vault Commit: Build Sanitized Prompt
-    PyWorker-->>Chat: FirewallResult (ALLOW, sanitizedPrompt)
-    
-    Chat->>Agent: Orchestrator.run(sanitizedPrompt)
-    Agent->>Agent: Planner builds steps
-    Agent->>MCP: Call tool (read_chain, fiat_fetch) via stdio
-    MCP->>Chain: JSON-RPC (eth_call / getBalance) via HTTP
-    Chain-->>MCP: Raw balance / storage
-    MCP-->>Agent: Tool result
-    Agent->>Agent: Answerer builds proposal
-    Agent-->>Chat: ExecutionIntent proposed
-    
-    Chat->>Vault: Rehydrate placeholders -> real values
-    Chat->>Policy: evaluatePrePolicy(intent)
-    Policy-->>Chat: Pre-policy PASS
-    
-    Chat->>Sim: simulate(intent)
-    Note over Sim: Spawns ephemeral Anvil fork on free port
-    Sim->>Sim: Dry run tx & record asset diffs + gas
-    Sim-->>Chat: SimulationReport
-    
-    Chat->>Policy: evaluatePostPolicy(intent, SimulationReport)
-    Policy-->>Chat: Post-policy PASS
-    
-    Chat-->>CoreHTTP: ExecutionTicket prepared
-    CoreHTTP-->>User: WS: ticket:proposed (Review & Sign in Wallet)
+    User->>FE: prompt (+ attachments, Autopay opt-in)
+    FE->>Core: WS chat.send (session token already verified)
+    Core->>Core: ownership checks, run limits, attachment OCR (external content)
+    Core->>FW: NDJSON process(prompt)
+    FW-->>Core: ALLOW / SUSPICIOUS / BLOCK + sanitized prompt, vaulted placeholders
+    Core->>RT: sanitized prompt + ChatHost (identity, wallet, chain, mode)
+    opt planned runtime
+        RT->>RT: tool-free planner then code coordinator, one subtask at a time
+    end
+    RT->>MCP: tools (resolve, to_base_units, read_chain, build_txn, swap_tokens ...)
+    MCP-->>RT: masked results; builders append to the host-owned queue
+    RT->>Orch: simulate_transaction({}) (host supplies steps, account, chain)
+    Orch->>Orch: pre-policy, Anvil fork simulation, post-policy, persist simulation + attempt
+    Orch-->>Rev: packet: request, origins, items, outcomes
+    Rev-->>RT: approve | rebuild_required | cannot_proceed
+    alt approved send
+        RT->>Exec: publish ticket from the stored simulation (no re-simulation)
+        Exec-->>FE: ticket.update / chat.status ticket_ready
+        FE->>W: eth_sendTransaction per step (or Autopay executor in core)
+        W-->>Exec: tx hash reported; claims make resend impossible
+        Exec->>Chain: receipt verification against the ticket step
+        Exec-->>FE: confirmed / failed
+        Exec-->>RT: settlement (planned runtime continues to next stage)
+    else approved dry run
+        Rev-->>FE: prepare-only reviewed preview (no ticket, no signing)
+    end
 ```
+
+Key properties: simulation happens once per attempt; the model receives queue receipts instead of unsigned transaction JSON; a rejected transaction in a multi-transaction ticket does not stop independent steps; dependent steps (approvals, swaps) wait for confirmed parents.
 
 ---
 
-## 5. Security & Isolation Invariants
+## 5. Trust boundaries: what is enforced outside the model
 
-1. **Database Isolation**: The Python process **never opens SQLite/SQLCipher files**. Database access is strictly owned by Core TypeScript connector (`connectors/sqlcipher`).
-2. **Environment & Key Segregation**: The Agent process spawns MCP servers with stripped environments. The `OPENAI_API_KEY` is kept in the agent process and **never forwarded** to the MCP server.
-3. **Double Redaction & Leak Protection**: Secrets are detected at Stage 2 of the firewall before entity detection or LLM exposure. Audit logs are metadata-only (no raw prompt/keys recorded).
-4. **Pre- and Post-Simulation Policy Gates**: No transaction can be proposed to the user without passing deterministic spending caps, phone-book verification, and Anvil private fork simulation.
-5. **Human-in-the-Loop Verification**: Agents can only propose `ExecutionIntent` schemas; actual blockchain broadcast requires client wallet signatures (Metamask/Rabby/Wagmi) checked against `ExecutionTickets`.
+| Control | Where enforced | What the model can and cannot do |
+|---|---|---|
+| Authentication and ownership | `src/auth.ts`, `src/http/ws/dispatcher.ts`, chat/ticket ownership checks | Model never sees tokens; user, wallet and chain come from the verified session (`ChatHost`) |
+| Secrets and seed phrases | Firewall stage 2 (BLOCK), seed-review confirmation (`chat.seed_review`) | Blocked before any model call |
+| Entity privacy | Firewall stage 3 + vault; reference gate masks tool output | Model works with placeholders and `<ConnectedWallet>` |
+| Prompt injection | Firewall stage 4 (classifier); attachments and web extracts treated as untrusted evidence | Classifier is probabilistic; downstream controls do not depend on it |
+| Tool surface | `MCP_ALLOWED_TOOLS` static filter; tools never sign or broadcast | Model cannot reach signing or ticket approval |
+| Caller identity inside tools | MCP `_meta` set by the host; fail closed without it | Model cannot pass a different user/wallet/chain |
+| Transaction construction | Host-owned queue; deterministic builders (`to_base_units`, `swap_tokens`, `build_*`) | Model cannot inject raw calldata into the simulator |
+| Policy limits | `src/policy` pre/post checks, across-wallet usage, phonebook/blocked list | Deterministic; model output cannot override |
+| Simulation | Private Anvil forks, post-policy on the report | Required before any ticket |
+| Execution authorization | User wallet signature; ticket claims, wallet authorization, one hash per attempt, receipt verification (`viem-verifier.ts`) | Model cannot sign; mismatched transactions are rejected |
+| Autopay | Per-request opt-in, passphrase-armed session id, budget/per-tx/expiry limits enforced in core | Session id travels in the WS payload, not the prompt |
+| Resource limits | `CHAT_MAX_*`, run timeout, firewall timeouts, simulator session cap | Model cannot raise them |
+
+Not enforced outside the model (be explicit): the **planner's** semantic fidelity (code validates ids/dependency order and step count only); the **reviewer** is itself an LLM and is advisory on semantics, with deterministic policy and simulation remaining the hard gates; arbitrary `contract_call` operations are only partially checked (internal token spending and approvals are not fully verified by policy); builder prose is validated for structure, not for the truth of every sentence (transaction state in Activity is authoritative); a locally run stack still reaches model providers, RPCs, Etherscan and the web. See [docs/SECURITY_ANALYSIS.md](docs/SECURITY_ANALYSIS.md) for the review of these boundaries.
+
+---
+
+## 6. Process and configuration summary
+
+`npm run http:minimal | http:planned` in `core/` starts: the core Node process (HTTP/WS, in-process agent runtime); the MCP server child (`MCP_COMMAND`, `MCP_ARGS`); a Python firewall worker (`FIREWALL_PYTHON_BIN`), plus a second firewall instance inside the MCP child for the `extract` tool; Anvil fork processes on demand (`SIMULATOR_ENABLED`, `SIMULATOR_FORK_URL`, `SIMULATOR_MAX_SESSIONS`); and, separately, the Vite frontend. Knobs are listed in the [README](README.md#compute--resource-usage).
+
+---
+
+## 7. Documentation index
+
+### 7.1 Current specifications (`docs/spec/`)
+| Document | Scope |
+|---|---|
+| [frontend.md](docs/spec/frontend.md) | Browser app, wallet connection, storage, protocols, known issues |
+| [http-chat.md](docs/spec/http-chat.md) | HTTP/WebSocket server, chat service, authentication |
+| [auth-and-sessions.md](docs/spec/auth-and-sessions.md) | Accounts, SIWE, sessions, policy unlock (new) |
+| [firewall.md](docs/spec/firewall.md) | Input firewall and compute budget |
+| [agents.md](docs/spec/agents.md) | Agent runtimes (`agents/`) |
+| [planner-runtime.md](docs/spec/planner-runtime.md) | Planned runtime, planner, coordinator (new) |
+| [reviewer-and-reviewed-execution.md](docs/spec/reviewer-and-reviewed-execution.md) | Fresh reviewer, host queue, reviewed publication (new) |
+| [amount-conversion-and-swaps.md](docs/spec/amount-conversion-and-swaps.md) | `to_base_units`, exact arithmetic, Uniswap V3 swaps (new) |
+| [phonebook-and-references.md](docs/spec/phonebook-and-references.md) | Contacts, reference gate, origins (new) |
+| [attachments-and-document-extraction.md](docs/spec/attachments-and-document-extraction.md) | Uploads, OCR, extraction trust (new) |
+| [autopay.md](docs/spec/autopay.md) | Autopay wallet, key hierarchy, executor |
+| [mcp.md](docs/spec/mcp.md) | MCP server |
+| [tools.md](docs/spec/tools.md) | Tool implementations |
+| [orchestrator.md](docs/spec/orchestrator.md) | Orchestrator pipeline |
+| [policy.md](docs/spec/policy.md) | Policy engine |
+| [simulator.md](docs/spec/simulator.md) | Simulator, domain model, JSON contracts |
+| [execution.md](docs/spec/execution.md) | Tickets, wallet execution, on-chain verification |
+| [prompt_lifecycle_execution_lifecycle.md](docs/spec/prompt_lifecycle_execution_lifecycle.md) | Transaction pipeline and lifecycle |
+| [data-layer.md](docs/spec/data-layer.md) | Config, logging, databases, repositories |
+
+### 7.2 Other current documents (`docs/`)
+| Document | Scope |
+|---|---|
+| [implementation-handover.md](docs/implementation-handover.md) | Current behavior of both runtimes and remaining work (authoritative for the branch) |
+| [exact-amount-conversion.md](docs/exact-amount-conversion.md) | Exact decimal-to-base-unit design |
+| [SECURITY_ANALYSIS.md](docs/SECURITY_ANALYSIS.md) | Security analysis (being written) |
+| [Ethereum_Foundation.md](docs/Ethereum_Foundation.md) | Inter IIT Tech Meet 15.0 problem statement |
+
+### 7.3 Historical or superseded
+| Document | Status |
+|---|---|
+| [docs/execution.md](docs/execution.md) | Historical; first lines say current minimal behavior, legacy standalone tool details follow. Superseded by `docs/spec/execution.md` |
+| [docs/orchestrator.md](docs/orchestrator.md) | Historical; superseded by `docs/spec/orchestrator.md` |
+| [docs/simulator.md](docs/simulator.md) | Historical; superseded by `docs/spec/simulator.md` |
+| [docs/integration-spec.md](docs/integration-spec.md) | Historical end-to-end spec from before the runtimes/reviewer; superseded by this file |
+| [docs/single-agent-branch-changes.md](docs/single-agent-branch-changes.md) | Integration history through `5a0155a`; its ten-transaction limit and deferred-work notes are superseded by the handover |
+
+### 7.4 Component READMEs
+[core/README.md](core/README.md), [frontend/README.md](frontend/README.md) (parts stale, see frontend spec section 11), [agents/README.md](agents/README.md), [agents/openai-sdk/README.md](agents/openai-sdk/README.md), [agents/openai-sdk/src/minimal/README.md](agents/openai-sdk/src/minimal/README.md), [agents/openai-sdk/src/planned/README.md](agents/openai-sdk/src/planned/README.md), [core/src/mcp/mcp_tools/README.md](core/src/mcp/mcp_tools/README.md), [core/src/policy/README.md](core/src/policy/README.md), [contracts/README.md](contracts/README.md), [input_firewall/README.md](input_firewall/README.md) with `INPUT_PIPELINE_SPEC.md`, `ARCHITECTURE_TECH_STACK_AND_STORAGE.md`, `IMPLEMENTATION_AND_TESTING_GUIDE.md`. [ARCHITECTURE_DIAGRAMS.html](ARCHITECTURE_DIAGRAMS.html) holds earlier rendered diagrams.

@@ -5,7 +5,7 @@
 **Project version:** 0.4.0
 
 **Status:** Implemented with one documented Stage-2 deviation
-**Updated:** 23 November 2026
+**Updated:** 1 December 2026 (re-verified against the code; see `docs/spec/firewall.md` for the code-level reference, known issues and compute budget)
 
 ## 1. Scope
 
@@ -25,7 +25,8 @@ ALLOW verdict as downstream authorization.
 ## 2. Public contract
 
 ```python
-process(prompt_id, session_id, prompt, source, user_id, wallet_address=None) -> GuardrailResponse
+process(prompt_id, session_id, prompt, source, user_id, wallet_address=None,
+        seed_review_approved=False, contact_names=()) -> GuardrailResponse
 ```
 
 | Field | Requirement |
@@ -36,6 +37,8 @@ process(prompt_id, session_id, prompt, source, user_id, wallet_address=None) -> 
 | `source` | Exactly `USER` or `EXTERNAL` |
 | `user_id` | Authenticated non-empty string, default maximum 1,024 UTF-8 bytes |
 | `wallet_address` | Optional verified EVM address; core supplies it for authenticated chat |
+| `seed_review_approved` | Optional boolean set by the trusted host only after the user confirmed a seed-word review for this prompt |
+| `contact_names` | Optional list of non-blank phonebook names of the signed-in user (names only) |
 
 The application MUST assign `source`; prompt text cannot change it. Invalid API types
 MAY raise a safe `GuardrailError`. Security/runtime failures after validation MUST
@@ -113,8 +116,13 @@ USER history MUST be scoped by `(user_id, session_id)`, kept only in process RAM
 bounded to five turns/1,024 scopes/1 MiB by default, and clearable at session end.
 EXTERNAL text MUST NOT enter history.
 
+Seed-word review gate: for source `USER`, if the largest count over all views of tokens that are BIP-39 wordlist words (repeats counted, contiguity not required) is at least 12 and
+`seed_review_approved` is not true, the pipeline MUST stop at Stage 2 with reason `SEED_WORD_REVIEW_REQUIRED` (BLOCK, no vault write) so the host can ask the user. With
+approval and a count of at least 12, only the BIP-39 phrase checks (including cross-turn assembly) are skipped for that call; every other secret rule remains active.
+EXTERNAL text MUST NOT be eligible for review or approval. Informative: ordinary wallet English contains many wordlist words, so the gate can fire on normal prompts.
+
 Known deviation: a valid BIP39 phrase split across narrative-prefixed turns may not
-be assembled. This remains tracked by `STATEFUL_SCENARIOS_012`.
+be assembled. The historical `STATEFUL_SCENARIOS_012` smoke case that tracked this is not reproducible from this repository.
 
 ## 6. Stage 3 — entity detection and replacement
 
@@ -161,11 +169,7 @@ MUST NOT be dereferenced into a transaction address.
 
 ### 6.2 Session-scoped indexing
 
-The mapping identity MUST be:
-
-```text
-(user_id, session_id, wallet_address, category, normalized_value)
-```
+The per-request mapping identity is `(user_id, session_id, prompt_id, source, category, normalized_value, wallet_address)`; identical identities within one request are deduplicated to one placeholder. The stored row is keyed only by `(user_id, session_id, placeholder)`; the vault never reuses a row across requests:
 
 Requirements:
 
@@ -261,7 +265,7 @@ read it.
 
 Unambiguous v5 mappings are migrated atomically; duplicate names across old source
 scopes fail closed. The historical `vault_v2.db` filename is retained for
-path/keyring compatibility; `PRAGMA user_version` MUST equal 6 after opening.
+path/keyring compatibility; `PRAGMA user_version` MUST equal 10 after opening (versions 5 to 9 migrate forward; version 4 and unknown layouts are rejected).
 
 ## 9. Response contract
 
@@ -277,6 +281,7 @@ status
 verdict
 blocked
 requires_review
+seed_word_count
 risk
 flags
 reason_code
@@ -350,7 +355,7 @@ A conforming implementation MUST verify:
 - real-model end-to-end safe and injection paths;
 - response/audit non-leakage.
 
-Current implemented test result: 18 passed. Current 71-case v2 compatibility run:
+Current implemented test result (1 December 2026): 50 passed, 0 failed, 0 skipped (`python -m unittest discover`). The 71-case v2 compatibility run below was reported by an earlier revision; its runner (`tools/run_smoke.py`) is not in the repository, so it is **not reproducible here** and is kept only as history:
 
 ```text
 PASS:   33
@@ -363,3 +368,7 @@ ERROR:   0
 Legacy TTL, cross-prompt reuse, identity/card, and preserve-amount assertions are
 REVIEW because they intentionally conflict with this v2 specification. The remaining
 FAIL is the documented cross-turn BIP39 assembly gap.
+
+## 13. Informative: resource limits and measured cost
+
+These are not requirements. Defaults: 64 KiB input; 64 decode candidates; 512-token windows with 64 overlap and at most 64 windows per request (more than that blocks with `MODEL_WINDOW_LIMIT`); 512 entity matches; 120 s request deadline checked between stages; 90 s inference timeout; 180 s model load timeout. Measured on one CPU-only laptop: about 14 s cold start, about 1.5 GB resident, 0.12 s for a short request, 5 s for 8,000 characters and 43 s for 64 KiB of prose. See `docs/spec/firewall.md` section 10 for method and tables, and section 9 for known issues.

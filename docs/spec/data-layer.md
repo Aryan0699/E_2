@@ -1,5 +1,7 @@
 # Data layer & platform: config, logging, composition root, databases, repositories
 
+> **Last verified against code:** 2026-12-01 (`05869e8`). The app DB is now at **migration 41** and the vault at **schema v10** (one `placeholders` table, no `tool_resolutions`). Sections 4.23-4.28, 5.2 and the migration table were rewritten for this; sections not touched by that change keep their earlier text. Autopay tables (v34) are described in [autopay.md](autopay.md); contacts, blocked addresses and reference scoping in [phonebook-and-references.md](phonebook-and-references.md); sessions/users in [auth-and-sessions.md](auth-and-sessions.md).
+
 ## 1. Purpose & scope
 
 This module is the base the `core` daemon and its sibling processes are built on. It covers:
@@ -7,59 +9,62 @@ This module is the base the `core` daemon and its sibling processes are built on
 - **Configuration.** One zod schema parses `process.env` into a frozen `AppConfig`. It is cached for the whole process.
 - **Logging.** A pino root logger that redacts sensitive fields.
 - **Encrypted storage.** A shared SQLCipher connector whose keys live in the OS keyring. It backs **two separate encrypted SQLite databases**:
-  - the **firewall vault** (`data/firewall_vault.db`). Its schema is fixed (v5) and shared with Python. It holds placeholder mappings and `tool_resolutions`.
-  - the **application database** (`data/app.db`). It is migrated (25 migrations) and holds runs, execution tickets, chats, policies, the phonebook, users, aborts, and so on.
+  - the **firewall vault** (`data/firewall_vault.db`). Its schema is versioned with `PRAGMA user_version` (now **10**) and shared with Python. It holds one `placeholders` table (placeholder name → real value, scoped per user/session) and the per-session allocation counters. In-place upgrades from v5-v9 exist in `ensureVaultSchema`.
+  - the **application database** (`data/app.db`). It is migrated (**41** migrations) and holds runs, simulations, execution tickets and wallet claims, chats and traces, policies, the phonebook, users and sessions, reference origins, Autopay records, aborts, and so on.
 - **Repositories.** Typed data access for both databases.
 - **Composition root** (`container.ts`). Wires the vault, the firewall worker and the reference resolver together.
-- **Reference resolver.** Turns `<ResolvedN>` placeholders into an exact `ExecutionIntent`.
+- **Reference resolver.** Turns `<ResolvedN>` / placeholder references into an exact `ExecutionIntent` (legacy path; see 4.32).
 - **Dev CLIs** for inspecting and seeding the databases.
 
 | File | Lines | Role |
 |---|---|---|
-| [env.ts](../../core/src/config/env.ts) | 426 | Env schema (zod), `AppConfig`, `loadConfig`/`getConfig`/`setConfig`, `ConfigError` |
-| [logger.ts](../../core/src/logger/logger.ts) | 63 | pino factory with redaction; process-wide root logger |
-| [container.ts](../../core/src/container.ts) | 81 | Composition root: vault container, firewall container, reference resolver |
+| [env.ts](../../core/src/config/env.ts) | 488 | Env schema (zod), `AppConfig`, `loadConfig`/`getConfig`/`setConfig`, `ConfigError` |
+| [logger.ts](../../core/src/logger/logger.ts) | 80 | pino factory with redaction; process-wide root logger |
+| [container.ts](../../core/src/container.ts) | 85 | Composition root: vault container, firewall container, reference resolver |
 | [sqlcipher/errors.ts](../../core/src/connectors/sqlcipher/errors.ts) | 22 | `SqlCipherConnectorError` + codes |
 | [sqlcipher/index.ts](../../core/src/connectors/sqlcipher/index.ts) | 16 | Barrel |
 | [sqlcipher/keyProvider.ts](../../core/src/connectors/sqlcipher/keyProvider.ts) | 90 | OS-keyring key provider, keyring account derivation |
 | [sqlcipher/sqlcipher.connector.ts](../../core/src/connectors/sqlcipher/sqlcipher.connector.ts) | 176 | Opens one encrypted DB file safely (permissions, key, pragmas) |
-| [db/database.ts](../../core/src/db/database.ts) | 153 | Process-wide app-DB singleton + `query`/`queryOne`/`execute`/`transaction` + LRU statement cache |
+| [db/database.ts](../../core/src/db/database.ts) | 166 | Process-wide app-DB singleton + `query`/`queryOne`/`execute`/`transaction` + LRU statement cache |
 | [db/index.ts](../../core/src/db/index.ts) | 15 | Barrel |
 | [db/migrations.ts](../../core/src/db/migrations.ts) | 100 | Migration runner (`schema_migrations`), `MigrationError` |
-| [db/migrations/index.ts](../../core/src/db/migrations/index.ts) | 633 | `APP_MIGRATIONS` v1–v29 |
+| [db/migrations/index.ts](../../core/src/db/migrations/index.ts) | 1069 | `APP_MIGRATIONS` v1–v41 |
+| [db/migrations/migrate-calculator-references.ts](../../core/src/db/migrations/migrate-calculator-references.ts) | 96 | Moves legacy `calculator_references` rows into the vault (`migrateCalculatorReferencesToVault`) |
+| [db/migrations/reconcile-legacy-policy.ts](../../core/src/db/migrations/reconcile-legacy-policy.ts) | 48 | Repairs databases that recorded `name_policy_wallet_address` as v28 |
 | [across-wallet-policy.repository.ts](../../core/src/repositories/across-wallet-policy.repository.ts) | 33 | User-wide (`wallet_address='*'`) limits in `user_policy_configs` |
-| [chat-history.repository.ts](../../core/src/repositories/chat-history.repository.ts) | 100 | Delete one chat's history (+ optionally its transaction rows) |
-| [execution-tickets/execution-tickets.repository.ts](../../core/src/repositories/execution-tickets/execution-tickets.repository.ts) | 514 | Execution tickets / steps over `execution_trxn_reference` + `trxn_status` + `simulation_results` |
-| [execution-tickets/index.ts](../../core/src/repositories/execution-tickets/index.ts) | 26 | Barrel |
+| [chat-history.repository.ts](../../core/src/repositories/chat-history.repository.ts) | 105 | Delete one chat's history (+ optionally its transaction rows) |
+| [execution-tickets/execution-tickets.repository.ts](../../core/src/repositories/execution-tickets/execution-tickets.repository.ts) | 580 | Execution tickets / steps over `execution_trxn_reference` + `trxn_status` + `simulation_results` |
+| [execution-tickets/index.ts](../../core/src/repositories/execution-tickets/index.ts) | 25 | Barrel |
 | [orchestrator-runs/orchestrator-runs.repository.ts](../../core/src/repositories/orchestrator-runs/orchestrator-runs.repository.ts) | 128 | Store and read orchestrator runs (`simulation_results`) |
 | [orchestrator-runs/run-json.ts](../../core/src/repositories/orchestrator-runs/run-json.ts) | 56 | Safe JSON serialization for run columns |
 | [orchestrator-runs/index.ts](../../core/src/repositories/orchestrator-runs/index.ts) | 14 | Barrel |
 | [policy-usage.repository.ts](../../core/src/repositories/policy-usage.repository.ts) | 40 | Spending-usage interfaces + in-memory implementation |
 | [tool-aborts.repository.ts](../../core/src/repositories/tool-aborts.repository.ts) | 90 | Record and list cancelled MCP tool calls |
-| [transaction-history.repository.ts](../../core/src/repositories/transaction-history.repository.ts) | 181 | Read one user's execution history |
-| [user-policy.repository.ts](../../core/src/repositories/user-policy.repository.ts) | 33 | Per-wallet user policy JSON |
-| [vault/vault.schema.ts](../../core/src/repositories/vault/vault.schema.ts) | 166 | Create or validate the vault v5 schema |
-| [vault/vault.repository.ts](../../core/src/repositories/vault/vault.repository.ts) | 364 | `VaultRepository`: placeholder allocation, resolutions, queries |
-| [vault/vault.types.ts](../../core/src/repositories/vault/vault.types.ts) | 76 | Vault row and DTO types |
-| [vault/vault.constants.ts](../../core/src/repositories/vault/vault.constants.ts) | 55 | Categories, prefixes, table names (on-disk contract with Python) |
+| [transaction-history.repository.ts](../../core/src/repositories/transaction-history.repository.ts) | 215 | Read one user's execution history; `listRecordedApprovals` |
+| [transaction-spending.repository.ts](../../core/src/repositories/transaction-spending.repository.ts) | 92 | Confirmed native/token spending read for policy (daily/monthly/root workflow) |
+| [transaction-visualization.repository.ts](../../core/src/repositories/transaction-visualization.repository.ts) | 182 | `month` stats and `flow` graph for the history routes/WS |
+| [reference-origins.repository.ts](../../core/src/repositories/reference-origins.repository.ts) | 22 | `reference_origins` read/insert-if-absent per (user, chat, reference) |
+| [user-policy.repository.ts](../../core/src/repositories/user-policy.repository.ts) | 47 | Per-wallet user policy JSON |
+| [vault/vault.schema.ts](../../core/src/repositories/vault/vault.schema.ts) | 214 | Create, upgrade (v5→v10) or validate the vault schema |
+| [vault/vault.repository.ts](../../core/src/repositories/vault/vault.repository.ts) | 377 | `VaultRepository`: placeholder allocation, number placeholders, chat cleanup, queries |
+| [vault/vault.types.ts](../../core/src/repositories/vault/vault.types.ts) | 48 | Vault row and DTO types |
+| [vault/vault.constants.ts](../../core/src/repositories/vault/vault.constants.ts) | 52 | Categories, prefixes, table names (on-disk contract with Python) |
 | [vault/vault.errors.ts](../../core/src/repositories/vault/vault.errors.ts) | 23 | `VaultError` + codes |
 | [vault/index.ts](../../core/src/repositories/vault/index.ts) | 5 | Barrel |
-| [users/database.ts](../../core/src/users/database.ts) | 55 | `DbUserStore` (users, user_wallets) |
-| [phonebook/database.ts](../../core/src/phonebook/database.ts) | 158 | Phonebook contacts + blocked addresses |
+| [users/database.ts](../../core/src/users/database.ts) | 116 | `DbUserStore` (users, user_wallets) and `DbSessionStore` (`auth_sessions`) |
+| [phonebook/database.ts](../../core/src/phonebook/database.ts) | 181 | Phonebook contacts + blocked addresses |
 | [phonebook/index.ts](../../core/src/phonebook/index.ts) | 7 | Barrel (also re-exports the HTTP service and routes) |
-| [reference-resolver.ts](../../core/src/reference-resolver.ts) | 185 | `ReferenceResolver`, `toBaseUnits`, `Address`, `ResolutionContext` |
-| [.env.example](../../core/.env.example) | 140 | Sample env file |
+| [reference-resolver.ts](../../core/src/reference-resolver.ts) | 184 | `ReferenceResolver`, `toBaseUnits`, `Address`, `ResolutionContext` |
+| [.env.example](../../core/.env.example) | 175 | Sample env file |
 | [config/phone-book.example.json](../../core/config/phone-book.example.json) | 9 | Sample static phone book (policy) |
 | [config/user-configurables.example.json](../../core/config/user-configurables.example.json) | 20 | Sample static user policy |
-| [tsconfig.json](../../core/tsconfig.json) | 22 | Typecheck config |
+| [tsconfig.json](../../core/tsconfig.json) | 21 | Typecheck config |
 | [tsconfig.build.json](../../core/tsconfig.build.json) | 11 | Build config (emit to `dist/`) |
-| [package.json](../../core/package.json) | 54 | Package metadata and npm scripts |
-| [scripts/query-vault.ts](../../core/scripts/query-vault.ts) | 117 | CLI: inspect the vault or the app DB (read-only) |
-| [scripts/seed-dev-data.ts](../../core/scripts/seed-dev-data.ts) | 72 | CLI: seed `contract_references` / `calculator_references` |
+| [package.json](../../core/package.json) | 58 | Package metadata and npm scripts |
+| [scripts/query-vault.ts](../../core/scripts/query-vault.ts) | 101 | CLI: inspect the vault or the app DB (read-only) |
+| [scripts/seed-dev-data.ts](../../core/scripts/seed-dev-data.ts) | 94 | CLI: seed `contract_references` / `calculator_references` |
 | [scripts/seed-test-placeholders.ts](../../core/scripts/seed-test-placeholders.ts) | 68 | CLI: seed `<Placeholder_NumberN>` rows in the vault |
 | [scripts/list-aborts.ts](../../core/scripts/list-aborts.ts) | 72 | CLI: list `tool_aborts` |
-| Root stray: [reference-resolver.ts](../../reference-resolver.ts) | 185 | Byte-identical copy of `core/src/reference-resolver.ts` (see §9) |
-| Root stray: [auth.ts](../../auth.ts) | 173 | Older version of `core/src/auth.ts` (see §9) |
 
 Tests are listed in §8.
 
@@ -222,14 +227,13 @@ Side effects: none (pure). Throws `ConfigError`.
 
 ### 4.2 `logger/logger.ts`
 
-- **`REDACT_PATHS`**: `prompt`, `sanitized_prompt`, `sanitizedPrompt`, `placeholder_value`, `normalized_value`, `key`, each also as `*.<name>`. They are censored to `'[REDACTED]'`.
+- **`REDACT_PATHS`** (censor `'[REDACTED]'`), each at depth 0 and as `*.<name>` (one nesting level only): `prompt`, `sanitized_prompt`, `sanitizedPrompt`, `placeholder_value`, `normalized_value`, `key`, and the Autopay additions `privateKey`, `secret`, `authMac`, `signature`, `wrappedDek`, `passphrase`, `autopaySessionId`, `sessionToken`. Anything nested two or more levels deep, or under other key names (`token`, `password`, `loginToken`, `text`, `value`, `address`), is **not** redacted.
 - **`interface LoggerOptions`**: `service?: string` (default `'core'`) and `fd?: 1|2` (default `config.fd`).
 - **`createLogger(config: AppConfig['log'], options?): Logger`**: builds pino with `level`, `base:{service}`, ISO timestamps and redaction.
-  - When `config.pretty`, it uses the `pino-pretty` transport (destination fd, colorize, `SYS:HH:MM:ss.l`, ignoring pid/hostname). This needs the `pino-pretty` devDependency and runs a worker thread.
-  - Otherwise it uses `pino.destination({fd, sync:false})` (asynchronous writes, so callers `flush()` before exiting).
-- **`getLogger(): Logger`**: a lazy process-wide root built from `getConfig().log`. Can throw `ConfigError` through `getConfig`.
-- **`setLogger(logger | null)`**: replaces or clears the root.
-- Re-exports `type Logger` from pino.
+  - When `config.pretty`, it uses the `pino-pretty` transport (destination fd, colorize, `SYS:HH:MM:ss.l`, ignoring pid/hostname).
+  - Otherwise it uses `pino.destination({fd, sync:false})` (asynchronous writes).
+- **`getLogger(): Logger`**: lazy process-wide root built from `getConfig().log`. **`setLogger(logger | null)`** replaces or clears it.
+- Default destination is stderr (`LOG_DESTINATION=stderr`) because stdio MCP servers reserve stdout.
 
 ### 4.3 `container.ts`
 
@@ -387,15 +391,24 @@ A barrel. It re-exports the `database.ts` API, `MigrationError`, `runMigrations`
 | 23 | `create_phonebook_blocked` | `phonebook_blocked(PK(user_id, wallet_id, blocked_address), name default '')` + index `phonebook_blocked_lookup` |
 | 24 | `refactor_execution_tables_and_simulation_results` | Renames `orchestrator_runs` to `simulation_results`; creates `trxn_status` and `execution_trxn_reference`; copies `execution_ticket_steps ⨝ execution_tickets` rows into both (`trxn_status.id = ticket_id||':'||step_index`, `to_address = t.account_address`, `value='0'`, `asset_symbol='ETH'`); drops `execution_results`, `execution_ticket_steps`, `execution_tickets` |
 | 25 | `scope_calculator_references` | `calculator_references.user_id`, `.session_id` + index `calculator_references_scope`. Older rows keep NULL and become unreadable by the tool |
-| 26 | `create_auth_sessions` | Stores authenticated sessions |
-| 27 | `calculator_references_unique_per_chat` | Scopes calculator placeholder names to user and chat |
-| 28 | `execution_ticket_snapshots` | Stores the wallet handoff snapshot for a prepared execution |
-| 29 | `name_policy_wallet_address` | Renames `user_policy_configs.wallet_id` to `wallet_address`, preserving existing rows |
+| 26 | `create_auth_sessions` | `auth_sessions(token PK, session_id, user_id FK, address, account_type, chain_id, actor, expires_at, created_at)` + 3 indexes. **The raw bearer token is the primary key** |
+| 27 | `calculator_references_unique_per_chat` | Scopes calculator placeholder names to (user, chat); rebuilds the table |
+| 28 | `execution_ticket_snapshots` | `execution_ticket_snapshots(execution_id PK FK simulation_results ON DELETE CASCADE, snapshot_json ✓)` |
+| 29 | `name_policy_wallet_address` | Renames `user_policy_configs.wallet_id` to `wallet_address`, preserving rows |
+| 30 | `drop_calculator_references` | Drops `calculator_references` (numbers now live in the vault `placeholders` table) |
+| 31 | `contract_references_chain_scoped` | `contract_references` gains nullable `chain_id`, unique `(name, COALESCE(chain_id,-1))`; legacy rows get NULL |
+| 32 | `trxn_status_claiming` | Rebuilds `trxn_status`/`execution_trxn_reference`; adds status `claiming` |
+| 33 | `execution_step_attempt` | Rebuilds again: adds status `signing` (old `claiming` → `signing`) and `trxn_status.attempt_id` |
+| 34 | `autopay` | `autopay_wallets`, `autopay_sessions`, `autopay_executions`, `autopay_ledger` (append-only triggers), `autopay_results`, `autopay_audit` (append-only triggers). See [autopay.md](autopay.md) |
+| 35 | `chat_advanced_trace` | `users.advanced_mode_enabled`, `agent_messages.turn_id`, `chat_trace_events(user_id FK, chat_session_id FK ON DELETE CASCADE, turn_id, kind, payload_json ✓, created_at)` |
+| 36 | `chat_session_title` | `agent_sessions.title` (chat rename) |
+| 37 | `confirmed_token_spending` | `trxn_status.token_spending_json` (receipt-derived token spending evidence; NULL = never captured, not backfilled) |
+| 38 | `transaction_intent_review` | `transaction_attempts` (snapshot, review, policy fingerprint, `simulation_id` UNIQUE FK `ON DELETE CASCADE`, `UNIQUE(task_id, attempt_number)`) and `reference_origins(PK(user_id, session_id, reference), origin_json ✓)` |
+| 39 | `transaction_wallet_progress` | Rebuilds the execution tables: `trxn_status` gains status `skipped`; ticket status gains `partially_succeeded`; creates `execution_wallet_claims(PK(chain_id, wallet_address), UNIQUE(execution_id, step_index), claim_id UNIQUE, FK ON DELETE CASCADE)` and back-fills live claims |
+| 40 | `planned_workflows` | `agent_runs.workflow_json`, `agent_steps.runtime_json`, `transaction_attempts.root_run_id` (FK agent_runs) + indexes |
+| 41 | `unbounded_transaction_batches` | Replaces `CHECK(step_index BETWEEN 1 AND 10)` with `1..9007199254740991` on `execution_trxn_reference`; rebuilds claims in the same pass so the FK does not cascade-delete live claims |
 
-Databases that recorded `name_policy_wallet_address` as version 28 in an earlier
-local build are reconciled at startup after checking their schema. The reconciliation
-creates the missing ticket snapshot table and records the canonical 28/29 names in
-one transaction.
+Migrations 32, 33, 39 and 41 rebuild tables by copying through temp/backup tables with foreign keys involved; they are the riskiest to re-run or reorder. Databases that recorded `name_policy_wallet_address` as version 28 in an earlier local build are reconciled at startup after checking their schema (`reconcileLegacyPolicyMigration28`), which creates the missing ticket snapshot table and records the canonical 28/29 names in one transaction. The runner refuses a DB newer than the code (`DB_NEWER_THAN_CODE`) and a name mismatch (`MIGRATION_NAME_MISMATCH`).
 
 The resulting schema is in §5.1.
 
@@ -546,92 +559,48 @@ A barrel: the six run functions, their types, `MAX_RUN_JSON_LENGTH`, `RunJsonErr
 
 ### 4.23 `repositories/vault/vault.constants.ts`
 
-The on-disk contract shared with Python (`input_guardrails.core.enums`, `adapters/storage/sqlite_vault.py`).
+The on-disk contract shared with Python.
 
-- `VAULT_SCHEMA_VERSION = 5`.
-- `SOURCES = ['USER','EXTERNAL']`, type `Source`.
-- `CATEGORIES = ['ethereum_name','contact_name','phone_number','email_id','public_address','transaction_hash','number']`, type `Category`.
-- `PLACEHOLDER_PREFIX`: `Placeholder_Eth_name`, `Placeholder_Contact_name`, `Placeholder_Phone_number`, `Placeholder_Email_id`, `Placeholder_Public_address`, `Placeholder_Transaction_hash`, `Placeholder_Number`.
-- Tables: `WEB3_TABLE='web3_placeholders'`, `PERSONAL_TABLE='personal_placeholders'`, `COUNTER_TABLE='session_placeholder_counters'`, `RESOLUTION_TABLE='tool_resolutions'`.
-- `MAPPING_TABLES` (the first two) and `VAULT_TABLES` (all four), with types `MappingTable` and `VaultTable`.
-- `WEB3_CATEGORIES = [ethereum_name, public_address, transaction_hash]`, `PERSONAL_CATEGORIES = [number, phone_number, contact_name, email_id]`.
-- **`tableFor(category): MappingTable`**: web3 or personal.
+- `VAULT_SCHEMA_VERSION = 10`.
+- `SOURCES = ['USER','EXTERNAL']`.
+- `CATEGORIES = ['ethereum_name','contact_name','person_name','phone_number','email_id','public_address','unclassified_value','transaction_hash','number']`.
+- `PLACEHOLDER_PREFIX`: `Placeholder_Eth_name`, `PlaceholderContactName`, `PlaceholderName`, `Placeholder_Phone_number`, `Placeholder_Email_id`, `Placeholder_Public_address`, `Placeholder_Unclassified_Value`, `Placeholder_Transaction_hash`, `Placeholder_Number`. Names look like `<Placeholder_Public_address3>`.
+- Tables: `PLACEHOLDER_TABLE='placeholders'`, `COUNTER_TABLE='session_placeholder_counters'`; `VAULT_TABLES` is both.
+- `categoryForPlaceholder(name)`: maps a name back to its category (legacy `<ResolvedN>` → `public_address`; `<Placeholder_Contact_nameN>` and `<Placeholder_NameN>` → `contact_name`). Unknown → throws `PLACEHOLDER_FORMAT_INVALID`.
 
 ### 4.24 `repositories/vault/vault.errors.ts`
 
-- `VaultErrorCode`: `VAULT_SCHEMA_UNSUPPORTED | VAULT_INDEX_INVALID | DUPLICATE_MAPPING_IDENTITY | MAPPING_SCOPE_MISMATCH | INVALID_MAPPING_IDENTITY | PLACEHOLDER_FORMAT_INVALID | PLACEHOLDER_COUNTER_INVALID | PLACEHOLDER_STORAGE_FAILED | RESOLUTION_STORAGE_FAILED | VAULT_QUERY_FAILED | VAULT_QUERY_NOT_READONLY`.
-- `class VaultError extends Error {code}`: the message is the code. The codes match the Python vault so the worker can surface them as reason codes.
+- `VaultErrorCode`: `VAULT_SCHEMA_UNSUPPORTED | VAULT_INDEX_INVALID | DUPLICATE_MAPPING_IDENTITY | MAPPING_SCOPE_MISMATCH | INVALID_MAPPING_IDENTITY | PLACEHOLDER_FORMAT_INVALID | PLACEHOLDER_COUNTER_INVALID | PLACEHOLDER_STORAGE_FAILED | VAULT_QUERY_FAILED | VAULT_QUERY_NOT_READONLY` (and related). `class VaultError extends Error {code}`: the message is the code.
 
 ### 4.25 `repositories/vault/vault.types.ts`
 
 | Type | Fields |
 |---|---|
-| `MappingIdentity` | `userId, sessionId, promptId, source, category, normalizedValue` |
-| `ResolvedMapping` | `placeholderName, placeholderValue, createdAt` (unix seconds REAL), `reused` |
-| `MappingRow` | `table, id, user_id, session_id, prompt_id, source, placeholder_name, placeholder_value, tag, created_at` |
-| `ResolutionRow` | `id, user_id, session_id, source, source_placeholder, resolved_placeholder, resolved_value, tag, resolver, created_at` |
-| `MappingFilter` | `table?, userId?, sessionId?, promptId?, limit` |
-| `ResolutionFilter` | `userId?, sessionId?, limit` |
-| `NewResolution` | `sourcePlaceholder, tag, resolvedValue, resolver` |
+| `MappingIdentity` | `userId, sessionId, promptId, source, category, normalizedValue, walletAddress?` |
+| `ResolvedMapping` | `placeholderName, placeholderValue, createdAt` (unix seconds, not a column), `reused` (always false now) |
+| `MappingRow` | `table, id (rowid), user_id, session_id, wallet_address|null, source, placeholder_name, placeholder_value, tag` (tag derived from the name) |
+| `MappingFilter` | `table?, userId?, sessionId?, walletAddress?, limit` |
 | `ResolutionScope` | `userId, sessionId, source` |
 
 ### 4.26 `repositories/vault/vault.schema.ts`
 
-- Column lists: `MAPPING_COLUMNS`, `COUNTER_COLUMNS`, `RESOLUTION_COLUMNS`.
-- `allowed(categories)`: sorted, single-quoted, comma-joined list for a CHECK clause (same as Python `_allowed`).
-- `mappingTableDdl(table, categories)`, `counterTableDdl()`, `resolutionTableDdl()`: DDL text (§5.2).
-- `listTables(db)`: a set of non-`sqlite_*` table names. `sameSet(a,b)`: set equality.
-- `uniqueIndexes(db, table)`: the column lists of unique indexes, from `PRAGMA index_list` and `index_info` (index names are quoted).
-- `hasIndex(indexes, expected)`: an exact ordered match.
-- **`validate(db)`**:
-  - Each mapping table must have exactly `MAPPING_COLUMNS`, else `VAULT_SCHEMA_UNSUPPORTED`. It must have unique indexes `(user_id,session_id,source,tag,placeholder_name)` and `(user_id,session_id,prompt_id,source,tag,placeholder_value)`, else `VAULT_INDEX_INVALID`.
-  - The counter table must have exactly its columns and a unique index `(user_id,session_id,source,tag)`.
-  - The resolution table must have exactly its columns and unique indexes `(user_id,session_id,source,source_placeholder)` and `(…,resolved_placeholder)`.
-- **`ensureVaultSchema(db, logger, {readonly})`**:
-  - Runs inside `BEGIN IMMEDIATE` when writable, or without a transaction when read-only.
-  - An empty DB opened writable gets all four tables created, `user_version=5` set, and is validated.
-  - Otherwise the table set must equal `VAULT_TABLES` and `user_version` must be 5, or it throws `VAULT_SCHEMA_UNSUPPORTED` (logged). Then it validates.
-  - It never migrates.
+- Tables (current):
+  - `placeholders(user_id, session_id, wallet_address NULL, source CHECK USER/EXTERNAL, placeholder, value, PRIMARY KEY(user_id, session_id, placeholder))`, all text `COLLATE BINARY`.
+  - `session_placeholder_counters(user_id, session_id, tag CHECK(category), next_index CHECK>0, PRIMARY KEY(user_id, session_id, tag))`. The counter is **not** keyed by source: USER and EXTERNAL text in one chat share a counter, so names are unique per chat.
+- `validate(db)` checks exact column sets and the two unique indexes (`VAULT_SCHEMA_UNSUPPORTED` / `VAULT_INDEX_INVALID`).
+- `ensureVaultSchema(db, logger, {readonly})`: runs in `BEGIN IMMEDIATE` when writable. An empty writable DB is created at v10. Writable upgrades run in order: v5 (two tables + resolutions) → v6 (single `placeholders` table; ambiguous collisions abort with `VAULT_SCHEMA_UNSUPPORTED` rather than dropping data) → v8 (merge `tool_resolutions` into `placeholders`, add `wallet_address`) → v9/v10 (counter table rebuilds with person/unclassified categories). Anything else that is not exactly v10 with exactly these two tables throws `VAULT_SCHEMA_UNSUPPORTED`. A read-only open never migrates.
 
 ### 4.27 `repositories/vault/vault.repository.ts`
 
-**`class VaultRepository`**
-- `constructor(db, logger)`. If `!db.readonly`, it prepares per-mapping-table `findByValue` and `insert` statements plus the counter get, insert and update statements. Read-only instances have none of them.
-
-**Allocation**
-- **`resolveMappings(identities): ResolvedMapping[]`**:
-  - An empty input returns `[]`.
-  - Runs `#validateIdentities` and stamps `now = Date.now()/1000`.
-  - Runs `#resolveOne` per identity inside one IMMEDIATE transaction and returns results in input order.
-  - A `VaultError` is rethrown after logging `{code}`. Any other error is logged and becomes `PLACEHOLDER_STORAGE_FAILED` (rolled back).
-  - Logs a summary: `promptId`, `total`, `allocated`, `reused`, `byCategory`, `durationMs`. No values are logged.
-- **`#resolveOne(identity, now)`**:
-  - Missing statements (read-only DB) throw `PLACEHOLDER_STORAGE_FAILED`.
-  - If the same `(user, session, prompt, source, tag, value)` exists, it is returned with `reused:true`.
-  - Otherwise the counter is read. With no row, `index=1` and a counter row is inserted with `next_index=2`. With a row, `index=next_index` (an index below 1 throws `PLACEHOLDER_COUNTER_INVALID`) and `next_index` is set to `index+1`.
-  - Inserts the mapping `<${PREFIX}${index}>` and returns `reused:false`.
-  - Reuse is scoped per prompt. A new prompt in the same session gets a new index for the same value.
-- **`#validateIdentities(ids)`**:
-  - Each id needs non-blank string `userId`, `sessionId` and `promptId`, a string `normalizedValue`, a valid source and a valid category, else `INVALID_MAPPING_IDENTITY`.
-  - A duplicate full identity throws `DUPLICATE_MAPPING_IDENTITY`.
-  - More than one `(user, session, prompt, source)` scope in a call throws `MAPPING_SCOPE_MISMATCH`.
-
-**Queries**
-- **`listMappings({table?, userId?, sessionId?, promptId?, limit})`**: per table, `WHERE` from the given filters, `ORDER BY created_at, id LIMIT ?`. Results are merged, re-sorted and sliced to `limit`. Each row is tagged with its `table`.
-- **`listResolutions({userId?, sessionId?, limit})`**: `tool_resolutions` ordered by `created_at, id`.
-- **`findResolutions(scope, names)`**: names are deduplicated (empty returns `[]`, more than 512 throws `VAULT_QUERY_FAILED`). Exact `user/session/source` match with `resolved_placeholder IN (…)`, ordered by id. Satisfies `ResolutionLookup`.
-- **`findMappingsByName(scope, names)`**: the same limits, over both mapping tables by `placeholder_name`.
-- **`recordResolutions(scope, entries): ResolutionRow[]`**:
-  - An empty input returns `[]`; more than 512 entries throws `RESOLUTION_STORAGE_FAILED`.
-  - In one IMMEDIATE transaction it computes `max N` from `substr(resolved_placeholder, 10, len-10)`, which parses `<ResolvedN>`, scoped to user, session and source.
-  - For each entry, an existing `(scope, source_placeholder)` row is returned as is (idempotent). Otherwise it inserts `<Resolved${next++}>` with `created_at = Date.now()/1000` and returns the re-selected row.
-  - Any error is logged and becomes `RESOLUTION_STORAGE_FAILED`.
-- **`countRows(): Record<VaultTable, number>`**.
-- **`queryReadOnly(sql, params=[])`**: prepare (failure → `VAULT_QUERY_FAILED`). The statement must be `readonly && reader`, else `VAULT_QUERY_NOT_READONLY`. Then `all` (failure → `VAULT_QUERY_FAILED`).
-- `#query(sql, params)`: prepare and `all`. Errors become `VAULT_QUERY_FAILED`.
-- **`whereClause(filters)`** (module function): builds `col=?` conjunctions for defined values. Column names come only from code.
-
-Table names are only ever interpolated from constants. Every value is a bound parameter.
+**`class VaultRepository`** (writable instances prepare insert/counter statements; read-only ones have none).
+- **`resolveMappings(identities)`**: validates (non-blank ids, valid source/category/optional `walletAddress`, no duplicates, exactly one `(user, session, prompt, source, wallet)` scope per call), then in one IMMEDIATE transaction allocates a new name per identity from the durable counter and inserts it. **There is no value reuse**: the table has no prompt id, so the same value in a retry or later prompt gets a new name. `wallet_address` is stored lowercase for USER rows and forced to NULL for EXTERNAL rows. The summary log carries counts only, never values.
+- **`reserveIndex(scope, category)`**: takes the next index without storing a mapping (a gap if the caller fails afterwards).
+- **`addPhonebookAddress(scope, walletAddress, address)`**: allocates a `public_address` name and stores the lowercased phonebook address (USER only; both must be 20-byte hex).
+- **`saveNumberPlaceholder(scope, value)`**: allocates `<Placeholder_NumberN>` and stores the value (used by `reference_calculator` and `to_base_units`).
+- **`importPlaceholders(rows)`**: idempotent import of legacy `<Placeholder_NumberN>` USER rows (used by `migrateCalculatorReferencesToVault`); bumps the counter to at least N+1.
+- **`deleteChatMappings(userId, sessionId)`**: deletes the chat's placeholders and counters in one transaction (called by chat deletion).
+- **`listMappings({table?, userId?, sessionId?, walletAddress?, limit})`**, ordered by rowid; **`findMappingsByName(scope, names)`** (≤512 names, exact user/session/**source**); **`countRows()`**; **`queryReadOnly(sql, params)`** (must be a read-only statement, else `VAULT_QUERY_NOT_READONLY`).
+- Table names come only from constants; every value is a bound parameter.
 
 ### 4.28 `repositories/vault/index.ts`
 
@@ -651,23 +620,36 @@ Re-exports the constants, `VaultError`/`VaultErrorCode`, `ensureVaultSchema`, `V
 
 The caller supplies the address case. `auth.ts` passes lowercase addresses.
 
+**`class DbSessionStore implements SessionStore`** (interface in `auth.ts`; table `auth_sessions`, migration 26)
+
+| Method | Behaviour |
+|---|---|
+| `save(token, session)` | `INSERT OR REPLACE` with the **raw bearer token as primary key** plus `session_id` (= `authSessionId`), `user_id`, `address`, `account_type`, `chain_id`, `actor`, `expires_at`, `created_at` |
+| `get(token)` | Row → `Session` or `undefined` |
+| `delete(token)` / `deleteBySessionId(authSessionId)` | Revoke one token / every token of a login session (user and agent tokens) |
+| `sweep(now, graceMs)` | `DELETE WHERE expires_at + grace <= now` |
+
+Because the token is stored unhashed, any reader of the app DB can replay it (see §9).
+
 ### 4.30 `phonebook/database.ts`
 
-Types: `PhonebookContact {name; address; createdAt; updatedAt}`, `ContactInput {name; address}`, `BlockedContactEntry {userId; walletId; blockedAddress; name}`, `BlockContactInput {blockedAddress; name?}`.
+Types: `PhonebookContact {name; address; createdAt; updatedAt}`, `ContactInput {name; address}`, `BlockedContactEntry {userId; walletId; blockedAddress; name}`, `BlockContactInput {blockedAddress; name?}`. Details and scoping rules: [phonebook-and-references.md](phonebook-and-references.md).
+
+Name normalization (`normalizeName`): NFKC + lowercase; whitespace is rejected (`INVALID_CONTACT_NAME`) for new writes but tolerated when matching legacy rows (`allowLegacyWhitespace`).
 
 | Function | Behaviour |
 |---|---|
 | `listContacts(userId)` | All contacts ordered by name |
-| `getContact(userId, name)` | One contact or `undefined`. Name match is exact (case-sensitive, BINARY) |
-| `addContact(userId, input, now?) : boolean` | `INSERT … ON CONFLICT(user_id,name) DO NOTHING`. False if the name exists |
-| `updateContact(userId, input, now?) : boolean` | Updates address and `updated_at`. False if missing |
-| `deleteContact(userId, name) : boolean` | False if missing |
+| `getContact(userId, name)` | Compares the normalized name against every row of the user (JS side, since SQLite `lower` is ASCII-only). **Returns `undefined` if two legacy rows normalize to the same name**, never picking one |
+| `addContact(userId, input, now?) : boolean` | Stores the normalized name and the lowercased address; false if any row already normalizes to that name |
+| `updateContact(userId, input, now?) : boolean` | Resolves the contact as above, updates the lowercased address |
+| `deleteContact(userId, name) : boolean` | Exact-spelling match first (so one of two ambiguous legacy rows can be removed), else the normalized match |
 | `listBlockedContacts(userId, walletId)` | Rows where `wallet_id IN (lower(walletId), '*')`, ordered by name then address |
-| `blockContact(userId, walletId, input) : BlockedContactEntry` | Lowercases address and wallet, trims the name (default `''`), upserts and updates the name on conflict. Returns the normalized entry |
+| `blockContact(userId, walletId, input) : BlockedContactEntry` | Lowercases address and wallet; a non-empty name must be unique per (user, wallet) among other addresses, else throws `BLOCKED_NAME_EXISTS`; upsert updates the name |
 | `unblockContact(userId, walletId, address) : boolean` | Deletes an exact `(user, lower wallet, lower address)` row. A `'*'` block is removed only when `walletId='*'` is passed |
 | `isContactBlocked(userId, walletId, address) : boolean` | `count(*)` over `wallet_id IN (wallet, '*')` |
 
-Contact addresses are stored exactly as given; validation happens in the HTTP service. Blocked addresses are lowercased.
+Contacts are scoped by user only (not wallet); blocked entries by (user, wallet or `'*'`). The vault copy of a contact address is created at resolve time (`addPhonebookAddress`), so later phonebook edits do not change placeholders already issued in a chat.
 
 ### 4.31 `phonebook/index.ts`
 
@@ -675,48 +657,13 @@ Contact addresses are stored exactly as given; validation happens in the HTTP se
 
 ### 4.32 `reference-resolver.ts`
 
-**Types**
-- `Address = \`0x${string}\``.
-- `ReferenceResolverErrorCode` (14 codes, §7) and `class ReferenceResolverError {code}`.
-- `TokenConfig`: `chainId → UPPERCASE symbol → {address, decimals}`. Trusted config.
-- `ResolutionLookup { findResolutions(scope, names): rows | Promise<rows> }`.
-- `ExecutionStep`: `{kind:'native_transfer'; to; value; data:'0x'}` | `{kind:'erc20_transfer'; to: token; value:'0'; data}`.
-- `ExecutionIntent {version:'1'; requestId; chainId; account; steps}`. Mirrors `execution-intent.schema.json` v1.
-- `ResolutionContext`: inferred from `contextSchema`.
+Legacy deterministic resolver for `{native_transfer|erc20_transfer}` requests built from saved references. **Nothing in the production chat path calls it** (`createReferenceResolver` in container.ts has no caller; tests only). The current flow builds transactions with the `build_txn` / `build_smart_txn` / `swap_tokens` tools instead. Kept facts:
 
-**Schemas**
-- `reference`: `/^<Resolved[1-9]\d{0,8}>$/`.
-- `requestSchema` (strict): `chainId` int 1..MAX_SAFE, and `steps` (1..10) as a discriminated union:
-  - `native_transfer{to, amount}`
-  - `erc20_transfer{token /^[A-Za-z0-9.$_+-]{1,11}$/, to, amount}`
-
-  All `to` and `amount` values must be `<ResolvedN>`.
-- `contextSchema` (strict): `userId`/`sessionId` trimmed 1..1024, `chainId`, `source ∈ SOURCES`, `account{type ∈ eoa|simple|kernel, address /^0x[0-9a-fA-F]{40}$/ → lowercased}`.
-- Category sets: `RECIPIENT_CATEGORIES = {ethereum_name, contact_name, public_address}`, `AMOUNT_CATEGORIES = {number}`. `MAX_UINT256 = 2^256-1`.
-
-**`class ReferenceResolver(lookup, tokens)`**
-- **`async resolve(request, context): Promise<ExecutionIntent>`**:
-  1. Parses the context (`INVALID_CONTEXT`) and the request (`INVALID_REQUEST`).
-  2. Request `chainId` ≠ context `chainId` throws `CHAIN_MISMATCH`.
-  3. Collects the unique names and calls `lookup.findResolutions({userId, sessionId, source}, names)`. A throw becomes `REFERENCE_LOOKUP_FAILED`.
-  4. Two rows with the same `resolved_placeholder` throw `REFERENCE_AMBIGUOUS`.
-  5. Builds each step with `#buildStep`.
-  6. `requestId = requestIdFor(...)`.
-- **`#buildStep(chainId, step, resolved)`**:
-  - Recipient: `pick(to, RECIPIENT_CATEGORIES)`, then `toRecipient`.
-  - Amount: `pick(amount, AMOUNT_CATEGORIES)`.
-  - Native: `value = toBaseUnits(amount, 18)`.
-  - ERC-20: token from `tokens[chainId][UPPER(token)]` (else `TOKEN_NOT_SUPPORTED`). `data = 0xa9059cbb ‖ pad64(recipient) ‖ pad64(hex(amount×10^decimals))`, `to = lower(token.address)`, `value='0'`.
-
-**Functions**
-- **`toBaseUnits(amount: string, decimals): bigint`** (exported):
-  - Only `/^(0|[1-9]\d*)(\.\d+)?$/` is accepted, else `AMOUNT_INVALID`.
-  - Trailing fractional zeros are stripped. More fractional digits than `decimals` throws `AMOUNT_PRECISION_EXCEEDED`.
-  - Zero throws `AMOUNT_NOT_POSITIVE`; a value above uint256 throws `AMOUNT_OUT_OF_RANGE`.
-- **`requestIdFor(ctx, chainId, steps)`**: SHA-256 of `JSON.stringify([userId, sessionId, source, account, chainId, steps])`, formatted as a UUIDv8 (version nibble `8`, variant `8–b`). Deterministic per session and transaction.
-- `parse(schema, value, code)`: `safeParse`, throwing a `ReferenceResolverError(code, {cause: zodError})`.
-- `pick(resolved, name, allowed)`: a missing name throws `REFERENCE_NOT_FOUND`; a tag not in `allowed` throws `REFERENCE_CATEGORY_MISMATCH`.
-- `toRecipient(value)`: a non-address throws `RESOLVED_VALUE_INVALID`; the zero address throws `RECIPIENT_ZERO_ADDRESS`. Returns the lowercased address.
+- `ResolutionLookup { findMappingsByName(scope, names) }` (VaultRepository satisfies it; `findResolutions` no longer exists).
+- `reference` accepts `<Placeholder_Public_address N>`, `<Placeholder_Number N>` or legacy `<Resolved N>` only; `requestSchema` requires ≥1 step (the old max of 10 is gone); `contextSchema` strict (`userId`, `sessionId`, `chainId`, `source`, `account{type, address→lowercase}`).
+- `resolve(request, context)`: parse, `CHAIN_MISMATCH` if the request chain ≠ the session chain, lookup by name scoped to `(user, session, source)`, `REFERENCE_AMBIGUOUS` if a name resolves twice, `pick` enforces categories (recipient ∈ ethereum_name/contact_name/public_address, amount = number), `toRecipient` rejects non-addresses and the zero address, `toBaseUnits(amount, decimals)` is exact string/bigint math (`AMOUNT_INVALID`, `AMOUNT_PRECISION_EXCEEDED`, `AMOUNT_NOT_POSITIVE`, `AMOUNT_OUT_OF_RANGE`), ERC-20 calldata `0xa9059cbb‖pad(to)‖pad(amount)`.
+- `requestIdFor(ctx, chainId, steps)`: SHA-256 of the canonical JSON as a UUIDv8; same session and transaction give the same id.
+- `Address`, `ResolutionContext` and `toBaseUnits` are still imported elsewhere (auth, MCP tools).
 
 ### 4.33 Config, sample, and build files
 
@@ -787,7 +734,7 @@ Dependencies relevant to this module: `better-sqlite3-multiple-ciphers ^13.1.1`,
 
 ## 5. Protocols & data formats
 
-### 5.1 App DB (`core/data/app.db`, SQLCipher): final schema after v25
+### 5.1 App DB (`core/data/app.db`, SQLCipher): schema after v41
 
 `schema_migrations(version INTEGER PK, name TEXT NOT NULL, applied_at INTEGER NOT NULL)`.
 
@@ -796,7 +743,6 @@ All timestamps are unix **milliseconds** unless noted. ✓ marks a `CHECK(json_v
 | Table | Columns (type, constraints) | Keys / indexes | Writers → readers |
 |---|---|---|---|
 | `contract_references` | `name TEXT PK`, `address TEXT NN`, `created_at INT NN` | PK | `seed-dev-data` → `tools/contract_reference.ts` |
-| `calculator_references` | `name TEXT PK`, `value REAL NN`, `created_at INT NN`, `user_id TEXT`, `session_id TEXT` | PK(name); `calculator_references_scope(user_id, session_id)` | `mcp_tools/reference_calculator.ts`, `seed-dev-data` |
 | `simulation_results` (was `orchestrator_runs`) | `id TEXT PK` (runId), `user_id NN`, `session_id NN`, `request_id NN`, `status NN`, `intent_hash`, `raw_json NN ✓`, `final_json NN ✓`, `created_at INT NN` | `orchestrator_runs_user(user_id, created_at DESC)`, `orchestrator_runs_request(request_id)` (index names kept from before the rename) | orchestrator-runs repo → execution-tickets, transaction-history, MCP `simulation_result` |
 | `agent_sessions` | `id TEXT PK`, `created_at INT NN`, `updated_at INT NN`, `user_id TEXT` | `agent_sessions_user(user_id)` | agents/openai-sdk core-db-store, `chat/chat-sessions.ts` → chat-history |
 | `agent_runs` | `id PK`, `session_id NN FK agent_sessions`, `user_message NN`, `status NN CHECK(running/waiting/completed/failed/cancelled/expired)`, `plan_json`, `final_answer`, `error`, `started_at INT NN`, `finished_at INT`, `pending_kind CHECK(NULL/planner_question/executor_question)`, `pending_step_id`, `pending_question`, `waiting_since INT`, `questions_asked INT NN DEFAULT 0`, `reask_count INT NN DEFAULT 0`, `clarifications_json NN DEFAULT '[]' ✓`, `firewall_verdict CHECK(NULL/ALLOW/SUSPICIOUS)`, `firewall_trace_id` | `agent_runs_session(session_id, started_at)` | agents runtime |
@@ -810,8 +756,18 @@ All timestamps are unix **milliseconds** unless noted. ✓ marks a `CHECK(json_v
 | `phonebook_blocked` | `user_id NN`, `wallet_id NN` (lowercase or `'*'`), `blocked_address NN` (lowercase), `name NN DEFAULT ''` | PK(user_id, wallet_id, blocked_address); `phonebook_blocked_lookup(user_id, wallet_id)` | phonebook |
 | `users` | `user_id TEXT PK` (UUID), `username NN UNIQUE` (normalized lowercase by auth), `password_hash NN` (`scrypt$salt$hash`), `created_at NN` | PK, UNIQUE | `DbUserStore` |
 | `user_wallets` | `address TEXT PK`, `user_id NN FK users`, `created_at NN` | `user_wallets_user(user_id)` | `DbUserStore` |
+| `auth_sessions` | `token TEXT PK` (raw bearer token), `session_id NN`, `user_id NN FK users`, `address NN`, `account_type NN`, `chain_id NN`, `actor NN` (`user`/`agent`), `expires_at NN`, `created_at NN` | indexes on `user_id`, `session_id`, `expires_at` | `DbSessionStore` |
+| `contract_references` | `name NN`, `chain_id INT NULL`, `address NN`, `created_at NN` | UNIQUE `(name, COALESCE(chain_id,-1))` | `seed-dev-data` → `mcp_tools/contract_reference.ts` |
+| `execution_ticket_snapshots` | `execution_id PK FK simulation_results ON DELETE CASCADE`, `snapshot_json NN ✓` | PK | orchestrator/execution → reviewed execution |
+| `execution_wallet_claims` | `chain_id`, `wallet_address`, `execution_id`, `step_index`, `request_id`, `claim_id UNIQUE`, `created_at`; FK `(execution_id, step_index)` → `execution_trxn_reference ON DELETE CASCADE` | `PK(chain_id, wallet_address)` (one live claim per wallet and chain), `UNIQUE(execution_id, step_index)` | execution service (v39) |
+| `transaction_attempts` | `id PK`, `task_id`, `user_id`, `session_id`, `wallet_address`, `chain_id`, `attempt_number`, `correction_count`, `status`, `snapshot_json ✓`, `simulation_id UNIQUE FK simulation_results ON DELETE CASCADE`, `review_json ✓`, `policy_fingerprint`, `root_run_id FK agent_runs` (v40), `created_at`, `updated_at` | `UNIQUE(task_id, attempt_number)`, `transaction_attempts_scope`, `transaction_attempts_root` | reviewed-execution / intent-review |
+| `reference_origins` | `user_id`, `session_id`, `reference`, `origin_json NN ✓` | `PK(user_id, session_id, reference)`; insert is `ON CONFLICT DO NOTHING` (first origin wins) | reference-origins.repository (MCP tools) → intent reviewer |
+| `chat_trace_events` | `id INTEGER PK AUTOINCREMENT`, `user_id FK users`, `chat_session_id FK agent_sessions ON DELETE CASCADE`, `turn_id`, `kind`, `payload_json NN ✓`, `created_at` | `chat_trace_turn(user_id, chat_session_id, turn_id, id)` | chat-trace.ts |
+| `autopay_wallets`, `autopay_sessions`, `autopay_executions`, `autopay_ledger`, `autopay_results`, `autopay_audit` | see [autopay.md](autopay.md) (ledger and audit are append-only by trigger) | | autopay.repository |
 
-Dropped over time: `orchestrator_runs` (renamed), `execution_tickets`, `execution_ticket_steps`, `execution_results`, `user_across_wallet_limits`.
+Column additions since v25 (not shown in the table above): `users.advanced_mode_enabled` (v35), `agent_sessions.title` (v36), `agent_messages.turn_id` (v35), `agent_runs.workflow_json` and `agent_steps.runtime_json` (v40), `trxn_status.attempt_id` (v33) and `trxn_status.token_spending_json` (v37). Status sets: `trxn_status.status` ∈ `prepared, skipped, claiming, signing, submitted, confirmed, reverted, mismatch, failed` (`claiming` v32, `signing` v33 with existing `claiming` rows converted to `signing`, `skipped` v39); `execution_trxn_reference.execution_status` ∈ `awaiting_approval, approved, executing, succeeded, partially_succeeded, failed, rejected, expired`. `execution_trxn_reference.step_index` is bounded only by `>=1 AND <= 9007199254740991` since v41 (the old 1..10 cap is gone; the stale `1..10` mentions in this document's earlier rows no longer apply). `calculator_references` was dropped in v30.
+
+Dropped over time: `orchestrator_runs` (renamed), `execution_tickets`, `execution_ticket_steps`, `execution_results`, `user_across_wallet_limits`, `calculator_references`.
 
 JSON documents inside `simulation_results.final_json` that the repositories read:
 - `$.result`: the `OrchestratorResult`.
@@ -821,18 +777,16 @@ JSON documents inside `simulation_results.final_json` that the repositories read
 - `$.simulation`.
 - `$.error{name, code?, stage?}`.
 
-### 5.2 Vault DB (`core/data/firewall_vault.db`, SQLCipher, `PRAGMA user_version=5`)
+### 5.2 Vault DB (`core/data/firewall_vault.db`, SQLCipher, `PRAGMA user_version=10`)
 
-The schema is fixed, created once, and never migrated. Python `SQLiteVault` uses the same layout. `created_at` is unix **seconds** stored as REAL. All TEXT identity columns are `COLLATE BINARY`.
+Created and upgraded by `ensureVaultSchema` (§4.26). The Python worker never opens this file: it goes through core's `vaultBridge` over stdio.
 
 | Table | Columns | Constraints |
 |---|---|---|
-| `web3_placeholders` | `id INTEGER PK`, `user_id`, `session_id`, `prompt_id`, `source CHECK(USER/EXTERNAL)`, `placeholder_name`, `placeholder_value`, `tag CHECK(IN 'ethereum_name','public_address','transaction_hash')`, `created_at REAL` (all NN) | `UNIQUE(user_id, session_id, source, tag, placeholder_name)`, `UNIQUE(user_id, session_id, prompt_id, source, tag, placeholder_value)` |
-| `personal_placeholders` | same columns; `tag CHECK(IN 'contact_name','email_id','number','phone_number')` | same uniques |
-| `session_placeholder_counters` | `user_id`, `session_id`, `source CHECK`, `tag CHECK(all 7)`, `next_index INT CHECK(>0)` | `PK(user_id, session_id, source, tag)` |
-| `tool_resolutions` | `id INTEGER PK`, `user_id`, `session_id`, `source CHECK`, `source_placeholder`, `resolved_placeholder` (`<ResolvedN>`), `resolved_value`, `tag CHECK(all 7)`, `resolver`, `created_at REAL` | `UNIQUE(user_id, session_id, source, source_placeholder)`, `UNIQUE(user_id, session_id, source, resolved_placeholder)` |
+| `placeholders` | `user_id`, `session_id`, `wallet_address` (NULL for EXTERNAL, lowercase address for USER phonebook/firewall rows, NULL for numbers), `source CHECK(USER/EXTERNAL)`, `placeholder` (e.g. `<Placeholder_Public_address1>`), `value` (**the real value, plaintext inside the SQLCipher file**) | `PRIMARY KEY(user_id, session_id, placeholder)`; all `COLLATE BINARY` |
+| `session_placeholder_counters` | `user_id`, `session_id`, `tag CHECK(9 categories)`, `next_index CHECK>0` | `PRIMARY KEY(user_id, session_id, tag)` |
 
-The placeholder format is `<Placeholder_{Eth_name|Contact_name|Phone_number|Email_id|Public_address|Transaction_hash|Number}N>`, with N per (user, session, source, tag) starting at 1. Resolutions are `<ResolvedN>`, with N per (user, session, source).
+The category is not stored: it is derived from the placeholder name prefix (`categoryForPlaceholder`). Placeholders are scoped to (user, chat session); there is no cross-chat or cross-user lookup path in `VaultRepository`. `tool_resolutions` and the separate web3/personal tables no longer exist (merged by v6/v8 upgrades).
 
 ### 5.3 Environment variables read by `config/env.ts`
 
@@ -904,12 +858,25 @@ Duration variables are in ms. `posInt` means coerced positive integer. Paths are
 | `AUTH_SESSION_TTL_MS` | posInt ≤ 7 days | 43200000 (12 h) | `auth.sessionTtlMs` |
 | `CHAT_AGENT_MODULE` | string ≥1 | `../agents/openai-sdk/src/minimal/chat-runtime.ts` | `chat.agentModule` (absolute) |
 | `CHAT_MAX_TEXT_CHARS` | posInt ≤ 60000 | 8000 | `chat.maxTextChars` |
-| `CHAT_RUN_TIMEOUT_MS` | posInt | 180000 | `chat.runTimeoutMs` |
+| `CHAT_RUN_TIMEOUT_MS` | posInt | 300000 | `chat.runTimeoutMs` |
 | `CHAT_MAX_RUNS_PER_USER` | posInt ≤ 20 | 2 | `chat.maxRunsPerUser` |
 | `CHAT_MAX_PENDING_FIREWALL` | posInt ≤ 100 | 8 | `chat.maxPendingFirewall` |
+| `AUTOPAY_ENABLED` | stringbool | `false` | `autopay.enabled` |
+| `AUTOPAY_MASTER_KEY_BACKEND` | enum `os-keyring`/`file` | `os-keyring` | `autopay.masterKeyBackend` |
+| `AUTOPAY_MASTER_KEY_FILE` | string, optional (file backend) | – | `autopay.masterKeyFile` |
+| `AUTOPAY_KEYRING_SERVICE` | string ≥1 | `wallet-agent/autopay-kek/v1` | `autopay.keyringService` |
+| `AUTOPAY_ARM_TTL_MS` | posInt ≤ 1 h | 900000 | `autopay.armTtlMs` |
+| `AUTOPAY_MAX_PASSPHRASE_FAILURES` | posInt ≤ 20 | 5 | `autopay.maxPassphraseFailures` |
+| `AUTOPAY_PASSPHRASE_LOCK_MS` | posInt | 900000 | `autopay.passphraseLockMs` |
+| `AUTOPAY_MAX_SESSION_MS` | posInt ≤ 7 d | 86400000 | `autopay.maxSessionMs` |
+| `AUTOPAY_MAX_BUDGET_WEI` / `AUTOPAY_MAX_TX_WEI` | decimal string > 0 | `100000000000000000` / `50000000000000000` | `autopay.maxBudgetWei` / `maxTxWei` |
+| `AUTOPAY_GAS_RESERVE_WEI` | decimal string ≥ 0 | `2000000000000000` | `autopay.gasReserveWei` |
+| `AUTOPAY_POLL_INTERVAL_MS` | posInt ≥ 250 | 2000 | `autopay.pollIntervalMs` |
+| `AUTOPAY_STEP_TIMEOUT_MS` | posInt | 300000 | `autopay.stepTimeoutMs` |
+| `AUTOPAY_REVEALS_PER_HOUR` | posInt ≤ 10 | 3 | `autopay.revealsPerHour` |
 
 Env vars read **outside** `env.ts`, for reference (owned by other modules):
-- `AUTH_MAX_FAILED_LOGINS` (default 3) and `AUTH_LOCKOUT_MINUTES` (default 15), read in `http/server.ts`.
+- `AUTH_MAX_FAILED_LOGINS` (default 3) and `AUTH_LOCKOUT_MINUTES` (default 15), read in `http/server.ts` straight from `process.env` (not in `EnvSchema`, so `loadConfig` does not validate them).
 - `MCP_POLICY_FILE` and `MCP_PHONE_BOOK_FILE`, read in `mcp/host_runtime.ts`.
 - `MCP_HOST_USER_ID` and `MCP_HOST_SESSION_ID` (`agents/openai-sdk/src/config.ts`).
 - `ETHERSCAN_API_KEY`, `ABI_FETCH`, `FIAT_FETCH` (tools).
@@ -925,6 +892,7 @@ Env vars read **outside** `env.ts`, for reference (owned by other modules):
 | Vault | `core/data/firewall_vault.db` (`VAULT_DB_PATH`) | same as above |
 | App DB key | OS keyring: service `wallet-agent/app-db/v1`, account `sha256(lower(abs path))` | 64-char hex (32 bytes); created only when the DB file is new/empty |
 | Vault key | OS keyring: service `input-guardrails/vault/v1`, same account derivation | shared with Python `bootstrap.open_vault`; legacy account (case-preserving hash) copied forward on read |
+| Autopay master key (KEK) | OS keyring service `wallet-agent/autopay-kek/v1`, or a 0600 secret file (`AUTOPAY_MASTER_KEY_FILE`) | 32 random bytes; only when `AUTOPAY_ENABLED`; see [autopay.md](autopay.md) |
 | `core/.env` | loaded by `node --env-file-if-exists=.env` in npm scripts | template `core/.env.example` |
 | Static policy files | `core/config/user-configurables.json`, `core/config/phone-book.json` | templates `*.example.json` |
 
@@ -1011,63 +979,49 @@ All DB tests use temp-dir encrypted files with `StaticKeyProvider`, or plain `:m
 
 ---
 
-## 9. Notes & observations
+## 9. Trust boundary: what is enforced in code
 
-**Root-level stray files**
-- [/reference-resolver.ts](../../reference-resolver.ts) is **byte-identical** to `core/src/reference-resolver.ts` (`diff` reports no differences).
-- [/auth.ts](../../auth.ts) (173 lines) is an **older version** of `core/src/auth.ts` (370 lines). Differences:
-  - The root version is wallet-only SIWE login: `userId` is the lowercase wallet address.
-  - It has no `UserStore`/`UserRecord`/`LoginResult`/`InMemoryUserStore`, no `signUp`/`logIn`/password hashing (scrypt), no lockout, and none of the codes `USERNAME_TAKEN`/`CREDENTIALS_INVALID`/`ACCOUNT_LOCKED`/`WALLET_TAKEN`.
-  - Its `signIn(message, signature, accountType)` takes no `loginToken`.
-  - Logout adds the session to a `#revoked` set instead of deleting its tokens, and it has no `#sweep()` expiry sweeping.
-- Both root files import `./repositories/vault/index.js`, which does not exist at the repo root, so they cannot compile there. Both were committed in `30d0884` ("ft:add auth and reference resolver").
+| Property | Mechanism |
+|---|---|
+| Databases are unreadable without the OS-keyring key | SQLCipher via `SqlCipherConnector`; 32 random bytes per file in the OS credential store, account derived from the absolute DB path; data dir 0700, file 0600 ([sqlcipher.connector.ts](../../core/src/connectors/sqlcipher/sqlcipher.connector.ts):30-31,140-159). `.env` carries paths and service names only, never DB keys |
+| The Python firewall worker has no direct DB access | Vault reads/writes go through core's `vaultBridge`; the worker holds no key |
+| Every vault/app query is parameterized and user-scoped | Repositories bind values; table names come from constants; each vault accessor takes `(userId, sessionId)` |
+| Placeholders cannot cross users or chats | Vault PK is `(user_id, session_id, placeholder)`; `findMappingsByName` also matches `source`; `deleteChatMappings` clears a chat |
+| Autopay audit/ledger cannot be edited from SQL | `autopay_ledger` / `autopay_audit` have `BEFORE UPDATE/DELETE ... RAISE(ABORT)` triggers (migration 34) |
+| `ORCHESTRATOR_LOG_RAW` cannot be enabled in production | `EnvSchema.superRefine` ([env.ts](../../core/src/config/env.ts):170) |
+| Policy is not read from the prompt | `user_policy_configs` is written only through the unlock-gated routes; enforcement runs in core (see policy.md) |
 
-**Stale comments and naming after migration 24**
-- These comments still describe the pre-v24 tables (`execution_tickets`, `execution_ticket_steps`, `execution_results`, `orchestrator_runs`), while the SQL uses `execution_trxn_reference`/`trxn_status`/`simulation_results`:
-  - the header of `chat-history.repository.ts`;
-  - the header and `ListTransactionsInput` comments of `transaction-history.repository.ts`;
-  - the doc comment of `run-json.ts` (`orchestrator_runs`);
-  - `record-prepared-run.ts`.
-- In `chat-history`, `DeletedCounts.transactions.results` is always `0`. `tickets` counts reference rows, one per step, not tickets. `USER_TICKETS` is an unused constant.
-- The indexes on `simulation_results` keep the names `orchestrator_runs_user` and `orchestrator_runs_request`.
-- `trxn_status_hash` duplicates the implicit unique index on `tx_hash`.
+What the encryption does **not** protect: any process that can run as the same OS user and read the keyring (or the Autopay secret file) can open both databases. The MCP child process legitimately shares the app DB connection key, so everything stored in the app DB (including `auth_sessions.token`, the vault's real values and `chat_trace_events`) is readable from the tool process.
 
-**Migration 24 data handling**
-- Only tickets that had at least one `execution_ticket_steps` row are carried over (inner `JOIN`). Tickets with no submitted step (for example `awaiting_approval` or `rejected` before sending) are dropped with `execution_tickets`.
-- Migrated `trxn_status.to_address` is filled from `execution_tickets.account_address` (the sender account), and `value` is `'0'`.
-- `execution_results` is dropped without copying. Results are now computed on read (`getExecutionResult`).
+## 10. Known issues / limitations / pending work
 
-**Other migration and schema quirks**
+Verified against code on 2026-12-01.
+
+1. **Session bearer tokens are stored in clear** as the PK of `auth_sessions` ([users/database.ts](../../core/src/users/database.ts):68-90; migration 26 at [migrations/index.ts](../../core/src/db/migrations/index.ts):634-657). Anyone able to read the app DB (the MCP child, `npm run db:query -- --app`, a backup plus keyring access) can replay live tokens. Store `SHA-256(token)` instead (as Autopay does for its session id).
+2. **Vault values are plaintext inside the vault file.** `placeholders.value` holds real addresses, phone numbers, emails, amounts and transaction hashes ([vault.schema.ts](../../core/src/repositories/vault/vault.schema.ts):20-28). Protection is the file encryption only; there is no per-user key or field encryption, and values live until the chat is deleted (`deleteChatMappings`). No TTL or retention job exists for old chats.
+3. **pino redaction is depth-limited** (one `*.` level, name-based: [logger.ts](../../core/src/logger/logger.ts):11-41). Fields such as `token`, `password`, `loginToken`, `text`, `address`, or secrets nested two levels deep are not censored. Nothing in the audited call sites logs them, but the protection is "no caller does it", not "the logger prevents it".
+4. **`core/.env.example` (tracked in git) line 114 holds a non-empty `ABI_FETCH` value that looks like a real Etherscan API key**, next to an empty `ETHERSCAN_API_KEY`. Treat it as exposed: rotate it and blank the example. (The value is intentionally not repeated here.)
+5. **`AUTH_MAX_FAILED_LOGINS` / `AUTH_LOCKOUT_MINUTES` bypass `EnvSchema`** ([server.ts](../../core/src/http/server.ts):79-90): not validated by `loadConfig`, absent from `.env.example`, and the same applies to `NODE_ENV`.
+6. **Single-writer SQLite.** `busy_timeout` default 5 s, rollback-journal mode (`journal_mode=DELETE`, `synchronous=FULL`), and the MCP child process writes to the same file as the HTTP process ([sqlcipher.connector.ts](../../core/src/connectors/sqlcipher/sqlcipher.connector.ts):90). Contention surfaces as `SQLITE_BUSY` after 5 s; leases/claims assume one host.
+7. **Risky table-rebuild migrations.** v32, v33, v39 and v41 copy tables through temp/backup tables around foreign keys; v39/v41 had to be written to avoid `ON DELETE CASCADE` wiping `execution_wallet_claims`. There are no down-migrations; the runner refuses newer-than-code databases (`DB_NEWER_THAN_CODE`). A name mismatch on any applied version aborts startup.
+8. **Spending/limit counters rely on stored evidence that can be NULL.** `trxn_status.token_spending_json` is NULL for rows before v37 and the code logs `receipt_token_evidence_unavailable` ([transaction-spending.repository.ts](../../core/src/repositories/transaction-spending.repository.ts):82) and does not evaluate that policy check in that case (fails open for historical token limits). Gas for earlier mined transactions uses reviewed maxima, not actual fees (handover §10).
+9. **`simulation_results` JSON columns are bounded at 1,000,000 characters** (`run-json.ts`); large batches may fail with a resource error rather than truncate (handover §10 P2).
+10. **Chat history repository comments describe pre-v24 tables.** `DeletedCounts.transactions.results` is always 0 and `tickets` counts step rows. `USER_TICKETS` is unused. Autopay result rows are not deleted with a chat.
+11. **Dead code:** `createReferenceResolver`/`ReferenceResolver` (tests only), `phonebook/index.ts` (never imported), `InMemoryPolicyUsageRepository` (no callers), deprecated `vaultKeyringAccount`; `package.json` script `propose` points to a missing `scripts/propose.ts`.
+12. **Legacy rows:** `contract_references` rows from before v31 have `chain_id = NULL` and are not found by chain-scoped lookup until reassigned; `calculator_references` was dropped (v30) after `migrateCalculatorReferencesToVault` copies rows into the vault (run on startup when a vault is passed to `initDatabase`).
+13. **`initDatabase` ignores options on a second call** in the same process: the in-process agent silently reuses the first connection.
+14. **Stale facts in older comments:** the v15 comment calls `agent_sessions.user_id` a wallet address (it is a UUID since v21); `users/database.ts` and `phonebook/database.ts` headers cite the wrong migration numbers; `LoggerOptions.fd` comment says stdout is the default (it is stderr).
+15. **Placeholder reuse is gone:** the same value in a retry or later prompt gets a new placeholder (no `prompt_id` column). This is intentional but means counters grow with every firewall run and attachment.
+
+## 11. Config knobs
+
+All parsed in [env.ts](../../core/src/config/env.ts) (table in §5.3, defaults verified 2026-12-01). Security-relevant defaults: `HTTP_HOST=127.0.0.1`, `AUTOPAY_ENABLED=false`, `ORCHESTRATOR_LOG_RAW=false` (forbidden in production), `SIMULATOR_ENABLED=false`, `SIMULATOR_HOST` restricted to loopback, `LOG_DESTINATION=stderr`, `AUTH_SESSION_TTL_MS=12h` (≤7 d), `EXECUTION_TICKET_TTL_MS=15min`, `APP_DB_BUSY_TIMEOUT_MS=5000`, `FIREWALL_MAX_MESSAGE_BYTES=4 MiB`.
+
+## 12. Earlier notes still accurate
+
+- Migration 24 carried over only tickets with at least one `execution_ticket_steps` row; unsent tickets were dropped; `trxn_status.to_address` for migrated rows is the sender account and `value='0'`; `execution_results` was dropped without copying (results are computed on read).
 - Migration 22 is named `agent_chat_ownership` but adds `firewall_verdict`/`firewall_trace_id`.
-- The v15 comment says `agent_sessions.user_id` is the lowercase wallet address. Since v21 user IDs are UUIDs.
-- `calculator_references.name` is still a global `PRIMARY KEY` after v25 scoping, so the same name cannot exist in two sessions.
-
-**Wrong migration numbers in comments**
-- `users/database.ts` says "migration v13"; it is v21.
-- `phonebook/database.ts` says "migration v12"; it is v20.
-
-**Dead or unused code**
-- `createReferenceResolver` (container.ts) has no caller. `ReferenceResolver` is instantiated only in tests.
-- `phonebook/index.ts` is never imported.
-- `InMemoryPolicyUsageRepository` has no caller in `core/src`.
-- `vaultKeyringAccount` is a deprecated alias.
-- `VaultError` code `PLACEHOLDER_FORMAT_INVALID` is never thrown in TS.
-
-**Docs vs code**
-- The `LoggerOptions.fd` comment says "1 (stdout, default)", but the default is `config.fd`, which defaults to stderr (2).
-- The `.env.example` header says "Never put encryption keys here", consistent with the keyring design.
-- `.env.example` omits `NODE_ENV`, `AUTH_MAX_FAILED_LOGINS` and `AUTH_LOCKOUT_MINUTES`.
-- `env.ts` comments call `HTTP_HOST`/`HTTP_PORT` "optional", but both have defaults; only the `AUTH_*` trio is enforced by `server.ts`.
-- `package.json` script `propose` points to `scripts/propose.ts`, which does not exist.
-- The `query-vault.ts` usage header does not document `--app`.
-- `seed-dev-data.ts` inserts `calculator_references` without `user_id`/`session_id`. Per the v25 comment, such rows are not readable by the scoped calculator tool.
-
-**Connector behaviour worth knowing**
-- `SqlCipherConnector` error codes are `VAULT_*`-prefixed but are also used for the app DB.
-- A writable open always runs `chmod 0700` on the data directory.
-- A zero-byte existing file is treated as "new", so a key may be created for it.
-- `initDatabase` ignores all options if a connection is already open. A second caller with a different config or path in the same process silently gets the first connection, which is what the in-process agent relies on.
-
-**Other**
-- `transitionExecutionTicket` updates all step rows of an execution, because the status is duplicated per step. `transaction-history` reads one arbitrary row per execution via a bare-column `GROUP BY`.
-- Placeholder reuse in the vault is per prompt, not per session: the same value in a later prompt gets a new index, as asserted by the tests.
+- Indexes on `simulation_results` keep the names `orchestrator_runs_user` / `orchestrator_runs_request`; `trxn_status_hash` duplicates the implicit unique index on `tx_hash`.
+- `SqlCipherConnector` error codes are `VAULT_*`-prefixed even for the app DB; a writable open always `chmod 0700`s the data directory; a zero-byte existing file is treated as new (a key may be created for it).
+- `transitionExecutionTicket` updates every step row of an execution because the status is duplicated per step; `transaction-history` reads one arbitrary row per execution via a bare-column `GROUP BY`.
+- The old root-level `/auth.ts` and `/reference-resolver.ts` copies mentioned in earlier revisions no longer exist.

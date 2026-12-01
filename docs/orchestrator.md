@@ -1,3 +1,5 @@
+> **Superseded.** This top-level document is historical and no longer matches the code (updated through 2026-12-01). The maintained, code-verified spec is [docs/spec/orchestrator.md](spec/orchestrator.md). Content below is retained unchanged for history.
+
 # Orchestrator
 
 Runs one request through the access layer. The model only proposes; the access layer checks; the user approves;

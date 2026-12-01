@@ -15,13 +15,14 @@ The orchestrator reaches the engine through `createPolicyEngineAdapter` ([orches
 | File | Lines | Role |
 |---|---|---|
 | [index.ts](../../core/src/policy/index.ts) | 7 | Barrel. Also re-exports `repositories/policy-usage.repository.js` |
-| [policy.types.ts](../../core/src/policy/policy.types.ts) | 156 | Request, config, phone-book, report and result types. `ACCOUNT_TYPES`, `OPERATION_KINDS` |
-| [policy.utils.ts](../../core/src/policy/policy.utils.ts) | 102 | `POLICY_IDS`, address/uint helpers, `finding`, `checkResult` |
-| [pre-policy.ts](../../core/src/policy/pre-policy.ts) | 121 | `evaluatePrePolicy`. Autopay check commented out |
-| [post-policy.ts](../../core/src/policy/post-policy.ts) | 115 | `evaluatePostPolicy` (gas). Disabled daily-spending scaffold, `recordCommittedSpending` |
-| [batch-limits.ts](../../core/src/policy/batch-limits.ts) | 110 | `evaluateBatchLimits`, across-wallet daily/monthly checks |
-| [config-loader.ts](../../core/src/policy/config-loader.ts) | 124 | zod schemas, `parse*`, `loadPolicyConfiguration`, `PolicyConfigError` |
-| [policy_validator.ts](../../core/src/policy/policy_validator.ts) | 85 | `validatePolicyLimits`, `validateAcrossWalletLimits` (cap relationships) |
+| [policy.types.ts](../../core/src/policy/policy.types.ts) | 167 | Request, config, phone-book, report and result types. `ACCOUNT_TYPES`, `OPERATION_KINDS` |
+| [policy.utils.ts](../../core/src/policy/policy.utils.ts) | 107 | `POLICY_IDS`, address/uint helpers, `finding`, `checkResult` |
+| [pre-policy.ts](../../core/src/policy/pre-policy.ts) | 125 | `evaluatePrePolicy`. Autopay check commented out |
+| [post-policy.ts](../../core/src/policy/post-policy.ts) | 116 | `evaluatePostPolicy` (gas). Disabled daily-spending scaffold, `recordCommittedSpending` |
+| [batch-limits.ts](../../core/src/policy/batch-limits.ts) | 119 | `evaluateBatchLimits`, across-wallet daily/monthly checks |
+| [config-loader.ts](../../core/src/policy/config-loader.ts) | 138 | zod schemas, `parse*`, `loadPolicyConfiguration`, `PolicyConfigError` |
+| [policy_validator.ts](../../core/src/policy/policy_validator.ts) | 118 | `validatePolicyLimits`, `validateAcrossWalletLimits` (cap relationships) |
+| [tagged-call.ts](../../core/src/policy/tagged-call.ts) | 80 | `analyzeTaggedCall`: recipients, ERC-20 spending and approvals decoded from model-tagged calldata; `skipped` list of unevaluated checks |
 | [README.md](../../core/src/policy/README.md) | 263 | Prose documentation (context only; mismatches in §9) |
 | [core/scripts/policy.ts](../../core/scripts/policy.ts) | 128 | `npm run policy`: list/set DB policies |
 | [core/scripts/test-blocked-contacts.ts](../../core/scripts/test-blocked-contacts.ts) | 148 | `npm run test:blocked-manual`: DB blocked contacts → `evaluatePrePolicy` |
@@ -121,16 +122,16 @@ The orchestrator reaches the engine through `createPolicyEngineAdapter` ([orches
 | # | Rule | Code (severity, id) |
 |---|---|---|
 | 1 | `tasks.length === 0` | `EMPTY_BATCH` (DENY, 4), no taskId |
-| 2 | `tasks.length > 10` | `BATCH_TOO_LARGE` (DENY, 5) |
+| 2 | *(removed: no task-count cap since the unbounded-batch change; `BATCH_TOO_LARGE` id 5 is retained in `POLICY_IDS` but never raised)* | — |
 | — | for each task, in order: | |
 | 3 | duplicate `taskId` | `DUPLICATE_TASK_ID` (DENY, 6) |
-| 4 | `kind` ∉ `user.supportedOperations` | `UNSUPPORTED_OPERATION` (DENY, 7). The message includes the kind |
-| 5 | `chainId` ∉ `user.allowedChains` | `UNSUPPORTED_CHAIN` (DENY, 8). The message includes the chain |
+| 4 | (`supportedOperations` non-empty and `kind` not in it) **or** (`kind === 'contract_call'` and `'contract_call'` not explicitly listed) | `UNSUPPORTED_OPERATION` (DENY, 7). An empty list allows native/ERC-20 transfers but **always denies `contract_call`** (swaps, approvals, any contract interaction) until `contract_call` is listed (`pre-policy.ts:33-38`) |
+| 5 | `allowedChains` non-empty and `chainId` not in it (empty list = every chain) | `UNSUPPORTED_CHAIN` (DENY, 8). The message includes the chain |
 | 6 | account type ∉ hard-coded `['eoa','simple','kernel']` | `UNSUPPORTED_ACCOUNT_TYPE` (DENY, 9) |
 | 7 | `!isAddress(account.address)` | `INVALID_ACCOUNT_ADDRESS` (DENY, 10) |
 | 8 | `!isAddress(recipient)` | `INVALID_RECIPIENT` (DENY, 11) |
 | 9 | recipient (lowercased) equals a lowercased `phoneBook.blocked[].address` | `RECIPIENT_BLOCKED` (DENY, 12). Message `"The recipient is blocked: <phone-book reason>"` (private) |
-| 10 | a matching per-tx limit exists (`chainId` and asset `'native'`/lowercased token) and `amount > limit` | `TRANSACTION_LIMIT_EXCEEDED` (USER_APPROVAL, 13). Equality passes. No limit means no cap |
+| 10 | for the task, each `additionalSpending` entry and each `approvals` entry (model-tagged, decoded from calldata): a matching per-tx limit exists (`chainId` and asset) and `amount > limit` | `TRANSACTION_LIMIT_EXCEEDED` (USER_APPROVAL, 13). Equality passes. No limit means no cap |
 | — | autopay (`AUTOPAY_DISABLED` 21, `EOA_AUTOPAY_UNSUPPORTED` 22, `AUTOPAY_LIMIT_EXCEEDED` 23) | **commented out** (inactive) |
 
 `parseUint` on the task amount or the limit amount can throw (no try/catch). Internal helpers:
@@ -350,8 +351,7 @@ Amounts are unsigned decimal strings in atomic units (wei or token base units). 
       3. `evaluatePostPolicy` on tasks 1..N with the report for 1..N.
 
    A denial maps to `pre_policy_denied` (stepIndex null for pre-batch) or `post_policy_denied`, with code, message and policyId. See [orchestrator.md](orchestrator.md).
-2. **MCP host** ([host_runtime.ts](../../core/src/mcp/host_runtime.ts)): `loadPolicyConfiguration(MCP_POLICY_FILE ‖ config/user-configurables.json, MCP_PHONE_BOOK_FILE ‖ config/phone-book.json)`.
-   A failure becomes `ToolError INTERNAL_ERROR` "Transaction checks are not available on this server."
+2. **MCP host** ([host_runtime.ts:449-463](../../core/src/mcp/host_runtime.ts)): `createPolicyEngineAdapter({getUserPolicy: userPolicyStore.get, getAcrossWalletLimits: acrossWalletPolicyStore.get, getPhoneBook: listBlockedContacts(userId, walletAddress), history: transactionSpendingRepository, ...})`. Policy is therefore DB-backed per user and wallet, evaluated in the **MCP child process**, outside the model. The file-based loader remains for scripts only. (The earlier note that production passes only file config is obsolete.)
 3. **HTTP policy API** (`http/services/policy.service.ts`, documented elsewhere):
    1. `PolicyUpdateSchema.parse`.
    2. Merge with the stored policy. The first save needs every initial field, else policyId 19.
@@ -386,28 +386,53 @@ Amounts are unsigned decimal strings in atomic units (wei or token base units). 
 
 ## 9. Notes & observations
 
-- **Not wired in production.**
-  - The engine supports DB policies, across-wallet limits, a DB phone book and transaction history through the adapter, but the only compositions (`mcp/host_runtime.ts` and `scripts/orchestrate.ts`) pass just the file-based `{user, phoneBook}`.
-  - Policies saved through `PUT /policy`, across-wallet limits and `phonebook_blocked` entries are therefore not enforced on `propose_transaction`/`simulate_transaction`.
-  - No `TransactionHistoryReader` implementation exists in `core/src` (`transaction-history.repository.ts` does not implement `sumSince`). Any configured daily or monthly limit denies with `*_USAGE_UNAVAILABLE`.
-- **Unreachable through the orchestrator.**
-  - Pre-policy is called with exactly one task per step (`taskId 'step-N'`), so `EMPTY_BATCH`, `BATCH_TOO_LARGE` and `DUPLICATE_TASK_ID` cannot occur there. The intent schema also caps steps at 10.
-- **Dead or inactive code.**
-  - The autopay checks are commented out.
-  - `checkDailySpending` and `findAssetLimit` are used only by that scaffold.
-  - `recordCommittedSpending`, `InMemoryPolicyUsageRepository` and `PostPolicyOptions` are unused.
-  - `checkResult`'s DENY-first sort only matters with several findings, but every caller passes one.
-- **Severity is lost.** `USER_APPROVAL` exists in `PolicyReason`, but `PolicyCheckResult` carries no severity, so approvable findings are hard denies.
-- **Account types.** Pre-policy hard-codes `['eoa','simple','kernel']` instead of using `ACCOUNT_TYPES`.
-- **Validator coverage.**
-  - `validatePolicyLimits` skips the tx-vs-daily check when a prompt cap exists for that asset. It relies on checks 1 and 2 for transitivity.
-  - It does not check per-wallet vs across-wallet caps.
-  - The config loader does not call it, so file-based configs can violate the hierarchy.
-- `contracts/policy-decision.schema.json` forbids extra properties and omits `policyId`, so it does not match `PolicyCheckResult`.
-- **README vs code.**
-  - README says the orchestrator adapter "can read the saved policy with `getUserPolicy`". That is true for the adapter, but no runtime does it (see above).
-  - README lists the 9 pre-policy rules including batch-size and duplicate checks, without noting that these are unreachable via the adapter.
-  - README's "Valid maximum gas value" and "Maximum gas cost" rules match the code. The code parses the report value even when no limit is configured, so an invalid value is denied regardless.
-  - README's "Tests" section points to `ORCHESTRATOR_FLOW_CASES.json` "database's two JSON columns". The generator queries table `orchestrator_runs`, which migration 24 renamed to `simulation_results` (see [orchestrator.md §9](orchestrator.md#9-notes--observations)).
-- **Manual script.** `test-blocked-contacts.ts` step 1 prints "Initial state verified (0 blocked entries)" without checking the list. It mutates the real app DB under `user-manual-test`.
-- **policy.ts.** `scripts/policy.ts --set` without `--username` applies to the first user by `created_at`.
+- **Wired in production since the DB policy change.** `host_runtime.ts:449-463` supplies DB policies, across-wallet limits, DB blocked contacts and `transactionSpendingRepository` as the history reader, so daily/monthly rolling limits are evaluated (they no longer fail with `*_USAGE_UNAVAILABLE` unless the reader throws).
+- **Severity is lost.** `USER_APPROVAL` exists in `PolicyReason`, but the adapter turns every failure into a hard deny (`policy-engine.adapter.ts` doc comment, `decide`). There is no approve-anyway path.
+- **Dead or inactive code.** Autopay checks in `pre-policy.ts` are commented out; `checkDailySpending`, `recordCommittedSpending`, `InMemoryPolicyUsageRepository` and `PostPolicyOptions` are unused; `policy.service.ts` forces `autopay: {enabled:false, maximumTransactionAmount:'0'}` on every save.
+- **Unreachable rules.** Through the adapter pre-policy is a one-task batch, so `EMPTY_BATCH` and `DUPLICATE_TASK_ID` cannot occur; `BATCH_TOO_LARGE` no longer exists.
+- **Validator coverage.** `validatePolicyLimits` is not run by the file loader, so file configs can violate the cap hierarchy. It does not compare per-wallet caps with across-wallet daily caps.
+- `contracts/policy-decision.schema.json` omits `policyId` and does not match `PolicyCheckResult`.
+- **Manual scripts.** `scripts/policy.ts --set` without `--username` applies to the first user by `created_at`.
+
+## 10. What is implemented now
+
+| Capability | Where |
+|---|---|
+| Per-wallet policy (`user_policy_configs`, keyed `(user_id, lower(wallet_address))`) with `supportedOperations`, `allowedChains`, `customChains`, `maximumTransactionAmounts`, `maximumPromptAmounts`, `maximumGasCosts`, `dailySpendingLimits`, `monthlySpendingLimits` | `config-loader.ts`, `user-policy.repository.ts` |
+| User-wide across-wallet daily/monthly limits (stored under the `'*'` row and `across-wallet-policy.repository.ts`) | `batch-limits.ts`, `policy.service.ts` |
+| Blocked recipients from the phonebook, per wallet; contract-call recipients/spenders tagged by the builder are checked as recipients too | `pre-policy.ts:67-80`, `tagged-call.ts` |
+| Model-tagged ERC-20 spending and approval ceilings checked against per-transaction limits; prompt/daily/monthly totals include them (not approvals) | `tagged-call.ts`, `batch-limits.ts:8-18` |
+| Cumulative gas check on the final candidate | `post-policy.ts` |
+| Rolling windows: 24 h and 30 d, confirmed transactions only, computed from `trxn_status` | `transaction-spending.repository.ts` |
+| Parent-request (planner workflow) prompt and gas budgets at ticket publication | `transactions/workflow-limits.ts` |
+| Policy fingerprint (sha256 of the user's policies and blocked list) checked again at publication | `transactions/reviewed-execution.ts:24-28,83` |
+| Policy writes need the account password re-entered (see below) | `http/routes/policy.routes.ts`, [auth-and-sessions.md](auth-and-sessions.md) |
+
+### Policy unlock
+
+`PUT /policy` and `PUT /policy/across-wallets` run `authenticate(['user'])` then `requirePolicyUnlock`, which fails `POLICY_PASSWORD_REQUIRED` unless the auth session has an unexpired unlock. `POST /policy/unlock {password}` re-checks the scrypt password with the same lockout counters as login and stores a fixed expiry `min(session.expiresAt, now + 5 min)` in an in-memory map (`auth.ts:145,285-298`). Saves do not extend it. Agent tokens cannot call these routes. `GET` routes need only a user session. The unlock map is process-local and lost on restart.
+
+## 11. Trust boundary: what is enforced outside the model
+
+- Policy runs in the host (MCP child) from DB rows keyed by the trusted `HostContext.userId` and the **resolved intent's account address**; the model supplies neither. Raw policy reasons (which can contain private contact notes) stay host-side; the model sees only a lowercase code and a fixed message (`policy-engine.adapter.ts:176-224`).
+- Policy cannot be changed by the model or an agent token (`['user']` + password unlock). The unlock window is the main exposure: any XSS/token theft within 5 minutes of an unlock can raise limits.
+- Fail-closed cases: unreadable/invalid amounts in batch limits (`BATCH_LIMIT_UNAVAILABLE`), missing history reader when a rolling limit is configured, invalid gas report, blocked recipients, unsupported chain/operation when configured. A thrown error in `evaluatePrePolicy` becomes an orchestrator `internal_error` (also a stop).
+- **Fail-open cases (see issues 1-3).**
+- Builder-supplied annotations are trusted for roles (`recipient_address`, `amount_transferred`) but values are read from validated calldata (`tagged-call.ts`); unannotated or ambiguous calls are *not evaluated*, only logged.
+
+## 12. Config / env
+
+No policy-specific env vars in `config/env.ts`. Policy lives in the app DB. File loader inputs (scripts only): `core/config/user-configurables.json`, `core/config/phone-book.json` (`MCP_POLICY_FILE`, `MCP_PHONE_BOOK_FILE` are no longer read by `host_runtime.ts`). Hard-coded: unlock `POLICY_UNLOCK_MS = 5 min` (`auth.ts:145`), windows 24 h / 30 d (`batch-limits.ts:6-7`), valid account types `eoa|simple|kernel`.
+
+## 13. Known issues / limitations / pending work
+
+1. **No policy row means no limits (fail-open), and the row is per address.** `userFor` falls back to `unrestricted` when `getUserPolicy` returns null (`policy-engine.adapter.ts:79-92`); policies are created only by the first `PUT /policy`, there is no default policy at sign-up. Even the "unrestricted" object has `supportedOperations: []`, which still **denies every `contract_call`** (`pre-policy.ts:33-38`), so swaps/approvals fail until a policy lists `contract_call`, while native and ERC-20 `transfer` steps pass with no cap. `allowedChains: []` allows any chain.
+2. **Autopay wallet has no policy or blocklist unless a row exists for its address.** `userFor` and `getPhoneBook` both key on `intent.account.address` (`policy-engine.adapter.ts:84-92`, `:120`; `host_runtime.ts:452-457`). For an Autopay ticket the account is the separate Autopay wallet address, while `policy.controller.ts` reads/writes only `req.auth.session.address` (the connected wallet) and `phonebook.controller.ts:42` scopes blocked contacts by the same address. The UI therefore cannot create a policy or blocklist for the Autopay address, so per-wallet transaction/prompt/daily/monthly/gas limits and blocked recipients do not apply to Autopay unless such rows were created some other way. Across-wallet limits are keyed by `userId` and the across-wallet history sum is user-wide (`transaction-spending.repository.ts` `sumAcrossWalletsSince` with no wallet filter), so they do apply if configured. Autopay's own session budget is separate; see [autopay.md](autopay.md).
+3. **Rolling limits count confirmed transactions only** (`transaction-spending.repository.ts:35`). In-flight (`claiming/signing/submitted`) amounts are not counted, so concurrent prompts can overshoot daily/monthly limits; only the parent-workflow check refuses publication while earlier steps are pending.
+4. **Unevaluated checks are best effort.** Contract calls without annotations, with ambiguous amounts, unknown assets or unsupported tags skip recipient/spending checks (`tagged-call.ts:23-80`) and are only logged (`policy-engine.adapter.ts:62-76`, `console.error` fallback goes to stderr). A model that omits tags can avoid spending/recipient limits for contract calls; the blocked-recipient check still covers the call's `to`. Legacy history without receipt token evidence is skipped (`transaction-spending.repository.ts:51-60`).
+5. **Historical token spending relies on receipt `Transfer` logs of the account only** (`execution/token-spending.ts`), and native spending uses the requested `value`, not internal transfers.
+6. **No USER_APPROVAL tier.** Over-limit transactions are hard denials; the "approve anyway" severity is dropped (`policy-engine.adapter.ts:56-57`).
+7. **Gas limit and cumulative gas** use reviewed `maxGasCost`; per-wallet gas limits are keyed by chain only.
+8. **Policy edits take effect for new reviews only.** Existing tickets are not re-evaluated; publication re-checks only the fingerprint match (`reviewed-execution.ts:83`), so a changed policy forces a re-simulation but a ticket already published remains executable.
+9. **`unlock` state is in memory** and lost on restart; no rate limit beyond the scrypt lockout counters (see [auth-and-sessions.md](auth-and-sessions.md)).
+10. **`evaluatePrePolicy` can throw** on non-canonical numeric strings (no try/catch), producing an orchestrator `internal_error` instead of a policy code.

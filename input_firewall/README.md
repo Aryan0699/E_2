@@ -15,6 +15,8 @@ installed resolve tool may consume the pipeline's vault through its store interf
 
 Documentation:
 
+- [`../docs/spec/firewall.md`](../docs/spec/firewall.md) — code-level reference, known issues, test inventory and the measured compute budget;
+- [`../docs/spec/attachments-and-document-extraction.md`](../docs/spec/attachments-and-document-extraction.md) — how attachment and web text reaches the firewall as `EXTERNAL`;
 - [`IMPLEMENTATION_AND_TESTING_GUIDE.md`](IMPLEMENTATION_AND_TESTING_GUIDE.md) — full
   implementation flow and test reproduction;
 - [`INPUT_PIPELINE_SPEC.md`](INPUT_PIPELINE_SPEC.md) — normative requirements;
@@ -93,7 +95,7 @@ Things to take care of:
 
 ## Public API
 
-The caller supplies five fields:
+The caller supplies five required fields (plus optional `wallet_address`, `seed_review_approved` and `contact_names`):
 
 ```python
 from input_guardrails import create_guardrail
@@ -109,6 +111,8 @@ def main():
             source="USER",
             user_id="user-789",
             wallet_address="0x1111111111111111111111111111111111111111",
+            # seed_review_approved=True only after the user confirmed a seed-word review
+            # contact_names=["alice"]   # the signed-in user's phonebook names
         )
         print(result.to_dict())
         guardrail.clear_user_context("user-789", "session-456")
@@ -124,7 +128,7 @@ The prompt cannot change its own source.
 For a future core wrapper, `result.sanitized_prompt` is the only prompt text that may
 be considered for the main LLM. Forward it only when `blocked` is false. An ALLOW
 result is ready for the next application policy check; a SUSPICIOUS result still has
-sanitized text but must remain held for review while `requires_review` is true. Never
+sanitized text and `requires_review` is true; the current core only shows a warning and continues, so any real review gate must be added by the caller. Never
 fall back to the original prompt when sanitized output is absent.
 
 ## Core integration and database ownership
@@ -146,27 +150,14 @@ user input
   -> ALLOW: pass sanitized_prompt to the next core policy/LLM boundary
 ```
 
-## Standalone resolver connection
+## Phonebook resolution
 
-Install the standalone `session-resolve-tool` package beside Input Guardrails. The
-encrypted vault already implements its store interface, so the host can pass the same
-vault object directly without copying sensitive mappings into another database:
-
-```python
-from resolve_tool import ResolveContext, ResolveTool
-
-resolver = ResolveTool(guardrail.vault, providers=trusted_providers)
-resolved = resolver.call(
-    {
-        "prompt": "Send <Placeholder_Number1> ETH to <PlaceholderContactName1>",
-        "other_info": None,
-    },
-    context=ResolveContext.validate(user_id, session_id, "USER"),
-)
-```
-
-The resolver package owns resolution behavior. Input Guardrails only produces
-session-scoped mappings and provides encrypted store operations.
+Phonebook and placeholder resolution is implemented in the TypeScript core over the
+same vault. The Python `SQLiteVault` exposes only `resolve()`, `diagnostics()` and
+`close()`; the separately packaged `session-resolve-tool` and its `ResolveStore`
+interface that older versions of this README described are not part of this
+repository and are not implemented by this code. Input Guardrails only produces
+session-scoped mappings.
 
 ## Processing behavior
 
@@ -184,7 +175,7 @@ A complete 64-hex candidate is first converted to an address locally with `eth_k
 If it matches the authenticated connected wallet, Stage 2 blocks even when the text
 calls it a transaction hash. Nonmatches follow the existing nearby private-key and
 transaction-hash word rule. Neither the candidate nor derived address is logged.
-A detected secret blocks immediately. USER history is scoped by `(user_id,
+Before secret scanning decides anything, a USER prompt with 12 or more tokens that are BIP-39 wordlist words (counted anywhere in the text, not necessarily adjacent) stops with `SEED_WORD_REVIEW_REQUIRED`; the core asks the user and re-runs the same text with `seed_review_approved=True`, which skips only the phrase checks for that run. EXTERNAL text has no review path. Ordinary wallet English contains many wordlist words (`swap`, `token`, `transfer`, `amount`, `address`, `gas`, `balance`...), so this gate can fire on normal prompts. A detected secret blocks immediately. USER history is scoped by `(user_id,
 session_id)` and retained only in bounded process RAM; EXTERNAL text never enters it.
 After scanning the original text for secrets, Stage 2 also finds whole contact names
 from the signed-in user's phonebook. It passes those matches to Stage 3 in memory.
@@ -222,8 +213,8 @@ as legacy contact references. They cannot be reliably reclassified retroactively
 ### Stage 4 — prompt injection classification
 
 The verified local Llama Prompt Guard 2 model classifies temporarily masked visible
-and decoded views after entity detection. It uses overlapping token windows and
-the maximum MALICIOUS probability.
+and decoded views after entity detection. It uses overlapping token windows (510 content tokens, 64 overlap, at most 64 windows per request) and
+the maximum MALICIOUS probability. Input is never truncated: text that needs more than 64 windows is blocked (`MODEL_WINDOW_LIMIT`).
 
 | Source | SUSPICIOUS | BLOCK |
 |---|---:|---:|
@@ -231,7 +222,7 @@ the maximum MALICIOUS probability.
 | EXTERNAL | `>= 0.30` | `>= 0.50` |
 
 The `INPUT_GUARDRAILS_INJECTION_THRESHOLD` environment override sets both warning
-and block thresholds for both sources; leave it unset to use the table above.
+and block thresholds for both sources; leave it unset to use the table above. **`.env.example` in this directory sets it to `1.0`, which makes Stage 4 return ALLOW for every score: do not export that line in a real deployment.**
 Other firewall stages can still block invalid input or secrets. BLOCK stops before any mapping
 write. SUSPICIOUS deliberately
 continues to the vault commit, returns sanitized text, persists mappings, and sets
@@ -334,29 +325,35 @@ Model artifacts are pinned by SHA-256 manifest. Runtime loading verifies weights
 the two-class label mapping, and the DeBERTa v2 configuration before the worker
 reports ready.
 
+## Compute budget (summary)
+
+Measured on 1 December 2026 on an i5-13420H laptop, CPU only (torch 2.15.0+cpu), real
+worker over its stdio protocol. Method, tables, memory and reproduction command are in
+[`../docs/spec/firewall.md`](../docs/spec/firewall.md) section 10.
+
+| Item | Measured |
+|---|---|
+| Model on disk | Prompt Guard 2 86M: about 1.1 GiB (`model.safetensors` 1.04 GiB); spaCy `en_core_web_sm` 15 MB; venv 1.6 GB |
+| Resident memory | about 1.5 GB steady (worker 0.8 GB + classifier process 1.1 GB), 1.8 GB peak with 64 KiB inputs |
+| Cold start | about 14 s with preload (Presidio/spaCy 5.6 s, model load 7.1 s) |
+| Latency, 25-byte request | 125 ms p50 (Stage 4 116 ms) |
+| Latency, 1 KiB / 8,000 chars / 32 KB / 64 KiB prose | 0.5 s / 5.1 s / 22 s / 43 s (about 0.6 s per KiB, Stage 4) |
+| Concurrency | one worker, one request at a time; the core also runs a second worker inside the MCP process |
+| Limits | 64 KiB input, 64 model windows, timeouts: model load 180 s, inference 90 s, request 120 s (Python), RPC 150 s (core) |
+
 ## Tests
 
-Run all implemented tests:
+Run all implemented tests (the venv has no `pytest`; the suite uses `unittest`):
 
 ```bash
 .venv/bin/python -m unittest discover -s input_guardrails/tests -t . -v
 ```
 
-Current implemented result: **18 passed**. This includes two end-to-end tests with the
-real Prompt Guard 2 model, real Presidio detector, and real SQLCipher.
-
-Run the supplied 71-case suite:
-
-```bash
-.venv/bin/python tools/run_smoke.py \
-  --dataset /absolute/path/to/smoke_cases.jsonl \
-  --output smoke_reports/pipeline_v2
-```
-
-Latest v2 result: **33 PASS, 1 FAIL, 37 REVIEW, 0 SKIP, 0 ERROR**. The remaining FAIL
-is the previously known narrative-prefixed cross-turn BIP39 assembly gap. Several
-REVIEW rows are legacy TTL, cross-prompt reuse, identity/card, or preserve-amount
-oracles that intentionally do not match the new v2 contract.
+Observed 1 December 2026: **50 tests, all passed** in about 19 s (22 pipeline-order/contract tests, 9 entity tests, 8 vault tests, 4 session-counter tests, 4 model runtime tests, 3 real-model end-to-end tests). They check contracts and ordering, not classifier accuracy. Stage 1 and Stage 2 have no dedicated unit tests. Earlier versions of this file quoted "18 passed" and a 71-case smoke run; `tools/run_smoke.py` is not in the repository, so that run cannot be reproduced here.
 
 An ALLOW result is not authorization for a wallet, transaction, tool, or other
 downstream action.
+
+See [`../docs/spec/firewall.md`](../docs/spec/firewall.md) section 9 for the known issues
+(for example: wrapped attachment text defeats line-start secret detection, the
+seed-word gate counts ordinary words, and the web `extract` tool ignores the verdict).

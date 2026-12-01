@@ -2,23 +2,35 @@
 
 ## 1. Purpose and scope
 
-The execution module takes a request that the orchestrator has already checked (a `prepare()` run that ended `awaiting_signature`) and carries it to the chain through the **user's own wallet**. The backend never signs or sends anything. It stores an *execution ticket*. The user approves the exact `intentHash` they reviewed, and the client reports each transaction hash the wallet sent. A background watcher then checks each hash on chain with a read-only viem verifier: sender, block, chain id, to, value, data and any pinned nonce, gas or fees. Every ticket change goes out on an in-process event bus, which the API host relays to the owner's WebSocket. The model only ever sees status and counts (`toExecutionStatus`), through the MCP tools `execution_status` and `execution_transactions`.
+> Updated against code on 2026-12-01 (branch `single_agent_and_planner_agent`, migrations through v41). The older top-level [docs/execution.md](../execution.md) is superseded by this file. The earlier approve-then-send model (`approve`, `approved` status, `intentHash` click) no longer exists in the service.
+
+The execution module takes a request that has been checked, simulated, reviewed and *published* as a ticket (`createReviewedExecution().execute()` in [transactions/reviewed-execution.ts](../../core/src/transactions/reviewed-execution.ts), or the older `recordPreparedRun` path) and carries it to the chain. Two executors exist:
+
+1. **User wallet (default).** The backend never signs. The browser claims a step, authorizes the wallet prompt, the wallet signs and sends, and the browser reports the hash. A background watcher verifies each hash on chain with a read-only viem verifier.
+2. **Autopay (opt-in per prompt).** A ticket whose stored run carries `autopay.sessionId` is executed by the server-side `AutopayExecutor`, which calls this same `ExecutionService` (`claimStep`, `authorizeWallet`, `submitStep`, `verifyStep`). It is the only path in which the backend signs. See [autopay.md](autopay.md).
+
+Every ticket change goes out on an in-process event bus, which the API host relays to the owner's WebSocket. The model only sees status and counts (`toExecutionStatus`) through the MCP tools `execution_status` and `execution_transactions`.
+
+Implemented since the 2026-11-30 revision of this spec: durable per-wallet claims and attempt IDs (migration 39), step status `skipped` and ticket status `partially_succeeded`, per-step `dependsOn` gating, `authorize` / `release` / `recover` routes, removal of the 10-step cap (migration 41, safe-integer step positions), token-spending evidence from receipts (migration 37), parent-workflow spending/gas limits at publication ([transactions/workflow-limits.ts](../../core/src/transactions/workflow-limits.ts)), and `ticket.verify_step` / `ticket.watch_submitted` WebSocket operations.
 
 | File | Lines | Role |
 |---|---|---|
-| [execution-events.ts](../../core/src/execution/execution-events.ts) | 63 | `TicketUpdate` payload, `ExecutionEvents` bus interface, in-process implementation |
+| [execution-events.ts](../../core/src/execution/execution-events.ts) | 65 | `TicketUpdate` payload, `ExecutionEvents` bus interface, in-process implementation |
 | [execution.runtime.ts](../../core/src/execution/execution.runtime.ts) | 44 | Connects the service, watcher and event bus (`createExecutionRuntime`) |
-| [execution.service.ts](../../core/src/execution/execution.service.ts) | 344 | `ExecutionService`: getTicket / approve / reject / submitStep / verifyStep; error codes; model view |
-| [execution.types.ts](../../core/src/execution/execution.types.ts) | 102 | Ports: `ExecutionTicketStore`, `ExecutionVerifier`, `Verification`, `MismatchField` |
-| [index.ts](../../core/src/execution/index.ts) | 31 | Barrel of the module's public exports |
+| [execution.service.ts](../../core/src/execution/execution.service.ts) | 534 | `ExecutionService`: getTicket / reject / claimStep / authorizeWallet / releaseClaim / submitStep / recoverStep / verifyStep; error codes; model view |
+| [execution.types.ts](../../core/src/execution/execution.types.ts) | 123 | Ports: `ExecutionTicketStore`, `ExecutionVerifier`, `Verification`, `MismatchField` |
+| [index.ts](../../core/src/execution/index.ts) | 30 | Barrel of the module's public exports |
 | [record-prepared-run.ts](../../core/src/execution/record-prepared-run.ts) | 32 | Stores a prepare() run and its ticket in one DB transaction |
 | [step-watcher.ts](../../core/src/execution/step-watcher.ts) | 115 | Background loop per submitted step; backoff; resumes on start |
-| [viem-verifier.ts](../../core/src/execution/viem-verifier.ts) | 139 | EOA verifier over viem `PublicClient`; `firstMismatch`; client per chain from config |
-| [http/execution-http.ts](../../core/src/execution/http/execution-http.ts) | 199 | Plain `node:http` REST handler for `/execution`, `STATUS_BY_CODE` |
-| [domain/execution-ticket.ts](../../core/src/domain/execution-ticket.ts) | 117 | Ticket and step types, status list, transition table, expiry rule (documented in full in [simulator.md](simulator.md)) |
-| [repositories/execution-tickets/execution-tickets.repository.ts](../../core/src/repositories/execution-tickets/execution-tickets.repository.ts) | 514 | SQLite store: `executionTicketStore` and helpers (internals in [data-layer.md](data-layer.md)) |
-| [repositories/execution-tickets/index.ts](../../core/src/repositories/execution-tickets/index.ts) | 26 | Repository barrel |
-| [http/ws/handlers/ticket.handlers.ts](../../core/src/http/ws/handlers/ticket.handlers.ts) | 87 | WebSocket `ticket.subscribe` / `ticket.unsubscribe` (also covered in [http-chat.md](http-chat.md)) |
+| [token-spending.ts](../../core/src/execution/token-spending.ts) | 27 | `receiptTokenSpending`: net ERC-20 `Transfer` debits of the sender from a receipt |
+| [transactions/reviewed-execution.ts](../../core/src/transactions/reviewed-execution.ts) | 135 | Publishes an approved stored simulation as a ticket (TTL remainder, policy fingerprint, workflow limits). Documented in [orchestrator.md](orchestrator.md) |
+| [transactions/workflow-limits.ts](../../core/src/transactions/workflow-limits.ts) | 58 | Parent-request prompt/gas budget check at publication |
+| [viem-verifier.ts](../../core/src/execution/viem-verifier.ts) | 146 | EOA verifier over viem `PublicClient`; `firstMismatch`; client per chain from config |
+| [http/execution-http.ts](../../core/src/execution/http/execution-http.ts) | 228 | Plain `node:http` REST handler for `/execution`, `STATUS_BY_CODE` |
+| [domain/execution-ticket.ts](../../core/src/domain/execution-ticket.ts) | 108 | Ticket and step types, status list, transition table, expiry rule (documented in full in [simulator.md](simulator.md)) |
+| [repositories/execution-tickets/execution-tickets.repository.ts](../../core/src/repositories/execution-tickets/execution-tickets.repository.ts) | 580 | SQLite store: `executionTicketStore` and helpers (internals in [data-layer.md](data-layer.md)) |
+| [repositories/execution-tickets/index.ts](../../core/src/repositories/execution-tickets/index.ts) | 25 | Repository barrel |
+| [http/ws/handlers/ticket.handlers.ts](../../core/src/http/ws/handlers/ticket.handlers.ts) | 143 | WebSocket `ticket.subscribe` / `ticket.unsubscribe` / `ticket.verify_step` / `ticket.watch_submitted` (also covered in [http-chat.md](http-chat.md)) |
 
 ## 2. Architecture
 
@@ -106,32 +118,31 @@ Data flow: `recordPreparedRun` writes the ticket. The client reads it (`GET`), a
 
 ### 4.3 execution.service.ts
 
-Constants: `TX_HASH = INTENT_HASH = /^0x[0-9a-fA-F]{64}$/`. `RETRYABLE = {'conflict'}`.
+Constants: `TX_HASH = /^0x[0-9a-fA-F]{64}$/`. `RETRYABLE = {conflict, tx_pending, verifier_unavailable}`.
 
 **Types**
-- `ExecutionErrorCode`: `ticket_not_found | ticket_expired | invalid_state | intent_hash_mismatch | step_out_of_order | step_already_submitted | step_pending | invalid_input | tx_hash_reused | tx_not_for_ticket | conflict`.
-- `VerifyStepResult`: `{outcome:'settled', ticket}` | `{outcome:'released', code:'tx_not_for_ticket', ticket}` | `{outcome:'waiting', code:'tx_pending'|'verifier_unavailable'}` | `{outcome:'skipped'}`.
-- `ExecutionResponse`: `{ok:true, ticket, steps}` | `{ok:false, code, retryable, ticket?}`. The ticket is included on failure only when the caller owns it.
+- `ExecutionErrorCode`: `ticket_not_found | ticket_expired | invalid_state | intent_hash_mismatch | step_out_of_order | step_already_submitted | step_pending | invalid_input | tx_hash_reused | tx_not_for_ticket | tx_pending | verifier_unavailable | conflict | wallet_request_pending`. (`intent_hash_mismatch` is retained but nothing raises it any more.)
+- `VerifyStepResult`: `settled` | `released` (`tx_not_for_ticket`) | `waiting` (`tx_pending` / `verifier_unavailable`) | `skipped`.
+- `ExecutionResponse`: `{ok:true, ticket, steps}` | `{ok:false, code, retryable, ticket?}`. The ticket is included on failure only when the caller owns it. `ticket.progress` = `{confirmed, submitted, awaitingWallet, skipped, failed, prepared}` is computed in `#ok`.
 - `ExecutionStatus` (model view): `{ticketId, status, stepCount, executedSteps, reasonCode}`.
-- `ExecutionServiceDependencies`: `{store, verifier, now? (ms, default Date.now), logger? (undefined → shared logger, null → off), events?, onStepSubmitted?}`.
+- `ExecutionServiceDependencies`: `{store, verifier, now?, logger?, events?, mayRequestWallet?, onStepSubmitted?}`. `mayRequestWallet(ticket)` is the host's workflow-cancellation gate: when it returns `false`, `claimStep` and `authorizeWallet` skip all `prepared` steps with `workflow_cancelled` and refuse with `invalid_state`. It never blocks reporting or verifying an already-broadcast hash. [server.ts:131-135](../../core/src/http/server.ts) allows a ticket unless its parent workflow status is something other than `running` / `awaiting_execution`.
 
-**`toExecutionStatus(ticket): ExecutionStatus`** is pure. It re-sanitizes `reasonCode` with `safeReasonCode` and never includes addresses, amounts or hashes.
-
-**`class ExecutionService`** has private fields `#store #verifier #now #log #events #onStepSubmitted`. The logger is a child with `{module:'execution'}`. Business outcomes are returned as values, never thrown (except store exceptions that escape `get`/`listSteps`/`claimStep`).
+**The service never signs or sends.** In wallet mode the user's wallet does; in Autopay mode `AutopayExecutor` produces the signature and then reports the hash through `submitStep` like a wallet would. The service itself has no key access and is not mode-aware: `grep executionMode` over `execution/` finds nothing, so a browser session of the owner could call the same claim/submit routes on an Autopay ticket (see Known issues).
 
 | Method | Behaviour |
 |---|---|
-| `getTicket(ticketId, context)` | `#owned`, then `#ok(ticket)`. Otherwise `ticket_not_found`. Reading can expire the ticket (via `store.get`). No event is published. |
-| `approve(ticketId, {intentHash}, context)` | Not owned → `ticket_not_found`. Hash not a 64-hex string → `invalid_input`. Status `approved` with the same hash (case-insensitive) → ok, no move (repeat click). `expired` → `ticket_expired`. Not `awaiting_approval` → `invalid_state`. Hash differs → `intent_hash_mismatch`. Otherwise `#move(awaiting_approval → approved)`. |
-| `reject(ticketId, {reasonCode?}, context)` | Not owned → `ticket_not_found`. Terminal → `invalid_state` (including `expired`). Any step with `status==='submitted'` → `step_pending`. Reason: `'user_rejected'` when absent, else `safeReasonCode(input)`. Then `#move(current → rejected)`. Allowed from `awaiting_approval`, `approved` and `executing`. |
-| `submitStep(ticketId, {stepIndex, txHash}, context)` | Not owned → `ticket_not_found`. Bad hash or non-safe-integer step → `invalid_input`. The hash is lowercased. `expired` → `ticket_expired`. Status not `approved`/`executing` → `invalid_state`. `stepIndex !== executedSteps+1` or `> stepCount` → `step_out_of_order`. Missing `transactionRequests[stepIndex-1]`, its `stepIndex` mismatching, or `simulatedBlock === null` → `invalid_state`. Then `store.claimStep`: `hash_used` → `tx_hash_reused`, `step_taken` → `step_already_submitted`, while `claimed`/`same` continue. If the status is `approved`, `transition(approved → executing)`; if the re-read status is not `executing` → `conflict` (retryable). Logs, publishes the state, calls `onStepSubmitted({ticketId, stepIndex})` and returns ok. A re-report of the same hash (`same`) publishes and tracks again; the watcher de-duplicates. |
-| `async verifyStep({ticketId, stepIndex})` | Takes no host context (watcher only). Returns `skipped` unless the ticket exists, its status is `executing`, the step record is `submitted`, the request exists and `simulatedBlock` is not null. Calls `verifier.verify({request, txHash: step.txHash, afterBlock: BigInt(simulatedBlock)})`; a throw is mapped to `unavailable/rpc_error`. `pending` → `waiting/tx_pending`. `unavailable` → `waiting/verifier_unavailable`. **Nonce order:** if the verification is not `not_for_ticket` and step N-1 has a nonce and `verification.nonce <= previous.nonce`, the step is treated as out of order. `not_for_ticket` or out-of-order → `store.releaseStep`, publish with `notice {stepIndex, code:'tx_not_for_ticket', txHash: step.txHash}` (the *reported* hash), return `released`. `confirmed` → `#settle(status confirmed, mined hash/block/nonce)`, then `#move(executing → succeeded if last step else executing, executedSteps: stepIndex)`. `reverted`/`mismatch` → `#settle` with reason `tx_reverted` or `tx_mismatch_<field>`, then `#move(executing → failed, reasonCode)`. A failed settle (already settled by a concurrent call) → `skipped`. Returns `settled` with the latest ticket. |
-| `#settle(input): boolean` | `store.settleStep`; any throw → `false`. |
-| `#publish(response, notice?)` | No-op if `!ok` or there is no bus. Otherwise `events.publish({ticket, steps, notice?})`. |
-| `#owned(ticketId, context)` | Rejects a non-string id, an empty id or one longer than 128 chars. `store.get(id, now)` (applies expiry). Returns the ticket only if `ticket.userId === context.userId`. |
-| `#move(action, ticket, change, stepIndex?)` | `store.transition(id, {...change, now})`. A throw (forbidden move, expired between read and write, bad `executedSteps`) → re-read: `ticket_expired` if the ticket is now expired, else `invalid_state`. `undefined` (compare-and-set lost) → `conflict`. On success: log, `#ok`, publish. |
-| `#ok(ticket)` | `{ok:true, ticket, steps: store.listSteps(id)}`. |
-| `#fail(action, id, code, ticket?, stepIndex?)` | Logs `{ticketId (≤128 chars), action, code, stepIndex?}` at info. Returns `{ok:false, code, retryable: RETRYABLE.has(code), ticket?}`. |
+| `getTicket(ticketId, context)` | `#owned`, then `#ok`. Reading can expire the ticket (via `store.get`). No event. |
+| `reject(ticketId, {reasonCode?}, context)` | Not owned → `ticket_not_found`. Terminal → `invalid_state`. Any step in `claiming`/`signing` → `step_pending`. Otherwise `skipPrepared(ticket, reason or 'user_rejected')` marks every still-`prepared` step `skipped`, then `#refreshTicket` derives the ticket status (`rejected` when every step is skipped; `partially_succeeded`/`failed` otherwise). Submitted steps are untouched and keep being verified. |
+| `claimStep(ticketId, {stepIndex, replaces?}, context)` | Atomic (`store.atomic`). Checks: owned; `mayRequestWallet`; safe integer; not expired; status in `awaiting_approval`/`approved`/`executing`; no `mismatch` step; `stepIndex === #nextIndex` and `<= stepCount`; request present and `simulatedBlock !== null`; every `dependsOn` parent is `confirmed` (else `step_pending`); if any step is `skipped` and requests carry fixed nonces → `invalid_state` (fixed-nonce chains cannot skip). Then `store.claimForBroadcast` with a fresh `attemptId = randomUUID()`: `wallet_busy` → `wallet_request_pending`; `step_taken` → `step_already_submitted`. Note the response does not return the attempt ID in a dedicated field: callers read `steps[].attemptId` (the claim is written as the step's `attempt_id`). |
+| `authorizeWallet(ticketId, {stepIndex, attemptId}, context)` | Atomic. Re-checks `mayRequestWallet`, expiry (`now >= expiresAt` → `ticket_expired`), terminal/mismatch, dependency confirmation, next index, then `store.authorizeWallet` (`claiming → signing` only for the same `attemptId`; otherwise `conflict`). Moves the ticket to `executing` on first authorization. This is the point after which the wallet may be prompted. |
+| `releaseClaim(ticketId, {stepIndex, attemptId, walletRejected?}, context)` | Atomic. `releaseAttempt` returns the step to `prepared` and deletes the wallet claim (from `claiming` when unauthorized, from `signing` when `walletRejected`). With `walletRejected` the step is `skipped` (`wallet_rejected`) and descendants follow via `#refreshTicket`. A `mismatch` step makes the remainder skip. |
+| `submitStep(ticketId, {stepIndex, txHash, attemptId?}, context)` | Not owned → `ticket_not_found`. Bad hash / non-safe step → `invalid_input`. Same hash already stored for that step → ok (idempotent). A different hash already stored → `step_already_submitted`. `expired` → `ticket_expired`; status other than `executing` → `invalid_state`; next-index / request / `simulatedBlock` checks as above. `store.claimStep` (needs the step in `signing` with the same `attemptId`): `hash_used` → `tx_hash_reused`, `step_taken` → `step_already_submitted`. Publishes, calls `onStepSubmitted` (the watcher). No TTL check once `executing`. |
+| `recoverStep(ticketId, {stepIndex, attemptId, txHash}, context)` | For an interrupted signing attempt where the wallet reported nothing. Requires status `executing`, `stepIndex === #nextIndex`, step in `signing` with that `attemptId`. Verifies the user-supplied hash on chain (`pending` → `tx_pending`, `unavailable` → `verifier_unavailable`, not confirmed/reverted → `tx_not_for_ticket`), checks nonce ordering against peer steps, then records and settles in one transaction. |
+| `async verifyStep({ticketId, stepIndex})` | Watcher/WS entry (no host context; the WS handler checks ownership first). `skipped` unless ticket `executing`, step `submitted`, request present, `simulatedBlock` set. Verifier throw is mapped to `unavailable/rpc_error`. Nonce ordering: a step whose mined nonce is not strictly after earlier steps (or before later ones) is treated as unrelated: `releaseStep` sets it back to `signing` with the hash cleared, publishes a `notice {code:'tx_not_for_ticket'}` and returns `released`; the authorized attempt then stays blocked for reconciliation (it is not automatically retried). `confirmed`/`reverted`/`mismatch` → `#settle`, which stores block/nonce, `tokenSpending` (confirmed only) and `reasonCode` (`tx_reverted` or `tx_mismatch_<field>`); a mismatch also skips all remaining `prepared` steps. |
+| `listSubmittedSteps(context)` | Owner's `submitted` steps on `executing` tickets, for `ticket.watch_submitted`. |
+| `#nextIndex(ticket)` | First request without a step row that is past `claiming`/`signing`, i.e. the first step not yet decided. Steps in `claiming`/`signing` keep their index blocked. |
+| `#refreshTicket(id)` | Skips descendants of `skipped/failed/reverted/mismatch` parents (`dependency_failed`). When every step has a row and none is `claiming/signing/submitted`, derives the final status: any `mismatch` → `failed`; all confirmed → `succeeded`; some confirmed → `partially_succeeded` (reason `partial_execution`); all skipped → `rejected`; otherwise `failed`. |
+| `#owned` | Rejects non-string/empty/over-128-char ids; applies expiry; returns the ticket only when `ticket.userId === context.userId`. Another user's ticket is indistinguishable from a missing one. |
 
 **`createExecutionService(deps)`** is `new ExecutionService(deps)`.
 
@@ -230,95 +241,102 @@ Re-exports what §3a lists. It does **not** re-export `STATUS_BY_CODE` or `HttpE
 
 ### 4.10 domain/execution-ticket.ts (as execution uses it)
 
-- `EXECUTION_TICKET_STATUSES` = `awaiting_approval, approved, executing, succeeded, failed, rejected, expired`.
+- `EXECUTION_TICKET_STATUSES` = `awaiting_approval, approved, executing, succeeded, partially_succeeded, failed, rejected, expired`.
 - `TRANSITIONS`:
-  - `awaiting_approval → approved | rejected | expired`
+  - `awaiting_approval → approved | executing | rejected | expired`
   - `approved → executing | rejected`
-  - `executing → executing | succeeded | failed | rejected`
-  - Terminal (no outgoing moves): `succeeded`, `failed`, `rejected`, `expired`.
-- `EXPIRABLE = {awaiting_approval}`. `isExpired(t, now)` = expirable and `now >= expiresAt`.
-- `canTransition`, `isTerminal` (no outgoing moves) and `isExecutionTicketStatus` are helpers.
-- `ExecutionTicket` fields:
-  - `id`: the run's `runId`, which is also `ticketId`.
-  - `userId`, `sessionId`, `requestId`, `status`.
-  - `intentHash`, `chainId`, `account {type, address}`.
-  - `simulatedBlock: string|null`.
-  - `simulation: SimulationSummary|null`, `plan: StepPlan|null`.
-  - `transactionRequests[]`, `stepCount`, `executedSteps`.
-  - `reasonCode|null`, `createdAt`, `updatedAt`, `expiresAt` (ms).
-- `ExecutionStepStatus` = `submitted | confirmed | reverted | mismatch`.
-- `ExecutionStepRecord` = `{ticketId, stepIndex, txHash (lowercase), status, blockNumber|null, nonce|null, reasonCode|null, createdAt, updatedAt}`.
+  - `executing → executing | succeeded | partially_succeeded | failed | rejected`
+  - Terminal: `succeeded`, `partially_succeeded`, `failed`, `rejected`, `expired`.
+- `approved` is now only reachable by the store; the service no longer moves a ticket there (first `authorizeWallet` goes `awaiting_approval → executing`).
+- `EXPIRABLE = {awaiting_approval}`. `isExpired(t, now)` = expirable and `now >= expiresAt`. An `executing` ticket never expires.
+- `ExecutionTicket` adds `executionMode?: 'wallet'|'autopay'`, `autopaySessionRef?`, `warnings?`, `progress?` (see 4.3). `executionMode` is derived from `$.autopay.sessionId` in the stored run (`execution-tickets.repository.ts:316`).
+- `ExecutionStepStatus` = `claiming | signing | submitted | confirmed | reverted | mismatch | skipped | failed`. `ExecutionStepRecord` adds `attemptId`. `txHash` is null before broadcast.
 
 ### 4.11 repositories/execution-tickets (the store interface execution depends on)
 
-Storage after migration 24 works as follows:
-- `simulation_results` (renamed from `orchestrator_runs`) holds the run. Its `final_json` supplies `handoff.chainId`, `account`, `simulatedBlock`, `transactionRequests`, `plan`, plus `$.simulation`.
-- **`execution_trxn_reference`** has one row per step, primary key `(execution_id, step_index)`, `step_index` 1–10. It carries the ticket-level `execution_status`, `step_count`, `executed_steps`, `reason_code`, `expires_at`, `user_id` and `session_id`, duplicated on every step row.
-- **`trxn_status`** has one row per step, `id = "<executionId>:<stepIndex>"`, `status ∈ prepared|submitted|confirmed|reverted|mismatch|failed`, and `tx_hash UNIQUE`. It also holds gas, balance and amount columns.
+Storage:
+- `simulation_results` holds the run; `final_json` supplies `handoff.*`, `$.simulation`, `$.autopay.sessionId`.
+- **`execution_trxn_reference`**: one row per step, PK `(execution_id, step_index)`. Since migration 41 the CHECK is `step_index >= 1 AND step_index <= 9007199254740991` (was 1-10). Ticket-level columns are duplicated on every row.
+- **`trxn_status`**: one row per step, `status ∈ prepared|claiming|signing|submitted|confirmed|reverted|mismatch|skipped|failed`, `attempt_id`, `tx_hash UNIQUE`, `token_spending_json` (migration 37).
+- **`execution_wallet_claims`** (migration 39): PK `(chain_id, wallet_address)`, `UNIQUE(execution_id, step_index)`, `claim_id UNIQUE`. At most one outstanding claim per wallet per chain across all tickets and tabs.
 
 | Function | Behaviour relevant to execution |
 |---|---|
-| `createExecutionTicket({run, context, ttlMs, now?})` | Requires `awaiting_signature` with a handoff (else `ExecutionTicketError('not_awaiting_signature')`), positive integer `ttlMs` (else `RangeError`), and a saved `simulation_results` row (else `run_not_saved`). For each request it inserts `trxn_status` (`'prepared'`, `asset_symbol 'ETH'`, gas and amount taken from the simulation step) and `execution_trxn_reference` (`'awaiting_approval'`, `expires_at = now+ttlMs`). Returns `read(id)`. |
-| `getExecutionTicket(id, now)` (`store.get`) | `read`. If expired, `transition(→ expired, reasonCode 'ticket_expired')`, then re-read. |
-| `transitionExecutionTicket(id, change)` (`store.transition`) | Throws `invalid_transition` if `!canTransition`. In a transaction: `undefined` if missing or not in `from`. Throws if expired, unless `to` is `expired` or `rejected`. Throws if `executedSteps` decreases or exceeds `stepCount`. The reason is passed through `safeReasonCode`. `UPDATE … WHERE execution_id AND execution_status=from` affects all step rows. |
-| `listTicketSteps` (`store.listSteps`) | Steps whose `trxn_status.tx_hash IS NOT NULL`, ordered by step. Unsent or released steps are not returned. |
-| `listPendingTicketSteps` (`store.listPendingSteps`) | All `trxn_status.status='submitted'`, ordered by `created_at`. |
-| `claimTicketStep` (`store.claimStep`) | In a transaction. No row → `step_taken`. Row has a hash: `same` if the same hash is still `submitted`, else `step_taken`. The hash exists on any `trxn_status` row → `hash_used`. Otherwise set `submitted` with the hash → `claimed`. |
-| `settleTicketStep` (`store.settleStep`) | `UPDATE … WHERE status='submitted'` sets status, the (mined) hash lowercased, block, nonce and reason. Throws `invalid_transition` unless exactly one row changed. |
-| `releaseTicketStep` (`store.releaseStep`) | Resets `submitted` → `prepared`, clearing hash, block and nonce. Uses `Date.now()`, not the injected clock. |
-| `getExecutionResult` / `listExecutionResults` | Computed on read for terminal tickets. Not used by the execution module. |
-| `getTrxnStatus` / `listTrxnForExecution` | Raw `trxn_status` rows. Not used by the execution module. |
-| `executionTicketStore` | Object adapter implementing `ExecutionTicketStore` over the functions above. |
+| `createExecutionTicket({run, context, ttlMs, now?})` | Requires `awaiting_signature` with handoff, positive integer `ttlMs`, and a saved `simulation_results` row. Inserts `trxn_status` `prepared` and `execution_trxn_reference` `awaiting_approval` with `expires_at = now+ttlMs`. |
+| `getExecutionTicket(id, now)` | Reads; if `awaiting_approval` and expired, transitions to `expired` (`ticket_expired`). |
+| `transitionExecutionTicket` | Compare-and-set; throws on forbidden moves, on `executedSteps` decreasing or exceeding `stepCount`. |
+| `listTicketSteps` | Steps with a row in `trxn_status` that are not plain `prepared`. |
+| `listPendingTicketSteps` | All `submitted` steps with a hash (watcher resume). |
+| `claimStepForBroadcast` | In one transaction: refuses `wallet_busy` if any other step of the same wallet+chain is `signing` (even from before the claims table) or holds a claim row; `step_taken` if the same step is already claimed by another attempt (unless `replaces` equals the active claim ID); otherwise `prepared → claiming` and writes the claim row. |
+| `authorizeWallet` | `claiming → signing` for the exact `attempt_id`. |
+| `releaseAttempt` | `claiming|signing → prepared`, clears `attempt_id`, deletes the claim. |
+| `claimTicketStep` | Step must be `signing` with the same non-null `attemptId`; a hash already present on any `trxn_status` row → `hash_used`; sets `submitted` and deletes the claim. Same hash again → `same`. |
+| `settleTicketStep` | `submitted → confirmed|reverted|mismatch`, guarded by `expectedHash`; stores block, nonce, reason, and `token_spending_json` for confirmed. Throws `invalid_transition` unless exactly one row changed. |
+| `releaseTicketStep` | `submitted → signing`, clears hash/block/nonce (uses `Date.now()`, not the service clock). The wallet claim is *not* restored; the step remains blocked as an unresolved `signing` row. |
+| `skipPrepared(ticket, reason, now, stepIndex?)` | `prepared → skipped` for one or all steps. |
+| `executionTicketStore` | Adapter implementing `ExecutionTicketStore`. |
 
 ### 4.12 http/ws/handlers/ticket.handlers.ts
 
-- `MAX_TICKET_SUBSCRIPTIONS = 10`. `TicketPayload = z.strictObject({ticketId: /^[A-Za-z0-9._:-]{1,128}$/})`.
-- `TicketHandlerDeps` `{service: Pick<…,'getTicket'>, events}`.
-- **`hostContextOf(session)`** → `{userId: session.userId, walletId: session.address, sessionId: session.sessionId, source:'USER'}`.
-- **`createTicketHandlers(deps)`** → `[subscribe, unsubscribe]`, both `allowed: ['user']`.
-  - `ticket.subscribe`:
-    1. `getTicket(ticketId, hostContextOf(session))`. Not ok → throws `HttpError(STATUS_BY_CODE[code] ?? 400, CODE_UPPERCASE)`, which the dispatcher turns into `{type:'error', replyTo, code, message}`.
-    2. Already subscribed → sends `ticket.update` (with `replyTo`) of the current state and keeps one subscription.
-    3. `≥ 10` `ticket:` subscriptions → `HttpError(429,'TOO_MANY_SUBSCRIPTIONS')`.
-    4. Otherwise `conn.addSubscription('ticket:<id>', cleanup)` and `events.subscribe(id, send)`, then sends the snapshot with `replyTo`.
-    5. `send` drops updates after cleanup. When `isTerminal(update.ticket.status)` it calls `conn.removeSubscription`, so nothing follows a final status.
-  - `ticket.unsubscribe`: `removeSubscription` and replies `{type:'ticket.unsubscribed', replyTo, ticketId}`. Always succeeds, even when the socket was not subscribed.
-  - Both run synchronously, so the snapshot read and the bus subscription happen in the same tick.
+- `MAX_TICKET_SUBSCRIPTIONS = 10`. Ticket IDs match `/^[A-Za-z0-9._:-]{1,128}$/`.
+- `TicketHandlerDeps` `{service: Pick<…,'getTicket'|'verifyStep'|'listSubmittedSteps'>, events}`.
+- `hostContextOf(session)` → `{userId, walletId: session.address, sessionId: session.authSessionId, source:'USER'}`.
+- `createTicketHandlers(deps)` → `[subscribe, unsubscribe, verifyStep, watchSubmitted]`, all `allowed: ['user']` (an agent token cannot use them).
+  - `ticket.subscribe`: ownership via `getTicket`; replays the current snapshot; max 10 live subscriptions per socket (`TOO_MANY_SUBSCRIPTIONS` 429); subscription auto-removes after a terminal status.
+  - `ticket.unsubscribe`: always succeeds.
+  - `ticket.verify_step {ticketId, stepIndex}`: ownership check, then `service.verifyStep`, de-duplicated per `ticketId#stepIndex` through `inFlightVerify`, then replies with the latest snapshot. Lets the client force a check without waiting for the watcher's backoff.
+  - `ticket.watch_submitted`: one per socket (`submitted-steps` subscription) through `events.subscribeUser(userId)`; replies with `ticket.submitted` lists of `{ticketId, stepIndex}` for the user's submitted steps, so a reconnecting client can resume waiting.
 
 ## 5. Protocols and data formats
 
-### 5.1 Ticket state machine
+### 5.1 Ticket and step state machines
+
+Ticket (`execution_status`):
 
 | From → To | Trigger | Code path |
 |---|---|---|
-| (none) → `awaiting_approval` | `prepare()` ended `awaiting_signature`; the MCP `propose_transaction` or the `orchestrate` script calls `recordPreparedRun` | `createExecutionTicket` |
-| `awaiting_approval → approved` | User: `POST …/approve` with the matching `intentHash` | `approve` |
-| `awaiting_approval → rejected` | User: `POST …/reject`; MCP cancel (`run_cancelled`) | `reject` |
-| `awaiting_approval → expired` | Any read at or after `expiresAt` (`reasonCode ticket_expired`); no event is published | `getExecutionTicket` |
-| `approved → executing` | First `POST …/steps/1` that claims the step | `submitStep` |
-| `approved → rejected` | User or wallet decline (`wallet_rejected` from the frontend runner) | `reject` |
-| `executing → executing` | Step N < stepCount confirmed (`executedSteps = N`) | `verifyStep` (watcher) |
-| `executing → succeeded` | Last step confirmed | `verifyStep` |
-| `executing → failed` | Step reverted (`tx_reverted`) or mismatched (`tx_mismatch_<field>`) | `verifyStep` |
-| `executing → rejected` | User reject between steps (refused while a step is `submitted`) | `reject` |
+| (none) → `awaiting_approval` | A published review result, or `recordPreparedRun` | `createExecutionTicket` |
+| `awaiting_approval → executing` | First successful `authorizeWallet` (or Autopay equivalent) | `authorizeWallet` |
+| `awaiting_approval → expired` | Any read at/after `expiresAt` (no event is published) | `getExecutionTicket` |
+| `awaiting_approval|executing → rejected` | `reject` when no step is pending and nothing confirmed | `reject` → `#refreshTicket` |
+| `executing → succeeded` | Every step confirmed | `#refreshTicket` |
+| `executing → partially_succeeded` | All steps decided, at least one confirmed, the rest skipped/reverted | `#refreshTicket` (`partial_execution`) |
+| `executing → failed` | Decided with none confirmed and not all skipped, or any `mismatch` | `#refreshTicket` |
 
-Step (`trxn_status`) lifecycle: `prepared` → (claim) `submitted` → (settle) `confirmed` | `reverted` | `mismatch`, or (release) back to `prepared`. The `failed` value is allowed by the CHECK constraint but nothing writes it.
+Step (`trxn_status.status`):
+
+```
+prepared ──claim──► claiming ──authorize──► signing ──report hash──► submitted ──verify──► confirmed
+   │                   │ release                │ release(walletRejected)      │            reverted | mismatch
+   │                   ▼                        ▼ → skipped                    └─ release (tx_not_for_ticket): back to signing, hash cleared
+   └── skipPrepared (user reject / dependency_failed / workflow_cancelled / wallet_rejected / tx mismatch) ──► skipped
+```
+
+- Independent steps advance as soon as the hash is acknowledged (`submitted`); the next claim only needs the previous step out of `claiming`/`signing`. A step with `dependsOn` waits for its parents to be `confirmed` (`step_pending`).
+- Rejecting one wallet prompt skips that step and its descendants; unrelated prepared steps may continue (not allowed if any request has a fixed `nonce`).
+- Cancelling the remainder never undoes submitted transactions.
 
 ### 5.2 REST (mounted by the API host at `/execution`; the standalone handler takes a `basePath`)
 
-| Method and path | Body | Success | Possible errors |
+Route regex: `/tickets/:id[/(reject | steps/:n[/(claim|authorize|release|recover)]) ]`, with `n` a positive integer (no upper bound below the safe-integer check).
+
+| Method and path | Body | Success | Notes |
 |---|---|---|---|
-| `GET /execution/tickets/:id` | none | 200 `{ok:true, ticket, steps}` | 401, 404 |
-| `POST /execution/tickets/:id/approve` | `{"intentHash":"0x<64 hex>"}` | 200 | 400, 401, 404, 409, 410, 413, 415 |
-| `POST /execution/tickets/:id/steps/:n` (n 1–99) | `{"txHash":"0x<64 hex>"}` | **202** | 400, 401, 404, 409 (out of order, already submitted, reused, state, conflict), 410, 413, 415 |
-| `POST /execution/tickets/:id/reject` | `{"reasonCode"?: "lower_snake"}` | 200 | 401, 404, 409 (`invalid_state`, `step_pending`, `conflict`), 413, 415 |
-| `OPTIONS` on any matching path | none | 204 (standalone; in the API host the Express `cors` middleware runs first) | 404 on a non-matching path |
+| `GET /execution/tickets/:id` | none | 200 `{ok, ticket, steps}` | Owner only |
+| `POST …/steps/:n/claim` | `{replaces?: claimId}` | 200 | Atomic wallet claim. `wallet_request_pending` 409 when the wallet+chain already has an open claim |
+| `POST …/steps/:n/authorize` | `{attemptId}` | 200 | `claiming → signing` |
+| `POST …/steps/:n` | `{txHash, attemptId?}` | **202** | Records the hash; chain check is background |
+| `POST …/steps/:n/release` | `{attemptId, walletRejected?}` | 200 | Releases an unauthorized claim or a rejected wallet attempt |
+| `POST …/steps/:n/recover` | `{attemptId, txHash}` | 200 | Verifies a hash for an interrupted signing attempt |
+| `POST …/reject` | `{reasonCode?}` | 200 | Skips all unsent steps |
+
+There is no `approve` route any more (the handler's header comment at `execution-http.ts:15` still lists it; that is stale).
 
 Common rules:
-- Auth: the API host uses `Authorization: Bearer <token>` → `auth.authenticate(token, ['user'])` → `hostContextOf`.
-- Body limit: 16 KiB.
-- Any route: 404 `not_found` for a wrong path, 405 `method_not_allowed` for a wrong method, 500 `internal_error`.
-- Error body: `{ok:false, code, retryable, ticket?}`.
+- Auth: Bearer token → `auth.authenticate(token, ['user'])` → `hostContextOf`. Agent tokens get 401 here.
+- Content type must be `application/json` (415 otherwise; blocks cross-site form posts). Body limit **16 KiB** (`maxBodyBytes`, 413), enforced before JSON parsing, and this handler is mounted before `express.json` ([app.ts:76-97](../../core/src/http/app.ts)).
+- Errors: 404 `not_found`, 405, 401 `unauthenticated`, `500 internal_error` (no details), service codes per `STATUS_BY_CODE`. Body `{ok:false, code, retryable, ticket?}`.
+- No rate limit on these routes.
 
 ### 5.3 Event bus and WebSocket payloads
 
@@ -369,7 +387,7 @@ The exact `simulation` shape is defined in the orchestrator (`SimulationSummary`
 
 | Variable | Default | Field | Use |
 |---|---|---|---|
-| `EXECUTION_TICKET_TTL_MS` | 900000 | `ticketTtlMs` | `recordPreparedRun` ttl (approval window) |
+| `EXECUTION_TICKET_TTL_MS` | 900000 (15 min) | `ticketTtlMs` | Age limit of a stored simulation/review. `execute()` computes `remaining = simulation.createdAt + ttl - now` and refuses with `REVIEW_EXPIRED` if it is `<= 0`, so the ticket expires at `simulation.createdAt + ttl`, not `publication + ttl`. Applies only to `awaiting_approval`. |
 | `EXECUTION_CONFIRMATIONS` | 1 | `confirmations` | viem `waitForTransactionReceipt.confirmations` |
 | `EXECUTION_RECEIPT_TIMEOUT_MS` | 60000 | `receiptTimeoutMs` | timeout of one receipt wait, after which the answer is `pending` |
 | `EXECUTION_RPC_TIMEOUT_MS` | 10000 | `rpcTimeoutMs` | viem HTTP transport timeout (`retryCount: 1`) |
@@ -381,9 +399,9 @@ All four `EXECUTION_*` values are `positiveInt`. HTTP host, origins and sign-in 
 
 1. **Propose:** the agent calls MCP `propose_transaction`. `buildProposedIntent` → `Orchestrator.prepare(intent, context)` → `runtime.record` = `recordPreparedRun({run, raw, context, ttlMs: config.execution.ticketTtlMs})`. This stores the `simulation_results` row plus per-step `execution_trxn_reference` and `trxn_status` rows (`awaiting_approval`, `prepared`). The model receives `ticketId` (= runId) and a digest. If storing fails it gets `RUN_NOT_SAVED`. If the call was aborted while saving, `cancelTicket` → MCP-process `service.reject(…, 'run_cancelled')`.
 2. **Review:** the frontend `ExecutionView` builds `createExecutionApi({baseUrl: appConfig.executionApiUrl, headers: Bearer})` and opens `openTicketStream` (WS `ticket.subscribe`). It receives the snapshot with real requests and the simulation.
-3. **Approve:** `runner.runTicket` checks that the connected wallet equals `ticket.account.address` (otherwise `wrong_account`), then `POST approve {intentHash}` → `approved`, published.
+3. **Claim and authorize:** the frontend runner checks that the connected wallet equals `ticket.account.address`, then `POST steps/N/claim` (durable wallet claim, new attempt ID), preflight, `POST steps/N/authorize` (`signing`). Only then does it call the wallet.
 4. **Send:** for step N = `executedSteps+1`, the runner switches chain if needed and calls `wallet.sendTransaction(toSendParameters(request))`. It saves the hash in a `PendingHashStore` (key `execution:<ticketId>:step:<N>`), then `POST steps/N {txHash}`. It retries up to 5 times on network errors or `retryable` refusals, with backoff of 500 ms doubling to 8 s.
-5. **Record:** `submitStep` → `claimStep` → (first step) `approved → executing` → publish → `watcher.track`. The response is 202.
+5. **Record:** `submitStep` → `store.claimStep` (`signing → submitted`, claim deleted) → publish → `watcher.track`. The response is 202. The next independent step may now be claimed.
 6. **Verify:** the `StepWatcher` loops `verifyStep` → viem verifier against `RPC_URL_<chainId>` → settle and transition (or release with notice) → publish. Retries use backoff while the result is pending or unavailable.
 7. **Push:** the WS handler forwards each `TicketUpdate` to the owner's socket. The runner's `waitFor` resolves on `executedSteps ≥ N`, a final status, or a `notice` for this exact hash (outcome `not_for_ticket`).
 8. **Wallet decline:** an EIP-1193 4001 error → runner `POST reject {reasonCode:'wallet_rejected'}`.
@@ -397,16 +415,19 @@ All four `EXECUTION_*` values are `positiveInt`. HTTP host, origins and sign-in 
 | Code | HTTP | Retryable | Raised by |
 |---|---|---|---|
 | `ticket_not_found` | 404 | no | all user calls (missing, not owned, or bad id) |
-| `ticket_expired` | 410 | no | approve, submitStep, `#move` race |
-| `invalid_input` | 400 | no | approve (bad hash), submitStep (bad hash or step); also the HTTP layer for bad JSON |
-| `invalid_state` | 409 | no | approve, reject (terminal), submitStep, `#move` throw |
-| `intent_hash_mismatch` | 409 | no | approve |
+| `ticket_expired` | 410 | no | claimStep, authorizeWallet, submitStep |
+| `invalid_input` | 400 | no | claim/release/submit/recover (bad hash or step); also the HTTP layer for bad JSON |
+| `invalid_state` | 409 | no | reject (terminal), claim/authorize/release/submit/recover, `mayRequestWallet` false |
+| `intent_hash_mismatch` | 409 | no | defined and mapped, no longer raised |
 | `step_out_of_order` | 409 | no | submitStep |
 | `step_already_submitted` | 409 | no | submitStep (`claim = step_taken`) |
-| `step_pending` | 409 | no | reject |
+| `step_pending` | 409 | no | reject (claiming/signing step), claim/authorize (unconfirmed `dependsOn` parent) |
 | `tx_hash_reused` | 409 | no | submitStep (`claim = hash_used`) |
 | `tx_not_for_ticket` | 422 | no | never returned by a user call; it appears only as `VerifyStepResult.code` and in `notice.code` |
-| `conflict` | 409 | **yes** | submitStep, `#move` (compare-and-set lost) |
+| `conflict` | 409 | **yes** | authorize (stale attemptId), recover, atomic-block failure |
+| `tx_pending` | 409 | **yes** | recoverStep (hash not mined yet) |
+| `verifier_unavailable` | 503 | **yes** | recoverStep (RPC missing/failing) |
+| `wallet_request_pending` | 409 | no | claimStep: this wallet+chain already has an open claim (`wallet_busy`) |
 
 **HTTP-layer codes:** `not_found` 404, `method_not_allowed` 405, `unauthenticated` 401, `unsupported_media_type` 415, `body_too_large` 413, `invalid_input` 400, `internal_error` 500 (retryable true).
 
@@ -428,22 +449,39 @@ All four `EXECUTION_*` values are `positiveInt`. HTTP host, origins and sign-in 
 | [test/integration/execution/viem-verifier.integration.test.ts](../../core/test/integration/execution/viem-verifier.integration.test.ts) | (Anvil) confirmed with block and nonce; mismatch on value/to/data/nonce/gas, while pinned matching nonce and gas confirm; wrong sender; mined at the simulated block; reverted contract; unknown hash → pending; `no_rpc_for_chain` and `rpc_wrong_chain` |
 | [test/unit/repositories/execution-tickets.repository.test.ts](../../core/test/unit/repositories/execution-tickets.repository.test.ts) | Ticket created from an `awaiting_signature` run (fields, simulation, plan); refuses a non-awaiting run, duplicates, ttl 0 and an unsaved run (`run_not_saved`); happy-path transitions; compare-and-set; forbidden and terminal moves; `executedSteps` monotonic; expiry only while awaiting approval; reason sanitizing; computed results for succeeded, rejected, failed and expired; no result while running |
 
-## 9. Notes and observations
+## 9. Notes and observations (still accurate or newly verified)
 
-- **docs/execution.md is out of date on storage.** It describes the tables `execution_tickets`, `execution_ticket_steps` and `execution_results` and a join to `orchestrator_runs`. Migration 24 renamed `orchestrator_runs` to `simulation_results`, replaced those tables with `execution_trxn_reference` and `trxn_status`, and dropped all three. `execution_results` no longer exists: `getExecutionResult` computes the result on read, so the doc's "written in the same transaction" claim is wrong. Migration 24 only migrated tickets that had step rows, so tickets with nothing sent before the migration got no rows.
-- **The repository test still checks `PRAGMA table_info(execution_tickets)`.** That table no longer exists, so the assertion ("no `_json` column") passes trivially.
-- **docs/execution.md says "The same `execution.service` serves the `execution_status` MCP tool".** That is wrong. The MCP process builds its own `ExecutionService` (`host_runtime.ts`) with no event bus and no watcher. A `reject` from MCP `cancelTicket` (`run_cancelled`) therefore publishes nothing to WebSocket subscribers in the API host.
-- **docs/execution.md says a signed-in user's `userId` is their lowercase wallet address.** `Auth.signUp` creates `userId = randomUUID()` (auth.ts comment: "not the wallet address"), and `hostContextOf` uses `session.userId` with `walletId = session.address`.
-- **docs/execution.md's verifier diagram puts the nonce check after the mismatch check.** In code, the nonce-order check is in `verifyStep` and runs before `mismatch`/`reverted` are acted on. A mismatched or reverted tx with a nonce ≤ the previous step's is released (`tx_not_for_ticket`), not failed.
-- **docs/execution.md lists five `execution_transactions` statuses.** The code can also return `unknown`.
-- **`STATUS_BY_CODE.tx_not_for_ticket` (422) is unreachable** through the service's user calls.
-- **Expiry on read publishes no event.** A subscriber sees `expired` only on its next read or re-subscribe.
-- **Ticket-level columns are duplicated** on every `execution_trxn_reference` row. `read()` uses `LIMIT 1`, and `transition` updates all rows (`changes < 1` check).
-- **`releaseTicketStep` uses `Date.now()`** instead of the service clock and does not clear `reason_code`.
+- **The MCP process builds its own `ExecutionService`** (`host_runtime.ts`) with no event bus and no watcher. A `reject` from MCP `cancelTicket` publishes nothing to WebSocket subscribers.
+- **`userId` is a random UUID**, not the wallet address (`Auth.signUp`); `hostContextOf` uses `session.userId` with `walletId = session.address`.
+- **Expiry on read publishes no event.** A subscriber sees `expired` only on its next read.
+- **`StepWatcher` has no attempt limit.** A chain with no `RPC_URL_<id>` is retried every 30 s for the process lifetime (`step-watcher.ts:98-110`).
+- **In the API host, `createExecutionRequestHandler` gets no `allowedOrigins`** ([app.ts:81-96](../../core/src/http/app.ts)); CORS comes from the earlier Express `cors` middleware.
+- **`releaseTicketStep` uses `Date.now()`** instead of the service clock (`execution-tickets.repository.ts:466`).
 - **`trxn_status` CHECK allows `failed`**, but nothing writes it. `createExecutionTicket` hardcodes `asset_symbol 'ETH'`.
-- **The route accepts step numbers 1–99**, but the DB CHECK, `TransactionRequestSchema` and `execution_transactions` cap steps at 10. Steps above `stepCount` get `step_out_of_order`.
-- **In `reject`, the "no submitted step" check and the transition are separate store calls.** Each is synchronous SQLite, but they do not run inside one DB transaction.
-- **In `verifyStep`, a settled step whose ticket `#move` then fails** (conflict or invalid) leaves the step settled while the ticket's `executedSteps` is not advanced. The result is still reported as `settled`.
-- **The StepWatcher has no attempt limit.** A chain with no RPC (`no_rpc_for_chain`) is retried every 30 s for as long as the process lives.
-- **In the API host, `createExecutionRequestHandler` gets no `allowedOrigins`.** CORS there comes from the Express `cors` middleware mounted earlier, so the handler's own CORS and `OPTIONS` code only applies to standalone use.
-- **The execution-http unit test file still has a section header `// --- Server-Sent Events ---`** above a watcher-restart test. The SSE route was removed.
+- **Stale comments:** `execution-http.ts:15` lists a removed `approve` route; `execution.service.ts:94-97` documents `approve`; `ticket.handlers.ts` says "Approving ... stay HTTP POSTs". `docs/execution.md` is superseded (see banner there).
+
+## 10. Trust boundary (enforced in code, outside the LLM)
+
+- The model never sees tickets beyond `toExecutionStatus` counts and sanitized codes; the full ticket (addresses, amounts, calldata) is reachable only by the owning user session over REST/WS (`#owned`, `ticket.userId === context.userId`).
+- Ticket creation requires the stored, reviewed simulation and a matching `intentHash` and request list (`reviewed-execution.ts:84-90`), unchanged policy fingerprint (user policies and blocked list hashed, `:24-28,83`), a TTL not elapsed, and parent-workflow limits (`workflow-limits.ts`). The model cannot choose the simulation ID or mode; `execute` only publishes an attempt whose stored review is `approve`/`send`.
+- The chain is the authority: a reported hash only counts if the mined transaction has the expected sender, chain, `to`, `value`, `data`, fixed nonce/gas/fees, was mined after the simulated block, and has correct nonce order ([viem-verifier.ts](../../core/src/execution/viem-verifier.ts)). Claude/LLM text cannot mark a step confirmed.
+- Wallet mode: the backend holds no key and cannot sign. It can only refuse to hand out claims. A compromised backend could however publish different transaction requests to the user's wallet UI (the user still sees the wallet's own confirmation, which is the real control).
+- Autopay mode: the backend signs without a wallet prompt, bounded by the session budget; see [autopay.md](autopay.md) for exactly where the key lives and who can decrypt it.
+
+## 11. Config and env knobs
+
+`EXECUTION_TICKET_TTL_MS` (900000), `EXECUTION_CONFIRMATIONS` (1), `EXECUTION_RECEIPT_TIMEOUT_MS` (60000), `EXECUTION_RPC_TIMEOUT_MS` (10000, `retryCount: 1`), `RPC_URL_<chainId>` (none; required per chain, http/https only). Hard-coded: request body limit 16 KiB (`execution-http.ts` `maxBodyBytes`), ticket id regex `{1,128}`, `MAX_TICKET_SUBSCRIPTIONS = 10`, watcher backoff 1 s doubling to 30 s, `ticket.verify_step` de-duplication. Autopay knobs are in [autopay.md](autopay.md).
+
+## 12. Known issues / limitations / pending work
+
+1. **Execution service is not executor-mode aware.** `claimStep/authorizeWallet/submitStep/releaseClaim/reject` (`execution.service.ts:130-300`) and the REST routes (`execution-http.ts:90-120`) accept any `['user']` session for the ticket owner, including on an Autopay ticket. Nothing server-side stops a browser from claiming/reporting steps of an Autopay ticket concurrently with `AutopayExecutor` (the wallet claim table serializes per wallet+chain, which limits but does not forbid it). The frontend is what keeps Autopay tickets out of the wallet runner.
+2. **No idempotency or replay protection on chat/ticket creation.** Wallet claims and attempt IDs deduplicate wallet prompts, but a repeated `chat.send` can create a second cycle (handover section 10). Hash reports are idempotent (same hash returns ok); a different hash for the same step is refused.
+3. **Ambiguous pre-hash outcome keeps its claim.** A `signing` step with no hash blocks that wallet+chain (`wallet_request_pending`) until `release`/`recover`; there is no timer. `verifyStep` releasing a mismatching hash sets the step back to `signing` (`execution-tickets.repository.ts:464`) and the wallet claim is not recreated, so such a step can only be resolved through `recover`/`release`. Intended, but requires user action and has no operator tooling.
+4. **Ticket TTL measures simulation age.** TTL starts at the stored simulation `createdAt`, so a slow review or clarification leaves a short remaining window (`reviewed-execution.ts:88-89`). Only `awaiting_approval` is marked `expired` (`domain/execution-ticket.ts` `EXPIRABLE`), but `authorizeWallet` compares `now >= ticket.expiresAt` regardless of status (`execution.service.ts:219`). A multi-step ticket that is `executing` therefore cannot authorize its remaining steps after the TTL, while `claimStep` is status-gated only (claims can still be made). The remainder then stays claimed/unsent until released or rejected. `submitStep` and verification are deliberately exempt so broadcast work is never lost.
+5. **Gas accounting uses reviewed maxima.** Parent cumulative gas adds the simulation's `maxGasCost` per mined step, not actual receipt fees (`workflow-limits.ts:42-47`).
+6. **Rolling daily/monthly policy history counts only `confirmed` steps** (`transaction-spending.repository.ts:35`); submitted or signing transactions do not count until mined, so rapid separate prompts can exceed rolling limits. Parent-workflow checks do refuse publishing while earlier steps are pending.
+7. **In-process event bus and watcher are single-host** (`execution-events.ts`, `step-watcher.ts`); the MCP process cannot push updates. SQLite leases assume one coordinator process.
+8. **Execution routes have no rate limiting** and rely on global `express.json` not being applied (mounted first). Errors expose only codes; unknown failures return `internal_error`.
+9. **Stale ticket body size/limit comments and dead `approve` code paths** remain (section 9). Stale docs elsewhere may still describe a 10-step cap; migration 41 and `TransactionRequestSchema` have no cap.
+10. **Stored simulation JSON has a 1,000,000 character per-column bound** (handover section 6); large batches can hit it and fail with an explicit resource error.
+11. **Token-spending evidence only from ERC-20 `Transfer` logs where the sender is `from`/`to`** (`token-spending.ts`); rebasing/fee-on-transfer, native ETH sent through internal calls and non-standard events are not captured, so cumulative token budgets are best-effort.

@@ -2,7 +2,7 @@
 
 ## 1. Purpose & scope
 
-The orchestrator runs one proposed transaction request (an `ExecutionIntent` of 1–10 steps) through the access layer:
+The orchestrator runs one proposed transaction request (an `ExecutionIntent` of one or more steps; there is no fixed step cap since the unbounded-batch change) through the access layer:
 resolve references → whole-prompt (pre-batch) policy → per step [access ∥ pre-policy] → simulate on one private fork →
 integrity checks → post-policy. After that, either `prepare()` hands the checked, unsigned transactions to the user's
 own wallet (`awaiting_signature`), or `run()` requests in-process approval and calls a wallet adapter. It returns two
@@ -13,14 +13,17 @@ tickets. This document also covers the policy-engine adapter that connects `core
 
 | File | Lines | Role |
 |---|---|---|
-| [index.ts](../../core/src/orchestrator/index.ts) | 40 | Public barrel: classes, sanitizers, types, digest/summary builders, re-exports `TransactionRequest*` from `domain` |
-| [orchestrator.ts](../../core/src/orchestrator/orchestrator.ts) | 628 | `Orchestrator` class (`run`, `prepare`), the check pipeline, step dropping, handoff, approval/execute |
-| [orchestrator.types.ts](../../core/src/orchestrator/orchestrator.types.ts) | 138 | `HostContext`, decisions, dependency ports (resolver, access, policy, simulator, approval, wallet) |
-| [orchestrator.result.ts](../../core/src/orchestrator/orchestrator.result.ts) | 231 | `OrchestratorResult` union, host-only record, `ExecutionHandoff`/`StepPlan`/`DroppedStep`, sanitizers |
-| [orchestrator.trace.ts](../../core/src/orchestrator/orchestrator.trace.ts) | 102 | `RunTracer`: structured log lines for one run |
-| [simulation-digest.ts](../../core/src/orchestrator/simulation-digest.ts) | 55 | LLM-safe digest of the last simulation report |
-| [simulation-summary.ts](../../core/src/orchestrator/simulation-summary.ts) | 125 | Host-only per-step summary built from cumulative reports |
-| [adapters/policy-engine.adapter.ts](../../core/src/orchestrator/adapters/policy-engine.adapter.ts) | 201 | `createPolicyEngineAdapter`: steps → policy tasks, raw reason → code + fixed message |
+| [index.ts](../../core/src/orchestrator/index.ts) | 38 | Public barrel: classes, sanitizers, types, digest/summary builders, re-exports `TransactionRequest*` from `domain` |
+| [orchestrator.ts](../../core/src/orchestrator/orchestrator.ts) | 684 | `Orchestrator` class (`run`, `prepare`), the check pipeline, step dropping, handoff, approval/execute |
+| [orchestrator.types.ts](../../core/src/orchestrator/orchestrator.types.ts) | 144 | `HostContext`, decisions, dependency ports (resolver, access, policy, simulator, approval, wallet) |
+| [orchestrator.result.ts](../../core/src/orchestrator/orchestrator.result.ts) | 232 | `OrchestratorResult` union, host-only record, `ExecutionHandoff`/`StepPlan`/`DroppedStep`, sanitizers |
+| [orchestrator.trace.ts](../../core/src/orchestrator/orchestrator.trace.ts) | 152 | `RunTracer`: structured log lines for one run |
+| [simulation-digest.ts](../../core/src/orchestrator/simulation-digest.ts) | 54 | LLM-safe digest of the last simulation report |
+| [simulation-summary.ts](../../core/src/orchestrator/simulation-summary.ts) | 148 | Host-only per-step summary built from cumulative reports |
+| [adapters/policy-engine.adapter.ts](../../core/src/orchestrator/adapters/policy-engine.adapter.ts) | 229 | `createPolicyEngineAdapter`: steps → policy tasks, raw reason → code + fixed message |
+| [transactions/intent-review.ts](../../core/src/transactions/intent-review.ts) | 83 | Types for the review workflow: `QueuedItem`, `ReferenceOrigin`, `AttemptSnapshot`, `IntentReview`, `TransactionWorkflow` port, `WorkflowContext` |
+| [transactions/reviewed-execution.ts](../../core/src/transactions/reviewed-execution.ts) | 135 | `createReviewedExecution`: attempt lifecycle in `transaction_attempts` and publication of a stored simulation as a ticket |
+| [transactions/workflow-limits.ts](../../core/src/transactions/workflow-limits.ts) | 58 | `enforceWorkflowLimits`: parent-request prompt/gas budget at publication |
 | [core/scripts/orchestrate.ts](../../core/scripts/orchestrate.ts) | 294 | `npm run orchestrate`: development end-to-end CLI |
 | [contracts/policy-decision.schema.json](../../contracts/policy-decision.schema.json) | 12 | JSON Schema "Policy Check Result v1" (`success`, `reason`). No code references it (§9) |
 | [test/unit/orchestrator/fakes.ts](../../core/test/unit/orchestrator/fakes.ts) | 218 | Recording `Harness` for every dependency, secret sentinels, `reportFor` |
@@ -166,7 +169,7 @@ tickets. This document also covers the policy-engine adapter that connects `core
 
 ### 4.3 orchestrator.ts — `Orchestrator`
 
-Constant `MAX_STEPS = 10`. Internal types: `RunScope` (requestId, hostOnly, trace, and the helpers `internal`, `integrity`,
+No `MAX_STEPS` constant any more (removed; the schema only requires `steps.min(1)`, `domain/execution-intent.ts:80`). Internal types: `RunScope` (requestId, hostOnly, trace, and the helpers `internal`, `integrity`,
 `deny`, `traced`), `Checked` (`status:'checked'`, `resolved`, `reports`, `plan`), `CheckOptions {dropFailedSteps}`.
 
 **`constructor(dependencies)`** stores the deps. The logger is `dependencies.logger` if it was given, otherwise `getLogger()`, and it is
@@ -478,9 +481,7 @@ loop:[{stepIndex, access, prePolicy, simulator (report), postPolicy}], orchestra
   `orchestrate.ts` also prints "run stored in orchestrator_runs" and "ticket stored in execution_tickets", but migration 24 drops `execution_tickets`.
   docs/orchestrator.md likewise still describes `orchestrator_runs` and says "migration 5".
 - `contracts/policy-decision.schema.json` has `additionalProperties:false` and no `policyId`, while `PolicyCheckResult` always has `policyId`. No code references the schema.
-- **Production wiring.** No production composition uses `getUserPolicy`, `getAcrossWalletLimits`, `getPhoneBook` or `history`. host_runtime.ts and orchestrate.ts pass only the file-based `{user, phoneBook}`.
-  This means DB-saved policies (`user_policy_configs`), across-wallet limits and DB blocked contacts (`phonebook_blocked`) are not consulted by `prepare()`.
-  A configured daily or monthly limit would always deny with `daily_usage_unavailable`/`monthly_usage_unavailable`, because no history is supplied.
+- **Production wiring (updated).** `host_runtime.ts:449-463` now passes `getUserPolicy`, `getAcrossWalletLimits`, `getPhoneBook` (DB blocked contacts) and `history` (`transactionSpendingRepository`). The earlier note that DB policy is not consulted is obsolete; see [policy.md](policy.md).
 - The adapter never returns `intentHash`, so the `pre_policy_hash` integrity check cannot fire in production.
 - The resolver is a pass-through stand-in in both compositions. The access layer always allows. `run()` is reachable only from the CLI.
 - An escaped exception in `#start` is always reported as `stage:'resolve'`.
@@ -497,3 +498,37 @@ loop:[{stepIndex, access, prePolicy, simulator (report), postPolicy}], orchestra
 | Pre-policy includes "autopay" | Autopay checks are commented out |
 | "68 tests: Orchestrator (43), Policy adapter (9)" | Now 45 + 6 + 9 orchestrator tests and 15 adapter tests |
 | `USER_APPROVAL` findings listed as `TRANSACTION_LIMIT_EXCEEDED`, `AUTOPAY_LIMIT_EXCEEDED`, `GAS_LIMIT_EXCEEDED` | Prompt, daily, monthly and across-wallet exceedances are also `USER_APPROVAL` |
+
+## 10. What is implemented now (since the 2026-11-30 revision)
+
+- **Eligible-subset preparation (`prepare()` is `selective`).** `#checkEligible` (`orchestrator.ts:207-300`) loops: run all remaining steps on a fresh fork; if a step fails in simulation (`errorCode === null`) or is item-denied by pre-policy with `recipient_blocked`, `transaction_limit_exceeded` or `unsupported_operation`, record it in `removed` (with report/policy), drop its `dependsOn` descendants as `dependency_failed`, and retry with the remaining ordered steps. Dropping is refused when any step has a fixed `nonce` (`:271`). Final `plan` = `{originalStepCount, keptSteps, droppedSteps}`; `originalOutcomes` map every original position to its simulated status, reason and `executableStep`. `run()` (CLI only) does not drop.
+- **Aggregate rules run once on the survivors.** `evaluatePreBatch` (prompt/daily/monthly/across-wallet) runs on the final surviving candidate and never causes further drops (`:225-245`); the cumulative gas rule runs on the final candidate's last report.
+- **Unbounded batches.** No step cap in orchestrator, schema, ticket tables (migration 41) or HTTP routes. Cost grows with batch size because each attempt re-simulates and each report is cumulative; stored `final_json` is limited to 1,000,000 characters per column.
+- **Reviewed execution pipeline** (`core/src/transactions/`): `begin` records an immutable `AttemptSnapshot` (queued items with source inputs, origins, workflow context) into `transaction_attempts` (status `simulating`, up to three corrections: `CORRECTIONS_EXHAUSTED`); `simulated` binds the stored simulation to the snapshot by re-hashing the intent (`SIMULATION_MISMATCH` otherwise) and moves to `reviewing`; `reviewed` stores the fresh reviewer's decision (`approved`/`dry_run`/`rebuild_required`/`cannot_proceed`/`stop`); `execute` is the only publisher (see [execution.md](execution.md) §10). The model never receives an attempt ID or simulation ID.
+- **Reference origins** (`reference_origins` table; `recordOrigins`/`origins` traverse nested placeholders through `referencesIn`) give the reviewer provenance for exact conversions. See [phonebook-and-references.md](phonebook-and-references.md).
+- **Workflow limits at publication.** `enforceWorkflowLimits` (root run must be `running`/`awaiting_execution`, same wallet/chain/execution mode/Autopay session; sums candidate + earlier confirmed native/token spending and reviewed gas; refuses while earlier steps are pending). Codes: `WORKFLOW_NOT_CURRENT`, `WORKFLOW_PENDING_EXECUTION`, `WORKFLOW_USAGE_UNAVAILABLE`, `WORKFLOW_PROMPT_LIMIT_EXCEEDED`, `WORKFLOW_GAS_LIMIT_EXCEEDED`.
+- **Autopay propagation.** `HostContext.executionMode`/`autopaySessionRef` are copied into `hostOnly.autopay.sessionId` (`:131-135`) and later determine `ticket.executionMode`.
+- **Chat trace.** `context.turnId` links run spans to the owner-visible chat trace (`chatTrace`, best effort).
+
+## 11. Trust boundary
+
+- `HostContext` is built by the host from the authenticated session (`walletId`, `userId`, `sessionId`, `executionMode`); the model supplies only the intent, never the account (host replaces it with the selected connected or Autopay wallet, `host_runtime.ts:246-256`).
+- Order is fixed in code: resolve → batch policy → per-step access ∥ pre-policy → simulation → integrity (report bound to the intent hash, session ID and step index) → post-policy. A policy, integrity or infrastructure failure stops the run; none of it is model-decidable.
+- The LLM-facing result carries only enum statuses, sanitized codes (`safeReasonCode`, `safeRequestId`) and counts; addresses, amounts, raw reasons and errors stay in `hostOnly`.
+- `ORCHESTRATOR_LOG_RAW=true` writes the host-only record (resolved addresses/amounts, reports) as one log line; refused when `NODE_ENV=production` (`config/env.ts:170`). Pino redaction does not cover these fields.
+
+## 12. Config / env
+
+`ORCHESTRATOR_LOG_RAW` (false). Simulator and execution knobs are in [simulator.md](simulator.md) and [execution.md](execution.md); `EXECUTION_TICKET_TTL_MS` (900000) governs the review age limit enforced by `reviewed-execution.ts`. The reviewed workflow correction cap (3) and budgets are hard-coded.
+
+## 13. Known issues / limitations / pending work
+
+1. **Resolver and access layer are stand-ins.** `host_runtime.ts:447-448`: `materializeExecutionIntent` is `parseExecutionIntent(normalizeSteps(intent))` and `accessLayer.checkStep` always returns `allowed:true`. Reference resolution happens earlier (reference gate) and there is no separate on-chain access/contract allow-list layer here.
+2. **Drop/replay, not snapshot rollback.** `Orchestrator` calls `session.runStep(stepIndex)` without the `rollbackFailure`/`retain` arguments (`orchestrator.ts:388`) even though `EoaSession`/`SimulatorService` support checkpoint rollback (`eoa-session.ts:110-160`, `simulator.service.ts:392`). Each exclusion re-simulates the whole candidate on a fresh fork: quadratic work in large batches.
+3. **Selective drop is disabled for fixed-nonce intents** (`orchestrator.ts:271`): a failing step then aborts the whole preparation.
+4. **Severity lost.** Every policy failure, including limit exceedances, is `pre_policy_denied`; users cannot approve past a limit.
+5. **Escaped exceptions are reported as `stage:'resolve'`** (`#start` catch). The adapter never returns `intentHash`, so the `pre_policy_hash` integrity check cannot fire.
+6. **Raw-log mode** leaks resolved values to logs outside production (`orchestrator.trace.ts` `runRawOutput`); the `onNotEvaluated` default writes to `console.error`.
+7. **Attempt/publish idempotency.** `execute()` returns the existing ticket when the attempt is already `published`, but there is no request-level deduplication across chat retries (handover section 10).
+8. **Quadratic reports and a 1 MB column bound** limit large batches (handover section 6).
+9. **`docs/orchestrator.md` is superseded** by this file; its statements about `orchestrator_runs`, migration 5 and `execution_tickets` are historical.

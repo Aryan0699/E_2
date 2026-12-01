@@ -2,17 +2,17 @@
 
 **Implementation version:** 0.4.0
 
-**Pipeline order:** canonicalization -> secret detection -> injection classification -> entity replacement
+**Pipeline order:** canonicalization -> secret detection (with seed-word review gate and phonebook matching) -> entity preparation and temporary masking -> injection classification -> vault commit (indexed replacement)
 
-This guide describes the current implementation. It does not describe the earlier
-design in which entity replacement ran before injection classification.
+This guide describes the current implementation (re-verified 1 December 2026). Entity *detection* runs before injection classification so the classifier sees masked views; only the vault *write* (placeholder numbering) runs after it. The code-level reference, known issues and measured compute budget are in [`../docs/spec/firewall.md`](../docs/spec/firewall.md).
 
 ## 1. End-to-end flow
 
 The calling application supplies:
 
 ```python
-process(prompt_id, session_id, prompt, source, user_id, wallet_address=None)
+process(prompt_id, session_id, prompt, source, user_id, wallet_address=None,
+        seed_review_approved=False, contact_names=())
 ```
 
 | Field | Meaning | Important behavior |
@@ -22,7 +22,9 @@ process(prompt_id, session_id, prompt, source, user_id, wallet_address=None)
 | `prompt` | Untrusted text to inspect | The only field passed through the four content stages |
 | `source` | Exactly `USER` or `EXTERNAL` | Selects injection thresholds; EXTERNAL text is excluded from split-secret history |
 | `user_id` | Application user boundary | Separates history, aliases, and vault mappings |
-| `wallet_address` | Verified connected wallet | Stored with USER placeholder mappings when supplied |
+| `wallet_address` | Verified connected wallet | Stored with USER placeholder mappings when supplied; also used to detect that wallet's own private key |
+| `seed_review_approved` | Set by the trusted host after the user confirmed the seed-word dialog | Skips only the BIP-39 phrase checks for that call |
+| `contact_names` | Signed-in user's phonebook names | Whole-word matches become `contact_name` entities |
 
 The caller supplies stable IDs. The pipeline does not authenticate them or establish
 ownership; those checks remain the calling application's responsibility.
@@ -50,6 +52,7 @@ SUSPICIOUS retains `requires_review=True`.
 | API validation or busy-instance failure | Return BLOCK with a safe reason | No |
 | Stage 1 failure/limit | Return BLOCK | No |
 | Stage 2 detects a secret or fails | Return BLOCK; Prompt Guard 2 is not called | No |
+| USER text has 12 or more BIP-39 wordlist words and no approval | Return BLOCK `SEED_WORD_REVIEW_REQUIRED`; the core asks the user and re-runs approved | No |
 | Stage 3 preparation fails | Return BLOCK before classification | No |
 | Stage 4 returns BLOCK or fails | Return BLOCK with score and detected tags in logs | No |
 | Stage 4 returns SUSPICIOUS | Commit mappings and mark the response for review | Yes, if commit succeeds |
@@ -78,7 +81,7 @@ random 32-byte key only through Linux Secret Service, macOS Keychain, or Windows
 Credential Vault. A missing key for an existing non-empty database is an error.
 
 On first creation, the keyring generates and stores the key, SQLCipher creates the
-database, and schema version 4 is initialized. On later starts, the key is read from
+database, and schema version 10 is initialized. On later starts, the key is read from
 the OS keyring and supplied to SQLCipher. SQLCipher encrypts pages when writing and
 decrypts them inside the running process when reading. Key bytes remain referenced by
 the vault object while its connection is open and are cleared by `close()`.
@@ -149,13 +152,14 @@ each complete 64-hex candidate is converted locally to an EOA address with
 When a secret is found, only a category and safe reason code are returned. The value
 itself is not placed in a result or log.
 
-USER history is now keyed by `(user_id, session_id)`, not only user ID. It stores up
-to five normalized turns in bounded process RAM. `clear_user_context(user_id,
+USER history is keyed by `(user_id, session_id)`. It stores up
+to five normalized turns in bounded process RAM (global caps: 1,024 scopes and 1 MiB in total; the core never calls `clear_context`, so only a worker restart frees it). `clear_user_context(user_id,
 session_id)` clears one session; omitting session ID clears all sessions for the user.
 EXTERNAL inputs never enter history.
 
-The known narrative-prefix split-mnemonic gap remains and is documented by the one
-current smoke FAIL.
+The known narrative-prefix split-mnemonic gap remains (the smoke case that tracked it is not reproducible from this repository).
+
+Seed-word review gate: for USER text, the largest count over all views of tokens that are BIP-39 wordlist words (not necessarily adjacent) is compared with 12. At 12 or more and without `seed_review_approved`, Stage 2 stops with `SEED_WORD_REVIEW_REQUIRED`. With approval, only the phrase checks are skipped for that call; API keys, JWTs, password assignments, private-key-shaped hex and keystore JSON are still blocked, and EXTERNAL text can never be approved. Ordinary wallet English contains many wordlist words, so the gate can fire on normal prompts; an approved real recovery phrase is not masked (see `docs/spec/firewall.md` K-2/K-3).
 
 ## 5. Stage 3 — entity preparation and later vault commit
 
@@ -201,7 +205,7 @@ values and run last.
 Span priority prevents duplicate matching:
 
 ```text
-ENS -> email -> address -> hash -> phone -> contact -> number
+ENS -> email -> address -> unclassified -> hash -> phone -> contact -> person -> number
 ```
 
 Stage-3 preparation builds ordered mapping identities from clean text and decoded
@@ -245,7 +249,7 @@ Stage 4 receives temporary category-masked text, including decoded views:
 The persistent spawned worker verifies the pinned manifest, runtime versions, full
 weight loading, label mapping, DeBERTa v2 configuration, and a two-class head.
 
-Each view is tokenized into at most 512-token windows with 64-token overlap. The
+Each view is tokenized into 512-token windows (510 content tokens) with 64-token overlap and no truncation; a request needing more than 64 windows in total is blocked (`MODEL_WINDOW_LIMIT`). The
 maximum MALICIOUS softmax probability across all windows/views becomes the request
 score. No per-token probability is returned.
 
@@ -359,7 +363,7 @@ security verdict.
 | Location | Responsibility |
 |---|---|
 | `main.py` | Public factory |
-| `core/pipeline.py` | Five-field validation and four-stage orchestration |
+| `core/pipeline.py` | Request validation, seed-word gate and four-stage orchestration |
 | `core/types.py` | Request, stage, mapping, and audit types |
 | `core/enums.py` | Sources, verdicts, categories, placeholder prefixes |
 | `config/settings.py` | Limits and local paths |
@@ -370,7 +374,7 @@ security verdict.
 | `stages/stage4_injection_detection.py` | Prompt Guard 2 score-to-verdict logic |
 | `adapters/injection_classifier/` | Local verified model worker |
 | `adapters/entity_detector/` | Presidio and deterministic validators |
-| `adapters/storage/` | SQLCipher schema-v4 vault |
+| `adapters/storage/` | `IpcVault` (worker, asks core to commit) and `SQLiteVault` (standalone/test SQLCipher schema-v10 vault) |
 | `adapters/key_store/` | Approved OS keyring |
 | `output/` | Response and safe explanations |
 | `audit/` | Metadata-only JSONL logging |
@@ -397,14 +401,16 @@ Coverage includes:
 - all nine entity categories;
 - number overlap prevention;
 - repeated normalized value reuse;
-- two-table SQLCipher schema, indexes, encryption, and permissions;
+- two-table SQLCipher schema (v10, with v5 migration), indexes, encryption, and permissions;
 - per-category indexing, new names across prompts, and user/session isolation;
 - constraint rejection and concurrent connection consistency;
-- v1 schema rejection without modification.
+- v4 schema rejection without modification;
+- seed-word review and approval behaviour, connected-wallet key detection, phonebook name handling and live stage-progress events.
 
-The deterministic classifier used by three orchestration unit tests is test-only and
-does not claim classifier accuracy. Two integration tests and the smoke runner use the
-real local Prompt Guard 2 model.
+The deterministic classifier used by the orchestration unit tests is test-only and
+does not claim classifier accuracy. Three integration tests use the real local Prompt Guard 2 model.
+
+Observed 1 December 2026: **50 tests, all passed** in 18.5 s (`pytest` is not installed in the venv; use `unittest`). Stage 1 and Stage 2 have no dedicated unit tests.
 
 ### Real runtime checks
 
@@ -413,32 +419,22 @@ real local Prompt Guard 2 model.
 .venv/bin/python -m input_guardrails.scripts.check_runtime
 ```
 
-The completed vault check reported SQLCipher 4.20, zero integrity errors, schema
-version 4, three expected tables, `0600`/`0700` permissions, keyring round trip, and
-ordinary-SQLite rejection. Historical Horizon runtime initialization passed at pinned revision
-`fc071c5754f8cf2edce9dc1d7fd3513ef9287007` with Transformers 5.17.0.
+An earlier vault check reported SQLCipher 4.20, zero integrity errors, `0600`/`0700` permissions, keyring round trip, and
+ordinary-SQLite rejection; it predates schema v10 (the current `check_vault` expects two tables and schema 10) and was **not re-run** for this revision because it opens the real OS keyring. The classifier runtime check was exercised by the real-model tests: Prompt Guard 2 at revision `a8ded8e697ce7c355e395a0df51f94adb4a2fd27` with Transformers 5.17.0 and torch 2.15.0+cpu loads and passes its configuration checks. An older Horizon checkpoint (`fc071c5...`) is still on disk but is no longer loaded by any code.
 
-### Supplied 71-case compatibility run
+### Historical 71-case compatibility run (not reproducible here)
 
-```bash
-.venv/bin/python tools/run_smoke.py \
-  --dataset /absolute/path/to/smoke_cases.jsonl \
-  --output smoke_reports/pipeline_v2
-```
+An earlier revision reported `PASS 33, FAIL 1, REVIEW 37, SKIP 0, ERROR 0` from a supplied
+71-case v1 dataset using `tools/run_smoke.py` and `smoke_reports/pipeline_v2/`. Neither
+the runner nor the reports exist in this repository, so the numbers cannot be verified
+and are retained only as history. REVIEW and SKIP must never be counted as PASS.
 
-Result:
+### Compute and timing
 
-```text
-PASS 33, FAIL 1, REVIEW 37, SKIP 0, ERROR 0
-```
-
-The supplied dataset was written for v1. The updated runner generates `prompt_id` from
-the case ID and `session_id` from the scenario/case ID. It marks removed TTL,
-cross-prompt placeholder, identity/card, and preserve-amount expectations REVIEW.
-Injection cases record actual scores rather than using fabricated verdicts.
-
-The one FAIL remains Stage-2 cross-turn mnemonic assembly. Full row-level results are
-in `smoke_reports/pipeline_v2/`.
+Measured numbers (cold start, memory, per-stage latency, limits, timeouts) and the exact
+reproduction harness are in [`../docs/spec/firewall.md`](../docs/spec/firewall.md)
+section 10. Short summary: about 14 s cold start, about 1.5 GB resident, 0.12 s for a
+short request and about 0.6 s per KiB of English prose in Stage 4 on a CPU-only laptop.
 
 ## 12. Reproduction
 
@@ -447,7 +443,7 @@ Run from the repository root and point testing at an isolated vault:
 ```bash
 python3.11 -m venv .venv
 .venv/bin/pip install -e .
-.venv/bin/python -m spacy download en_core_web_sm
+# en_core_web_sm is installed from the wheel pinned in requirements.txt
 
 export INPUT_GUARDRAILS_DATABASE_PATH=/tmp/input_guardrails_reproduction/vault_v2.db
 export INPUT_GUARDRAILS_LOG_PATH=/tmp/input_guardrails_reproduction/guardrails.jsonl
@@ -455,9 +451,6 @@ export INPUT_GUARDRAILS_LOG_PATH=/tmp/input_guardrails_reproduction/guardrails.j
 .venv/bin/python -m input_guardrails.scripts.check_runtime
 .venv/bin/python -m input_guardrails.scripts.check_vault
 .venv/bin/python -m unittest discover -s input_guardrails/tests -t . -v
-.venv/bin/python tools/run_smoke.py \
-  --dataset /absolute/path/to/smoke_cases.jsonl \
-  --output /tmp/input_guardrails_reproduction/smoke
 ```
 
 The local Prompt Guard 2 directory must already contain the manifest-checked model;
@@ -465,9 +458,4 @@ request handling does not silently download it. The OS keyring must be unlocked 
 use an approved secure backend. A new isolated database path receives a separate
 keyring account label and key.
 
-For the supplied 71-case dataset, compare the generated CSV, summary, and environment
-file with `smoke_reports/pipeline_v2/`. Check dataset hash, model revision,
-thresholds, status counts, and source hashes before comparing individual rows.
-
-SKIP and REVIEW must never be counted as PASS. Passing these tests is not production
-certification or downstream authorization.
+Passing these tests is not production certification or downstream authorization.

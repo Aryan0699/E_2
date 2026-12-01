@@ -1,3 +1,5 @@
+> **Superseded.** This top-level document is historical and no longer matches the code (updated through 2026-12-01). The maintained, code-verified spec is [docs/spec/execution.md](spec/execution.md). Content below is retained unchanged for history.
+
 <!-- Current minimal runtime behavior; legacy standalone tool details follow. -->
 The minimal chat runtime now uses automatic host handoff after intent review. Prepare-only requests expose an
 owner-only reviewed simulation preview; send requests create a ticket without resimulation. User gas conditions

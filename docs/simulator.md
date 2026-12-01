@@ -1,3 +1,5 @@
+> **Superseded.** This top-level document is historical and no longer matches the code (updated through 2026-12-01). The maintained, code-verified spec is [docs/spec/simulator.md](spec/simulator.md). Content below is retained unchanged for history.
+
 # Transaction Simulator
 
 Runs an `ExecutionIntent` on a local Anvil fork and returns a factual `SimulationReport`.

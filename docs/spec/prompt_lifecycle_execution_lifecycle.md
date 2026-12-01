@@ -1,5 +1,7 @@
 # Transaction Pipeline and Execution Lifecycle
 
+> **Last verified against code:** 2026-12-01 (`05869e8`). Phases 1-5 below are the original design narrative and are kept for history. **Section 1a is the current implementation** and takes precedence wherever they differ (the `propose_transaction` handoff, the 10-transaction cap and "approve before send" are superseded). Companion specs: [http-chat.md](http-chat.md) (edge and chat turn), [execution.md](execution.md), [orchestrator.md](orchestrator.md), [policy.md](policy.md), [simulator.md](simulator.md), [autopay.md](autopay.md), [phonebook-and-references.md](phonebook-and-references.md).
+
 ## 1. Purpose & Scope
 
 The application allows users to perform blockchain transactions through natural language instead of manually constructing transactions in their wallets.
@@ -20,7 +22,62 @@ The implementation is divided into five phases. Phases 1–4 cover transaction c
 
 This document also identifies existing limitations and future optimization opportunities.
 
-## 2. Architecture
+## 1a. Current implementation snapshot (2026-12-01)
+
+### Request to ticket (reviewed path, both runtimes)
+
+```text
+chat.send (WS)  ── session identity, SIWE wallet + chain, executionMode [+ aps_ token], uploadIds, workflowReply
+   │  ChatService: ownership → limits → per-chat lock → attachments (≤4) → input firewall (USER, then EXTERNAL evidence)
+   ▼
+Agent runtime (minimal | planned)         builder LLM, MCP tools run in a child process, placeholders only
+   │  build_txn / build_smart_txn / swap_tokens / to_base_units / resolve ...   → host-owned, in-memory queue
+   │  simulate_transaction({})   (host injects queue, account, chain; the model supplies no transaction JSON)
+   ▼
+Core orchestrator  (policy pre-checks → Anvil fork simulation in order → exclusions/replay → post-policy)
+   │  persists simulation_results + transaction_attempts(snapshot, policy fingerprint)
+   ▼
+Fresh intent reviewer (LLM, separate context)  → rebuild_required (≤3) | cannot_proceed | approve(dry_run | send)
+   │  approve + send:  createReviewedExecution.execute()
+   │      recheck owner/wallet/chain, age ≤ EXECUTION_TICKET_TTL_MS, policy fingerprint, intent hash, workflow budget
+   │      publish the STORED simulation as a ticket (no second simulation); attempt → published
+   ▼
+Execution ticket  (awaiting_approval ... ticket id = simulation id)
+   ├─ wallet mode:  frontend runner → claim → authorize → wallet sign → report txHash → backend verifies on chain
+   └─ autopay mode: AutopayExecutor in-process (see autopay.md): same claim/authorize/submit/verify service calls
+   ▼
+Receipt verification (StepWatcher / ticket.verify_step) → confirmed | reverted | mismatch → ticket succeeded | partially_succeeded | failed
+```
+
+### Step and ticket state machines
+
+```text
+Step:   prepared ──claim──► claiming ──authorize──► signing ──report hash──► submitted ──verify──► confirmed
+                               │                       │                         │                  reverted
+                               └─release────────────────┴─ wallet rejection ─► skipped (+ descendants)   mismatch
+Ticket: awaiting_approval ─first authorization─► executing ──► succeeded | partially_succeeded | failed
+        awaiting_approval ─TTL─► expired        any non-terminal ─reject─► rejected
+```
+
+Source of truth: [execution-ticket.ts](../../core/src/domain/execution-ticket.ts) (`TRANSITIONS`, `ExecutionStepStatus`), [execution.service.ts](../../core/src/execution/execution.service.ts), [execution-tickets.repository.ts](../../core/src/repositories/execution-tickets/execution-tickets.repository.ts). The `approve` step of the old design no longer exists on the HTTP surface: the first successful `authorizeWallet` moves `awaiting_approval → executing` directly.
+
+### What is implemented now (new since 2026-11-30)
+
+- **Wallet claims with attempt IDs.** `claimStep` creates a server-generated `attemptId` and writes one row in `execution_wallet_claims` keyed `(chain_id, wallet_address)`: a wallet can have at most one claimed or signing step across all tickets and tabs (`wallet_request_pending` otherwise). `authorizeWallet` and `submitStep` must present the same attempt ID; `releaseClaim` (with `walletRejected`) frees it; `recoverStep` accepts a known hash for an interrupted signing attempt. Ambiguous pre-hash outcomes keep their claim.
+- **Partial and skipped states.** A rejected wallet prompt skips that step and its `dependsOn` descendants; unrelated prepared steps may continue; ticket ends `partially_succeeded` when some confirmed and some skipped.
+- **Unbounded batches.** Migration 41 removed `step_index BETWEEN 1 AND 10`; HTTP step routes accept any safe positive index. There is no transaction count cap; payload, time/token budgets, policy limits and the 1,000,000-character JSON column bound remain.
+- **Fast advancement.** After the backend acknowledges a hash, the next independent step may be claimed without waiting for mining. Steps with `dependsOn` (approvals, resets) must be confirmed first (`step_pending`). With a pre-fixed `nonce` and a skipped step, further claims are refused.
+- **Workflow limits.** At publication, `enforceWorkflowLimits` combines the candidate with earlier confirmed native/token spending and reviewed gas maxima of the same parent run, so splitting a request into subtasks cannot reset `maximumPromptAmounts` / `maximumGasCosts`; earlier unfinished steps block publication (`WORKFLOW_PENDING_EXECUTION`).
+- **Token-spending evidence.** The verifier decodes ERC-20 `Transfer` logs from the receipt (net debits of the sending wallet, per token) and persists them in `trxn_status.token_spending_json` (migration 37). Approvals do not count as spending.
+- **`mayRequestWallet`.** A cancelled or finished planned workflow can no longer request wallet prompts: `claim`/`authorize` skip remaining prepared steps with `workflow_cancelled`. It never blocks reporting or verifying an already broadcast transaction.
+- **Background verification.** `StepWatcher` resumes every submitted step on startup and polls with 1 s doubling to 30 s; `ticket.verify_step` lets the UI force a check. Verification compares chain, `to`, `value`, `data` and any fixed nonce/gas/fees, the sender, and that the block is after the simulated block.
+- **Reviewed dry runs.** `mode: prepare` produces `simulation_ready` and a preview (`GET /chat/simulations/:id`) without a ticket.
+- **History/graph routes** (`/chat/transactions`, `/stats/month`, `/:ticketId/flow`, `/approvals`) and the `stats.month.*` WS subscription read the same tables.
+- **Chat hygiene:** rename (`chat.rename`), delete (`DELETE /chat/sessions/:id`, optional `?transactions=true`; refused while a run is active), seed-word review, advanced-mode trace, workflow subscription, multi-attachment prompts.
+
+## 2. Architecture (original design, Phases 1-5)
+
+> The diagram below predates the host-owned queue, reviewer and stored-simulation publication; see section 1a for the current flow.
 
 ```text
 User Request
@@ -827,3 +884,36 @@ The following optimization opportunities remain outside the current implementati
 | Durable agent recovery | Recover accepted agent turns after browser reload, connection loss or backend restart without duplicate execution. |
 
 The architectural principle is that application pages control visibility, while the authenticated session owns active operations. The backend remains responsible for transaction correctness, execution safety and blockchain verification.
+
+## 6. Autopay execution path (the one case where the backend signs)
+
+For a prompt sent with `executionMode: 'autopay'` and a valid `aps_...` session token (see [autopay.md](autopay.md)), the model still only sees placeholders and never the key or token. The host selects the Autopay wallet (`withAutopayAccount`), the reviewed ticket records `executionMode:'autopay'` and the session reference, and `AutopayExecutor` (polling every `AUTOPAY_POLL_INTERVAL_MS`) runs the same `claimStep → authorizeWallet → sign → submitStep → verifyStep` calls with the wallet's decrypted key held only in a short-lived buffer. Additional host checks: owner, chain and account must be the Autopay wallet's; ticket newer than the arming; each step within `max_tx_wei`; whole ticket within the remaining budget (value plus gas reserve); session nonce advanced compare-and-set; budget reserved/settled/released in the append-only ledger; a result report is written for the owner. Autopay tickets are never offered to the MetaMask runner.
+
+## 7. Trust boundary: enforced in code, outside the LLM
+
+- Identity, wallet and chain: from the verified session, injected by the host (`ChatHost`, MCP host metadata); model arguments cannot override them.
+- Transaction content: the builder cannot hand the simulator raw JSON; the queue is host-owned and the ticket is published from the stored simulation whose hash matches the snapshot (`SIMULATION_MISMATCH` otherwise).
+- Policy (allowed chains/operations, per-transaction, per-prompt, daily/monthly, gas, blocked addresses) is evaluated by core's policy engine on the final candidate and again at publication through the policy fingerprint; reviewer approval is not a policy check.
+- The reviewer can only approve/reject/rebuild; it cannot publish, choose a simulation ID or change mode (host forces dry run for `prepare`).
+- Wallet mode: the backend never holds a key and never broadcasts. It authorizes an attempt, then verifies the hash the user's wallet reported against the ticket. This verification is **after the fact**: it cannot stop a compromised frontend from sending a different transaction, only mark it `mismatch` and halt later steps.
+- Ticket access is owner-scoped (`ticket_not_found` for foreign tickets); every transition is compare-and-set; reporting the same hash twice is idempotent; a hash cannot be reused (`tx_hash_reused`).
+
+## 8. Known issues / limitations / pending work
+
+Verified 2026-12-01 unless marked "handover".
+
+1. **One wallet claim per (chain, wallet) is global.** `execution_wallet_claims` has `PRIMARY KEY(chain_id, wallet_address)` ([migrations/index.ts](../../core/src/db/migrations/index.ts):1017-1027). A claim whose outcome is ambiguous (browser closed after a prompt) is intentionally not released by a timer and blocks every other ticket for that wallet until recovered/released. There is no operator tooling or expiry for orphaned claims.
+2. **Verification is post-hoc.** A user-approved wallet transaction that differs from the ticket is detected only after it is mined ([viem-verifier.ts](../../core/src/execution/viem-verifier.ts):`firstMismatch`). Earlier submitted steps cannot be undone.
+3. **Ticket TTL is checked at every `authorizeWallet`** ([execution.service.ts](../../core/src/execution/execution.service.ts):219), so a long multi-step ticket (for example waiting on an approval confirmation) can expire between steps and leave later steps unsignable. Hash reports are still accepted after expiry. Default 15 min (`EXECUTION_TICKET_TTL_MS`), counted from the simulation, not from review.
+4. **No idempotency key on `chat.send`.** A retried send after an uncertain delivery starts a fresh turn. Execution routes are idempotent per attempt id and hash; a repeated `ticket_ready` announcement is not authorization (handover §10 P2).
+5. **Actual fees are not recorded.** Cumulative gas for earlier mined transactions uses reviewed maxima, not actual fees; token spending evidence comes only from `Transfer` logs ([token-spending.ts](../../core/src/execution/token-spending.ts)). Rows before migration 37 have NULL evidence and, when token limits are configured, publication fails closed with `WORKFLOW_USAGE_UNAVAILABLE` while the historical daily/monthly check is best-effort ([transaction-spending.repository.ts](../../core/src/repositories/transaction-spending.repository.ts):82).
+6. **Fork-state handling uses drop/replay**, not snapshots; failed steps do not automatically restore fork state and internal simulation work can exceed one pass (handover §4, §10). Cumulative per-step reports can reach the 1,000,000-character column bound for very large batches.
+7. **Restart and recovery edges.** `recoverInterruptedRuns` fails only non-workflow runs; an interrupted planned model call without a published ticket stops explicitly; published stages reconcile after restart. Backend leases assume one host (handover §4, §10).
+8. **Planner subtasks run sequentially** even when independent; wait is per ticket settlement.
+9. **Frontend/Autopay differences.** Autopay steps run one at a time inside the executor; wallet-style pipelining is not guaranteed there.
+10. **Original Phase-5 verification gaps** listed in section 5 (manual navigation walkthrough, cancellation propagation audit, attachment test failures) were not re-run for this revision; the handover reports 95 frontend and 56 agent tests passing and notes the full core suite and live model/wallet runs were not executed.
+11. **Request-time TOCTOU in policy fingerprint.** The fingerprint covers `user_policy_configs` and `phonebook_blocked` only; it does not cover contract allowlists or token registry changes (registry code is loaded at process start).
+
+## 9. Config knobs
+
+`EXECUTION_TICKET_TTL_MS` (900000), `EXECUTION_CONFIRMATIONS` (1), `EXECUTION_RECEIPT_TIMEOUT_MS` (60000), `EXECUTION_RPC_TIMEOUT_MS` (10000), `RPC_URL_<chainId>`, `SIMULATOR_*` (see [simulator.md](simulator.md)), `CHAT_RUN_TIMEOUT_MS` (300000), `CHAT_MAX_RUNS_PER_USER` (2), `AUTOPAY_*` ([autopay.md](autopay.md)); agent-side `PLANNER_MAX_STEPS` (6, max 20), model token budget 100,000, history 10, clarification cap 2 ([agents.md](agents.md)). Hard-coded: reviewer correction limit 3, planner plan revisions 3, StepWatcher backoff 1-30 s, step-watcher/`StepWatcher` one loop per step, prerequisite waits in the frontend runner.

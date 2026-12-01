@@ -1,3 +1,5 @@
+> **Superseded (2026-12-01).** This is an early integration snapshot (planner/executor agents, `propose_transaction` handoff, ten-step batches, `calculator_references`, in-memory sessions). It is kept for history and its content has not been deleted. For current behavior use [implementation-handover.md](implementation-handover.md) and the code-verified specs in [docs/spec/](spec/): [http-chat.md](spec/http-chat.md), [prompt_lifecycle_execution_lifecycle.md](spec/prompt_lifecycle_execution_lifecycle.md), [data-layer.md](spec/data-layer.md), [firewall.md](spec/firewall.md), [agents.md](spec/agents.md), [mcp.md](spec/mcp.md), [orchestrator.md](spec/orchestrator.md), [policy.md](spec/policy.md), [simulator.md](spec/simulator.md).
+
 # Ethereum AI Wallet Agent: End-to-End Integration Specification
 
 This document provides the authoritative technical specification of the current integrated implementation of the **Ethereum AI Wallet Agent**. It covers module boundaries, critical functions, end-to-end dataflow, edge-case flaws diagnosed and resolved, and the exact setup instructions to reproduce the verified simulation and execution reports.
