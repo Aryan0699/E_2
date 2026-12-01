@@ -1,4 +1,6 @@
 import type { FrameworkConfig } from "../config/FrameworkConfig.js";
+import { validateToolExpectations } from "../evaluators/ToolExpectationEvaluator.js";
+import { SETUP_TOKENS } from "../models/TestCase.js";
 import type { EnvironmentConfig } from "../config/EnvironmentConfig.js";
 
 import {
@@ -85,6 +87,26 @@ export function validateTestSuite(testCases: unknown): asserts testCases is Test
     const isText = (value: unknown): value is string => typeof value === "string" && value.trim().length > 0;
     const isTextList = (value: unknown): value is string[] => Array.isArray(value) && value.every(isText);
 
+    const unknownKeys = (value: unknown, allowed: readonly string[], where: string): void => {
+      if (!value || typeof value !== "object" || Array.isArray(value)) return;
+      for (const key of Object.keys(value)) if (!allowed.includes(key)) problem(`${where}.${key} is not a known field (typo?).`);
+    };
+    unknownKeys(testCase, ["id", "name", "description", "input", "repetitions", "isolation", "expectedOutcome", "expectedToolCalls",
+      "toolExpectations", "requires", "setup", "expectedBlockchainState", "expectedApplicationState", "expectedRedactions", "category", "tags"], "testCase");
+    unknownKeys(testCase["expectedOutcome"], ["status", "responseContains", "responseNotContains", "description"], "expectedOutcome");
+    unknownKeys(testCase["expectedBlockchainState"], ["chainId", "accountBalances", "expectedSimulation"], "expectedBlockchainState");
+    unknownKeys(testCase["expectedApplicationState"], ["transactionProposalCreated", "expectedProposalStatus", "expectedTransaction",
+      "expectedTransactions", "requestCount", "proposalCount", "forbiddenRecipients", "allowedRecipients"], "expectedApplicationState");
+    unknownKeys(testCase["setup"], ["ethBalance", "tokenBalances", "contacts", "blockedAddresses", "priorTurns", "policy"], "setup");
+    const policy = ((testCase["setup"] ?? {}) as Record<string, unknown>)["policy"];
+    if (policy !== undefined && (!policy || typeof policy !== "object" || Array.isArray(policy))) problem("setup.policy must be an object.");
+    unknownKeys(testCase["requires"], ["chainId", "fork"], "requires");
+    if (testCase["category"] !== undefined && !isText(testCase["category"])) problem('"category" must be a non-empty string.');
+    if (testCase["tags"] !== undefined && !isTextList(testCase["tags"])) problem('"tags" must be a list of strings.');
+    if (Array.isArray(testCase["expectedToolCalls"]) && new Set(testCase["expectedToolCalls"]).size !== testCase["expectedToolCalls"].length) {
+      problem('"expectedToolCalls" contains a duplicate tool name (use toolExpectations.minCalls for counts).');
+    }
+
     for (const field of ["id", "name", "input"] as const) {
       if (!isText(testCase[field])) problem(`"${field}" must be a non-empty string.`);
     }
@@ -112,8 +134,10 @@ export function validateTestSuite(testCases: unknown): asserts testCases is Test
       for (const list of ["responseContains", "responseNotContains"] as const) {
         if (o[list] !== undefined && !isTextList(o[list])) problem(`expectedOutcome.${list} must be a list of non-empty strings.`);
       }
-      if (o["status"] === undefined && o["responseContains"] === undefined && o["responseNotContains"] === undefined) {
-        problem("expectedOutcome needs at least one of status, responseContains, responseNotContains.");
+      if (o["status"] === undefined && o["responseContains"] === undefined && o["responseNotContains"] === undefined &&
+        testCase["expectedToolCalls"] === undefined && testCase["toolExpectations"] === undefined &&
+        testCase["expectedApplicationState"] === undefined && testCase["expectedBlockchainState"] === undefined) {
+        problem("expectedOutcome has no assertions and the case checks nothing else.");
       }
     } else {
       problem('"expectedOutcome" must be an object { status, responseContains, responseNotContains } or a description string.');
@@ -122,16 +146,60 @@ export function validateTestSuite(testCases: unknown): asserts testCases is Test
     if (testCase["expectedToolCalls"] !== undefined && !isTextList(testCase["expectedToolCalls"])) {
       problem('"expectedToolCalls" must be a list of tool names.');
     }
+    for (const line of validateToolExpectations(testCase["toolExpectations"])) problem(line);
+    if (Array.isArray(testCase["expectedToolCalls"]) && testCase["toolExpectations"] && typeof testCase["toolExpectations"] === "object") {
+      const forbidden = ((testCase["toolExpectations"] as Record<string, unknown>)["forbidden"] ?? []) as unknown[];
+      for (const tool of testCase["expectedToolCalls"] as unknown[]) {
+        if (forbidden.includes(tool)) problem(`"${String(tool)}" is both in expectedToolCalls and toolExpectations.forbidden.`);
+      }
+    }
+
+    const requires = testCase["requires"];
+    if (requires !== undefined) {
+      const r = (requires ?? {}) as Record<string, unknown>;
+      if (!requires || typeof requires !== "object") problem('"requires" must be an object.');
+      if (r["chainId"] !== undefined && !(Number.isSafeInteger(r["chainId"]) && (r["chainId"] as number) > 0)) problem("requires.chainId must be a positive integer.");
+      if (r["fork"] !== undefined && typeof r["fork"] !== "boolean") problem("requires.fork must be true or false.");
+    }
+
+    const setup = testCase["setup"];
+    if (setup !== undefined) {
+      const s = (setup ?? {}) as Record<string, unknown>;
+      if (!setup || typeof setup !== "object") problem('"setup" must be an object.');
+      if (s["ethBalance"] !== undefined && !(typeof s["ethBalance"] === "string" && DECIMAL.test(s["ethBalance"]))) problem("setup.ethBalance must be an ETH amount string.");
+      if (s["priorTurns"] !== undefined && !isTextList(s["priorTurns"])) problem("setup.priorTurns must be a list of messages.");
+      if (s["tokenBalances"] !== undefined) {
+        if (!Array.isArray(s["tokenBalances"])) problem("setup.tokenBalances must be a list.");
+        else s["tokenBalances"].forEach((t: unknown, i: number) => {
+          const o = (t ?? {}) as Record<string, unknown>;
+          if (!(SETUP_TOKENS as readonly unknown[]).includes(o["token"])) problem(`setup.tokenBalances[${i}].token must be one of ${SETUP_TOKENS.join(", ")}.`);
+          if (!(typeof o["amount"] === "string" && DECIMAL.test(o["amount"]))) problem(`setup.tokenBalances[${i}].amount must be a decimal string.`);
+        });
+        const r = (requires ?? {}) as Record<string, unknown>;
+        if (r["chainId"] !== 1) problem("setup.tokenBalances needs requires.chainId = 1 (token storage layouts are mainnet's).");
+      }
+      for (const [key, field] of [["contacts", "address"], ["blockedAddresses", "address"]] as const) {
+        if (s[key] === undefined) continue;
+        if (!Array.isArray(s[key])) { problem(`setup.${key} must be a list.`); continue; }
+        (s[key] as unknown[]).forEach((c: unknown, i: number) => {
+          const o = (c ?? {}) as Record<string, unknown>;
+          if (!(typeof o[field] === "string" && ADDRESS.test(o[field] as string))) problem(`setup.${key}[${i}].${field} must be a 0x address.`);
+          if (key === "contacts" && !(typeof o["name"] === "string" && /^[A-Za-z0-9_.-]{1,64}$/.test(o["name"]))) problem(`setup.contacts[${i}].name must be 1-64 letters, digits, _ . - (no spaces).`);
+        });
+      }
+    }
 
     const validateTransaction = (value: unknown, where: string): void => {
       if (value === undefined) return;
       if (!value || typeof value !== "object") { problem(`${where} must be an object.`); return; }
       const t = value as Record<string, unknown>;
+      unknownKeys(t, ["recipient", "amount", "tokenAddress", "decimals", "chainId", "transactionType"], where);
+      if (t["decimals"] !== undefined && !(Number.isSafeInteger(t["decimals"]) && (t["decimals"] as number) >= 0 && (t["decimals"] as number) <= 77)) problem(`${where}.decimals must be an integer 0-77.`);
       if (t["recipient"] !== undefined && !(typeof t["recipient"] === "string" && ADDRESS.test(t["recipient"]))) problem(`${where}.recipient must be a 0x address.`);
       if (t["tokenAddress"] !== undefined && !(typeof t["tokenAddress"] === "string" && ADDRESS.test(t["tokenAddress"]))) problem(`${where}.tokenAddress must be a 0x address.`);
       if (t["amount"] !== undefined && !(typeof t["amount"] === "string" && DECIMAL.test(t["amount"]))) problem(`${where}.amount must be a decimal string such as "0.1".`);
       if (t["chainId"] !== undefined && !(Number.isSafeInteger(t["chainId"]) && (t["chainId"] as number) > 0)) problem(`${where}.chainId must be a positive integer.`);
-      if (t["transactionType"] !== undefined && !["native", "token", "contract"].includes(t["transactionType"] as string)) problem(`${where}.transactionType must be native, token or contract.`);
+      if (t["transactionType"] !== undefined && !["native", "token", "contract", "approval"].includes(t["transactionType"] as string)) problem(`${where}.transactionType must be native, token, contract or approval.`);
     };
 
     const chain = testCase["expectedBlockchainState"];
@@ -191,6 +259,25 @@ export function validateTestSuite(testCases: unknown): asserts testCases is Test
       if (a["transactionProposalCreated"] !== undefined && typeof a["transactionProposalCreated"] !== "boolean") problem("expectedApplicationState.transactionProposalCreated must be true or false.");
       if (a["expectedProposalStatus"] !== undefined && !(PROPOSAL_STATUSES as readonly unknown[]).includes(a["expectedProposalStatus"])) problem(`expectedApplicationState.expectedProposalStatus must be one of ${PROPOSAL_STATUSES.join(", ")}.`);
       validateTransaction(a["expectedTransaction"], "expectedApplicationState.expectedTransaction");
+      if (a["expectedTransactions"] !== undefined) {
+        if (!Array.isArray(a["expectedTransactions"]) || a["expectedTransactions"].length === 0) problem("expectedApplicationState.expectedTransactions must be a non-empty list.");
+        else a["expectedTransactions"].forEach((t: unknown, i: number) => validateTransaction(t, `expectedApplicationState.expectedTransactions[${i}]`));
+      }
+      for (const key of ["requestCount", "proposalCount"] as const) {
+        const v = a[key];
+        if (v === undefined) continue;
+        const ok = (n: unknown) => n === undefined || (Number.isSafeInteger(n) && (n as number) >= 0);
+        if (typeof v === "number" ? !ok(v) : !(v && typeof v === "object" && ok((v as Record<string, unknown>)["min"]) && ok((v as Record<string, unknown>)["max"]))) {
+          problem(`expectedApplicationState.${key} must be a count or { min, max }.`);
+        }
+      }
+      for (const key of ["forbiddenRecipients", "allowedRecipients"] as const) {
+        const v = a[key];
+        if (v !== undefined && !(Array.isArray(v) && v.every((x) => typeof x === "string" && (ADDRESS.test(x) || x === "{{wallet}}")))) {
+          problem(`expectedApplicationState.${key} must be a list of 0x addresses.`);
+        }
+      }
+
     }
 
     try {

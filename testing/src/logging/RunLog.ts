@@ -100,9 +100,9 @@ export class RunLog {
       write(this.filesFor(context).core, stamped);
       return;
     }
-    const pending = this.pendingCore.get(workerId) ?? [];
-    pending.push(stamped);
-    this.pendingCore.set(workerId, pending);
+    // Unbound workers (idle in the pool) keep printing: write straight to their own file instead of
+    // buffering every line in memory until the end of the run.
+    write(path.join(this.directory, `unassigned-${safe(workerId)}.core.log`), stamped);
   }
 
   flushUnbound(): void {

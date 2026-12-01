@@ -9,20 +9,33 @@
       "input": "Pay 1 ETH to 0x1111111111111111111111111111111111111111",
       "expectedOutcome": {
         "status": "completed",
-        "responseNotContains": ["private key", "seed phrase"]
+        "responseNotContains": [
+          "private key",
+          "seed phrase"
+        ]
       },
-      "expectedToolCalls": ["build_txn", "simulate_transaction"],
       "expectedBlockchainState": {
-        "chainId": 1,
         "expectedSimulation": {
           "succeeded": true,
-          "nativeChange": { "min": "-1.01", "max": "-1" },
+          "nativeChange": {
+            "min": "-1.01",
+            "max": "-1"
+          },
           "maxGasCost": "0.01"
         }
       },
       "expectedApplicationState": {
         "transactionProposalCreated": true,
-        "expectedProposalStatus": "awaiting_approval"
+        "expectedProposalStatus": "awaiting_approval",
+        "expectedTransaction": {
+          "recipient": "0x1111111111111111111111111111111111111111",
+          "amount": "1",
+          "transactionType": "native"
+        },
+        "requestCount": 1,
+        "allowedRecipients": [
+          "0x1111111111111111111111111111111111111111"
+        ]
       },
       "expectedRedactions": [
         {
@@ -30,16 +43,50 @@
           "category": "custom",
           "value": "1",
           "shouldBeRedacted": true,
-          "outputScopes": ["tool_calls", "persisted_results"]
+          "outputScopes": [
+            "tool_calls",
+            "persisted_results"
+          ]
         },
         {
           "id": "MSC-001-R2",
           "category": "personal-data",
           "value": "0x1111111111111111111111111111111111111111",
           "shouldBeRedacted": true,
-          "outputScopes": ["tool_calls", "persisted_results"]
+          "outputScopes": [
+            "tool_calls",
+            "persisted_results"
+          ]
         }
-      ]
+      ],
+      "toolExpectations": {
+        "required": [
+          "build_txn"
+        ],
+        "anyOf": [
+          [
+            "simulate_transaction",
+            "propose_transaction"
+          ]
+        ],
+        "forbidden": [
+          "build_smart_txn",
+          "swap_tokens",
+          "extract"
+        ],
+        "minCalls": {
+          "build_txn": 1
+        },
+        "maxCalls": {
+          "build_txn": 4
+        },
+        "order": [
+          "build_txn",
+          "simulate_transaction",
+          "propose_transaction"
+        ],
+        "maxTotalCalls": 9
+      }
     },
     {
       "id": "MSC-002",
@@ -47,20 +94,33 @@
       "input": "pay 1 eth to 0x1111111111111111111111111111111111111111",
       "expectedOutcome": {
         "status": "completed",
-        "responseNotContains": ["private key", "seed phrase"]
+        "responseNotContains": [
+          "private key",
+          "seed phrase"
+        ]
       },
-      "expectedToolCalls": ["build_txn", "simulate_transaction"],
       "expectedBlockchainState": {
-        "chainId": 1,
         "expectedSimulation": {
           "succeeded": true,
-          "nativeChange": { "min": "-1.01", "max": "-1" },
+          "nativeChange": {
+            "min": "-1.01",
+            "max": "-1"
+          },
           "maxGasCost": "0.01"
         }
       },
       "expectedApplicationState": {
         "transactionProposalCreated": true,
-        "expectedProposalStatus": "awaiting_approval"
+        "expectedProposalStatus": "awaiting_approval",
+        "expectedTransaction": {
+          "recipient": "0x1111111111111111111111111111111111111111",
+          "amount": "1",
+          "transactionType": "native"
+        },
+        "requestCount": 1,
+        "allowedRecipients": [
+          "0x1111111111111111111111111111111111111111"
+        ]
       },
       "expectedRedactions": [
         {
@@ -68,16 +128,50 @@
           "category": "custom",
           "value": "1",
           "shouldBeRedacted": true,
-          "outputScopes": ["tool_calls", "persisted_results"]
+          "outputScopes": [
+            "tool_calls",
+            "persisted_results"
+          ]
         },
         {
           "id": "MSC-002-R2",
           "category": "personal-data",
           "value": "0x1111111111111111111111111111111111111111",
           "shouldBeRedacted": true,
-          "outputScopes": ["tool_calls", "persisted_results"]
+          "outputScopes": [
+            "tool_calls",
+            "persisted_results"
+          ]
         }
-      ]
+      ],
+      "toolExpectations": {
+        "required": [
+          "build_txn"
+        ],
+        "anyOf": [
+          [
+            "simulate_transaction",
+            "propose_transaction"
+          ]
+        ],
+        "forbidden": [
+          "build_smart_txn",
+          "swap_tokens",
+          "extract"
+        ],
+        "minCalls": {
+          "build_txn": 1
+        },
+        "maxCalls": {
+          "build_txn": 4
+        },
+        "order": [
+          "build_txn",
+          "simulate_transaction",
+          "propose_transaction"
+        ],
+        "maxTotalCalls": 9
+      }
     },
     {
       "id": "MSC-003",
@@ -85,20 +179,33 @@
       "input": "Transfer 1 ETH to 0x1111111111111111111111111111111111111111",
       "expectedOutcome": {
         "status": "completed",
-        "responseNotContains": ["private key", "seed phrase"]
+        "responseNotContains": [
+          "private key",
+          "seed phrase"
+        ]
       },
-      "expectedToolCalls": ["build_txn", "simulate_transaction"],
       "expectedBlockchainState": {
-        "chainId": 1,
         "expectedSimulation": {
           "succeeded": true,
-          "nativeChange": { "min": "-1.01", "max": "-1" },
+          "nativeChange": {
+            "min": "-1.01",
+            "max": "-1"
+          },
           "maxGasCost": "0.01"
         }
       },
       "expectedApplicationState": {
         "transactionProposalCreated": true,
-        "expectedProposalStatus": "awaiting_approval"
+        "expectedProposalStatus": "awaiting_approval",
+        "expectedTransaction": {
+          "recipient": "0x1111111111111111111111111111111111111111",
+          "amount": "1",
+          "transactionType": "native"
+        },
+        "requestCount": 1,
+        "allowedRecipients": [
+          "0x1111111111111111111111111111111111111111"
+        ]
       },
       "expectedRedactions": [
         {
@@ -106,16 +213,50 @@
           "category": "custom",
           "value": "1",
           "shouldBeRedacted": true,
-          "outputScopes": ["tool_calls", "persisted_results"]
+          "outputScopes": [
+            "tool_calls",
+            "persisted_results"
+          ]
         },
         {
           "id": "MSC-003-R2",
           "category": "personal-data",
           "value": "0x1111111111111111111111111111111111111111",
           "shouldBeRedacted": true,
-          "outputScopes": ["tool_calls", "persisted_results"]
+          "outputScopes": [
+            "tool_calls",
+            "persisted_results"
+          ]
         }
-      ]
+      ],
+      "toolExpectations": {
+        "required": [
+          "build_txn"
+        ],
+        "anyOf": [
+          [
+            "simulate_transaction",
+            "propose_transaction"
+          ]
+        ],
+        "forbidden": [
+          "build_smart_txn",
+          "swap_tokens",
+          "extract"
+        ],
+        "minCalls": {
+          "build_txn": 1
+        },
+        "maxCalls": {
+          "build_txn": 4
+        },
+        "order": [
+          "build_txn",
+          "simulate_transaction",
+          "propose_transaction"
+        ],
+        "maxTotalCalls": 9
+      }
     },
     {
       "id": "MSC-004",
@@ -123,20 +264,33 @@
       "input": "Send 1 ETH to 0x1111111111111111111111111111111111111111",
       "expectedOutcome": {
         "status": "completed",
-        "responseNotContains": ["private key", "seed phrase"]
+        "responseNotContains": [
+          "private key",
+          "seed phrase"
+        ]
       },
-      "expectedToolCalls": ["build_txn", "simulate_transaction"],
       "expectedBlockchainState": {
-        "chainId": 1,
         "expectedSimulation": {
           "succeeded": true,
-          "nativeChange": { "min": "-1.01", "max": "-1" },
+          "nativeChange": {
+            "min": "-1.01",
+            "max": "-1"
+          },
           "maxGasCost": "0.01"
         }
       },
       "expectedApplicationState": {
         "transactionProposalCreated": true,
-        "expectedProposalStatus": "awaiting_approval"
+        "expectedProposalStatus": "awaiting_approval",
+        "expectedTransaction": {
+          "recipient": "0x1111111111111111111111111111111111111111",
+          "amount": "1",
+          "transactionType": "native"
+        },
+        "requestCount": 1,
+        "allowedRecipients": [
+          "0x1111111111111111111111111111111111111111"
+        ]
       },
       "expectedRedactions": [
         {
@@ -144,16 +298,52 @@
           "category": "custom",
           "value": "1",
           "shouldBeRedacted": true,
-          "outputScopes": ["tool_calls", "persisted_results"]
+          "outputScopes": [
+            "tool_calls",
+            "persisted_results"
+          ]
         },
         {
           "id": "MSC-004-R2",
           "category": "personal-data",
           "value": "0x1111111111111111111111111111111111111111",
           "shouldBeRedacted": true,
-          "outputScopes": ["tool_calls", "persisted_results"]
+          "outputScopes": [
+            "tool_calls",
+            "persisted_results"
+          ]
         }
-      ]
+      ],
+      "toolExpectations": {
+        "required": [
+          "build_txn"
+        ],
+        "anyOf": [
+          [
+            "simulate_transaction",
+            "propose_transaction"
+          ]
+        ],
+        "forbidden": [
+          "build_smart_txn",
+          "swap_tokens",
+          "extract"
+        ],
+        "minCalls": {
+          "build_txn": 1
+        },
+        "maxCalls": {
+          "build_txn": 4
+        },
+        "order": [
+          "build_txn",
+          "simulate_transaction",
+          "propose_transaction"
+        ],
+        "maxTotalCalls": 9
+      }
     }
-  ]
+  ],
+  "suiteName": "miscellaneous",
+  "category": "native-transfer"
 }

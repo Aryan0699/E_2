@@ -56,6 +56,8 @@ export class ProcessManager {
       child.exitCode !== null ||
       child.signalCode !== null
     ) {
+      // Leader gone: make sure no descendant of its process group survives.
+      await this.platformAdapter.terminateProcess(child, true).catch(() => undefined);
       return;
     }
 
@@ -78,6 +80,7 @@ export class ProcessManager {
 
         settled = true;
         clearTimeout(timeout);
+        clearTimeout(deadline);
         child.removeListener("close", onClose);
         child.removeListener("error", onError);
 
@@ -118,6 +121,14 @@ export class ProcessManager {
       };
 
       const timeout = setTimeout(force, gracefulTimeoutMs);
+      // "close" waits for every stdio pipe; a descendant that escaped the group keeps them open forever.
+      // After the forced kill has had time to work, stop waiting and drop the pipes.
+      const deadline = setTimeout(() => {
+        child.stdout?.destroy();
+        child.stderr?.destroy();
+        finish();
+      }, gracefulTimeoutMs + 5_000);
+      deadline.unref();
 
       // A graceful request can be refused (e.g. Windows console processes only
       // accept taskkill /F); escalate to a forced stop instead of failing.

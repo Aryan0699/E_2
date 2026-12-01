@@ -76,5 +76,7 @@ export interface ApplicationStateSnapshot {
     status: string;
     chainId?: number;
     simulation: ProposalSimulation | null;
+    /** The dry run's transactions (same shape as a ticket's requests). */
+    requests?: { chainId: number; to: string; value: string; data: string }[];
   }[];
 }

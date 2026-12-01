@@ -83,6 +83,9 @@ export async function loadTestSuite(
     if (resolved?.repetitions === undefined && suiteRepetitions !== undefined) {
       resolved = { ...resolved, repetitions: suiteRepetitions as number };
     }
+    for (const key of ["requires", "category"] as const) {
+      if (resolved?.[key] === undefined && suite[key] !== undefined) resolved = { ...resolved, [key]: suite[key] } as TestCase;
+    }
     if (resolved?.isolation === undefined && suiteIsolation !== undefined) {
       resolved = { ...resolved, isolation: suiteIsolation };
     }

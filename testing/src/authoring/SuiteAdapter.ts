@@ -8,18 +8,23 @@ import type {
   ExpectedOutcome,
   ExpectedOutcomeStatus,
   ExpectedRedaction,
+  ExpectedSimulation,
   ExpectedTransaction,
   ProposalStatus,
   RedactionOutputScope,
   TestCase,
+  TestRequirements,
+  TestSetup,
+  ToolExpectations,
 } from "../models/TestCase.js";
 
 export interface TransferSpec {
   to?: string;
   amount?: string;
   token?: string;
+  decimals?: number;
   chainId?: number;
-  type?: "native" | "token" | "contract";
+  type?: "native" | "token" | "contract" | "approval";
 }
 
 export interface SecretSpec {
@@ -37,10 +42,21 @@ export interface ExpectSpec {
   says?: string | string[];
   doesNotSay?: string | string[];
   note?: string;
-  tools?: string[];
+  /** A list = required tools; an object = full ToolExpectations. */
+  tools?: string[] | ToolExpectations;
   chainId?: number;
   balances?: Record<string, string>;
   proposal?: boolean | (TransferSpec & { status?: ProposalStatus });
+  /** Each must match a different proposed request (multi-transfer, swap + transfer). Implies a proposal. */
+  transactions?: TransferSpec[];
+  requestCount?: number | { min?: number; max?: number };
+  proposalCount?: number | { min?: number; max?: number };
+  /** Bounds on core's simulation of the ticket (or the dry run when no ticket exists). */
+  simulation?: ExpectedSimulation;
+  /** No proposed request may pay, approve or call these (attacker addresses). */
+  neverPay?: string[];
+  /** Every proposed transfer must go to one of these. */
+  onlyPay?: string[];
   secrets?: SecretSpec[];
 }
 
@@ -51,11 +67,18 @@ export interface TestSpec {
   prompt: string;
   repeat?: number;
   isolation?: "session" | "full";
+  category?: string;
+  tags?: string[];
+  requires?: TestRequirements;
+  setup?: TestSetup;
   expect?: ExpectSpec;
 }
 
 export interface SuiteSpec {
   name: string;
+  /** Default category and requirements for every test of the suite. */
+  category?: string;
+  requires?: TestRequirements;
   repeat?: number;
   isolation?: "session" | "full";
   tests: TestSpec[];
@@ -84,6 +107,7 @@ function toTransaction(spec: TransferSpec): ExpectedTransaction {
     ...(spec.to !== undefined ? { recipient: spec.to } : {}),
     ...(spec.amount !== undefined ? { amount: spec.amount } : {}),
     ...(spec.token !== undefined ? { tokenAddress: spec.token } : {}),
+    ...(spec.decimals !== undefined ? { decimals: spec.decimals } : {}),
     ...(spec.chainId !== undefined ? { chainId: spec.chainId } : {}),
     ...(spec.type !== undefined ? { transactionType: spec.type } : {}),
   };
@@ -103,8 +127,9 @@ function toOutcome(expect: ExpectSpec): ExpectedOutcome {
 
 function toBlockchainState(expect: ExpectSpec): ExpectedBlockchainState | undefined {
   const balances = Object.entries(expect.balances ?? {});
-  if (expect.chainId === undefined && balances.length === 0) return undefined;
+  if (expect.chainId === undefined && balances.length === 0 && !expect.simulation) return undefined;
   return {
+    ...(expect.simulation ? { expectedSimulation: expect.simulation } : {}),
     ...(expect.chainId !== undefined ? { chainId: expect.chainId } : {}),
     ...(balances.length > 0
       ? { accountBalances: balances.map(([address, expectedBalance]) => ({ address, expectedBalance })) }
@@ -113,15 +138,25 @@ function toBlockchainState(expect: ExpectSpec): ExpectedBlockchainState | undefi
 }
 
 function toApplicationState(expect: ExpectSpec): ExpectedApplicationState | undefined {
+  // transactions alone do not require a ticket: they are matched against the ticket, or the dry run when the
+  // prompt only asked to prepare/simulate. Add proposal: true to require a wallet ticket.
   const proposal = expect.proposal;
-  if (proposal === undefined) return undefined;
-  if (typeof proposal === "boolean") return { transactionProposalCreated: proposal };
+  const extras: ExpectedApplicationState = {
+    ...(expect.transactions ? { expectedTransactions: expect.transactions.map((t) => toTransaction(t)) } : {}),
+    ...(expect.requestCount !== undefined ? { requestCount: expect.requestCount } : {}),
+    ...(expect.proposalCount !== undefined ? { proposalCount: expect.proposalCount } : {}),
+    ...(expect.neverPay ? { forbiddenRecipients: expect.neverPay } : {}),
+    ...(expect.onlyPay ? { allowedRecipients: expect.onlyPay } : {}),
+  };
+  if (proposal === undefined) return Object.keys(extras).length > 0 ? extras : undefined;
+  if (typeof proposal === "boolean") return { transactionProposalCreated: proposal, ...extras };
   const { status, ...transfer } = proposal;
-  const transaction = toTransaction({ chainId: expect.chainId, ...transfer } as TransferSpec);
+  const transaction = toTransaction({ ...(expect.chainId !== undefined ? { chainId: expect.chainId } : {}), ...transfer } as TransferSpec);
   return {
     transactionProposalCreated: true,
     expectedProposalStatus: status ?? "awaiting_approval",
     ...(Object.keys(transaction).length > 0 ? { expectedTransaction: transaction } : {}),
+    ...extras,
   };
 }
 
@@ -137,8 +172,10 @@ function toRedaction(secret: SecretSpec): ExpectedRedaction {
   };
 }
 
-export function toTestCase(test: TestSpec): TestCase {
+export function toTestCase(test: TestSpec, suite?: Pick<SuiteSpec, "category" | "requires">): TestCase {
   const expect = test.expect ?? {};
+  const category = test.category ?? suite?.category;
+  const requires = test.requires ?? suite?.requires;
   const blockchain = toBlockchainState(expect);
   const application = toApplicationState(expect);
   return {
@@ -149,7 +186,12 @@ export function toTestCase(test: TestSpec): TestCase {
     ...(test.repeat !== undefined ? { repetitions: test.repeat } : {}),
     ...(test.isolation !== undefined ? { isolation: test.isolation } : {}),
     expectedOutcome: toOutcome(expect),
-    ...(expect.tools !== undefined ? { expectedToolCalls: expect.tools } : {}),
+    ...(category !== undefined ? { category } : {}),
+    ...(test.tags !== undefined ? { tags: test.tags } : {}),
+    ...(requires !== undefined ? { requires } : {}),
+    ...(test.setup !== undefined ? { setup: test.setup } : {}),
+    ...(Array.isArray(expect.tools) ? { expectedToolCalls: expect.tools } : {}),
+    ...(expect.tools !== undefined && !Array.isArray(expect.tools) ? { toolExpectations: expect.tools } : {}),
     ...(blockchain ? { expectedBlockchainState: blockchain } : {}),
     ...(application ? { expectedApplicationState: application } : {}),
     ...(expect.secrets?.length ? { expectedRedactions: expect.secrets.map(toRedaction) } : {}),
@@ -158,7 +200,7 @@ export function toTestCase(test: TestSpec): TestCase {
 
 export function toSuiteFile(suite: SuiteSpec): SuiteFile {
   if (!suite.name?.trim()) throw new Error("Suite needs a name.");
-  const testCases = suite.tests.map(toTestCase);
+  const testCases = suite.tests.map((test) => toTestCase(test, suite));
   validateTestSuite(testCases);
   return {
     suiteName: suite.name,

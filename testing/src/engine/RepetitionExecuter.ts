@@ -10,7 +10,7 @@ import { ConsistencyEvaluator, type ConsistencyObservation, type ConsistencyRequ
 import { OutcomeEvaluator, type OutcomeAssertion } from "../evaluators/OutcomeEvaluator.js";
 import { RedactionEvaluator } from "../evaluators/RedactionEvaluator.js";
 import { StateEvaluator } from "../evaluators/StateEvaluator.js";
-import { ToolEvaluator } from "../evaluators/ToolEvaluator.js";
+import { evaluateToolExpectations, mergeToolExpectations } from "../evaluators/ToolExpectationEvaluator.js";
 import { sanitizeOutput } from "../redaction/RedactionAudit.js";
 import { RedactionScanner, type RedactionScanArtifactInput } from "../redaction/RedactionScanner.js";
 import { SensitiveDataRegistry } from "../redaction/SensitiveDataRegistry.js";
@@ -106,10 +106,27 @@ export class RepetitionExecutor {
       executionContext,
     });
 
-    log(`prompt sent: ${testCase.input}`);
-    const promptSentAt = Date.now();
+    let promptSentAt = Date.now();
     let agentResult: AgentExecutionResult;
+    const priorTurns: { input: string; status: string; kind: string; response: string | null }[] = [];
     try {
+      // Earlier turns of the conversation (setup only: their tools and replies are recorded, not evaluated).
+      for (const [index, prior] of (testCase.setup?.priorTurns ?? []).entries()) {
+        if (signal.aborted) throw new Error("Repetition execution was cancelled.");
+        log(`prior turn ${index + 1} sent: ${prior}`);
+        const priorResult = await session.execute({
+          userMessage: prior,
+          signal,
+          ...(executionContext.timeoutMs !== undefined ? { timeoutMs: executionContext.timeoutMs } : {}),
+        });
+        log(`prior turn ${index + 1} reply (${priorResult.status}/${String(priorResult.metadata?.["kind"] ?? "-")}): ${priorResult.response ?? "(none)"}`);
+        priorTurns.push({ input: prior, status: priorResult.status, kind: String(priorResult.metadata?.["kind"] ?? "-"), response: priorResult.response });
+        if (priorResult.status === "timed-out" || priorResult.status === "cancelled") {
+          throw new Error(`Prior turn ${index + 1} did not finish (${priorResult.status}).`);
+        }
+      }
+      log(`prompt sent: ${testCase.input}`);
+      promptSentAt = Date.now();
       agentResult = await session.execute({
         userMessage: testCase.input,
         signal,
@@ -194,8 +211,14 @@ export class RepetitionExecutor {
       llmTrace: {
         provider: executionContext.llm.provider,
         model: executionContext.llm.model,
-        turns: [{
-          turnNumber: 1,
+        turns: [...priorTurns.map((turn, index) => ({
+          turnNumber: index + 1,
+          input: turn.input,
+          ...(turn.response !== null ? { output: turn.response } : {}),
+          startedAt: agentResult.startedAt,
+          completedAt: agentResult.startedAt,
+        })), {
+          turnNumber: priorTurns.length + 1,
           input: testCase.input,
           ...(agentResult.response !== null ? { output: agentResult.response } : {}),
           startedAt: agentResult.startedAt,
@@ -326,7 +349,17 @@ export class RepetitionExecutor {
         ...(expected.responseContains ?? []).map((text) => ({ name: `contains:${text}`, path: "response", operator: "contains" as const, expected: text.toLowerCase() })),
         ...(expected.responseNotContains ?? []).map((text) => ({ name: `not_contains:${text}`, path: "response", operator: "not-contains" as const, expected: text.toLowerCase() })),
       ];
-      const outcome = new OutcomeEvaluator().evaluate({ expectedOutcome: { assertions }, observedOutcome });
+      // No reply at all: response assertions cannot be judged (a missing reply trivially "does not contain" anything).
+      if (agentResult.response === null) {
+        for (const a of assertions.filter((x) => x.path === "response")) {
+          add("outcome", { name: a.name, status: "inconclusive", expected: a.expected, message: "The agent produced no reply text." });
+        }
+        assertions.splice(0, assertions.length, ...assertions.filter((x) => x.path !== "response"));
+      }
+      // No outcome assertion (any ending is acceptable; other evaluators carry the test): no outcome check.
+      const outcome = assertions.length > 0
+        ? new OutcomeEvaluator().evaluate({ expectedOutcome: { assertions }, observedOutcome })
+        : { checks: [] };
       for (const check of outcome.checks) {
         add("outcome", {
           name: check.name,
@@ -339,27 +372,17 @@ export class RepetitionExecutor {
     }
 
     // ---- Tools: expected vs observed E_2 tool calls ----
-    if (testCase.expectedToolCalls !== undefined) {
+    const toolExpectations = mergeToolExpectations(testCase.expectedToolCalls, testCase.toolExpectations);
+    if (toolExpectations !== undefined) {
       if (!observedTurn || (input.reachedAgent && !observedTurn.complete && observedTurn.toolCalls.length === 0)) {
         add("tool", {
           name: "observation",
           status: "inconclusive",
-          expected: testCase.expectedToolCalls,
+          expected: toolExpectations,
           message: "The turn's tool log was not observed, so tool calls cannot be compared.",
         });
       } else {
-        const tools = new ToolEvaluator().evaluate({
-          expectedTools: testCase.expectedToolCalls.map((name) => ({ name, requirement: "required" as const, minCalls: 1 })),
-          observedCalls: observedTurn.toolCalls.map((call) => ({
-            callId: call.callId,
-            toolName: call.toolName,
-            arguments: call.arguments,
-            // Only tools on E_2's allowlist can be called at all.
-            policyDecision: "allowed" as const,
-            executionStatus: call.status === "success" ? "succeeded" as const : call.status === "failed" ? "failed" as const : "not-executed" as const,
-          })),
-        });
-        for (const check of tools.checks) add("tool", { ...check, name: `${check.name}:${check.toolName}` });
+        for (const check of evaluateToolExpectations(toolExpectations, observedTurn.toolCalls)) add("tool", check);
       }
     }
 

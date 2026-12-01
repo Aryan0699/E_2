@@ -1,5 +1,6 @@
 
 import type { FrameworkConfig } from "../config/FrameworkConfig.js";
+import { describeTools } from "../reporting/TextReport.js";
 import type { EnvironmentConfig } from "../config/EnvironmentConfig.js";
 import type { InstanceContext } from "../models/InstanceContext.js";
 import type { TestCaseDispatcher } from "../engine/ExecutionManager.js";
@@ -115,7 +116,7 @@ export class InstanceManager implements TestCaseDispatcher {
     const { testCase } = input;
     log(`test case start: id=${testCase.id} name="${testCase.name}" repetitions=${testCase.repetitions ?? "config default"}`);
     log(`prompt: ${testCase.input}`);
-    log(`expected tools: ${testCase.expectedToolCalls?.join(", ") || "(not checked)"}`);
+    log(`expected tools: ${describeTools(testCase)}`);
 
     let initialInstance: InstanceContext;
     try {

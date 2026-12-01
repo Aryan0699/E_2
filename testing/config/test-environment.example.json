@@ -1,6 +1,6 @@
 {
   "name": "local-anvil",
-  "chainId": 1,
+  "chainId": 31337,
   "anvilHost": "127.0.0.1",
   "initialBalanceEth": "10000",
   "anvilResetStrategy": "snapshot",

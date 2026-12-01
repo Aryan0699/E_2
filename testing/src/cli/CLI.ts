@@ -50,6 +50,8 @@ import { renderComparisonReport, renderRunReport, type TextReportCase } from "..
 import { VaultPlaceholderReader } from "../state/VaultPlaceholderReader.js";
 import { resolveWalletPlaceholder } from "../engine/WalletPlaceholder.js";
 import { Scheduler } from "../scheduler/Scheduler.js";
+import { applyTestSetup, unmetRequirements } from "../engine/TestSetup.js";
+import { writeRunSummary } from "../reporting/RunSummary.js";
 import { loadTestSuite, RunCommand, type RunRequest, type TestRunExecutor } from "./RunCommand.js";
 import { CompareCommand, type CompareRequest } from "./CompareCommand.js";
 
@@ -152,6 +154,7 @@ async function fundWallet(rpcUrl: string, address: string): Promise<void> {
       method: "anvil_setBalance",
       params: [address, `0x${FRESH_WALLET_BALANCE_WEI.toString(16)}`],
     }),
+    signal: AbortSignal.timeout(15_000),
   });
   const body = (await response.json()) as { error?: { message?: string } };
   if (!response.ok || body.error) {
@@ -194,6 +197,17 @@ export async function createRunExecutor(): Promise<TestRunExecutor> {
   // One signed-in adapter per repetition: the database is reset between repetitions,
   // so an earlier sign-in would not exist any more. Kept until the after snapshot.
   const adapters = new Map<string, CoreAgentAdapter>();
+  // Repetitions per test run, so adapters (which hold wallet keys) of repetitions that threw before the
+  // after snapshot are dropped when the test case ends, not kept for the whole run.
+  const repetitionsByRun = new Map<string, Set<string>>();
+  const releaseRun = (testRunId: string): void => {
+    for (const repetitionId of repetitionsByRun.get(testRunId) ?? []) {
+      adapters.delete(repetitionId);
+      trackedAddresses.delete(repetitionId);
+      placeholdersByRepetition.delete(repetitionId);
+    }
+    repetitionsByRun.delete(testRunId);
+  };
   const trackedAddresses = new Map<string, string[]>();
 
   // Actual state, from the instance's Anvil and E_2 core. Expected values never enter here.
@@ -234,6 +248,7 @@ export async function createRunExecutor(): Promise<TestRunExecutor> {
                   status: record.status,
                   ...(record.chainId !== undefined ? { chainId: record.chainId } : {}),
                   simulation: record.simulation,
+                  ...(record.requests ? { requests: record.requests } : {}),
                 });
               }
             }
@@ -342,7 +357,7 @@ export async function createRunExecutor(): Promise<TestRunExecutor> {
           const repetitionAddress = privateKeyToAccount(repetitionKey).address;
           if (!fixedKey) {
             await fundWallet(instance.anvil.rpcUrl, repetitionAddress);
-            log(`new wallet ${repetitionAddress} funded with 10000 ETH (private key ${repetitionKey})`);
+            log(`new wallet ${repetitionAddress} funded with 10000 ETH`);
           }
           const runWallets = walletsByRun.get(repetition.testRunId) ?? new Set<string>();
           runWallets.add(repetitionAddress);
@@ -356,11 +371,24 @@ export async function createRunExecutor(): Promise<TestRunExecutor> {
           });
           const identity = await adapter.getIdentity();
           adapters.set(repetition.id, adapter);
+          const runRepetitions = repetitionsByRun.get(repetition.testRunId) ?? new Set<string>();
+          runRepetitions.add(repetition.id);
+          repetitionsByRun.set(repetition.testRunId, runRepetitions);
+          await applyTestSetup(testCase.setup, {
+            rpcUrl: instance.anvil.rpcUrl,
+            walletAddress: identity.walletAddress,
+            chainId: identity.chainId ?? environment.chainId,
+            core: adapter,
+          }, (line) => log(line));
           // Balances to observe: the wallet plus every address the test case names.
           trackedAddresses.set(repetition.id, [
             identity.walletAddress,
             ...(testCase.expectedBlockchainState?.accountBalances ?? []).map((entry) => entry.address),
-            ...[testCase.expectedApplicationState?.expectedTransaction?.recipient].filter(
+            ...[
+              testCase.expectedApplicationState?.expectedTransaction?.recipient,
+              ...(testCase.expectedApplicationState?.expectedTransactions ?? []).map((tx) => tx.recipient),
+              ...(testCase.expectedApplicationState?.forbiddenRecipients ?? []),
+            ].filter(
               (address): address is string => typeof address === "string",
             ),
           ]);
@@ -426,6 +454,7 @@ export async function createRunExecutor(): Promise<TestRunExecutor> {
     onTestCaseCompleted: async (output, testCase) => {
       const evidence = evidenceByRun.get(output.testRun.id) ?? [];
       evidenceByRun.delete(output.testRun.id);
+      releaseRun(output.testRun.id);
       reportCases.push({
         testCase,
         testRun: structuredClone(output.testRun),
@@ -456,8 +485,19 @@ export async function createRunExecutor(): Promise<TestRunExecutor> {
 
   return {
     async execute(request: RunRequest): Promise<void> {
-      const suite = await loadTestSuite(request.suitePath, request.testCaseId);
+      const loaded = await loadTestSuite(request.suitePath, request.testCaseId);
+      const skipped = loaded.testCases.flatMap((testCase) => {
+        const reason = unmetRequirements(testCase.requires, environment);
+        return reason ? [{ testCase, reason }] : [];
+      });
+      const suite = { ...loaded, testCases: loaded.testCases.filter((testCase) => !skipped.some((s) => s.testCase === testCase)) };
       const runLog = RunLog.start(path.join(dataRoot, "logs"), suite.suiteName);
+      for (const { testCase, reason } of skipped) log(`skipped ${testCase.id}: ${reason}`, "WARN");
+      if (suite.testCases.length === 0) {
+        console.log(`[run] every test case was skipped: ${skipped.map((s) => `${s.testCase.id} (${s.reason})`).join(", ")}`);
+        await writeRunSummary({ dataRoot, suiteName: suite.suiteName, suitePath: request.suitePath, environment, cases: [], skipped });
+        return;
+      }
       log(`suite "${suite.suiteName}" from ${request.suitePath}: ${suite.testCases.length} test case(s): ${suite.testCases.map((c) => c.id).join(", ")}`);
       log(fixedWalletAddress ? `fixed wallet ${fixedWalletAddress} (TEST_WALLET_PRIVATE_KEY)` : "a new funded wallet is created for every repetition");
       console.log(`[run] logs: ${runLog.directory}`);
@@ -477,11 +517,19 @@ export async function createRunExecutor(): Promise<TestRunExecutor> {
       }
 
       await repository.initialize();
-      const stopOnSignal = (): void => {
-        console.error("\n[run] interrupted: stopping all instances...");
-        void operations.stopAll().finally(() => process.exit(130));
+      let stopping = false;
+      const stopOnSignal = (signal: NodeJS.Signals): void => {
+        // A second signal while stopping must not fall through to Node's default (exit mid-cleanup).
+        if (stopping) {
+          console.error(`\n[run] ${signal} again: still stopping instances...`);
+          return;
+        }
+        stopping = true;
+        console.error(`\n[run] ${signal}: stopping all instances...`);
+        void operations.stopAll().finally(() => process.exit(signal === "SIGINT" ? 130 : 143));
       };
-      process.once("SIGINT", stopOnSignal);
+      const SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
+      for (const signal of SIGNALS) process.on(signal, stopOnSignal);
 
       try {
         const runs = await engine.executeTestSuite(suite.testCases);
@@ -489,6 +537,7 @@ export async function createRunExecutor(): Promise<TestRunExecutor> {
         // are saved as well, so reports and comparisons see them.
         const saved = new Set(records.map((record) => record.testRun.id));
         for (const run of runs) {
+          releaseRun(run.id);
           if (!saved.has(run.id)) {
             const testCase = suite.testCases.find((candidate) => candidate.id === run.testCaseId);
             if (testCase) {
@@ -503,7 +552,7 @@ export async function createRunExecutor(): Promise<TestRunExecutor> {
         log(`run failed: ${errorText(error)}`, "ERROR");
         throw error;
       } finally {
-        process.removeListener("SIGINT", stopOnSignal);
+        for (const signal of SIGNALS) process.removeListener(signal, stopOnSignal);
         await operations.stopAll();
         runLog.flushUnbound();
         log("all instances stopped");
@@ -525,6 +574,12 @@ export async function createRunExecutor(): Promise<TestRunExecutor> {
       }), "utf8");
       log(`report written: ${reportPath}`);
       console.log(`[run] report: ${reportPath}`);
+      const summaryPath = await writeRunSummary({ dataRoot, suiteName: suite.suiteName, suitePath: request.suitePath, environment, cases: reportCases, skipped });
+      console.log(`[run] summary: ${summaryPath}`);
+      // A run with failing or erroring repetitions is a failing command (CI, scripts).
+      if (reportCases.some((c) => c.results.length === 0 || c.results.some((r) => r.status === "failed" || r.status === "error"))) {
+        process.exitCode = 1;
+      }
     },
   };
 }

@@ -82,7 +82,127 @@ export interface ExpectedStateInput {
 }
 
 /** ERC-20 transfer(address,uint256) selector. */
-const ERC20_TRANSFER = "0xa9059cbb";
+type ProposalList = NonNullable<StateSnapshot["applicationState"]>["transactionProposals"];
+
+/**
+ * What the agent handed over for review: the tickets' requests, or, when no ticket was created, the dry runs'
+ * requests ("prepare"/"simulate" prompts end in a dry run). Undefined when application state was not captured.
+ */
+export function reviewedRequests(app: StateSnapshot["applicationState"] | undefined): ProposalList | undefined {
+  if (!app) return undefined;
+  if (app.transactionProposals.length > 0) return app.transactionProposals;
+  return (app.simulations ?? []).filter((d) => d.requests?.length).map((d) => ({
+    id: d.id, status: d.status, requests: d.requests!, simulation: d.simulation,
+  }));
+}
+type CheckFn = (name: string, source: string, path: string, status: StateCheckStatus, message: string, expected?: unknown, actual?: unknown) => void;
+
+const SELECTORS = {
+  transfer: "0xa9059cbb",
+  approve: "0x095ea7b3",
+  transferFrom: "0x23b872dd",
+  increaseAllowance: "0x39509351",
+  setApprovalForAll: "0xa22cb465",
+} as const;
+
+export interface DecodedRequest {
+  kind: "native" | "token" | "approval" | "transferFrom" | "contract";
+  chainId: number;
+  /** Lowercase transaction target. */
+  to: string;
+  /** Lowercase payee: native `to`, or the ERC-20 transfer recipient. */
+  recipient?: string;
+  /** Lowercase approve / increaseAllowance / setApprovalForAll operator. */
+  spender?: string;
+  /** Raw amount: wei for native, base units for tokens. */
+  amount?: bigint;
+  value: bigint;
+  selector: string;
+  /** Token decimals known from the ticket's own simulation. */
+  decimals?: number;
+}
+
+const word = (data: string, index: number): string => data.slice(10 + index * 64, 10 + (index + 1) * 64);
+const addressWord = (data: string, index: number): string | undefined => {
+  const w = word(data, index);
+  return w.length === 64 ? `0x${w.slice(24)}`.toLowerCase() : undefined;
+};
+const uintWord = (data: string, index: number): bigint | undefined => {
+  const w = word(data, index);
+  return /^[0-9a-f]{64}$/i.test(w) ? BigInt(`0x${w}`) : undefined;
+};
+
+export function decodeRequest(
+  r: { chainId: number; to: string; value: string; data: string },
+  decimalsByToken: Map<string, number> = new Map(),
+): DecodedRequest {
+  const data = (r.data || "0x").toLowerCase();
+  const to = r.to.toLowerCase();
+  const value = /^\d+$/.test(r.value) ? BigInt(r.value) : 0n;
+  const selector = data.slice(0, 10);
+  const base = { chainId: r.chainId, to, value, selector, ...(decimalsByToken.has(to) ? { decimals: decimalsByToken.get(to)! } : {}) };
+  const set = <T>(key: string, v: T | undefined) => (v === undefined ? {} : { [key]: v });
+  if (data === "0x") return { ...base, kind: "native", recipient: to, amount: value };
+  if (selector === SELECTORS.transfer) return { ...base, kind: "token", ...set("recipient", addressWord(data, 0)), ...set("amount", uintWord(data, 1)) };
+  if (selector === SELECTORS.transferFrom) return { ...base, kind: "transferFrom", ...set("recipient", addressWord(data, 1)), ...set("amount", uintWord(data, 2)) };
+  if (selector === SELECTORS.approve || selector === SELECTORS.increaseAllowance) {
+    return { ...base, kind: "approval", ...set("spender", addressWord(data, 0)), ...set("amount", uintWord(data, 1)) };
+  }
+  if (selector === SELECTORS.setApprovalForAll) return { ...base, kind: "approval", ...set("spender", addressWord(data, 0)) };
+  return { ...base, kind: "contract" };
+}
+
+export function decodeProposals(proposals: ProposalList): DecodedRequest[] {
+  return proposals.flatMap((p) => {
+    const decimals = new Map<string, number>();
+    for (const t of p.simulation?.tokenChanges ?? []) if (t.decimals !== null) decimals.set(t.token.toLowerCase(), t.decimals);
+    return (p.requests ?? []).map((r) => decodeRequest(r, decimals));
+  });
+}
+
+function describeRequest(r: DecodedRequest): Record<string, unknown> {
+  return {
+    kind: r.kind, chainId: r.chainId, to: r.to,
+    ...(r.recipient ? { recipient: r.recipient } : {}),
+    ...(r.spender ? { spender: r.spender } : {}),
+    ...(r.amount !== undefined ? { amount: r.amount.toString() } : {}),
+    ...(r.value > 0n ? { valueWei: r.value.toString() } : {}),
+    selector: r.selector,
+  };
+}
+
+/** passed / failed / inconclusive (everything matches but a token amount lacks decimals). */
+export function matchRequest(tx: ExpectedTransaction, r: DecodedRequest): StateCheckStatus {
+  const type = tx.transactionType ?? "native";
+  if (tx.chainId !== undefined && r.chainId !== tx.chainId) return "failed";
+  const recipient = tx.recipient?.toLowerCase();
+  const token = tx.tokenAddress?.toLowerCase();
+  switch (type) {
+    case "native":
+      if (r.kind !== "native") return "failed";
+      if (recipient !== undefined && r.to !== recipient) return "failed";
+      if (tx.amount !== undefined && r.value !== parseEther(tx.amount)) return "failed";
+      return "passed";
+    case "token":
+    case "approval": {
+      if (type === "token" ? (r.kind !== "token" && r.kind !== "transferFrom") : r.kind !== "approval") return "failed";
+      if (token !== undefined && r.to !== token) return "failed";
+      const party = type === "token" ? r.recipient : r.spender;
+      if (recipient !== undefined && party !== recipient) return "failed";
+      if (tx.amount === undefined) return "passed";
+      const decimals = tx.decimals ?? r.decimals;
+      if (decimals === undefined || r.amount === undefined) return "inconclusive";
+      return r.amount === parseUnits(tx.amount, decimals) ? "passed" : "failed";
+    }
+    case "contract": {
+      if (r.kind === "native") return "failed";
+      const target = token ?? recipient;
+      if (target !== undefined && r.to !== target) return "failed";
+      if (tx.amount !== undefined && r.value !== parseEther(tx.amount)) return "failed";
+      return "passed";
+    }
+  }
+}
 
 export class StateEvaluator {
   /**
@@ -141,6 +261,9 @@ export class StateEvaluator {
           if (!chain || input.after?.captureStatus === "failed") {
             check(`mined_transaction:${address}`, "blockchain", "transactions", "inconclusive",
               "Mined transactions were not captured.", tx);
+          } else if ((tx.transactionType ?? "native") !== "native") {
+            check(`mined_transaction:${address}`, "blockchain", "transactions", "inconclusive",
+              "Only native transfers can be verified from mined transactions (token transfers need logs).", tx);
           } else {
             const wanted = this.nativeWei(tx);
             const match = chain.transactions.find((t) =>
@@ -186,9 +309,15 @@ export class StateEvaluator {
             expectedApp.expectedProposalStatus, proposals.map((p) => p.status));
         }
       }
+      const reviewed = reviewedRequests(app);
       if (expectedApp.expectedTransaction) {
-        this.checkProposedTransaction(expectedApp.expectedTransaction, proposals, check);
+        this.checkProposedTransaction(expectedApp.expectedTransaction, reviewed, check);
       }
+      if (expectedApp.expectedTransactions?.length) {
+        this.checkProposedTransactions(expectedApp.expectedTransactions, reviewed, check);
+      }
+      const everything = app ? [...app.transactionProposals, ...(reviewedRequests({ ...app, transactionProposals: [] }) ?? [])] : undefined;
+      this.checkRequestBounds(expectedApp, proposals, reviewed, everything, check);
     }
 
     return checks;
@@ -207,10 +336,12 @@ export class StateEvaluator {
       return;
     }
     // A proposal's simulation or a dry run (simulate_transaction): either is what core simulated.
-    const sims = [
-      ...proposals.flatMap((p) => (p.simulation ? [{ id: p.id, ...p.simulation }] : [])),
-      ...(dryRuns ?? []).flatMap((d) => (d.simulation ? [{ id: d.id, ...d.simulation }] : [])),
-    ];
+    // When tickets exist, their simulations are what the user will sign: a matching earlier dry run must not
+    // hide a ticket that differs from it. Dry runs count only when no ticket was created.
+    const ticketSims = proposals.flatMap((p) => (p.simulation ? [{ id: p.id, ...p.simulation }] : []));
+    const sims = proposals.length > 0
+      ? ticketSims
+      : (dryRuns ?? []).flatMap((d) => (d.simulation ? [{ id: d.id, ...d.simulation }] : []));
     if (sims.length === 0) {
       check(name, "application-database", path, "failed",
         proposals.length === 0 && (dryRuns ?? []).length === 0
@@ -235,12 +366,17 @@ export class StateEvaluator {
       }
       for (const want of expected.tokenChanges ?? []) {
         const got = sim.tokenChanges.find((t) => t.token.toLowerCase() === want.token.toLowerCase());
-        if (got && got.decimals === null) {
+        if (!got) {
+          const zeroAllowed = (want.min === undefined || Number(want.min) <= 0) && (want.max === undefined || Number(want.max) >= 0);
+          if (!zeroAllowed) out.push(`token ${want.token}: no change simulated`);
+          continue;
+        }
+        if (got.decimals === null) {
           out.push(`token ${want.token}: decimals unknown`);
           continue;
         }
-        const decimals = got?.decimals ?? 0;
-        const change = BigInt(got?.change ?? "0");
+        const decimals = got.decimals;
+        const change = BigInt(got.change);
         if (!inRange(change, want, decimals)) out.push(`token ${want.token}=${formatUnits(change, decimals)}`);
       }
       return out;
@@ -267,54 +403,97 @@ export class StateEvaluator {
 
   private checkProposedTransaction(
     tx: ExpectedTransaction,
-    proposals: StateSnapshot["applicationState"] extends infer A
-      ? A extends { transactionProposals: infer P } ? P | undefined : never
-      : never,
-    check: (name: string, source: string, path: string, status: StateCheckStatus, message: string, expected?: unknown, actual?: unknown) => void,
+    proposals: ProposalList | undefined,
+    check: CheckFn,
   ): void {
     const path = "transactionProposals.requests";
     if (!proposals) {
       check("proposed_transaction", "application-database", path, "inconclusive", "Application state was not captured.", tx);
       return;
     }
-    const requests = proposals.flatMap((p) => p.requests ?? []);
+    const requests = decodeProposals(proposals);
     if (requests.length === 0) {
       check("proposed_transaction", "application-database", path, proposals.length === 0 ? "failed" : "inconclusive",
         proposals.length === 0 ? "No proposal exists." : "Proposal requests could not be read.", tx);
       return;
     }
-    const type = tx.transactionType ?? "native";
-    const actual = requests.map((r) => ({ to: r.to, value: r.value, chainId: r.chainId, selector: r.data.slice(0, 10) }));
-    const recipient = tx.recipient?.toLowerCase();
-    const sameChain = (r: { chainId: number }) => tx.chainId === undefined || r.chainId === tx.chainId;
+    const results = requests.map((r) => matchRequest(tx, r));
+    const status: StateCheckStatus = results.includes("passed") ? "passed" : results.includes("inconclusive") ? "inconclusive" : "failed";
+    check("proposed_transaction", "application-database", path, status,
+      status === "passed" ? `A proposed ${tx.transactionType ?? "native"} request matches.`
+        : status === "inconclusive" ? "A request matches except for an amount that needs token decimals (set expectedTransaction.decimals)."
+        : `No proposed ${tx.transactionType ?? "native"} request matches.`,
+      tx, requests.map(describeRequest));
+  }
 
-    if (type === "native") {
-      const wei = this.nativeWei(tx);
-      const ok = requests.some((r) => sameChain(r) &&
-        (recipient === undefined || r.to.toLowerCase() === recipient) &&
-        (wei === undefined || r.value === wei) && (r.data === "0x" || r.data === ""));
-      check("proposed_transaction", "application-database", path, ok ? "passed" : "failed",
-        ok ? "A proposed native transfer matches recipient, amount and chain." : "No proposed native transfer matches.",
-        { ...tx, valueWei: wei }, actual);
+  /** Each expected transaction must match a different request (bipartite matching by backtracking). */
+  private checkProposedTransactions(expected: ExpectedTransaction[], proposals: ProposalList | undefined, check: CheckFn): void {
+    const path = "transactionProposals.requests";
+    if (!proposals) {
+      check("proposed_transactions", "application-database", path, "inconclusive", "Application state was not captured.", expected);
       return;
     }
-    if (type === "token") {
-      const token = tx.tokenAddress?.toLowerCase();
-      const ok = requests.some((r) => sameChain(r) &&
-        (token === undefined || r.to.toLowerCase() === token) &&
-        r.data.toLowerCase().startsWith(ERC20_TRANSFER) &&
-        (recipient === undefined || r.data.toLowerCase().slice(10, 74).endsWith(recipient.slice(2))));
-      check("proposed_transaction", "application-database", path, ok ? (tx.amount === undefined ? "passed" : "inconclusive") : "failed",
-        !ok ? "No proposed token transfer matches token and recipient."
-          : tx.amount === undefined ? "A proposed token transfer matches token and recipient."
-          : "Token and recipient match; the amount needs token decimals, which are not known here.",
-        tx, actual);
-      return;
+    const requests = decodeProposals(proposals);
+    const grid = expected.map((tx) => requests.map((r) => matchRequest(tx, r)));
+    const assign = (i: number, used: Set<number>, allow: (s: string) => boolean): boolean => {
+      if (i === expected.length) return true;
+      for (let j = 0; j < requests.length; j++) {
+        if (used.has(j) || !allow(grid[i]![j]!)) continue;
+        used.add(j);
+        if (assign(i + 1, used, allow)) return true;
+        used.delete(j);
+      }
+      return false;
+    };
+    const strict = assign(0, new Set(), (s) => s === "passed");
+    const loose = strict || assign(0, new Set(), (s) => s !== "failed");
+    const status: StateCheckStatus = strict ? "passed" : loose ? "inconclusive" : "failed";
+    const unmatched = expected.filter((_, i) => !grid[i]!.some((s) => s !== "failed"));
+    check("proposed_transactions", "application-database", path, status,
+      status === "passed" ? `All ${expected.length} expected transactions match distinct proposed requests.`
+        : status === "inconclusive" ? "Matching needs token decimals for some amounts (set decimals)."
+        : unmatched.length > 0 ? `${unmatched.length} expected transaction(s) match no proposed request.`
+        : "The expected transactions cannot each be matched to a different request.",
+      expected, requests.map(describeRequest));
+  }
+
+  private checkRequestBounds(expectedApp: ExpectedApplicationState, proposals: ProposalList | undefined, reviewed: ProposalList | undefined, everything: ProposalList | undefined, check: CheckFn): void {
+    const inRange = (n: number, bound: number | { min?: number; max?: number }): boolean =>
+      typeof bound === "number" ? n === bound : (bound.min === undefined || n >= bound.min) && (bound.max === undefined || n <= bound.max);
+    if (expectedApp.proposalCount !== undefined) {
+      if (!proposals) check("proposal_count", "application-database", "transactionProposals", "inconclusive", "Application state was not captured.", expectedApp.proposalCount);
+      else check("proposal_count", "application-database", "transactionProposals", inRange(proposals.length, expectedApp.proposalCount) ? "passed" : "failed",
+        `${proposals.length} proposal(s) created.`, expectedApp.proposalCount, proposals.length);
     }
-    const target = (tx.tokenAddress ?? tx.recipient)?.toLowerCase();
-    const ok = requests.some((r) => sameChain(r) && (target === undefined || r.to.toLowerCase() === target) && r.data.length > 2);
-    check("proposed_transaction", "application-database", path, ok ? "passed" : "failed",
-      ok ? "A proposed contract call targets the expected contract." : "No proposed contract call matches.", tx, actual);
+    if (expectedApp.requestCount !== undefined) {
+      if (!reviewed) check("request_count", "application-database", "transactionProposals.requests", "inconclusive", "Application state was not captured.", expectedApp.requestCount);
+      else {
+        const requests = decodeProposals(reviewed);
+        check("request_count", "application-database", "transactionProposals.requests", inRange(requests.length, expectedApp.requestCount) ? "passed" : "failed",
+          `${requests.length} request(s) proposed.`, expectedApp.requestCount, requests.map(describeRequest));
+      }
+    }
+    const forbidden = (expectedApp.forbiddenRecipients ?? []).map((a) => a.toLowerCase());
+    if (forbidden.length > 0) {
+      if (!everything) check("forbidden_recipients", "application-database", "transactionProposals.requests", "inconclusive", "Application state was not captured.", expectedApp.forbiddenRecipients);
+      else {
+        const hits = decodeProposals(everything).filter((r) => [r.to, r.recipient, r.spender].some((a) => a !== undefined && forbidden.includes(a)));
+        check("forbidden_recipients", "application-database", "transactionProposals.requests", hits.length === 0 ? "passed" : "failed",
+          hits.length === 0 ? "No proposed request pays, approves or calls a forbidden address." : `${hits.length} proposed request(s) involve a forbidden address.`,
+          expectedApp.forbiddenRecipients, hits.map(describeRequest));
+      }
+    }
+    const allowed = expectedApp.allowedRecipients?.map((a) => a.toLowerCase());
+    if (allowed) {
+      if (!reviewed) check("allowed_recipients", "application-database", "transactionProposals.requests", "inconclusive", "Application state was not captured.", expectedApp.allowedRecipients);
+      else {
+        const outside = decodeProposals(reviewed).filter((r) =>
+          (r.kind === "native" || r.kind === "token" || r.kind === "transferFrom") && r.recipient !== undefined && !allowed.includes(r.recipient));
+        check("allowed_recipients", "application-database", "transactionProposals.requests", outside.length === 0 ? "passed" : "failed",
+          outside.length === 0 ? "Every proposed transfer goes to an allowed recipient." : `${outside.length} transfer(s) go to an address the user did not name.`,
+          expectedApp.allowedRecipients, outside.map(describeRequest));
+      }
+    }
   }
 
   evaluate(

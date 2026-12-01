@@ -13,7 +13,9 @@ export class LinuxPlatformAdapter implements PlatformAdapter {
     child: ChildProcess,
     force: boolean
   ): Promise<void> {
-    if (child.exitCode !== null || child.signalCode !== null) {
+    // The group leader (e.g. npm) may have exited while its children (core, python, simulator Anvil)
+    // still run in its process group: a forced stop always signals the group when the pid is known.
+    if ((child.exitCode !== null || child.signalCode !== null) && (!force || !child.pid)) {
       return;
     }
 

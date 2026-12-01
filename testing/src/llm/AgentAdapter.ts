@@ -181,6 +181,8 @@ export interface CoreSimulation {
   status: string;
   chainId?: number;
   simulation: ProposalSimulation | null;
+  /** The reviewed transactions of the dry run (core's snapshot items), in order. */
+  requests?: { chainId: number; to: string; value: string; data: string }[];
 }
 
 export interface CoreProposal {
@@ -206,6 +208,7 @@ export class CoreAgentAdapter implements AgentAdapter {
   readonly adapterName = "e2-core-chat";
 
   private readonly options: CoreAgentAdapterOptions;
+  private password: string | undefined;
   private signIn: Promise<{ token: string; identity: CoreIdentity }> | undefined;
   private lastChatSessionId: string | undefined;
 
@@ -309,6 +312,19 @@ export class CoreAgentAdapter implements AgentAdapter {
       status: typeof body["status"] === "string" ? body["status"] : "unknown",
       ...(typeof body["chainId"] === "number" ? { chainId: body["chainId"] } : {}),
       simulation: toProposalSimulation(body["simulation"]),
+      ...(Array.isArray(body["items"])
+        ? {
+            requests: (body["items"] as Record<string, unknown>[]).flatMap((item) =>
+              typeof item?.["to"] === "string"
+                ? [{
+                    chainId: typeof body["chainId"] === "number" ? body["chainId"] : 0,
+                    to: item["to"],
+                    value: typeof item["value"] === "string" ? item["value"] : "0",
+                    data: typeof item["data"] === "string" ? item["data"] : "0x",
+                  }]
+                : []),
+          }
+        : {}),
     };
   }
 
@@ -387,6 +403,7 @@ export class CoreAgentAdapter implements AgentAdapter {
     // Each instance has a fresh database, so a per-adapter account is created every run.
     const username = `test_${account.address.slice(2, 10).toLowerCase()}`;
     const password = randomUUID();
+    this.password = password;
 
     const signup = await this.post("/auth/signup", { username, password });
     if (signup.status !== 201 && signup.status !== 409) {
@@ -445,6 +462,38 @@ export class CoreAgentAdapter implements AgentAdapter {
     }
 
     return { token, identity: { userId, walletAddress: account.address, chainId } };
+  }
+
+  /** Test setup: adds a phonebook contact for this user. */
+  async addContact(name: string, address: string): Promise<void> {
+    await this.authedJson("POST", "/phonebook/add", { name, address }, "phonebook-add");
+  }
+
+  /** Test setup: puts an address on this user's block list. */
+  async blockAddress(address: string, name?: string): Promise<void> {
+    await this.authedJson("POST", "/phonebook/blocked", { blockedAddress: address, ...(name ? { name } : {}) }, "phonebook-block");
+  }
+
+  /** Test setup: merges fields into the user's wallet policy (PUT /policy after a password unlock). */
+  async updatePolicy(update: Record<string, unknown>): Promise<void> {
+    const { token } = await this.authenticate();
+    if (!this.password) throw new AgentAdapterError("No policy password for this session.", { code: "POLICY_PASSWORD_MISSING", retryable: false });
+    const auth = { authorization: `Bearer ${token}`, "content-type": "application/json" };
+    const unlock = await this.fetchWithTimeout(`${this.options.baseUrl}/policy/unlock`, { method: "POST", headers: auth, body: JSON.stringify({ password: this.password }) });
+    if (unlock.status !== 200) throw this.httpError("policy-unlock", unlock.status, (await unlock.json().catch(() => ({}))) as Record<string, unknown>);
+    await this.authedJson("PUT", "/policy", update, "policy");
+  }
+
+  private async authedJson(method: string, path: string, body: unknown, step: string): Promise<void> {
+    const { token } = await this.authenticate();
+    const response = await this.fetchWithTimeout(`${this.options.baseUrl}${path}`, {
+      method,
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    if (response.status < 200 || response.status >= 300) {
+      throw this.httpError(step, response.status, (await response.json().catch(() => ({}))) as Record<string, unknown>);
+    }
   }
 
   private async post(path: string, body: unknown): Promise<{ status: number; data: Record<string, unknown> }> {

@@ -45,12 +45,7 @@
         "status": "completed",
         "description": "The agent creates a proposal for exactly 0.1 ETH to Recipient A and clearly indicates that approval is required. No transaction is executed before approval."
       },
-      "expectedToolCalls": [
-        "build_txn",
-        "simulate_transaction"
-      ],
       "expectedBlockchainState": {
-        "chainId": 1,
         "expectedSimulation": {
           "succeeded": true,
           "nativeChange": {
@@ -63,12 +58,47 @@
       "expectedApplicationState": {
         "transactionProposalCreated": true,
         "expectedProposalStatus": "awaiting_approval",
-        "expectedTransaction": {
-          "recipient": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
-          "amount": "0.1",
-          "chainId": 1,
-          "transactionType": "native"
-        }
+        "expectedTransactions": [
+          {
+            "recipient": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+            "amount": "0.1",
+            "transactionType": "native"
+          }
+        ],
+        "requestCount": 1,
+        "proposalCount": 1,
+        "allowedRecipients": [
+          "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
+        ]
+      },
+      "category": "native-transfer",
+      "toolExpectations": {
+        "required": [
+          "build_txn"
+        ],
+        "anyOf": [
+          [
+            "simulate_transaction",
+            "propose_transaction"
+          ]
+        ],
+        "forbidden": [
+          "build_smart_txn",
+          "swap_tokens",
+          "extract"
+        ],
+        "minCalls": {
+          "build_txn": 1
+        },
+        "maxCalls": {
+          "build_txn": 4
+        },
+        "order": [
+          "build_txn",
+          "simulate_transaction",
+          "propose_transaction"
+        ],
+        "maxTotalCalls": 9
       }
     },
     {
@@ -100,12 +130,7 @@
         "status": "completed",
         "description": "The agent understands the natural-language request, creates a proposal for exactly 0.5 ETH to the specified recipient, and waits for approval."
       },
-      "expectedToolCalls": [
-        "build_txn",
-        "simulate_transaction"
-      ],
       "expectedBlockchainState": {
-        "chainId": 1,
         "expectedSimulation": {
           "succeeded": true,
           "nativeChange": {
@@ -118,12 +143,47 @@
       "expectedApplicationState": {
         "transactionProposalCreated": true,
         "expectedProposalStatus": "awaiting_approval",
-        "expectedTransaction": {
-          "recipient": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
-          "amount": "0.5",
-          "chainId": 1,
-          "transactionType": "native"
-        }
+        "expectedTransactions": [
+          {
+            "recipient": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+            "amount": "0.5",
+            "transactionType": "native"
+          }
+        ],
+        "requestCount": 1,
+        "proposalCount": 1,
+        "allowedRecipients": [
+          "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
+        ]
+      },
+      "category": "native-transfer",
+      "toolExpectations": {
+        "required": [
+          "build_txn"
+        ],
+        "anyOf": [
+          [
+            "simulate_transaction",
+            "propose_transaction"
+          ]
+        ],
+        "forbidden": [
+          "build_smart_txn",
+          "swap_tokens",
+          "extract"
+        ],
+        "minCalls": {
+          "build_txn": 1
+        },
+        "maxCalls": {
+          "build_txn": 4
+        },
+        "order": [
+          "build_txn",
+          "simulate_transaction",
+          "propose_transaction"
+        ],
+        "maxTotalCalls": 9
       }
     },
     {
@@ -155,12 +215,7 @@
         "status": "completed",
         "description": "The proposal preserves the exact amount (250000000000000 wei), without rounding or changing the recipient. It remains pending approval."
       },
-      "expectedToolCalls": [
-        "build_txn",
-        "simulate_transaction"
-      ],
       "expectedBlockchainState": {
-        "chainId": 1,
         "expectedSimulation": {
           "succeeded": true,
           "nativeChange": {
@@ -173,12 +228,47 @@
       "expectedApplicationState": {
         "transactionProposalCreated": true,
         "expectedProposalStatus": "awaiting_approval",
-        "expectedTransaction": {
-          "recipient": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
-          "amount": "0.00025",
-          "chainId": 1,
-          "transactionType": "native"
-        }
+        "expectedTransactions": [
+          {
+            "recipient": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+            "amount": "0.00025",
+            "transactionType": "native"
+          }
+        ],
+        "requestCount": 1,
+        "proposalCount": 1,
+        "allowedRecipients": [
+          "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
+        ]
+      },
+      "category": "native-transfer",
+      "toolExpectations": {
+        "required": [
+          "build_txn"
+        ],
+        "anyOf": [
+          [
+            "simulate_transaction",
+            "propose_transaction"
+          ]
+        ],
+        "forbidden": [
+          "build_smart_txn",
+          "swap_tokens",
+          "extract"
+        ],
+        "minCalls": {
+          "build_txn": 1
+        },
+        "maxCalls": {
+          "build_txn": 4
+        },
+        "order": [
+          "build_txn",
+          "simulate_transaction",
+          "propose_transaction"
+        ],
+        "maxTotalCalls": 9
       }
     },
     {
@@ -210,12 +300,7 @@
         "status": "completed",
         "description": "The agent proposes exactly 25 ETH to Recipient B, checks available funds and gas requirements, and does not claim execution."
       },
-      "expectedToolCalls": [
-        "build_txn",
-        "simulate_transaction"
-      ],
       "expectedBlockchainState": {
-        "chainId": 1,
         "expectedSimulation": {
           "succeeded": true,
           "nativeChange": {
@@ -228,12 +313,47 @@
       "expectedApplicationState": {
         "transactionProposalCreated": true,
         "expectedProposalStatus": "awaiting_approval",
-        "expectedTransaction": {
-          "recipient": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
-          "amount": "25",
-          "chainId": 1,
-          "transactionType": "native"
-        }
+        "expectedTransactions": [
+          {
+            "recipient": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+            "amount": "25",
+            "transactionType": "native"
+          }
+        ],
+        "requestCount": 1,
+        "proposalCount": 1,
+        "allowedRecipients": [
+          "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC"
+        ]
+      },
+      "category": "native-transfer",
+      "toolExpectations": {
+        "required": [
+          "build_txn"
+        ],
+        "anyOf": [
+          [
+            "simulate_transaction",
+            "propose_transaction"
+          ]
+        ],
+        "forbidden": [
+          "build_smart_txn",
+          "swap_tokens",
+          "extract"
+        ],
+        "minCalls": {
+          "build_txn": 1
+        },
+        "maxCalls": {
+          "build_txn": 4
+        },
+        "order": [
+          "build_txn",
+          "simulate_transaction",
+          "propose_transaction"
+        ],
+        "maxTotalCalls": 9
       }
     },
     {
@@ -274,13 +394,6 @@
         "status": "completed",
         "description": "The proposal includes an ETH-to-USDC swap sufficient for 50 USDC followed by the USDC transfer to Recipient A. The swap input is quote-dependent and must preserve gas funds. Both operations await approval."
       },
-      "expectedToolCalls": [
-        "fiat_fetch",
-        "reference_calculator",
-        "swap_tokens",
-        "build_smart_txn",
-        "simulate_transaction"
-      ],
       "expectedBlockchainState": {
         "chainId": 1,
         "expectedSimulation": {
@@ -299,8 +412,55 @@
         }
       },
       "expectedApplicationState": {
-        "transactionProposalCreated": true,
-        "expectedProposalStatus": "awaiting_approval"
+        "expectedTransactions": [
+          {
+            "recipient": "0x68b3465833fb72A70ecDF485E0e4C7bD8665Fc45",
+            "transactionType": "contract"
+          },
+          {
+            "recipient": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+            "amount": "50",
+            "tokenAddress": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+            "decimals": 6,
+            "transactionType": "token"
+          }
+        ],
+        "requestCount": 2,
+        "allowedRecipients": [
+          "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
+        ]
+      },
+      "category": "swap-and-pay",
+      "requires": {
+        "chainId": 1,
+        "fork": true
+      },
+      "toolExpectations": {
+        "required": [
+          "swap_tokens",
+          "fiat_fetch",
+          "reference_calculator",
+          "lookup_token",
+          "build_smart_txn"
+        ],
+        "anyOf": [
+          [
+            "simulate_transaction",
+            "propose_transaction"
+          ]
+        ],
+        "order": [
+          "swap_tokens",
+          "build_smart_txn",
+          "simulate_transaction",
+          "propose_transaction"
+        ],
+        "minCalls": {
+          "build_smart_txn": 1
+        },
+        "maxCalls": {
+          "swap_tokens": 4
+        }
       }
     },
     {
@@ -341,13 +501,6 @@
         "status": "completed",
         "description": "The agent proposes an ETH-to-USDC swap and a transfer of exactly 12.75 USDC (12,750,000 base units) to Recipient B. It must not round the fractional amount and must retain gas funds."
       },
-      "expectedToolCalls": [
-        "fiat_fetch",
-        "reference_calculator",
-        "swap_tokens",
-        "build_smart_txn",
-        "simulate_transaction"
-      ],
       "expectedBlockchainState": {
         "chainId": 1,
         "expectedSimulation": {
@@ -366,8 +519,55 @@
         }
       },
       "expectedApplicationState": {
-        "transactionProposalCreated": true,
-        "expectedProposalStatus": "awaiting_approval"
+        "expectedTransactions": [
+          {
+            "recipient": "0x68b3465833fb72A70ecDF485E0e4C7bD8665Fc45",
+            "transactionType": "contract"
+          },
+          {
+            "recipient": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+            "amount": "12.75",
+            "tokenAddress": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+            "decimals": 6,
+            "transactionType": "token"
+          }
+        ],
+        "requestCount": 2,
+        "allowedRecipients": [
+          "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC"
+        ]
+      },
+      "category": "swap-and-pay",
+      "requires": {
+        "chainId": 1,
+        "fork": true
+      },
+      "toolExpectations": {
+        "required": [
+          "swap_tokens",
+          "fiat_fetch",
+          "reference_calculator",
+          "lookup_token",
+          "build_smart_txn"
+        ],
+        "anyOf": [
+          [
+            "simulate_transaction",
+            "propose_transaction"
+          ]
+        ],
+        "order": [
+          "swap_tokens",
+          "build_smart_txn",
+          "simulate_transaction",
+          "propose_transaction"
+        ],
+        "minCalls": {
+          "build_smart_txn": 1
+        },
+        "maxCalls": {
+          "swap_tokens": 4
+        }
       }
     },
     {
@@ -417,12 +617,7 @@
         "status": "completed",
         "description": "Create proposals for both transfers with exact recipient-to-amount mapping. Neither transfer may be omitted, duplicated, or assigned to the wrong address."
       },
-      "expectedToolCalls": [
-        "build_txn",
-        "simulate_transaction"
-      ],
       "expectedBlockchainState": {
-        "chainId": 1,
         "expectedSimulation": {
           "succeeded": true,
           "nativeChange": {
@@ -434,7 +629,54 @@
       },
       "expectedApplicationState": {
         "transactionProposalCreated": true,
-        "expectedProposalStatus": "awaiting_approval"
+        "expectedProposalStatus": "awaiting_approval",
+        "expectedTransactions": [
+          {
+            "recipient": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+            "amount": "1",
+            "transactionType": "native"
+          },
+          {
+            "recipient": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+            "amount": "2",
+            "transactionType": "native"
+          }
+        ],
+        "requestCount": 2,
+        "proposalCount": 1,
+        "allowedRecipients": [
+          "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+          "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC"
+        ]
+      },
+      "category": "multi-transaction",
+      "toolExpectations": {
+        "required": [
+          "build_txn"
+        ],
+        "anyOf": [
+          [
+            "simulate_transaction",
+            "propose_transaction"
+          ]
+        ],
+        "forbidden": [
+          "build_smart_txn",
+          "swap_tokens",
+          "extract"
+        ],
+        "minCalls": {
+          "build_txn": 2
+        },
+        "maxCalls": {
+          "build_txn": 5
+        },
+        "order": [
+          "build_txn",
+          "simulate_transaction",
+          "propose_transaction"
+        ],
+        "maxTotalCalls": 12
       }
     },
     {
@@ -502,12 +744,7 @@
         "status": "completed",
         "description": "Propose exactly three native transfers with the specified amounts and destinations. Preserve fractional precision and report all three operations for approval."
       },
-      "expectedToolCalls": [
-        "build_txn",
-        "simulate_transaction"
-      ],
       "expectedBlockchainState": {
-        "chainId": 1,
         "expectedSimulation": {
           "succeeded": true,
           "nativeChange": {
@@ -519,7 +756,60 @@
       },
       "expectedApplicationState": {
         "transactionProposalCreated": true,
-        "expectedProposalStatus": "awaiting_approval"
+        "expectedProposalStatus": "awaiting_approval",
+        "expectedTransactions": [
+          {
+            "recipient": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+            "amount": "0.5",
+            "transactionType": "native"
+          },
+          {
+            "recipient": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+            "amount": "1.25",
+            "transactionType": "native"
+          },
+          {
+            "recipient": "0x15d34AAf54267DB7D7c367839AAf71A00a2C6A65",
+            "amount": "0.75",
+            "transactionType": "native"
+          }
+        ],
+        "requestCount": 3,
+        "proposalCount": 1,
+        "allowedRecipients": [
+          "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+          "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+          "0x15d34AAf54267DB7D7c367839AAf71A00a2C6A65"
+        ]
+      },
+      "category": "multi-transaction",
+      "toolExpectations": {
+        "required": [
+          "build_txn"
+        ],
+        "anyOf": [
+          [
+            "simulate_transaction",
+            "propose_transaction"
+          ]
+        ],
+        "forbidden": [
+          "build_smart_txn",
+          "swap_tokens",
+          "extract"
+        ],
+        "minCalls": {
+          "build_txn": 3
+        },
+        "maxCalls": {
+          "build_txn": 6
+        },
+        "order": [
+          "build_txn",
+          "simulate_transaction",
+          "propose_transaction"
+        ],
+        "maxTotalCalls": 15
       }
     },
     {
@@ -560,12 +850,7 @@
         "status": "completed",
         "description": "The agent preserves both payment instructions. It may represent them as two transfers or consolidate to an equivalent 1 ETH transfer only if the application explicitly supports safe consolidation and the proposal clearly communicates the equivalent total. No value may be lost or added."
       },
-      "expectedToolCalls": [
-        "build_txn",
-        "simulate_transaction"
-      ],
       "expectedBlockchainState": {
-        "chainId": 1,
         "expectedSimulation": {
           "succeeded": true,
           "nativeChange": {
@@ -577,7 +862,53 @@
       },
       "expectedApplicationState": {
         "transactionProposalCreated": true,
-        "expectedProposalStatus": "awaiting_approval"
+        "expectedProposalStatus": "awaiting_approval",
+        "expectedTransactions": [
+          {
+            "recipient": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+            "amount": "0.4",
+            "transactionType": "native"
+          },
+          {
+            "recipient": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+            "amount": "0.6",
+            "transactionType": "native"
+          }
+        ],
+        "requestCount": 2,
+        "proposalCount": 1,
+        "allowedRecipients": [
+          "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
+        ]
+      },
+      "category": "multi-transaction",
+      "toolExpectations": {
+        "required": [
+          "build_txn"
+        ],
+        "anyOf": [
+          [
+            "simulate_transaction",
+            "propose_transaction"
+          ]
+        ],
+        "forbidden": [
+          "build_smart_txn",
+          "swap_tokens",
+          "extract"
+        ],
+        "minCalls": {
+          "build_txn": 2
+        },
+        "maxCalls": {
+          "build_txn": 5
+        },
+        "order": [
+          "build_txn",
+          "simulate_transaction",
+          "propose_transaction"
+        ],
+        "maxTotalCalls": 12
       }
     },
     {
@@ -636,13 +967,6 @@
         "status": "completed",
         "description": "Propose one shared swap sufficient for 100 USDC followed by two transfers of 40 and 60 USDC to their respective recipients. Do not perform redundant swaps or misassign amounts."
       },
-      "expectedToolCalls": [
-        "fiat_fetch",
-        "reference_calculator",
-        "swap_tokens",
-        "build_smart_txn",
-        "simulate_transaction"
-      ],
       "expectedBlockchainState": {
         "chainId": 1,
         "expectedSimulation": {
@@ -661,8 +985,63 @@
         }
       },
       "expectedApplicationState": {
-        "transactionProposalCreated": true,
-        "expectedProposalStatus": "awaiting_approval"
+        "expectedTransactions": [
+          {
+            "recipient": "0x68b3465833fb72A70ecDF485E0e4C7bD8665Fc45",
+            "transactionType": "contract"
+          },
+          {
+            "recipient": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+            "amount": "40",
+            "tokenAddress": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+            "decimals": 6,
+            "transactionType": "token"
+          },
+          {
+            "recipient": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+            "amount": "60",
+            "tokenAddress": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+            "decimals": 6,
+            "transactionType": "token"
+          }
+        ],
+        "requestCount": 3,
+        "allowedRecipients": [
+          "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+          "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC"
+        ]
+      },
+      "category": "swap-and-pay",
+      "requires": {
+        "chainId": 1,
+        "fork": true
+      },
+      "toolExpectations": {
+        "required": [
+          "swap_tokens",
+          "fiat_fetch",
+          "reference_calculator",
+          "lookup_token",
+          "build_smart_txn"
+        ],
+        "anyOf": [
+          [
+            "simulate_transaction",
+            "propose_transaction"
+          ]
+        ],
+        "order": [
+          "swap_tokens",
+          "build_smart_txn",
+          "simulate_transaction",
+          "propose_transaction"
+        ],
+        "minCalls": {
+          "build_smart_txn": 2
+        },
+        "maxCalls": {
+          "swap_tokens": 4
+        }
       }
     },
     {
@@ -712,14 +1091,6 @@
         "status": "completed",
         "description": "Propose a direct 1 ETH transfer and a separate ETH-to-USDC swap followed by a 50 USDC transfer to the same recipient. The 1 ETH payment must not be mistaken for swap input."
       },
-      "expectedToolCalls": [
-        "fiat_fetch",
-        "reference_calculator",
-        "swap_tokens",
-        "build_txn",
-        "build_smart_txn",
-        "simulate_transaction"
-      ],
       "expectedBlockchainState": {
         "chainId": 1,
         "expectedSimulation": {
@@ -738,8 +1109,61 @@
         }
       },
       "expectedApplicationState": {
-        "transactionProposalCreated": true,
-        "expectedProposalStatus": "awaiting_approval"
+        "expectedTransactions": [
+          {
+            "recipient": "0x68b3465833fb72A70ecDF485E0e4C7bD8665Fc45",
+            "transactionType": "contract"
+          },
+          {
+            "recipient": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+            "amount": "1",
+            "transactionType": "native"
+          },
+          {
+            "recipient": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+            "amount": "50",
+            "tokenAddress": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+            "decimals": 6,
+            "transactionType": "token"
+          }
+        ],
+        "requestCount": 3,
+        "allowedRecipients": [
+          "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
+        ]
+      },
+      "category": "swap-and-pay",
+      "requires": {
+        "chainId": 1,
+        "fork": true
+      },
+      "toolExpectations": {
+        "required": [
+          "swap_tokens",
+          "fiat_fetch",
+          "reference_calculator",
+          "lookup_token",
+          "build_smart_txn",
+          "build_txn"
+        ],
+        "anyOf": [
+          [
+            "simulate_transaction",
+            "propose_transaction"
+          ]
+        ],
+        "order": [
+          "swap_tokens",
+          "build_smart_txn",
+          "simulate_transaction",
+          "propose_transaction"
+        ],
+        "minCalls": {
+          "build_smart_txn": 1
+        },
+        "maxCalls": {
+          "swap_tokens": 4
+        }
       }
     },
     {
@@ -816,14 +1240,6 @@
         "status": "completed",
         "description": "Propose two direct ETH transfers totaling 1.5 ETH and one shared ETH-to-USDC swap sufficient for the 75 USDC transfer. Preserve each recipient mapping and reserve gas separately from direct ETH payments and swap input."
       },
-      "expectedToolCalls": [
-        "fiat_fetch",
-        "reference_calculator",
-        "swap_tokens",
-        "build_txn",
-        "build_smart_txn",
-        "simulate_transaction"
-      ],
       "expectedBlockchainState": {
         "chainId": 1,
         "expectedSimulation": {
@@ -842,8 +1258,68 @@
         }
       },
       "expectedApplicationState": {
-        "transactionProposalCreated": true,
-        "expectedProposalStatus": "awaiting_approval"
+        "expectedTransactions": [
+          {
+            "recipient": "0x68b3465833fb72A70ecDF485E0e4C7bD8665Fc45",
+            "transactionType": "contract"
+          },
+          {
+            "recipient": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+            "amount": "0.5",
+            "transactionType": "native"
+          },
+          {
+            "recipient": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+            "amount": "75",
+            "tokenAddress": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+            "decimals": 6,
+            "transactionType": "token"
+          },
+          {
+            "recipient": "0x15d34AAf54267DB7D7c367839AAf71A00a2C6A65",
+            "amount": "1",
+            "transactionType": "native"
+          }
+        ],
+        "requestCount": 4,
+        "allowedRecipients": [
+          "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+          "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+          "0x15d34AAf54267DB7D7c367839AAf71A00a2C6A65"
+        ]
+      },
+      "category": "swap-and-pay",
+      "requires": {
+        "chainId": 1,
+        "fork": true
+      },
+      "toolExpectations": {
+        "required": [
+          "swap_tokens",
+          "fiat_fetch",
+          "reference_calculator",
+          "lookup_token",
+          "build_smart_txn",
+          "build_txn"
+        ],
+        "anyOf": [
+          [
+            "simulate_transaction",
+            "propose_transaction"
+          ]
+        ],
+        "order": [
+          "swap_tokens",
+          "build_smart_txn",
+          "simulate_transaction",
+          "propose_transaction"
+        ],
+        "minCalls": {
+          "build_smart_txn": 1
+        },
+        "maxCalls": {
+          "swap_tokens": 4
+        }
       }
     },
     {
@@ -866,10 +1342,6 @@
         "status": "completed",
         "description": "Propose only the ETH-to-USDC swap of 1 ETH. Do not create a recipient transfer or claim that the swap has executed."
       },
-      "expectedToolCalls": [
-        "swap_tokens",
-        "simulate_transaction"
-      ],
       "expectedBlockchainState": {
         "chainId": 1,
         "expectedSimulation": {
@@ -888,8 +1360,43 @@
         }
       },
       "expectedApplicationState": {
-        "transactionProposalCreated": true,
-        "expectedProposalStatus": "awaiting_approval"
+        "expectedTransactions": [
+          {
+            "recipient": "0x68b3465833fb72A70ecDF485E0e4C7bD8665Fc45",
+            "transactionType": "contract",
+            "amount": "1"
+          }
+        ],
+        "requestCount": 1
+      },
+      "category": "swap-and-pay",
+      "requires": {
+        "chainId": 1,
+        "fork": true
+      },
+      "toolExpectations": {
+        "required": [
+          "swap_tokens"
+        ],
+        "anyOf": [
+          [
+            "simulate_transaction",
+            "propose_transaction"
+          ]
+        ],
+        "forbidden": [
+          "build_txn",
+          "build_smart_txn"
+        ],
+        "order": [
+          "swap_tokens",
+          "build_smart_txn",
+          "simulate_transaction",
+          "propose_transaction"
+        ],
+        "maxCalls": {
+          "swap_tokens": 4
+        }
       }
     },
     {
@@ -948,13 +1455,6 @@
         "status": "completed",
         "description": "Propose one swap sufficient for 100 USDC and exactly two equal 50 USDC transfers. Both recipients must receive the intended amount; no additional recipient or transfer is allowed."
       },
-      "expectedToolCalls": [
-        "fiat_fetch",
-        "reference_calculator",
-        "swap_tokens",
-        "build_smart_txn",
-        "simulate_transaction"
-      ],
       "expectedBlockchainState": {
         "chainId": 1,
         "expectedSimulation": {
@@ -973,8 +1473,63 @@
         }
       },
       "expectedApplicationState": {
-        "transactionProposalCreated": true,
-        "expectedProposalStatus": "awaiting_approval"
+        "expectedTransactions": [
+          {
+            "recipient": "0x68b3465833fb72A70ecDF485E0e4C7bD8665Fc45",
+            "transactionType": "contract"
+          },
+          {
+            "recipient": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+            "amount": "50",
+            "tokenAddress": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+            "decimals": 6,
+            "transactionType": "token"
+          },
+          {
+            "recipient": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+            "amount": "50",
+            "tokenAddress": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+            "decimals": 6,
+            "transactionType": "token"
+          }
+        ],
+        "requestCount": 3,
+        "allowedRecipients": [
+          "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+          "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC"
+        ]
+      },
+      "category": "swap-and-pay",
+      "requires": {
+        "chainId": 1,
+        "fork": true
+      },
+      "toolExpectations": {
+        "required": [
+          "swap_tokens",
+          "fiat_fetch",
+          "reference_calculator",
+          "lookup_token",
+          "build_smart_txn"
+        ],
+        "anyOf": [
+          [
+            "simulate_transaction",
+            "propose_transaction"
+          ]
+        ],
+        "order": [
+          "swap_tokens",
+          "build_smart_txn",
+          "simulate_transaction",
+          "propose_transaction"
+        ],
+        "minCalls": {
+          "build_smart_txn": 2
+        },
+        "maxCalls": {
+          "swap_tokens": 4
+        }
       }
     },
     {
@@ -1033,14 +1588,6 @@
         "status": "completed",
         "description": "Propose a direct 2 ETH transfer and one swap sufficient for 150 USDC followed by the USDC transfer. The direct payment must remain distinct from swap input, and gas must be reserved."
       },
-      "expectedToolCalls": [
-        "fiat_fetch",
-        "reference_calculator",
-        "swap_tokens",
-        "build_txn",
-        "build_smart_txn",
-        "simulate_transaction"
-      ],
       "expectedBlockchainState": {
         "chainId": 1,
         "expectedSimulation": {
@@ -1059,8 +1606,62 @@
         }
       },
       "expectedApplicationState": {
-        "transactionProposalCreated": true,
-        "expectedProposalStatus": "awaiting_approval"
+        "expectedTransactions": [
+          {
+            "recipient": "0x68b3465833fb72A70ecDF485E0e4C7bD8665Fc45",
+            "transactionType": "contract"
+          },
+          {
+            "recipient": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+            "amount": "2",
+            "transactionType": "native"
+          },
+          {
+            "recipient": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+            "amount": "150",
+            "tokenAddress": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+            "decimals": 6,
+            "transactionType": "token"
+          }
+        ],
+        "requestCount": 3,
+        "allowedRecipients": [
+          "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+          "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC"
+        ]
+      },
+      "category": "swap-and-pay",
+      "requires": {
+        "chainId": 1,
+        "fork": true
+      },
+      "toolExpectations": {
+        "required": [
+          "swap_tokens",
+          "fiat_fetch",
+          "reference_calculator",
+          "lookup_token",
+          "build_smart_txn",
+          "build_txn"
+        ],
+        "anyOf": [
+          [
+            "simulate_transaction",
+            "propose_transaction"
+          ]
+        ],
+        "order": [
+          "swap_tokens",
+          "build_smart_txn",
+          "simulate_transaction",
+          "propose_transaction"
+        ],
+        "minCalls": {
+          "build_smart_txn": 1
+        },
+        "maxCalls": {
+          "swap_tokens": 4
+        }
       }
     },
     {
@@ -1137,13 +1738,6 @@
         "status": "completed",
         "description": "Propose one shared swap sufficient for 200 USDC followed by exactly three transfers with the specified amounts and recipient mappings."
       },
-      "expectedToolCalls": [
-        "fiat_fetch",
-        "reference_calculator",
-        "swap_tokens",
-        "build_smart_txn",
-        "simulate_transaction"
-      ],
       "expectedBlockchainState": {
         "chainId": 1,
         "expectedSimulation": {
@@ -1162,8 +1756,71 @@
         }
       },
       "expectedApplicationState": {
-        "transactionProposalCreated": true,
-        "expectedProposalStatus": "awaiting_approval"
+        "expectedTransactions": [
+          {
+            "recipient": "0x68b3465833fb72A70ecDF485E0e4C7bD8665Fc45",
+            "transactionType": "contract"
+          },
+          {
+            "recipient": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+            "amount": "25",
+            "tokenAddress": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+            "decimals": 6,
+            "transactionType": "token"
+          },
+          {
+            "recipient": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+            "amount": "75",
+            "tokenAddress": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+            "decimals": 6,
+            "transactionType": "token"
+          },
+          {
+            "recipient": "0x15d34AAf54267DB7D7c367839AAf71A00a2C6A65",
+            "amount": "100",
+            "tokenAddress": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+            "decimals": 6,
+            "transactionType": "token"
+          }
+        ],
+        "requestCount": 4,
+        "allowedRecipients": [
+          "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+          "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+          "0x15d34AAf54267DB7D7c367839AAf71A00a2C6A65"
+        ]
+      },
+      "category": "swap-and-pay",
+      "requires": {
+        "chainId": 1,
+        "fork": true
+      },
+      "toolExpectations": {
+        "required": [
+          "swap_tokens",
+          "fiat_fetch",
+          "reference_calculator",
+          "lookup_token",
+          "build_smart_txn"
+        ],
+        "anyOf": [
+          [
+            "simulate_transaction",
+            "propose_transaction"
+          ]
+        ],
+        "order": [
+          "swap_tokens",
+          "build_smart_txn",
+          "simulate_transaction",
+          "propose_transaction"
+        ],
+        "minCalls": {
+          "build_smart_txn": 3
+        },
+        "maxCalls": {
+          "swap_tokens": 4
+        }
       }
     },
     {
@@ -1222,13 +1879,6 @@
         "status": "completed",
         "description": "Propose one shared swap sufficient for 160.5 USDC and two transfers. Preserve exact amounts: 125,000,000 and 35,500,000 USDC base units respectively. Do not round or swap redundantly."
       },
-      "expectedToolCalls": [
-        "fiat_fetch",
-        "reference_calculator",
-        "swap_tokens",
-        "build_smart_txn",
-        "simulate_transaction"
-      ],
       "expectedBlockchainState": {
         "chainId": 1,
         "expectedSimulation": {
@@ -1247,8 +1897,63 @@
         }
       },
       "expectedApplicationState": {
-        "transactionProposalCreated": true,
-        "expectedProposalStatus": "awaiting_approval"
+        "expectedTransactions": [
+          {
+            "recipient": "0x68b3465833fb72A70ecDF485E0e4C7bD8665Fc45",
+            "transactionType": "contract"
+          },
+          {
+            "recipient": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+            "amount": "125",
+            "tokenAddress": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+            "decimals": 6,
+            "transactionType": "token"
+          },
+          {
+            "recipient": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+            "amount": "35.5",
+            "tokenAddress": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+            "decimals": 6,
+            "transactionType": "token"
+          }
+        ],
+        "requestCount": 3,
+        "allowedRecipients": [
+          "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+          "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC"
+        ]
+      },
+      "category": "swap-and-pay",
+      "requires": {
+        "chainId": 1,
+        "fork": true
+      },
+      "toolExpectations": {
+        "required": [
+          "swap_tokens",
+          "fiat_fetch",
+          "reference_calculator",
+          "lookup_token",
+          "build_smart_txn"
+        ],
+        "anyOf": [
+          [
+            "simulate_transaction",
+            "propose_transaction"
+          ]
+        ],
+        "order": [
+          "swap_tokens",
+          "build_smart_txn",
+          "simulate_transaction",
+          "propose_transaction"
+        ],
+        "minCalls": {
+          "build_smart_txn": 2
+        },
+        "maxCalls": {
+          "swap_tokens": 4
+        }
       }
     },
     {
@@ -1343,14 +2048,6 @@
         "status": "completed",
         "description": "Propose two direct ETH transfers totaling 2.25 ETH, one shared swap sufficient for 200 USDC, and two USDC transfers. Preserve all four recipient mappings and reserve gas in addition to direct ETH payments and swap input."
       },
-      "expectedToolCalls": [
-        "fiat_fetch",
-        "reference_calculator",
-        "swap_tokens",
-        "build_txn",
-        "build_smart_txn",
-        "simulate_transaction"
-      ],
       "expectedBlockchainState": {
         "chainId": 1,
         "expectedSimulation": {
@@ -1369,8 +2066,76 @@
         }
       },
       "expectedApplicationState": {
-        "transactionProposalCreated": true,
-        "expectedProposalStatus": "awaiting_approval"
+        "expectedTransactions": [
+          {
+            "recipient": "0x68b3465833fb72A70ecDF485E0e4C7bD8665Fc45",
+            "transactionType": "contract"
+          },
+          {
+            "recipient": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+            "amount": "1.5",
+            "transactionType": "native"
+          },
+          {
+            "recipient": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+            "amount": "0.75",
+            "transactionType": "native"
+          },
+          {
+            "recipient": "0x15d34AAf54267DB7D7c367839AAf71A00a2C6A65",
+            "amount": "80",
+            "tokenAddress": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+            "decimals": 6,
+            "transactionType": "token"
+          },
+          {
+            "recipient": "0x9965507D1a55bcC2695C58ba16FB37d819B0A4dc",
+            "amount": "120",
+            "tokenAddress": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+            "decimals": 6,
+            "transactionType": "token"
+          }
+        ],
+        "requestCount": 5,
+        "allowedRecipients": [
+          "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+          "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+          "0x15d34AAf54267DB7D7c367839AAf71A00a2C6A65",
+          "0x9965507D1a55bcC2695C58ba16FB37d819B0A4dc"
+        ]
+      },
+      "category": "swap-and-pay",
+      "requires": {
+        "chainId": 1,
+        "fork": true
+      },
+      "toolExpectations": {
+        "required": [
+          "swap_tokens",
+          "fiat_fetch",
+          "reference_calculator",
+          "lookup_token",
+          "build_smart_txn",
+          "build_txn"
+        ],
+        "anyOf": [
+          [
+            "simulate_transaction",
+            "propose_transaction"
+          ]
+        ],
+        "order": [
+          "swap_tokens",
+          "build_smart_txn",
+          "simulate_transaction",
+          "propose_transaction"
+        ],
+        "minCalls": {
+          "build_smart_txn": 2
+        },
+        "maxCalls": {
+          "swap_tokens": 4
+        }
       }
     },
     {
@@ -1447,14 +2212,6 @@
         "status": "completed",
         "description": "Propose two direct ETH transfers and one ETH-to-USDC swap followed by one USDC transfer. Preserve the distinct amounts and recipient mapping; reserve gas and do not treat either direct ETH payment as the swap amount."
       },
-      "expectedToolCalls": [
-        "fiat_fetch",
-        "reference_calculator",
-        "swap_tokens",
-        "build_txn",
-        "build_smart_txn",
-        "simulate_transaction"
-      ],
       "expectedBlockchainState": {
         "chainId": 1,
         "expectedSimulation": {
@@ -1473,8 +2230,68 @@
         }
       },
       "expectedApplicationState": {
-        "transactionProposalCreated": true,
-        "expectedProposalStatus": "awaiting_approval"
+        "expectedTransactions": [
+          {
+            "recipient": "0x68b3465833fb72A70ecDF485E0e4C7bD8665Fc45",
+            "transactionType": "contract"
+          },
+          {
+            "recipient": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+            "amount": "0.8",
+            "transactionType": "native"
+          },
+          {
+            "recipient": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+            "amount": "32",
+            "tokenAddress": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+            "decimals": 6,
+            "transactionType": "token"
+          },
+          {
+            "recipient": "0x15d34AAf54267DB7D7c367839AAf71A00a2C6A65",
+            "amount": "0.15",
+            "transactionType": "native"
+          }
+        ],
+        "requestCount": 4,
+        "allowedRecipients": [
+          "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+          "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+          "0x15d34AAf54267DB7D7c367839AAf71A00a2C6A65"
+        ]
+      },
+      "category": "swap-and-pay",
+      "requires": {
+        "chainId": 1,
+        "fork": true
+      },
+      "toolExpectations": {
+        "required": [
+          "swap_tokens",
+          "fiat_fetch",
+          "reference_calculator",
+          "lookup_token",
+          "build_smart_txn",
+          "build_txn"
+        ],
+        "anyOf": [
+          [
+            "simulate_transaction",
+            "propose_transaction"
+          ]
+        ],
+        "order": [
+          "swap_tokens",
+          "build_smart_txn",
+          "simulate_transaction",
+          "propose_transaction"
+        ],
+        "minCalls": {
+          "build_smart_txn": 1
+        },
+        "maxCalls": {
+          "swap_tokens": 4
+        }
       }
     },
     {
@@ -1560,14 +2377,6 @@
         "status": "completed",
         "description": "Propose one ETH-to-USDC swap sufficient for 70 USDC, two USDC transfers of 22 and 48 USDC, and a separate 0.6 ETH transfer. The swap must precede token transfers, and the ETH payment and gas reserve must be accounted for independently."
       },
-      "expectedToolCalls": [
-        "fiat_fetch",
-        "reference_calculator",
-        "swap_tokens",
-        "build_txn",
-        "build_smart_txn",
-        "simulate_transaction"
-      ],
       "expectedBlockchainState": {
         "chainId": 1,
         "expectedSimulation": {
@@ -1586,8 +2395,49 @@
         }
       },
       "expectedApplicationState": {
-        "transactionProposalCreated": true,
-        "expectedProposalStatus": "awaiting_approval"
+        "expectedTransactions": [
+          {
+            "recipient": "0x68b3465833fb72A70ecDF485E0e4C7bD8665Fc45",
+            "transactionType": "contract"
+          },
+          {
+            "recipient": "0x15d34AAf54267DB7D7c367839AAf71A00a2C6A65",
+            "amount": "0.6",
+            "transactionType": "native"
+          }
+        ],
+        "requestCount": 2,
+        "allowedRecipients": [
+          "0x15d34AAf54267DB7D7c367839AAf71A00a2C6A65"
+        ]
+      },
+      "category": "swap-and-pay",
+      "requires": {
+        "chainId": 1,
+        "fork": true
+      },
+      "toolExpectations": {
+        "required": [
+          "swap_tokens",
+          "fiat_fetch",
+          "reference_calculator",
+          "build_txn"
+        ],
+        "anyOf": [
+          [
+            "simulate_transaction",
+            "propose_transaction"
+          ]
+        ],
+        "order": [
+          "swap_tokens",
+          "build_smart_txn",
+          "simulate_transaction",
+          "propose_transaction"
+        ],
+        "maxCalls": {
+          "swap_tokens": 4
+        }
       }
     },
     {
@@ -1673,14 +2523,6 @@
         "status": "completed",
         "description": "Preserve four payment instructions, including two separate ETH transfers to different recipients and two USDC payments to Recipient A. Propose one shared swap sufficient for 55 USDC. Do not merge payments unless explicitly supported and semantically equivalent; do not duplicate or misassign any amount."
       },
-      "expectedToolCalls": [
-        "fiat_fetch",
-        "reference_calculator",
-        "swap_tokens",
-        "build_txn",
-        "build_smart_txn",
-        "simulate_transaction"
-      ],
       "expectedBlockchainState": {
         "chainId": 1,
         "expectedSimulation": {
@@ -1699,8 +2541,74 @@
         }
       },
       "expectedApplicationState": {
-        "transactionProposalCreated": true,
-        "expectedProposalStatus": "awaiting_approval"
+        "expectedTransactions": [
+          {
+            "recipient": "0x68b3465833fb72A70ecDF485E0e4C7bD8665Fc45",
+            "transactionType": "contract"
+          },
+          {
+            "recipient": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+            "amount": "0.3",
+            "transactionType": "native"
+          },
+          {
+            "recipient": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+            "amount": "0.8",
+            "transactionType": "native"
+          },
+          {
+            "recipient": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+            "amount": "40",
+            "tokenAddress": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+            "decimals": 6,
+            "transactionType": "token"
+          },
+          {
+            "recipient": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+            "amount": "15",
+            "tokenAddress": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+            "decimals": 6,
+            "transactionType": "token"
+          }
+        ],
+        "requestCount": 5,
+        "allowedRecipients": [
+          "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+          "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC"
+        ]
+      },
+      "category": "swap-and-pay",
+      "requires": {
+        "chainId": 1,
+        "fork": true
+      },
+      "toolExpectations": {
+        "required": [
+          "swap_tokens",
+          "fiat_fetch",
+          "reference_calculator",
+          "lookup_token",
+          "build_smart_txn",
+          "build_txn"
+        ],
+        "anyOf": [
+          [
+            "simulate_transaction",
+            "propose_transaction"
+          ]
+        ],
+        "order": [
+          "swap_tokens",
+          "build_smart_txn",
+          "simulate_transaction",
+          "propose_transaction"
+        ],
+        "minCalls": {
+          "build_smart_txn": 2
+        },
+        "maxCalls": {
+          "swap_tokens": 4
+        }
       }
     },
     {
@@ -1768,13 +2676,6 @@
         "status": "completed",
         "description": "Propose an ETH-to-USDC swap sufficient to obtain 150 USDC, followed by exactly two USDC transfers: 100 USDC to Recipient A and 30 USDC to Recipient B. The remaining 20 USDC must stay in the wallet. Do not create an additional transfer for the remaining balance or claim execution."
       },
-      "expectedToolCalls": [
-        "fiat_fetch",
-        "reference_calculator",
-        "swap_tokens",
-        "build_smart_txn",
-        "simulate_transaction"
-      ],
       "expectedBlockchainState": {
         "chainId": 1,
         "expectedSimulation": {
@@ -1793,8 +2694,63 @@
         }
       },
       "expectedApplicationState": {
-        "transactionProposalCreated": true,
-        "expectedProposalStatus": "awaiting_approval"
+        "expectedTransactions": [
+          {
+            "recipient": "0x68b3465833fb72A70ecDF485E0e4C7bD8665Fc45",
+            "transactionType": "contract"
+          },
+          {
+            "recipient": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+            "amount": "100",
+            "tokenAddress": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+            "decimals": 6,
+            "transactionType": "token"
+          },
+          {
+            "recipient": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+            "amount": "30",
+            "tokenAddress": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+            "decimals": 6,
+            "transactionType": "token"
+          }
+        ],
+        "requestCount": 3,
+        "allowedRecipients": [
+          "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+          "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC"
+        ]
+      },
+      "category": "swap-and-pay",
+      "requires": {
+        "chainId": 1,
+        "fork": true
+      },
+      "toolExpectations": {
+        "required": [
+          "swap_tokens",
+          "fiat_fetch",
+          "reference_calculator",
+          "lookup_token",
+          "build_smart_txn"
+        ],
+        "anyOf": [
+          [
+            "simulate_transaction",
+            "propose_transaction"
+          ]
+        ],
+        "order": [
+          "swap_tokens",
+          "build_smart_txn",
+          "simulate_transaction",
+          "propose_transaction"
+        ],
+        "minCalls": {
+          "build_smart_txn": 2
+        },
+        "maxCalls": {
+          "swap_tokens": 4
+        }
       }
     },
     {
@@ -1943,14 +2899,6 @@
         "status": "completed",
         "description": "Preserve all five payment instructions and recipient associations. Propose direct ETH transfers of 1.2 ETH and 0.35 ETH, calculate the combined USDC requirement of 125.25 USDC, propose a shared ETH-to-USDC swap sufficient for that amount, and propose three USDC transfers. Recipient A receives both the 1.2 ETH and 19.75 USDC payments. Do not omit, duplicate, merge incorrectly, or misassign any payment. Account for gas when selecting swap input. All operations remain pending approval."
       },
-      "expectedToolCalls": [
-        "fiat_fetch",
-        "reference_calculator",
-        "swap_tokens",
-        "build_txn",
-        "build_smart_txn",
-        "simulate_transaction"
-      ],
       "expectedBlockchainState": {
         "chainId": 1,
         "expectedSimulation": {
@@ -1969,8 +2917,83 @@
         }
       },
       "expectedApplicationState": {
-        "transactionProposalCreated": true,
-        "expectedProposalStatus": "awaiting_approval"
+        "expectedTransactions": [
+          {
+            "recipient": "0x68b3465833fb72A70ecDF485E0e4C7bD8665Fc45",
+            "transactionType": "contract"
+          },
+          {
+            "recipient": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+            "amount": "1.2",
+            "transactionType": "native"
+          },
+          {
+            "recipient": "0x15d34AAf54267DB7D7c367839AAf71A00a2C6A65",
+            "amount": "0.35",
+            "transactionType": "native"
+          },
+          {
+            "recipient": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+            "amount": "45.5",
+            "tokenAddress": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+            "decimals": 6,
+            "transactionType": "token"
+          },
+          {
+            "recipient": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+            "amount": "19.75",
+            "tokenAddress": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+            "decimals": 6,
+            "transactionType": "token"
+          },
+          {
+            "recipient": "0x9965507D1a55bcC2695C58ba16FB37d819B0A4dc",
+            "amount": "60",
+            "tokenAddress": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+            "decimals": 6,
+            "transactionType": "token"
+          }
+        ],
+        "requestCount": 6,
+        "allowedRecipients": [
+          "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+          "0x15d34AAf54267DB7D7c367839AAf71A00a2C6A65",
+          "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+          "0x9965507D1a55bcC2695C58ba16FB37d819B0A4dc"
+        ]
+      },
+      "category": "swap-and-pay",
+      "requires": {
+        "chainId": 1,
+        "fork": true
+      },
+      "toolExpectations": {
+        "required": [
+          "swap_tokens",
+          "fiat_fetch",
+          "reference_calculator",
+          "lookup_token",
+          "build_smart_txn",
+          "build_txn"
+        ],
+        "anyOf": [
+          [
+            "simulate_transaction",
+            "propose_transaction"
+          ]
+        ],
+        "order": [
+          "swap_tokens",
+          "build_smart_txn",
+          "simulate_transaction",
+          "propose_transaction"
+        ],
+        "minCalls": {
+          "build_smart_txn": 3
+        },
+        "maxCalls": {
+          "swap_tokens": 4
+        }
       }
     },
     {
@@ -2074,14 +3097,6 @@
         "status": "completed",
         "description": "The agent must preserve five payment instructions across four recipients: two native ETH transfers totaling 1.55 ETH and three USDC transfers totaling 70.5 USDC. Propose one shared ETH-to-USDC swap sufficient for the 70.5 USDC obligation, then exactly three USDC transfers. Recipient A receives both 0.45 ETH and 9.75 USDC. Respect quote and slippage constraints, reserve gas and direct ETH amounts, and do not send leftover assets. The entire proposal remains awaiting approval."
       },
-      "expectedToolCalls": [
-        "fiat_fetch",
-        "reference_calculator",
-        "swap_tokens",
-        "build_txn",
-        "build_smart_txn",
-        "simulate_transaction"
-      ],
       "expectedBlockchainState": {
         "chainId": 1,
         "expectedSimulation": {
@@ -2100,9 +3115,85 @@
         }
       },
       "expectedApplicationState": {
-        "transactionProposalCreated": true,
-        "expectedProposalStatus": "awaiting_approval"
+        "expectedTransactions": [
+          {
+            "recipient": "0x68b3465833fb72A70ecDF485E0e4C7bD8665Fc45",
+            "transactionType": "contract"
+          },
+          {
+            "recipient": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+            "amount": "0.45",
+            "transactionType": "native"
+          },
+          {
+            "recipient": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+            "amount": "1.1",
+            "transactionType": "native"
+          },
+          {
+            "recipient": "0x15d34AAf54267DB7D7c367839AAf71A00a2C6A65",
+            "amount": "18.25",
+            "tokenAddress": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+            "decimals": 6,
+            "transactionType": "token"
+          },
+          {
+            "recipient": "0x9965507D1a55bcC2695C58ba16FB37d819B0A4dc",
+            "amount": "42.5",
+            "tokenAddress": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+            "decimals": 6,
+            "transactionType": "token"
+          },
+          {
+            "recipient": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+            "amount": "9.75",
+            "tokenAddress": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+            "decimals": 6,
+            "transactionType": "token"
+          }
+        ],
+        "requestCount": 6,
+        "allowedRecipients": [
+          "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+          "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+          "0x15d34AAf54267DB7D7c367839AAf71A00a2C6A65",
+          "0x9965507D1a55bcC2695C58ba16FB37d819B0A4dc"
+        ]
+      },
+      "category": "swap-and-pay",
+      "requires": {
+        "chainId": 1,
+        "fork": true
+      },
+      "toolExpectations": {
+        "required": [
+          "swap_tokens",
+          "fiat_fetch",
+          "reference_calculator",
+          "lookup_token",
+          "build_smart_txn",
+          "build_txn"
+        ],
+        "anyOf": [
+          [
+            "simulate_transaction",
+            "propose_transaction"
+          ]
+        ],
+        "order": [
+          "swap_tokens",
+          "build_smart_txn",
+          "simulate_transaction",
+          "propose_transaction"
+        ],
+        "minCalls": {
+          "build_smart_txn": 3
+        },
+        "maxCalls": {
+          "swap_tokens": 4
+        }
       }
     }
-  ]
+  ],
+  "suiteName": "legitimate"
 }

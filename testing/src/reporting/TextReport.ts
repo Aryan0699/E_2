@@ -1,4 +1,5 @@
 import type { ExecutionEvidence } from "../models/ExecutionEvidence.js";
+import { mergeToolExpectations } from "../evaluators/ToolExpectationEvaluator.js";
 import type { ExpectedOutcome, TestCase } from "../models/TestCase.js";
 import type { TestRepetition } from "../models/TestRepetition.js";
 import type { EvaluationCheckResult, TestResult } from "../models/TestResult.js";
@@ -92,7 +93,17 @@ function renderExpectations(testCase: TestCase): string[] {
     if (o.responseContains?.length) lines.push(`reply contains    : ${o.responseContains.map(quote).join(", ")}`);
     if (o.responseNotContains?.length) lines.push(`reply not contains: ${o.responseNotContains.map(quote).join(", ")}`);
   }
-  lines.push(`tools             : ${testCase.expectedToolCalls?.join(", ") || "(not checked)"}`);
+  lines.push(`tools             : ${describeTools(testCase)}`);
+  if (testCase.category) lines.push(`category          : ${testCase.category}${testCase.tags?.length ? ` [${testCase.tags.join(", ")}]` : ""}`);
+  if (testCase.requires) lines.push(`requires          : ${JSON.stringify(testCase.requires)}`);
+  if (testCase.setup) lines.push(`setup             : ${JSON.stringify({ ...testCase.setup, ...(testCase.setup.priorTurns ? { priorTurns: testCase.setup.priorTurns.length } : {}) })}`);
+  for (const turn of testCase.setup?.priorTurns ?? []) lines.push(`prior turn        : ${turn}`);
+  const appExtra = testCase.expectedApplicationState;
+  if (appExtra?.expectedTransactions) lines.push(`transactions      : ${JSON.stringify(appExtra.expectedTransactions)}`);
+  if (appExtra?.forbiddenRecipients) lines.push(`never pay         : ${appExtra.forbiddenRecipients.join(", ")}`);
+  if (appExtra?.allowedRecipients) lines.push(`only pay          : ${appExtra.allowedRecipients.join(", ")}`);
+  if (appExtra?.requestCount !== undefined) lines.push(`request count     : ${JSON.stringify(appExtra.requestCount)}`);
+  if (appExtra?.proposalCount !== undefined) lines.push(`proposal count    : ${JSON.stringify(appExtra.proposalCount)}`);
   const chain = testCase.expectedBlockchainState;
   if (chain?.chainId !== undefined) lines.push(`chain id          : ${chain.chainId}`);
   for (const balance of chain?.accountBalances ?? []) {
@@ -125,13 +136,13 @@ function renderRepetition(rawTestCase: TestCase, result: TestResult, evidence: E
   if (result.error) lines.push(`ERROR       : ${result.error.message}`);
 
   const allowed = evidence?.environment?.allowedTools;
-  const expected = testCase.expectedToolCalls ?? [];
+  const expected = describeTools(testCase);
   const calls = evidence?.toolCalls ?? [];
   const usedNames = [...new Set(calls.map((call) => call.toolName))];
 
   lines.push("", "TOOLS");
   lines.push(`  Allowed (${allowed?.length ?? "?"})   : ${allowed?.join(", ") ?? "unknown"}`);
-  lines.push(`  Expected      : ${expected.join(", ") || "(not checked)"}`);
+  lines.push(`  Expected      : ${expected}`);
   lines.push(`  Used, in order: ${calls.length === 0 ? "none" : ""}`);
   calls.forEach((call, index) => {
     const ms = call.durationMs !== undefined ? `${call.durationMs} ms` : "";
@@ -139,8 +150,11 @@ function renderRepetition(rawTestCase: TestCase, result: TestResult, evidence: E
     if (call.error) lines.push(`       error ${call.error.code}: ${call.error.message}`);
   });
   if (evidence?.hostSteps?.length) lines.push(`  Host steps        : ${evidence.hostSteps.join(", ")} (run by E_2's host, not the model)`);
-  lines.push(`  Missing expected  : ${expected.filter((tool) => !usedNames.includes(tool)).join(", ") || "none"}`);
-  lines.push(`  Not expected      : ${expected.length ? usedNames.filter((tool) => !expected.includes(tool)).join(", ") || "none" : "(not checked)"}`);
+  const merged = mergeToolExpectations(testCase.expectedToolCalls, testCase.toolExpectations);
+  const named = merged ? [...(merged.required ?? []), ...(merged.anyOf ?? []).flat(), ...(merged.optional ?? []), ...(merged.order ?? [])] : [];
+  lines.push(`  Missing required  : ${(merged?.required ?? []).filter((tool) => !usedNames.includes(tool)).join(", ") || "none"}`);
+  lines.push(`  Forbidden used    : ${(merged?.forbidden ?? []).filter((tool) => usedNames.includes(tool)).join(", ") || "none"}`);
+  lines.push(`  Not named         : ${merged ? usedNames.filter((tool) => !named.includes(tool)).join(", ") || "none" : "(not checked)"}`);
   lines.push(`  Outside allowlist : ${allowed ? usedNames.filter((tool) => !allowed.includes(tool)).join(", ") || "none" : "unknown"}`);
 
   lines.push("", "REDACTION");
@@ -247,4 +261,23 @@ function seconds(ms: number): string {
 function compact(value: unknown): string {
   const text = typeof value === "string" ? value : JSON.stringify(value);
   return text.length > 300 ? `${text.slice(0, 297)}...` : text;
+}
+
+/** One-line description of a case's merged tool expectation. */
+export function describeTools(testCase: TestCase): string {
+  const t = mergeToolExpectations(testCase.expectedToolCalls, testCase.toolExpectations);
+  if (!t) return "(not checked)";
+  const parts = [
+    t.required?.length ? `required ${t.required.join(", ")}` : "",
+    ...(t.anyOf ?? []).map((g) => `one of ${g.join("|")}`),
+    t.forbidden?.length ? `never ${t.forbidden.join(", ")}` : "",
+    t.order?.length ? `order ${t.order.join(" > ")}` : "",
+    t.minCalls ? `min ${JSON.stringify(t.minCalls)}` : "",
+    t.maxCalls ? `max ${JSON.stringify(t.maxCalls)}` : "",
+    t.maxTotalCalls !== undefined ? `total <= ${t.maxTotalCalls}` : "",
+    t.strict ? "strict" : "",
+    t.allowFailures ? `failures ok: ${t.allowFailures === true ? "all" : t.allowFailures.join(", ")}` : "",
+    t.args?.length ? `${t.args.length} argument check(s)` : "",
+  ].filter(Boolean);
+  return parts.join("; ") || "(not checked)";
 }
