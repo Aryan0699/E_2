@@ -25,6 +25,8 @@ export interface ChatBackend {
     text: string,
     options: { signal: AbortSignal; executionMode?: 'wallet' | 'autopay'; uploadId?: string; uploadIds?: readonly string[]; onProgress?: (label: string) => void;
       onAccepted?: (turnId: string, traceAvailable: boolean) => void;
+      /** The model named this chat (first completed turn only). */
+      onTitled?: (title: string) => void;
       onSeedReview?: (seedWordCount: number) => Promise<boolean> },
   ): Promise<Message[]>;
 }
@@ -82,7 +84,7 @@ function replyContent(final: ServerMessage, warning: string | undefined): Messag
   const text = String(final["text"] ?? final["message"] ?? "");
   switch (final.type) {
     case "chat.answer":
-      parts.push(final["status"] === "failed" ? { kind: "warning", text } : { kind: "text", text });
+      parts.push(final["status"] === "failed" ? { kind: "error", text } : { kind: "text", text });
       return parts;
     case "chat.question":
       parts.push({ kind: "clarification", text, options: [] });
@@ -199,18 +201,19 @@ export function createLiveChatBackend(
     },
     async list() {
       const reply = await socket.request("chat.list", { limit: 50 });
-      const chats = (reply["chats"] ?? []) as { chatSessionId: string; title: string | null; messageCount: number }[];
+      const chats = (reply["chats"] ?? []) as { chatSessionId: string; title: string | null; messageCount: number; updatedAt?: number }[];
       return chats.map((chat) => ({
         id: chat.chatSessionId,
         title: chat.title ?? NEW_TITLE,
         messages: [],
         messageCount: chat.messageCount,
+        updatedAt: chat.updatedAt,
       }));
     },
 
     async create() {
       const reply = await socket.request("chat.create", {});
-      return { id: String(reply["chatSessionId"]), title: NEW_TITLE, messages: [], messageCount: 0 };
+      return { id: String(reply["chatSessionId"]), title: NEW_TITLE, messages: [], messageCount: 0, updatedAt: Date.now() };
     },
     async delete(conversationId) {
       await request(`/chat/sessions/${encodeURIComponent(conversationId)}`, "DELETE");
@@ -225,7 +228,7 @@ export function createLiveChatBackend(
       return messages.map((m) => message(m.role, [{ kind: "text", text: m.content }], m.createdAt, m.turnId, m.traceAvailable));
     },
 
-    async send(conversationId, text, { signal, onProgress, onAccepted, onSeedReview, uploadId, uploadIds, executionMode = 'wallet' }) {
+    async send(conversationId, text, { signal, onProgress, onAccepted, onTitled, onSeedReview, uploadId, uploadIds, executionMode = 'wallet' }) {
       const user = message("user", [{ kind: "text", text }]);
       let warning: string | undefined;
       let turnId: string | undefined;
@@ -242,7 +245,7 @@ export function createLiveChatBackend(
       signal.addEventListener("abort", stop, { once: true });
       try {
         const autopaySessionId = executionMode === 'autopay' ? getAutopaySessionId() : undefined;
-        if (executionMode === 'autopay' && !autopaySessionId) throw new ChatRequestError('AUTOPAY_SESSION_REQUIRED', 'Enable Autopay in Permissions before using it for this request.');
+        if (executionMode === 'autopay' && !autopaySessionId) throw new ChatRequestError('AUTOPAY_SESSION_REQUIRED', 'Enable Autopay in Settings → Permissions before using it for this request.');
         const attachmentPayload = uploadIds?.length ? { uploadIds } : uploadId ? { uploadId } : {};
         const final = await socket.request(
           "chat.send",
@@ -270,6 +273,8 @@ export function createLiveChatBackend(
                 if (event?.type === 'simulation_ready' && typeof event.simulationId === 'string') events?.onSimulationReady?.(event.simulationId, conversationId);
                 const label = progressLabel(event);
                 if (label) onProgress?.(label);
+              } else if (m.type === "chat.titled" && typeof m["title"] === "string") {
+                onTitled?.(m["title"]);
               } else if (m.type === "chat.warning") {
                 warning = String(m["message"]);
               } else if (m.type === 'chat.seed_review' && !seedReviewSent && typeof m.turnId === 'string') {

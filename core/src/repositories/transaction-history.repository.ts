@@ -1,6 +1,6 @@
 import { decodeFunctionData, erc20Abi, type Hex } from 'viem';
 import type { ExecutionStepStatus, ExecutionTicketStatus } from '../domain/execution-ticket.js';
-import { query, transaction } from '../db/index.js';
+import { execute, query, queryOne, transaction } from '../db/index.js';
 
 /**
  * Read-only access to one user's transaction history.
@@ -51,13 +51,23 @@ export interface TransactionRecord {
   readonly createdAt: number;
   readonly updatedAt: number;
   readonly expiresAt: number;
+  /** The model's short label ("Send 0.05 ETH to <Contact_1>"), sanitized; null for older tickets. */
+  readonly title: string | null;
   /** The transactions the wallet sent, in step order. Empty until the first one is submitted. */
   readonly steps: readonly TransactionStep[];
 }
 
 export interface TransactionHistoryRepository {
   listForUser(input: ListTransactionsInput): TransactionRecord[];
+  /** Deletes one finished ticket and its records; placeholders and Autopay records are kept. */
+  deleteForUser(userId: string, ticketId: string): DeleteTicketResult;
 }
+
+/** 'active' when the ticket is still awaiting approval, approved, executing, or a step is mid-send. */
+export type DeleteTicketResult = 'deleted' | 'not_found' | 'active';
+
+const ACTIVE_TICKET = new Set(['awaiting_approval', 'approved', 'executing']);
+const ACTIVE_STEP = new Set(['claiming', 'signing', 'submitted']);
 
 interface TicketRow {
   id: string;
@@ -74,6 +84,7 @@ interface TicketRow {
   created_at: number;
   updated_at: number;
   expires_at: number;
+  title: string | null;
 }
 
 interface StepRow {
@@ -104,6 +115,7 @@ const LIST_TICKETS = `
          ref.reason_code,
          ref.created_at,
          ref.updated_at,
+         tt.title,
          ref.expires_at
     FROM (
       SELECT execution_id, session_id, user_id, execution_status, step_count, executed_steps, reason_code, created_at, updated_at, expires_at
@@ -111,6 +123,7 @@ const LIST_TICKETS = `
        GROUP BY execution_id
     ) ref
     JOIN simulation_results r ON r.id = ref.execution_id
+    LEFT JOIN ticket_titles tt ON tt.ticket_id = ref.execution_id AND tt.user_id = ref.user_id
    WHERE ref.user_id = @userId
      AND (@sessionId IS NULL OR ref.session_id = @sessionId)
      AND (@timestamp IS NULL OR ref.created_at = @timestamp)
@@ -134,7 +147,38 @@ const LIST_STEPS = `
      AND (s.tx_hash IS NOT NULL OR s.status IN ('awaiting_wallet', 'skipped', 'failed'))
    ORDER BY ref.execution_id, ref.step_index`;
 
+/**
+ * Removes a ticket from the steps (execution_trxn_reference), status (trxn_status), execution
+ * (execution_ticket_snapshots, execution_wallet_claims, ticket_titles), simulation
+ * (simulation_results) and intent (transaction_attempts) tables in one SQL transaction.
+ * The vault's placeholders, reference origins, chat trace and Autopay records are not touched.
+ * The user chose this knowingly: spending-limit totals read these tables, so a deleted
+ * transaction no longer counts toward daily or monthly limits.
+ */
+function deleteForUser(userId: string, ticketId: string): DeleteTicketResult {
+  return transaction(() => {
+    const owner = queryOne<{ user_id: string }>('SELECT user_id FROM simulation_results WHERE id = ?', [ticketId]);
+    if (!owner || owner.user_id !== userId) return 'not_found';
+    const steps = query<{ trxn_id: string; execution_status: string; status: string }>(
+      `SELECT ref.trxn_id, ref.execution_status, t.status
+         FROM execution_trxn_reference ref JOIN trxn_status t ON t.id = ref.trxn_id
+        WHERE ref.execution_id = ? AND ref.user_id = ?`,
+      [ticketId, userId],
+    );
+    if (steps.some((step) => ACTIVE_TICKET.has(step.execution_status) || ACTIVE_STEP.has(step.status))) return 'active';
+    execute('DELETE FROM execution_wallet_claims WHERE execution_id = ?', [ticketId]);
+    execute('DELETE FROM execution_ticket_snapshots WHERE execution_id = ?', [ticketId]);
+    execute('DELETE FROM ticket_titles WHERE ticket_id = ? AND user_id = ?', [ticketId, userId]);
+    execute('DELETE FROM transaction_attempts WHERE simulation_id = ? AND user_id = ?', [ticketId, userId]);
+    execute('DELETE FROM execution_trxn_reference WHERE execution_id = ? AND user_id = ?', [ticketId, userId]);
+    for (const step of steps) execute('DELETE FROM trxn_status WHERE id = ?', [step.trxn_id]);
+    execute('DELETE FROM simulation_results WHERE id = ? AND user_id = ?', [ticketId, userId]);
+    return 'deleted';
+  });
+}
+
 export const transactionHistoryRepository: TransactionHistoryRepository = {
+  deleteForUser,
   listForUser({ userId, sessionId, timestamp, limit }) {
     return transaction((): TransactionRecord[] => {
       const tickets = query<TicketRow>(LIST_TICKETS, {
@@ -176,6 +220,7 @@ export const transactionHistoryRepository: TransactionHistoryRepository = {
         createdAt: t.created_at,
         updatedAt: t.updated_at,
         expiresAt: t.expires_at,
+        title: t.title ?? null,
         steps: stepsByTicket.get(t.id) ?? [],
       }));
     });

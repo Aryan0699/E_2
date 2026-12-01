@@ -3,7 +3,7 @@ import { createSiweMessage } from "viem/siwe";
 import { SignInError, type AuthSession } from "../auth/session";
 
 /**
- * The API host's sign-in (core: src/auth.ts), three steps:
+ * The API host's sign-in (core: src/auth.ts). The account step runs first, then the wallet step:
  *
  *   1. POST /auth/signup  { username, password }          (only when creating an account)
  *   2. POST /auth/login   { username, password }          → { userId, loginToken }
@@ -42,10 +42,20 @@ const MESSAGES: Record<string, string> = {
   VALIDATION_FAILED: "Check the username (3–32 letters, digits, _ . -) and password (at least 8 characters).",
 };
 
-export async function signInWithAccount(options: AccountSignInOptions): Promise<AuthSession> {
-  const doFetch = options.fetch ?? ((input, init) => fetch(input, init));
-  const post = async (path: string, body: unknown) => {
-    const response = await doFetch(`${options.apiUrl}${path}`, {
+/** Result of the password step. The login token is valid for a few minutes and is spent by the wallet step. */
+export interface AccountLogin {
+  readonly loginToken: string;
+  readonly username: string;
+  readonly expiresAt?: number;
+  /** Wallets already linked to this account (lower- or checksum-case addresses). */
+  readonly wallets: readonly string[];
+}
+
+type Fetch = typeof fetch;
+
+function poster(apiUrl: string, doFetch: Fetch) {
+  return async (path: string, body: unknown) => {
+    const response = await doFetch(`${apiUrl}${path}`, {
       method: "POST",
       headers: { accept: "application/json", "content-type": "application/json" },
       body: JSON.stringify(body),
@@ -57,13 +67,34 @@ export async function signInWithAccount(options: AccountSignInOptions): Promise<
     }
     return data;
   };
-  const credentials = { username: options.username.trim(), password: options.password };
+}
 
+const fetchOf = (options: { fetch?: Fetch }): Fetch => options.fetch ?? ((input, init) => fetch(input, init));
+
+/** Step 1 (and the optional signup): username + password. No wallet is involved yet. */
+export async function logInAccount(
+  options: Pick<AccountSignInOptions, "apiUrl" | "username" | "password" | "createAccount" | "fetch">,
+): Promise<AccountLogin> {
+  const post = poster(options.apiUrl, fetchOf(options));
+  const credentials = { username: options.username.trim(), password: options.password };
   if (options.createAccount) await post("/auth/signup", credentials);
   const login = await post("/auth/login", credentials);
   const loginToken = login["loginToken"];
   if (typeof loginToken !== "string") throw new SignInError("LOGIN_FAILED", "Sign-in failed");
+  return {
+    loginToken,
+    username: typeof login["username"] === "string" ? login["username"] : credentials.username,
+    expiresAt: typeof login["expiresAt"] === "number" ? login["expiresAt"] : undefined,
+    wallets: Array.isArray(login["wallets"]) ? login["wallets"].filter((w): w is string => typeof w === "string") : [],
+  };
+}
 
+/** Step 2: the connected wallet signs a SIWE message, spending the login token for a session. */
+export async function signInWallet(
+  options: Omit<AccountSignInOptions, "username" | "password" | "createAccount"> & { readonly loginToken: string },
+): Promise<AuthSession> {
+  const doFetch = fetchOf(options);
+  const post = poster(options.apiUrl, doFetch);
   const nonceResponse = await doFetch(`${options.apiUrl}/auth/nonce`, { headers: { accept: "application/json" } });
   if (!nonceResponse.ok) throw new SignInError(`http_${nonceResponse.status}`, "Could not start the wallet step");
   const { nonce, domain, chainIds } = (await nonceResponse.json()) as {
@@ -85,7 +116,7 @@ export async function signInWithAccount(options: AccountSignInOptions): Promise<
     statement: "Sign in to your wallet assistant. This does not send anything or cost gas.",
   });
   const signature = await options.signMessage(message);
-  const session = await post("/auth/siwe", { loginToken, message, signature, accountType: "eoa" });
+  const session = await post("/auth/siwe", { loginToken: options.loginToken, message, signature, accountType: "eoa" });
   if (typeof session["token"] !== "string") throw new SignInError("SIGN_IN_FAILED", "Sign-in was refused");
   return {
     token: session["token"],
@@ -93,4 +124,10 @@ export async function signInWithAccount(options: AccountSignInOptions): Promise<
     address: String(session["address"]),
     chainId: Number(session["chainId"]),
   };
+}
+
+/** Both steps in one call. */
+export async function signInWithAccount(options: AccountSignInOptions): Promise<AuthSession> {
+  const { loginToken } = await logInAccount(options);
+  return signInWallet({ ...options, loginToken });
 }

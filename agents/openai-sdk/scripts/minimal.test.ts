@@ -549,3 +549,18 @@ test('private construction queue accepts more than ten transactions and forwards
   assert.equal(forwarded.length, 120);
   assert.equal(forwarded[119]?.value, '1');
 });
+
+test("a model reply may carry a short chat title, and it is kept as written", () => {
+  const titled = interpretReply(JSON.stringify({ kind: "answer", text: "You hold 1 ETH.", evidence: [], title: "Check ETH balance" }), []);
+  assert.deepEqual(titled, { status: "completed", text: "You hold 1 ETH.", title: "Check ETH balance" });
+  const untitled = interpretReply(JSON.stringify({ kind: "answer", text: "Hello.", evidence: [] }), []);
+  assert.equal("title" in untitled, false);
+  // Unknown keys are still rejected, so a title cannot smuggle other fields.
+  assert.equal(interpretReply(JSON.stringify({ kind: "answer", text: "Hi", evidence: [], title: "x", extra: 1 }), []).status, "failed");
+});
+
+test("runtime passes the model's title on a finished turn", async () => {
+  const agent: WalletAgent = { execute: async () => ({ status: "completed", text: "Done.", title: "Send ETH to <Contact_1>" }) };
+  const turn = await runtimeFor(new InMemoryStateStore(), agent).handle("send 0.1 eth to <Contact_1>", host, options());
+  assert.equal(turn.title, "Send ETH to <Contact_1>");
+});

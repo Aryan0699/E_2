@@ -6,6 +6,7 @@ import { useAuthSession } from "../auth/useAuthSession";
 import { RealtimeClient } from "../realtime/socket";
 import { wagmiConfig } from "../wallet/wagmi";
 import { createExecutionApi } from "./api";
+import { ExecutionLog } from './ExecutionLog';
 import { ExecutionPanel } from "./ExecutionPanel";
 import { watchSubmittedSteps } from "./useTicket";
 import "./execution.css";
@@ -125,7 +126,10 @@ function SignedInExecution({ onClose, execution }: { onClose?: () => void; execu
     <div className="execution-view">
       {back}
       {ticketId ? (
-        <ExecutionPanel key={`${ticketId}:${token}`} api={api} client={client} ticketId={ticketId} />
+        <>
+          <ExecutionPanel key={`${ticketId}:${token}`} api={api} client={client} ticketId={ticketId} />
+          <ExecutionLog key={`log:${ticketId}`} ticketId={ticketId} />
+        </>
       ) : (
         <form
           className="panel"

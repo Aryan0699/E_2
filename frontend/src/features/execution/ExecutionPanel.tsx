@@ -7,13 +7,15 @@ import { executionController } from './controller';
 import { claimAutomaticStart } from './automatic-start';
 import { appConfig } from '../../config/env';
 import { CopyButton } from '../../components/common/UI';
+import { Info, Wallet } from 'lucide-react';
+import { navigateToTicket, parseCurrentRoute } from '../../app/router';
 
 import type { RealtimeClient } from '../realtime/socket';
 import type { ExecutionApi } from './api.js';
 import { TransactionSteps } from './TransactionSteps.js';
 import { noticeText, reasonText, statusText } from './labels.js';
 import { pendingKey, type PendingHashStore, type RunnerOutcome, type RunnerProgress, type WalletPort } from './runner.js';
-import { compactAmount, formatSignedEth, formatTokenChange, shortAddress } from './transaction.js';
+import { compactAmount, describeRequest, formatSignedEth, formatTokenChange, shortAddress, type RequestDescription } from './transaction.js';
 import {
   FINAL_STATUSES,
   type Hex,
@@ -62,10 +64,16 @@ export function ExecutionPanel({
   api,
   client,
   ticketId,
+  variant = 'page',
+  onFinal,
 }: {
   readonly api: ExecutionApi;
   readonly client: RealtimeClient;
   readonly ticketId: string;
+  /** 'card' is the compact version shown inside the chat; 'page' is the full review screen. */
+  readonly variant?: 'page' | 'card';
+  /** Called once the ticket reaches a final status (succeeded, failed, rejected, expired...). */
+  readonly onFinal?: () => void;
 }) {
   const { update, connected, refused } = useTicket(client, ticketId);
   const connection = useConnection();
@@ -79,6 +87,8 @@ export function ExecutionPanel({
   const outcome = localOutcome ?? shared.outcome;
   const [recoveryHash, setRecoveryHash] = useState('');
   const now = useNow(1_000);
+  const isFinal = !!update && FINAL_STATUSES.has(update.ticket.status);
+  useEffect(() => { if (isFinal) onFinal?.(); }, [isFinal, onFinal]);
 
   const wallet = useMemo<WalletPort>(() => ({
     account: () => wagmiConfig ? getAccount(wagmiConfig).address : undefined,
@@ -142,11 +152,19 @@ export function ExecutionPanel({
   const network = appConfig.chains.find((chain) => chain.id === ticket.chainId)?.name ?? `Network ${ticket.chainId}`;
   const notices = new Set(simulation?.simulation.notices);
   const balanceDetails = ['token_balance_unavailable', 'eth_change_unexplained'].filter((code) => notices.delete(code));
-  const balanceIncomplete = notices.delete('balance_changes_unexplained') || balanceDetails.length > 0 ||
+  let balanceIncomplete = notices.delete('balance_changes_unexplained') || balanceDetails.length > 0 ||
     simulation?.simulation.balanceChangesExplained === false;
   // The summary has batch-level notices. Mixed batches cannot attribute these to a particular step.
   const contractOnly = !!simulation?.steps.length && simulation.steps.every((step) => step.kind === 'contract_call');
-  const intentionalContractNotice = contractOnly && notices.delete('recipient_is_contract');
+  // Recognised swaps, approvals and ETH wrapping are contract calls whose extra token change is the point
+  // (e.g. LINK arriving from a swap). Show one plain note for them instead of generic warnings.
+  const knownCalls = ticket.transactionRequests.length > 0 && ticket.transactionRequests.every((request) =>
+    ['token_swap', 'token_approval', 'weth_deposit', 'weth_withdraw'].includes(describeRequest(request, simulation ?? null).kind));
+  const expectedSwapNotices = knownCalls
+    && ['contract_effects_not_fully_checked', 'unexpected_token', 'recipient_is_contract'].map((code) => notices.delete(code)).some(Boolean);
+  // The "couldn't match" summary only stays when something other than the expected swap output is unexplained.
+  if (expectedSwapNotices && balanceDetails.length === 0 && notices.size === 0) balanceIncomplete = false;
+  const intentionalContractNotice = !knownCalls && contractOnly && notices.delete('recipient_is_contract');
   const totals = simulation?.total;
   const nativeChange = totals && formatSignedEth(totals.nativeChange);
   const estimatedFees = totals && `${formatUnits(BigInt(totals.gasCost), 18)} ETH`;
@@ -155,6 +173,12 @@ export function ExecutionPanel({
   const sendLabel = awaitingSignature ? 'Open wallet to sign' : 'Continue sending';
   // Once something is on chain it cannot be undone: only the rest can be cancelled.
   const cancelLabel = !nothingSent ? 'Cancel the rest' : 'Decline';
+
+  const hero = heroFor(
+    ticket.transactionRequests.length === 1 ? describeRequest(ticket.transactionRequests[0]!, simulation ?? null) : undefined,
+    ticket.transactionRequests.length,
+    nativeChange,
+  );
 
   async function run(start: TicketUpdate) {
     if (busy) return;
@@ -195,23 +219,45 @@ export function ExecutionPanel({
   }
 
   return (
-    <section className="panel">
-      <header className="card review-overview">
-        <div className="panel-header">
-          <h1>{!canAct ? 'Transaction details' : ticket.transactionRequests.length === 1 ? 'Review transaction' : 'Review transactions'}</h1>
-          <span className={`badge badge-${expiresIn === 0 ? 'expired' : ticket.status}`}>
-            {awaitingSignature && expiresIn !== 0 ? 'Waiting for your signature' : statusText(expiresIn === 0 ? 'expired' : ticket.status)}
-          </span>
-          {!connected && <span className="live off">Reconnecting…</span>}
+    <section className={`panel tx-panel ${variant === 'card' ? 'tx-panel-card' : ''}`}>
+      <header className="tx-card-header">
+        <div className="tx-card-top">
+          <span className="tx-card-icon" aria-hidden><Wallet size={18} /></span>
+          <div className="tx-card-heading">
+            <h1>{!canAct ? 'Transaction details' : ticket.transactionRequests.length === 1 ? 'Review transaction' : 'Review transactions'}</h1>
+            <span className={`badge badge-${expiresIn === 0 ? 'expired' : ticket.status}`}>
+              {awaitingSignature && expiresIn !== 0 ? 'Waiting for your signature' : statusText(expiresIn === 0 ? 'expired' : ticket.status)}
+            </span>
+          </div>
+          <span className="tx-network-pill">{network}</span>
         </div>
-        <div className="review-meta">
-          <span>{network} · <code>{shortAddress(expected)}</code>{canAct && rightAccount && <span className="ok"> · Connected</span>}</span>
+        {!connected && <span className="live off">Reconnecting…</span>}
+
+        <div className="tx-hero">
+          <span>{hero.verb}</span>
+          <strong>{hero.amount}</strong>
+          {hero.to && <span>{hero.toLabel ?? 'To'} <code>{shortAddress(hero.to)}</code></span>}
+        </div>
+
+        <dl className="tx-rows">
+          <div><dt>From</dt><dd><code>{shortAddress(expected)}</code>{canAct && rightAccount && <span className="ok"> · Connected</span>}</dd></div>
+          {hero.to && <div><dt>{hero.toRow ?? 'To'}</dt><dd><code>{shortAddress(hero.to)}</code> <CopyButton value={hero.to} label="Copy address" /></dd></div>}
+          <div><dt>Network</dt><dd>{network}</dd></div>
           {expiresIn !== undefined && expiresIn > 0 && (
-            <time className={expiresIn < 60_000 ? 'warn' : 'muted'} dateTime={new Date(ticket.expiresAt).toISOString()}>
-              Expires in {formatDuration(expiresIn)}
-            </time>
+            <div><dt>Expires in</dt><dd><time className={expiresIn < 60_000 ? 'warn' : ''} dateTime={new Date(ticket.expiresAt).toISOString()}>{formatDuration(expiresIn)}</time></dd></div>
           )}
-        </div>
+        </dl>
+
+        {totals && nativeChange && estimatedFees && maxFees && (
+          <dl className="tx-rows tx-totals">
+            <div><dt>Estimated network fee</dt><dd>{compactAmount(estimatedFees)}{maxFees !== estimatedFees && <small> · max {compactAmount(maxFees)}</small>}</dd></div>
+            {totals.tokenChanges.map((change) => (
+              <div key={change.token}><dt>Net token change</dt><dd>{compactAmount(formatTokenChange(change))}</dd></div>
+            ))}
+            <div className="tx-total"><dt>{BigInt(totals.nativeChange) < 0n ? 'Estimated total' : 'Net ETH change'}</dt><dd>{compactAmount(nativeChange.replace(/^-/, ''))}</dd></div>
+          </dl>
+        )}
+
         {canWalletSign && (connection.address ? (
           !rightAccount && <p className="warn">
             Connected: <code>{shortAddress(connection.address)}</code>. Switch to the signing wallet to continue.
@@ -226,15 +272,6 @@ export function ExecutionPanel({
             {connectors.length === 0 && <span className="warn">No browser wallet found.</span>}
           </div>
         ))}
-        {totals && nativeChange && estimatedFees && maxFees && (
-          <dl className="review-totals">
-            <TotalRow label={BigInt(totals.nativeChange) < 0n ? 'Net ETH outflow' : 'Net ETH change'} value={nativeChange} note="Fees included" />
-            {totals.tokenChanges.map((change) => (
-              <TotalRow key={change.token} label="Net token change" value={formatTokenChange(change)} />
-            ))}
-            <TotalRow label="Estimated network fee" value={estimatedFees} note={maxFees === estimatedFees ? undefined : `Maximum ${compactAmount(maxFees)}`} />
-          </dl>
-        )}
       </header>
 
       {simulation && (
@@ -260,15 +297,13 @@ export function ExecutionPanel({
           {notices.size > 0 && <ul className="notice warn excluded-steps">
             {[...notices].map((code) => <li key={code}>{noticeText(code)}</li>)}
           </ul>}
-          {intentionalContractNotice && <p className="notice muted">This request calls contract code.</p>}
+          {intentionalContractNotice && <p className="notice muted">This request calls a smart contract.</p>}
+          {expectedSwapNotices && <p className="notice muted">This uses a known contract (like a Uniswap swap). The token you receive is expected; your wallet shows the full details before you confirm.</p>}
         </>
       )}
 
       {!!ticket.warnings?.length && <ul className="notice warn">{ticket.warnings.map((warning, index) => <li key={index}>{warning}</li>)}</ul>}
-      <p className="muted">{steps.filter((step) => step.status === 'confirmed').length} confirmed · {steps.filter((step) => step.status === 'submitted').length} pending · {steps.filter((step) => step.status === 'skipped').length} skipped</p>
       {ticket.executionMode === 'autopay' && !final && <Notice>Autopay is handling this request within your configured limits.</Notice>}
-      <TransactionSteps ticket={ticket} records={steps}
-        waitingForWalletStep={busy && progress?.phase === 'waiting_for_wallet' ? progress.stepIndex : undefined} />
 
       {ticket.reasonCode && <Notice tone={ticket.status === 'succeeded' ? undefined : 'warn'}>{reasonText(ticket.reasonCode)}</Notice>}
       {update.notice && <Notice tone="warn">{reasonText(update.notice.code)}</Notice>}
@@ -284,8 +319,11 @@ export function ExecutionPanel({
         </form>
       )}
 
+      {canWalletSign && canAct && (
+        <p className="tx-note"><Info size={16} aria-hidden /> Confirming in your wallet submits this transaction to the network. Network fees may change.</p>
+      )}
       {canAct && (
-        <div className="row actions">
+        <div className="tx-actions">
           {canWalletSign && <button
             type="button"
             className="primary"
@@ -300,7 +338,20 @@ export function ExecutionPanel({
         </div>
       )}
 
-      <details className="card muted">
+      <div className="tx-progress">
+        <h2>Transaction progress</h2>
+        <p className="muted">{steps.filter((step) => step.status === 'confirmed').length} confirmed · {steps.filter((step) => step.status === 'submitted').length} pending · {steps.filter((step) => step.status === 'skipped').length} skipped</p>
+        <TransactionSteps ticket={ticket} records={steps}
+          waitingForWalletStep={busy && progress?.phase === 'waiting_for_wallet' ? progress.stepIndex : undefined} />
+      </div>
+
+      {variant === 'card' && (
+        <button type="button" className="text-button tx-open-review" onClick={() => navigateToTicket(ticket.id, parseCurrentRoute().view === "chat" ? (parseCurrentRoute() as { chatId?: string }).chatId : undefined)}>
+          Open full review
+        </button>
+      )}
+
+      {variant === 'page' && <details className="card muted">
         <summary>Technical details</summary>
         <p>Request {ticket.requestId} · ticket {ticket.id}</p>
         <p>Chain ID {ticket.chainId}</p>
@@ -316,14 +367,11 @@ export function ExecutionPanel({
         }).map((change) => <p key={change.token}>Exact token change {formatTokenChange(change)}</p>)}
         {!!simulation?.simulation.notices.length && <p>Simulation notice codes <code className="wrap">{simulation.simulation.notices.join(', ')}</code></p>}
         <p>Intent hash <code className="wrap">{ticket.intentHash}</code></p>
-      </details>
+      </details>}
     </section>
   );
 }
 
-function TotalRow({ label, value, note }: { readonly label: string; readonly value: string; readonly note?: string | undefined }) {
-  return <div><dt>{label}</dt><dd><strong>{compactAmount(value)}</strong>{note && <small>{note}</small>}</dd></div>;
-}
 
 function Notice({ children, tone }: { readonly children: React.ReactNode; readonly tone?: 'warn' | undefined }) {
   return <p className={`notice ${tone ?? ''}`}>{children}</p>;
@@ -390,4 +438,31 @@ function useNow(intervalMs: number): number {
     return () => clearInterval(timer);
   }, [intervalMs]);
   return now;
+}
+
+/** The big line at the top of the card: what this request does, its amount and counterparty. */
+export function heroFor(description: RequestDescription | undefined, count: number, nativeChange: string | undefined):
+  { verb: string; amount: string; to?: string; toLabel?: string; toRow?: string } {
+  if (!description) {
+    return { verb: `${count} transactions`, amount: nativeChange ? compactAmount(nativeChange.replace(/^-/, '')) : '' };
+  }
+  switch (description.kind) {
+    case 'native_transfer':
+      return { verb: 'Sending', amount: compactAmount(description.amount), to: description.to };
+    case 'token_transfer':
+    case 'token_transfer_from':
+      return { verb: 'Sending', amount: `${compactAmount(description.amount)} ${description.symbol ?? 'tokens'}`, to: description.to };
+    case 'token_swap':
+      return { verb: 'Swapping', amount: `${compactAmount(description.amount)} ${description.inputSymbol ?? 'tokens'}`,
+        to: description.to, toLabel: `For at least ${compactAmount(description.minimumOutput)} ${description.outputSymbol ?? 'tokens'} via`, toRow: 'Router' };
+    case 'token_approval':
+      return { verb: 'Approving', amount: description.unlimited ? `Unlimited ${description.symbol ?? 'tokens'}` : `${compactAmount(description.amount)} ${description.symbol ?? 'tokens'}`,
+        to: description.spender, toLabel: 'For', toRow: 'Spender' };
+    case 'weth_deposit':
+      return { verb: 'Wrapping', amount: compactAmount(description.amount) };
+    case 'weth_withdraw':
+      return { verb: 'Unwrapping', amount: compactAmount(description.amount) };
+    case 'contract_call':
+      return { verb: 'Contract call', amount: compactAmount(description.amount), to: description.to, toRow: 'Contract' };
+  }
 }

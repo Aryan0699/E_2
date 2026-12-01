@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { Ellipsis } from "lucide-react";
 import {
   ArrowUpRight,
   Ban,
@@ -209,113 +210,61 @@ function Phonebook() {
         </div>
       </div>
 
-      <div style={{ display: "flex", gap: "8px", marginBottom: "16px" }}>
-        <button
-          className={tab === "contacts" ? "primary" : ""}
-          onClick={() => setTab("contacts")}
-        >
-          Contacts ({data?.length ?? 0})
-        </button>
-        <button
-          className={tab === "blocked" ? "primary" : ""}
-          onClick={() => setTab("blocked")}
-        >
-          Blocked ({blockedList.length})
-        </button>
-      </div>
-
-      <div className="search-box">
-        <Search size={19} />
-        <input
-          aria-label={tab === "contacts" ? "Search contacts" : "Search blocked"}
-          placeholder={
-            tab === "contacts"
-              ? "Search by name, ENS, or address…"
-              : "Search blocked addresses or labels…"
-          }
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-        />
-        <span>
-          {tab === "contacts"
-            ? `${filteredContacts.length} contacts`
-            : `${filteredBlocked.length} blocked`}
-        </span>
+      <div className="pb-toolbar">
+        <div className="segmented" role="tablist" aria-label="Phonebook view">
+          <button role="tab" aria-selected={tab === "contacts"} className={tab === "contacts" ? "active" : ""} onClick={() => setTab("contacts")}>
+            All ({data?.length ?? 0})
+          </button>
+          <button role="tab" aria-selected={tab === "blocked"} className={tab === "blocked" ? "active" : ""} onClick={() => setTab("blocked")}>
+            Blocked ({blockedList.length})
+          </button>
+        </div>
+        <label className="pb-search">
+          <Search size={16} />
+          <input
+            aria-label={tab === "contacts" ? "Search contacts" : "Search blocked"}
+            placeholder={tab === "contacts" ? "Search name, ENS or 0x address…" : "Search blocked addresses…"}
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+        </label>
       </div>
 
       {tab === "contacts" ? (
-        <div className="card contacts-list">
+        <div className="pb-list">
           {filteredContacts.map((c) => {
             const isBlocked = blockedAddresses.has(c.address.toLowerCase());
             return (
-              <div className="contact-row" key={c.id}>
-                <button className="contact-main" onClick={() => setDetail(c)}>
-                  <span className="contact-avatar">
-                    {c.name.charAt(0).toUpperCase()}
-                  </span>
-                  <span>
-                    <strong style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                      {c.name}
-                      {isBlocked && <Badge tone="red">Blocked</Badge>}
-                    </strong>
-                    <small>{c.ens || shortAddress(c.address)}</small>
-                    <small>{c.note}</small>
+              <div className={`pb-row ${isBlocked ? "blocked" : ""}`} key={c.id}>
+                <button className="pb-main" onClick={() => setDetail(c)}>
+                  <span className="pb-avatar" style={avatarStyle(c.address, isBlocked)}>{initials(c.name)}</span>
+                  <span className="pb-text">
+                    <span className="pb-name">
+                      <strong>{c.name}</strong>
+                      {isBlocked ? <Badge tone="red">Blocked</Badge> : c.ens ? <span className="pb-tag">ENS · {c.ens}</span> : null}
+                    </span>
+                    <small>
+                      <span className="mono">{shortAddress(c.address)}</span>
+                      {isBlocked ? <span className="pb-danger"> · Assistant can't send to this address</span> : c.note ? <span> · {c.note}</span> : null}
+                    </small>
                   </span>
                 </button>
-                <div className="contact-actions">
+                <div className="pb-actions">
                   <CopyButton value={c.address} />
-                  <button
-                    className="icon-button"
-                    title="Edit contact"
-                    aria-label={`Edit ${c.name}`}
-                    onClick={() => {
-                      setEdit(c);
-                      setForm(c);
-                      setFormError("");
-                      setShow(true);
-                    }}
-                  >
-                    <Pencil size={17} />
-                  </button>
-                  <button
-                    className="icon-button"
-                    title={isBlocked ? "Unblock contact" : "Block contact"}
-                    aria-label={`${isBlocked ? "Unblock" : "Block"} ${c.name}`}
-                    style={isBlocked ? { color: "var(--red, #e53e3e)" } : {}}
-                    onClick={() => {
-                      if (isBlocked) {
-                        void handleUnblock(c.address);
-                      } else {
-                        setFormError("");
-                        setConfirmBlock(c);
-                      }
-                    }}
-                  >
-                    <Ban size={17} />
-                  </button>
-                  <button
-                    className="icon-button"
-                    title="Delete contact"
-                    aria-label={`Delete ${c.name}`}
-                    onClick={() => {
-                      setFormError("");
-                      setRemove(c);
-                    }}
-                  >
-                    <Trash2 size={17} />
-                  </button>
-                  <button
-                    className="send-contact"
-                    disabled={isBlocked}
-                    title={isBlocked ? "Recipient is blocked" : undefined}
-                    onClick={() => {
-                      setRecipient(c.address);
-                      setPage("Chat");
-                    }}
-                  >
-                    Send
-                    <ArrowUpRight size={15} />
-                  </button>
+                  {isBlocked ? (
+                    <button className="pb-unblock" disabled={busy} onClick={() => void handleUnblock(c.address)}>Unblock</button>
+                  ) : (
+                    <button className="pb-send" onClick={() => { setRecipient(c.address); setPage("Chat"); }}>
+                      Send ETH <ArrowUpRight size={14} />
+                    </button>
+                  )}
+                  <RowMenu label={c.name} items={[
+                    { label: "Edit", icon: <Pencil size={15} />, onClick: () => { setEdit(c); setForm(c); setFormError(""); setShow(true); } },
+                    isBlocked
+                      ? { label: "Unblock", icon: <Ban size={15} />, onClick: () => void handleUnblock(c.address) }
+                      : { label: "Block", icon: <Ban size={15} />, danger: true, onClick: () => { setFormError(""); setConfirmBlock(c); } },
+                    { label: "Delete", icon: <Trash2 size={15} />, danger: true, onClick: () => { setFormError(""); setRemove(c); } },
+                  ]} />
                 </div>
               </div>
             );
@@ -323,51 +272,31 @@ function Phonebook() {
           {!filteredContacts.length && (
             <Empty>
               <BookUser size={28} />
-              <p>
-                {query
-                  ? "No contacts found. Try another search."
-                  : "Your phonebook is empty. Add your first contact."}
-              </p>
+              <p>{query ? "No contacts found. Try another search." : "Your phonebook is empty. Add your first contact."}</p>
             </Empty>
           )}
         </div>
       ) : (
-        <div className="card contacts-list">
+        <div className="pb-list">
           {filteredBlocked.map((b) => (
-            <div className="contact-row" key={b.blockedAddress}>
-              <div className="contact-main">
-                <span
-                  className="contact-avatar"
-                  style={{ backgroundColor: "rgba(239, 68, 68, 0.15)", color: "#ef4444" }}
-                >
-                  <ShieldAlert size={18} />
-                </span>
-                <span>
-                  <strong>{b.name || "Blocked Address"}</strong>
-                  <small className="break-all">{b.blockedAddress}</small>
+            <div className="pb-row blocked" key={b.blockedAddress}>
+              <div className="pb-main">
+                <span className="pb-avatar" style={avatarStyle(b.blockedAddress, true)}><ShieldAlert size={17} /></span>
+                <span className="pb-text">
+                  <span className="pb-name"><strong>{b.name || "Blocked address"}</strong><Badge tone="red">Blocked</Badge></span>
+                  <small><span className="mono">{shortAddress(b.blockedAddress)}</span><span className="pb-danger"> · Assistant can't send to this address</span></small>
                 </span>
               </div>
-              <div className="contact-actions">
+              <div className="pb-actions">
                 <CopyButton value={b.blockedAddress} />
-                <button
-                  className="danger-button"
-                  style={{ padding: "4px 10px", fontSize: "13px" }}
-                  disabled={busy}
-                  onClick={() => void handleUnblock(b.blockedAddress)}
-                >
-                  Unblock
-                </button>
+                <button className="pb-unblock" disabled={busy} onClick={() => void handleUnblock(b.blockedAddress)}>Unblock</button>
               </div>
             </div>
           ))}
           {!filteredBlocked.length && (
             <Empty>
               <Ban size={28} />
-              <p>
-                {query
-                  ? "No blocked contacts match your search."
-                  : "No blocked recipients. Transactions are permitted to all unblocked addresses."}
-              </p>
+              <p>{query ? "No blocked addresses match your search." : "Nothing is blocked. The assistant can send to any address your limits allow."}</p>
             </Empty>
           )}
         </div>
@@ -550,5 +479,42 @@ function Phonebook() {
         </Modal>
       )}
     </>
+  );
+}
+
+/** Two initials from the contact name ("alice.eth" → "AL", "rent landlord" → "RL"). */
+function initials(name: string): string {
+  const words = name.replace(/\.eth$/i, "").split(/[\s._-]+/).filter(Boolean);
+  const letters = words.length > 1 ? words[0]![0]! + words[1]![0]! : (words[0] ?? "?").slice(0, 2);
+  return letters.toUpperCase();
+}
+
+/** A ring colour picked from the address, so each contact keeps the same avatar. */
+function avatarStyle(address: string, blocked: boolean) {
+  if (blocked) return { borderColor: "var(--status-danger)", color: "var(--status-danger-text)" };
+  const hue = parseInt(address.slice(2, 6), 16) % 360;
+  return { borderColor: `hsl(${hue} 70% 60%)`, color: "var(--text)" };
+}
+
+function RowMenu({ label, items }: {
+  label: string;
+  items: { label: string; icon: React.ReactNode; danger?: boolean; onClick: () => void }[];
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="pb-menu" onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false); }}>
+      <button className="icon-button" aria-label={`Options for ${label}`} aria-expanded={open} onClick={() => setOpen((value) => !value)}>
+        <Ellipsis size={18} />
+      </button>
+      {open && (
+        <div className="popover-menu pb-popover" role="menu">
+          {items.map((item) => (
+            <button key={item.label} role="menuitem" className={item.danger ? "danger" : ""} onClick={() => { setOpen(false); item.onClick(); }}>
+              {item.icon} {item.label}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
   );
 }

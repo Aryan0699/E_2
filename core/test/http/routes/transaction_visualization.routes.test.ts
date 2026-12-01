@@ -35,3 +35,28 @@ test('month validates the calendar and timezone, and scopes to the signed-in cha
   assert.equal((await get('/stats/month?year=2026&month=3&tz=Wrong%2FZone')).status, 400);
   assert.equal((await get('/stats/month?year=2026&month=3&userId=bob')).status, 400);
 });
+
+test('trace returns the ticket turn events for the signed-in user only', async () => {
+  const traced = await serve('/chat/transactions', transactionVisualizationRoutes({
+    auth: fakeAuth(),
+    visualization,
+    trace: { forTicketScoped: (userId, ticketId) => (userId === 'user-1' && ticketId === 'owned'
+      ? { chatSessionId: 'chat-1', events: [{ id: 1, turnId: 't', kind: 'tool', label: 'resolve <Contact_1>', status: 'success', output: 'sent to <Contact_1>', createdAt: 1 }] }
+      : null) },
+    rehydrate: ({ chatSessionId }) => (text) => chatSessionId === 'chat-1' ? text.replaceAll('<Contact_1>', 'alice.eth') : text,
+  }));
+  try {
+    const owned = await fetch(traced.url('/owned/trace'), { headers: bearer() });
+    assert.equal(owned.status, 200);
+    const body = (await owned.json()) as { events: { label: string; output?: string }[] };
+    assert.equal(body.events.length, 1);
+    // Placeholders are restored for the owner in what is sent.
+    assert.equal(body.events[0]!.label, 'resolve alice.eth');
+    assert.equal(body.events[0]!.output, 'sent to alice.eth');
+    const other = await fetch(traced.url('/other/trace'), { headers: bearer() });
+    assert.deepEqual(await other.json(), { events: [] });
+    assert.equal((await fetch(traced.url('/owned/trace'))).status, 401);
+  } finally {
+    traced.close();
+  }
+});

@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
-import { Menu, X } from "lucide-react";
+import { Menu, PanelLeftOpen, SquarePen, X } from "lucide-react";
+import { useChatNav } from "../features/chat/chatNav";
 import { useApp } from "./AppContext";
 import { closeTicketToChat } from "./router";
 import { Sidebar } from "../components/layout/Sidebar";
 import { LiveChat } from "../features/chat/LiveChat";
 import { ActivityPage } from "../pages/ActivityPage";
-import { PermissionsPage } from "../pages/PermissionsPage";
+import { SettingsPage } from "../pages/SettingsPage";
 import { PhonebookPage } from "../pages/PhonebookPage";
 import { ExecutionView, useExecutionSession } from "../features/execution/ExecutionView";
 import { wagmiConfig } from "../features/wallet/wagmi";
@@ -22,7 +23,16 @@ function ConnectedApp() {
 function AppShell({ execution }: { execution?: ReturnType<typeof useExecutionSession> }) {
   const { route, page, notice, setNotice } = useApp();
   const [nav, setNav] = useState(false);
+  const [collapsed, setCollapsed] = useState(() => {
+    try { return localStorage.getItem("sidebar") === "closed"; } catch { return false; }
+  });
+  const setSidebar = (closed: boolean) => {
+    setCollapsed(closed);
+    try { localStorage.setItem("sidebar", closed ? "closed" : "open"); } catch { /* per page load only */ }
+  };
+  const chatNav = useChatNav();
   const ticketOpen = route.view === "ticket";
+  const title = ticketOpen ? "Transaction" : page === "Chat" ? chatNav.conversations.find((c) => c.id === chatNav.current)?.title ?? "New chat" : page;
   const closeTicket = () => {
     closeTicketToChat(route.view === "ticket" ? route.fromChatId : undefined);
   };
@@ -34,16 +44,24 @@ function AppShell({ execution }: { execution?: ReturnType<typeof useExecutionSes
   }, [notice, setNotice]);
 
   return (
-    <div className="app-shell">
+    <div className={`app-shell ${collapsed ? "sidebar-collapsed" : ""}`}>
       <a className="skip-link" href="#main">
         Skip to content
       </a>
-      <Sidebar open={nav} onClose={() => setNav(false)} />
+      <Sidebar open={nav} onClose={() => setNav(false)} onCollapse={() => setSidebar(true)} />
+      {collapsed && (
+        <button className="icon-button sidebar-expand" aria-label="Open sidebar" title="Open sidebar" onClick={() => setSidebar(false)}>
+          <PanelLeftOpen size={18} />
+        </button>
+      )}
       <div className="mobile-topbar">
         <button className="icon-button" aria-label="Open navigation" onClick={() => setNav(true)}>
           <Menu size={22} />
         </button>
-        <strong>Ethereum AI Wallet Agent</strong>
+        <strong>{title}</strong>
+        <button className="icon-button" aria-label="New chat" disabled={chatNav.busy} onClick={() => chatNav.newChat()}>
+          <SquarePen size={20} />
+        </button>
       </div>
       <main id="main" className={page === "Chat" && !ticketOpen ? "main chat-main" : "main secondary-main"}>
         <LiveChat visible={page === "Chat" && !ticketOpen} execution={execution} />
@@ -53,7 +71,7 @@ function AppShell({ execution }: { execution?: ReturnType<typeof useExecutionSes
           </div>
         ) : page !== "Chat" ? (
           <div className="page-content" key={page}>
-            {page === "Activity" ? <ActivityPage revision={execution?.activityRevision} /> : page === "Permissions" ? <PermissionsPage /> : <PhonebookPage />}
+            {page === "Activity" ? <ActivityPage revision={execution?.activityRevision} /> : page === "Settings" ? <SettingsPage /> : <PhonebookPage />}
           </div>
         ) : null}
       </main>

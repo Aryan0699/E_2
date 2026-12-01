@@ -29,6 +29,8 @@ export function transactionHistoryRoutes(
   // No body: the filters are in the query string.
   router.get('/', authenticate(deps.auth, ['user']), controller.listTransactions);
   router.get('/approvals', authenticate(deps.auth, ['user']), controller.listApprovals);
+  // Deletes one finished transaction's records (not placeholders). It then no longer counts toward spending limits.
+  router.delete('/:ticketId', authenticate(deps.auth, ['user']), controller.deleteTransaction);
 
   return router;
 }

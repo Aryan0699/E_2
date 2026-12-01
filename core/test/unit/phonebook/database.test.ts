@@ -93,7 +93,7 @@ test('legacy Unicode names use the same normalized identity as new contacts', ()
   assert.equal(deleteContact(user, 'alice'), true);
 });
 
-test('blocked contacts: add, list, update, and check status', () => {
+test('blocked contacts are account-wide: add, list, update, and check status', () => {
   assert.equal(listBlockedContacts(USER_1, WALLET_1).length, 0);
 
   // Block an address for USER_1 and WALLET_1
@@ -102,14 +102,15 @@ test('blocked contacts: add, list, update, and check status', () => {
     name: 'SuspiciousContract',
   });
   assert.equal(entry.userId, USER_1);
-  assert.equal(entry.walletId, WALLET_1.toLowerCase());
+  assert.equal(entry.walletId, '*');
   assert.equal(entry.blockedAddress, BLOCKED_ADDR_1.toLowerCase());
   assert.equal(entry.name, 'suspiciouscontract');
 
   // Check isContactBlocked
   assert.equal(isContactBlocked(USER_1, WALLET_1, BLOCKED_ADDR_1), true);
-  // Not blocked for WALLET_2
-  assert.equal(isContactBlocked(USER_1, WALLET_2, BLOCKED_ADDR_1), false);
+  // Blocked from one wallet means blocked for every wallet of the same user
+  assert.equal(isContactBlocked(USER_1, WALLET_2, BLOCKED_ADDR_1), true);
+  assert.equal(listBlockedContacts(USER_1, WALLET_2).length, 1);
   // Not blocked for another user
   assert.equal(isContactBlocked(USER_2, WALLET_1, BLOCKED_ADDR_1), false);
 
@@ -131,18 +132,18 @@ test('blocked contacts: add, list, update, and check status', () => {
   assert.equal(isContactBlocked(USER_1, WALLET_2, BLOCKED_ADDR_2), true);
   assert.equal(isContactBlocked(USER_2, WALLET_1, BLOCKED_ADDR_2), false);
 
-  // Listing for WALLET_1 shows both wallet-specific and '*' global blocks
-  const wallet1List = listBlockedContacts(USER_1, WALLET_1);
-  assert.equal(wallet1List.length, 2);
+  // Every wallet sees the same list
+  assert.equal(listBlockedContacts(USER_1, WALLET_1).length, 2);
+  assert.equal(listBlockedContacts(USER_1, WALLET_2).length, 2);
 
-  // Unblock
-  assert.equal(unblockContact(USER_1, WALLET_1, BLOCKED_ADDR_1), true);
+  // Unblocking from another wallet removes it for the whole account
+  assert.equal(unblockContact(USER_1, WALLET_2, BLOCKED_ADDR_1), true);
   assert.equal(isContactBlocked(USER_1, WALLET_1, BLOCKED_ADDR_1), false);
   // Unblock non-existent returns false
   assert.equal(unblockContact(USER_1, WALLET_1, BLOCKED_ADDR_1), false);
 });
 
-test('blocked list rejects case-only duplicate names within one wallet', () => {
+test('blocked list rejects case-only duplicate names across the account', () => {
   blockContact(USER_1, WALLET_1, { blockedAddress: BLOCKED_ADDR_1, name: 'Adarsh' });
   assert.throws(() => blockContact(USER_1, WALLET_1, {
     blockedAddress: BLOCKED_ADDR_2, name: 'adarsh',
@@ -150,5 +151,9 @@ test('blocked list rejects case-only duplicate names within one wallet', () => {
   assert.throws(() => blockContact(USER_1, WALLET_1, {
     blockedAddress: BLOCKED_ADDR_2, name: 'Ada rsh',
   }), /INVALID_CONTACT_NAME/);
+  // The same name from another wallet is still a duplicate: blocks are account-wide.
+  assert.throws(() => blockContact(USER_1, WALLET_2, {
+    blockedAddress: BLOCKED_ADDR_2, name: 'ADARSH',
+  }), /BLOCKED_NAME_EXISTS/);
   assert.equal(listBlockedContacts(USER_1, WALLET_1).find((row) => row.blockedAddress === BLOCKED_ADDR_1)?.name, 'adarsh');
 });

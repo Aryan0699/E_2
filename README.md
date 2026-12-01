@@ -16,6 +16,7 @@ audit before deployment.
   transaction preparation, and execution verification.
 - `agents/openai-sdk/`: planner/executor/answerer runtime loaded by the core chat host.
 - `frontend/`: React + Vite + Wagmi chat, policy, phonebook, activity, and transaction review UI.
+- `ui/`: Design system, Stitch CLI workspace, ChatGPT/Claude mobile design specs, and reference assets.
 - `input_firewall/`: Python prompt-injection/entity pipeline, launched and owned by core.
 - `contracts/`: cross-boundary JSON schemas.
 
@@ -28,6 +29,7 @@ audit before deployment.
 - [Execution](docs/execution.md): proposal review, browser-wallet submission, and on-chain verification.
 - [Transaction simulator](docs/simulator.md): one private Anvil fork per request.
 - [Frontend](frontend/README.md): connected pages, sign-in, configuration, and verification commands.
+- [UI & Stitch Design System](ui/README.md): ChatGPT/Claude-inspired design system, Stitch tokens, and onboarding spec.
 - [OpenAI SDK agent](agents/openai-sdk/README.md): model loop, MCP filter, clarification, and storage adapters.
 - [Minimal wallet agent](agents/openai-sdk/src/minimal/README.md): alternative single-agent runtime using the existing tools;
   start it with `npm run http:minimal` in `core`.

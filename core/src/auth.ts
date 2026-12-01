@@ -281,6 +281,11 @@ export class Auth {
     return session;
   }
 
+  /** The account's username, for display (GET /auth/me). Undefined if the account is gone. */
+  username(userId: string): string | undefined {
+    return this.#opts.users.findById(userId)?.username;
+  }
+
   /** Recheck the account password before editing either wallet or across-wallet policy. */
   async unlockPolicy(token: string, password: string): Promise<number> {
     const session = this.authenticate(token, ['user']);

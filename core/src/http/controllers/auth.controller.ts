@@ -75,6 +75,7 @@ export function createAuthController({ auth, sockets, siweDomain, chainIds }: Au
     const { session } = req.auth!;
     res.json({
       userId: session.userId,
+      username: auth.username(session.userId) ?? null,
       address: session.address,
       chainId: session.chainId,
       accountType: session.accountType,

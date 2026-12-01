@@ -305,6 +305,7 @@ export function useChatSession(backend: ChatBackend, visible: boolean) {
         signal, executionMode,
         ...(uploadIds.length > 0 ? { uploadIds } : {}),
         onProgress: setProgress,
+        onTitled: (title) => setConversations((list) => list.map((c) => (c.id === chatId ? { ...c, title } : c))),
         onAccepted: (turnId, traceAvailable) => setPending((value) =>
           value?.controller === controller ? { ...value, turnId, traceAvailable } : value,
         ),

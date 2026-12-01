@@ -1,4 +1,4 @@
-import { AlertTriangle, CheckCircle2, XCircle } from "lucide-react";
+import { AlertCircle, AlertTriangle, CheckCircle2, XCircle } from "lucide-react";
 import type { MessageContent } from "../../types";
 
 export function StructuredMessage({ content, onReply }: { content: MessageContent; onReply: (s: string) => void }) {
@@ -11,6 +11,16 @@ export function StructuredMessage({ content, onReply }: { content: MessageConten
           <AlertTriangle size={21} />
           <div>
             <strong>Security notice</strong>
+            <p>{content.text}</p>
+          </div>
+        </div>
+      );
+    case "error":
+      return (
+        <div className="message-bubble error">
+          <AlertCircle size={18} />
+          <div>
+            <strong>Couldn't finish this request</strong>
             <p>{content.text}</p>
           </div>
         </div>

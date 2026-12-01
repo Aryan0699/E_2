@@ -12,7 +12,7 @@ test('migration 37 preserves old confirmed rows without inventing receipt eviden
   runMigrations(db, APP_MIGRATIONS.filter((m) => m.version < 37), logger);
   db.prepare(`INSERT INTO trxn_status (id, chain_id, to_address, value, data, status, created_at, updated_at)
     VALUES ('old', 1, '0x1111111111111111111111111111111111111111', '0', '0x', 'confirmed', 1, 2)`).run();
-  assert.deepEqual(runMigrations(db, APP_MIGRATIONS, logger), [37, 38, 39, 40, 41]);
+  assert.deepEqual(runMigrations(db, APP_MIGRATIONS, logger), [37, 38, 39, 40, 41, 42]);
   assert.deepEqual(db.prepare('SELECT id, status, updated_at, token_spending_json FROM trxn_status').get(),
     { id: 'old', status: 'confirmed', updated_at: 2, token_spending_json: null });
   assert.deepEqual(runMigrations(db, APP_MIGRATIONS, logger), []);

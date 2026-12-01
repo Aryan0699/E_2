@@ -44,7 +44,8 @@ export interface ChatHost extends PromptExecution {
 /** Progress of a turn. Stages only: never prompt text, tool arguments or tool output. */
 export type ChatEvent =
   | { readonly type: 'simulation_ready'; readonly simulationId: string }
-  | { readonly type: 'ticket_ready'; readonly ticketId: string; readonly executionMode?: 'wallet' | 'autopay' }
+  /** title: the model's short label for the ticket, sanitized (may hold placeholders). */
+  | { readonly type: 'ticket_ready'; readonly ticketId: string; readonly executionMode?: 'wallet' | 'autopay'; readonly title?: string }
   | { readonly type: 'reviewing' }
   | { readonly type: 'planning' }
   | { readonly type: 'planned'; readonly steps: number }
@@ -77,6 +78,8 @@ export interface ChatTurn {
   readonly runId: string | null;
   /** The answer, the question (status 'waiting'), or the failure message. Sanitized: may contain placeholders. */
   readonly text: string;
+  /** A short chat title the model suggested on this turn. Sanitized; core keeps it only for completed turns. */
+  readonly title?: string;
 }
 
 export interface ChatHistoryMessage {

@@ -7,6 +7,8 @@ import { bearer, fakeAuth, serve, type Served } from './_helpers.js';
 let lastQuery: Record<string, unknown> = {};
 const transactions = {
   listForUser: (q: Record<string, unknown>) => ((lastQuery = q), []),
+  deleteForUser: (userId: string, ticketId: string) => (lastQuery = { userId, ticketId },
+    ticketId === 'done' ? 'deleted' : ticketId === 'live' ? 'active' : 'not_found'),
 } as unknown as TransactionHistoryRepository;
 let srv: Served;
 
@@ -40,4 +42,15 @@ test('GET ?userId=x → 400 (unknown param)', async () => {
 
 test('no token → 401', async () => {
   assert.equal((await fetch(srv.url('/'))).status, 401);
+});
+
+
+test('DELETE /:ticketId → 204 for a finished ticket, 409 while in progress, 404 otherwise', async () => {
+  const del = (p: string, headers = bearer()) => fetch(srv.url(p), { method: 'DELETE', headers });
+  assert.equal((await del('/done')).status, 204);
+  assert.deepEqual(lastQuery, { userId: 'user-1', ticketId: 'done' });
+  assert.equal((await del('/live')).status, 409);
+  assert.equal((await del('/other')).status, 404);
+  assert.equal((await del('/bad%20id')).status, 400);
+  assert.equal((await fetch(srv.url('/done'), { method: 'DELETE' })).status, 401);
 });

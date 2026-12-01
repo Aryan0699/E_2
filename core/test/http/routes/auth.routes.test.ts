@@ -58,6 +58,12 @@ test('GET /me with agent token → 200', async () => {
   assert.equal((await fetch(srv.url('/me'), { headers: bearer(AGENT_TOKEN) })).status, 200);
 });
 
+test('GET /me includes the username', async () => {
+  const res = await fetch(srv.url('/me'), { headers: bearer() });
+  assert.equal(res.status, 200);
+  assert.equal((await res.json()).username, 'alice');
+});
+
 test('POST /logout with agent token → 403/401 (user only)', async () => {
   const res = await fetch(srv.url('/logout'), { method: 'POST', headers: bearer(AGENT_TOKEN) });
   assert.ok([401, 403].includes(res.status), `got ${res.status}`);

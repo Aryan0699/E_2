@@ -140,7 +140,7 @@ test("authenticates first, then routes replies to their request", async () => {
     replyTo: req.id,
     chats: [{ chatSessionId: "c1", title: null, messageCount: 4, createdAt: 1, updatedAt: 2 }],
   });
-  assert.deepEqual(await listing, [{ id: "c1", title: "New conversation", messages: [], messageCount: 4 }]);
+  assert.deepEqual(await listing, [{ id: "c1", title: "New conversation", messages: [], messageCount: 4, updatedAt: 2 }]);
 });
 
 test('advanced mode setting and trace subscription replay live events', async () => {
@@ -504,4 +504,19 @@ test('a clarification with multiple attachments preserves workflow metadata in t
   socket.receive({ type: 'chat.answer', replyTo: request.id, text: 'The transfer is ready for wallet confirmation.' });
   assert.deepEqual((await sending)[1]!.content, [{ kind: 'text', text: 'The transfer is ready for wallet confirmation.' }]);
   stop(); chat.close();
+});
+
+test("chat.titled during a send reports the chat's new title before the answer ends it", async () => {
+  const { backend, connect } = setup();
+  const titles: string[] = [];
+  const sending = backend.send("c1", "balance?", { signal: new AbortController().signal, onTitled: (t) => titles.push(t) });
+  const s = await connect();
+  const req = s.last("chat.send");
+  for (const m of [
+    { type: "chat.accepted", turnId: "t" },
+    { type: "chat.titled", turnId: "t", chatSessionId: "c1", title: "Check ETH balance" },
+    { type: "chat.answer", turnId: "t", runId: "r", status: "completed", text: "5 ETH" },
+  ]) s.receive({ ...m, replyTo: req.id });
+  await sending;
+  assert.deepEqual(titles, ["Check ETH balance"]);
 });

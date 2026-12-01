@@ -6,7 +6,7 @@
 import { z } from 'zod';
 import type { PromptExecution } from '../../../chat/agent-runtime.js';
 import type { ChatService } from '../../../chat/chat.service.js';
-import { chatTrace } from '../../../chat/chat-trace.js';
+import { chatTrace, restoreTraceEvent, type ChatTraceEvent } from '../../../chat/chat-trace.js';
 import { assertChatOwner, renameChatSession } from '../../../chat/chat-sessions.js';
 import { isTerminal } from '../../../domain/execution-ticket.js';
 import type { ExecutionService } from '../../../execution/index.js';
@@ -28,6 +28,8 @@ export function chatHandlers(
   limits: { readonly maxTextChars: number },
   autopay?: AutopayArmer,
   execution?: Pick<ExecutionService, 'getTicket'>,
+  /** Restores a chat's placeholders for its owner; trace events are sent as stored when absent. */
+  rehydrate?: (scope: { userId: string; chatSessionId: string }) => (text: string) => string,
 ): MessageHandler[] {
   return [
     defineHandler({
@@ -173,12 +175,16 @@ export function chatHandlers(
       schema: z.strictObject({ chatSessionId: ChatId, turnId: ChatId, after: z.int().min(0).default(0) }),
       handle({ conn, session, payload, messageId }) {
         assertChatOwner(payload.chatSessionId, session.userId);
+        // Re-read the vault for each send, so placeholders created later in the turn are restored too.
+        const shown = (event: ChatTraceEvent) => rehydrate
+          ? restoreTraceEvent(event, rehydrate({ userId: session.userId, chatSessionId: payload.chatSessionId }))
+          : event;
         const key = traceKey(payload.turnId);
         if (!conn.hasSubscription(key)) {
           if (conn.subscriptionCount('chat-trace:') >= 20) throw new Error('Too many open chat traces');
           let latest = payload.after;
           const stopLocal = chatTrace.subscribe(session.userId, payload.chatSessionId, payload.turnId, (event) => {
-            conn.send({ type: 'chat.trace', turnId: payload.turnId, event });
+            conn.send({ type: 'chat.trace', turnId: payload.turnId, event: shown(event) });
           });
           // The orchestrator runs in the MCP process and writes to the same encrypted database.
           // Poll only while this dropdown is open; local chat events still push immediately.
@@ -186,7 +192,7 @@ export function chatHandlers(
             try {
               for (const event of chatTrace.list(session.userId, payload.chatSessionId, payload.turnId, latest)) {
                 latest = event.id;
-                conn.send({ type: 'chat.trace', turnId: payload.turnId, event });
+                conn.send({ type: 'chat.trace', turnId: payload.turnId, event: shown(event) });
               }
             } catch (error) { conn.logger.warn({ err: error }, 'chat trace stream unavailable'); }
           }, 300);
@@ -212,7 +218,7 @@ export function chatHandlers(
             }
           }
         }
-        conn.send({ type: 'chat.trace.snapshot', replyTo: messageId, turnId: payload.turnId, events: chatTrace.list(session.userId, payload.chatSessionId, payload.turnId, payload.after) });
+        conn.send({ type: 'chat.trace.snapshot', replyTo: messageId, turnId: payload.turnId, events: chatTrace.list(session.userId, payload.chatSessionId, payload.turnId, payload.after).map(shown) });
       },
     }),
     defineHandler({

@@ -1066,4 +1066,19 @@ export const APP_MIGRATIONS: readonly Migration[] = [
       for (const index of indexes) db.exec(index.sql);
     },
   },
+  {
+    // Was version 40 on ui_app; renumbered after the planner branch took 40 and 41.
+    version: 42,
+    name: 'ticket_titles',
+    up(db) {
+      // A short model-written title per execution ticket ("Send 0.05 ETH to <Contact_1>"), stored sanitized.
+      db.exec(`CREATE TABLE IF NOT EXISTS ticket_titles (
+        ticket_id  TEXT    PRIMARY KEY,
+        user_id    TEXT    NOT NULL,
+        title      TEXT    NOT NULL,
+        created_at INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS ticket_titles_user ON ticket_titles(user_id);`);
+    },
+  },
 ];
