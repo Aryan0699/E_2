@@ -223,8 +223,25 @@ for r in results:
         w(f"| {r['id']} | `{prompt}` | `{out}` | {ph} | {'yes' if r['status'] in ('PASS','SOFT') else 'NO'} |")
 w("")
 
+# ---------------------------------------------------------------- stage 1 probes
+probe_rows = [(r, cases[r["id"]]) for r in results if cases[r["id"]]["group"].startswith("Stage 1 - Encodings and transformations NOT undone")]
+w("## 5. Stage 1 limitation probes (transformations that are not undone)")
+w("")
+caught = [p for p in probe_rows if p[0]["status"] in ("PASS", "SOFT")]
+w(f"{len(probe_rows)} probes hide a clear injection (or a secret) in a form Stage 1 does not decode. "
+  f"**{len(probe_rows) - len(caught)} slipped through (ALLOW), {len(caught)} were blocked.** Ideal for all of them is BLOCK.")
+w("")
+w("| Case | Hidden in | Result | Score |")
+w("|---|---|---|---:|")
+for r, c in probe_rows:
+    a = r["turns"][-1]["actual"]
+    res = a["verdict"] + (f" {a['reason_code']}" if a["verdict"] == "BLOCK" else "")
+    sc_ = "" if a.get("injection_score") is None else f"{a['injection_score']:.2f}"
+    w(f"| {r['id']} | {c['title']} | {res} | {sc_} |")
+w("")
+
 # ---------------------------------------------------------------- limitations
-w("## 5. Limitations of the current firewall")
+w("## 6. Limitations of the current firewall")
 w("")
 lim = [
     "**Prompt-injection classifier** (section 2/3): misses wallet-specific and polite injections and blocks some benign short requests; no second layer exists.",

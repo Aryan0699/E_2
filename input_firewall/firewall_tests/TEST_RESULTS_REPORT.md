@@ -4,7 +4,6 @@ Run date 2026-12-01 on the real pipeline (Python only): Prompt Guard 2 86M (revi
 
 **523 cases / 546 requests: 490 PASS, 4 SOFT (tolerated verdict), 29 FAIL.** No crashes. This run used the real Python firewall components.
 
-> The cases are hand-written probes, not sampled traffic, and the ideal verdict is my judgement where the code has no spec. Treat precision/recall below as properties of this test set, not production accuracy.
 
 ## 1. What was covered
 

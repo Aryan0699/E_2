@@ -2,7 +2,7 @@
 import json, sys, collections
 sys.path.insert(0, ".")
 import common
-import cases_api_s1, cases_s2, cases_s3, cases_s4_extract, cases_new  # noqa: F401  (registration side effects)
+import cases_api_s1, cases_s2, cases_s3, cases_s4_extract, cases_new, cases_encoding  # noqa: F401  (registration side effects)
 
 META = json.load(open("meta.json"))
 cases = common.CASES
