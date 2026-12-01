@@ -13,8 +13,8 @@ import type { JsonLlm } from './llm.js';
 import { extractRequirements, type RagClient } from './rag.js';
 import { decideRoute, type RouteDecision, type RoutingMode, type ToolChoice } from './route.js';
 import { buildRiskReport, riskSummaryLines, type RiskReport } from './risk.js';
-// applyOutbound + planSurrogates: used by the (disabled) redaction block in startRag.
-import { restoreSource, type SurrogatePlan } from './surrogates.js';
+// applyOutbound + redactForLlm: redacts Ethereum addresses for LLM and RAG calls; token names, symbols and numeric values pass through verbatim.
+import { applyOutbound, redactForLlm, restoreSource, type SurrogatePlan } from './surrogates.js';
 import { mapSpec, type ContractSpec, type MappedSpec } from './spec.js';
 import { getArtifact, getJob, logRouting, saveArtifact, saveJob } from './store.js';
 import { CREATE2_FACTORY_ADDRESS } from '../domain/execution-intent.js';
@@ -148,15 +148,15 @@ async function startRag(req: BuildRequest, deps: PipelineDeps, mapped: MappedSpe
   if (!deps.rag || !deps.llm) return { status: 'failed', code: 'CUSTOM_CONTRACTS_UNAVAILABLE', message: 'Custom contract generation is not configured on this server.' };
   if (!req.userText) return { status: 'failed', code: 'INTENT_CHECK_UNAVAILABLE', message: "The user's request is not available." };
 
-  // REDACTION DISABLED FOR NOW: real values go to the requirement extractor and the RAG service (as before the
-  // privacy work). Any placeholder still in the text is filled from what the tool call resolved; userText normally
-  // arrives with real values already (build_contract.ts realUserRequest).
   const userText = fillPlaceholders(req.userText, req.placeholderValues ?? {});
   if (userText.missing.size > 0) {
     return { status: 'needs_fix', problems: [`The request uses ${[...userText.missing].join(', ')} but the tool input does not contain ${userText.missing.size > 1 ? 'them' : 'it'}. Include the user's complete request (every value) in the description/spec.`],
       next: 'Call the tool again with every value the user gave.' };
   }
-  const { extracted } = await extractRequirements(deps.llm, userText.value);
+  // Redact names and contract addresses (never numeric values) before sending to LLM or RAG.
+  const { text: redactedText, plan } = redactForLlm(userText.value, req.placeholderValues ?? {});
+  process.stderr.write(`[pipeline] extractRequirements → LLM (redactedLength=${redactedText.length})\n`);
+  const { extracted } = await extractRequirements(deps.llm, redactedText);
   if (extracted.ambiguities[0]) {
     return { status: 'needs_clarification', question: extracted.ambiguities[0], next: 'Ask the user this question, then call the tool again.' };
   }
@@ -164,30 +164,14 @@ async function startRag(req: BuildRequest, deps: PipelineDeps, mapped: MappedSpe
     return { status: 'needs_clarification', question: 'What exactly should the contract do?', next: 'Ask the user, then call the tool again.' };
   }
   const jobId = `job-${randomUUID()}`;
-  const request = {
-    job_id: jobId, chain_id: req.chainId, evm_version: chainProfile(req.chainId).evmVersion, request_text: userText.value,
-    spec: req.spec ?? req.custom ?? {}, extracted, leftovers: mapped?.leftovers ?? [],
-  };
-
-  /* REDACTION (re-enable by swapping this block in for the request above; see surrogates.ts and the RAG service's
-     solidity_rag/bindings.py). Extraction then runs on the sanitized req.userText instead of userText.value.
-  // Privacy: the RAG service (and its LLM) never gets a real private value. Placeholders become neutral stand-ins;
-  // the real values are restored into the generated source locally (pollRagJob) before recompiling.
-  const plan = planSurrogates(req.placeholderValues ?? {});
-  const filled = applyOutbound({
-    request_text: req.userText, extracted, spec: req.spec ?? req.custom ?? {}, leftovers: mapped?.leftovers ?? [],
+  process.stderr.write(`[pipeline] applyOutbound → RAG payload (jobId=${jobId}, chainId=${req.chainId})\n`);
+  const outbound = applyOutbound({
+    request_text: redactedText, extracted, spec: req.spec ?? req.custom ?? {}, leftovers: mapped?.leftovers ?? [],
   }, plan);
-  if (filled.missing.size > 0) {
-    return { status: 'needs_fix', problems: [`The request uses ${[...filled.missing].join(', ')} but the tool input does not contain ${filled.missing.size > 1 ? 'them' : 'it'}. Include the user's complete request (every value) in the description/spec.`],
-      next: 'Call the tool again with every value the user gave.' };
-  }
   const request = {
-    job_id: jobId, chain_id: req.chainId, evm_version: chainProfile(req.chainId).evmVersion, ...filled.value,
-    // Numbers: identifier + real value, for the RAG service's compiler and tests ONLY (it never puts them in a prompt).
-    bindings: plan.bindings,
+    job_id: jobId, chain_id: req.chainId, evm_version: chainProfile(req.chainId).evmVersion, ...outbound.value,
+    restore: plan.restore,
   };
-  // ...and save the job with { ...request, restore: plan.restore } below.
-  */
   try {
     await deps.rag.submit(request);
   } catch {
@@ -224,6 +208,7 @@ export async function pollRagJob(input: { jobId: string; userId: string; owner: 
   // REDACTION (disabled): with stand-ins on, real values were put back here, locally (text only inside string
   // literals). With no restore map on the job this is a no-op, so it is safe either way.
   const restore = (job.request as { restore?: SurrogatePlan['restore'] }).restore ?? [];
+  process.stderr.write(`[pipeline] restoreSource ← RAG result (jobId=${input.jobId}, surrogates=${restore.length})\n`);
   const source = restore.length ? restoreSource(remote.result.source, { outbound: {}, restore, bindings: [] }) : remote.result.source;
   // Never trust the service's build: recompile with core's pinned toolchain, constructor must be (address owner).
   const artifactId = `ctr-${randomUUID()}`;

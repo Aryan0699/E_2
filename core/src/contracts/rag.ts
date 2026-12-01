@@ -33,10 +33,14 @@ export interface Extracted {
 
 const EXTRACT_SYSTEM = `You turn a user's request for a CUSTOM smart contract into a precise structure. Fresh session:
 you have seen nothing else. Use only what the user wrote; never invent requirements.
-PLACEHOLDERS: tokens like <Placeholder_Number7>, <Placeholder_Contact_name1> or <Placeholder_Public_address2> are
-values the user DID give; they are hidden from you for privacy and are filled in automatically later. Treat each one
-as a known, valid value of its kind (a number, a name, an address): keep it verbatim in text and quotes, and NEVER ask
-about it ("<Placeholder_Number7>% quorum" means the quorum IS known; do not ask what percent).
+PLACEHOLDERS AND VALUES:
+- Numeric tokens like <Placeholder_Number7> represent REAL numbers the user provided (a percent, duration, amount, etc.).
+  They are injected as compile-time constants; keep them verbatim in text and quotes. NEVER ask about them.
+  ("<Placeholder_Number7>% tax" means the tax rate IS known — do not ask what it is.)
+- Token names, symbols, and labels (e.g. "Shreya Coin", "SC") appear verbatim — use them exactly as written in
+  requirements and quotes. They are real values the user gave, NOT stand-ins.
+- Address stand-ins (0x…5afeNNNN) are real Ethereum addresses provided by the user; treat as valid, known addresses.
+  NEVER ask about any value that is already present in the text in any of the above forms.
 Every item needs "quote": the user's exact words it comes from.
 Ignore tooling and process instructions (compile/test/deploy with Remix, Hardhat, Foundry, Truffle, a solc version,
 Etherscan verification, "audit it"): they are not contract requirements and never a reason for an ambiguity.

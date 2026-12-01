@@ -134,7 +134,9 @@ export function interpretReply(text: string, observations: Observation[], clarif
     // Accept a single JSON fence, but never arbitrary prose as successful execution.
     const clean = text.trim().replace(/^```(?:json)?\s*/, "").replace(/\s*```$/, "");
     parsed = Reply.parse(JSON.parse(clean));
-  } catch {
+  } catch (err) {
+    const preview = text.length > 300 ? `${text.slice(0, 300)}…` : text;
+    process.stderr.write(`[agent] interpretReply FAILED — model output not valid Reply JSON\n  error: ${err instanceof Error ? err.message : String(err)}\n  output (${text.length} chars): ${preview}\n`);
     return { status: "failed", text: "The model returned an invalid response. Please try again." };
   }
   const successful = new Set(observations.filter((o) => !o.failed).map((o) => o.tool));
