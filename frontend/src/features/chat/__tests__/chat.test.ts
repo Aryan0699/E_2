@@ -450,7 +450,7 @@ test("reconnecting never replays a sent prompt", async () => {
 });
 
 
-test('reviewed preview and ticket events preserve the request conversation and ignore other requests', async () => {
+test('reviewed previews and tickets stay scoped to their chat and are not replayed by workflow snapshots', async () => {
   const { chat, connect } = setup();
   const previews: string[][] = [];
   const tickets: string[][] = [];
@@ -466,8 +466,17 @@ test('reviewed preview and ticket events preserve the request conversation and i
   socket.receive({type:'chat.status',replyTo:request.id,event:{type:'ticket_ready',ticketId:'ticket-preview'}});
   socket.receive({type:'chat.answer',replyTo:request.id,text:'Prepared'});
   await pending;
+
+  const workflow = { workflowId: 'root', status: 'completed', updatedAt: 1, ticketIds: ['ticket-preview'], simulationIds: ['sim-preview'], executionMode: 'wallet' };
+  for (let visit = 0; visit < 2; visit++) {
+    const watching = backend.watchWorkflow!('preview-chat', () => {});
+    socket.receive({ type: 'chat.workflow.update', chatSessionId: 'preview-chat', replyTo: socket.last('chat.workflow.subscribe').id, workflow });
+    const stop = await watching;
+    stop();
+  }
   assert.deepEqual(previews,[['sim-preview','preview-chat']]);
   assert.deepEqual(tickets,[['ticket-preview','preview-chat']]);
+  chat.close();
 });
 
 test('workflow snapshots deliver later tickets and questions independently of chat.send, with deduplicated replay', async () => {

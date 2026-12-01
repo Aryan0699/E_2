@@ -105,6 +105,19 @@ export function createLiveChatBackend(
 ): ChatBackend {
   const workflowReplies = new Map<string, { workflowId: string; subtaskId: string; questionVersion: number }>();
   const events = uploadManagement;
+  // Workflow snapshots can replay results already delivered by a send or an earlier subscription.
+  const tickets = new Set<string>();
+  const simulations = new Set<string>();
+  function ticketReady(id: string, chatId: string, mode: 'wallet' | 'autopay') {
+    if (tickets.has(id)) return;
+    tickets.add(id);
+    events?.onTicketReady?.(id, chatId, mode);
+  }
+  function simulationReady(id: string, chatId: string) {
+    if (simulations.has(id)) return;
+    simulations.add(id);
+    events?.onSimulationReady?.(id, chatId);
+  }
   return {
     supportsAutopay: true,
     ...(upload ? { upload } : {}),
@@ -121,7 +134,6 @@ export function createLiveChatBackend(
       let stopped = false;
       let retryTimer: ReturnType<typeof setTimeout> | undefined;
       let revision = '';
-      const tickets = new Set<string>(), simulations = new Set<string>();
       const receive = (msg: ServerMessage) => {
         if (stopped || msg.type !== 'chat.workflow.update' || msg['chatSessionId'] !== conversationId) return;
         const workflow = msg['workflow'] as { workflowId: string; status: string; activeSubtaskId?: string; questionVersion?: number; updatedAt: number; executionMode: 'wallet' | 'autopay'; ticketIds: string[]; simulationIds: string[] } | null;
@@ -131,8 +143,8 @@ export function createLiveChatBackend(
         const next = `${workflow.workflowId}:${workflow.updatedAt}`;
         if (revision === next) return;
         revision = next;
-        for (const id of workflow.ticketIds) if (!tickets.has(id)) { tickets.add(id); events?.onTicketReady?.(id, conversationId, workflow.executionMode); }
-        for (const id of workflow.simulationIds) if (!simulations.has(id)) { simulations.add(id); events?.onSimulationReady?.(id, conversationId); }
+        for (const id of workflow.simulationIds) simulationReady(id, conversationId);
+        for (const id of workflow.ticketIds) ticketReady(id, conversationId, workflow.executionMode);
         onChange(workflow.executionMode, workflow.status);
       };
       const subscribe = async () => receive(await socket.request('chat.workflow.subscribe', { chatSessionId: conversationId }));
@@ -269,8 +281,8 @@ export function createLiveChatBackend(
                 if (signal.aborted) stop();
               } else if (m.type === "chat.status") {
                 const event = m["event"] as Record<string, unknown>;
-                if (event?.type === 'ticket_ready' && typeof event.ticketId === 'string') events?.onTicketReady?.(event.ticketId, conversationId, event.executionMode === 'autopay' ? 'autopay' : 'wallet');
-                if (event?.type === 'simulation_ready' && typeof event.simulationId === 'string') events?.onSimulationReady?.(event.simulationId, conversationId);
+                if (event?.type === 'ticket_ready' && typeof event.ticketId === 'string') ticketReady(event.ticketId, conversationId, event.executionMode === 'autopay' ? 'autopay' : 'wallet');
+                if (event?.type === 'simulation_ready' && typeof event.simulationId === 'string') simulationReady(event.simulationId, conversationId);
                 const label = progressLabel(event);
                 if (label) onProgress?.(label);
               } else if (m.type === "chat.titled" && typeof m["title"] === "string") {

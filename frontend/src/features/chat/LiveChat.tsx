@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, Check, ChevronDown, ChevronRight, LogOut, Plus, ShieldCheck, Signature, SquareTerminal, Wallet } from "lucide-react";
 import {
   useConnect,
@@ -69,6 +69,13 @@ function LiveChatWithWallet({ visible, execution }: { visible: boolean; executio
   const [networkConfirmed, setNetworkConfirmed] = useState(false);
   const disconnect = useDisconnect();
   const [previews, setPreviews] = useState<ReviewedPreviews>({});
+  const clearPreview = useCallback((chatId: string) => {
+    setPreviews((previous) => {
+      if (!previous[chatId]) return previous;
+      const { [chatId]: _preview, ...rest } = previous;
+      return rest;
+    });
+  }, []);
   // The latest ticket per chat, shown as a card under the reply (this browser session).
   const [tickets, setTickets] = useState<Readonly<Record<string, { id: string; final: boolean }>>>({});
   const socket = execution.client;
@@ -89,7 +96,11 @@ function LiveChatWithWallet({ visible, execution }: { visible: boolean; executio
       }
       return result.uploadId;
     }, {
-      onTicketReady: (id, chatId, mode) => { if (mode !== 'autopay') executionController.requestStart(id); setTickets((previous) => ({ ...previous, [chatId]: { id, final: false } })); },
+      onTicketReady: (id, chatId, mode) => {
+        clearPreview(chatId);
+        if (mode !== 'autopay') executionController.requestStart(id);
+        setTickets((previous) => ({ ...previous, [chatId]: { id, final: false } }));
+      },
       onSimulationReady: (simulationId, chatId) => setPreviews((previous) => ({ ...previous, [chatId]: { simulationId, token } })),
       async uploadCapacity(chatSessionId) {
         const query = new URLSearchParams({ chatSessionId });
@@ -111,7 +122,7 @@ function LiveChatWithWallet({ visible, execution }: { visible: boolean; executio
         if (!response.ok) throw new Error("Could not release the attachment");
       },
     });
-  }, [socket, token]);
+  }, [socket, token, clearPreview]);
 
   // The sidebar's account row and Settings show and control the signed-in wallet.
   const sessionAddress = session?.address;
@@ -294,12 +305,14 @@ function LiveChatWithWallet({ visible, execution }: { visible: boolean; executio
             onFinal={() => setTickets((previous) => previous[chatId] && !previous[chatId]!.final
               ? { ...previous, [chatId]: { ...previous[chatId]!, final: true } } : previous)} />
         : undefined}
-      // A finished transaction's card goes away when the user sends the next prompt in that chat.
-      onPromptStart={(chatId) => setTickets((previous) => {
-        if (!previous[chatId]?.final) return previous;
-        const { [chatId]: _done, ...rest } = previous;
-        return rest;
-      })}
+      onPromptStart={(chatId) => {
+        clearPreview(chatId);
+        setTickets((previous) => {
+          if (!previous[chatId]?.final) return previous;
+          const { [chatId]: _done, ...rest } = previous;
+          return rest;
+        });
+      }}
       token={session.token}
       account={visible && (
         <WalletMenu
