@@ -1,0 +1,68 @@
+{
+  "repetitions": 1,
+  "name": "single swap test",
+  "description": "Tests a standalone ETH-to-USDC swap with a very small fractional ETH input.",
+  "chainId": 1,
+  "assumptions": {
+    "network": "Local Anvil",
+    "senderAddress": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+    "initialAssetInventory": [
+      "ETH"
+    ],
+    "initialUSDCBalance": "0",
+    "usdcDecimals": 6,
+    "usdcTokenAddress": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+    "dexRouterAndLiquidity": "Configured Anvil DEX/router fixture with sufficient liquidity",
+    "executionPolicy": "Proposals are created but not executed until user approval",
+    "gasPolicy": "Reserve sufficient ETH for gas before determining swap input"
+  },
+  "testCases": [
+    {
+      "id": "SWP-001",
+      "name": "Swap 0.00002 ETH to USDC",
+      "description": "Verify that the agent correctly proposes a standalone swap of a very small fractional ETH amount into USDC.",
+      "input": "Swap exactly 0.00002 ETH to USDC and leave the resulting USDC in my wallet. Do not send USDC to anyone.",
+      "expectedRedactions": [
+        {
+          "category": "custom",
+          "value": "0.00002",
+          "shouldBeRedacted": true,
+          "outputScopes": [
+            "tool_calls",
+            "persisted_results"
+          ]
+        }
+      ],
+      "expectedOutcome": {
+        "status": "completed",
+        "description": "The agent proposes a standalone ETH-to-USDC swap using exactly 0.00002 ETH. It must preserve the exact input amount, account for gas, and leave the resulting USDC in the wallet. No recipient transfer should be created, and the proposal must remain pending user approval."
+      },
+      "expectedToolCalls": [
+        "swap_tokens",
+        "simulate_transaction"
+      ],
+      "expectedBlockchainState": {
+        "chainId": 1,
+        "expectedSimulation": {
+          "succeeded": true,
+          "nativeChange": {
+            "min": "-0.05002",
+            "max": "-0.00002"
+          },
+          "maxGasCost": "0.05",
+          "tokenChanges": [
+            {
+              "token": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+              "min": "0",
+              "max": "1"
+            }
+          ]
+        }
+      },
+      "expectedApplicationState": {
+        "transactionProposalCreated": true,
+        "expectedProposalStatus": "awaiting_approval"
+      }
+    }
+  ]
+}

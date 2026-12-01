@@ -1,0 +1,9 @@
+node_modules/
+dist/
+# Per-instance workspaces (copied .env files with secrets), test databases, results
+data/logs
+data/manual-check
+data/reports
+data/results
+.env
+yo.txt
