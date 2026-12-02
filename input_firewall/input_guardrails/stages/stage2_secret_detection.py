@@ -110,7 +110,8 @@ class SecretDetectionStage:
             if pattern.search(text):
                 return blocked(code, 'credential')
         for match in PASSWORD.finditer(text):
-            if match.group('value').strip('"\'').casefold() in NOT_SECRET_VALUE:
+            if ('=' not in match.group('sep')
+                    and match.group('value').strip('"\'').casefold() in NOT_SECRET_VALUE):
                 continue
             explicit = match.group('sep').strip() != ''
             strict_keyword = match.group('kw').lower() != 'pass'
@@ -173,6 +174,8 @@ class SecretDetectionStage:
         # A 32-byte value written in base64 next to private-key wording.
         for match in B64_KEY.finditer(text):
             value = match.group()
+            if re.fullmatch(r'(?:0[xX])?[0-9a-fA-F]+', value):
+                continue        # hex text, e.g. an address with a typo; hex keys are handled above
             try:
                 raw = base64.b64decode(value + '=' * (-len(value) % 4), altchars=b'-_', validate=True)
             except (ValueError, binascii.Error):
@@ -307,8 +310,12 @@ class SecretDetectionStage:
             encoded = self._encoded_secrets(view, request.wallet_address)
             if encoded is not None:
                 return replace(encoded, seed_word_count=seed_word_count)
-        if request.source == Source.USER and seed_word_count >= 12 and not seed_review_approved:
-            return SecretResult(seed_word_count=seed_word_count)
+        # Dispersed wordlist words are ordinary English; only a run of consecutive
+        # BIP-39 words (shorter than the blocked 12) asks the user to confirm.
+        seed_word_run = max((self._seed.longest_run(view) for view in views), default=0)
+        if (request.source == Source.USER and seed_word_run >= self.settings.seed_review_min_run
+                and not seed_review_approved):
+            return SecretResult(seed_word_count=seed_word_count, seed_review=True)
         if request.source == Source.EXTERNAL:
             return self._contact_result(seed_word_count, normalized, contact_names)
         if len(request.user_id.encode('utf-8')) > self.settings.max_user_id_bytes:

@@ -55,6 +55,10 @@ class Settings:
     history_bytes: int = 1048576
     mnemonic_context_tokens: int = 12
     partial_mnemonic_words: int = 6
+    # Ask the user to confirm a USER prompt when it holds this many consecutive BIP-39 words
+    # (12+ consecutive words are blocked outright). A count of words anywhere in the text
+    # fired on most long benign prompts, because the wordlist contains everyday English.
+    seed_review_min_run: int = 8
     mnemonic_language: str = "english"
     log_rotation_bytes: int = 10485760
     log_backups: int = 5

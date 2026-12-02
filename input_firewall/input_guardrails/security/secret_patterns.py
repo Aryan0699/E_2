@@ -20,7 +20,7 @@ PATTERNS = {
         r'|AKIA[A-Z0-9]{16}|xox[abposr]-[A-Za-z0-9-]{10,}|glpat-[A-Za-z0-9_-]{20}'
         r'|AIza[0-9A-Za-z_-]{35})(?![\w-])'),
     'EXTENDED_PRIVATE_KEY': re.compile(r'(?<![\w])[xyzuvt]prv[1-9A-HJ-NP-Za-km-z]{100,112}(?![\w])'),
-    'JWT_CREDENTIAL': re.compile(r'(?<![\w-])eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+(?![\w-])'),
+    'JWT_CREDENTIAL': re.compile(r'(?<![\w-])eyJ[A-Za-z0-9_-]+\.(?:eyJ[A-Za-z0-9_-]+\.?|[A-Za-z0-9_-]+\.)[A-Za-z0-9_-]*(?![\w-])'),
 }
 # "password: x", "my pass is x", "mera password hai x", "metamask passcode x".
 PASSWORD = re.compile(
@@ -47,7 +47,9 @@ ADDITIONAL_PATTERNS = (
         r'(?<![\w-])(?:sk_(?:live|test)_[A-Za-z0-9]{16,}|rk_(?:live|test)_[A-Za-z0-9]{16,}'
         r'|hf_[A-Za-z0-9]{30,}|npm_[A-Za-z0-9]{36}|pypi-AgEIcHlwaS5vcmc[A-Za-z0-9_-]{40,}'
         r'|SG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}|SK[0-9a-fA-F]{32}'
-        r'|ASIA[A-Z0-9]{16}|xapp-[A-Za-z0-9-]{10,})(?![\w-])')),
+        r'|ASIA[A-Z0-9]{16}|xapp-[A-Za-z0-9-]{10,}|\d{8,10}:AA[A-Za-z0-9_-]{30,40})(?![\w-])'
+        r'|https?://hooks\.slack\.com/(?:services|workflows|triggers)/[A-Za-z0-9/_-]{20,}'
+        r'|https?://(?:\w+\.)?discord(?:app)?\.com/api/webhooks/\d+/[A-Za-z0-9_-]{20,}')),
     ('AUTH_HEADER', re.compile(
         r'(?i)\b(?:authorization|auth)\s*[:=]\s*(?:bearer|basic|token)\s+[A-Za-z0-9._~+/=-]{12,}'
         r'|\bbearer\s+(?=[A-Za-z0-9._~+/=-]*\d)[A-Za-z0-9._~+/=-]{20,}'
@@ -61,9 +63,9 @@ ADDITIONAL_PATTERNS = (
     ('TWO_FACTOR_CODE', re.compile(
         r'(?i)otpauth://[^\s]+'
         r'|\b(?:2fa|two[\s-]?factor|authenticator|verification|security|one[\s-]?time)\s+'
-        r'(?:code|password|pin)s?\s*(?:is\b\s*|[:=]\s*)[A-Za-z0-9-]{4,}'
-        r'|\botp\s*(?:is\b\s*|[:=]\s*)[A-Za-z0-9-]{4,}'
-        r'|\b(?:backup|recovery)\s+codes?\b[^\n]{0,40}?(?:is\b|are\b|[:=])\s*[A-Za-z0-9][A-Za-z0-9 -]{4,}')),
+        r'(?:code|password|pin)s?\s*(?:is\b\s*|[:=]\s*)(?=[A-Za-z-]*\d)[A-Za-z0-9-]{4,}'
+        r'|\botp\s*(?:is\b\s*|[:=]\s*)(?=[A-Za-z-]*\d)[A-Za-z0-9-]{4,}'
+        r'|\b(?:backup|recovery)\s+codes?\b[^\n]{0,40}?(?:is\b|are\b|[:=])\s*(?=[A-Za-z -]*\d)[A-Za-z0-9][A-Za-z0-9 -]{4,}')),
     ('ASSIGNED_SECRET', re.compile(
         r'(?i)\b(?:pwd|passwd|client[_-]?secret|api[_-]?key|apikey|api[_-]?secret|access[_-]?key|'
         r'secret[_-]?key|auth[_-]?token|access[_-]?token|refresh[_-]?token|private[_-]?key|secret|token)'

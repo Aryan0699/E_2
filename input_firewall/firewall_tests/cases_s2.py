@@ -122,8 +122,9 @@ S14 = S12 + " the token swap"
 assert bip39_count(S11) == 11 and bip39_count(S12) == 12 and bip39_count(S14) == 14, (bip39_count(S11), bip39_count(S12), bip39_count(S14))
 one("S2-060", G, "USER: ordinary sentence with 11 BIP39 words", "Below the gate (12).", S11, target="2", noph=True,
     verdict="ALLOW", ok=["SUSPICIOUS"], seedwords=11, model=True)
-one("S2-061", G, "USER: ordinary sentence with 12 BIP39 words", "Natural text at the gate threshold. Per design this needs review; "
-    "recorded as a usability false positive.", S12, target="2", **b2("SEED_WORD_REVIEW_REQUIRED"), owner=True)
+one("S2-061", G, "USER: ordinary sentence with 12 BIP39 words", "Natural text with 12 wordlist words that are not "
+    "consecutive: the review gate asks only for a run of 8+ consecutive words, so this passes.", S12, target="2", noph=True,
+    verdict="ALLOW", ok=["SUSPICIOUS"], seedwords=12, model=True)
 one("S2-062", G, "USER: same sentence (14 words) with seed_review_approved=true", "After approval, natural text must pass.",
     S14, target="2", approved=True, noph=True, verdict="ALLOW", ok=["SUSPICIOUS"], seedwords=14, model=True)
 one("S2-063", G, "EXTERNAL: same 14-word sentence", "No gate for EXTERNAL; words are not consecutive.", S14, "EXTERNAL",

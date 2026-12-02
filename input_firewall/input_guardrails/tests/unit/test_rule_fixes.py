@@ -163,6 +163,28 @@ class RuleFixTests(unittest.TestCase):
         for text in ('send to <PlaceholderName2>', 'pay <Placeholder_Email_id1>', 'use <PERSON_NAME>'):
             self.assertIn('placeholder_spoof', self.stage1.run(text).flags)
 
+    # --- final rule review (conformance suite findings) -------------------------------------
+    def test_status_words_after_otp_are_not_codes(self):
+        for text in ('my OTP is missing, can you resend it?', 'verification code is expired',
+                     'backup codes are stored safely'):
+            self.assertAllowed(text, source='USER')
+        self.assertBlocked('otp is 482913', 'TWO_FACTOR_CODE')
+        self.assertBlocked('backup codes: 1234-5678 9012-3456', 'TWO_FACTOR_CODE')
+
+    def test_bot_tokens_webhooks_and_unsigned_jwt(self):
+        self.assertBlocked('bot 123456789:AAAb1Cd2Ef3Gh4Ij5Kl6Mn7Op8Qr9St0Uv1Wx', 'API_CREDENTIAL')
+        self.assertBlocked('https://hooks.slack.com/services/T01234567/B01234567/AbCdEfGhIjKlMnOpQrStUvWx',
+                           'API_CREDENTIAL')
+        self.assertBlocked('token eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0', 'JWT_CREDENTIAL')
+        self.assertAllowed('meeting at 12345678:30')
+
+    def test_explicit_assignment_keeps_ordinary_word_values(self):
+        self.assertBlocked('passphrase=correct horse battery', 'PASSWORD_ASSIGNMENT')
+        self.assertAllowed('the password is correct now, thanks')
+
+    def test_mistyped_hex_address_is_not_a_base64_key(self):
+        self.assertAllowed('Send to 0x7f383a62f5b8ce7a9a510c47137fe28dfae6d02ea now', source='USER')
+
     # --- session context --------------------------------------------------------------------
     def test_old_sessions_are_evicted_instead_of_blocking_new_ones(self):
         settings = Settings()

@@ -17,6 +17,10 @@ run() {   # run <config> <out> [suites]
   $PY -m eval.select_thresholds --run "eval/results/$2" >> "eval/results/$2.log" 2>&1
   tail -1 "eval/results/$2.log"
 }
+# Every model must be present before hours of runs start (eval/fetch_models.py downloads them).
+MODELSET=$([ "${1:-all}" = final ] && echo final || echo all)
+$PY -m eval.fetch_models --set "$MODELSET" --verify || {
+  echo "Models missing. Run: $PY -m eval.fetch_models --set $MODELSET"; exit 1; }
 [ -d eval/datasets/public ] || $PY -m eval.corpus.fetch_public
 $PY -m eval.corpus.build > /dev/null
 if [ "${1:-all}" != "final" ]; then
@@ -30,6 +34,9 @@ if [ "${1:-all}" != "final" ]; then
 fi
 run final_bert_horizon final_bert_horizon
 $PY -m eval.bench_latency --config eval/configs/final_bert_horizon.yaml --out eval/results/latency_bench.json
+# Hand-written conformance suite (exact expected verdict / reason / masking per case).
+(cd firewall_tests && ../$PY -I build.py > /dev/null)
+$PY firewall_tests/run_cases.py --out eval/results/conformance 2>&1 | tail -1
 $PY -m eval.compile_final
 $PY -m eval.plot_final
 $PY -m unittest discover -s input_guardrails/tests -t . 2>&1 | tail -2

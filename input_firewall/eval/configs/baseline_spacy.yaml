@@ -1,3 +1,5 @@
 # Current production pipeline: spaCy en_core_web_sm PERSON @0.85, Prompt Guard 2 86M.
 name: baseline_spacy
+# Named explicitly: the firewall default classifier is now Horizon, so this baseline must point at Prompt Guard 2.
+injection_model_path: data/models/llama-prompt-guard-2-86m
 ner: {backend: spacy, threshold: 0.85}

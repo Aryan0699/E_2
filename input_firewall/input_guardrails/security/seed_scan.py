@@ -72,6 +72,9 @@ class SeedScanner:
     def count(self, text: str) -> int:
         return sum(w is not None for w in self._stream(text)[2])
 
+    def longest_run(self, text: str) -> int:
+        return max((len(run) for run in self._runs(self._stream(text)[2])), default=0)
+
     def _valid(self, words) -> bool:
         return self._check(' '.join(words))
 

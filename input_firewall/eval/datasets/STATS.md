@@ -4,7 +4,7 @@
 |---|---|---:|---:|
 | A | benign | 253 | 347 |
 | B | benign | 34 | 52 |
-| C | benign | 22 | 23 |
+| C | benign | 24 | 24 |
 | C | secret | 83 | 122 |
 | D | benign | 253 | 335 |
 | E1 | injection | 113 | 156 |
@@ -16,4 +16,4 @@
 | F | robustness | 9 | 12 |
 | P | benign | 554 | 541 |
 | P | injection | 366 | 311 |
-| **total** | | 1871 | 2173 |
+| **total** | | 1873 | 2174 |

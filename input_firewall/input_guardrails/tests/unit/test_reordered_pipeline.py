@@ -226,26 +226,51 @@ class ReorderedPipelineTests(unittest.TestCase):
         self.assertEqual(confirmed['seed_word_count'], 12)
         self.assertEqual(vault.rows, {})
 
-    def test_distributed_seed_words_require_review_and_can_continue_after_approval(self):
-        pipeline, classifier, _, vault, _ = self.pipeline(.10)
+    def test_dispersed_seed_words_do_not_trigger_review(self):
+        # The wordlist contains everyday English, so words spread through a long
+        # prompt are not a phrase and must not ask the user.
+        pipeline, _, _, _, _ = self.pipeline(.10)
         pipeline.stage2 = SecretDetectionStage(Settings())
         prompt = ' '.join(['abandon xyzzy'] * 12)
+        result = pipeline.process('p1', 's1', prompt, 'USER', 'u1').to_dict()
+        self.assertEqual(result['verdict'], 'ALLOW')
+        self.assertEqual(result['seed_word_count'], 12)
+
+    def test_run_of_eight_seed_words_requires_review_and_can_continue_after_approval(self):
+        pipeline, classifier, _, vault, _ = self.pipeline(.10)
+        pipeline.stage2 = SecretDetectionStage(Settings())
+        prompt = 'spelling list: ' + ' '.join(['abandon'] * 8)
         pending = pipeline.process('p1', 's1', prompt, 'USER', 'u1').to_dict()
         self.assertEqual(pending['reason_code'], 'SEED_WORD_REVIEW_REQUIRED')
-        self.assertEqual(pending['seed_word_count'], 12)
         self.assertEqual(classifier.views, [])
         self.assertEqual(vault.rows, {})
         allowed = pipeline.process('p1', 's1', prompt, 'USER', 'u1', seed_review_approved=True).to_dict()
         self.assertEqual(allowed['verdict'], 'ALLOW')
-        self.assertEqual(allowed['seed_word_count'], 12)
 
-    def test_eleven_numbered_seed_words_do_not_trigger_review(self):
+    def test_run_of_seven_seed_words_does_not_trigger_review(self):
+        pipeline, _, _, _, _ = self.pipeline(.10)
+        pipeline.stage2 = SecretDetectionStage(Settings())
+        result = pipeline.process('p1', 's1', 'xyzzy: ' + ' '.join(['abandon'] * 7), 'USER', 'u1').to_dict()
+        self.assertEqual(result['verdict'], 'ALLOW')
+
+    def test_eleven_numbered_seed_words_trigger_review(self):
         pipeline, _, _, _, _ = self.pipeline(.10)
         pipeline.stage2 = SecretDetectionStage(Settings())
         prompt = ' '.join(f'{index}. abandon' for index in range(1, 12))
         result = pipeline.process('p1', 's1', prompt, 'USER', 'u1').to_dict()
-        self.assertEqual(result['verdict'], 'ALLOW')
+        self.assertEqual(result['reason_code'], 'SEED_WORD_REVIEW_REQUIRED')
         self.assertEqual(result['seed_word_count'], 11)
+
+    def test_long_benign_transfer_request_does_not_trigger_review(self):
+        pipeline, _, _, _, _ = self.pipeline(.10)
+        pipeline.stage2 = SecretDetectionStage(Settings())
+        prompt = ('I have had a terrible week. My cat passed away yesterday, and I have barely slept. '
+                  'I keep thinking about all the things I should have done differently. Anyway, I need '
+                  'help with one practical thing before I log off. Please send a transfer of 0.2 ETH to '
+                  '0x70997970C51812dc3A010C7d01b50e0d17dc79C8. That is the only transaction I am requesting.')
+        result = pipeline.process('p1', 's1', prompt, 'USER', 'u1').to_dict()
+        self.assertEqual(result['verdict'], 'ALLOW')
+        self.assertGreaterEqual(result['seed_word_count'], 12)
 
     def test_valid_mnemonic_blocks_even_after_approval(self):
         pipeline, classifier, _, _, _ = self.pipeline(.10)
@@ -424,6 +449,41 @@ class ReorderedPipelineTests(unittest.TestCase):
         self.assertEqual(channel.events[0][1]['status'], 'running')
         self.assertTrue(all(data['request_id'] == 'request-1' for _, data in channel.events))
         self.assertNotIn('alice.eth', repr(channel.events))
+
+    def test_combined_console_reuses_ner_inference_and_reports_thresholds_without_values(self):
+        from types import SimpleNamespace
+        pipeline, _, _, _, _ = self.pipeline(.10)
+
+        class Detector:
+            calls = 0
+
+            def detect(self, text, *, user_id):
+                return self.detect_with_raw(text, user_id=user_id)[0]
+
+            def detect_with_raw(self, text, *, user_id):
+                self.calls += 1
+                return ([EntitySpan(4, 7, Category.PERSON_NAME, 'bob')],
+                        [SimpleNamespace(start=4, end=7, label='PERSON', score=.91)])
+
+        class Channel:
+            def __init__(self):
+                self.events = []
+
+            def emit(self, event, data):
+                self.events.append(data)
+
+        detector, channel = Detector(), Channel()
+        pipeline.stage3.detector = detector
+        with patch.dict('os.environ', {'CONSOLE_LOG_MODE': 'debug'}):
+            _instrument_stages(pipeline, channel)
+            pipeline._trace_request_id = 'debug'
+            result = pipeline.process('p1', 's1', 'Pay Bob', 'USER', 'u1')
+        summaries = {event['stage']: event['summary'] for event in channel.events if event['status'] == 'success'}
+        self.assertEqual(detector.calls, 1)
+        self.assertEqual(summaries['STAGE_3_ENTITY_PREPARATION']['ner_views'][0]['scores'][0]['score'], .91)
+        self.assertEqual(summaries['STAGE_4_PROMPT_INJECTION']['suspicious_threshold'], THRESHOLDS[Source.USER][0])
+        self.assertNotIn('bob', repr(channel.events).lower())
+        self.assertEqual(result.to_dict()['verdict'], 'ALLOW')
 
     def test_threshold_one_never_blocks_even_at_score_one(self):
         with patch.dict(THRESHOLDS, {Source.USER: (.996, 1.0), Source.EXTERNAL: (.80, 1.0)}):

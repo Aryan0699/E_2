@@ -94,7 +94,7 @@ class GuardrailPipeline:
             flags.update(secret.flags)
             if secret.stop or secret.detected:
                 raise GuardrailError(secret.reason_code)
-            if request.source == Source.USER and seed_word_count >= 12 and not seed_review_approved:
+            if secret.seed_review and not seed_review_approved:
                 raise GuardrailError('SEED_WORD_REVIEW_REQUIRED')
             check_deadline()
 

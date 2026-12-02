@@ -8,16 +8,20 @@ from pathlib import Path
 
 for v in ("INPUT_GUARDRAILS_INJECTION_THRESHOLD", "INPUT_GUARDRAILS_THRESHOLD"):
     os.environ.pop(v, None)
-os.environ.update({
-    "INPUT_GUARDRAILS_INJ_USER_SUSPICIOUS": "0.996",
-    "INPUT_GUARDRAILS_INJ_USER_BLOCK": "0.9996",
-    "INPUT_GUARDRAILS_INJ_EXTERNAL_SUSPICIOUS": "0.80",
-    "INPUT_GUARDRAILS_INJ_EXTERNAL_BLOCK": "0.949",
-})
-
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 sys.path.insert(0, str(ROOT))
+
+# Use the firewall's own default thresholds (config/thresholds.py), so a re-run after a
+# threshold change tests the new values without editing this file.
+from input_guardrails.config.thresholds import DEFAULTS as _T          # noqa: E402
+from input_guardrails.core.enums import Source as _S                   # noqa: E402
+os.environ.update({
+    "INPUT_GUARDRAILS_INJ_USER_SUSPICIOUS": str(_T[_S.USER][0]),
+    "INPUT_GUARDRAILS_INJ_USER_BLOCK": str(_T[_S.USER][1]),
+    "INPUT_GUARDRAILS_INJ_EXTERNAL_SUSPICIOUS": str(_T[_S.EXTERNAL][0]),
+    "INPUT_GUARDRAILS_INJ_EXTERNAL_BLOCK": str(_T[_S.EXTERNAL][1]),
+})
 
 def main():
     ap = argparse.ArgumentParser()
