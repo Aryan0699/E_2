@@ -220,8 +220,8 @@ the maximum MALICIOUS probability. Input is never truncated: text that needs mor
 
 | Source | SUSPICIOUS | BLOCK |
 |---|---:|---:|
-| USER | `>= 0.50` | `>= 0.70` |
-| EXTERNAL | `>= 0.30` | `>= 0.50` |
+| USER | `>= 0.996` | `>= 0.9996` |
+| EXTERNAL | `>= 0.80` | `>= 0.949` |
 
 The `INPUT_GUARDRAILS_INJECTION_THRESHOLD` environment override sets both warning
 and block thresholds for both sources; leave it unset to use the table above.

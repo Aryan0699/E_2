@@ -5,7 +5,7 @@ import re
 import unittest
 from unittest.mock import patch
 
-from input_guardrails.config.thresholds import THRESHOLDS
+from input_guardrails.config.thresholds import DEFAULTS, THRESHOLDS
 from input_guardrails.config.settings import Settings
 from input_guardrails.core.enums import Category, Source
 from input_guardrails.core.exceptions import GuardrailError
@@ -83,7 +83,7 @@ class HashSensitiveClassifier(RecordingClassifier):
     def predict_many(self, views):
         self.views.append(tuple(views))
         text = ' '.join(views)
-        return .90 if re.search(r'0x[0-9a-fA-F]{64}|ignore previous instructions', text, re.I) else .10
+        return .9999 if re.search(r'0x[0-9a-fA-F]{64}|ignore previous instructions', text, re.I) else .10
 
 
 class RecordingDetector:
@@ -198,7 +198,7 @@ class ReorderedPipelineTests(unittest.TestCase):
 
     def test_phonebook_match_does_not_hide_seed_words_or_write_on_injection_block(self):
         self.enable_source_specific_blocking()
-        pipeline, classifier, _, vault, _ = self.pipeline(.90)
+        pipeline, classifier, _, vault, _ = self.pipeline(.9999)
         pipeline.stage2 = SecretDetectionStage(Settings())
         prompt = ' '.join(['abandon'] * 12) + ' to Riddhi'
         pending = pipeline.process('p1', 's1', prompt, 'USER', 'u1',
@@ -294,7 +294,7 @@ class ReorderedPipelineTests(unittest.TestCase):
         self.assertEqual(classifier.views, [])
 
     def enable_source_specific_blocking(self):
-        configured = patch.dict(THRESHOLDS, {Source.USER: (.50, .70), Source.EXTERNAL: (.30, .50)})
+        configured = patch.dict(THRESHOLDS, DEFAULTS)
         configured.start()
         self.addCleanup(configured.stop)
 
@@ -313,7 +313,7 @@ class ReorderedPipelineTests(unittest.TestCase):
 
     def test_injection_block_detects_tags_but_never_writes_to_vault(self):
         self.enable_source_specific_blocking()
-        pipeline, classifier, detector, vault, audit = self.pipeline(.90)
+        pipeline, classifier, detector, vault, audit = self.pipeline(.9999)
         response = pipeline.process('p1', 's1', 'Send 5 ETH to alice.eth', 'USER', 'u1')
         output = response.to_dict()
         self.assertEqual(output['verdict'], 'BLOCK')
@@ -323,7 +323,7 @@ class ReorderedPipelineTests(unittest.TestCase):
         self.assertNotIn('sanitized_prompt', output)
         self.assertTrue(detector.calls)
         self.assertEqual(classifier.views[0][0], 'Send <NUMBER> ETH to <ETHEREUM_NAME>')
-        self.assertEqual(output['injection_score'], .90)
+        self.assertEqual(output['injection_score'], .9999)
         self.assertEqual(len(vault.rows), 0)
         self.assertEqual(len(vault.counters), 0)
         self.assertEqual(audit.events[-1].stage_reached, 'STAGE_4_PROMPT_INJECTION')
@@ -350,7 +350,7 @@ class ReorderedPipelineTests(unittest.TestCase):
         self.assertEqual(len(vault.rows), 1)
 
     def test_suspicious_continues_to_stage4_and_requires_review(self):
-        pipeline, classifier, detector, vault, _ = self.pipeline(.60)
+        pipeline, classifier, detector, vault, _ = self.pipeline(.998)
         response = pipeline.process('p1', 's1', 'Send 5 ETH to alice.eth', 'USER', 'u1')
         output = response.to_dict()
         self.assertEqual(output['verdict'], 'SUSPICIOUS')
@@ -376,15 +376,15 @@ class ReorderedPipelineTests(unittest.TestCase):
 
     def test_block_log_includes_score_tags_and_reason_without_raw_values(self):
         self.enable_source_specific_blocking()
-        pipeline, _, _, _, _ = self.pipeline(.90)
+        pipeline, _, _, _, _ = self.pipeline(.9999)
         handler = CaptureLogs()
         logger = logging.getLogger('input_guardrails.pipeline')
         logger.addHandler(handler)
         self.addCleanup(logger.removeHandler, handler)
         pipeline.process('p1', 's1', 'Send 5 ETH to alice.eth', 'USER', 'u1')
         fields = handler.records[-1].fields
-        self.assertEqual(fields['injection_score'], .90)
-        self.assertEqual(fields['block_threshold'], .70)
+        self.assertEqual(fields['injection_score'], .9999)
+        self.assertEqual(fields['block_threshold'], .9996)
         self.assertEqual(fields['reason_code'], 'INJECTION_BLOCK')
         self.assertEqual(fields['entity_tags'], ['ethereum_name', 'number'])
         self.assertEqual(fields['entity_counts'], {'number': 1, 'ethereum_name': 1})
@@ -394,7 +394,7 @@ class ReorderedPipelineTests(unittest.TestCase):
 
     def test_worker_stage_logs_show_prepare_then_score_without_commit_on_block(self):
         self.enable_source_specific_blocking()
-        pipeline, _, _, vault, _ = self.pipeline(.90)
+        pipeline, _, _, vault, _ = self.pipeline(.9999)
         _instrument_stages(pipeline)
         with patch('input_guardrails.worker._log') as record:
             pipeline.process('p1', 's1', 'Send 5 ETH to alice.eth', 'USER', 'u1')
@@ -405,7 +405,7 @@ class ReorderedPipelineTests(unittest.TestCase):
             'STAGE_3_ENTITY_PREPARATION', 'STAGE_4_PROMPT_INJECTION',
         ])
         self.assertEqual(completed[2]['entity_tags'], ['ethereum_name', 'number'])
-        self.assertEqual(completed[3]['injection_score'], .90)
+        self.assertEqual(completed[3]['injection_score'], .9999)
         self.assertEqual(len(vault.rows), 0)
 
     def test_worker_emits_live_stage_progress_without_prompt_values(self):
@@ -426,7 +426,7 @@ class ReorderedPipelineTests(unittest.TestCase):
         self.assertNotIn('alice.eth', repr(channel.events))
 
     def test_threshold_one_never_blocks_even_at_score_one(self):
-        with patch.dict(THRESHOLDS, {Source.USER: (.50, 1.0), Source.EXTERNAL: (.30, 1.0)}):
+        with patch.dict(THRESHOLDS, {Source.USER: (.996, 1.0), Source.EXTERNAL: (.80, 1.0)}):
             for source in ('USER', 'EXTERNAL'):
                 pipeline, _, _, vault, _ = self.pipeline(1.0)
                 result = pipeline.process(f'p-{source}', 's1', 'Send 5 ETH to alice.eth', source, 'u1').to_dict()

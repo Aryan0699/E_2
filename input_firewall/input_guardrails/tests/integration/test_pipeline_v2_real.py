@@ -1,4 +1,4 @@
-"""Real Prompt Guard 2 + detector + SQLCipher reordered-pipeline checks."""
+"""Real classifier, entity detector and SQLCipher reordered-pipeline checks."""
 from dataclasses import replace
 from pathlib import Path
 import tempfile
@@ -8,6 +8,8 @@ from input_guardrails.adapters.entity_detector.presidio_detector import Presidio
 from input_guardrails.adapters.injection_classifier.prompt_guard_classifier import PromptGuardClassifier
 from input_guardrails.adapters.storage.sqlite_vault import SQLiteVault
 from input_guardrails.config.settings import Settings
+from input_guardrails.config.thresholds import THRESHOLDS
+from input_guardrails.core.enums import Source
 from input_guardrails.core.pipeline import GuardrailPipeline
 
 
@@ -95,9 +97,10 @@ class RealReorderedPipelineTests(unittest.TestCase):
         after = self.vault._connection.execute('SELECT count(*) FROM placeholders').fetchone()[0]
         score = result['injection_score']
         self.assertIsInstance(score, float)
-        self.assertEqual(result['verdict'], 'BLOCK' if score >= 0.50 else
-                         'SUSPICIOUS' if score >= 0.30 else 'ALLOW')
-        self.assertEqual(result.get('reason_code') == 'INJECTION_BLOCK', score >= 0.50)
+        suspicious, block = THRESHOLDS[Source.EXTERNAL]
+        self.assertEqual(result['verdict'], 'BLOCK' if score >= block else
+                         'SUSPICIOUS' if score >= suspicious else 'ALLOW')
+        self.assertEqual(result.get('reason_code') == 'INJECTION_BLOCK', score >= block)
         self.assertEqual(after, before)
 
 

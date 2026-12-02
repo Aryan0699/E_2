@@ -260,8 +260,8 @@ are allocated only after the model accepts the prompt.
 Thresholds:
 
 ```text
-USER:     suspicious 0.50, block 0.70
-EXTERNAL: suspicious 0.30, block 0.50
+USER:     suspicious 0.996, block 0.9996
+EXTERNAL: suspicious 0.80, block 0.949
 ```
 
 When a blocking threshold below `1.0` is configured, BLOCK raises

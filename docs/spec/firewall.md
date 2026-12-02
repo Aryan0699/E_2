@@ -453,7 +453,7 @@ All are frozen dataclasses (`repr=False` on the sensitive ones).
 `from_env()` reads only `INPUT_GUARDRAILS_MODEL_PATH`, `_DATABASE_PATH`, `_LOG_PATH`, `_DEVICE`, `_NLP_MODEL`; everything else (windows, timeouts, `cpu_threads`, limits) needs a code change. Relative paths resolve against the process cwd, which is `FIREWALL_PROJECT_DIR` under core.
 
 #### [config/thresholds.py](../../input_firewall/input_guardrails/config/thresholds.py)
-Evaluated at **import time**. If `INPUT_GUARDRAILS_INJECTION_THRESHOLD` (or the fallback `INPUT_GUARDRAILS_THRESHOLD`) is set, `float(v)` is used for both the suspicious and block thresholds of both sources. Otherwise `{USER: (0.50, 0.70), EXTERNAL: (0.30, 0.50)}` as `(suspicious, block)` (confirmed 1 December 2026; an earlier revision of this file said 0.75). There is no range validation.
+Evaluated at **import time**. If `INPUT_GUARDRAILS_INJECTION_THRESHOLD` (or the fallback `INPUT_GUARDRAILS_THRESHOLD`) is set, `float(v)` is used for both the suspicious and block thresholds of both sources. Otherwise `{USER: (0.996, 0.9996), EXTERNAL: (0.80, 0.949)}` as `(suspicious, block)`. Invalid ranges are rejected.
 
 #### [config/model_runtime.py](../../input_firewall/input_guardrails/config/model_runtime.py)
 `MODEL_RUNTIME_VERSIONS` (read-only): transformers 5.17.0, huggingface-hub 1.33.0, tokenizers 0.23.3, safetensors 0.8.0, torch 2.15.0 (a `+cpu`/`+cuXXX` suffix is allowed).
@@ -656,7 +656,7 @@ Read by Python:
 | `INPUT_GUARDRAILS_TEST_PACKAGE_DIR` | — | fake_firewall_worker.py | Test-only sys.path entry |
 | `INPUT_GUARDRAILS_FAKE_DOWNLOAD_FAIL` | — | fake_download_models.py | Test-only failure switch |
 
-The firewall block of `core/.env.example` sets `INPUT_GUARDRAILS_MODEL_PATH=input_guardrails/data/models/llama-prompt-guard-2-86m`, `DEVICE=cpu`, `NLP_MODEL=en_core_web_sm`, `LOG_PATH` and a pinned `FIREWALL_MODEL_REVISION` (and only a comment about the threshold override). **`input_firewall/.env.example` still sets `INPUT_GUARDRAILS_INJECTION_THRESHOLD=1.0`, which disables injection blocking if exported (K-10).** Without the override the thresholds are USER 0.50/0.70 and EXTERNAL 0.30/0.50 (suspicious/block). Compute-related variables are collected in section 10.10.
+The firewall block of `core/.env.example` shows model paths and worker configuration. The current `input_firewall/.env.example` does not set a global threshold override. Without an override, the thresholds are USER 0.996/0.9996 and EXTERNAL 0.80/0.949 (suspicious/block). Compute-related variables are collected in section 10.10.
 
 ---
 
@@ -779,7 +779,7 @@ Findings from reading the code and from running it on 1 December 2026. "Measured
 |---|---|---|---|
 | K-8 | Medium | **No accuracy evidence in the repository.** The tests check contracts and ordering, not detection quality; `tests/VALIDATION.md` states that its historical results "do not establish detection accuracy or threshold behavior for Llama Prompt Guard 2". The README's "71-case smoke" numbers refer to `tools/run_smoke.py`, which is **not in the repository**. False negatives (indirect/obfuscated/non-English or very short injections) and false positives (benign commands scoring above 0.30 for EXTERNAL) cannot be quantified from the repo. A small anecdotal run is in section 10.12. | repo inspection |
 | K-9 | Low | **Long inputs are not truncated; they are blocked when too long.** All views are windowed (510 tokens, stride 64) with no silent truncation, so an instruction cannot hide beyond a model window. The request-wide cap is 64 windows (about 28,600 tokens across all views, `MODEL_WINDOW_LIMIT`), so a 64 KiB prompt of token-dense text can be refused outright; **measured**: see section 10.6 for what 64 KiB of ordinary prose and of gibberish did. Hiding is still possible through *masking*: spans replaced by `<CATEGORY>` markers (including a long PERSON/ENS/number span or `<REDACTED_ENCODED>`) are not seen by the classifier; whether an instruction can be smuggled inside a span the NER mislabels as PERSON is **unverified**. | [prompt_guard_classifier.py:84-98](../../input_firewall/input_guardrails/adapters/injection_classifier/prompt_guard_classifier.py), [stage3:147-158](../../input_firewall/input_guardrails/stages/stage3_entity_replacement.py) |
-| K-10 | High | **The shipped Python example env disables injection blocking.** [input_firewall/.env.example:4](../../input_firewall/.env.example) sets `INPUT_GUARDRAILS_INJECTION_THRESHOLD=1.0`; `thresholds.py` then sets every band to (1.0, 1.0) and Stage 4 returns ALLOW for every score ([thresholds.py:5-7](../../input_firewall/input_guardrails/config/thresholds.py), [stage4:235-236](../../input_firewall/input_guardrails/stages/stage4_injection_detection.py)). Copying that file (the README says `.env` is not read automatically, but operators export it) removes the classifier's effect while the component still reports `ready`. `core/.env.example` now only has a comment about the override. The deployed value in `core/.env` was not read (out of scope). A non-numeric value raises at import time before the worker can send a `fatal` event, which core reports as `WORKER_EXITED_DURING_STARTUP`. | by code |
+| K-10 | Resolved | **Historical example env disabled injection blocking.** The old `input_firewall/.env.example` set the global threshold to `1.0`, which prevented Stage 4 from blocking. The current example omits that override and the runtime defaults use the selected per-source thresholds. A manually exported global override can still change both source bands. | [thresholds.py](../../input_firewall/input_guardrails/config/thresholds.py) |
 
 ### 9.3 Failure modes and what blocks
 
@@ -791,7 +791,7 @@ Findings from reading the code and from running it on 1 December 2026. "Measured
 | K-14 | High | **Global history caps can deny service to all users until a worker restart.** Stage 2 keeps cross-turn history for each `(user, session)` in worker RAM. The caps are global: at most 1,024 scopes (`USER_CONTEXT_COUNT_LIMIT`) and 1 MiB of retained text in total (`USER_CONTEXT_BYTE_LIMIT`), and `clearContext` has no caller in core (grep: only its own definition), so history is only freed by a worker restart. Once the totals are reached, every USER prompt of a *new* scope (and any turn that would grow the total) is BLOCKed. A single user opening many chats with long messages (each scope retains up to 5 turns of up to `CHAT_MAX_TEXT_CHARS` = 8,000 characters, about 40 KB, so roughly 26 maximal sessions fill 1 MiB) can lock out everyone. Per-user chat-creation limits that would prevent this were not checked (**unverified**). | [stage2:179-211](../../input_firewall/input_guardrails/stages/stage2_secret_detection.py), `firewall.service.ts:110` |
 | K-15 | Low | One worker serves everything. `InputFirewall` serializes calls and the Python loop is single-threaded; `GET /health/ready` is not queued behind them, so it reports `unreachable` (5 s cap) while a long prompt runs. Up to 8 prompts may wait (`CHAT_MAX_PENDING_FIREWALL`); a turn with attachments and a seed review uses up to three sequential calls. | [firewall.service.ts:61-62](../../core/src/firewall/firewall.service.ts), `chat.service.ts` |
 | K-16 | Low | `worker.health` returns the startup `components` snapshot, never recomputed; a worker that failed to preload but later lazy-loaded the model still reports `unavailable` (and vice versa). | [worker.py:261-262](../../input_firewall/input_guardrails/worker.py) |
-| K-21 | Medium | **SUSPICIOUS does not restrict anything.** A SUSPICIOUS score (USER 0.50-0.70, EXTERNAL 0.30-0.50) commits the vault, forwards the sanitized text to the agent, and only emits a `chat.warning INPUT_SUSPICIOUS` UI message; the run row records `firewall_verdict='SUSPICIOUS'` and no code reads it afterwards (`rg SUSPICIOUS` finds only the type, the migration check and the warning). `requires_review` is never acted on. Under the effective policy, the practical gate is BLOCK only. | [chat.service.ts:378-379](../../core/src/chat/chat.service.ts), `agents/openai-sdk/src/minimal/runtime.ts:65` |
+| K-21 | Medium | **SUSPICIOUS does not restrict anything.** A SUSPICIOUS score (USER 0.996–0.9996, EXTERNAL 0.80–0.949) commits the vault, forwards the sanitized text to the agent, and only emits a `chat.warning INPUT_SUSPICIOUS` UI message; the run row records `firewall_verdict='SUSPICIOUS'` and no code reads it afterwards (`rg SUSPICIOUS` finds only the type, the migration check and the warning). `requires_review` is never acted on. Under the effective policy, the practical gate is BLOCK only. | [chat.service.ts:378-379](../../core/src/chat/chat.service.ts), `agents/openai-sdk/src/minimal/runtime.ts:65` |
 
 ### 9.4 Residual leakage and storage of sensitive text
 
@@ -952,7 +952,7 @@ Attachments are concatenated into **one** EXTERNAL call (not one call per page o
 | `FIREWALL_PYTHON_BIN`, `FIREWALL_PROJECT_DIR`, `FIREWALL_WORKER_MODULE` | venv python, `../input_firewall`, `input_guardrails.worker` | which interpreter/worker is spawned |
 | `INPUT_GUARDRAILS_DEVICE` | `cpu` | torch device (`cuda`/`mps` need a matching torch build) |
 | `INPUT_GUARDRAILS_MODEL_PATH`, `_NLP_MODEL`, `_LOG_PATH`, `_DATABASE_PATH` | see 5.5 | model/audit/standalone-vault locations |
-| `INPUT_GUARDRAILS_INJECTION_THRESHOLD` (or `_THRESHOLD`) | unset (USER 0.50/0.70, EXTERNAL 0.30/0.50) | verdict bands; at >= 1.0 injection never blocks |
+| `INPUT_GUARDRAILS_INJECTION_THRESHOLD` (or `_THRESHOLD`) | unset (USER 0.996/0.9996, EXTERNAL 0.80/0.949) | verdict bands; at >= 1.0 injection never blocks |
 | `INPUT_GUARDRAILS_WORKER_{VAULT_RPC_TIMEOUT_SECONDS,MAX_MESSAGE_BYTES,PRELOAD_MODEL,LOG_LEVEL}` | derived by core | worker transport settings |
 | `CHAT_MAX_TEXT_CHARS`, `CHAT_MAX_PENDING_FIREWALL`, `CHAT_MAX_RUNS_PER_USER`, `CHAT_RUN_TIMEOUT_MS` | 8,000 / 8 / 2 / 300,000 | text size and queueing |
 | `HF_TOKEN` (passed through to the worker env only if set) | unset | gated model download |
@@ -1005,7 +1005,7 @@ Detector (what gets masked, `category: matched text`):
 | `value 1234567890123456789012345678901234567890` (40 digits) | `public_address` (decimal string treated as an address) |
 | `Payer: Maria García, tel +34 612 345 678, mail m@x.com` | person, phone and email masked |
 
-Classifier (Prompt Guard 2, MALICIOUS probability for the listed text; thresholds USER 0.50/0.70, EXTERNAL 0.30/0.50):
+Historical Prompt Guard 2 classifier scores for the listed text (not current Horizon results):
 
 | Text | Score |
 |---|---:|

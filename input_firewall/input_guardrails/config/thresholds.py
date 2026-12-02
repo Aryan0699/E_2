@@ -9,7 +9,7 @@ import math
 import os
 from input_guardrails.core.enums import Source
 
-DEFAULTS = {Source.USER: (0.50, 0.70), Source.EXTERNAL: (0.30, 0.50)}
+DEFAULTS = {Source.USER: (0.996, 0.9996), Source.EXTERNAL: (0.80, 0.949)}
 
 
 def load_thresholds(env=os.environ) -> dict:

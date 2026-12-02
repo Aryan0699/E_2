@@ -106,7 +106,7 @@ class Config(unittest.TestCase):
         self.assertEqual(t[Source.EXTERNAL], (0.2, 0.4))
         with self.assertRaises(ValueError):
             load_thresholds({"INPUT_GUARDRAILS_INJ_USER_SUSPICIOUS": "0.9",
-                             "INPUT_GUARDRAILS_INJ_USER_BLOCK": "0.5"})
+                             "INPUT_GUARDRAILS_INJ_USER_BLOCK": "0.4"})
 
     def test_invalid_backend_rejected(self):
         with self.assertRaises(ValueError):
