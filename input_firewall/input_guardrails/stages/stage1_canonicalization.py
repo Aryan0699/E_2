@@ -130,8 +130,7 @@ class CanonicalizationStage:
             ('html', re.compile(r'(?:&(?:#\d+|#x[0-9a-fA-F]+|[A-Za-z]+);)+')),
         ]
         for current, start, end, depth, nested in queue:
-            if depth >= s.decode_depth:
-                continue
+            probe = depth >= s.decode_depth
             for encoding, pattern in patterns:
                 for match in pattern.finditer(current):
                     candidate = match.group()
@@ -167,6 +166,8 @@ class CanonicalizationStage:
                     # are a smuggled payload, rejected just below, not binary noise.
                     if sum(c.isprintable() or c in '\n\r\t' or hidden(c) for c in decoded) / len(decoded) < s.printable_ratio:
                         continue
+                    if probe:
+                        raise GuardrailError('DECODE_DEPTH_EXCEEDED')
                     used += len(decoded.encode('utf-8'))
                     if used > budget:
                         raise LimitExceeded('DECODE_BYTE_LIMIT')

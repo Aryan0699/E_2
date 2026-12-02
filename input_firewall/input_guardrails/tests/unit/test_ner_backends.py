@@ -37,10 +37,10 @@ def detect(items, text, **settings):
 class MappingRules(unittest.TestCase):
     def test_threshold_applies_to_model_spans(self):
         text = "pay Rahul now"
-        self.assertIn((Category.PERSON_NAME, "Rahul"), detect([("Rahul", "PERSON", .9)], text))
-        self.assertEqual(detect([("Rahul", "PERSON", .5)], text), [])
+        self.assertIn((Category.PERSON_NAME, "Rahul"), detect([("Rahul", "PERSON", .5)], text))
+        self.assertEqual(detect([("Rahul", "PERSON", .44)], text), [])
         self.assertIn((Category.PERSON_NAME, "Rahul"),
-                      detect([("Rahul", "PERSON", .5)], text, person_threshold=.4))
+                      detect([("Rahul", "PERSON", .44)], text, person_threshold=.4))
 
     def test_non_person_allowlist_only_filters_person_spans(self):
         text = "ask ether@domainx.com about Uniswap"
@@ -50,9 +50,14 @@ class MappingRules(unittest.TestCase):
         self.assertNotIn((Category.PERSON_NAME, "Uniswap"), found)
 
     def test_unmapped_labels_are_not_masked(self):
+        text = "my reference is REF2026Q4 ok"
+        found = detect([("REF2026Q4", "IBAN", .99)], text)
+        self.assertFalse(any("REF2026Q4" in val for _, val in found))
+
+    def test_valid_iban_is_masked_by_deterministic_check(self):
         text = "my IBAN is GB33BUKB20201555555555 ok"
-        found = detect([("GB33BUKB20201555555555", "IBAN", .99)], text)
-        self.assertFalse(any(cat is not Category.NUMBER and "GB33" in val for cat, val in found))
+        found = detect([], text)
+        self.assertIn((Category.UNCLASSIFIED_VALUE, "GB33BUKB20201555555555"), found)
 
     def test_ambiguous_names_need_the_stricter_threshold(self):
         text = "send to Mark today"
@@ -85,8 +90,10 @@ class Chunking(unittest.TestCase):
 
 
 class Config(unittest.TestCase):
-    def test_defaults_unchanged(self):
-        self.assertEqual(Settings().ner_backend, "spacy")
+    def test_selected_model_defaults(self):
+        self.assertEqual(Settings().ner_backend, "hf_token")
+        self.assertEqual(Settings().person_threshold, .45)
+        self.assertEqual(Settings().model_repository, "Horizon-Labs/prompt-injection-guard-base")
         self.assertEqual(load_thresholds({}), DEFAULTS)
 
     def test_per_source_threshold_overrides(self):

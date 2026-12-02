@@ -8,8 +8,8 @@ ROOT = Path(__file__).resolve().parents[1]
 
 @dataclass(frozen=True)
 class Settings:
-    model_repository: str = "meta-llama/Llama-Prompt-Guard-2-86M"
-    model_path: Path = ROOT / "data/models/llama-prompt-guard-2-86m"
+    model_repository: str = "Horizon-Labs/prompt-injection-guard-base"
+    model_path: Path = ROOT / "data/models/horizon"
     device: str = "cpu"
     model_window_tokens: int = 512
     model_overlap_tokens: int = 64
@@ -21,13 +21,13 @@ class Settings:
     nlp_model: str = "en_core_web_sm"
     language: str = "en"
     phone_region: str = "IN"
-    person_threshold: float = 0.85
+    person_threshold: float = 0.45
     ambiguous_person_threshold: float = 0.95
     ambiguous_names: tuple[str, ...] = ("mark", "grace", "will")
     ens_suffixes: tuple[str, ...] = ("eth",)
-    # Stage-3 NER backend: spacy (default, Presidio + nlp_model) | hf_token | gliner.
+    # Stage-3 NER backend: Gravitee BERT by default; spacy and gliner remain available.
     # person_threshold is the score cut-off for every mapped NER label.
-    ner_backend: str = "spacy"
+    ner_backend: str = "hf_token"
     ner_model_path: Path = ROOT / "data/models/gravitee-bert-small-pii"
     ner_labels: tuple[str, ...] = ("name", "first_name", "last_name", "email", "phone_number",
                                    "street_address", "date_of_birth", "iban", "credit_card_number",

@@ -13,15 +13,18 @@ from input_guardrails.core.exceptions import DependencyUnavailable, GuardrailErr
 from input_guardrails.core.types import Canonicalized, ContactMatch, Request, SecretResult
 from input_guardrails.security.secret_patterns import (
     RECOVERY, HEX_KEY, PRIVATE_CONTEXT, TX_CONTEXT, PATTERNS, PASSWORD, CREDENTIAL_LABEL,
-    CONFUSABLES, camel_split, strong_secret,
+    ADDITIONAL_PATTERNS, PLACEHOLDER_SPOOF, NOT_SECRET_VALUE, CONFUSABLES, camel_split, strong_secret,
 )
+from input_guardrails.security.crypto_checks import b58decode, is_wif
+from input_guardrails.security.seed_scan import SeedScanner
 
 # Characters allowed between two words of a phrase: whitespace and list punctuation
 # (comma, hyphen, slash, pipe, plus, quotes, brackets, a sentence stop), plus an
 # optional "3." / "3)" numbering. Letters never bridge two words.
-GAP = re.compile(r'[\s,\-/|+"\'\[\].;:]*(?:\d{1,2}[.)][\s,\-/|+"\'\[\].;:]*)?')
 HEX_CHUNK = re.compile(r'(?<![\w])(?:0[xX])?[0-9a-fA-F]{4,}(?![\w])')
 B64_KEY = re.compile(r'(?<![\w+/=-])[A-Za-z0-9+/_-]{42,44}={0,2}(?![\w+/=-])')
+WIF_CANDIDATE = re.compile(r'(?<![A-Za-z0-9])[5KL][1-9A-HJ-NP-Za-km-z]{50,51}(?![A-Za-z0-9])')
+BASE58_CANDIDATE = re.compile(r'(?<![A-Za-z0-9])[1-9A-HJ-NP-Za-km-z]{43,90}(?![A-Za-z0-9])')
 MAX_JSON_STARTS = 256
 
 
@@ -43,6 +46,7 @@ class SecretDetectionStage:
         except ImportError:
             raise DependencyUnavailable('ETH_KEYS_UNAVAILABLE') from None
         self._words = frozenset(self._mnemonic.wordlist)
+        self._seed = SeedScanner(self._mnemonic.wordlist, self._mnemonic.check)
         # Least-recently-used first; the oldest idle session is evicted when full.
         self._history: OrderedDict[tuple[str, str], deque[str]] = OrderedDict()
         self._bytes = 0
@@ -50,44 +54,21 @@ class SecretDetectionStage:
         self._closed = False
 
     def _phrase(self, text: str) -> str | None:
-        # Homoglyphs (Cyrillic 'а' for Latin 'a') map one-to-one, so offsets are unchanged.
-        text = text.translate(CONFUSABLES)
-        tokens = list(re.finditer(r'\b[a-z]+\b', text.lower()))
-        for length in (12, 15, 18, 21, 24):
-            for i in range(len(tokens) - length + 1):
-                run = tokens[i:i + length]
-                # Do not bridge unrelated sentences or arbitrary non-word content.
-                if any(not GAP.fullmatch(text[a.end():b.start()])
-                       for a, b in zip(run, run[1:])):
-                    continue
-                phrase = [t.group() for t in run]
-                if all(w in self._words for w in phrase) and self._mnemonic.check(' '.join(phrase)):
-                    return 'VALID_BIP39'
-        for indicator in RECOVERY.finditer(text):
-            before = [t for t in tokens if t.end() <= indicator.start()][-self.settings.mnemonic_context_tokens:]
-            after = [t for t in tokens if t.start() >= indicator.end()][:self.settings.mnemonic_context_tokens]
-            for context in (before, after):
-                run = 0
-                last = None
-                for token in context:
-                    if last is not None and not GAP.fullmatch(text[last:token.start()]):
-                        run = 0
-                    run = run + 1 if token.group() in self._words else 0
-                    if run >= self.settings.partial_mnemonic_words:
-                        return 'CONTEXTUAL_RECOVERY_PHRASE'
-                    last = token.end()
-        return None
+        return self._seed.analyze(
+            text, self.settings.partial_mnemonic_words, self.settings.mnemonic_context_tokens)
 
-    def _scan(self, text: str, *, allow_mnemonic=False,
-              wallet_address: str | None = None) -> SecretResult:
-        if not allow_mnemonic:
-            phrase = self._phrase(text)
-            if phrase:
-                return blocked(phrase, 'mnemonic')
+    def _scan(self, text: str, *, wallet_address: str | None = None) -> SecretResult:
+        if PLACEHOLDER_SPOOF.search(text):
+            return blocked('PLACEHOLDER_SPOOF', 'placeholder')
+        phrase = self._phrase(text)
+        if phrase:
+            return blocked(phrase, 'mnemonic')
         for code, pattern in PATTERNS.items():
             if pattern.search(text):
                 return blocked(code, 'credential')
         for match in PASSWORD.finditer(text):
+            if match.group('value').strip('"\'').casefold() in NOT_SECRET_VALUE:
+                continue
             explicit = match.group('sep').strip() != ''
             strict_keyword = match.group('kw').lower() != 'pass'
             if (explicit and strict_keyword) or strong_secret(match.group('value')):
@@ -96,6 +77,17 @@ class SecretDetectionStage:
             value = match.group('value')
             if not re.fullmatch(r'(?:0[xX])?[0-9a-fA-F]+', value) and strong_secret(value):
                 return blocked('LABELLED_CREDENTIAL', 'credential')
+        for code, pattern in ADDITIONAL_PATTERNS:
+            if pattern.search(text):
+                return blocked(code, 'credential')
+        for match in WIF_CANDIDATE.finditer(text):
+            if is_wif(match.group()):
+                return blocked('PRIVATE_KEY_BLOCK', 'private_key')
+        for match in BASE58_CANDIDATE.finditer(text):
+            decoded = b58decode(match.group())
+            if decoded is not None and len(decoded) == 64 and PRIVATE_CONTEXT.search(
+                    self._context(text, match.start(), match.end())):
+                return blocked('PRIVATE_KEY_BLOCK', 'private_key')
         hex_result = self._hex_keys(text, wallet_address)
         if hex_result is not None:
             return hex_result
@@ -142,37 +134,64 @@ class SecretDetectionStage:
                 raw = base64.b64decode(value + '=' * (-len(value) % 4), altchars=b'-_', validate=True)
             except (ValueError, binascii.Error):
                 continue
-            if len(raw) == 32 and PRIVATE_CONTEXT.search(self._context(text, match.start(), match.end())):
+            if len(raw) != 32:
+                continue
+            if wallet_address is not None:
+                try:
+                    derived = self._private_key_type(raw).public_key.to_canonical_address()
+                except (ValueError, ValidationError):
+                    pass
+                else:
+                    if derived == bytes.fromhex(wallet_address[2:]):
+                        return blocked('CONNECTED_WALLET_PRIVATE_KEY', 'private_key')
+            context = self._context(text, match.start(), match.end())
+            if PRIVATE_CONTEXT.search(context) or not TX_CONTEXT.search(context):
                 return blocked('ENCODED_PRIVATE_KEY', 'private_key')
         return None
+
+    @staticmethod
+    def _keystore_like(value: object) -> bool:
+        if isinstance(value, dict):
+            lower = {str(key).lower(): item for key, item in value.items()}
+            crypto = lower.get('crypto')
+            if isinstance(crypto, dict):
+                fields = {str(key).lower() for key in crypto}
+                if {'ciphertext', 'kdf'} <= fields:
+                    return True
+            fields = set(lower)
+            if ({'ciphertext', 'kdf'} <= fields or {'data', 'iv', 'salt'} <= fields
+                    or {'ciphertext', 'mac'} <= fields):
+                return True
+            return any(SecretDetectionStage._keystore_like(item) for item in value.values())
+        if isinstance(value, list):
+            return any(SecretDetectionStage._keystore_like(item) for item in value)
+        return False
 
     @staticmethod
     def _keystore(text: str) -> SecretResult:
         # Parse JSON objects embedded in prose without retaining them outside this scan.
         # Each successfully parsed object is skipped as a whole, and the number of
         # start positions is bounded, so deeply nested input stays linear.
-        if not re.search(r'(?i)"(?:crypto|ciphertext|kdf)"', text):
+        if not re.search(r'(?i)(?:crypto|ciphertext|kdf|salt)', text):
             return SecretResult()
         decoder = json.JSONDecoder()
-        position, attempts = 0, 0
-        while attempts < MAX_JSON_STARTS:
-            start = text.find('{', position)
-            if start < 0:
-                break
-            attempts += 1
-            try:
-                obj, end = decoder.raw_decode(text, start)
-            except RecursionError:
-                # Nesting deeper than Python's parser: fail closed.
-                return blocked('JSON_NESTING_LIMIT', 'keystore')
-            except ValueError:
-                position = start + 1
-                continue
-            if isinstance(obj, dict):
-                crypto = obj.get('crypto', obj.get('Crypto'))
-                if isinstance(crypto, dict) and {'ciphertext', 'kdf'} <= crypto.keys():
+        for variant in (text, text.replace('\\"', '"')):
+            position, attempts = 0, 0
+            while attempts < MAX_JSON_STARTS:
+                start = variant.find('{', position)
+                if start < 0:
+                    break
+                attempts += 1
+                try:
+                    obj, end = decoder.raw_decode(variant, start)
+                except RecursionError:
+                    return blocked('JSON_NESTING_LIMIT', 'keystore')
+                except ValueError:
+                    position = start + 1
+                    continue
+                if SecretDetectionStage._keystore_like(obj):
                     return blocked('KEYSTORE_JSON', 'keystore')
-            position = end
+                position = end
         return SecretResult()
 
     @staticmethod
@@ -235,19 +254,15 @@ class SecretDetectionStage:
         views = [normalized.scan_text] + [s.text for s in normalized.decoded_segments]
         # Each view may represent the same content after decoding: count the largest
         # view, never add duplicates. Repeated words in one view still count.
-        seed_word_count = max((sum(word in self._words for word in
-                                   re.findall(r'\b[a-z]+\b', view.translate(CONFUSABLES).lower()))
-                               for view in views), default=0)
-        # Review applies only to this user prompt. Other secrets and external
-        # content always retain their usual checks.
-        if request.source == Source.USER and seed_word_count >= 12 and not seed_review_approved:
-            return SecretResult(seed_word_count=seed_word_count)
-        allow_mnemonic = request.source == Source.USER and seed_review_approved and seed_word_count >= 12
+        seed_word_count = max((self._seed.count(view) for view in views), default=0)
+        # A consecutive phrase blocks even after confirmation. Only dispersed
+        # BIP-39 words can take the user-review path.
         for view in views:
-            result = self._scan(view, allow_mnemonic=allow_mnemonic,
-                                wallet_address=request.wallet_address)
+            result = self._scan(view, wallet_address=request.wallet_address)
             if result.stop:
                 return replace(result, seed_word_count=seed_word_count)
+        if request.source == Source.USER and seed_word_count >= 12 and not seed_review_approved:
+            return SecretResult(seed_word_count=seed_word_count)
         if request.source == Source.EXTERNAL:
             return self._contact_result(seed_word_count, normalized, contact_names)
         if len(request.user_id.encode('utf-8')) > self.settings.max_user_id_bytes:
@@ -263,21 +278,24 @@ class SecretDetectionStage:
                 _, evicted = self._history.popitem(last=False)
                 self._bytes -= sum(len(x.encode('utf-8')) for x in evicted)
         history = self._history.get(history_key, deque(maxlen=self.settings.history_turns))
+        cross_turn = self._seed.cross_turn([*history, normalized.scan_text],
+                                           self.settings.partial_mnemonic_words)
+        if cross_turn:
+            return blocked(cross_turn, 'mnemonic')
         # Encoded representations are not mixed into unrelated turns. A turn is a fragment when it is mostly seed words (a short label such as
         # "part2:" or a full stop is fine). Fragments are joined even when ordinary
         # questions sit between them; only their seed words are kept.
-        if not allow_mnemonic:
-            fragments = []
-            for turn in [*history, normalized.scan_text]:
-                body = re.sub(r'^\s*\w{1,12}\s*[:\-]', ' ', RECOVERY.sub(' ', turn))
-                lexical = re.findall(r'\b[a-z]+\b', body.translate(CONFUSABLES).lower())
-                seeds = [w for w in lexical if w in self._words]
-                if len(seeds) >= 3 and len(seeds) >= 0.9 * len(lexical):
-                    fragments.append(seeds)
-            if len(fragments) > 1:
-                code = self._phrase(' '.join(w for f in fragments for w in f))
-                if code:
-                    return blocked('CROSS_TURN_' + code, 'mnemonic')
+        fragments = []
+        for turn in [*history, normalized.scan_text]:
+            body = re.sub(r'^\s*\w{1,12}\s*[:\-]', ' ', RECOVERY.sub(' ', turn))
+            lexical = re.findall(r'\b[a-z]+\b', body.translate(CONFUSABLES).lower())
+            seeds = [w for w in lexical if w in self._words]
+            if len(seeds) >= 3 and len(seeds) >= 0.9 * len(lexical):
+                fragments.append(seeds)
+        if len(fragments) > 1:
+            code = self._phrase(' '.join(w for f in fragments for w in f))
+            if code:
+                return blocked('CROSS_TURN_' + code, 'mnemonic')
         # Keep bounded normalized views only; never persist or log this buffer.
         old_size = sum(len(x.encode('utf-8')) for x in history)
         updated = deque(history, maxlen=self.settings.history_turns)

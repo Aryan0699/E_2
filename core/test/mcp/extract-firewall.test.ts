@@ -1,7 +1,7 @@
 // extract → Input Firewall connection.
 //
 // extract sends the concatenated content of its pages to InputFirewall.run() with source 'EXTERNAL'.
-// The firewall's result is not acted on, and a firewall failure never fails extract.
+// A BLOCK verdict withholds page text; a firewall infrastructure failure still lets extract continue.
 // No network, no browser, no Python: `fetch` returns plain text (handled without Chromium) and the
 // firewall is a mock exposing only run().
 
@@ -69,7 +69,7 @@ test("extract sends the concatenated page content to the firewall with source EX
   assert.match(promptId ?? "", /^[0-9a-f-]{36}$/);
 });
 
-for (const verdict of ["ALLOW", "SUSPICIOUS", "BLOCK"] as const) {
+for (const verdict of ["ALLOW", "SUSPICIOUS"] as const) {
   test(`extract returns the pages unchanged when the firewall answers ${verdict}`, async (t) => {
     stubTextFetch(t);
     const { calls, firewall } = mockFirewall(verdict);
@@ -82,6 +82,18 @@ for (const verdict of ["ALLOW", "SUSPICIOUS", "BLOCK"] as const) {
     assert.equal(pages[0]!.content, "text of https://a.example/x.txt");
   });
 }
+
+test("extract withholds page text when the firewall answers BLOCK", async (t) => {
+  stubTextFetch(t);
+  const { calls, firewall } = mockFirewall("BLOCK");
+  configureExtractRuntime({ getFirewall: () => firewall, getScope: () => SCOPE });
+
+  await assert.rejects(
+    () => extract({ urls: ["https://a.example/x.txt"] }),
+    { code: "CONTENT_BLOCKED" },
+  );
+  assert.equal(calls.length, 1);
+});
 
 test("a failing firewall does not fail extract", async (t) => {
   stubTextFetch(t);
@@ -235,11 +247,22 @@ test("log: no caller identity is logged at warn as skipped, and the firewall is 
 
 test("log: a successful scan writes nothing (the firewall logs its own verdict)", async (t) => {
   const logs = captureLogs(t);
-  for (const verdict of ["ALLOW", "SUSPICIOUS", "BLOCK"] as const) {
+  for (const verdict of ["ALLOW", "SUSPICIOUS"] as const) {
     const { firewall } = mockFirewall(verdict);
     await createExtractScan({ getFirewall: () => firewall, getScope: () => SCOPE })("page text");
   }
   assert.equal(logs.length, 0);
+});
+
+test("log: a blocked scan records the decision without page text", async (t) => {
+  const logs = captureLogs(t);
+  const { firewall } = mockFirewall("BLOCK");
+  const verdict = await createExtractScan({ getFirewall: () => firewall, getScope: () => SCOPE })("secret page text");
+  assert.equal(verdict?.blocked, true);
+  assert.equal(logs.length, 1);
+  assert.equal(logs[0]!.event, "firewall_scan_blocked");
+  assert.equal(logs[0]!.level, "warn");
+  assert.equal(JSON.stringify(logs).includes("secret page text"), false);
 });
 
 test("log: page content never appears in a log line", async (t) => {

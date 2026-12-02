@@ -64,8 +64,15 @@ class EntityReplacementStage:
             matches = self.detector.detect(text, user_id=request.user_id)
             trusted = [EntitySpan(match.start, match.end, Category.CONTACT_NAME, match.name)
                        for match in contacts]
-            # A phonebook match wins over an overlapping PERSON detection. More
-            # specific addresses, ENS names and email matches keep their priority.
+            # Cover an overlapping PERSON span as one contact, so no part of a
+            # saved contact's full name remains visible to the classifier.
+            for person in [span for span in matches if span.category == Category.PERSON_NAME]:
+                hits = [item for item in trusted if person.start < item.end and item.start < person.end]
+                if hits:
+                    start = min([person.start] + [item.start for item in hits])
+                    end = max([person.end] + [item.end for item in hits])
+                    trusted = [item for item in trusted if item not in hits]
+                    trusted.append(EntitySpan(start, end, Category.CONTACT_NAME, hits[0].normalized_value))
             matches = [span for span in matches if span.category != Category.PERSON_NAME
                        or not any(span.start < item.end and item.start < span.end for item in trusted)]
             total += len(matches) + len(trusted)
@@ -97,21 +104,10 @@ class EntityReplacementStage:
                     seen.add(item)
                     ordered_identities.append(item)
 
-            # Stage 2 phonebook names take the first contact-name numbers. The
-            # vault still allocates them only after Stage 4 accepts this plan.
-            for span in clean_spans:
-                if secret and any(span.start == match.start and span.end == match.end
-                                  and span.category == Category.CONTACT_NAME
-                                  for match in secret.clean_contacts):
-                    remember(span)
             for segment_index, segment in enumerate(canonical.decoded_segments):
                 contacts = secret.decoded_contacts[segment_index] if secret else ()
                 spans = detect(segment.text, contacts)
                 decoded_spans.append((segment, spans))
-                for span in spans:
-                    if any(span.start == match.start and span.end == match.end
-                           and span.category == Category.CONTACT_NAME for match in contacts):
-                        remember(span)
                 if spans:
                     if segment.depth > 1:
                         raise GuardrailError('NESTED_ENTITY_SOURCE_UNSAFE')
@@ -119,12 +115,6 @@ class EntityReplacementStage:
                     if not 0 <= start < end <= len(canonical.clean_text):
                         raise GuardrailError('ENCODED_ENTITY_SOURCE_UNSAFE')
                     source_regions.append((start, end))
-            for span in clean_spans:
-                remember(span)
-            for _, spans in decoded_spans:
-                for span in spans:
-                    remember(span)
-
             merged: list[tuple[int, int]] = []
             for start, end in sorted(source_regions):
                 if merged and start <= merged[-1][1]:
@@ -142,11 +132,30 @@ class EntityReplacementStage:
                     else:
                         merged.append((start, end))
 
+            def in_encoded_region(span: EntitySpan) -> bool:
+                return any(span.start < end and start < span.end for start, end in merged)
+
+            # Contacts receive the first counters, but only for values that will
+            # survive source-region redaction in the visible output.
+            for span in clean_spans:
+                if span.category == Category.CONTACT_NAME and not in_encoded_region(span):
+                    remember(span)
+            for _, spans in decoded_spans:
+                for span in spans:
+                    if span.category == Category.CONTACT_NAME:
+                        remember(span)
+            for span in clean_spans:
+                if not in_encoded_region(span):
+                    remember(span)
+            for _, spans in decoded_spans:
+                for span in spans:
+                    remember(span)
+
             # These category markers are classification-only. No vault lookup or
             # counter allocation occurs until Stage 4 accepts the masked views.
             replacements = [(start, end, '<REDACTED_ENCODED>') for start, end in merged]
             for span in clean_spans:
-                if any(span.start < end and start < span.end for start, end in merged):
+                if in_encoded_region(span):
                     continue
                 replacements.append((span.start, span.end, f'<{span.category.value.upper()}>'))
             classifier_visible = replace_spans(canonical.clean_text, replacements)

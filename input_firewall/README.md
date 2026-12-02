@@ -4,8 +4,8 @@ A local input-security pipeline with four checks and a deferred vault commit:
 
 1. Unicode canonicalization and bounded decoding;
 2. deterministic secret detection;
-3. Presidio/entity detection and temporary masking without storage;
-4. local Llama Prompt Guard 2 classification of the masked visible and decoded views.
+3. Gravitee BERT/entity detection and temporary masking without storage;
+4. local Horizon classification of the masked visible and decoded views.
 
 Only ALLOW and SUSPICIOUS results commit indexed placeholders to the encrypted vault.
 
@@ -36,19 +36,16 @@ python3 -m venv .venv
 ```
 
 Run these commands from `input_firewall/`. Install CPU-only PyTorch first: it is
-required by Prompt Guard 2 but is intentionally absent from `requirements.txt`, because a
+required by the model runtime but is intentionally absent from `requirements.txt`, because a
 generic PyTorch requirement can download CUDA-related packages. Installing only
 `requirements.txt` or running only `pip install -e .` does not install PyTorch and
 is not a complete firewall setup. The project uses `requirements.txt` through
 `pyproject.toml` for its remaining dependencies, including the pinned spaCy
 `en_core_web_sm` wheel.
 
-The Llama Prompt Guard 2 86M checkpoint is not a Python package. Accept access to
-the gated [Meta model](https://huggingface.co/meta-llama/Llama-Prompt-Guard-2-86M)
-and run `hf auth login` or provide `HF_TOKEN` before downloading. It is installed
-to `input_guardrails/data/models/llama-prompt-guard-2-86m/` with a SHA-256
-manifest. When started through `core`, a missing checkpoint is downloaded
-automatically. Set `FIREWALL_MODEL_REVISION` to pin a known commit if needed.
+The configured Horizon injection checkpoint and Gravitee BERT entity checkpoint
+are stored under `input_guardrails/data/models/`. The application uses the model
+paths and NER backend configured in its environment; see `.env.example`.
 
 The vault requires an approved, unlocked OS credential backend: Linux Secret Service,
 macOS Keychain, or Windows Credential Vault. There is no plaintext key fallback.
@@ -169,13 +166,18 @@ hexadecimal text, URL encoding, HTML entities, and hidden Unicode.
 
 ### Stage 2 — secret detection
 
-Scans canonical and decoded views for valid BIP39 phrases, contextual recovery text,
-API/JWT/password credentials, keystore JSON, and private or ambiguous 64-hex values.
+Scans canonical and decoded views for BIP-39 word runs, contextual recovery text,
+passwords, API and session credentials, keystore JSON, and private-key formats.
 A complete 64-hex candidate is first converted to an address locally with `eth_keys`.
 If it matches the authenticated connected wallet, Stage 2 blocks even when the text
 calls it a transaction hash. Nonmatches follow the existing nearby private-key and
 transaction-hash word rule. Neither the candidate nor derived address is logged.
-Before secret scanning decides anything, a USER prompt with 12 or more tokens that are BIP-39 wordlist words (counted anywhere in the text, not necessarily adjacent) stops with `SEED_WORD_REVIEW_REQUIRED`; the core asks the user and re-runs the same text with `seed_review_approved=True`, which skips only the phrase checks for that run. EXTERNAL text has no review path. Ordinary wallet English contains many wordlist words (`swap`, `token`, `transfer`, `amount`, `address`, `gas`, `balance`...), so this gate can fire on normal prompts. A detected secret blocks immediately. USER history is scoped by `(user_id,
+Twelve consecutive BIP-39 words after scan normalization block, even when a user
+previously confirmed the prompt. For a USER prompt with 12 or more dispersed BIP-39
+words, the core requests confirmation and retries the same prompt with
+`seed_review_approved=True`. Approval does not skip secret scanning. EXTERNAL text
+has no confirmation path. Ordinary wallet English contains many BIP-39 words, so
+the dispersed-word review may also appear on harmless messages. USER history is scoped by `(user_id,
 session_id)` and retained only in bounded process RAM; EXTERNAL text never enters it.
 After scanning the original text for secrets, Stage 2 also finds whole contact names
 from the signed-in user's phonebook. It passes those matches to Stage 3 in memory.
@@ -212,7 +214,7 @@ as legacy contact references. They cannot be reliably reclassified retroactively
 
 ### Stage 4 — prompt injection classification
 
-The verified local Llama Prompt Guard 2 model classifies temporarily masked visible
+The verified local Horizon model classifies temporarily masked visible
 and decoded views after entity detection. It uses overlapping token windows (510 content tokens, 64 overlap, at most 64 windows per request) and
 the maximum MALICIOUS probability. Input is never truncated: text that needs more than 64 windows is blocked (`MODEL_WINDOW_LIMIT`).
 
@@ -222,7 +224,7 @@ the maximum MALICIOUS probability. Input is never truncated: text that needs mor
 | EXTERNAL | `>= 0.30` | `>= 0.50` |
 
 The `INPUT_GUARDRAILS_INJECTION_THRESHOLD` environment override sets both warning
-and block thresholds for both sources; leave it unset to use the table above. **`.env.example` in this directory sets it to `1.0`, which makes Stage 4 return ALLOW for every score: do not export that line in a real deployment.**
+and block thresholds for both sources; leave it unset to use the table above.
 Other firewall stages can still block invalid input or secrets. BLOCK stops before any mapping
 write. SUSPICIOUS deliberately
 continues to the vault commit, returns sanitized text, persists mappings, and sets
@@ -327,7 +329,8 @@ reports ready.
 
 ## Compute budget (summary)
 
-Measured on 1 December 2026 on an i5-13420H laptop, CPU only (torch 2.15.0+cpu), real
+The following historical measurements were taken before the Horizon/Gravitee
+integration on an i5-13420H laptop, CPU only (torch 2.15.0+cpu), real
 worker over its stdio protocol. Method, tables, memory and reproduction command are in
 [`../docs/spec/firewall.md`](../docs/spec/firewall.md) section 10.
 
@@ -355,5 +358,4 @@ An ALLOW result is not authorization for a wallet, transaction, tool, or other
 downstream action.
 
 See [`../docs/spec/firewall.md`](../docs/spec/firewall.md) section 9 for the known issues
-(for example: wrapped attachment text defeats line-start secret detection, the
-seed-word gate counts ordinary words, and the web `extract` tool ignores the verdict).
+(for example: the seed-word review can count ordinary wallet words).
