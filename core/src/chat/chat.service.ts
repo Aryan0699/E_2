@@ -6,10 +6,12 @@
 // the payload. Raw user text goes only to the firewall; the agent sees `sanitizedPrompt`.
 
 import { randomUUID } from 'node:crypto';
-import { extractImage, extractPdf } from './document-extraction.js';
+import type { AttachmentStore } from './attachment-store.js';
+import { extractImage, extractPdf, extractTextDocument } from './document-extraction.js';
 import {
   MAX_PROMPT_ATTACHMENT_BYTES,
   MAX_PROMPT_ATTACHMENTS,
+  type StoredUpload,
   type UploadStore,
 } from '../http/services/upload-store.js';
 import type { FirewallInput, FirewallResult } from '../firewall/index.js';
@@ -74,6 +76,7 @@ export interface ChatServiceDeps {
   readonly firewall: { run(input: FirewallInput, onStage?: (event: FirewallStageEvent) => void,
     options?: { seedReviewApproved?: boolean }): Promise<FirewallResult> };
   readonly uploads?: UploadStore;
+  readonly attachments?: AttachmentStore;
   /** True once the firewall worker has started; until then turns fail fast with 503. */
   readonly firewallReady: () => boolean;
   readonly runs: RunRegistry;
@@ -242,6 +245,7 @@ export class ChatService {
 
     try {
       let attachmentEvidence: string | undefined;
+      let takenUploads: readonly StoredUpload[] = [];
       if (uploadIds.length > 0) {
         if (!this.#d.uploads) throw new HttpError(503, 'UPLOADS_UNAVAILABLE', 'Attachments are unavailable');
         if (uploadIds.length > MAX_PROMPT_ATTACHMENTS) {
@@ -249,6 +253,7 @@ export class ChatService {
         }
         if (this.#activeExtractions >= 2) throw new HttpError(503, 'DOCUMENT_BUSY', 'Document processing is busy; try again shortly');
         const uploads = this.#d.uploads.takeMany(uploadIds, userId, chatSessionId, MAX_PROMPT_ATTACHMENT_BYTES);
+        takenUploads = uploads;
         emit({ type: 'chat.status', turnId, event: { type: 'extracting_document' } });
         record({ kind: 'attachment', label: 'Reading attachment', status: 'running' });
         this.#activeExtractions++;
@@ -258,7 +263,11 @@ export class ChatService {
           const allPages: { attachmentNumber: number; pageNumber: number; text: string; method: string; confidence: number | null }[] = [];
           const allWarnings: string[] = [];
           for (const [index, item] of uploads.entries()) {
-            const document = await (item.mimeType === 'application/pdf' ? extractPdf : extractImage)(item.data, extractionSignal);
+            const document = item.mimeType === 'application/pdf'
+              ? await extractPdf(item.data, extractionSignal)
+              : item.mimeType === 'text/plain' || item.mimeType === 'text/markdown' || item.mimeType === 'application/json'
+                ? await extractTextDocument(item.data, item.mimeType, extractionSignal)
+                : await extractImage(item.data, extractionSignal);
             if (!document.pages.some((page) => page.text)) {
               throw new HttpError(422, 'DOCUMENT_NO_TEXT', 'No readable text was found in the attachment');
             }
@@ -398,6 +407,19 @@ export class ChatService {
         allowedChains = resolveAllowedChains([], undefined, walletChainId);
       }
 
+      if (takenUploads.length > 0 && this.#d.attachments) {
+        await this.#d.attachments.saveTurnAttachments({
+          userId,
+          chatSessionId,
+          turnId,
+          items: takenUploads.map((item) => ({
+            ...(item.filename ? { filename: item.filename } : {}),
+            mimeType: item.mimeType,
+            data: item.data,
+          })),
+        });
+      }
+
       const turn = await this.#d.runtime.handle(
         sanitizedPrompt,
         {
@@ -514,10 +536,19 @@ export class ChatService {
   history(userId: string, chatSessionId: string, limit: number): ChatHistoryMessage[] {
     this.#d.sessions.assertOwner(chatSessionId, userId);
     const rehydrate = this.#rehydrator({ userId, chatSessionId });
-    const agentMessages = this.#d.runtime
-      .history(chatSessionId, limit)
-      .map((m) => ({ role: m.role, content: rehydrate(displayChatText(m.content)), createdAt: m.createdAt,
-        ...(m.turnId ? { turnId: m.turnId, traceAvailable: this.#d.trace?.hasTurn(userId, chatSessionId, m.turnId) ?? false } : {}) }));
+    const rawMessages = this.#d.runtime.history(chatSessionId, limit);
+    const turnIds = rawMessages.flatMap((m) => (m.role === 'user' && m.turnId ? [m.turnId] : []));
+    const attachmentsByTurn = this.#d.attachments?.listByTurns(userId, chatSessionId, turnIds);
+    const agentMessages = rawMessages.map((m) => {
+      const attachments = m.role === 'user' && m.turnId ? attachmentsByTurn?.get(m.turnId) : undefined;
+      return {
+        role: m.role,
+        content: rehydrate(displayChatText(m.content)),
+        createdAt: m.createdAt,
+        ...(m.turnId ? { turnId: m.turnId, traceAvailable: this.#d.trace?.hasTurn(userId, chatSessionId, m.turnId) ?? false } : {}),
+        ...(attachments?.length ? { attachments } : {}),
+      };
+    });
     const blocked = (this.#d.trace?.blockedReplies(userId, chatSessionId) ?? []).flatMap((reply): ChatHistoryMessage[] => [
       { role: 'user', content: reply.userMessage, createdAt: reply.createdAt - 1, turnId: reply.turnId },
       { role: 'assistant', content: reply.content, createdAt: reply.createdAt, turnId: reply.turnId, traceAvailable: true },

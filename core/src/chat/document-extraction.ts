@@ -15,7 +15,7 @@ export interface DocumentPage {
 }
 
 export interface ExtractedDocument {
-  readonly kind: 'image' | 'pdf';
+  readonly kind: 'image' | 'pdf' | 'text';
   readonly pages: readonly DocumentPage[];
   readonly warnings: readonly string[];
 }
@@ -211,4 +211,40 @@ export async function extractPdf(file: Buffer, signal?: AbortSignal): Promise<Ex
     throw new HttpError(413, 'DOCUMENT_TEXT_TOO_LONG', 'The PDF contains too much text');
   }
   return { kind: 'pdf', pages, warnings: pages.filter((page) => !page.text).map((page) => `No readable text on page ${page.pageNumber}.`) };
+}
+
+const utf8Decoder = new TextDecoder('utf-8', { fatal: true });
+
+export async function extractTextDocument(
+  file: Buffer,
+  mimeType: 'text/plain' | 'text/markdown' | 'application/json',
+  signal?: AbortSignal,
+): Promise<ExtractedDocument> {
+  validateSize(file);
+  signal?.throwIfAborted();
+  let raw: string;
+  try {
+    raw = utf8Decoder.decode(file);
+  } catch {
+    throw new HttpError(415, 'DOCUMENT_UNSUPPORTED', 'Attach a valid UTF-8 text, Markdown, or JSON file');
+  }
+  if (raw.includes('\0')) {
+    throw new HttpError(415, 'DOCUMENT_UNSUPPORTED', 'Attach a valid UTF-8 text, Markdown, or JSON file');
+  }
+  if (mimeType === 'application/json') {
+    try {
+      JSON.parse(raw);
+    } catch {
+      throw new HttpError(415, 'DOCUMENT_UNSUPPORTED', 'Attach a valid JSON file');
+    }
+  }
+  const text = normalize(raw);
+  if (text.length > MAX_TEXT_CHARS) {
+    throw new HttpError(413, 'DOCUMENT_TEXT_TOO_LONG', 'The document contains too much text');
+  }
+  return {
+    kind: 'text',
+    pages: [{ pageNumber: 1, text, method: 'digital', confidence: null }],
+    warnings: text ? [] : ['The document is empty.'],
+  };
 }

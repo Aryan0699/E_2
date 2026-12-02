@@ -28,11 +28,12 @@ const DeleteQuery = z
 export interface DeleteChatHistoryControllerDeps {
   readonly history: ChatHistoryRepository;
   readonly cleanVault?: (userId: string, sessionId: string) => void;
+  readonly onDeleteAttachments?: (storageKeys: readonly string[]) => Promise<void> | void;
   /** To refuse deleting a chat whose prompt is still running. */
   readonly runs: RunRegistry;
 }
 
-export function createDeleteChatHistoryController({ history, runs, cleanVault }: DeleteChatHistoryControllerDeps) {
+export function createDeleteChatHistoryController({ history, runs, cleanVault, onDeleteAttachments }: DeleteChatHistoryControllerDeps) {
   /** DELETE /:sessionId → 200 { sessionId, deleted: {...} } */
   const deleteHistory: RequestHandler = (req, res) => {
     const sessionId = SessionIdParam.parse(req.params['sessionId']);
@@ -52,6 +53,9 @@ export function createDeleteChatHistoryController({ history, runs, cleanVault }:
     const result = history.deleteSession({ sessionId, userId, includeTransactions }, cleanVault);
     if (result.kind === 'not_found') {
       throw new HttpError(404, DELETE_CHAT_HISTORY_ERRORS.SESSION_NOT_FOUND, 'Chat not found.');
+    }
+    if (result.attachmentKeys?.length && onDeleteAttachments) {
+      void Promise.resolve(onDeleteAttachments(result.attachmentKeys)).catch(() => undefined);
     }
 
     res.json({ sessionId, includeTransactions, deleted: result.deleted });

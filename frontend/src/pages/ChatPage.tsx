@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ArrowUp, Check, ChevronDown, Copy, LoaderCircle, Paperclip, ShieldCheck, Square, X, Zap } from "lucide-react";
+import { ArrowUp, Check, ChevronDown, Copy, Download, FileText, LoaderCircle, Paperclip, ShieldCheck, Square, X, Zap } from "lucide-react";
 import { useApp } from "../app/AppContext";
+import { appConfig } from "../config/env";
 import { EthMark, ErrorState, Loading } from "../components/common/UI";
 import { StructuredMessage } from "../components/chat/StructuredMessage";
 import type { useChatSession } from "../features/chat/useChatSession";
@@ -8,7 +9,7 @@ import { getAutopaySessionId, onAutopaySessionId } from "../features/autopay/ses
 import type { TraceEvent } from "../features/chat/backend";
 import { useChatNav } from "../features/chat/chatNav";
 import { TraceTimeline } from "../features/chat/TraceTimeline";
-import type { Message } from "../types";
+import type { ChatAttachment, Message } from "../types";
 import { hasEmoji, stripEmoji } from "../features/chat/stripEmoji";
 import { ATTACHMENT_ACCEPT, MAX_PROMPT_ATTACHMENTS, attachmentValidationError, namePastedImage } from "../features/chat/attachments";
 
@@ -19,7 +20,7 @@ const SUGGESTIONS = ["Check my balance", "Send ETH", "Recent activity", "Did my 
  * `reviewOpen`: a transaction in this chat is still waiting for the user (review, approve/reject, signing). The
  * next prompt stays locked until it reaches a final state, so a new request cannot start beside an unfinished one.
  */
-export function ChatView({ chat, account, simulationPreview, ticketCard, reviewOpen = false }: { chat: ReturnType<typeof useChatSession>; account?: ReactNode; simulationPreview?: ReactNode; ticketCard?: ReactNode; reviewOpen?: boolean }) {
+export function ChatView({ chat, account, simulationPreview, ticketCard, reviewOpen = false, token }: { chat: ReturnType<typeof useChatSession>; account?: ReactNode; simulationPreview?: ReactNode; ticketCard?: ReactNode; reviewOpen?: boolean; token?: string }) {
   const { recipient, setRecipient, setPage } = useApp();
   const { advancedMode } = useChatNav();
   const {
@@ -182,7 +183,7 @@ export function ChatView({ chat, account, simulationPreview, ticketCard, reviewO
               </div>
             ) : (
               conversation.messages.map((message, index) => (
-                <MessageRow key={message.id} message={message} previous={conversation.messages[index - 1]} onReply={(text) => void send(text)}>
+                <MessageRow key={message.id} message={message} previous={conversation.messages[index - 1]} onReply={(text) => void send(text)} token={token}>
                   {advancedMode && message.role === "assistant" && message.turnId && message.traceAvailable && (
                     <TraceSteps
                       turnId={message.turnId}
@@ -393,7 +394,7 @@ function TimeSeparator({ message, previous }: { message: Message; previous?: Mes
   );
 }
 
-function MessageRow({ message, previous, onReply, children }: { message: Message; previous?: Message; onReply: (text: string) => void; children?: ReactNode }) {
+function MessageRow({ message, previous, onReply, token, children }: { message: Message; previous?: Message; onReply: (text: string) => void; token?: string; children?: ReactNode }) {
   const text = message.content.map((part) => ("text" in part ? part.text : "")).filter(Boolean).join("\n\n");
   const separator = message.role === "user" ? <TimeSeparator message={message} previous={previous} /> : null;
   if (message.role === "user") {
@@ -402,6 +403,7 @@ function MessageRow({ message, previous, onReply, children }: { message: Message
       {separator}
       <div className="message-row user">
         <div className="message-content">
+          {message.attachments?.length ? <MessageAttachments attachments={message.attachments} token={token} /> : null}
           {message.content.map((part, i) => <StructuredMessage key={`${message.id}-${i}`} content={part} onReply={onReply} />)}
           {text && (
             <div className="message-actions user-actions">
@@ -425,6 +427,155 @@ function MessageRow({ message, previous, onReply, children }: { message: Message
         )}
         {children}
       </div>
+    </div>
+  );
+}
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function useAuthenticatedAttachmentUrl(attachment: ChatAttachment, token?: string) {
+  const [state, setState] = useState<{ url?: string; error: boolean }>({ error: false });
+  useEffect(() => {
+    if (attachment.localFile) {
+      const url = URL.createObjectURL(attachment.localFile);
+      setState({ url, error: false });
+      return () => URL.revokeObjectURL(url);
+    }
+    if (!attachment.id || !token) return;
+    let cancelled = false;
+    let objectUrl: string | undefined;
+    const abort = new AbortController();
+    setState({ url: undefined, error: false });
+    void fetch(`${appConfig.apiUrl.replace(/\/$/, "")}/chat/attachments/${encodeURIComponent(attachment.id)}`, {
+      headers: { Authorization: `Bearer ${token}` },
+      cache: "no-store",
+      signal: abort.signal,
+    })
+      .then((res) => (res.ok ? res.blob() : Promise.reject(new Error("Could not load attachment"))))
+      .then((blob) => {
+        if (cancelled) return;
+        objectUrl = URL.createObjectURL(blob);
+        setState({ url: objectUrl, error: false });
+      })
+      .catch(() => {
+        if (!cancelled && !abort.signal.aborted) setState({ url: undefined, error: true });
+      });
+    return () => {
+      cancelled = true;
+      abort.abort();
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [attachment.id, attachment.localFile, token]);
+  return state;
+}
+
+function ImageAttachmentThumb({ attachment, token }: { attachment: ChatAttachment; token?: string }) {
+  const { url: src, error } = useAuthenticatedAttachmentUrl(attachment, token);
+  const [zoomed, setZoomed] = useState(false);
+  return (
+    <>
+      <button
+        type="button"
+        className="attachment-thumb"
+        onClick={() => src && setZoomed(true)}
+        title={attachment.filename}
+        disabled={!src}
+      >
+        {src ? (
+          <img src={src} alt={attachment.filename} />
+        ) : (
+          <span className="attachment-thumb-loading">{error ? "Image unavailable" : "Loading…"}</span>
+        )}
+      </button>
+      {zoomed && src && (
+        <div className="attachment-lightbox" role="dialog" aria-modal="true" aria-label={attachment.filename} onClick={() => setZoomed(false)}>
+          <button type="button" className="icon-button attachment-lightbox-close" aria-label="Close preview" onClick={() => setZoomed(false)}>
+            <X size={20} />
+          </button>
+          <img src={src} alt={attachment.filename} onClick={(e) => e.stopPropagation()} />
+        </div>
+      )}
+    </>
+  );
+}
+
+function PdfAttachmentCard({ attachment, token }: { attachment: ChatAttachment; token?: string }) {
+  const [downloading, setDownloading] = useState(false);
+  const [error, setError] = useState(false);
+
+  async function download() {
+    if (downloading) return;
+    setDownloading(true);
+    setError(false);
+    try {
+      let blob: Blob | undefined = attachment.localFile;
+      if (!blob && attachment.id && token) {
+        const res = await fetch(`${appConfig.apiUrl.replace(/\/$/, "")}/chat/attachments/${encodeURIComponent(attachment.id)}?download=1`, {
+          headers: { Authorization: `Bearer ${token}` },
+          cache: "no-store",
+        });
+        if (!res.ok) throw new Error("Download failed");
+        blob = await res.blob();
+      }
+      if (!blob) return;
+      const href = URL.createObjectURL(blob);
+      setTimeout(() => URL.revokeObjectURL(href), 1000);
+      const a = document.createElement("a");
+      a.href = href;
+      a.download = attachment.filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+    } catch {
+      setError(true);
+    } finally {
+      setDownloading(false);
+    }
+  }
+
+  return (
+    <div className="attachment-pdf-card">
+      <span className="attachment-pdf-icon" aria-hidden><FileText size={18} /></span>
+      <span className="attachment-pdf-meta">
+        <strong>{attachment.filename}</strong>
+        <small>{error ? "File unavailable" : `${attachmentTypeLabel(attachment.mimeType)} · ${formatBytes(attachment.sizeBytes)}`}</small>
+      </span>
+      <button
+        type="button"
+        className="icon-button attachment-pdf-download"
+        aria-label={`Download ${attachment.filename}`}
+        title={`Download ${attachment.filename}`}
+        disabled={downloading || (!attachment.localFile && (!attachment.id || !token))}
+        onClick={() => void download()}
+      >
+        <Download size={16} />
+      </button>
+    </div>
+  );
+}
+
+function attachmentTypeLabel(mimeType: string): string {
+  if (mimeType === "application/pdf") return "PDF";
+  if (mimeType === "text/plain") return "TXT";
+  if (mimeType === "text/markdown") return "MD";
+  if (mimeType === "application/json") return "JSON";
+  return "FILE";
+}
+
+function MessageAttachments({ attachments, token }: { attachments: readonly ChatAttachment[]; token?: string }) {
+  return (
+    <div className="message-attachments">
+      {attachments.map((att, index) =>
+        att.mimeType.startsWith("image/") ? (
+          <ImageAttachmentThumb key={`${att.id || att.filename}-${index}`} attachment={att} token={token} />
+        ) : (
+          <PdfAttachmentCard key={`${att.id || att.filename}-${index}`} attachment={att} token={token} />
+        ),
+      )}
     </div>
   );
 }

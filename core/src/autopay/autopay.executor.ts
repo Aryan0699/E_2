@@ -154,9 +154,9 @@ export class AutopayExecutor {
         try {
           txHash = await keystore.sendStep({ ticketId, intentHash: ticket.intentHash, wallet, request, tokenRaw });
         } catch (error) {
-          // Not signed, or refused by the node: nothing for this step is on chain. Ends the ticket (as a wallet
-          // that declined would), so it is never left half-authorized.
-          service.releaseClaim(ticketId, { stepIndex: step, attemptId, walletRejected: true }, context);
+          // Not signed, or refused by the node: nothing for this step is on chain. Release the claim so #end can reject with the actual reasonCode.
+          this.#log?.error({ ticketId, stepIndex: step, err: error }, 'autopay sendStep failed');
+          service.releaseClaim(ticketId, { stepIndex: step, attemptId }, context);
           repository.moveExecution(ticketId, ['sending'], sentAny ? 'sent' : 'claimed', this.#now());
           return this.#end(ticket, wallet, session, report, { status: 'failed', failure: { stepIndex: step, reasonCode: `autopay_${codeOf(error)}` } }, sentAny, context);
         }

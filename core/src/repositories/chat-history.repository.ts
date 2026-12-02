@@ -39,7 +39,7 @@ export interface DeletedCounts {
 }
 
 export type DeleteChatSessionResult =
-  | { readonly kind: 'deleted'; readonly deleted: DeletedCounts }
+  | { readonly kind: 'deleted'; readonly deleted: DeletedCounts; readonly attachmentKeys?: readonly string[] }
   | { readonly kind: 'not_found' };
 
 export interface ChatHistoryRepository {
@@ -64,6 +64,16 @@ export const chatHistoryRepository: ChatHistoryRepository = {
       if (includeTransactions) execute('DELETE FROM transaction_attempts WHERE session_id = @sessionId AND user_id = @userId', p);
       else execute("UPDATE transaction_attempts SET status = 'abandoned' WHERE session_id = @sessionId AND user_id = @userId AND status <> 'published'", p);
 
+      const attachmentKeys = query<{ storage_key: string }>(
+        'SELECT storage_key FROM chat_attachments WHERE session_id = @sessionId AND user_id = @userId',
+        p,
+      ).map((r) => r.storage_key);
+      execute(
+        `INSERT OR IGNORE INTO chat_attachment_deletes (storage_key, created_at)
+         SELECT storage_key, @now FROM chat_attachments WHERE session_id = @sessionId AND user_id = @userId`,
+        { ...p, now: Date.now() },
+      );
+
       // ── Chat logs, children first ──
       const steps = execute(
         'DELETE FROM agent_steps WHERE run_id IN (SELECT id FROM agent_runs WHERE session_id = @sessionId)',
@@ -71,6 +81,7 @@ export const chatHistoryRepository: ChatHistoryRepository = {
       ).changes;
       const messages = execute('DELETE FROM agent_messages WHERE session_id = @sessionId', p).changes;
       const runs = execute('DELETE FROM agent_runs WHERE session_id = @sessionId', p).changes;
+      execute('DELETE FROM chat_attachments WHERE session_id = @sessionId AND user_id = @userId', p);
       execute('DELETE FROM agent_sessions WHERE id = @sessionId AND user_id = @userId', p);
 
       // ── Transaction records, only when asked; always scoped to this user ──
@@ -99,7 +110,11 @@ export const chatHistoryRepository: ChatHistoryRepository = {
 
       // The vault commits separately. If cleanup fails, roll back chat deletion so the user can retry.
       cleanVault?.(userId, sessionId);
-      return { kind: 'deleted', deleted: { messages, runs, steps, transactions } };
+      return {
+        kind: 'deleted',
+        deleted: { messages, runs, steps, transactions },
+        ...(attachmentKeys.length > 0 ? { attachmentKeys } : {}),
+      };
     });
   },
 };

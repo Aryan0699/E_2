@@ -1,9 +1,11 @@
 import { StepWatcher } from '../execution/step-watcher.js';
 import { createServer } from 'node:http';
+import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createPublicClient, http } from 'viem';
 import { Auth } from '../auth.js';
 import type { ChatAgentRuntime, CreateChatAgentRuntime, ReferenceGate } from '../chat/agent-runtime.js';
+import { AttachmentStore } from '../chat/attachment-store.js';
 import { createReferenceGate } from '../chat/reference-gate.js';
 import { ChatService } from '../chat/chat.service.js';
 import { dbTitleStore } from '../chat/titles.js';
@@ -128,6 +130,10 @@ async function main(): Promise<void> {
   }), { repository: autopayRepository, enabled: config.autopay.enabled });
 
   initDatabase({ vault: container.vault });
+  const attachments = new AttachmentStore({
+    directory: path.join(path.dirname(config.appDb.path), 'attachments'),
+  });
+  void attachments.flushPendingDeletes().catch((err) => logger.warn({ err }, 'attachment cleanup sweep failed'));
   const executionEvents = createInProcessExecutionEvents();
   let stepWatcher: StepWatcher | undefined;
   const executionService = createExecutionService({
@@ -155,6 +161,7 @@ async function main(): Promise<void> {
     firewallReady: () => firewallReady,
     runs,
     vault: container.vault,
+    attachments,
     sessions: { create: (userId) => createChatSession(userId), assertOwner: assertChatOwner, list: listChatSessions },
     logger,
     limits: config.chat,
@@ -233,6 +240,7 @@ async function main(): Promise<void> {
     firewall: container.firewall,
     sockets,
     uploads,
+    attachments,
     assertUploadChatOwner: assertChatOwner,
     cleanChatVault: (userId, sessionId) => container.vault.deleteChatMappings(userId, sessionId),
     rehydrateChat: (scope) => createRehydrator(container.vault, scope),

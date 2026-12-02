@@ -24,6 +24,8 @@ import { transactionHistoryRepository } from '../repositories/transaction-histor
 import { transactionVisualizationRoutes } from './routes/transaction_visualization.routes.js';
 import { transactionVisualizationRepository } from '../repositories/transaction-visualization.repository.js';
 import { uploadRoutes } from './routes/upload.routes.js';
+import { chatAttachmentRoutes } from './routes/chat-attachments.routes.js';
+import type { AttachmentStore } from '../chat/attachment-store.js';
 import type { RunRegistry } from './services/cancel_prompt.registry.js';
 import type { UploadStore } from './services/upload-store.js';
 import type { PolicyService } from './services/policy.service.js';
@@ -36,6 +38,7 @@ export interface AppDeps {
   readonly firewall: InputFirewall;
   readonly sockets: SessionSockets;
   readonly uploads: UploadStore;
+  readonly attachments?: AttachmentStore;
   readonly assertUploadChatOwner?: (chatSessionId: string, userId: string) => void;
   readonly cleanChatVault?: (userId: string, sessionId: string) => void;
   /** Real values back for a chat's owner (vault placeholders), e.g. in transaction titles. */
@@ -114,6 +117,9 @@ export function createApp(deps: AppDeps): Express {
     uploads: deps.uploads,
     ...(deps.assertUploadChatOwner ? { assertChatOwner: deps.assertUploadChatOwner } : {}),
   }));
+  if (deps.attachments) {
+    app.use('/chat/attachments', chatAttachmentRoutes({ auth: deps.auth, attachments: deps.attachments }));
+  }
   app.use('/phonebook', phonebookRoutes({ auth: deps.auth, phonebook: new PhonebookService() }));
   // The signed-in wallet's holdings with USD values (token allocation).
   app.use('/wallet', portfolioRoutes({ auth: deps.auth }));
@@ -127,6 +133,7 @@ export function createApp(deps: AppDeps): Express {
     deleteChatHistoryRoutes({
       auth: deps.auth, history: chatHistoryRepository, runs: deps.runs,
       ...(deps.cleanChatVault ? { cleanVault: deps.cleanChatVault } : {}),
+      ...(deps.attachments ? { onDeleteAttachments: (keys) => deps.attachments!.scheduleDelete(keys) } : {}),
     }),
   );
   // The caller's transaction history, optionally filtered by ?sessionId, ?timestamp, ?limit.

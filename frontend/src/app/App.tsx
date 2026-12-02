@@ -59,7 +59,7 @@ function AppShell({ execution }: { execution?: ReturnType<typeof useExecutionSes
           <Menu size={22} />
         </button>
         <strong>{title}</strong>
-        <button className="icon-button" aria-label="New chat" disabled={chatNav.busy} onClick={() => chatNav.newChat()}>
+        <button className="icon-button" aria-label="New chat" disabled={chatNav.newChatDisabled} onClick={() => chatNav.newChat()}>
           <SquarePen size={20} />
         </button>
       </div>

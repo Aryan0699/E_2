@@ -15,8 +15,8 @@ before(async () => {
 });
 after(() => srv.close());
 
-const upload = (body: BodyInit) =>
-  fetch(srv.url('/'), {
+const upload = (body: BodyInit, query = '') =>
+  fetch(srv.url(`/${query}`), {
     method: 'POST',
     headers: { ...bearer(), 'Content-Type': 'application/octet-stream' },
     body,
@@ -30,6 +30,24 @@ test('PNG bytes → 201 image/png', async () => {
 
 test('PDF bytes → 201', async () => {
   assert.equal((await upload('%PDF-1.7 ...')).status, 201);
+});
+
+test('TXT, MD, and valid JSON files → 201; invalid JSON or binary TXT → 415', async () => {
+  const txt = await upload('hello world', '?filename=notes.txt');
+  assert.equal(txt.status, 201);
+  assert.equal((await txt.json()).mimeType, 'text/plain');
+
+  const md = await upload('# Heading\n\nBody', '?filename=readme.md');
+  assert.equal(md.status, 201);
+  assert.equal((await md.json()).mimeType, 'text/markdown');
+
+  const json = await upload('{"ok":true}', '?filename=data.json');
+  assert.equal(json.status, 201);
+  assert.equal((await json.json()).mimeType, 'application/json');
+
+  assert.equal((await upload('{bad json', '?filename=data.json')).status, 415);
+  assert.equal((await upload(new Uint8Array([0x00, 0x61]), '?filename=bad.txt')).status, 415);
+  assert.equal((await upload(new Uint8Array([0xff, 0xfe]), '?filename=bad.md')).status, 415);
 });
 
 test('unknown bytes → 415', async () => {

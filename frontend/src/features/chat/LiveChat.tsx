@@ -83,10 +83,13 @@ function LiveChatWithWallet({ visible, execution }: { visible: boolean; executio
     if (!socket || !token) return undefined;
     const uploadBase = `${appConfig.apiUrl.replace(/\/$/, "")}/chat/uploads`;
     return createLiveChatBackend(socket, async (chatSessionId, file, signal) => {
-      const query = new URLSearchParams({ chatSessionId });
+      const query = new URLSearchParams({ chatSessionId, filename: file.name });
       const response = await fetch(`${uploadBase}?${query}`, {
         method: "POST",
-        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/octet-stream" },
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/octet-stream",
+        },
         body: file,
         signal,
       });
@@ -407,6 +410,7 @@ function ChatSession({ backend, visible, account, previews, ticketCard, reviewOp
   return visible ? <ChatView
     chat={chat}
     account={account}
+    token={token}
     ticketCard={chat.current ? ticketCard(chat.current) : undefined}
     reviewOpen={chat.current ? reviewOpen(chat.current) : false}
     simulationPreview={preview?.token === token

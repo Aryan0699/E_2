@@ -82,6 +82,8 @@ export interface ChatTurn {
   readonly title?: string;
 }
 
+import type { ChatAttachmentMeta } from './attachment-store.js';
+
 export interface ChatHistoryMessage {
   readonly role: 'user' | 'assistant';
   /** Sanitized text as stored; core rehydrates it for the owner. */
@@ -89,6 +91,7 @@ export interface ChatHistoryMessage {
   readonly createdAt: number;
   readonly turnId?: string;
   readonly traceAvailable?: boolean;
+  readonly attachments?: readonly ChatAttachmentMeta[];
 }
 
 /** A chat and its owner, from the verified session. Scopes vault lookups and cancels. */

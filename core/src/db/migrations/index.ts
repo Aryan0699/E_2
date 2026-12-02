@@ -1081,4 +1081,30 @@ export const APP_MIGRATIONS: readonly Migration[] = [
       CREATE INDEX IF NOT EXISTS ticket_titles_user ON ticket_titles(user_id);`);
     },
   },
+  {
+    version: 43,
+    name: 'chat_attachments',
+    up(db) {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS chat_attachments (
+          id          TEXT    PRIMARY KEY,
+          user_id     TEXT    NOT NULL,
+          session_id  TEXT    NOT NULL REFERENCES agent_sessions(id) ON DELETE CASCADE,
+          turn_id     TEXT    NOT NULL,
+          filename    TEXT    NOT NULL,
+          mime_type   TEXT    NOT NULL,
+          size_bytes  INTEGER NOT NULL,
+          storage_key TEXT    NOT NULL UNIQUE,
+          created_at  INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS chat_attachments_session ON chat_attachments(user_id, session_id, turn_id);
+
+        CREATE TABLE IF NOT EXISTS chat_attachment_deletes (
+          storage_key TEXT    PRIMARY KEY,
+          attempts    INTEGER NOT NULL DEFAULT 0,
+          created_at  INTEGER NOT NULL
+        );
+      `);
+    },
+  },
 ];

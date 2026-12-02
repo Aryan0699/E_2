@@ -1,4 +1,4 @@
-import type { Conversation, Message, MessageContent } from "../../types";
+import type { ChatAttachment, Conversation, Message, MessageContent } from "../../types";
 import { request } from "../../services/apiClient";
 import { getAutopaySessionId } from "../autopay/sessionId";
 import { ChatRequestError, type RealtimeClient, type ServerMessage } from "../realtime/socket";
@@ -74,8 +74,8 @@ export function progressLabel(event: Record<string, unknown>): string | undefine
   }
 }
 
-function message(role: Message["role"], content: MessageContent[], at = Date.now(), turnId?: string, traceAvailable?: boolean): Message {
-  return { id: crypto.randomUUID(), role, content, timestamp: new Date(at).toISOString(), ...(turnId ? { turnId } : {}), ...(traceAvailable ? { traceAvailable } : {}) };
+function message(role: Message["role"], content: MessageContent[], at = Date.now(), turnId?: string, traceAvailable?: boolean, attachments?: readonly ChatAttachment[]): Message {
+  return { id: crypto.randomUUID(), role, content, timestamp: new Date(at).toISOString(), ...(turnId ? { turnId } : {}), ...(traceAvailable ? { traceAvailable } : {}), ...(attachments?.length ? { attachments } : {}) };
 }
 
 /** The reply that ends a chat.send, as the page's message parts. A server-side failure throws (page shows retry). */
@@ -236,8 +236,8 @@ export function createLiveChatBackend(
 
     async history(conversationId) {
       const reply = await socket.request("chat.history", { chatSessionId: conversationId, limit: 50 });
-      const messages = (reply["messages"] ?? []) as { role: Message["role"]; content: string; createdAt: number; turnId?: string; traceAvailable?: boolean }[];
-      return messages.map((m) => message(m.role, [{ kind: "text", text: m.content }], m.createdAt, m.turnId, m.traceAvailable));
+      const messages = (reply["messages"] ?? []) as { role: Message["role"]; content: string; createdAt: number; turnId?: string; traceAvailable?: boolean; attachments?: ChatAttachment[] }[];
+      return messages.map((m) => message(m.role, [{ kind: "text", text: m.content }], m.createdAt, m.turnId, m.traceAvailable, m.attachments));
     },
 
     async send(conversationId, text, { signal, onProgress, onAccepted, onTitled, onSeedReview, uploadId, uploadIds, executionMode = 'wallet' }) {

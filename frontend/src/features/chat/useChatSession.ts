@@ -3,6 +3,7 @@ import { useApp } from "../../app/AppContext";
 import { navigateToChat, parseCurrentRoute } from "../../app/router";
 import type { Conversation } from "../../types";
 import { ChatRequestError } from "../realtime/socket";
+import { resolveAttachmentMimeType } from "./attachments";
 import type { ChatBackend } from "./backend";
 import { ApiError } from "../../services/apiClient";
 
@@ -306,13 +307,23 @@ export function useChatSession(backend: ChatBackend, visible: boolean, onPromptS
         }
         signal.throwIfAborted();
       }
+      let userMessageId = retry ? conversation?.messages.slice().reverse().find((message) => message.role === "user")?.id : undefined;
       if (!retry || !current) {
+        const optimisticAttachments = fileList.map((file) => ({
+          id: "",
+          filename: file.name,
+          mimeType: resolveAttachmentMimeType(file),
+          sizeBytes: file.size,
+          localFile: file,
+        }));
         const userMsg = {
           id: crypto.randomUUID(),
           role: "user" as const,
           content: [{ kind: "text" as const, text: trimmed }],
           timestamp: new Date().toISOString(),
+          ...(optimisticAttachments.length > 0 ? { attachments: optimisticAttachments } : {}),
         };
+        userMessageId = userMsg.id;
         setConversations((list) =>
           list.map((c) =>
             c.id === chatId
@@ -339,12 +350,16 @@ export function useChatSession(backend: ChatBackend, visible: boolean, onPromptS
         }
       }
       if (!alive.current) return;
+      let acceptedTurnId: string | undefined;
       const messages = await backend.send(chatId, trimmed, {
         signal, executionMode,
         ...(uploadIds.length > 0 ? { uploadIds } : {}),
         onProgress: setProgress,
         onTitled: (title) => setConversations((list) => list.map((c) => (c.id === chatId ? { ...c, title } : c))),
-        onAccepted: (turnId, traceAvailable) => updatePending({ turnId, traceAvailable }),
+        onAccepted: (turnId, traceAvailable) => {
+          acceptedTurnId = turnId;
+          updatePending({ turnId, traceAvailable });
+        },
         onSeedReview: (count) => new Promise<boolean>((resolve) => {
           if (!alive.current || signal.aborted) { resolve(false); return; }
           const respond = (approved: boolean) => {
@@ -377,6 +392,15 @@ export function useChatSession(backend: ChatBackend, visible: boolean, onPromptS
             : c,
         ),
       );
+      if (uploadIds.length > 0 && acceptedTurnId && backend.history) {
+        void backend.history(chatId).then((history) => {
+          const saved = history.find((message) => message.role === "user" && message.turnId === acceptedTurnId);
+          if (!alive.current || !saved) return;
+          setConversations((list) => list.map((c) => c.id === chatId ? {
+            ...c, messages: c.messages.map((message) => message.id === userMessageId ? { ...saved, id: message.id } : message),
+          } : c));
+        }).catch(() => undefined);
+      }
       return true;
     } catch (e) {
       if (!alive.current) return;

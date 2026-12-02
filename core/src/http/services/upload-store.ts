@@ -1,7 +1,15 @@
 import { randomUUID } from 'node:crypto';
 import { HttpError } from '../errors.js';
 
-export type UploadMimeType = 'image/png' | 'image/jpeg' | 'image/webp' | 'image/gif' | 'application/pdf';
+export type UploadMimeType =
+  | 'image/png'
+  | 'image/jpeg'
+  | 'image/webp'
+  | 'image/gif'
+  | 'application/pdf'
+  | 'text/plain'
+  | 'text/markdown'
+  | 'application/json';
 
 export const MAX_PROMPT_ATTACHMENTS = 4;
 export const MAX_SESSION_ATTACHMENTS = 10;
@@ -11,6 +19,7 @@ export interface StoredUpload {
   readonly uploadId: string;
   readonly userId: string;
   readonly chatSessionId?: string;
+  readonly filename?: string;
   readonly mimeType: UploadMimeType;
   readonly data: Buffer;
   readonly expiresAt: number;
@@ -52,7 +61,7 @@ export class UploadStore {
     this.#now = options.now ?? Date.now;
   }
 
-  put(userId: string, mimeType: UploadMimeType, data: Buffer, chatSessionId?: string): StoredUpload {
+  put(userId: string, mimeType: UploadMimeType, data: Buffer, chatSessionId?: string, filename?: string): StoredUpload {
     this.#sweep();
     let userCount = 0;
     for (const upload of this.#uploads.values()) if (upload.userId === userId) userCount++;
@@ -78,6 +87,7 @@ export class UploadStore {
       uploadId: randomUUID(),
       userId,
       ...(chatSessionId ? { chatSessionId } : {}),
+      ...(filename ? { filename } : {}),
       mimeType,
       data,
       expiresAt: this.#now() + this.#ttlMs,

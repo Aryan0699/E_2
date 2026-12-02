@@ -4,7 +4,11 @@ import { attachmentValidationError, namePastedImage } from "../attachments";
 test("accepts supported extensions and rejects a mismatching or unsupported file", () => {
   const jpeg = new File(["photo"], "photo.JPEG", { type: "image/jpeg" });
   const pdf = new File(["document"], "document.pdf");
-  expect(attachmentValidationError([jpeg, pdf])).toBeUndefined();
+  const txt = new File(["notes"], "notes.txt", { type: "text/plain" });
+  const md = new File(["# Title"], "readme.md", { type: "text/plain" });
+  const json = new File(['{"a":1}'], "data.json", { type: "application/json" });
+  expect(attachmentValidationError([jpeg, pdf, txt, md])).toBeUndefined();
+  expect(attachmentValidationError([json])).toBeUndefined();
   expect(attachmentValidationError([new File(["archive"], "archive.zip")])).toMatch(/PNG/);
   expect(attachmentValidationError([new File(["gif"], "image.png", { type: "image/gif" })])).toMatch(/PNG/);
 });

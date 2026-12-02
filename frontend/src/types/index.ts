@@ -22,6 +22,13 @@ export type MessageContent =
   /** The request did not finish (not a security event). */
   | { kind: "error"; text: string }
   | { kind: "result"; success: boolean; text: string; hash?: string };
+export interface ChatAttachment {
+  readonly id: string;
+  readonly filename: string;
+  readonly mimeType: string;
+  readonly sizeBytes: number;
+  readonly localFile?: File;
+}
 export interface Message {
   id: string;
   role: "user" | "assistant";
@@ -29,6 +36,7 @@ export interface Message {
   timestamp: string;
   turnId?: string;
   traceAvailable?: boolean;
+  attachments?: readonly ChatAttachment[];
 }
 export interface Conversation {
   id: string;
