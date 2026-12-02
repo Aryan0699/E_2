@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { AlertTriangle, Check, ChevronDown, FileCode, ShieldAlert, Wrench, X } from "lucide-react";
 import { Loading, Modal } from "../../components/common/UI";
 import { ApiError, request } from "../../services/apiClient";
+import { SoliditySourceBlock } from "./SolidityCode";
 
 /**
  * The test and security report for a generated contract, rendered from the stored report (GET /contracts/<id>).
@@ -281,13 +282,7 @@ export function ContractReportCard({ artifactId }: { artifactId: string }) {
       {showCode && (
         <Modal title={`Contract code: ${contract.contractType}`} onClose={() => setShowCode(false)}>
           {sources.map(([file, source]) => (
-            <div key={file} className="contract-source">
-              <div className="row">
-                <strong>{file}</strong>
-                <button type="button" className="text-button" onClick={() => void navigator.clipboard?.writeText(source)}>Copy</button>
-              </div>
-              <pre style={{ maxHeight: "60vh", overflow: "auto", whiteSpace: "pre", fontSize: 12 }}><code>{source}</code></pre>
-            </div>
+            <SoliditySourceBlock key={file} file={file} source={source} />
           ))}
         </Modal>
       )}

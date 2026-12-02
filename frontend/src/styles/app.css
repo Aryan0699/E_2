@@ -910,38 +910,52 @@
 
 .switch {
   position: relative;
-  width: 40px;
+  width: 44px;
   height: 24px;
   padding: 0;
-  border: 0;
+  border: 1px solid var(--border);
   border-radius: 999px;
-  background: var(--border);
+  background: var(--surface-2);
   flex-shrink: 0;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
 }
 
 .switch span {
   position: absolute;
-  top: 3px;
-  left: 3px;
+  top: 2px;
+  left: 2px;
   width: 18px;
   height: 18px;
   border-radius: 50%;
-  background: var(--bg);
-  box-shadow: 0 1px 3px color-mix(in srgb, var(--shadow-color) 30%, transparent);
-  transition: transform 0.15s;
+  background: var(--text-muted);
+  box-shadow: 0 1px 3px color-mix(in srgb, var(--shadow-color) 35%, transparent);
+  transition: transform 0.15s ease, background 0.15s ease;
 }
 
 .switch.on {
-  background: var(--primary-fill);
+  background: var(--primary);
+  border-color: var(--primary);
 }
 
 .switch.on span {
-  transform: translateX(16px);
-  background: var(--on-primary);
+  transform: translateX(20px);
+  background: #ffffff;
 }
 
 .switch:hover:not(:disabled) {
+  border-color: var(--primary);
   box-shadow: none;
+}
+
+.switch:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.switch:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 /* ---------- Small screens ---------- */
@@ -2623,7 +2637,7 @@ textarea:focus-visible {
 }
 
 .composer-bar {
-  align-items: flex-end;
+  align-items: center;
 }
 
 .composer-bar textarea {
@@ -2635,7 +2649,7 @@ textarea:focus-visible {
 }
 
 .composer-tools {
-  align-self: flex-end;
+  align-self: center;
 }
 
 .composer-icon {
@@ -2967,7 +2981,7 @@ textarea:focus-visible {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: var(--surface-2);
+  background: color-mix(in srgb, var(--primary) 14%, var(--surface-2));
   color: var(--primary-text);
 }
 
@@ -4530,5 +4544,187 @@ input::-webkit-scrollbar {
 @media (max-width: 560px) {
   .contract-stat {
     flex: 1 1 calc(50% - 8px);
+  }
+}
+
+/* ---------- Smart Contract Mode ---------- */
+.contract-mode-toggle.active {
+  background: color-mix(in srgb, var(--primary) 16%, transparent);
+  color: var(--primary-text);
+  border-color: color-mix(in srgb, var(--primary) 35%, transparent);
+}
+
+.contract-home-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 12px;
+  width: 100%;
+  margin-top: 20px;
+}
+
+.contract-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  text-align: left;
+  cursor: pointer;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--text);
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.contract-card:hover {
+  border-color: color-mix(in srgb, var(--primary) 45%, var(--border));
+  background: var(--surface-2);
+}
+
+.contract-card-icon {
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: color-mix(in srgb, var(--primary) 14%, transparent);
+  color: var(--primary-text);
+}
+
+.contract-card>strong {
+  font-size: 14px;
+  line-height: 1.35;
+}
+
+.contract-card>.muted {
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+/* Generate / Analyze / Deploy, as a segmented control above the composer. */
+.contract-actions {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+
+.contract-action {
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.contract-action:hover:not(:disabled) {
+  color: var(--text);
+  background: var(--surface-2);
+}
+
+.contract-action.active {
+  background: var(--primary-fill);
+  color: var(--on-primary);
+}
+
+.mode-divider {
+  height: 1px;
+  margin: 4px 0;
+  background: var(--border);
+}
+
+/* Contract-specific notices inside the transaction card. */
+.tx-contract-notice {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--primary) 35%, transparent);
+  background: color-mix(in srgb, var(--primary) 10%, transparent);
+  color: var(--text);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.tx-contract-notice svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: var(--primary-text);
+}
+
+.tx-intent-note {
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+/* Solidity code viewer */
+.contract-source+.contract-source {
+  margin-top: 14px;
+}
+
+.contract-source .row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 6px;
+}
+
+.sol-code-block {
+  margin: 0;
+  max-height: 60vh;
+  overflow: auto;
+  white-space: pre;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.55;
+  tab-size: 4;
+}
+
+.sol-comment {
+  color: var(--text-muted);
+  font-style: italic;
+}
+
+.sol-keyword {
+  color: var(--primary-text);
+  font-weight: 500;
+}
+
+.sol-type {
+  color: #0284c7;
+}
+
+.sol-string {
+  color: var(--status-success-text);
+}
+
+.sol-number {
+  color: var(--status-warning-text);
+}
+
+:root[data-theme="dark"] .sol-type {
+  color: #7dd3fc;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .sol-type {
+    color: #7dd3fc;
   }
 }

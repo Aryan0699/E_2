@@ -3,6 +3,7 @@ import { FileCode, FileCode2 } from "lucide-react";
 import { Loading, Modal } from "../../components/common/UI";
 import { ApiError, request } from "../../services/apiClient";
 import type { ContractAction } from "./ContractModeHome";
+import { SoliditySourceBlock } from "./SolidityCode";
 
 // Smart Contract Mode (opt-in). Everything contract-specific in the chat UI lives here so ChatPage only mounts it.
 
@@ -119,7 +120,7 @@ export function ContractModeToggle({ on, onToggle, onShowCode, canShowCode }: { 
         aria-label="Smart Contract Mode"
         title={on ? "Smart Contract Mode is on (click to turn off)" : "Turn on Smart Contract Mode to create and deploy smart contracts"}
         onClick={onToggle}
-        style={on ? { width: "auto", padding: "0 10px", gap: 6, display: "inline-flex", alignItems: "center", background: "var(--accent-soft, #e6ecff)", color: "var(--accent, #3d5afe)" } : { width: "auto", padding: "0 10px", gap: 6, display: "inline-flex", alignItems: "center" }}
+        style={{ width: "auto", padding: "0 10px", gap: 6, display: "inline-flex", alignItems: "center" }}
       >
         <FileCode2 size={18} />
         <span style={{ fontSize: 13 }}>Smart Contract Mode: {on ? "On" : "Off"}</span>
@@ -135,9 +136,9 @@ export function ContractModeToggle({ on, onToggle, onShowCode, canShowCode }: { 
 
 export function ContractActionPicker({ action, onPick, disabled }: { action: ContractAction; onPick: (a: ContractAction) => void; disabled: boolean }) {
   return (
-    <div role="radiogroup" aria-label="Smart contract action" style={{ display: "flex", gap: 8, marginBottom: 8, flexWrap: "wrap" }}>
+    <div className="contract-actions" role="radiogroup" aria-label="Smart contract action">
       {(["generate", "analyze", "deploy"] as const).map((a) => (
-        <button key={a} type="button" role="radio" aria-checked={action === a} className={action === a ? "primary" : "text-button"} onClick={() => onPick(a)} disabled={disabled}>
+        <button key={a} type="button" role="radio" aria-checked={action === a} className={`contract-action${action === a ? " active" : ""}`} onClick={() => onPick(a)} disabled={disabled}>
           {ACTION_LABEL[a]}
         </button>
       ))}
@@ -236,13 +237,7 @@ export function ContractCodeModal({ contract, onClose }: { contract: ReturnType<
          )}
          {contract.data &&
            Object.entries(contract.data.sources).map(([file, source]) => (
-             <div key={file} className="contract-source">
-               <div className="row">
-                 <strong>{file}</strong>
-                 <button type="button" className="text-button" onClick={() => void navigator.clipboard?.writeText(source)}>Copy</button>
-               </div>
-               <pre style={{ maxHeight: "60vh", overflow: "auto", whiteSpace: "pre", fontSize: 12 }}><code>{source}</code></pre>
-             </div>
+             <SoliditySourceBlock key={file} file={file} source={source} />
            ))}
        </Modal>
   );

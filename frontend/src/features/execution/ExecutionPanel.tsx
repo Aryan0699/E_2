@@ -165,6 +165,8 @@ export function ExecutionPanel({
   // The "couldn't match" summary only stays when something other than the expected swap output is unexplained.
   if (expectedSwapNotices && balanceDetails.length === 0 && notices.size === 0) balanceIncomplete = false;
   const intentionalContractNotice = !knownCalls && contractOnly && notices.delete('recipient_is_contract');
+  // Creating a contract is what the user asked for, so it reads as information, not as a warning.
+  const contractNotices = ['contract_created', 'created_token'].filter((code) => notices.delete(code));
   const totals = simulation?.total;
   const nativeChange = totals && formatSignedEth(totals.nativeChange);
   const estimatedFees = totals && `${formatUnits(BigInt(totals.gasCost), 18)} ETH`;
@@ -288,7 +290,7 @@ export function ExecutionPanel({
           )}
           {simulation.simulation.intentChecks && simulation.simulation.intentChecks.length > 0 && (
             simulation.simulation.intentChecks.every((check) => check.passed)
-              ? <p className="notice">{simulation.simulation.intentChecks.length} intent tests passed: checked that the deployed contract is in accordance with what you asked for.</p>
+              ? <p className="tx-intent-note">{simulation.simulation.intentChecks.length} intent tests passed: checked that the deployed contract is in accordance with what you asked for.</p>
               : <p className="warn">{simulation.simulation.intentChecks.filter((c) => c.passed).length} of {simulation.simulation.intentChecks.length} intent tests passed. The deployed contract is NOT in accordance with what you asked for: {simulation.simulation.intentChecks.filter((c) => !c.passed).map((c) => c.id).join(', ')}.</p>
           )}
           {balanceIncomplete && (
@@ -299,6 +301,9 @@ export function ExecutionPanel({
                 : <p>{noticeText('balance_changes_unexplained')}</p>}
             </details>
           )}
+          {contractNotices.map((code) => (
+            <p key={code} className="tx-contract-notice"><Info size={16} aria-hidden />{noticeText(code)}</p>
+          ))}
           {notices.size > 0 && <ul className="notice warn excluded-steps">
             {[...notices].map((code) => <li key={code}>{noticeText(code)}</li>)}
           </ul>}

@@ -11,14 +11,14 @@ const OPTIONS: { id: ContractAction; title: string; text: string; Icon: typeof R
 /** Smart Contract Mode's start screen: "What do you want to do today?" */
 export function ContractModeHome({ onPick }: { onPick: (action: ContractAction) => void }) {
   return (
-    <div className="empty-chat-state">
+    <div className="empty-chat-state contract-home">
       <h2>What do you want to do today?</h2>
-      <div style={{ display: "grid", gap: 12, gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", width: "100%", maxWidth: 760 }}>
+      <div className="contract-home-grid">
         {OPTIONS.map(({ id, title, text, Icon }) => (
-          <button key={id} type="button" className="panel" onClick={() => onPick(id)} style={{ textAlign: "left", cursor: "pointer", padding: 16 }}>
-            <Icon size={22} />
-            <strong style={{ display: "block", margin: "8px 0 4px" }}>{title}</strong>
-            <span className="muted" style={{ fontSize: 13 }}>{text}</span>
+          <button key={id} type="button" className="contract-card" onClick={() => onPick(id)}>
+            <span className="contract-card-icon" aria-hidden><Icon size={18} /></span>
+            <strong>{title}</strong>
+            <span className="muted">{text}</span>
           </button>
         ))}
       </div>

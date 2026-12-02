@@ -219,20 +219,6 @@ export function ChatView({ chat, account, simulationPreview, ticketCard, reviewO
           </div>
           {account}
         </div>
-        <div className="chat-header-actions" style={{ display: "flex", gap: 8, alignItems: "center" }}>
-          <button
-            type="button"
-            className={`icon-button contract-mode-toggle${contractMode ? " active" : ""}`}
-            aria-pressed={contractMode}
-            aria-label="Smart Contract Mode"
-            title={contractMode ? "Smart Contract Mode is on (click to turn off)" : "Turn on Smart Contract Mode to create and deploy smart contracts"}
-            onClick={toggleContractMode}
-            style={contractMode ? { width: "auto", padding: "0 10px", gap: 6, display: "inline-flex", alignItems: "center", background: "var(--accent-soft, #e6ecff)", color: "var(--accent, #3d5afe)" } : { width: "auto", padding: "0 10px", gap: 6, display: "inline-flex", alignItems: "center" }}
-          >
-            <FileCode2 size={18} />
-            <span style={{ fontSize: 13 }}>Smart Contract Mode: {contractMode ? "On" : "Off"}</span>
-          </button>
-        </div>
       </header>
       <div className="chat-scroll">
         {loading ? (
@@ -327,17 +313,16 @@ export function ChatView({ chat, account, simulationPreview, ticketCard, reviewO
             <span className="pulse-dot" /> Agent working · {latestStep(traceEvents[activeTurnId ?? ""]) || progress || "Thinking"}
           </div>
         )}
-        {contractMode && (
-          <div role="radiogroup" aria-label="Smart contract action" style={{ display: "flex", gap: 8, marginBottom: 8, flexWrap: "wrap" }}>
+        {contractMode && !busy && !pending && (
+          <div className="contract-actions" role="radiogroup" aria-label="Smart contract action">
             {(["generate", "analyze", "deploy"] as const).map((a) => (
               <button
                 key={a}
                 type="button"
                 role="radio"
                 aria-checked={contractAction === a}
-                className={contractAction === a ? "primary" : "text-button"}
+                className={`contract-action${contractAction === a ? " active" : ""}`}
                 onClick={() => pickContractAction(a)}
-                disabled={busy}
               >
                 {ACTION_LABEL[a]}
               </button>
@@ -420,6 +405,8 @@ export function ChatView({ chat, account, simulationPreview, ticketCard, reviewO
             />
             {chat.supportsAutopay && (
               <ModeMenu
+                contractMode={contractMode}
+                onToggleContractMode={toggleContractMode}
                 autopay={autopay}
                 autopayAvailable={autopayAvailable}
                 disabled={busy}
@@ -709,12 +696,14 @@ function latestStep(events?: TraceEvent[]) {
   return (running ?? events[events.length - 1]).label;
 }
 
-function ModeMenu({ autopay, autopayAvailable, disabled, onChange, onSetUpAutopay }: {
+function ModeMenu({ autopay, autopayAvailable, disabled, onChange, onSetUpAutopay, contractMode, onToggleContractMode }: {
   autopay: boolean;
   autopayAvailable: boolean;
   disabled: boolean;
   onChange: (autopay: boolean) => void;
   onSetUpAutopay: () => void;
+  contractMode: boolean;
+  onToggleContractMode: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const options = [
@@ -733,6 +722,7 @@ function ModeMenu({ autopay, autopayAvailable, disabled, onChange, onSetUpAutopa
       >
         {autopay ? <Zap size={14} /> : <ShieldCheck size={14} />}
         {autopay ? "Autopay" : "Standard"}
+        {contractMode && <FileCode2 size={14} aria-label="Smart Contract Mode is on" />}
         <ChevronDown size={14} />
       </button>
       {open && (
@@ -766,6 +756,20 @@ function ModeMenu({ autopay, autopayAvailable, disabled, onChange, onSetUpAutopa
               Set up Autopay
             </button>
           )}
+          <div className="mode-divider" role="separator" />
+          <button
+            type="button"
+            role="menuitemcheckbox"
+            aria-checked={contractMode}
+            onClick={() => { onToggleContractMode(); setOpen(false); }}
+          >
+            <FileCode2 size={16} />
+            <span className="mode-option-text">
+              <strong>Smart Contract Mode</strong>
+              <small>Generate, analyze and deploy smart contracts from this chat</small>
+            </span>
+            {contractMode && <Check size={16} />}
+          </button>
         </div>
       )}
     </div>

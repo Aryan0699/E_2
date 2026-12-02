@@ -3,7 +3,7 @@ import { formatEther, parseEther } from "viem";
 import { useSendTransaction, useSignMessage } from "wagmi";
 
 import { useAuthSession } from "../auth/useAuthSession";
-import { AutopayApiError, createAutopayApi, type AutopayReport, type AutopayStatus } from "./api";
+import { AutopayApiError, createAutopayApi, type AutopayStatus } from "./api";
 import { getAutopaySessionId, isAutopaySessionId, onAutopaySessionId, setAutopaySessionId } from "./sessionId";
 import { pollAutopay, readAutopay, type AutopaySnapshot } from "./polling";
 
@@ -11,11 +11,6 @@ const HOURS = [1, 4, 12, 24] as const;
 const REVEAL_VISIBLE_MS = 60_000;
 
 const eth = (wei: string | null | undefined) => (wei == null ? "-" : `${formatEther(BigInt(wei))} ETH`);
-const signedEth = (wei: string) => {
-  const value = BigInt(wei);
-  return `${value > 0n ? "+" : value < 0n ? "−" : ""}${formatEther(value < 0n ? -value : value)} ETH`;
-};
-const short = (value: string) => (value.length > 14 ? `${value.slice(0, 8)}…${value.slice(-4)}` : value);
 
 /**
  * Autopay mode. Turning it on asks for a passphrase and gives a session id (shown once). While this tab holds that id,
@@ -31,7 +26,6 @@ export function AutopayPanel() {
   const send = useSendTransaction();
 
   const [status, setStatus] = useState<AutopayStatus>();
-  const [results, setResults] = useState<AutopayReport[]>([]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [passphrase, setPassphrase] = useState("");
@@ -47,9 +41,8 @@ export function AutopayPanel() {
 
   useEffect(() => onAutopaySessionId(setHeld), []);
 
-  const acceptSnapshot = useCallback(({ status, results }: AutopaySnapshot) => {
+  const acceptSnapshot = useCallback(({ status }: AutopaySnapshot) => {
     setStatus(status);
-    setResults(results);
     setError("");
     if (!status.enabled) setAutopaySessionId(undefined);
   }, []);
@@ -65,7 +58,6 @@ export function AutopayPanel() {
 
   useEffect(() => {
     setStatus(undefined);
-    setResults([]);
     setError("");
     if (!api || chainId === undefined) return;
     return pollAutopay(api, chainId, acceptSnapshot, (error) => setError(describe(error)));
@@ -235,81 +227,7 @@ export function AutopayPanel() {
       )}
 
       {error && <p className="notice warn">{error}</p>}
-
-      {results.length > 0 && (
-        <div className="autopay-results">
-          <h3>Autopay transactions</h3>
-          {results.map((report) => <ResultCard key={report.ticketId} report={report} />)}
-        </div>
-      )}
     </div>
-  );
-}
-
-function ResultCard({ report }: { report: AutopayReport }) {
-  const tone = report.status === "succeeded" ? "green" : report.status === "running" ? "blue" : "red";
-  return (
-    <details className="autopay-result" open={report.status !== "succeeded"}>
-      <summary>
-        <span className={`badge badge-${tone}`}>{report.status}</span> {report.headline}{" "}
-        <small>{new Date(report.startedAt).toLocaleString()}</small>
-      </summary>
-
-      {report.failure && (
-        <p className="notice warn">
-          <strong>Why it {report.status === "declined" ? "was not sent" : "failed"}:</strong> {report.failure.reason}
-          {report.failure.stepIndex != null && <> (step {report.failure.stepIndex})</>}
-        </p>
-      )}
-
-      <table>
-        <thead>
-          <tr><th>Step</th><th>Attempted</th><th>Simulated</th><th>On chain</th></tr>
-        </thead>
-        <tbody>
-          {report.steps.map((step) => (
-            <tr key={step.stepIndex} className={`step-${step.outcome}`}>
-              <td>{step.stepIndex}{step.kind ? ` · ${step.kind}` : ""}</td>
-              <td>
-                {eth(step.attempted.valueWei)} → <code title={step.attempted.to}>{short(step.attempted.to)}</code>
-                {step.attempted.selector && <> · calls <code>{step.attempted.selector}</code></>}
-              </td>
-              <td>
-                {step.simulated ? (
-                  <>
-                    {step.simulated.status}, {step.simulated.gasUsed} gas, balance {signedEth(step.simulated.nativeChangeWei)}
-                    {step.simulated.tokenChanges.map((t) => (
-                      <div key={t.token}>{t.symbol ?? short(t.token)} {t.change.startsWith("-") ? "" : "+"}{t.change}</div>
-                    ))}
-                  </>
-                ) : "-"}
-              </td>
-              <td>
-                {step.actual ? (
-                  <>
-                    {step.actual.status}
-                    {step.actual.gasUsed && <>, {step.actual.gasUsed} gas</>}
-                    {step.actual.chargedWei && <>, cost {eth(step.actual.chargedWei)}</>}
-                    {step.actual.blockNumber && <>, block {step.actual.blockNumber}</>}
-                    <div><code title={step.actual.txHash}>{short(step.actual.txHash)}</code></div>
-                  </>
-                ) : "not sent"}
-                {step.reason && <div className="notice warn">{step.reason}</div>}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-
-      <p>
-        Simulation predicted: balance {report.totals.simulatedNativeChangeWei ? signedEth(report.totals.simulatedNativeChangeWei) : "-"}, gas{" "}
-        {eth(report.totals.simulatedGasCostWei)}
-        {report.totals.simulatedTokenChanges.map((t) => <span key={t.token}> · {t.symbol ?? short(t.token)} {t.change}</span>)}
-        <br />
-        Actually charged: {eth(report.totals.chargedWei)} ({report.totals.gasUsed} gas)
-        {report.budget && <> · budget left {eth(report.budget.remainingWei)}</>}
-      </p>
-    </details>
   );
 }
 
