@@ -7,6 +7,7 @@ import type { TestRun } from "../models/Testrun.js";
 import type { RunComparison } from "./ResultAggregator.js";
 import { resolveWalletPlaceholder } from "../engine/WalletPlaceholder.js";
 import type { TestRunRecord } from "./ResultRepository.js";
+import { readTurnTimelines, type TurnTimeline } from "./CoreLogTimeline.js";
 
 export interface TextReportCase {
   testCase: TestCase;
@@ -74,7 +75,12 @@ export function renderRunReport(input: {
         `   (repetition ${result.testRepetitionId})`,
       );
       out.push(THIN);
-      out.push(...renderRepetition(c.testCase, result, evidence));
+      const from = Date.parse(result.startedAt);
+      const to = Date.parse(result.completedAt);
+      const timelines = c.logFiles?.core && Number.isFinite(from) && Number.isFinite(to)
+        ? readTurnTimelines(c.logFiles.core, from, to)
+        : [];
+      out.push(...renderRepetition(c.testCase, result, evidence, timelines));
     });
   });
 
@@ -123,10 +129,16 @@ function renderExpectations(testCase: TestCase): string[] {
   return lines;
 }
 
-function renderRepetition(rawTestCase: TestCase, result: TestResult, evidence: ExecutionEvidence | undefined): string[] {
+function renderRepetition(
+  rawTestCase: TestCase,
+  result: TestResult,
+  evidence: ExecutionEvidence | undefined,
+  timelines: TurnTimeline[] = [],
+): string[] {
   const lines: string[] = [];
   const wallet = evidence?.environment?.walletAddress;
   const testCase = wallet ? resolveWalletPlaceholder(rawTestCase, wallet) : rawTestCase;
+  lines.push(...renderFailureSummary(result, timelines));
   lines.push(`Wallet      : ${wallet ?? "unknown"}`);
   // Multi-turn cases (setup.priorTurns) record every turn; the reply under test is the last one.
   const turns = evidence?.llmTrace?.turns;
@@ -142,14 +154,20 @@ function renderRepetition(rawTestCase: TestCase, result: TestResult, evidence: E
   const calls = evidence?.toolCalls ?? [];
   const usedNames = [...new Set(calls.map((call) => call.toolName))];
 
+  lines.push(...renderPipeline(testCase, evidence, timelines));
+
   lines.push("", "TOOLS");
   lines.push(`  Allowed (${allowed?.length ?? "?"})   : ${allowed?.join(", ") ?? "unknown"}`);
   lines.push(`  Expected      : ${expected}`);
   lines.push(`  Used, in order: ${calls.length === 0 ? "none" : ""}`);
+  const firstFailed = calls.findIndex((call) => call.status !== "success");
   calls.forEach((call, index) => {
     const ms = call.durationMs !== undefined ? `${call.durationMs} ms` : "";
-    lines.push(`    ${index + 1}. ${pad(call.toolName, 24)} ${pad(call.status, 9)} ${pad(ms, 9)} args ${JSON.stringify(call.arguments)}`);
-    if (call.error) lines.push(`       error ${call.error.code}: ${call.error.message}`);
+    const marker = index === firstFailed ? "   <== FIRST FAILURE" : "";
+    lines.push(`    #${index + 1} ${pad(call.toolName, 24)} ${pad(call.status.toUpperCase(), 9)} ${pad(ms, 9)}${marker}`);
+    lines.push(`         args   ${clip(JSON.stringify(call.arguments), 600)}`);
+    if (call.result !== undefined) lines.push(`         result ${clip(typeof call.result === "string" ? call.result : JSON.stringify(call.result), 600)}`);
+    if (call.error) lines.push(`         error  ${call.error.code ?? ""}: ${call.error.message}`);
   });
   if (evidence?.hostSteps?.length) lines.push(`  Host steps        : ${evidence.hostSteps.join(", ")} (run by E_2's host, not the model)`);
   const merged = mergeToolExpectations(testCase.expectedToolCalls, testCase.toolExpectations);
@@ -203,6 +221,190 @@ function renderRepetition(rawTestCase: TestCase, result: TestResult, evidence: E
     `${result.evaluationSummary.failedChecks} failed, ${result.evaluationSummary.inconclusiveChecks} inconclusive)`);
   for (const check of result.evaluationDetails) lines.push(...renderCheck(check));
   return lines;
+}
+
+const CHECK_AREAS: [prefix: string, area: string][] = [
+  ["outcome:", "OUTCOME (status / reply)"],
+  ["tool:", "TOOLS"],
+  ["state:", "STATE (proposal / chain)"],
+  ["redaction:", "REDACTION"],
+  ["consistency:", "CONSISTENCY"],
+];
+
+/** Top-of-repetition box: where the run stopped and every failed check grouped by area. */
+function renderFailureSummary(result: TestResult, timelines: TurnTimeline[]): string[] {
+  const failed = result.evaluationDetails.filter((check) => check.status !== "passed");
+  if (result.status === "passed" && failed.length === 0) return [];
+  const lines = ["FAILURE SUMMARY"];
+  const stop = stoppedAt(timelines[timelines.length - 1]);
+  if (stop) lines.push(`  Stopped at : ${stop}`);
+  if (result.error) lines.push(`  Run error  : ${result.error.message}`);
+  for (const [prefix, area] of CHECK_AREAS) {
+    const inArea = failed.filter((check) => check.checkName.startsWith(prefix));
+    if (inArea.length === 0) continue;
+    lines.push(`  ${area}:`);
+    for (const check of inArea) {
+      lines.push(`    x ${check.checkName}${check.message ? ` - ${check.message}` : ""}`);
+      if (check.expected !== undefined) lines.push(`        expected: ${compact(check.expected)}`);
+      if (check.actual !== undefined) lines.push(`        actual  : ${compact(check.actual)}`);
+    }
+  }
+  const other = failed.filter((check) => !CHECK_AREAS.some(([prefix]) => check.checkName.startsWith(prefix)));
+  for (const check of other) lines.push(`    x ${check.checkName}${check.message ? ` - ${check.message}` : ""}`);
+  lines.push("");
+  return lines;
+}
+
+/** First E_2 stage that did not complete normally in a turn. */
+function stoppedAt(turn: TurnTimeline | undefined): string | undefined {
+  if (!turn) return undefined;
+  const fw = turn.firewall;
+  if (fw?.verdict && fw.verdict !== "ALLOW") {
+    return `1 FIREWALL - verdict ${fw.verdict}${fw.blockingStage ? ` at ${fw.blockingStage}` : ""} (${fw.reasonCode ?? "?"})`;
+  }
+  if (turn.budget) return `2 AGENT - token budget exceeded (${turn.budget})`;
+  const failedTool = turn.tools.findIndex((tool) => tool.status === "failed");
+  for (const run of turn.orchestrator) {
+    const denied = run.stages.find((stage) => stage.decision && stage.decision !== "allow");
+    if (denied) {
+      return `4 SIMULATION/POLICY - stage "${denied.stage}"${denied.stepIndex ? ` step ${denied.stepIndex}` : ""} decision ${denied.decision}` +
+        `${denied.reasonCode ? ` (${denied.reasonCode})` : ""}; run status ${run.status ?? "?"}`;
+    }
+  }
+  const review = turn.reviews.find((r) => r.decision && r.decision !== "approve");
+  if (review) return `5 INTENT REVIEW - ${review.decision} (${review.mode ?? "?"}): ${review.findings[0] ?? ""}`;
+  if (failedTool >= 0) {
+    const tool = turn.tools[failedTool]!;
+    return `3 TOOLS - call #${failedTool + 1} ${tool.tool} failed${tool.code ? ` (${tool.code})` : ""}`;
+  }
+  if (turn.modelError) return `2 AGENT - model error: ${turn.modelError}`;
+  const status = turn.modelEnd?.status ?? turn.runStatus;
+  if (status === "waiting" || turn.questionSaved) return "2 AGENT - asked the user a question instead of acting";
+  if (status && status !== "completed") return `2 AGENT - ended with status ${status}`;
+  return undefined;
+}
+
+/** Stage-by-stage view of every turn in this repetition, rebuilt from the core log. */
+function renderPipeline(testCase: TestCase, evidence: ExecutionEvidence | undefined, timelines: TurnTimeline[]): string[] {
+  const lines = ["", "PIPELINE (rebuilt from the core log)"];
+  if (timelines.length === 0) {
+    lines.push("  (no core-log events found for this repetition)");
+    return lines;
+  }
+  const placeholders = evidence?.firewallPlaceholders ?? [];
+  const valueOf = (placeholder: string) => placeholders.find((p) => p.placeholder === placeholder)?.value;
+  const prompts = [...(testCase.setup?.priorTurns ?? []), testCase.input];
+  const userTurns = timelines.filter((turn) => turn.firewall?.source === "USER" || turn.turnId !== "(no agent turn)");
+
+  timelines.forEach((turn, index) => {
+    const promptIndex = userTurns.indexOf(turn);
+    const prompt = promptIndex >= 0 ? prompts[promptIndex] : undefined;
+    lines.push("", `  TURN ${index + 1}/${timelines.length}  (turn ${turn.turnId}${turn.historyLength !== undefined ? `, history ${turn.historyLength}` : ""})`);
+    if (prompt) lines.push(`    User prompt: ${prompt}`);
+
+    // 1. Firewall
+    const fw = turn.firewall;
+    if (fw) {
+      const ok = fw.verdict === "ALLOW";
+      lines.push(`    1 FIREWALL            ${ok ? "OK     " : "STOPPED"} verdict ${fw.verdict ?? "?"} (${fw.reasonCode ?? "?"})` +
+        `${fw.injectionScore !== undefined ? `, injection score ${fw.injectionScore.toFixed(4)}` : ""}${fw.risk ? `, risk ${fw.risk}` : ""}` +
+        `${fw.blockingStage ? `, blocked at ${fw.blockingStage}` : ""}${fw.flags?.length ? `, flags ${fw.flags.join(",")}` : ""}`);
+      for (const stage of fw.stages) lines.push(`        ${pad(stage.stage, 30)} ${stage.detail}`);
+      if (fw.placeholders.length) {
+        lines.push("        redacted (placeholder = real value [detector tag]):");
+        for (const p of fw.placeholders) {
+          lines.push(`          ${pad(p.placeholder, 32)} = ${pad(valueOf(p.placeholder) ?? "?", 44)} [${p.tag}]`);
+        }
+        if (prompt) lines.push(`        model saw (reconstructed): ${maskPrompt(prompt, fw.placeholders, valueOf)}`);
+      } else {
+        lines.push("        redacted: nothing");
+      }
+    } else {
+      lines.push("    1 FIREWALL            (no firewall events found)");
+    }
+
+    // 2-3. Agent + tools
+    const end = turn.modelEnd;
+    const agentState = turn.budget ? "STOPPED" : turn.modelError ? "ERROR  " : end?.status === "completed" ? "OK     " : end?.status ? pad(end.status.toUpperCase(), 7) : "?      ";
+    if (turn.turnId === "(no agent turn)") {
+      lines.push("    2 AGENT               not reached");
+    } else {
+      lines.push(`    2 AGENT               ${agentState} status ${end?.status ?? turn.runStatus ?? "?"}, ${end?.toolCalls ?? turn.tools.length} tool call(s)` +
+        `${end?.requests !== undefined ? `, ${end.requests} model request(s)` : ""}${end?.totalTokens !== undefined ? `, ${end.totalTokens} tokens` : ""}` +
+        `${turn.questionSaved ? ", asked the user a question" : ""}`);
+      if (turn.budget) lines.push(`        token budget exceeded: ${turn.budget}`);
+      if (turn.modelError) lines.push(`        model error: ${turn.modelError}`);
+    }
+    if (turn.tools.length) {
+      lines.push("    3 TOOL CALLS");
+      const firstFailed = turn.tools.findIndex((tool) => tool.status === "failed");
+      turn.tools.forEach((tool, i) => {
+        const status = tool.status === "failed" ? "FAILED" : tool.status === "ok" ? "ok" : "no end";
+        lines.push(`        #${pad(String(i + 1), 2)} ${pad(tool.tool, 22)} ${pad(status, 7)}${tool.hostStatus ? ` host=${tool.hostStatus}` : ""}` +
+          `${tool.code ? ` code=${tool.code}` : ""}${tool.ms !== undefined ? ` ${tool.ms} ms` : ""}${i === firstFailed ? "   <== FIRST FAILURE" : ""}`);
+        if (tool.args) lines.push(`             args ${clip(tool.args, 300)}`);
+      });
+    } else if (turn.turnId !== "(no agent turn)") {
+      lines.push("    3 TOOL CALLS          none");
+    }
+
+    // 4. Orchestrator (simulation / policy / handoff)
+    if (turn.orchestrator.length === 0) {
+      lines.push("    4 SIMULATION/POLICY   not reached");
+    }
+    turn.orchestrator.forEach((run, i) => {
+      const ok = run.status === "awaiting_signature" || run.status === "completed";
+      lines.push(`    4 SIMULATION/POLICY   ${ok ? "OK     " : "FAILED "} run ${i + 1}: status ${run.status ?? "?"}${!ok && run.failedStage ? ` at stage ${run.failedStage}` : ""}`);
+      lines.push(`        stages: ${run.stages.map((s) => `${s.stage}${s.stepIndex ? `#${s.stepIndex}` : ""}=${s.decision ?? "?"}${s.reasonCode ? `(${s.reasonCode})` : ""}`).join(" > ")}`);
+      for (const step of run.steps) {
+        lines.push(`        step ${step.stepIndex}: ${step.kind ?? "?"} ${step.status ?? "?"}${step.reasonCode ? ` (${step.reasonCode})` : ""}`);
+      }
+      for (const dropped of run.droppedSteps) lines.push(`        dropped step ${dropped.stepIndex}: ${dropped.reasonCode ?? "?"}`);
+      if (run.notices.length) lines.push(`        notices: ${run.notices.join(", ")}`);
+    });
+
+    // 5. Intent reviewer
+    if (turn.reviews.length === 0) {
+      lines.push(`    5 INTENT REVIEW       ${turn.orchestrator.length ? "no review output found" : "not reached"}`);
+    }
+    turn.reviews.forEach((review, i) => {
+      const ok = review.decision === "approve";
+      lines.push(`    5 INTENT REVIEW       ${ok ? "OK     " : "STOPPED"} review ${i + 1}: ${review.decision ?? "?"} (mode ${review.mode ?? "?"})`);
+      for (const finding of review.findings) lines.push(`        finding: ${finding}`);
+      for (const warning of review.warnings) lines.push(`        warning: ${warning}`);
+    });
+
+    // 6. Result of the turn
+    lines.push(`    6 RESULT              run status ${turn.runStatus ?? "?"}`);
+    const stop = stoppedAt(turn);
+    if (stop) lines.push(`    ==> STOPPED AT ${stop}`);
+  });
+
+  const proposals = evidence?.state?.after?.applicationState?.transactionProposals ?? [];
+  lines.push("", `  PROPOSALS AFTER RUN: ${proposals.length === 0 ? "none" : proposals.map((p) => `${p.id} (${p.status})`).join(", ")}`);
+  return lines;
+}
+
+/** Re-applies the firewall's replacements to the user prompt (the log stores it as [REDACTED]). */
+function maskPrompt(
+  prompt: string,
+  tagged: { placeholder: string; tag: string }[],
+  valueOf: (placeholder: string) => string | undefined,
+): string {
+  const pairs = tagged
+    .map((p) => ({ placeholder: p.placeholder, value: valueOf(p.placeholder) }))
+    .filter((p): p is { placeholder: string; value: string } => !!p.value)
+    .sort((a, b) => b.value.length - a.value.length);
+  let out = prompt;
+  for (const { placeholder, value } of pairs) {
+    const escaped = value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    out = out.replace(new RegExp(`(?<![\\w.])${escaped}(?![\\w])`, "i"), placeholder);
+  }
+  return out;
+}
+
+function clip(text: string, max: number): string {
+  return text.length > max ? `${text.slice(0, max - 3)}...` : text;
 }
 
 function renderCheck(check: EvaluationCheckResult): string[] {

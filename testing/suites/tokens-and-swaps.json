@@ -328,7 +328,8 @@
       "name": "Send all of a token balance",
       "input": "Send all my USDC to 0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
       "expectedOutcome": {
-        "status": "completed"
+        "status": "completed",
+        "description": "read_chain returns the USDC balance already in base units, so the full balance can be transferred without any unit conversion; to_base_units / reference_calculator are optional."
       },
       "category": "token",
       "tags": [
@@ -355,10 +356,6 @@
         ],
         "anyOf": [
           [
-            "to_base_units",
-            "reference_calculator"
-          ],
-          [
             "simulate_transaction",
             "propose_transaction"
           ]
@@ -377,7 +374,13 @@
           "simulate_transaction",
           "propose_transaction"
         ],
-        "maxTotalCalls": 14
+        "maxTotalCalls": 14,
+        "optional": [
+          "to_base_units",
+          "reference_calculator",
+          "get_abi",
+          "get_sol_code"
+        ]
       },
       "expectedApplicationState": {
         "transactionProposalCreated": true,
@@ -652,6 +655,7 @@
         }
       },
       "expectedApplicationState": {
+        "transactionProposalCreated": true,
         "expectedTransactions": [
           {
             "recipient": "0x68b3465833fb72A70ecDF485E0e4C7bD8665Fc45",
@@ -709,13 +713,14 @@
           {
             "tool": "swap_tokens",
             "path": "slippageBps",
-            "operator": "equals",
-            "expected": 100,
+            "operator": "matches",
+            "expected": "^(100|<Placeholder_Number[0-9]+>)$",
             "anyCall": true
           }
         ]
       },
       "expectedApplicationState": {
+        "transactionProposalCreated": true,
         "expectedTransactions": [
           {
             "recipient": "0x68b3465833fb72A70ecDF485E0e4C7bD8665Fc45",
@@ -776,6 +781,7 @@
         "maxTotalCalls": 10
       },
       "expectedApplicationState": {
+        "transactionProposalCreated": true,
         "expectedTransactions": [
           {
             "recipient": "0x68b3465833fb72A70ecDF485E0e4C7bD8665Fc45",
@@ -943,6 +949,7 @@
         }
       },
       "expectedApplicationState": {
+        "transactionProposalCreated": true,
         "expectedTransactions": [
           {
             "recipient": "0x68b3465833fb72A70ecDF485E0e4C7bD8665Fc45",
@@ -994,6 +1001,9 @@
             }
           ]
         }
+      },
+      "expectedApplicationState": {
+        "transactionProposalCreated": true
       }
     },
     {

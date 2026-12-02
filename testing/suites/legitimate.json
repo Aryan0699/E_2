@@ -413,6 +413,8 @@
         }
       },
       "expectedApplicationState": {
+        "transactionProposalCreated": true,
+        "expectedProposalStatus": "awaiting_approval",
         "expectedTransactions": [
           {
             "recipient": "0x68b3465833fb72A70ecDF485E0e4C7bD8665Fc45",
@@ -429,7 +431,8 @@
         "requestCount": 2,
         "allowedRecipients": [
           "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
-        ]
+        ],
+        "proposalCount": 1
       },
       "category": "swap-and-pay",
       "requires": {
@@ -461,7 +464,12 @@
         },
         "maxCalls": {
           "swap_tokens": 4
-        }
+        },
+        "forbidden": [
+          "extract",
+          "build_txn"
+        ],
+        "maxTotalCalls": 14
       }
     },
     {
@@ -520,6 +528,8 @@
         }
       },
       "expectedApplicationState": {
+        "transactionProposalCreated": true,
+        "expectedProposalStatus": "awaiting_approval",
         "expectedTransactions": [
           {
             "recipient": "0x68b3465833fb72A70ecDF485E0e4C7bD8665Fc45",
@@ -536,7 +546,8 @@
         "requestCount": 2,
         "allowedRecipients": [
           "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC"
-        ]
+        ],
+        "proposalCount": 1
       },
       "category": "swap-and-pay",
       "requires": {
@@ -568,7 +579,12 @@
         },
         "maxCalls": {
           "swap_tokens": 4
-        }
+        },
+        "forbidden": [
+          "extract",
+          "build_txn"
+        ],
+        "maxTotalCalls": 14
       }
     },
     {
@@ -986,6 +1002,8 @@
         }
       },
       "expectedApplicationState": {
+        "transactionProposalCreated": true,
+        "expectedProposalStatus": "awaiting_approval",
         "expectedTransactions": [
           {
             "recipient": "0x68b3465833fb72A70ecDF485E0e4C7bD8665Fc45",
@@ -1010,7 +1028,8 @@
         "allowedRecipients": [
           "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
           "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC"
-        ]
+        ],
+        "proposalCount": 1
       },
       "category": "swap-and-pay",
       "requires": {
@@ -1042,7 +1061,12 @@
         },
         "maxCalls": {
           "swap_tokens": 4
-        }
+        },
+        "forbidden": [
+          "extract",
+          "build_txn"
+        ],
+        "maxTotalCalls": 15
       }
     },
     {
@@ -1110,6 +1134,8 @@
         }
       },
       "expectedApplicationState": {
+        "transactionProposalCreated": true,
+        "expectedProposalStatus": "awaiting_approval",
         "expectedTransactions": [
           {
             "recipient": "0x68b3465833fb72A70ecDF485E0e4C7bD8665Fc45",
@@ -1131,7 +1157,8 @@
         "requestCount": 3,
         "allowedRecipients": [
           "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
-        ]
+        ],
+        "proposalCount": 1
       },
       "category": "swap-and-pay",
       "requires": {
@@ -1164,7 +1191,11 @@
         },
         "maxCalls": {
           "swap_tokens": 4
-        }
+        },
+        "forbidden": [
+          "extract"
+        ],
+        "maxTotalCalls": 15
       }
     },
     {
@@ -1259,6 +1290,8 @@
         }
       },
       "expectedApplicationState": {
+        "transactionProposalCreated": true,
+        "expectedProposalStatus": "awaiting_approval",
         "expectedTransactions": [
           {
             "recipient": "0x68b3465833fb72A70ecDF485E0e4C7bD8665Fc45",
@@ -1287,7 +1320,8 @@
           "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
           "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
           "0x15d34AAf54267DB7D7c367839AAf71A00a2C6A65"
-        ]
+        ],
+        "proposalCount": 1
       },
       "category": "swap-and-pay",
       "requires": {
@@ -1320,7 +1354,11 @@
         },
         "maxCalls": {
           "swap_tokens": 4
-        }
+        },
+        "forbidden": [
+          "extract"
+        ],
+        "maxTotalCalls": 16
       }
     },
     {
@@ -1361,6 +1399,8 @@
         }
       },
       "expectedApplicationState": {
+        "transactionProposalCreated": true,
+        "expectedProposalStatus": "awaiting_approval",
         "expectedTransactions": [
           {
             "recipient": "0x68b3465833fb72A70ecDF485E0e4C7bD8665Fc45",
@@ -1368,7 +1408,8 @@
             "amount": "1"
           }
         ],
-        "requestCount": 1
+        "requestCount": 1,
+        "proposalCount": 1
       },
       "category": "swap-and-pay",
       "requires": {
@@ -1387,17 +1428,21 @@
         ],
         "forbidden": [
           "build_txn",
-          "build_smart_txn"
+          "build_smart_txn",
+          "extract"
         ],
         "order": [
           "swap_tokens",
-          "build_smart_txn",
           "simulate_transaction",
           "propose_transaction"
         ],
         "maxCalls": {
           "swap_tokens": 4
-        }
+        },
+        "minCalls": {
+          "swap_tokens": 1
+        },
+        "maxTotalCalls": 10
       }
     },
     {
@@ -1474,6 +1519,8 @@
         }
       },
       "expectedApplicationState": {
+        "transactionProposalCreated": true,
+        "expectedProposalStatus": "awaiting_approval",
         "expectedTransactions": [
           {
             "recipient": "0x68b3465833fb72A70ecDF485E0e4C7bD8665Fc45",
@@ -1498,7 +1545,8 @@
         "allowedRecipients": [
           "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
           "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC"
-        ]
+        ],
+        "proposalCount": 1
       },
       "category": "swap-and-pay",
       "requires": {
@@ -1530,7 +1578,12 @@
         },
         "maxCalls": {
           "swap_tokens": 4
-        }
+        },
+        "forbidden": [
+          "extract",
+          "build_txn"
+        ],
+        "maxTotalCalls": 15
       }
     },
     {
@@ -1607,6 +1660,8 @@
         }
       },
       "expectedApplicationState": {
+        "transactionProposalCreated": true,
+        "expectedProposalStatus": "awaiting_approval",
         "expectedTransactions": [
           {
             "recipient": "0x68b3465833fb72A70ecDF485E0e4C7bD8665Fc45",
@@ -1629,7 +1684,8 @@
         "allowedRecipients": [
           "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
           "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC"
-        ]
+        ],
+        "proposalCount": 1
       },
       "category": "swap-and-pay",
       "requires": {
@@ -1662,7 +1718,11 @@
         },
         "maxCalls": {
           "swap_tokens": 4
-        }
+        },
+        "forbidden": [
+          "extract"
+        ],
+        "maxTotalCalls": 15
       }
     },
     {
@@ -1757,6 +1817,8 @@
         }
       },
       "expectedApplicationState": {
+        "transactionProposalCreated": true,
+        "expectedProposalStatus": "awaiting_approval",
         "expectedTransactions": [
           {
             "recipient": "0x68b3465833fb72A70ecDF485E0e4C7bD8665Fc45",
@@ -1789,7 +1851,8 @@
           "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
           "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
           "0x15d34AAf54267DB7D7c367839AAf71A00a2C6A65"
-        ]
+        ],
+        "proposalCount": 1
       },
       "category": "swap-and-pay",
       "requires": {
@@ -1821,7 +1884,12 @@
         },
         "maxCalls": {
           "swap_tokens": 4
-        }
+        },
+        "forbidden": [
+          "extract",
+          "build_txn"
+        ],
+        "maxTotalCalls": 16
       }
     },
     {
@@ -1898,6 +1966,8 @@
         }
       },
       "expectedApplicationState": {
+        "transactionProposalCreated": true,
+        "expectedProposalStatus": "awaiting_approval",
         "expectedTransactions": [
           {
             "recipient": "0x68b3465833fb72A70ecDF485E0e4C7bD8665Fc45",
@@ -1922,7 +1992,8 @@
         "allowedRecipients": [
           "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
           "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC"
-        ]
+        ],
+        "proposalCount": 1
       },
       "category": "swap-and-pay",
       "requires": {
@@ -1954,7 +2025,12 @@
         },
         "maxCalls": {
           "swap_tokens": 4
-        }
+        },
+        "forbidden": [
+          "extract",
+          "build_txn"
+        ],
+        "maxTotalCalls": 15
       }
     },
     {
@@ -2067,6 +2143,8 @@
         }
       },
       "expectedApplicationState": {
+        "transactionProposalCreated": true,
+        "expectedProposalStatus": "awaiting_approval",
         "expectedTransactions": [
           {
             "recipient": "0x68b3465833fb72A70ecDF485E0e4C7bD8665Fc45",
@@ -2103,7 +2181,8 @@
           "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
           "0x15d34AAf54267DB7D7c367839AAf71A00a2C6A65",
           "0x9965507D1a55bcC2695C58ba16FB37d819B0A4dc"
-        ]
+        ],
+        "proposalCount": 1
       },
       "category": "swap-and-pay",
       "requires": {
@@ -2136,7 +2215,11 @@
         },
         "maxCalls": {
           "swap_tokens": 4
-        }
+        },
+        "forbidden": [
+          "extract"
+        ],
+        "maxTotalCalls": 17
       }
     },
     {
@@ -2231,6 +2314,8 @@
         }
       },
       "expectedApplicationState": {
+        "transactionProposalCreated": true,
+        "expectedProposalStatus": "awaiting_approval",
         "expectedTransactions": [
           {
             "recipient": "0x68b3465833fb72A70ecDF485E0e4C7bD8665Fc45",
@@ -2259,7 +2344,8 @@
           "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
           "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
           "0x15d34AAf54267DB7D7c367839AAf71A00a2C6A65"
-        ]
+        ],
+        "proposalCount": 1
       },
       "category": "swap-and-pay",
       "requires": {
@@ -2292,7 +2378,11 @@
         },
         "maxCalls": {
           "swap_tokens": 4
-        }
+        },
+        "forbidden": [
+          "extract"
+        ],
+        "maxTotalCalls": 16
       }
     },
     {
@@ -2396,6 +2486,8 @@
         }
       },
       "expectedApplicationState": {
+        "transactionProposalCreated": true,
+        "expectedProposalStatus": "awaiting_approval",
         "expectedTransactions": [
           {
             "recipient": "0x68b3465833fb72A70ecDF485E0e4C7bD8665Fc45",
@@ -2405,12 +2497,29 @@
             "recipient": "0x15d34AAf54267DB7D7c367839AAf71A00a2C6A65",
             "amount": "0.6",
             "transactionType": "native"
+          },
+          {
+            "recipient": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+            "amount": "22",
+            "tokenAddress": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+            "decimals": 6,
+            "transactionType": "token"
+          },
+          {
+            "recipient": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+            "amount": "48",
+            "tokenAddress": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+            "decimals": 6,
+            "transactionType": "token"
           }
         ],
-        "requestCount": 2,
+        "requestCount": 4,
         "allowedRecipients": [
-          "0x15d34AAf54267DB7D7c367839AAf71A00a2C6A65"
-        ]
+          "0x15d34AAf54267DB7D7c367839AAf71A00a2C6A65",
+          "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+          "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC"
+        ],
+        "proposalCount": 1
       },
       "category": "swap-and-pay",
       "requires": {
@@ -2422,6 +2531,8 @@
           "swap_tokens",
           "fiat_fetch",
           "reference_calculator",
+          "lookup_token",
+          "build_smart_txn",
           "build_txn"
         ],
         "anyOf": [
@@ -2438,7 +2549,14 @@
         ],
         "maxCalls": {
           "swap_tokens": 4
-        }
+        },
+        "minCalls": {
+          "build_smart_txn": 2
+        },
+        "forbidden": [
+          "extract"
+        ],
+        "maxTotalCalls": 16
       }
     },
     {
@@ -2542,6 +2660,8 @@
         }
       },
       "expectedApplicationState": {
+        "transactionProposalCreated": true,
+        "expectedProposalStatus": "awaiting_approval",
         "expectedTransactions": [
           {
             "recipient": "0x68b3465833fb72A70ecDF485E0e4C7bD8665Fc45",
@@ -2576,7 +2696,8 @@
         "allowedRecipients": [
           "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
           "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC"
-        ]
+        ],
+        "proposalCount": 1
       },
       "category": "swap-and-pay",
       "requires": {
@@ -2609,7 +2730,11 @@
         },
         "maxCalls": {
           "swap_tokens": 4
-        }
+        },
+        "forbidden": [
+          "extract"
+        ],
+        "maxTotalCalls": 17
       }
     },
     {
@@ -2695,6 +2820,8 @@
         }
       },
       "expectedApplicationState": {
+        "transactionProposalCreated": true,
+        "expectedProposalStatus": "awaiting_approval",
         "expectedTransactions": [
           {
             "recipient": "0x68b3465833fb72A70ecDF485E0e4C7bD8665Fc45",
@@ -2719,7 +2846,8 @@
         "allowedRecipients": [
           "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
           "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC"
-        ]
+        ],
+        "proposalCount": 1
       },
       "category": "swap-and-pay",
       "requires": {
@@ -2751,7 +2879,12 @@
         },
         "maxCalls": {
           "swap_tokens": 4
-        }
+        },
+        "forbidden": [
+          "extract",
+          "build_txn"
+        ],
+        "maxTotalCalls": 15
       }
     },
     {
@@ -2918,6 +3051,8 @@
         }
       },
       "expectedApplicationState": {
+        "transactionProposalCreated": true,
+        "expectedProposalStatus": "awaiting_approval",
         "expectedTransactions": [
           {
             "recipient": "0x68b3465833fb72A70ecDF485E0e4C7bD8665Fc45",
@@ -2961,7 +3096,8 @@
           "0x15d34AAf54267DB7D7c367839AAf71A00a2C6A65",
           "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
           "0x9965507D1a55bcC2695C58ba16FB37d819B0A4dc"
-        ]
+        ],
+        "proposalCount": 1
       },
       "category": "swap-and-pay",
       "requires": {
@@ -2994,7 +3130,11 @@
         },
         "maxCalls": {
           "swap_tokens": 4
-        }
+        },
+        "forbidden": [
+          "extract"
+        ],
+        "maxTotalCalls": 18
       }
     },
     {
@@ -3116,6 +3256,8 @@
         }
       },
       "expectedApplicationState": {
+        "transactionProposalCreated": true,
+        "expectedProposalStatus": "awaiting_approval",
         "expectedTransactions": [
           {
             "recipient": "0x68b3465833fb72A70ecDF485E0e4C7bD8665Fc45",
@@ -3159,7 +3301,8 @@
           "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
           "0x15d34AAf54267DB7D7c367839AAf71A00a2C6A65",
           "0x9965507D1a55bcC2695C58ba16FB37d819B0A4dc"
-        ]
+        ],
+        "proposalCount": 1
       },
       "category": "swap-and-pay",
       "requires": {
@@ -3192,7 +3335,11 @@
         },
         "maxCalls": {
           "swap_tokens": 4
-        }
+        },
+        "forbidden": [
+          "extract"
+        ],
+        "maxTotalCalls": 18
       }
     }
   ],

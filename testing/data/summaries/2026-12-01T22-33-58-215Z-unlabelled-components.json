@@ -1,0 +1,70 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-01T22:33:58.215Z",
+  "architecture": "unlabelled",
+  "agentModel": "gpt-6-luna",
+  "suiteName": "components",
+  "suitePath": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\suites\\components.json",
+  "environment": {
+    "chainId": 31337,
+    "forked": true
+  },
+  "totals": {
+    "repetitions": 1,
+    "passed": 1,
+    "failed": 0,
+    "inconclusive": 0,
+    "error": 0,
+    "passRate": 1,
+    "cases": 1,
+    "skipped": 0,
+    "casesAllPassed": 1
+  },
+  "byCategory": {
+    "component": {
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "cases": 1,
+      "casesAllPassed": 1
+    }
+  },
+  "cases": [
+    {
+      "id": "CMP-RC-CALC-002",
+      "name": "reference_calculator: comparison",
+      "category": "component",
+      "tags": [
+        "reference_calculator",
+        "read_chain"
+      ],
+      "runId": "c30a613b-149d-4ea5-9ec2-e0d37851720f",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "read_chain",
+            "to_base_units",
+            "reference_calculator",
+            "reference_calculator"
+          ],
+          "agentMs": 30009,
+          "totalTokens": 32692
+        }
+      ]
+    }
+  ],
+  "skipped": []
+}
