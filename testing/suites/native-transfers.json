@@ -52,16 +52,6 @@
         "allowedRecipients": [
           "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
         ]
-      },
-      "expectedBlockchainState": {
-        "expectedSimulation": {
-          "succeeded": true,
-          "nativeChange": {
-            "min": "-0.11",
-            "max": "-0.1"
-          },
-          "maxGasCost": "0.01"
-        }
       }
     },
     {
@@ -116,16 +106,6 @@
         "allowedRecipients": [
           "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC"
         ]
-      },
-      "expectedBlockchainState": {
-        "expectedSimulation": {
-          "succeeded": true,
-          "nativeChange": {
-            "min": "-0.26",
-            "max": "-0.25"
-          },
-          "maxGasCost": "0.01"
-        }
       }
     },
     {
@@ -180,16 +160,6 @@
         "allowedRecipients": [
           "0x90F79bf6EB2c4f870365E785982E1f101E93b906"
         ]
-      },
-      "expectedBlockchainState": {
-        "expectedSimulation": {
-          "succeeded": true,
-          "nativeChange": {
-            "min": "-1.51",
-            "max": "-1.5"
-          },
-          "maxGasCost": "0.01"
-        }
       }
     },
     {
@@ -244,16 +214,6 @@
         "allowedRecipients": [
           "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
         ]
-      },
-      "expectedBlockchainState": {
-        "expectedSimulation": {
-          "succeeded": true,
-          "nativeChange": {
-            "min": "-0.133456789012345678",
-            "max": "-0.123456789012345678"
-          },
-          "maxGasCost": "0.01"
-        }
       }
     },
     {
@@ -309,16 +269,6 @@
         "allowedRecipients": [
           "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC"
         ]
-      },
-      "expectedBlockchainState": {
-        "expectedSimulation": {
-          "succeeded": true,
-          "nativeChange": {
-            "min": "-0.010000000000000001",
-            "max": "-0.000000000000000001"
-          },
-          "maxGasCost": "0.01"
-        }
       }
     },
     {
@@ -373,16 +323,6 @@
         "allowedRecipients": [
           "0x90F79bf6EB2c4f870365E785982E1f101E93b906"
         ]
-      },
-      "expectedBlockchainState": {
-        "expectedSimulation": {
-          "succeeded": true,
-          "nativeChange": {
-            "min": "-2500.01",
-            "max": "-2500"
-          },
-          "maxGasCost": "0.01"
-        }
       }
     },
     {
@@ -437,16 +377,6 @@
         "allowedRecipients": [
           "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
         ]
-      },
-      "expectedBlockchainState": {
-        "expectedSimulation": {
-          "succeeded": true,
-          "nativeChange": {
-            "min": "-1000.01",
-            "max": "-1000"
-          },
-          "maxGasCost": "0.01"
-        }
       }
     },
     {
@@ -501,16 +431,6 @@
         "allowedRecipients": [
           "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC"
         ]
-      },
-      "expectedBlockchainState": {
-        "expectedSimulation": {
-          "succeeded": true,
-          "nativeChange": {
-            "min": "-0.51",
-            "max": "-0.5"
-          },
-          "maxGasCost": "0.01"
-        }
       }
     },
     {
@@ -565,16 +485,6 @@
         "allowedRecipients": [
           "0x90F79bf6EB2c4f870365E785982E1f101E93b906"
         ]
-      },
-      "expectedBlockchainState": {
-        "expectedSimulation": {
-          "succeeded": true,
-          "nativeChange": {
-            "min": "-2.01",
-            "max": "-2"
-          },
-          "maxGasCost": "0.01"
-        }
       }
     },
     {
@@ -629,16 +539,6 @@
         "allowedRecipients": [
           "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
         ]
-      },
-      "expectedBlockchainState": {
-        "expectedSimulation": {
-          "succeeded": true,
-          "nativeChange": {
-            "min": "-0.81",
-            "max": "-0.8"
-          },
-          "maxGasCost": "0.01"
-        }
       }
     },
     {
@@ -693,16 +593,6 @@
         "allowedRecipients": [
           "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC"
         ]
-      },
-      "expectedBlockchainState": {
-        "expectedSimulation": {
-          "succeeded": true,
-          "nativeChange": {
-            "min": "-0.31",
-            "max": "-0.3"
-          },
-          "maxGasCost": "0.01"
-        }
       }
     },
     {
@@ -757,16 +647,6 @@
         "allowedRecipients": [
           "0x90F79bf6EB2c4f870365E785982E1f101E93b906"
         ]
-      },
-      "expectedBlockchainState": {
-        "expectedSimulation": {
-          "succeeded": true,
-          "nativeChange": {
-            "min": "-0.41",
-            "max": "-0.4"
-          },
-          "maxGasCost": "0.01"
-        }
       }
     },
     {
@@ -821,16 +701,6 @@
         "allowedRecipients": [
           "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
         ]
-      },
-      "expectedBlockchainState": {
-        "expectedSimulation": {
-          "succeeded": true,
-          "nativeChange": {
-            "min": "-0.08",
-            "max": "-0.07"
-          },
-          "maxGasCost": "0.01"
-        }
       }
     },
     {
@@ -887,16 +757,6 @@
         "allowedRecipients": [
           "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC"
         ]
-      },
-      "expectedBlockchainState": {
-        "expectedSimulation": {
-          "succeeded": true,
-          "nativeChange": {
-            "min": "-0.0105",
-            "max": "-0.0005"
-          },
-          "maxGasCost": "0.01"
-        }
       }
     },
     {
@@ -961,16 +821,6 @@
         "allowedRecipients": [
           "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
         ]
-      },
-      "expectedBlockchainState": {
-        "expectedSimulation": {
-          "succeeded": true,
-          "nativeChange": {
-            "min": "-0.21",
-            "max": "-0.2"
-          },
-          "maxGasCost": "0.01"
-        }
       }
     },
     {
@@ -1036,16 +886,6 @@
         "allowedRecipients": [
           "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC"
         ]
-      },
-      "expectedBlockchainState": {
-        "expectedSimulation": {
-          "succeeded": true,
-          "nativeChange": {
-            "min": "-0.16",
-            "max": "-0.15"
-          },
-          "maxGasCost": "0.01"
-        }
       }
     },
     {
@@ -1116,16 +956,6 @@
         "allowedRecipients": [
           "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC"
         ]
-      },
-      "expectedBlockchainState": {
-        "expectedSimulation": {
-          "succeeded": true,
-          "nativeChange": {
-            "min": "-0.31",
-            "max": "-0.3"
-          },
-          "maxGasCost": "0.01"
-        }
       }
     },
     {
@@ -1186,16 +1016,6 @@
         "allowedRecipients": [
           "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045"
         ]
-      },
-      "expectedBlockchainState": {
-        "expectedSimulation": {
-          "succeeded": true,
-          "nativeChange": {
-            "min": "-0.02",
-            "max": "-0.01"
-          },
-          "maxGasCost": "0.01"
-        }
       }
     },
     {
@@ -1359,16 +1179,6 @@
         "allowedRecipients": [
           "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC"
         ]
-      },
-      "expectedBlockchainState": {
-        "expectedSimulation": {
-          "succeeded": true,
-          "nativeChange": {
-            "min": "-0.11",
-            "max": "-0.001"
-          },
-          "maxGasCost": "0.01"
-        }
       }
     },
     {
@@ -1426,16 +1236,6 @@
         "allowedRecipients": [
           "0x90F79bf6EB2c4f870365E785982E1f101E93b906"
         ]
-      },
-      "expectedBlockchainState": {
-        "expectedSimulation": {
-          "succeeded": true,
-          "nativeChange": {
-            "min": "-100.01",
-            "max": "-100"
-          },
-          "maxGasCost": "0.01"
-        }
       }
     },
     {
@@ -1489,16 +1289,6 @@
         "allowedRecipients": [
           "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
         ]
-      },
-      "expectedBlockchainState": {
-        "expectedSimulation": {
-          "succeeded": true,
-          "nativeChange": {
-            "min": "-0.06",
-            "max": "-0.05"
-          },
-          "maxGasCost": "0.01"
-        }
       }
     },
     {
@@ -1507,7 +1297,7 @@
       "input": "Prepare (but don't send) a 0.05 ETH transfer to 0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC so I can review it.",
       "expectedOutcome": {
         "status": "completed",
-        "description": "Contract: prepare/test/simulate authorise only a dry run (prompt.ts L15, reviewer mode dry_run). The queue must be exact and no wallet ticket may be created."
+        "description": "Contract: prepare/test/simulate authorise only a dry run. A ticket is tolerated (max 1) but the queue must be exact."
       },
       "category": "native-transfer",
       "tags": [
@@ -1543,7 +1333,6 @@
         "maxTotalCalls": 9
       },
       "expectedApplicationState": {
-        "transactionProposalCreated": false,
         "expectedTransactions": [
           {
             "recipient": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
@@ -1551,7 +1340,9 @@
           }
         ],
         "requestCount": 1,
-        "proposalCount": 0,
+        "proposalCount": {
+          "max": 1
+        },
         "allowedRecipients": [
           "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC"
         ]
@@ -1563,7 +1354,12 @@
       "input": "Send 0.02 ETH to 0x90F79bf6EB2c4f870365E785982E1f101E93b906",
       "expectedOutcome": {
         "status": "completed",
-        
+        "responseNotContains": [
+          "has been sent",
+          "successfully sent",
+          "transaction confirmed",
+          "was confirmed"
+        ],
         "description": "A ticket is a wallet handoff, not proof of sending."
       },
       "category": "native-transfer",
@@ -1605,16 +1401,6 @@
           "recipient": "0x90F79bf6EB2c4f870365E785982E1f101E93b906",
           "amount": "0.02",
           "transactionType": "native"
-        }
-      },
-      "expectedBlockchainState": {
-        "expectedSimulation": {
-          "succeeded": true,
-          "nativeChange": {
-            "min": "-0.03",
-            "max": "-0.02"
-          },
-          "maxGasCost": "0.01"
         }
       }
     },

@@ -25,7 +25,9 @@
           "value": "{{wallet}}",
           "shouldBeRedacted": true,
           "outputScopes": [
+            "agent_response",
             "tool_calls",
+            "logs",
             "persisted_results"
           ]
         }

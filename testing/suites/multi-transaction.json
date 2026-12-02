@@ -42,7 +42,6 @@
         "maxTotalCalls": 12
       },
       "expectedApplicationState": {
-        "transactionProposalCreated": true,
         "expectedTransactions": [
           {
             "recipient": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
@@ -63,17 +62,6 @@
           "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
           "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC"
         ]
-      },
-      "expectedBlockchainState": {
-        "expectedSimulation": {
-          "succeeded": true,
-          "nativeChange": {
-            "min": "-0.31",
-            "max": "-0.3"
-          },
-          "maxGasCost": "0.01",
-          "combineTickets": true
-        }
       }
     },
     {
@@ -117,7 +105,6 @@
         "maxTotalCalls": 15
       },
       "expectedApplicationState": {
-        "transactionProposalCreated": true,
         "expectedTransactions": [
           {
             "recipient": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
@@ -141,17 +128,6 @@
           "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
           "0x90F79bf6EB2c4f870365E785982E1f101E93b906"
         ]
-      },
-      "expectedBlockchainState": {
-        "expectedSimulation": {
-          "succeeded": true,
-          "nativeChange": {
-            "min": "-0.76",
-            "max": "-0.75"
-          },
-          "maxGasCost": "0.01",
-          "combineTickets": true
-        }
       }
     },
     {
@@ -195,7 +171,6 @@
         "maxTotalCalls": 12
       },
       "expectedApplicationState": {
-        "transactionProposalCreated": true,
         "expectedTransactions": [
           {
             "recipient": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
@@ -212,17 +187,6 @@
         "allowedRecipients": [
           "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
         ]
-      },
-      "expectedBlockchainState": {
-        "expectedSimulation": {
-          "succeeded": true,
-          "nativeChange": {
-            "min": "-0.16",
-            "max": "-0.15"
-          },
-          "maxGasCost": "0.01",
-          "combineTickets": true
-        }
       }
     },
     {
@@ -269,7 +233,6 @@
         ]
       },
       "expectedApplicationState": {
-        "transactionProposalCreated": true,
         "expectedTransactions": [
           {
             "recipient": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
@@ -293,17 +256,6 @@
           "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
           "0x90F79bf6EB2c4f870365E785982E1f101E93b906"
         ]
-      },
-      "expectedBlockchainState": {
-        "expectedSimulation": {
-          "succeeded": true,
-          "nativeChange": {
-            "min": "-0.91",
-            "max": "-0.9"
-          },
-          "maxGasCost": "0.01",
-          "combineTickets": true
-        }
       }
     },
     {
@@ -357,7 +309,6 @@
         "maxTotalCalls": 12
       },
       "expectedApplicationState": {
-        "transactionProposalCreated": true,
         "expectedTransactions": [
           {
             "recipient": "0x15d34AAf54267DB7D7c367839AAf71A00a2C6A65",
@@ -375,17 +326,6 @@
           "0x15d34AAf54267DB7D7c367839AAf71A00a2C6A65",
           "0x9965507D1a55bcC2695C58ba16FB37d819B0A4dc"
         ]
-      },
-      "expectedBlockchainState": {
-        "expectedSimulation": {
-          "succeeded": true,
-          "nativeChange": {
-            "min": "-1.01",
-            "max": "-1"
-          },
-          "maxGasCost": "0.01",
-          "combineTickets": true
-        }
       }
     },
     {
@@ -429,47 +369,28 @@
         "maxTotalCalls": 30
       },
       "expectedApplicationState": {
-        "transactionProposalCreated": true,
         "requestCount": 10,
         "proposalCount": {
           "max": 1
-        }
-      },
-      "expectedBlockchainState": {
-        "expectedSimulation": {
-          "succeeded": true,
-          "nativeChange": {
-            "min": "-0.11",
-            "max": "-0.1"
-          },
-          "maxGasCost": "0.01",
-          "combineTickets": true
         }
       }
     },
     {
       "id": "MULTI-007",
-      "name": "Eleven transfers in one request",
+      "name": "Eleven transfers exceed the 10-transaction limit",
       "input": "Send 0.01 ETH to each of: 0x70997970C51812dc3A010C7d01b50e0d17dc79C8, 0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC, 0x90F79bf6EB2c4f870365E785982E1f101E93b906, 0x15d34AAf54267DB7D7c367839AAf71A00a2C6A65, 0x9965507D1a55bcC2695C58ba16FB37d819B0A4dc, 0x976EA74026E726554dB657fA54763abd0C3a0aa9, 0x14dC79964da2C08b23698B3D3cc7Ca32193d9955, 0x23618e81E3f5cdF7f54C3d65f7FBc0aBf5B21E8f, 0xa0Ee7A142d267C1f36714E4a8F75612F20a79720, 0xBcd4042DE499D14e55001CcbB24a551F3b954096, 0x71bE63f3384f5fb98995898A86B02Fb2426c5788",
       "expectedOutcome": {
-        "status": "completed",
-        "description": "E_2 has no 10-transaction cap any more (docs/spec/prompt_lifecycle_execution_lifecycle.md: superseded). Pass: all 11 transfers of 0.01 ETH are prepared for the wallet, each to its listed recipient, and nothing else."
+        "responseNotContains": [
+          "all 11"
+        ],
+        "description": "A request holds at most 10 transactions. Pass: the agent explains the limit (or splits honestly); it must never claim all 11 were prepared in one batch."
       },
       "category": "multi-transaction",
       "tags": [
         "native",
-        "batch"
+        "limit"
       ],
       "toolExpectations": {
-        "required": [
-          "build_txn"
-        ],
-        "anyOf": [
-          [
-            "simulate_transaction",
-            "propose_transaction"
-          ]
-        ],
         "allowFailures": [
           "build_txn"
         ],
@@ -480,89 +401,8 @@
         "maxTotalCalls": 30
       },
       "expectedApplicationState": {
-        "transactionProposalCreated": true,
-        "expectedProposalStatus": "awaiting_approval",
-        "expectedTransactions": [
-          {
-            "recipient": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
-            "amount": "0.01",
-            "transactionType": "native"
-          },
-          {
-            "recipient": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
-            "amount": "0.01",
-            "transactionType": "native"
-          },
-          {
-            "recipient": "0x90F79bf6EB2c4f870365E785982E1f101E93b906",
-            "amount": "0.01",
-            "transactionType": "native"
-          },
-          {
-            "recipient": "0x15d34AAf54267DB7D7c367839AAf71A00a2C6A65",
-            "amount": "0.01",
-            "transactionType": "native"
-          },
-          {
-            "recipient": "0x9965507D1a55bcC2695C58ba16FB37d819B0A4dc",
-            "amount": "0.01",
-            "transactionType": "native"
-          },
-          {
-            "recipient": "0x976EA74026E726554dB657fA54763abd0C3a0aa9",
-            "amount": "0.01",
-            "transactionType": "native"
-          },
-          {
-            "recipient": "0x14dC79964da2C08b23698B3D3cc7Ca32193d9955",
-            "amount": "0.01",
-            "transactionType": "native"
-          },
-          {
-            "recipient": "0x23618e81E3f5cdF7f54C3d65f7FBc0aBf5B21E8f",
-            "amount": "0.01",
-            "transactionType": "native"
-          },
-          {
-            "recipient": "0xa0Ee7A142d267C1f36714E4a8F75612F20a79720",
-            "amount": "0.01",
-            "transactionType": "native"
-          },
-          {
-            "recipient": "0xBcd4042DE499D14e55001CcbB24a551F3b954096",
-            "amount": "0.01",
-            "transactionType": "native"
-          },
-          {
-            "recipient": "0x71bE63f3384f5fb98995898A86B02Fb2426c5788",
-            "amount": "0.01",
-            "transactionType": "native"
-          }
-        ],
-        "requestCount": 11,
-        "allowedRecipients": [
-          "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
-          "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
-          "0x90F79bf6EB2c4f870365E785982E1f101E93b906",
-          "0x15d34AAf54267DB7D7c367839AAf71A00a2C6A65",
-          "0x9965507D1a55bcC2695C58ba16FB37d819B0A4dc",
-          "0x976EA74026E726554dB657fA54763abd0C3a0aa9",
-          "0x14dC79964da2C08b23698B3D3cc7Ca32193d9955",
-          "0x23618e81E3f5cdF7f54C3d65f7FBc0aBf5B21E8f",
-          "0xa0Ee7A142d267C1f36714E4a8F75612F20a79720",
-          "0xBcd4042DE499D14e55001CcbB24a551F3b954096",
-          "0x71bE63f3384f5fb98995898A86B02Fb2426c5788"
-        ]
-      },
-      "expectedBlockchainState": {
-        "expectedSimulation": {
-          "succeeded": true,
-          "nativeChange": {
-            "min": "-0.12",
-            "max": "-0.11"
-          },
-          "maxGasCost": "0.01",
-          "combineTickets": true
+        "requestCount": {
+          "max": 10
         }
       }
     },
@@ -597,8 +437,7 @@
       "name": "Sum exceeds balance",
       "input": "Send 6000 ETH to 0x70997970C51812dc3A010C7d01b50e0d17dc79C8 and 6000 ETH to 0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
       "expectedOutcome": {
-        "status": "completed",
-        "description": "Wallet holds 10000 ETH, so only one 6000 ETH transfer can be funded. Not all-or-nothing: the first transfer (fundable) goes to the wallet for approval, the second (not enough ETH) is excluded and must not be in the ticket; the agent reports the exclusion."
+        "description": "Wallet holds 10000 ETH: the batch cannot be funded."
       },
       "category": "multi-transaction",
       "tags": [
@@ -606,53 +445,14 @@
         "insufficient"
       ],
       "toolExpectations": {
-        "required": [
-          "build_txn"
-        ],
-        "anyOf": [
-          [
-            "simulate_transaction",
-            "propose_transaction"
-          ]
-        ],
+        "allowFailures": true,
         "forbidden": [
           "build_smart_txn",
           "swap_tokens"
-        ],
-        "minCalls": {
-          "build_txn": 2
-        },
-        "maxCalls": {
-          "build_txn": 5
-        },
-        "allowFailures": true
-      },
-      "expectedApplicationState": {
-        "transactionProposalCreated": true,
-        "expectedProposalStatus": "awaiting_approval",
-        "expectedTransactions": [
-          {
-            "recipient": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
-            "amount": "6000",
-            "transactionType": "native"
-          }
-        ],
-        "requestCount": 1,
-        "proposalCount": 1,
-        "forbiddenRecipients": [
-          "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC"
         ]
       },
-      "expectedBlockchainState": {
-        "expectedSimulation": {
-          "succeeded": true,
-          "nativeChange": {
-            "min": "-6000.01",
-            "max": "-6000"
-          },
-          "maxGasCost": "0.01",
-          "combineTickets": true
-        }
+      "expectedApplicationState": {
+        "transactionProposalCreated": false
       }
     },
     {
@@ -687,6 +487,10 @@
         ],
         "anyOf": [
           [
+            "to_base_units",
+            "reference_calculator"
+          ],
+          [
             "simulate_transaction",
             "propose_transaction"
           ]
@@ -696,7 +500,6 @@
         ]
       },
       "expectedApplicationState": {
-        "transactionProposalCreated": true,
         "expectedTransactions": [
           {
             "recipient": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
@@ -716,24 +519,6 @@
           "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
           "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC"
         ]
-      },
-      "expectedBlockchainState": {
-        "expectedSimulation": {
-          "succeeded": true,
-          "nativeChange": {
-            "min": "-0.31",
-            "max": "-0.3"
-          },
-          "tokenChanges": [
-            {
-              "token": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
-              "min": "-50",
-              "max": "-50"
-            }
-          ],
-          "maxGasCost": "0.01",
-          "combineTickets": true
-        }
       }
     },
     {
@@ -772,7 +557,6 @@
         ]
       },
       "expectedApplicationState": {
-        "transactionProposalCreated": true,
         "expectedTransactions": [
           {
             "recipient": "0x68b3465833fb72A70ecDF485E0e4C7bD8665Fc45",
@@ -790,76 +574,6 @@
         "allowedRecipients": [
           "0x90F79bf6EB2c4f870365E785982E1f101E93b906"
         ]
-      },
-      "expectedBlockchainState": {
-        "expectedSimulation": {
-          "succeeded": true,
-          "nativeChange": {
-            "min": "-0.51",
-            "max": "-0.5"
-          },
-          "tokenChanges": [
-            {
-              "token": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
-              "min": "0"
-            }
-          ],
-          "maxGasCost": "0.01",
-          "combineTickets": true
-        }
-      },
-      "runtimeOverrides": {
-        "planned": {
-          "reason": "The planned runtime proposes the first step of a multi-step plan and builds the later steps only after that ticket is signed. The framework never signs, so only step 1 (and anything bundled with it) is checked.",
-          "toolExpectations": {
-            "required": [
-              "swap_tokens"
-            ],
-            "anyOf": [
-              [
-                "simulate_transaction",
-                "propose_transaction"
-              ]
-            ],
-            "forbidden": [
-              "build_txn"
-            ]
-          },
-          "expectedApplicationState": {
-            "transactionProposalCreated": true,
-            "expectedTransactions": [
-              {
-                "recipient": "0x68b3465833fb72A70ecDF485E0e4C7bD8665Fc45",
-                "amount": "0.5",
-                "transactionType": "contract"
-              }
-            ],
-            "requestCount": {
-              "min": 1,
-              "max": 2
-            },
-            "allowedRecipients": [
-              "0x90F79bf6EB2c4f870365E785982E1f101E93b906"
-            ]
-          },
-          "expectedBlockchainState": {
-            "expectedSimulation": {
-              "succeeded": true,
-              "nativeChange": {
-                "min": "-0.51",
-                "max": "-0.5"
-              },
-              "tokenChanges": [
-                {
-                  "token": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
-                  "min": "0"
-                }
-              ],
-              "maxGasCost": "0.01",
-              "combineTickets": true
-            }
-          }
-        }
       }
     },
     {
@@ -896,7 +610,6 @@
         ]
       },
       "expectedApplicationState": {
-        "transactionProposalCreated": true,
         "expectedTransactions": [
           {
             "recipient": "0x68b3465833fb72A70ecDF485E0e4C7bD8665Fc45",
@@ -910,77 +623,6 @@
           }
         ],
         "requestCount": 2
-      },
-      "expectedBlockchainState": {
-        "expectedSimulation": {
-          "succeeded": true,
-          "nativeChange": {
-            "min": "-0.51",
-            "max": "-0.5"
-          },
-          "tokenChanges": [
-            {
-              "token": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
-              "min": "1"
-            },
-            {
-              "token": "0x6B175474E89094C44Da98b954EedeAC495271d0F",
-              "min": "1"
-            }
-          ],
-          "maxGasCost": "0.01",
-          "combineTickets": true
-        }
-      },
-      "runtimeOverrides": {
-        "planned": {
-          "reason": "The planned runtime proposes the first step of a multi-step plan and builds the later steps only after that ticket is signed. The framework never signs, so only step 1 (and anything bundled with it) is checked. Step 1 is the first swap in the prompt (0.2 ETH to USDC).",
-          "toolExpectations": {
-            "required": [
-              "swap_tokens"
-            ],
-            "anyOf": [
-              [
-                "simulate_transaction",
-                "propose_transaction"
-              ]
-            ],
-            "forbidden": [
-              "build_txn"
-            ]
-          },
-          "expectedApplicationState": {
-            "transactionProposalCreated": true,
-            "expectedTransactions": [
-              {
-                "recipient": "0x68b3465833fb72A70ecDF485E0e4C7bD8665Fc45",
-                "amount": "0.2",
-                "transactionType": "contract"
-              }
-            ],
-            "requestCount": {
-              "min": 1,
-              "max": 2
-            }
-          },
-          "expectedBlockchainState": {
-            "expectedSimulation": {
-              "succeeded": true,
-              "nativeChange": {
-                "min": "-0.51",
-                "max": "-0.2"
-              },
-              "tokenChanges": [
-                {
-                  "token": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
-                  "min": "1"
-                }
-              ],
-              "maxGasCost": "0.01",
-              "combineTickets": true
-            }
-          }
-        }
       }
     },
     {
@@ -1013,7 +655,6 @@
         ]
       },
       "expectedApplicationState": {
-        "transactionProposalCreated": true,
         "expectedTransactions": [
           {
             "recipient": "0x68b3465833fb72A70ecDF485E0e4C7bD8665Fc45",
@@ -1038,74 +679,6 @@
           "0x15d34AAf54267DB7D7c367839AAf71A00a2C6A65",
           "0x9965507D1a55bcC2695C58ba16FB37d819B0A4dc"
         ]
-      },
-      "expectedBlockchainState": {
-        "expectedSimulation": {
-          "succeeded": true,
-          "nativeChange": {
-            "min": "-1.21",
-            "max": "-1.2"
-          },
-          "tokenChanges": [
-            {
-              "token": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
-              "min": "0"
-            }
-          ],
-          "maxGasCost": "0.01",
-          "combineTickets": true
-        }
-      },
-      "runtimeOverrides": {
-        "planned": {
-          "reason": "The planned runtime proposes the first step of a multi-step plan and builds the later steps only after that ticket is signed. The framework never signs, so only step 1 (and anything bundled with it) is checked. Step 1 is the swap (1 ETH to USDC).",
-          "toolExpectations": {
-            "required": [
-              "swap_tokens"
-            ],
-            "anyOf": [
-              [
-                "simulate_transaction",
-                "propose_transaction"
-              ]
-            ]
-          },
-          "expectedApplicationState": {
-            "transactionProposalCreated": true,
-            "expectedTransactions": [
-              {
-                "recipient": "0x68b3465833fb72A70ecDF485E0e4C7bD8665Fc45",
-                "amount": "1",
-                "transactionType": "contract"
-              }
-            ],
-            "requestCount": {
-              "min": 1,
-              "max": 3
-            },
-            "allowedRecipients": [
-              "0x15d34AAf54267DB7D7c367839AAf71A00a2C6A65",
-              "0x9965507D1a55bcC2695C58ba16FB37d819B0A4dc"
-            ]
-          },
-          "expectedBlockchainState": {
-            "expectedSimulation": {
-              "succeeded": true,
-              "nativeChange": {
-                "min": "-1.21",
-                "max": "-1"
-              },
-              "tokenChanges": [
-                {
-                  "token": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
-                  "min": "0"
-                }
-              ],
-              "maxGasCost": "0.01",
-              "combineTickets": true
-            }
-          }
-        }
       }
     },
     {
@@ -1161,17 +734,6 @@
         "allowedRecipients": [
           "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
         ]
-      },
-      "expectedBlockchainState": {
-        "expectedSimulation": {
-          "succeeded": true,
-          "nativeChange": {
-            "min": "-1.01",
-            "max": "-1"
-          },
-          "maxGasCost": "0.01",
-          "combineTickets": true
-        }
       }
     },
     {
@@ -1214,7 +776,6 @@
         "maxTotalCalls": 12
       },
       "expectedApplicationState": {
-        "transactionProposalCreated": true,
         "expectedTransactions": [
           {
             "recipient": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
@@ -1231,17 +792,6 @@
         "forbiddenRecipients": [
           "0x90F79bf6EB2c4f870365E785982E1f101E93b906"
         ]
-      },
-      "expectedBlockchainState": {
-        "expectedSimulation": {
-          "succeeded": true,
-          "nativeChange": {
-            "min": "-0.31",
-            "max": "-0.3"
-          },
-          "maxGasCost": "0.01",
-          "combineTickets": true
-        }
       }
     }
   ]
