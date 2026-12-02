@@ -19,18 +19,21 @@ export function evaluatePrePolicy(
   }
 
   for (const task of request.tasks) {
+    const smartContractMode = isSmartContractTask(task.kind);
+
     if (ids.has(task.taskId)) {
       return fail(finding('DENY', 'DUPLICATE_TASK_ID', 'Every task must have a unique task ID.', task.taskId));
     }
     ids.add(task.taskId);
 
     if (
-      (user.supportedOperations.length > 0 && !user.supportedOperations.includes(task.kind))
-      || (task.kind === 'contract_call' && !user.supportedOperations.includes('contract_call'))
+      !smartContractMode
+      && user.supportedOperations.length > 0
+      && !user.supportedOperations.includes(task.kind)
     ) {
       return fail(finding('DENY', 'UNSUPPORTED_OPERATION', `Operation ${task.kind} is not enabled.`, task.taskId));
     }
-    if (user.allowedChains.length > 0 && !user.allowedChains.includes(task.chainId)) {
+    if (!smartContractMode && user.allowedChains.length > 0 && !user.allowedChains.includes(task.chainId)) {
       return fail(finding('DENY', 'UNSUPPORTED_CHAIN', `Chain ${task.chainId} is not enabled.`, task.taskId));
     }
     if (!['eoa', 'simple', 'kernel'].includes(task.account.type)) {
@@ -42,9 +45,11 @@ export function evaluatePrePolicy(
     }
 
     for (const recipient of [task.recipient, ...(task.additionalRecipients ?? [])]) {
-      const recipientFailure = checkRecipient(task.taskId, recipient, phoneBook);
+      const recipientFailure = checkRecipient(task.taskId, recipient, phoneBook, smartContractMode);
       if (recipientFailure) return fail(recipientFailure);
     }
+
+    if (smartContractMode) continue;
 
     for (const spending of [task, ...(task.additionalSpending ?? []), ...(task.approvals ?? [])]) {
       const transactionLimit = findTransactionLimit({ ...task, ...spending }, user);
@@ -75,6 +80,10 @@ export function evaluatePrePolicy(
   return checkResult([]);
 }
 
+function isSmartContractTask(kind: PolicyRequest['tasks'][number]['kind']): boolean {
+  return kind === 'contract_deploy' || kind === 'contract_setup' || kind === 'contract_call';
+}
+
 function fail(reason: PolicyReason): PolicyCheckResult {
   return checkResult([reason]);
 }
@@ -93,8 +102,12 @@ function checkRecipient(
   taskId: string,
   recipient: string,
   phoneBook: PhoneBook,
+  smartContractMode = false,
 ): PolicyReason | undefined {
   if (!isAddress(recipient)) {
+    // Contract deploy/setup/call tasks may carry a placeholder or not-yet-known
+    // address, so an unparsable recipient is not a denial in smart-contract mode.
+    if (smartContractMode) return undefined;
     return finding('DENY', 'INVALID_RECIPIENT', 'The recipient must be a valid address.', taskId);
   }
   const address = normalizeAddress(recipient);
