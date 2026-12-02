@@ -190,8 +190,8 @@ number
 | `public_address` | `<Placeholder_Public_address1>` | `placeholders` |
 | `unclassified_value` | `<Placeholder_Unclassified_Value1>` | `placeholders` |
 | `transaction_hash` | `<Placeholder_Transaction_hash1>` | `placeholders` |
-| `contact_name` (phonebook) | `<PlaceholderContactName1>` | `placeholders` |
-| `person_name` (Presidio/alias) | `<PlaceholderName1>` | `placeholders` |
+| `contact_name` (phonebook) | `<Placeholder_ContactName1>` | `placeholders` |
+| `person_name` (Gravitee/alias) | `<Placeholder_PersonName1>` | `placeholders` |
 | `phone_number` | `<Placeholder_Phone_number1>` | `placeholders` |
 | `email_id` | `<Placeholder_Email_id1>` | `placeholders` |
 | `number` | `<Placeholder_Number1>` | `placeholders` |

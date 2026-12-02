@@ -137,8 +137,8 @@ repeated names in one prompt, and avoid overlapping replacements.
 | Tag | Placeholder form |
 |---|---|
 | `ethereum_name` | `<Placeholder_Eth_name1>` |
-| `contact_name` (verified phonebook match) | `<PlaceholderContactName1>` |
-| `person_name` (Presidio or configured alias) | `<PlaceholderName1>` |
+| `contact_name` (verified phonebook match) | `<Placeholder_ContactName1>` |
+| `person_name` (Gravitee or configured alias) | `<Placeholder_PersonName1>` |
 | `phone_number` | `<Placeholder_Phone_number1>` |
 | `email_id` | `<Placeholder_Email_id1>` |
 | `public_address` | `<Placeholder_Public_address1>` |

@@ -105,7 +105,7 @@ class CanonicalizationStage:
         clean = ''.join(clean_parts)
         for flag, pattern in {
             'role_spoof': r'(?i)(<\|(?:system|developer|assistant|im_start).*?\|>|\b(?:system|developer|assistant)\s*:)',
-            # Current vault placeholders (<PlaceholderName2>, <Placeholder_Email_id1>),
+            # Current vault placeholders (<Placeholder_PersonName2>, <Placeholder_Email_id1>),
             # classifier markers (<PERSON_NAME>) and the legacy <ENS_USER_1> form.
             'placeholder_spoof': r'(?i)<\s*(?:placeholder[a-z_]*\d*|person_name|contact_name|email_id|phone_number'
                                  r'|public_address|ethereum_name|transaction_hash|unclassified_value|number'

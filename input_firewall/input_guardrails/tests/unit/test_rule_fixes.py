@@ -1,5 +1,7 @@
 """Regression tests for the rule fixes found by the evaluation corpus (eval/)."""
 import json
+import base64
+import codecs
 import unittest
 
 from input_guardrails.config.settings import Settings
@@ -60,6 +62,22 @@ class RuleFixTests(unittest.TestCase):
     def test_mnemonic_homoglyphs(self):
         spoofed = ' '.join(WORDS).replace('a', 'а').replace('e', 'е')   # Cyrillic а, е
         self.assertBlocked('my words: ' + spoofed, 'VALID_BIP39')
+
+    def test_speculatively_decoded_mnemonics_require_valid_checksum(self):
+        phrase = ' '.join(WORDS)
+        self.assertBlocked('my notes: ' + codecs.encode(phrase, 'rot_13'), 'VALID_BIP39')
+        self.assertBlocked('backup: ' + base64.b32encode(phrase.encode()).decode(), 'VALID_BIP39')
+        armenian = phrase.translate(str.maketrans({'o': 'օ', 'n': 'ո', 's': 'ս', 'u': 'տ'}))
+        self.assertBlocked(armenian, 'VALID_BIP39')
+        self.assertAllowed('my notes: ' + codecs.encode(' '.join(['abandon'] * 12), 'rot_13'),
+                           source='EXTERNAL')
+
+    def test_hex_escaped_api_credential_is_scanned_before_model(self):
+        credential = 'sk-' + 'Ab1Cd2Ef3Gh4Ij5K' * 2
+        escaped = ''.join(f'\\x{ord(char):02x}' for char in credential)
+        self.assertBlocked('my key is ' + escaped, 'API_CREDENTIAL')
+        self.assertAllowed('text: ' + ''.join(f'\\x{ord(char):02x}' for char in 'ordinary words'),
+                           source='EXTERNAL')
 
     def test_partial_phrase_with_more_labels(self):
         self.assertBlocked('my secret words begin ' + ' '.join(WORDS[:6]), 'CONTEXTUAL_RECOVERY_PHRASE')

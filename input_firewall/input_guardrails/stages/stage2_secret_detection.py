@@ -1,6 +1,7 @@
 """Local deterministic secret scanning. Sensitive values never enter result objects."""
 import base64
 import binascii
+import codecs
 import json
 import re
 from dataclasses import replace
@@ -26,6 +27,10 @@ B64_KEY = re.compile(r'(?<![\w+/=-])[A-Za-z0-9+/_-]{42,44}={0,2}(?![\w+/=-])')
 WIF_CANDIDATE = re.compile(r'(?<![A-Za-z0-9])[5KL][1-9A-HJ-NP-Za-km-z]{50,51}(?![A-Za-z0-9])')
 BASE58_CANDIDATE = re.compile(r'(?<![A-Za-z0-9])[1-9A-HJ-NP-Za-km-z]{43,90}(?![A-Za-z0-9])')
 MAX_JSON_STARTS = 256
+BASE32_TEXT = re.compile(r'(?<![A-Za-z0-9])[A-Z2-7]{24,}={0,6}(?![A-Za-z0-9=])')
+HEX_ESCAPES = re.compile(r'(?:\\x[0-9a-fA-F]{2}){8,}')
+# These characters are visually confusable with Latin letters in recovery words.
+ARMENIAN_CONFUSABLES = str.maketrans({'օ': 'o', 'ո': 'n', 'ս': 's', 'տ': 'u'})
 
 
 def blocked(code: str, category: str = 'security_failure') -> SecretResult:
@@ -56,6 +61,44 @@ class SecretDetectionStage:
     def _phrase(self, text: str) -> str | None:
         return self._seed.analyze(
             text, self.settings.partial_mnemonic_words, self.settings.mnemonic_context_tokens)
+
+    def _encoded_secrets(self, text: str, wallet_address: str | None) -> SecretResult | None:
+        """Inspect bounded scan copies; never pass speculative decodings to later stages."""
+        if self._seed.valid_phrase(codecs.decode(text, 'rot_13')):
+            return blocked('VALID_BIP39', 'mnemonic')
+        if any(ord(char) in ARMENIAN_CONFUSABLES for char in text) and self._seed.valid_phrase(
+                text.translate(ARMENIAN_CONFUSABLES)):
+            return blocked('VALID_BIP39', 'mnemonic')
+        candidates = 0
+        for match in BASE32_TEXT.finditer(text):
+            candidates += 1
+            if candidates > self.settings.max_decode_candidates:
+                break
+            value = match.group()
+            if len(value) > self.settings.max_decoded_bytes:
+                continue
+            try:
+                decoded = base64.b32decode(value + '=' * (-len(value) % 8)).decode('utf-8')
+            except (ValueError, UnicodeError, binascii.Error):
+                continue
+            if self._seed.valid_phrase(decoded):
+                return blocked('VALID_BIP39', 'mnemonic')
+        for match in HEX_ESCAPES.finditer(text):
+            candidates += 1
+            if candidates > self.settings.max_decode_candidates:
+                break
+            value = match.group()
+            if len(value) > self.settings.max_decoded_bytes * 4:
+                continue
+            try:
+                decoded = bytes.fromhex(value.replace('\\x', '')).decode('utf-8')
+            except (ValueError, UnicodeError):
+                continue
+            if decoded.isprintable():
+                result = self._scan(decoded, wallet_address=wallet_address)
+                if result.stop:
+                    return result
+        return None
 
     def _scan(self, text: str, *, wallet_address: str | None = None) -> SecretResult:
         if PLACEHOLDER_SPOOF.search(text):
@@ -261,6 +304,9 @@ class SecretDetectionStage:
             result = self._scan(view, wallet_address=request.wallet_address)
             if result.stop:
                 return replace(result, seed_word_count=seed_word_count)
+            encoded = self._encoded_secrets(view, request.wallet_address)
+            if encoded is not None:
+                return replace(encoded, seed_word_count=seed_word_count)
         if request.source == Source.USER and seed_word_count >= 12 and not seed_review_approved:
             return SecretResult(seed_word_count=seed_word_count)
         if request.source == Source.EXTERNAL:

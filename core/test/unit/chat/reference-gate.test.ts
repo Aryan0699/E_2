@@ -44,9 +44,9 @@ test('phonebook address uses the same public-address counter and is dereferenced
 
 test('new contact-name placeholders require phonebook resolution before tool use', async (t) => {
   const { gate } = setup(t);
-  assert.deepEqual(await gate.resolveArgs({ to: '<PlaceholderContactName1>' }, ALICE), {
+  assert.deepEqual(await gate.resolveArgs({ to: '<Placeholder_ContactName1>' }, ALICE), {
     ok: false, code: 'CONTACT_NEEDS_RESOLUTION',
-    message: '<PlaceholderContactName1> is a contact name. Call resolve to look it up in the phonebook first.',
+    message: '<Placeholder_ContactName1> is a contact name. Call resolve to look it up in the phonebook first.',
   });
 });
 
@@ -54,9 +54,9 @@ test('detected names cannot be used as a recipient without user input', async (t
   const { vault, gate } = setup(t);
   vault.resolveMappings([{ userId: 'alice', sessionId: 'chat-a', promptId: 'p2', source: 'USER',
     category: 'person_name', normalizedValue: 'adarsh3' }]);
-  assert.deepEqual(await gate.resolveArgs({ to: '<PlaceholderName1>' }, ALICE), {
+  assert.deepEqual(await gate.resolveArgs({ to: '<Placeholder_PersonName1>' }, ALICE), {
     ok: false, code: 'NAME_NEEDS_INPUT',
-    message: '<PlaceholderName1> is a detected name, not a saved contact. Ask the user for an ENS name or wallet address.',
+    message: '<Placeholder_PersonName1> is a detected name, not a saved contact. Ask the user for an ENS name or wallet address.',
   });
 });
 

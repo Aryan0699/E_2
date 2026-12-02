@@ -26,8 +26,8 @@ class Category(StrEnum):
 
 PLACEHOLDER_PREFIX = {
     Category.ETHEREUM_NAME: "Placeholder_Eth_name",
-    Category.CONTACT_NAME: "PlaceholderContactName",
-    Category.PERSON_NAME: "PlaceholderName",
+    Category.CONTACT_NAME: "Placeholder_ContactName",
+    Category.PERSON_NAME: "Placeholder_PersonName",
     Category.PHONE_NUMBER: "Placeholder_Phone_number",
     Category.EMAIL_ID: "Placeholder_Email_id",
     Category.PUBLIC_ADDRESS: "Placeholder_Public_address",

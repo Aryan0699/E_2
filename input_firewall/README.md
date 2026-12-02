@@ -186,8 +186,8 @@ from the signed-in user's phonebook. It passes those matches to Stage 3 in memor
 
 Entity detection merges Stage 2 phonebook matches with its own matches and prepares
 category markers for the classifier without writing to the vault. A saved phonebook
-name becomes `<PlaceholderContactNameN>` (`contact_name`); a person name detected only
-by Presidio becomes `<PlaceholderNameN>` (`person_name`). Each category has its own
+name becomes `<Placeholder_ContactNameN>` (`contact_name`); a person name detected only
+by Gravitee becomes `<Placeholder_PersonNameN>` (`person_name`). Each category has its own
 session counter. Repeated values within a prompt share one placeholder.
 
 ```mermaid
@@ -200,8 +200,8 @@ flowchart TD
   E --> F[Temporary category masks for Stage 4 classifier]
   F -->|BLOCK| X
   F -->|ALLOW or SUSPICIOUS| G[Atomic vault commit]
-  G --> H[contact_name: PlaceholderContactName counter]
-  G --> I[person_name: PlaceholderName counter]
+  G --> H[contact_name: Placeholder_ContactName counter]
+  G --> I[person_name: Placeholder_PersonName counter]
   H --> J[Sanitized prompt to agent]
   I --> J
   J --> K{Recipient reference?}

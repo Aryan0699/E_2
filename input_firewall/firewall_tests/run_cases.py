@@ -1,13 +1,19 @@
 """Runs firewall_test_cases.json through the real input firewall pipeline (Python only; no core/LLM).
 
 Usage (from input_firewall/):  .venv/bin/python firewall_tests/run_cases.py [--only ID,ID] [--out DIR]
-Uses an isolated vault + log under the output dir. Thresholds must be unset (defaults).
+Uses an isolated vault + log under the output dir and the selected Horizon thresholds.
 """
 import argparse, json, os, sys, time, tempfile, traceback
 from pathlib import Path
 
 for v in ("INPUT_GUARDRAILS_INJECTION_THRESHOLD", "INPUT_GUARDRAILS_THRESHOLD"):
     os.environ.pop(v, None)
+os.environ.update({
+    "INPUT_GUARDRAILS_INJ_USER_SUSPICIOUS": "0.996",
+    "INPUT_GUARDRAILS_INJ_USER_BLOCK": "0.9996",
+    "INPUT_GUARDRAILS_INJ_EXTERNAL_SUSPICIOUS": "0.80",
+    "INPUT_GUARDRAILS_INJ_EXTERNAL_BLOCK": "0.949",
+})
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent

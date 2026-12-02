@@ -75,6 +75,15 @@ class SeedScanner:
     def _valid(self, words) -> bool:
         return self._check(' '.join(words))
 
+    def valid_phrase(self, text: str) -> bool:
+        """Require a checksum-valid phrase when scanning a speculative decoding."""
+        for run in self._runs(self._stream(text)[2]):
+            for length in LENGTHS:
+                for start in range(len(run) - length + 1):
+                    if self._valid(run[start:start + length]):
+                        return True
+        return False
+
     # ------------------------------------------------------------------ single view
     def analyze(self, text: str, partial: int = PARTIAL, context_tokens: int = 12) -> str | None:
         folded, matches, resolved = self._stream(text)

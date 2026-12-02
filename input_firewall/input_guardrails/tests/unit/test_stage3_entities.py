@@ -47,7 +47,7 @@ class Stage4EntityTests(unittest.TestCase):
         request = Request.validate('prompt-a', 'session-a', text, 'USER', 'user-a')
         prepared = self.stage.run(request, self.canonicalizer.run(text))
         expected = {
-            '<Placeholder_Number1>', '<PlaceholderName1>', '<Placeholder_Eth_name1>', '<Placeholder_Email_id1>',
+            '<Placeholder_Number1>', '<Placeholder_PersonName1>', '<Placeholder_Eth_name1>', '<Placeholder_Email_id1>',
             '<Placeholder_Phone_number1>', '<Placeholder_Public_address1>', '<Placeholder_Transaction_hash1>',
         }
         self.assertEqual({item['placeholder'] for item in prepared.placeholders}, expected)

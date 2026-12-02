@@ -26,8 +26,8 @@ class MemoryVault:
         result = {}
         prefixes = {
             Category.ETHEREUM_NAME: 'Placeholder_Eth_name',
-            Category.CONTACT_NAME: 'PlaceholderContactName',
-            Category.PERSON_NAME: 'PlaceholderName',
+            Category.CONTACT_NAME: 'Placeholder_ContactName',
+            Category.PERSON_NAME: 'Placeholder_PersonName',
             Category.NUMBER: 'Placeholder_Number',
             Category.TRANSACTION_HASH: 'Placeholder_Transaction_hash',
         }
@@ -182,11 +182,11 @@ class ReorderedPipelineTests(unittest.TestCase):
         result = pipeline.process('p1', 's1', 'Pay Riddhi, riddhi and Aryan Jain, then Bob',
                                   'USER', 'u1', contact_names=['Riddhi', 'Aryan Jain']).to_dict()
         self.assertEqual(result['sanitized_prompt'],
-                         'Pay <PlaceholderContactName1>, <PlaceholderContactName1> and <PlaceholderContactName2>, then <PlaceholderName1>')
+                         'Pay <Placeholder_ContactName1>, <Placeholder_ContactName1> and <Placeholder_ContactName2>, then <Placeholder_PersonName1>')
         self.assertEqual(len(vault.rows), 3)
         self.assertEqual(pipeline.process('p2', 's1', 'Pay riddhi', 'USER', 'u1',
                                           contact_names=['Riddhi']).to_dict()['sanitized_prompt'],
-                         'Pay <PlaceholderContactName3>')
+                         'Pay <Placeholder_ContactName3>')
 
     def test_contact_mapping_uses_phonebook_lowercase_without_casefolding_the_name(self):
         stage = SecretDetectionStage(Settings())
