@@ -14,6 +14,7 @@ import { saveSimulationResult } from "../../repositories/orchestrator-runs/index
 import { ExecutionAccountSchema, ExecutionStepSchema, type ExecutionAccount } from "../../simulator/index.js";
 import type { ToolContext } from "../define_tool.js";
 import { ToolError, cancelled, invalidInput, throwIfAborted } from "../utils/errors.js";
+import { getArtifact } from "../../contracts/store.js";
 
 /** Reason stored on a ticket that was saved after the user had already stopped the run. */
 export const RUN_CANCELLED_REASON = "run_cancelled";
@@ -21,7 +22,8 @@ export const RUN_CANCELLED_REASON = "run_cancelled";
 // Values may be real (0x addresses, decimal strings) or saved placeholders; the trusted resolver
 // replaces references, and the orchestrator validates the result strictly. Kinds and account types come from the
 // intent schema, so a new step kind needs no change here.
-const STEP_KINDS = ExecutionStepSchema.options.map((option) => option.shape.kind.value) as [string, ...string[]];
+const STEP_KINDS = ExecutionStepSchema.options.map((option) => option.shape.kind.value)
+  .filter((kind) => kind !== "contract_deploy" && kind !== "contract_setup") as [string, ...string[]];
 const ACCOUNT_TYPES = ExecutionAccountSchema.shape.type.options as [string, ...string[]];
 const Value = z.string().trim().min(1).max(256);
 
@@ -40,6 +42,12 @@ const ProposedStepTransportSchema = z.object({
   fees: z.object({ maxFeePerGas: Value, maxPriorityFeePerGas: Value }).strict().optional(),
 }).strict();
 
+/** Deploys a contract built by build_standard_contract / build_custom_contract: the server expands it into the artifact's exact steps. */
+const DeployStepSchema = z.object({
+  kind: z.literal("contract_deploy"),
+  artifactId: z.string().regex(/^ctr-[0-9a-f-]{36}$/).describe("The artifactId returned by the contract tool."),
+}).strict();
+
 const ProposedStepSchema = ProposedStepTransportSchema.extend({
   data: CalldataInput.pipe(ContractCallStepSchema.shape.data).optional().describe(calldataDescription),
 });
@@ -56,7 +64,7 @@ export const ProposeTransactionModelSchema = z.object({
     .describe("The user's account. Omit when the app already knows the connected wallet."),
 }).strict();
 
-function proposalSteps<T extends typeof ProposedStepTransportSchema | typeof ProposedStepSchema>(step: T) {
+function proposalSteps<T extends z.ZodType>(step: T) {
   return z.array(step).min(1)
     .describe("Transactions in the order they must happen; each runs on top of the previous ones.");
 }
@@ -64,11 +72,11 @@ function proposalSteps<T extends typeof ProposedStepTransportSchema | typeof Pro
 // The SDK validates before invoking the handler. Keep byte validation in the tool so
 // callers receive its structured INVALID_INPUT response rather than an SDK error string.
 export const ProposeTransactionTransportSchema = ProposeTransactionModelSchema.extend({
-  steps: proposalSteps(ProposedStepTransportSchema),
+  steps: proposalSteps(z.union([DeployStepSchema, ProposedStepTransportSchema])),
 }).strict();
 
 export const ProposeTransactionSchema = ProposeTransactionModelSchema.extend({
-  steps: proposalSteps(ProposedStepSchema),
+  steps: proposalSteps(z.union([DeployStepSchema, ProposedStepSchema])),
 }).strict();
 
 export type ProposeTransactionInput = z.infer<typeof ProposeTransactionSchema>;
@@ -172,6 +180,7 @@ export function createProposeTransactionRuntime(options: {
 export async function buildProposedIntent(
   input: ProposeTransactionInput,
   host: Pick<ProposeTransactionRuntime, "getAccount" | "getChainId" | "newRequestId">,
+  context?: HostContext,
 ): Promise<UnresolvedExecutionIntent> {
   const hostChainId = await host.getChainId?.();
   const chainId = input.chainId ?? hostChainId;
@@ -204,7 +213,10 @@ export async function buildProposedIntent(
     requestId: host.newRequestId?.() ?? `req-${randomUUID()}`,
     chainId,
     account,
-    steps: input.steps.map((step) => {
+    steps: input.steps.flatMap((step) => {
+      if ("artifactId" in step) {
+        return expandArtifact(step.artifactId, chainId, account.address, context);
+      }
       const resolvedValue =
         typeof step.value === "string" && step.value.includes(".")
           ? (() => {
@@ -215,13 +227,24 @@ export async function buildProposedIntent(
               }
             })()
           : step.value;
-      return {
+      return [{
         ...step,
         value: resolvedValue,
         data: step.data ?? "0x",
-      };
+      }];
     }),
   };
+}
+
+/** The stored plan's exact steps. Only the owner's artifact, for the same chain and the same wallet. */
+function expandArtifact(artifactId: string, chainId: number, account: string, context: HostContext | undefined) {
+  const artifact = context ? getArtifact(artifactId, context.userId) : null;
+  if (!artifact) throw new ToolError("INVALID_INPUT", "Unknown contract artifact.", { hint: "Use the artifactId returned by the contract tool in this chat." });
+  if (artifact.chainId !== chainId) throw new ToolError("INVALID_INPUT", "The contract was built for a different chain.");
+  if (artifact.ownerAddress.toLowerCase() !== account.toLowerCase()) {
+    throw new ToolError("INVALID_INPUT", "The contract was built for a different wallet; build it again.");
+  }
+  return artifact.steps.map((s) => ({ kind: s.kind, to: s.to, value: "0", data: s.data }));
 }
 
 /**
@@ -243,7 +266,7 @@ export async function proposeTransaction(
   const current = runtime;
 
   const context = await current.getContext();
-  const intent = await buildProposedIntent(parsed.data, current);
+  const intent = await buildProposedIntent(parsed.data, current, context);
 
   const run = await current.orchestrator.prepare(intent, context);
   // Last point to stop: a stop during the checks saves nothing. Once saving starts it runs to the end

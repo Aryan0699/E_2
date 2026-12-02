@@ -1,0 +1,62 @@
+sources:
+  - source_id: solidity_0_8_28
+    title: Solidity documentation 0.8.28
+    source_url: https://docs.soliditylang.org/en/v0.8.28/
+    source_type: official_documentation
+    trust_level: official_specification
+    version: "0.8.28"
+    license: CC-BY-4.0
+    path: data/raw/solidity_0_8_28
+  - source_id: eips
+    title: Ethereum Improvement Proposals
+    source_url: https://eips.ethereum.org/
+    source_type: official_documentation
+    trust_level: official_specification
+    version: pinned-by-file
+    license: CC0-1.0
+    path: data/raw/eips
+  - source_id: openzeppelin
+    title: OpenZeppelin Contracts documentation
+    source_url: https://docs.openzeppelin.com/contracts/
+    source_type: official_documentation
+    trust_level: official_documentation
+    version: pinned-by-file
+    license: MIT
+    path: data/raw/openzeppelin
+  - source_id: openzeppelin_source_v5_0_0
+    title: OpenZeppelin Contracts source v5.0.0
+    source_url: https://github.com/OpenZeppelin/openzeppelin-contracts/tree/v5.0.0/contracts
+    source_type: official_source_code
+    trust_level: official_source_code
+    version: "5.0.0"
+    license: MIT
+    path: data/raw/openzeppelin_source_v5_0_0
+  - source_id: foundry
+    title: Foundry documentation
+    source_url: https://www.getfoundry.sh/
+    source_type: official_documentation
+    trust_level: official_documentation
+    version: pinned-by-file
+    license: MIT
+    path: data/raw/foundry
+  - source_id: owasp_scs
+    title: OWASP Smart Contract Top 10 (2023, 2025, 2026)
+    source_url: https://github.com/OWASP/www-project-smart-contract-top-10
+    source_type: security_advisory
+    trust_level: security_advisory
+    version: pinned-by-file
+    license: CC-BY-SA-4.0
+    path: data/raw/owasp_scs
+  # Added in Phase 1 to cover hard-case domains with near-empty relevant pools
+  # (oracle insurance, Merkle epochs, subscriptions, emergency recovery).
+  # Fetched by scripts.fetch_reference_contracts; per-file URL + SHA-256 in pilot_sources.json.
+  - source_id: reference_contracts
+    title: Reference implementations and ERCs (Uniswap, Solmate, Chainlink, ERC-1337, ERC-5643)
+    # Collection-level URL only; each chunk carries its exact per-file URL from the manifest
+    # (which is what the index allowlist checks), so no broad raw.githubusercontent.com prefix.
+    source_url: https://github.com/transmissions11/solmate
+    source_type: reference_implementation
+    trust_level: widely_audited_reference
+    version: pinned-by-file
+    license: per-file SPDX header (MIT / AGPL-3.0 / GPL-3.0 / CC0-1.0)
+    path: data/raw/reference_contracts

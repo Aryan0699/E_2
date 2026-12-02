@@ -344,7 +344,9 @@ test("resolve does not start the resolver for a cancelled call", async () => {
 test("tools that use the database are marked usesDb", () => {
   const dbTools = tools.filter((t) => t.usesDb).map((t) => t.name).sort();
   assert.deepEqual(dbTools, [
+    "build_custom_contract",
     "build_smart_txn",
+    "build_standard_contract",
     "build_txn",
     "get_sol_code",
     "propose_transaction",

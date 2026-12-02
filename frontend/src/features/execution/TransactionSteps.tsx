@@ -67,6 +67,7 @@ export function TransactionSteps({ ticket, records, waitingForWalletStep }: {
                     {' '}to <code>{shortAddress(description.to)}</code>
                   </>}
                   {isApproval && <>Set {asset} allowance to {description.unlimited ? 'unlimited' : requestedAmount} for <code>{shortAddress(description.spender)}</code></>}
+                  {description.kind === 'contract_deploy' && <>Deploy a new contract at <code title={description.creates}>{shortAddress(description.creates)}</code>{description.amount !== '0 ETH' && <> with {requestedAmount}</>}</>}
                   {description.kind === 'weth_deposit' && <>Wrap {requestedAmount} into WETH</>}
                   {description.kind === 'weth_withdraw' && <>Unwrap {requestedAmount} into ETH</>}
                   {description.kind === 'token_swap' && <>Swap {requestedAmount} {description.inputSymbol ?? shortAddress(description.tokenIn)} for at least {compactAmount(description.minimumOutput)} {description.outputSymbol ?? shortAddress(description.tokenOut)}</>}

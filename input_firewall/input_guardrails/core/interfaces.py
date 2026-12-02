@@ -11,8 +11,13 @@ class EntityDetector(Protocol):
     def detect(self, text: str, *, user_id: str) -> list["EntitySpan"]: ...
 
 class Vault(Protocol):
-    def resolve(self, identities: list[MappingIdentity]) -> dict[MappingIdentity, Mapping]:
-        """Atomically reuse within a prompt or allocate from session counters."""
+    def resolve(self, identities: list[MappingIdentity], *,
+                display_values: dict[MappingIdentity, str] | None = None) -> dict[MappingIdentity, Mapping]:
+        """Atomically reuse within a prompt or allocate from session counters.
+
+        ``display_values`` (exact text the user typed) is stored alongside a new mapping but
+        is never part of the identity.
+        """
         ...
     def close(self) -> None: ...
 
@@ -28,6 +33,8 @@ class EntitySpan:
     end: int
     category: Category
     normalized_value: str
+    # Exact prompt substring text[start:end]; never part of a mapping identity.
+    original_text: str = ''
 
 class AuditLogger(Protocol):
     def record(self, event: "AuditEvent") -> bool: ...

@@ -1,6 +1,6 @@
 {
   "version": "1",
-  "supportedOperations": ["native_transfer", "erc20_transfer"],
+  "supportedOperations": ["native_transfer", "erc20_transfer", "contract_deploy", "contract_setup"],
   "allowedChains": [11155111],
   "maximumTransactionAmounts": [
     { "chainId": 11155111, "asset": "native", "amount": "100000000000000000" }

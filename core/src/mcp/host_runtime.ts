@@ -65,6 +65,12 @@ import { configureReferenceCalculatorRuntime } from "./mcp_tools/reference_calcu
 import { configureResolveMcpRuntime, productionContactLookup } from "./mcp_tools/resolve.js";
 import { configureExtractRuntime, firewallFailureLevel, logExtractFirewallEvent } from "./mcp_tools/extract.js";
 import { ToolError } from "./utils/errors.js";
+import { assertPinnedToolchain } from "../contracts/compile.js";
+import { createContractProbe } from "../contracts/probes.js";
+import { setIntentProbe } from "../simulator/index.js";
+import { configureContractToolRuntime, createContractToolRuntime } from "./mcp_tools/build_contract.js";
+import { createRehydrator } from "../chat/rehydrate.js";
+import { contractRedactionOn } from "../contracts/surrogates.js";
 import { currentCallHost } from "./host_context.js";
 
 export const TRANSACTION_TOOLS = [
@@ -276,6 +282,22 @@ export function configureHostRuntimes(options: HostRuntimeOptions = {}): HostRun
     hasTicket: (id, context) => execution.getTicket(id, context).ok,
   });
   configureExecutionStatusRuntime({ service: execution, getContext });
+  // Smart contracts: fail closed on toolchain drift; the simulator checks deployed contracts against the request.
+  assertPinnedToolchain();
+  setIntentProbe(createContractProbe());
+  configureContractToolRuntime(createContractToolRuntime({
+    getOwner: () => (resolveCallIdentity(fallback).account?.address as `0x${string}` | undefined),
+    // The contract pipeline reads the user's request with real values from this chat's vault. With redaction off
+    // (CONTRACT_LLM_REDACTION, default off) it gets the words exactly as typed, not the vault's lowercased copy.
+    rehydrate: (userId, chatSessionId) => {
+      resolveVault ??= createVaultContainer(getConfig(), createLogger(getConfig().log, { service: 'mcp', fd: 2 }));
+      return createRehydrator(resolveVault.vault, { userId, chatSessionId }, { typedWords: !contractRedactionOn() });
+    },
+    getHost: () => {
+      const { userId, sessionId } = resolveCallIdentity(fallback).context;
+      return { userId, sessionId };
+    },
+  }, env));
   configureExecutionTransactionsRuntime({ service: execution, getContext });
 
   let closed = false;

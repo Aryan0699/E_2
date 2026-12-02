@@ -23,8 +23,9 @@ export function selectAutopayWallet(scope: ChatScope, chainId: number | undefine
 export function withAutopayAccount(gate: ReferenceGate, deps: Dependencies): ReferenceGate {
   return {
     ...gate,
-    async resolveArgs(args, scope) {
-      const resolved = await gate.resolveArgs(args, scope);
+    // Pass toolName through: the gate's contract-tool rules (literal names, names in contract text) depend on it.
+    async resolveArgs(args, scope, toolName) {
+      const resolved = await gate.resolveArgs(args, scope, toolName);
       if (!resolved.ok || !resolved.args || !Array.isArray(resolved.args.steps) || scope.executionMode !== 'autopay') return resolved;
       const chainId = resolved.args.chainId;
       const wallet = selectAutopayWallet(scope, typeof chainId === 'number' ? chainId : undefined, deps);

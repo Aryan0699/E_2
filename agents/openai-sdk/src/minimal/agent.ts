@@ -7,6 +7,7 @@ import { object, PREPARE_TOOLS, safeTrace, turnTools, type Observation } from ".
 import { errorFields, flowLog } from "../flow-log.js";
 import type { WorkflowContext, TransactionWorkflow } from '../../../../core/src/transactions/intent-review.js';
 import { createIntentReviewer } from './reviewer.js';
+import { riskSummaryLines, type RiskReport } from '../../../../core/src/contracts/risk.js';
 
 export interface WalletInput {
   request: string;
@@ -29,6 +30,48 @@ export interface WalletResult {
   pendingTasks?: { id: string; task: string; dependsOn: string[]; completionCriteria: string }[];
   /** Short chat title suggested by the model; sanitized text that may contain placeholders. */
   title?: string;
+  /** A "deploy this contract?" question: does not count against the clarification limit. */
+  deployQuestion?: boolean;
+}
+/** Shown to the user as the question; also how a resumed run recognises that the deploy question was already asked. */
+export const DEPLOY_QUESTION = "Do you want to deploy this contract now? Reply yes to send it for your approval in Activity, or no to stop here.";
+
+const CONTRACT_BUILDERS = ["build_standard_contract", "build_custom_contract", "deploy_built_contract"];
+
+/**
+ * What the dry run actually established, worded so it can never contradict the test results: the simulation and the
+ * reviewer check that the deployment creates the requested contract TYPE and FEATURES (by name), not its behaviour.
+ */
+export function dryRunHeadline(observations: Observation[]): string {
+  const built = observations.filter((o) => !o.failed && CONTRACT_BUILDERS.includes(o.tool) && object(o.result).status === "queued").at(-1);
+  const risk = object(object(built?.result).risk);
+  const problems = (Array.isArray(risk.failedTests) && risk.failedTests.length > 0) || (Array.isArray(risk.securityFindings) && risk.securityFindings.length > 0);
+  return "The deployment simulation succeeded and the reviewer confirmed it creates the contract type and features you asked for (checked by name only; behaviour is checked by the tests below)." +
+    (problems ? " The automated tests or checks below found problems: read them before deciding." : "");
+}
+
+/** The contract queued in this invocation: its test/risk summary and a pointer to the Show code button. */
+export function contractSummary(observations: Observation[]): string | null {
+  const built = observations.filter((o) => !o.failed && CONTRACT_BUILDERS.includes(o.tool) && object(o.result).status === "queued").at(-1);
+  if (!built) return null;
+  const r = object(built.result);
+  const risk = object(r.risk);
+  const kind = r.origin === "user" ? "your own code, security-checked" : r.origin === "rag" ? "custom, AI-generated" : "OpenZeppelin standard";
+  // A custom contract's type is just "custom": say it once ("custom, AI-generated"), not "custom (custom, AI-generated)".
+  const type = String(r.contractType ?? "").trim();
+  const lines = [!type || kind.toLowerCase().startsWith(type.toLowerCase()) ? `Contract: ${kind}.` : `Contract: ${type} (${kind}).`];
+  if (r.origin === "rag" && typeof risk.score === "number") {
+    // One shared wording (core/src/contracts/risk.ts) so the score, tests and scan never contradict each other.
+    lines.push(...riskSummaryLines(risk as unknown as RiskReport));
+  } else if (r.origin === "rag") {
+    lines.push("Custom AI-generated code. Its test and scan report is under the Show code button; it is unaudited.");
+  } else if (r.origin === "user") {
+    lines.push("Your own code: it was compiled and security-checked before this step (see the results above); it is unaudited.");
+  } else {
+    lines.push("Built from audited OpenZeppelin templates; the simulation checked the deployed contract's type, owner and features.");
+  }
+  lines.push("You can view the full code (and which tests passed or failed) with the Show code button in the chat header.");
+  return lines.join("\n");
 }
 export interface WalletAgent { execute(input: WalletInput): Promise<WalletResult> }
 const Reply = z.object({
@@ -48,6 +91,9 @@ export function modelInput(input: WalletInput): AgentInputItem[] {
     connectedChainId: host.walletChainId ?? null,
     executionMode: host.executionMode ?? 'wallet',
     allowedChains: host.allowedChains ?? [],
+    smartContractMode: host.contractMode === true,
+    // Sanitized description of a contract the user analyzed/uploaded (never code); only in Smart Contract Mode.
+    contractContext: host.contractMode === true && host.contractContext ? host.contractContext : null,
   };
   const workflow = input.workflow ? `\n\nWORKFLOW CONTEXT (guidance, original request remains authoritative):\n${JSON.stringify(input.workflow)}` : '';
   return [
@@ -77,7 +123,7 @@ export function modelTraceSummary(input: WalletInput): string {
 }
 
 /** Transaction claims come from observed tool receipts, including if final model formatting fails. */
-export function receiptResult(observations: Observation[]): WalletResult | null {
+export function receiptResult(observations: Observation[], clarifications: readonly { question: string }[] = []): WalletResult | null {
   const prepared = observations.filter((o) => PREPARE_TOOLS.has(o.tool));
   if (!prepared.length) return null;
   const proposal = prepared.find((o) => ["propose_transaction", 'execute_txn'].includes(o.tool) && object(o.result).status === "awaiting_signature");
@@ -116,7 +162,14 @@ export function receiptResult(observations: Observation[]): WalletResult | null 
     const findings = [...(Array.isArray(review.findings) ? review.findings : []), ...(Array.isArray(review.warnings) ? review.warnings : [])].join('\n');
     if (review.decision === 'rebuild_required' || review.decision === 'needs_builder') return null;
     if (review.decision === 'stop' || review.decision === 'cannot_proceed') return { status: 'failed', text: findings || 'The request does not satisfy your stated conditions. Nothing was proposed.' };
-    if (review.decision === 'approve' && review.mode === 'dry_run') return { status: 'completed', text: `Dry-run preparation and intent review completed. Nothing was proposed or sent.\nOutcome: ${String(r.preparationStatus)}${r.reasonCode ? ` (${String(r.reasonCode)})` : ''}. Eligible transactions: ${Number(r.executableCount)}.\nSimulation: ${String(r.simulationId)}${r.maximumGasCostWei ? `\nMaximum simulated gas cost: ${String(r.maximumGasCostWei)} wei.` : ''}${dropped}${findings ? `\n${findings}` : ''}${swapTerms}` };
+    if (review.decision === 'approve' && review.mode === 'dry_run') {
+      const contract = contractSummary(observations);
+      // A contract that passed its dry run: what it is, where the code is, then ask (once) whether to deploy it.
+      if (contract && Number(r.executableCount) > 0 && !clarifications.some((c) => c.question.includes(DEPLOY_QUESTION))) {
+        return { status: 'waiting', deployQuestion: true, text: `${dryRunHeadline(observations)} Nothing has been deployed yet.\n${contract}${r.maximumGasCostWei ? `\nMaximum simulated gas cost: ${String(r.maximumGasCostWei)} wei.` : ''}\n\n${DEPLOY_QUESTION}` };
+      }
+      return { status: 'completed', text: `Dry-run preparation and intent review completed. Nothing was proposed or sent.\nOutcome: ${String(r.preparationStatus)}${r.reasonCode ? ` (${String(r.reasonCode)})` : ''}. Eligible transactions: ${Number(r.executableCount)}.\nSimulation: ${String(r.simulationId)}${r.maximumGasCostWei ? `\nMaximum simulated gas cost: ${String(r.maximumGasCostWei)} wei.` : ''}${dropped}${findings ? `\n${findings}` : ''}${swapTerms}` };
+    }
     if (review.decision === 'approve') return { status: 'failed', text: Number(r.executableCount) > 0
       ? 'Intent review passed, but no execution ticket was created. Nothing was sent.'
       : `No transactions are eligible for execution (${String(r.reasonCode ?? r.preparationStatus)}). Nothing was proposed.${dropped}` };
@@ -140,14 +193,39 @@ export function receiptResult(observations: Observation[]): WalletResult | null 
   return { status: "failed", text: `Transaction preparation stopped (${String(reason)}).${detail} Check Activity before submitting another proposal.` };
 }
 
-export function interpretReply(text: string, observations: Observation[]): WalletResult {
-  const receipt = receiptResult(observations);
+/** True when the text is the required Reply envelope (optionally inside one JSON fence). */
+export function parsesAsReply(text: string): boolean {
+  try {
+    Reply.parse(JSON.parse(text.trim().replace(/^```(?:json)?\s*/, "").replace(/\s*```$/, "")));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * A turn that called no tool at all changed nothing, so a reply that merely missed the JSON envelope (typically a
+ * plain-language answer to a question about a contract or a balance) can be asked for again instead of being reported
+ * to the user as a failure. Prose is never accepted as a result: only the re-asked envelope is.
+ */
+export function needsEnvelopeRepair(text: string, observations: Observation[]): boolean {
+  return observations.length === 0 && text.trim().length > 0 && !parsesAsReply(text);
+}
+
+export const REPAIR_INSTRUCTION = 'Your last message was not in the required format, so the user never saw it. Send that same answer again as ONE JSON object and nothing else: {"kind":"answer","text":"<your answer>"}. Call no tools.';
+
+export function interpretReply(text: string, observations: Observation[], clarifications: readonly { question: string }[] = []): WalletResult {
+  const receipt = receiptResult(observations, clarifications);
+  // The "deploy this contract?" question is returned exactly as built: its text is how a resumed run recognises it.
+  if (receipt?.deployQuestion) return receipt;
   let parsed: z.infer<typeof Reply>;
   try {
     // Accept a single JSON fence, but never arbitrary prose as successful execution.
     const clean = text.trim().replace(/^```(?:json)?\s*/, "").replace(/\s*```$/, "");
     parsed = Reply.parse(JSON.parse(clean));
-  } catch {
+  } catch (err) {
+    const preview = text.length > 300 ? `${text.slice(0, 300)}…` : text;
+    process.stderr.write(`[agent] interpretReply FAILED — model output not valid Reply JSON\n  error: ${err instanceof Error ? err.message : String(err)}\n  output (${text.length} chars): ${preview}\n`);
     return receipt ?? { status: "failed", text: "The model returned an invalid response. Please try again." };
   }
   if (receipt) {
@@ -254,31 +332,46 @@ export function createWalletAgent(opts: {
         flowLog("minimal-wallet", input.host, "model.start", { model: opts.model, history: input.history.length, clarifications: input.clarifications.length, maxTurns });
         const invoke: Invoke = opts.invoke ?? (async (a, i, o) => run(a, i, o));
         const result = await invoke(agent, modelItems, { maxTurns, signal, context: input.host });
-        if (overBudget) return receiptResult(observations) ?? budgetResult();
+        if (overBudget) return receiptResult(observations, input.clarifications) ?? budgetResult();
         if (signal.aborted) return { status: "cancelled", text: "Stopped. Check Activity before retrying any transaction." };
         onEvent({ type: "answering" });
-        const interpreted = interpretReply(result.finalOutput ?? "", observations);
+        let finalOutput = result.finalOutput ?? "";
+        let history = result.history;
+        // Nothing was built or sent this turn and the format was wrong: ask once for the same answer in the envelope.
+        if (needsEnvelopeRepair(finalOutput, observations)) {
+          flowLog("minimal-wallet", input.host, "model.repair", { chars: finalOutput.length });
+          try {
+            const repaired = await invoke(agent, [...(history ?? modelItems), user(REPAIR_INSTRUCTION)], { maxTurns: 1, signal, context: input.host });
+            if (parsesAsReply(repaired.finalOutput ?? "")) {
+              finalOutput = repaired.finalOutput ?? "";
+              history = repaired.history ?? history;
+            }
+          } catch (err) {
+            flowLog("minimal-wallet", input.host, "model.repair_failed", { ...errorFields(err) });
+          }
+        }
+        const interpreted = interpretReply(finalOutput, observations, input.clarifications);
         // A transaction turn ends on its receipt, so its ticket label doubles as the chat title.
         const title = interpreted.title ?? ticketTitle;
         const reply: WalletResult = title ? { ...interpreted, title } : interpreted;
         // Tool receipts stay authoritative for execution; a structured final answer may revise only future scope.
         if (input.workflow) {
           try {
-            const structured = Reply.parse(JSON.parse((result.finalOutput ?? '').trim().replace(/^```(?:json)?\s*/, '').replace(/\s*```$/, '')));
+            const structured = Reply.parse(JSON.parse(finalOutput.trim().replace(/^```(?:json)?\s*/, '').replace(/\s*```$/, '')));
             if (structured.pendingTasks) reply.pendingTasks = structured.pendingTasks;
           } catch { /* receipt handling still recovers committed tool work */ }
         }
-        onEvent({ type: 'trace', details: { kind: 'model', label: 'Model finished', status: reply.status === 'failed' ? 'failed' : 'success', output: safeTrace(result.finalOutput ?? '') } });
+        onEvent({ type: 'trace', details: { kind: 'model', label: 'Model finished', status: reply.status === 'failed' ? 'failed' : 'success', output: safeTrace(finalOutput) } });
         flowLog("minimal-wallet", input.host, "model.end", { status: reply.status, toolCalls: observations.length, tools: toolNames(), ...usageFields(), ms: Date.now() - started });
-        return { ...reply, ...(result.history ? { conversation: result.history } : {}) };
+        return { ...reply, ...(history ? { conversation: history } : {}) };
       } catch (error) {
         onEvent({ type: 'trace', details: { kind: 'model', label: 'Model stopped', status: 'failed', output: 'The model could not finish this request.' } });
         const detail = error instanceof Error ? error.message.replace(/\s+/g, " ").slice(0, 200) : undefined;
         flowLog("minimal-wallet", input.host, "model.error", { ...errorFields(error), detail, toolCalls: observations.length, tools: toolNames(), ...usageFields(), ms: Date.now() - started });
-        if (overBudget) return receiptResult(observations) ?? budgetResult();
+        if (overBudget) return receiptResult(observations, input.clarifications) ?? budgetResult();
         if (signal.aborted) return { status: "cancelled", text: "Stopped. Check Activity before retrying any transaction." };
         // Never automatically repeat a run after tools might have acted.
-        return receiptResult(observations) ?? { status: "failed", text: "The agent could not finish this request. Check the model configuration and try again." };
+        return receiptResult(observations, input.clarifications) ?? { status: "failed", text: "The agent could not finish this request. Check the model configuration and try again." };
       } finally {
         input.onTokensUsed?.((usage?.totalTokens ?? 0) + reviewTokens);
         server.dispose();

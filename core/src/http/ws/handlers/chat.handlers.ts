@@ -3,6 +3,7 @@
 // re-verified the token and validated the payload with `schema`; identity comes from
 // ctx.session, never from the payload.
 
+import { MAX_SOURCE_BYTES } from '../../../contracts/analyze.js';
 import { z } from 'zod';
 import type { PromptExecution } from '../../../chat/agent-runtime.js';
 import type { ChatService } from '../../../chat/chat.service.js';
@@ -70,6 +71,12 @@ export function chatHandlers(
         text: z.string().trim().max(limits.maxTextChars),
         uploadId: z.uuid().optional(),
         uploadIds: z.array(z.uuid()).min(1).max(MAX_PROMPT_ATTACHMENTS).optional(),
+        // Smart Contract Mode toggle: contract tools are offered to the agent only when true.
+        contractMode: z.boolean().optional(),
+        // Smart Contract Mode action, and pasted contract code: next to the text, never inside it. The code goes only to
+        // the compiler/scanners and the database, never to the agent or any LLM.
+        contractAction: z.enum(['generate', 'analyze', 'deploy']).optional(),
+        code: z.string().min(1).max(MAX_SOURCE_BYTES).optional(),
         workflowReply: z.strictObject({
           workflowId: z.uuid(),
           subtaskId: z.string().min(1).max(64),
@@ -107,6 +114,10 @@ export function chatHandlers(
           uploadIds,
           execution,
           payload.workflowReply,
+          payload.contractMode === true,
+          payload.contractMode === true
+            ? { action: payload.contractAction ?? 'generate', ...(payload.code !== undefined ? { code: payload.code } : {}) }
+            : (payload.code !== undefined ? { action: 'analyze', code: payload.code } : undefined),
         );
       },
     }),

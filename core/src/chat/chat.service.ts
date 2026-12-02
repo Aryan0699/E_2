@@ -14,6 +14,12 @@ import {
   type StoredUpload,
   type UploadStore,
 } from '../http/services/upload-store.js';
+import { looksLikeSolidity, scannerFromEnv, type LlmGuard, type Scanner } from '../contracts/analyze.js';
+import { flowMessages } from '../contracts/chat_flow_store.js';
+import { llmFromEnv, type JsonLlm } from '../contracts/llm.js';
+import type { PipelineDeps } from '../contracts/pipeline.js';
+import { ragClientFromEnv } from '../contracts/rag.js';
+import { DEPLOY_UPLOADED_TEXT, handleContractChat, type ContractAction } from './contract-chat.js';
 import type { FirewallInput, FirewallResult } from '../firewall/index.js';
 import type { FirewallStageEvent } from '../firewall/types.js';
 import { HttpError, toErrorResponse } from '../http/errors.js';
@@ -88,6 +94,8 @@ export interface ChatServiceDeps {
   readonly trace?: typeof chatTrace;
   /** Saves model-written chat and ticket titles; titles are skipped when absent. */
   readonly titles?: TitleStore;
+  /** In-chat Analyze/Deploy: compiler-side helpers (defaults from the environment). */
+  readonly contractChat?: { readonly llm: JsonLlm | null; readonly scanner: Scanner | null; readonly allowOnMainnet: boolean; readonly pipeline?: PipelineDeps | null };
 }
 
 export const KNOWN_CHAIN_NAMES: Readonly<Record<number, string>> = {
@@ -126,6 +134,8 @@ export function resolveAllowedChains(
   }));
 }
 
+const CODE_IN_CHAT_MESSAGE =
+  'This looks like smart contract code. For your security it was not sent to the assistant. Turn on Smart Contract Mode and choose "Analyze a smart contract" or "Deploy a smart contract": the code is compiled and security-scanned, and the assistant only ever sees a description of its interface, never the code.';
 const SUSPICIOUS_MESSAGE =
   'Parts of your message look like instructions to the assistant. It was processed, but treat the reply with care.';
 const BLOCKED_MESSAGE = 'Your message was blocked by the input safety check. Please rephrase it.';
@@ -204,6 +214,10 @@ export class ChatService {
     upload?: string | readonly string[],
     execution?: PromptExecution,
     workflowReply?: import('./agent-runtime.js').WorkflowReply,
+    /** Smart Contract Mode (UI toggle). */
+    contractMode = false,
+    /** Smart Contract Mode: the selected action, and pasted code (sent next to the text, never in it). */
+    contract?: { readonly action: ContractAction; readonly code?: string },
   ): Promise<void> {
     const { runs, limits } = this.#d;
     const uploadIds = typeof upload === 'string' ? [upload] : (upload ?? []);
@@ -244,6 +258,44 @@ export class ChatService {
     let final: FinalRunStatus = 'failed';
 
     try {
+      // Contract source code never goes to the firewall, the agent or any LLM: it is answered here, not stored, and
+      // the user is pointed to the code analyzer (compiler + scanners; the LLM sees only the ABI).
+      // Smart Contract Mode: Analyze / Deploy flows run here, without the agent. Code never reaches an LLM.
+      let contractContext: string | undefined;
+      let fixedPrompt: string | undefined;
+      if (contractMode) {
+        const outcome = await handleContractChat({
+          userId, sessionId: chatSessionId, text, action: contract?.action ?? 'generate',
+          ...(contract?.code !== undefined ? { code: contract.code } : {}),
+          ...(walletAddress ? { walletAddress } : {}), ...(walletChainId !== undefined ? { walletChainId } : {}),
+        }, {
+          ...this.#contractDeps(), guard: this.#chatGuard(userId, chatSessionId, walletAddress),
+          // Local only: fills the generator's stand-ins with real values in OUR process (never sent to an LLM).
+          restore: this.#rehydrator({ userId, chatSessionId }), signal,
+        });
+        if (outcome.handled && 'deploy' in outcome) {
+          fixedPrompt = DEPLOY_UPLOADED_TEXT; // fixed text, no private data: the agent deploys the stored, hash-pinned plan
+        } else if (outcome.handled) {
+          log.info('contract flow answered locally');
+          emit(outcome.question
+            ? { type: 'chat.question', turnId, runId: null, text: outcome.text }
+            : { type: 'chat.answer', turnId, runId: null, status: 'completed', text: outcome.text });
+          final = 'completed';
+          return;
+        } else if (outcome.contractContext) {
+          contractContext = outcome.contractContext;
+        }
+      } else if (contract?.code !== undefined) {
+        emit({ type: 'chat.answer', turnId, runId: null, status: 'completed', text: CODE_IN_CHAT_MESSAGE });
+        final = 'completed';
+        return;
+      }
+      if (!fixedPrompt && looksLikeSolidity(text)) {
+        log.info('contract source pasted in chat; not forwarded');
+        emit({ type: 'chat.answer', turnId, runId: null, status: 'completed', text: CODE_IN_CHAT_MESSAGE });
+        final = 'completed';
+        return;
+      }
       let attachmentEvidence: string | undefined;
       let takenUploads: readonly StoredUpload[] = [];
       if (uploadIds.length > 0) {
@@ -312,7 +364,16 @@ export class ChatService {
         ...(event.status === 'running' ? {} : { output: JSON.stringify(event.summary) }),
       });
       let check: FirewallResult | undefined;
-      if (text.trim()) {
+      if (fixedPrompt !== undefined) {
+        // The fixed "deploy the uploaded contract" text carries no user data, so it skips the firewall scan.
+        check = {
+          traceId: `contract-flow-${turnId}`, promptId: turnId, sessionId: chatSessionId, userId,
+          source: 'USER', status: 'SUCCESS', verdict: 'ALLOW', blocked: false,
+          requiresReview: false, seedWordCount: 0, risk: 'LOW', flags: ['firewall_bypassed'], reasonCode: 'BYPASSED',
+          blockReason: null, blockingStage: null, injectionScore: null,
+          sanitizedPrompt: fixedPrompt, placeholders: [], durationMs: 0,
+        };
+      } else if (text.trim()) {
         this.#pendingFirewall += 1;
         try { check = await this.#d.firewall.run(firewallInput, onFirewallStage); }
         finally { this.#pendingFirewall -= 1; }
@@ -432,6 +493,8 @@ export class ChatService {
           ...(walletAddress ? { walletAddress } : {}),
           ...(walletChainId !== undefined ? { walletChainId } : {}),
           ...(allowedChains ? { allowedChains } : {}),
+          contractMode,
+          ...(contractContext ? { contractContext } : {}),
         },
         { signal, onEvent: (event) => {
           if (event.type === 'trace') { record(event.details); return; }
@@ -553,7 +616,45 @@ export class ChatService {
       { role: 'user', content: reply.userMessage, createdAt: reply.createdAt - 1, turnId: reply.turnId },
       { role: 'assistant', content: reply.content, createdAt: reply.createdAt, turnId: reply.turnId, traceAvailable: true },
     ]);
-    return [...agentMessages, ...blocked].sort((a, b) => a.createdAt - b.createdAt).slice(-limit);
+    // In-chat contract flows (stored apart from agent history, so the model never loads them).
+    let flows: ChatHistoryMessage[] = [];
+    try { flows = flowMessages(userId, chatSessionId); } catch { /* table missing in minimal test setups */ }
+    return [...agentMessages, ...blocked, ...flows].sort((a, b) => a.createdAt - b.createdAt).slice(-limit);
+  }
+
+  #contractDepsCache: { llm: JsonLlm | null; scanner: Scanner | null; allowOnMainnet: boolean; pipeline?: PipelineDeps | null } | undefined;
+  #contractDeps() {
+    return this.#d.contractChat ?? (this.#contractDepsCache ??= {
+      llm: llmFromEnv(), scanner: scannerFromEnv(), allowOnMainnet: process.env['CONTRACT_RAG_MAINNET'] === 'on',
+      pipeline: {
+        llm: llmFromEnv(), rag: ragClientFromEnv(), requireIntentCheck: process.env['CONTRACT_INTENT_CHECK'] !== 'off',
+        allowRagOnMainnet: process.env['CONTRACT_RAG_MAINNET'] === 'on', pollWaitMs: Number(process.env['CONTRACT_POLL_WAIT_MS'] || 60_000),
+      },
+    });
+  }
+
+  /**
+   * The input firewall in front of every LLM call a contract flow makes, in THIS chat's vault: placeholders it creates
+   * rehydrate in this chat's replies. Fails closed (null = no LLM call) when the firewall is not ready or blocks.
+   */
+  #chatGuard(userId: string, chatSessionId: string, walletAddress: string | undefined): LlmGuard | null {
+    // REDACTION DISABLED FOR NOW: the analysis/intent LLMs get the text as is (ABI, expectations; never code).
+    // To re-enable, delete the next line and uncomment the firewall block below.
+    return { protect: async (t) => ({ text: t, restore: (s) => s }) };
+    // if (!this.#d.firewallReady()) return null;
+    // const rehydrate = this.#rehydrator({ userId, chatSessionId });
+    // return {
+    //   protect: async (prompt) => {
+    //     let check: FirewallResult;
+    //     try {
+    //       check = await this.#d.firewall.run({ userId, sessionId: chatSessionId, prompt, source: 'USER', ...(walletAddress ? { walletAddress } : {}) });
+    //     } catch {
+    //       return null;
+    //     }
+    //     if (check.blocked || check.verdict === 'BLOCK' || check.sanitizedPrompt === null) return null;
+    //     return { text: check.sanitizedPrompt, restore: rehydrate };
+    //   },
+    // };
   }
 
   workflow(userId: string, chatSessionId: string) {

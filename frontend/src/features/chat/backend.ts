@@ -27,7 +27,11 @@ export interface ChatBackend {
       onAccepted?: (turnId: string, traceAvailable: boolean) => void;
       /** The model named this chat (first completed turn only). */
       onTitled?: (title: string) => void;
-      onSeedReview?: (seedWordCount: number) => Promise<boolean> },
+      onSeedReview?: (seedWordCount: number) => Promise<boolean>;
+      /** Smart Contract Mode toggle. */
+      contractMode?: boolean;
+      /** Smart Contract Mode action, and pasted contract code (sent next to the text; never shown to the assistant). */
+      contractAction?: "generate" | "analyze" | "deploy"; code?: string },
   ): Promise<Message[]>;
 }
 
@@ -240,7 +244,7 @@ export function createLiveChatBackend(
       return messages.map((m) => message(m.role, [{ kind: "text", text: m.content }], m.createdAt, m.turnId, m.traceAvailable, m.attachments));
     },
 
-    async send(conversationId, text, { signal, onProgress, onAccepted, onTitled, onSeedReview, uploadId, uploadIds, executionMode = 'wallet' }) {
+    async send(conversationId, text, { signal, onProgress, onAccepted, onTitled, onSeedReview, uploadId, uploadIds, executionMode = 'wallet', contractMode, contractAction, code }) {
       const user = message("user", [{ kind: "text", text }]);
       let warning: string | undefined;
       let turnId: string | undefined;
@@ -265,6 +269,9 @@ export function createLiveChatBackend(
             chatSessionId: conversationId,
             text,
             executionMode,
+            contractMode: contractMode === true,
+            ...(contractMode && contractAction ? { contractAction } : {}),
+            ...(code !== undefined ? { code } : {}),
             ...attachmentPayload,
             ...(workflowReplies.has(conversationId)
               ? { workflowReply: workflowReplies.get(conversationId) }

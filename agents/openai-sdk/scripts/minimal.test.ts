@@ -8,7 +8,7 @@ import type { ChatHost, ReferenceGate } from "../../../core/src/chat/agent-runti
 import { InMemoryStateStore } from "../src/adapters/in-memory-store.js";
 import { LocalSqliteStore } from "../src/adapters/local-sqlite-store.js";
 import { createWalletAgent, interpretReply, modelInput, modelTraceSummary, type WalletAgent, type WalletInput } from "../src/minimal/agent.js";
-import { contentValue, DEFAULT_TOOLS, object, turnTools, type Observation } from "../src/minimal/tools.js";
+import { contentValue, contractBuildInput, DEFAULT_TOOLS, object, turnTools, type Observation } from "../src/minimal/tools.js";
 import { createMinimalRuntime } from "../src/minimal/runtime.js";
 import { errorFields, toolResultFields } from "../src/flow-log.js";
 
@@ -219,7 +219,11 @@ test("tool boundary preserves schemas/names, sends trusted identity, resolves re
   assert.equal(object(meta?.["wallet-agent/host"]).userId, host.userId);
   assert.equal(object(output).address, "<ConnectedWallet>");
   assert.ok(!JSON.stringify(observations).includes(host.walletAddress!));
-  assert.deepEqual((await server.listTools()).map((t) => t.name), [...DEFAULT_TOOLS]);
+  // Smart Contract Mode off (default): contract tools are hidden; on: every default tool is listed.
+  const contractTools = ["build_standard_contract", "build_custom_contract"];
+  assert.deepEqual((await server.listTools()).map((t) => t.name), DEFAULT_TOOLS.filter((t) => !contractTools.includes(t)));
+  assert.deepEqual((await wrapped(raw, [], { ...host, contractMode: true }).listTools()).map((t) => t.name), [...DEFAULT_TOOLS]);
+  assert.equal(object(object(contentValue(await call(server, "build_standard_contract", { chainId: 11155111 }))).error).code, "TOOL_NOT_ALLOWED");
   const blocked = object(contentValue(await call(server, "not_an_existing_tool")));
   assert.equal(object(blocked.error).code, "TOOL_NOT_ALLOWED");
 });
@@ -384,6 +388,44 @@ test("the real SDK stops after propose_transaction and renders the backend resul
   }
 });
 
+test("a question answered outside the envelope is re-asked once, and only the envelope is accepted", async () => {
+  const outputs = ["All three roles are held by your connected wallet.", reply("answer", "All three roles are held by your connected wallet.")];
+  let attempts = 0;
+  const agent = createWalletAgent({ model: "test", maxTurns: 4, references, allowedTools: DEFAULT_TOOLS,
+    server: fakeServer(async () => content({ status: "unused" })),
+    invoke: async () => ({ finalOutput: outputs[attempts++] ?? "" }),
+  });
+  const result = await agent.execute({ request: "Who holds the roles?", history: [], clarifications: [], host, options: options() });
+  assert.equal(attempts, 2, "the model is asked exactly once more");
+  assert.equal(result.status, "completed");
+  assert.match(result.text, /All three roles/);
+});
+
+test("a repair turn that stays unformatted still fails closed, and a tool turn is never re-asked", async () => {
+  let attempts = 0;
+  const stubborn = createWalletAgent({ model: "test", maxTurns: 4, references, allowedTools: DEFAULT_TOOLS,
+    server: fakeServer(async () => content({ status: "unused" })),
+    invoke: async () => { attempts++; return { finalOutput: "I sent the funds!" }; },
+  });
+  const failed = await stubborn.execute({ request: "Send", history: [], clarifications: [], host, options: options() });
+  assert.equal(attempts, 2);
+  assert.equal(failed.status, "failed");
+
+  // A turn that called a tool changed state, so its malformed reply is never re-asked.
+  let toolAttempts = 0;
+  const afterTool = createWalletAgent({ model: "test", maxTurns: 4, references, allowedTools: DEFAULT_TOOLS,
+    server: fakeServer(async () => content({ chainId: 11155111, blockNumber: "1" })),
+    invoke: async (agent) => {
+      toolAttempts++;
+      await call(agent.mcpServers[0]!, "read_chain", {});
+      return { finalOutput: "The chain is fine." };
+    },
+  });
+  const result = await afterTool.execute({ request: "What block?", history: [], clarifications: [], host, options: options() });
+  assert.equal(toolAttempts, 1);
+  assert.equal(result.status, "failed");
+});
+
 test("a post-proposal model error returns the existing ticket and does not retry", async () => {
   let attempts = 0;
   const agent = createWalletAgent({ model: "test", maxTurns: 4, references, allowedTools: DEFAULT_TOOLS,
@@ -447,7 +489,35 @@ test("cancel and question cap persist terminal state", async () => {
   assert.equal(store.getWaitingRun(host.chatSessionId), null);
   await runtime.handle("Send", host, options());
   await runtime.handle("unclear", host, options());
-  assert.equal((await runtime.handle("still unclear", host, options())).status, "cancelled");
+  const capped = await runtime.handle("still unclear", host, options());
+  assert.equal(capped.status, "failed");
+  assert.match(capped.text, /couldn't gather enough information/);
+});
+
+test("three clarification questions are asked; a still-vague third answer ends with not-enough-information", async () => {
+  const store = new InMemoryStateStore();
+  const runtime = createMinimalRuntime({
+    store, agent: { async execute() { return { status: "waiting", text: "Which option?" }; } },
+    historyLimit: 10, clarify: { ttlMs: 180_000, maxQuestions: 3 },
+  });
+  assert.equal((await runtime.handle("Make me a contract", host, options())).status, "waiting"); // question 1
+  assert.equal((await runtime.handle("hmm", host, options())).status, "waiting"); // question 2
+  assert.equal((await runtime.handle("not sure", host, options())).status, "waiting"); // question 3
+  const end = await runtime.handle("whatever", host, options());
+  assert.equal(end.status, "failed");
+  assert.match(end.text, /after 3 questions/);
+  assert.equal(store.getWaitingRun(host.chatSessionId), null);
+});
+
+test("the deploy question does not use up a clarification", async () => {
+  const store = new InMemoryStateStore();
+  let n = 0;
+  const runtime = createMinimalRuntime({
+    store, historyLimit: 10, clarify: { ttlMs: 180_000, maxQuestions: 1 },
+    agent: { async execute() { n += 1; return n === 1 ? { status: "waiting", text: "Deploy?", deployQuestion: true } : { status: "waiting", text: "Which option?" }; } },
+  });
+  await runtime.handle("Build it", host, options());
+  assert.equal((await runtime.handle("hmm", host, options())).status, "waiting"); // still allowed one real question
 });
 
 test("concurrent turns in one chat are rejected while another chat can progress", async () => {
@@ -563,4 +633,15 @@ test("runtime passes the model's title on a finished turn", async () => {
   const agent: WalletAgent = { execute: async () => ({ status: "completed", text: "Done.", title: "Send ETH to <Contact_1>" }) };
   const turn = await runtimeFor(new InMemoryStateStore(), agent).handle("send 0.1 eth to <Contact_1>", host, options());
   assert.equal(turn.title, "Send ETH to <Contact_1>");
+});
+
+test("a contract poll keeps the original spec for the reviewer instead of replacing it with a bare jobId", () => {
+  const spec = { chainId: 11155111, name: "Hyperion", symbol: "hyp", description: "ERC20 with votes" };
+  assert.deepEqual(contractBuildInput({}, spec), spec);
+  assert.deepEqual(contractBuildInput(spec, { chainId: 11155111, jobId: "job-1" }), { ...spec, jobId: "job-1" });
+  // Nothing to preserve: the poll is recorded as given.
+  assert.deepEqual(contractBuildInput({}, { chainId: 11155111, jobId: "job-1" }), { chainId: 11155111, jobId: "job-1" });
+  // A new full spec replaces the old one.
+  const other = { chainId: 11155111, name: "Other", description: "x" };
+  assert.deepEqual(contractBuildInput(spec, other), other);
 });

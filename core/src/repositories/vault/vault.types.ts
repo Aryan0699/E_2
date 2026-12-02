@@ -9,6 +9,8 @@ export interface MappingIdentity {
   readonly category: Category;
   readonly normalizedValue: string;
   readonly walletAddress?: string | null;
+  /** Exact text the user typed (USER source only); kept so a placeholder can become the user's own words. */
+  readonly displayValue?: string | null;
 }
 
 export interface ResolvedMapping {
@@ -30,6 +32,8 @@ export interface MappingRow {
   readonly placeholder_name: string;
   readonly placeholder_value: string;
   readonly tag: Category;
+  /** The exact words the user typed, when the vault kept them (used for literal text fields such as a token name). */
+  readonly display_value?: string | null;
 }
 
 export interface MappingFilter {

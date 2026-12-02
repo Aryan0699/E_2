@@ -5,6 +5,7 @@ import type { Conversation } from "../../types";
 import { ChatRequestError } from "../realtime/socket";
 import { resolveAttachmentMimeType } from "./attachments";
 import type { ChatBackend } from "./backend";
+import type { ContractAction } from "../contracts/ContractModeHome";
 import { ApiError } from "../../services/apiClient";
 
 // A draft stays out of history until the first prompt needs a server chat ID.
@@ -32,9 +33,17 @@ export async function uploadChatFiles(backend: ChatBackend, chatId: string, file
   }
 }
 
+/** Smart Contract Mode options for one send. `code` travels in its own field; `displayText` is what the chat shows instead of it. */
+export interface ContractSend {
+  readonly mode: boolean;
+  readonly action?: ContractAction;
+  readonly code?: string;
+  readonly displayText?: string;
+}
+
 interface ChatState {
   error?: string;
-  failed?: { text: string; chatId: string; files?: File[]; executionMode: 'wallet' | 'autopay' };
+  failed?: { text: string; chatId: string; files?: File[]; executionMode: 'wallet' | 'autopay'; contract?: ContractSend };
   pending?: { chatId: string; controller: AbortController; progress: string; turnId?: string; traceAvailable?: boolean };
   seedReview?: { chatId: string; count: number; respond: (approved: boolean) => void };
   autopayEnabled?: boolean;
@@ -263,7 +272,7 @@ export function useChatSession(backend: ChatBackend, visible: boolean, onPromptS
       setDeleting(false);
     }
   }
-  async function send(text: string, retry: boolean, files?: File[] | File | null) {
+  async function send(text: string, retry: boolean, files?: File[] | File | null, contract?: ContractSend) {
     const fileList = Array.isArray(files) ? files : files ? [files] : [];
     const trimmed = text.trim() || (fileList.length > 0 ? "Summarize this attachment." : "");
     if (!trimmed || active.current.has(current) || deleteInFlight.current || !canSend) return;
@@ -319,7 +328,7 @@ export function useChatSession(backend: ChatBackend, visible: boolean, onPromptS
         const userMsg = {
           id: crypto.randomUUID(),
           role: "user" as const,
-          content: [{ kind: "text" as const, text: trimmed }],
+          content: [{ kind: "text" as const, text: contract?.displayText ?? trimmed }],
           timestamp: new Date().toISOString(),
           ...(optimisticAttachments.length > 0 ? { attachments: optimisticAttachments } : {}),
         };
@@ -330,7 +339,7 @@ export function useChatSession(backend: ChatBackend, visible: boolean, onPromptS
               ? {
                   ...c,
                   title:
-                    c.title === "New conversation" && !renamed.current.has(c.id) ? trimmed.slice(0, 32) : c.title,
+                    c.title === "New conversation" && !renamed.current.has(c.id) ? (contract?.displayText ?? trimmed).slice(0, 32) : c.title,
                   messages: [...c.messages, userMsg],
                   messageCount: undefined,
                 }
@@ -353,6 +362,7 @@ export function useChatSession(backend: ChatBackend, visible: boolean, onPromptS
       let acceptedTurnId: string | undefined;
       const messages = await backend.send(chatId, trimmed, {
         signal, executionMode,
+        ...(contract ? { contractMode: contract.mode, ...(contract.mode && contract.action ? { contractAction: contract.action } : {}), ...(contract.code !== undefined ? { code: contract.code } : {}) } : {}),
         ...(uploadIds.length > 0 ? { uploadIds } : {}),
         onProgress: setProgress,
         onTitled: (title) => setConversations((list) => list.map((c) => (c.id === chatId ? { ...c, title } : c))),
@@ -409,7 +419,7 @@ export function useChatSession(backend: ChatBackend, visible: boolean, onPromptS
         const deliveryUnknown = e instanceof ChatRequestError && e.code === "DELIVERY_UNKNOWN";
         updateChat(chatId, {
           error: (e as Error).message,
-          failed: deliveryUnknown ? undefined : { text, chatId, executionMode, ...(fileList.length > 0 ? { files: fileList } : {}) },
+          failed: deliveryUnknown ? undefined : { text, chatId, executionMode, ...(fileList.length > 0 ? { files: fileList } : {}), ...(contract ? { contract } : {}) },
         });
       }
     } finally {

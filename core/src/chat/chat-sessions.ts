@@ -38,11 +38,17 @@ export interface ChatSummaryRow {
 /** A user's chats, most recently active first. */
 export function listChatSessions(userId: string, limit: number): ChatSummaryRow[] {
   return query<ChatSummaryRow>(
+    // Smart Contract Mode messages live in contract_chat_messages (kept out of agent history): count them too,
+    // so a chat that only used Analyze/Deploy still gets a title and a message count.
     `SELECT s.id, s.title,
-            (SELECT m.content FROM agent_messages m LEFT JOIN agent_runs r ON r.id = m.run_id
-              WHERE m.session_id = s.id AND m.role = 'user' AND (r.status IS NULL OR r.status != 'cancelled')
-              ORDER BY m.id LIMIT 1) AS firstMessage,
-            (SELECT count(*) FROM agent_messages m WHERE m.session_id = s.id) AS messageCount,
+            COALESCE(
+              (SELECT m.content FROM agent_messages m LEFT JOIN agent_runs r ON r.id = m.run_id
+                WHERE m.session_id = s.id AND m.role = 'user' AND (r.status IS NULL OR r.status != 'cancelled')
+                ORDER BY m.id LIMIT 1),
+              (SELECT c.content FROM contract_chat_messages c WHERE c.session_id = s.id AND c.user_id = s.user_id AND c.role = 'user' ORDER BY c.id LIMIT 1)
+            ) AS firstMessage,
+            (SELECT count(*) FROM agent_messages m WHERE m.session_id = s.id)
+              + (SELECT count(*) FROM contract_chat_messages c WHERE c.session_id = s.id AND c.user_id = s.user_id) AS messageCount,
             s.created_at AS createdAt,
             s.updated_at AS updatedAt
        FROM agent_sessions s

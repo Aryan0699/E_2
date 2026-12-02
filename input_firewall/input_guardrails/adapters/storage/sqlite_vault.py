@@ -254,8 +254,11 @@ class SQLiteVault:
             identity.category.value,
         )
 
-    def resolve(self, identities: list[MappingIdentity]) -> dict[MappingIdentity, Mapping]:
+    def resolve(self, identities: list[MappingIdentity], *,
+                display_values: dict[MappingIdentity, str] | None = None) -> dict[MappingIdentity, Mapping]:
         """Allocate placeholders from durable session counters."""
+        # display_values is accepted for interface compatibility; this in-process vault
+        # does not store it (the core vault, reached through ipc_vault, does).
         if len(set(identities)) != len(identities):
             raise GuardrailError('DUPLICATE_MAPPING_IDENTITY')
         if not identities:

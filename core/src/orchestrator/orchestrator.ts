@@ -259,7 +259,9 @@ export class Orchestrator {
         && ['recipient_blocked', 'transaction_limit_exceeded', 'unsupported_operation'].includes(result.reasonCode);
       const failed = result.status === 'simulation_failed' && result.errorCode === null ? result.failedStep
         : itemDenied && result.status === 'pre_policy_denied' ? result.stepIndex : null;
-      if (failed === null || failed < 1 || failed > candidate.steps.length || candidate.steps.some((step) => step.nonce !== undefined)) {
+      if (failed === null || failed < 1 || failed > candidate.steps.length || candidate.steps.some((step) => step.nonce !== undefined)
+        // A contract plan is all-or-nothing: dropping e.g. the governor would leave a half-built DAO.
+        || candidate.steps.some((step) => step.kind === 'contract_deploy' || step.kind === 'contract_setup')) {
         return finish(result);
       }
       const report = hostOnly.steps.findLast((step) => step.report !== undefined)?.report;
