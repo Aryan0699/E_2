@@ -162,16 +162,19 @@ test('calculator provenance is persisted and re-evaluated exactly instead of tru
     recordOrigin: (scope, origin) => recordReferenceOrigins(scope, [origin]),
   });
   const sum = await referenceCalculator({ expression: `${left} + ${right}` });
+  assert.ok('reference' in sum);
   assert.ok(getReferenceOrigin(A, sum.reference));
   assert.equal(valueOf((await toBaseUnits({ amount: sum.reference, asset: 'USDC' })).reference), '300000');
   const large = seed('9007199254740993');
   const result = await referenceCalculator({ expression: `${large} + 1` });
+  assert.ok('reference' in result);
   const exact = await toBaseUnits({ amount: result.reference, asset: 'USDC' });
   assert.equal(valueOf(exact.reference), '9007199254740994000000');
   await assert.rejects(referenceCalculator({ expression: `${exact.reference} * 2` }), {
     code: 'INVALID_INPUT',
   });
   const third = await referenceCalculator({ expression: `${left} / 3` });
+  assert.ok('reference' in third);
   await assert.rejects(toBaseUnits({ amount: third.reference, asset: 'USDC' }), { code: 'INVALID_INPUT' });
 });
 test('cyclic/non-arithmetic provenance fails and references remain scoped to the calling user and chat', async () => {

@@ -16,7 +16,9 @@ export const ReferenceCalculatorSchema = z.object({
     .string()
     .describe(
       "Expression over references and/or raw numbers, e.g. <Placeholder_Number1> * 0.02808826, " +
-        "(<Placeholder_Number1> + <Placeholder_Number2>) * 10^18 or <Placeholder_Number1> >= <Placeholder_Number2>."
+        "(<Placeholder_Number1> + <Placeholder_Number2>) * 10^18 or <Placeholder_Number1> >= <Placeholder_Number2>. " +
+        "Arithmetic results are saved and returned as a new reference; if the outermost operator is a comparison " +
+        "(> >= < <= == !=), the result is returned as satisfied: true/false and nothing is saved."
     ),
 });
 
@@ -175,6 +177,8 @@ export async function referenceCalculator(args: z.infer<typeof ReferenceCalculat
   }
   const result = await processReferenceExpression(args.expression, createDb(current, scope, ctx.signal));
   throwIfAborted(ctx.signal);
+  // A comparison returns satisfied: true/false and saves no reference, so there is no origin to record.
+  if (!("reference" in result)) return result;
   try { current.recordOrigin?.(scope, { ref: result.reference, tool: 'reference_calculator', input: { expression: args.expression }, inputRefs: referencesIn(args.expression) }); }
   catch { throw new ToolError('RESULT_SAVE_FAILED', 'The calculation provenance could not be saved.'); }
   return result;

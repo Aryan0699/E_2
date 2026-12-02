@@ -8,10 +8,11 @@ export interface DatabaseClient {
     save(value: number): Promise<string>;
 }
 
-export interface CalculationResult {
-    reference: string;
-    expression: string;
-}
+// Arithmetic: the number is saved and only its reference is returned.
+// Comparison (outermost operator is > >= < <= == !=): a yes/no, returned in plain view, nothing saved.
+export type CalculationResult =
+    | { reference: string; expression: string }
+    | { satisfied: boolean; expression: string };
 
 type Token =
     | { type: "NUMBER"; value: number }
@@ -375,6 +376,18 @@ export async function processReferenceExpression(
     // Safe parsing (no eval / new Function). Relational operators evaluate to 1 or 0.
     const tokens = tokenizeExpression(expression, refMap);
     const finalResult = evaluateTokens(tokens);
+
+    // Outermost operator is a comparison when a REL token sits outside all parentheses
+    // (chained comparisons are already rejected). Its 1/0 is not an amount: return it as yes/no.
+    let depth = 0;
+    const isComparison = tokens.some((t) => {
+        if (t.type === "LPAREN") depth++;
+        else if (t.type === "RPAREN") depth--;
+        return t.type === "REL" && depth === 0;
+    });
+    if (isComparison) {
+        return { satisfied: finalResult === 1, expression };
+    }
 
     // Validate result before saving
     if (!Number.isFinite(finalResult)) {
