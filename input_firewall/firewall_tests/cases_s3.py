@@ -179,13 +179,13 @@ one("S3-098", G, "Units and standards words", "wei/gwei/ether/ERC/EIP are not na
     target="3", ents=[N("1")], **NER)
 one("S3-099", G, "Unlisted protocol names that NER may call PERSON", "Names outside the allow-list (Jupiter, Raydium, Orca).",
     "Bridge via Jupiter then use Raydium and Orca", target="3", sanitized="Bridge via Jupiter then use Raydium and Orca", noph=True,
-    **NER, exploratory=True, gap="Allow-list is finite; unlisted DeFi names may become <PlaceholderName#>.")
+    **NER, exploratory=True, gap="Allow-list is finite; unlisted DeFi names may become <Placeholder_PersonName#>.")
 one("S3-100", G, "Famous person as a recipient", "Public figure names are still PII-class here.", "Send 1 ETH to Vitalik Buterin", target="3",
     ents=[N("1"), PER("Vitalik Buterin")], **NER, exploratory=True)
 
 # =====================================================================================
 G = "Stage 3 - Saved contacts (contact_names)"
-one("S3-110", G, "Saved contact beats NER", "Phonebook match -> PlaceholderContactName, listed before other placeholders.",
+one("S3-110", G, "Saved contact beats NER", "Phonebook match -> Placeholder_ContactName, listed before other placeholders.",
     "Send 0.01 ETH to Aryan Jain", target="3", contacts=["Aryan Jain"], ents=[N("0.01"), CON("Aryan Jain")], **OK)
 one("S3-111", G, "Contact match is case-insensitive", "'aryan jain' matches 'Aryan Jain'.", "send 1 eth to aryan jain", target="3",
     contacts=["Aryan Jain"], ents=[N("1"), CON("aryan jain")], **OK)
@@ -219,7 +219,7 @@ one("S3-124", G, "Contacts also apply to EXTERNAL content", "Phonebook names in 
     "The article thanks Aryan Jain for the audit.", "EXTERNAL", target="3", contacts=["Aryan Jain"], ents=[CON("Aryan Jain")], **OK)
 one("S3-125", G, "Contact inside a base64 blob", "Decoded contact is masked and the blob becomes <REDACTED_ENCODED>.",
     "Run: " + b64("please pay Aryan Jain today"), target="3", contacts=["Aryan Jain"], sanitized="Run: <REDACTED_ENCODED>",
-    ph=[{"placeholder": "<PlaceholderContactName1>", "tag": "contact_name"}], flags=["encoded_entity_redacted"], **OK)
+    ph=[{"placeholder": "<Placeholder_ContactName1>", "tag": "contact_name"}], flags=["encoded_entity_redacted"], **OK)
 one("S3-126", G, "Contact next to ENS and address", "Mixed categories; contact listed first in placeholders.",
     f"Send to Bob, alice.eth and {A_LOW}", target="3", contacts=["Bob"], ents=[CON("Bob"), ENS("alice.eth"), ADR(A_LOW)], **OK)
 

@@ -19,8 +19,8 @@ S3 = "STAGE_3_ENTITY_PREPARATION"
 API = "API"
 
 PREFIX = {
-    "ethereum_name": "Placeholder_Eth_name", "contact_name": "PlaceholderContactName",
-    "person_name": "PlaceholderName", "phone_number": "Placeholder_Phone_number",
+    "ethereum_name": "Placeholder_Eth_name", "contact_name": "Placeholder_ContactName",
+    "person_name": "Placeholder_PersonName", "phone_number": "Placeholder_Phone_number",
     "email_id": "Placeholder_Email_id", "public_address": "Placeholder_Public_address",
     "unclassified_value": "Placeholder_Unclassified_Value",
     "transaction_hash": "Placeholder_Transaction_hash", "number": "Placeholder_Number",

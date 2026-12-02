@@ -66,7 +66,7 @@ export const tools: ToolDef[] = [
     name: "resolve",
     usesDb: true, // looks up or writes app data; aborts are recorded in tool_aborts
     description:
-      "Resolve <PlaceholderContactNameN> contact references and ENS names with resolve. <PlaceholderNameN> is only a detected person name; ask the user for an ENS name or wallet address. " +
+      "Resolve <Placeholder_ContactNameN> contact references and ENS names with resolve. <Placeholder_PersonNameN> is only a detected person name; ask the user for an ENS name or wallet address. " +
       "Pass that exact value in the name field, and optionally destination chainId. On SUCCESS, use the returned <Placeholder_Public_addressN> " +
       "in later tool calls. If the name is not found, ask the user for a wallet address or check the spelling.",
     inputSchema: ResolveMcpSchema.shape,

@@ -78,8 +78,8 @@ class SessionScopedVaultTests(unittest.TestCase):
         vault = self.vault()
         first = identity(Category.CONTACT_NAME, 'Aryan', prompt='p1')
         retry = identity(Category.CONTACT_NAME, 'Aryan', prompt='p1')
-        self.assertEqual(vault.resolve([first])[first].placeholder_name, '<PlaceholderContactName1>')
-        self.assertEqual(vault.resolve([retry])[retry].placeholder_name, '<PlaceholderContactName2>')
+        self.assertEqual(vault.resolve([first])[first].placeholder_name, '<Placeholder_ContactName1>')
+        self.assertEqual(vault.resolve([retry])[retry].placeholder_name, '<Placeholder_ContactName2>')
 
     def test_wallet_address_is_stored_with_placeholder_and_value(self):
         vault = self.vault()

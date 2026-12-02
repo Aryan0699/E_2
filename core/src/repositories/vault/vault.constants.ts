@@ -22,8 +22,8 @@ export type Category = (typeof CATEGORIES)[number];
 
 export const PLACEHOLDER_PREFIX: Readonly<Record<Category, string>> = {
   ethereum_name: 'Placeholder_Eth_name',
-  contact_name: 'PlaceholderContactName',
-  person_name: 'PlaceholderName',
+  contact_name: 'Placeholder_ContactName',
+  person_name: 'Placeholder_PersonName',
   phone_number: 'Placeholder_Phone_number',
   email_id: 'Placeholder_Email_id',
   public_address: 'Placeholder_Public_address',
@@ -44,6 +44,8 @@ export function categoryForPlaceholder(name: string): Category {
   if (/^<Resolved[1-9]\d*>$/.test(name)) return 'public_address'; // migrated legacy references
   if (/^<Placeholder_Contact_name[1-9]\d*>$/.test(name)) return 'contact_name';
   if (/^<Placeholder_Name[1-9]\d*>$/.test(name)) return 'contact_name';
+  if (/^<PlaceholderContactName[1-9]\d*>$/.test(name)) return 'contact_name';
+  if (/^<PlaceholderName[1-9]\d*>$/.test(name)) return 'person_name';
   for (const category of CATEGORIES) {
     const prefix = `<${PLACEHOLDER_PREFIX[category]}`;
     if (name.startsWith(prefix) && /^\d+>$/.test(name.slice(prefix.length))) return category;

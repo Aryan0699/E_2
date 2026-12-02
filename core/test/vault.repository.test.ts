@@ -4,7 +4,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import Database from 'better-sqlite3-multiple-ciphers';
 import { createVaultContainer } from '../src/container.js';
-import { VaultError, type MappingIdentity } from '../src/repositories/vault/index.js';
+import { VaultError, categoryForPlaceholder, type MappingIdentity } from '../src/repositories/vault/index.js';
 import { StaticKeyProvider, tempDir, testConfig, testLogger } from './helpers.js';
 
 function setup(t: Parameters<typeof tempDir>[0]) {
@@ -24,6 +24,13 @@ const id = (category: MappingIdentity['category'], normalizedValue: string, over
   category,
   normalizedValue,
   ...over,
+});
+
+test('new and saved name placeholders keep their categories', () => {
+  assert.equal(categoryForPlaceholder('<Placeholder_ContactName1>'), 'contact_name');
+  assert.equal(categoryForPlaceholder('<Placeholder_PersonName1>'), 'person_name');
+  assert.equal(categoryForPlaceholder('<PlaceholderContactName1>'), 'contact_name');
+  assert.equal(categoryForPlaceholder('<PlaceholderName1>'), 'person_name');
 });
 
 test('creates the v10 six-column schema, encrypted, with restrictive permissions', (t) => {
@@ -108,9 +115,9 @@ test('same prompt retry allocates a new mapping without prompt metadata', (t) =>
   const { vault } = setup(t);
   const first = vault.resolveMappings([id('contact_name', 'Aryan', { promptId: 'p1' })]);
   const retry = vault.resolveMappings([id('contact_name', 'Aryan', { promptId: 'p1' })]);
-  assert.equal(first[0]?.placeholderName, '<PlaceholderContactName1>');
+  assert.equal(first[0]?.placeholderName, '<Placeholder_ContactName1>');
   assert.equal(first[0]?.reused, false);
-  assert.equal(retry[0]?.placeholderName, '<PlaceholderContactName2>');
+  assert.equal(retry[0]?.placeholderName, '<Placeholder_ContactName2>');
   assert.equal(retry[0]?.reused, false);
 });
 
@@ -120,12 +127,12 @@ test('verified contacts and detected names have independent session counters', (
     id('contact_name', 'adarsh', { promptId: 'p1' }),
     id('person_name', 'adarsh3', { promptId: 'p1' }),
   ]);
-  assert.deepEqual(first.map((row) => row.placeholderName), ['<PlaceholderContactName1>', '<PlaceholderName1>']);
+  assert.deepEqual(first.map((row) => row.placeholderName), ['<Placeholder_ContactName1>', '<Placeholder_PersonName1>']);
   const second = vault.resolveMappings([
     id('contact_name', 'adarsh2', { promptId: 'p2' }),
     id('person_name', 'other', { promptId: 'p2' }),
   ]);
-  assert.deepEqual(second.map((row) => row.placeholderName), ['<PlaceholderContactName2>', '<PlaceholderName2>']);
+  assert.deepEqual(second.map((row) => row.placeholderName), ['<Placeholder_ContactName2>', '<Placeholder_PersonName2>']);
   assert.deepEqual(vault.queryReadOnly(
     'SELECT tag, next_index FROM session_placeholder_counters WHERE user_id=? AND session_id=? ORDER BY tag',
     ['user-a', 'session-a'],
@@ -157,9 +164,9 @@ test('v8 counter table migrates to v9 while retaining existing contact indexes',
   t.after(() => reopened.close());
   assert.equal(reopened.connector.diagnostics().schemaVersion, 10);
   assert.equal(reopened.vault.resolveMappings([id('contact_name', 'adarsh2', { promptId: 'p2' })])[0]?.placeholderName,
-    '<PlaceholderContactName2>');
+    '<Placeholder_ContactName2>');
   assert.equal(reopened.vault.resolveMappings([id('person_name', 'adarsh3', { promptId: 'p2' })])[0]?.placeholderName,
-    '<PlaceholderName1>');
+    '<Placeholder_PersonName1>');
 });
 
 test('stores the authenticated wallet address in the unified mapping table', (t) => {

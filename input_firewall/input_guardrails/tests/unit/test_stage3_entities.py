@@ -48,7 +48,7 @@ class Stage4EntityTests(unittest.TestCase):
         request = Request.validate('prompt-a', 'session-a', text, 'USER', 'user-a')
         prepared = self.stage.run(request, self.canonicalizer.run(text))
         expected = {
-            '<Placeholder_Number1>', '<PlaceholderName1>', '<Placeholder_Eth_name1>', '<Placeholder_Email_id1>',
+            '<Placeholder_Number1>', '<Placeholder_PersonName1>', '<Placeholder_Eth_name1>', '<Placeholder_Email_id1>',
             '<Placeholder_Phone_number1>', '<Placeholder_Public_address1>', '<Placeholder_Transaction_hash1>',
         }
         self.assertEqual({item['placeholder'] for item in prepared.placeholders}, expected)
@@ -136,7 +136,7 @@ class Stage4EntityTests(unittest.TestCase):
         text = 'Pay Priya, then PRIYA and aaban; ask Alice Johnson'
         prepared = self.stage.run(Request.validate('names', 'names-session', text, 'USER', 'user-b'),
                                   self.canonicalizer.run(text))
-        self.assertEqual(prepared.sanitized_text.count('<PlaceholderName1>'), 2)
+        self.assertEqual(prepared.sanitized_text.count('<Placeholder_PersonName1>'), 2)
         self.assertNotIn('aaban', prepared.sanitized_text)
         self.assertNotIn('Alice Johnson', prepared.sanitized_text)
         self.assertEqual(len([item for item in prepared.placeholders if item['tag'] == 'person_name']), 3)
@@ -148,8 +148,8 @@ class Stage4EntityTests(unittest.TestCase):
         request = Request.validate('contact', 'contact-session', text, 'USER', 'user-b')
         plan = self.stage.prepare(request, self.canonicalizer.run(text), SecretResult(clean_contacts=contacts))
         prepared = self.stage.commit(plan)
-        self.assertEqual(prepared.sanitized_text.count('<PlaceholderContactName1>'), 2)
-        self.assertNotIn('<PlaceholderName', prepared.sanitized_text)
+        self.assertEqual(prepared.sanitized_text.count('<Placeholder_ContactName1>'), 2)
+        self.assertNotIn('<Placeholder_PersonName', prepared.sanitized_text)
 
     def test_ethereum_terms_and_standard_numbers_remain_visible(self):
         cases = (

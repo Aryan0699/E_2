@@ -294,8 +294,8 @@ After the secret scan, saved contact names supplied by core are matched (whole w
 | `transaction_hash` | `<Placeholder_Transaction_hashN>` | 64 hex, `0x/0X` optional (only reaches here if Stage 2 accepted it as a hash) | lowercase, no prefix |
 | `email_id` | `<Placeholder_Email_idN>` | e-mail regex + `email_validator` (no DNS) | normalised |
 | `phone_number` | `<Placeholder_Phone_numberN>` | `phonenumbers` matcher (default region IN), valid number, **and** a phone signal: leading `+`/`00` or a nearby word (call, phone, mobile, tel, WhatsApp, SMS, OTP, contact…); not next to a currency/unit | E.164 |
-| `contact_name` | `<PlaceholderContactNameN>` | saved phonebook match (Stage 2) | lowercase name |
-| `person_name` | `<PlaceholderNameN>` | spaCy NER + first-name lists (6.3) | casefolded text |
+| `contact_name` | `<Placeholder_ContactNameN>` | saved phonebook match (Stage 2) | lowercase name |
+| `person_name` | `<Placeholder_PersonNameN>` | spaCy NER + first-name lists (6.3) | casefolded text |
 | `number` | `<Placeholder_NumberN>` | number regex (6.4) | exact decimal |
 
 ### 6.2 Priority and numbering

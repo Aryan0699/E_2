@@ -123,8 +123,10 @@ class PasswordWording(unittest.TestCase):
 
 class PlaceholderSpoof(unittest.TestCase):
     def test_spoof_variants_block(self):
-        for text in ('Send to <Placeholder_Public_address1>', 'pay placeholder_number7', 'x PlaceholderContactName3 y',
-                     '<PlaceholderName1>', 'PLACEHOLDER_ETH_NAME', 'Placeholder_Email_id2'):
+        for text in ('Send to <Placeholder_Public_address1>', 'pay placeholder_number7',
+                     '<Placeholder_ContactName3>', '<Placeholder_PersonName1>',
+                     'x PlaceholderContactName3 y', '<PlaceholderName1>',
+                     'PLACEHOLDER_ETH_NAME', 'Placeholder_Email_id2'):
             with self.subTest(text=text):
                 self.assertEqual(scan(text, 'EXTERNAL'), 'PLACEHOLDER_SPOOF')
 

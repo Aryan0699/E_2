@@ -129,14 +129,18 @@ repeated names in one prompt, and avoid overlapping replacements.
 | Tag | Placeholder form |
 |---|---|
 | `ethereum_name` | `<Placeholder_Eth_name1>` |
-| `contact_name` (verified phonebook match) | `<PlaceholderContactName1>` |
-| `person_name` (Presidio or configured alias) | `<PlaceholderName1>` |
+| `contact_name` (verified phonebook match) | `<Placeholder_ContactName1>` |
+| `person_name` (Presidio or configured alias) | `<Placeholder_PersonName1>` |
 | `phone_number` | `<Placeholder_Phone_number1>` |
 | `email_id` | `<Placeholder_Email_id1>` |
 | `public_address` | `<Placeholder_Public_address1>` |
 | `unclassified_value` (invalid mixed-case 40-hex value) | `<Placeholder_Unclassified_Value1>` |
 | `transaction_hash` | `<Placeholder_Transaction_hash1>` |
 | `number` | `<Placeholder_Number1>` |
+
+New placeholders all use the `Placeholder_` prefix. Existing saved
+`<PlaceholderContactNameN>` and `<PlaceholderNameN>` references remain readable
+for older chats.
 
 The detector MUST validate/normalize ENS names, Ethereum addresses, transaction
 hashes, emails, and phones. Only Stage 2 phonebook matches are `contact_name`.
