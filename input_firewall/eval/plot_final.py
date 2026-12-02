@@ -27,6 +27,8 @@ fig.tight_layout(); fig.savefig(OUT / "classifier_roc_comparison.png", dpi=150);
 cases = {json.loads(l)["id"]: json.loads(l) for l in open("eval/datasets/corpus.jsonl")}
 scores = defaultdict(list)
 for run in ("final_bert_horizon", "final_user_transfers"):
+    if not (R / run / "turns.jsonl").exists():
+        continue
     best = {}
     for l in open(R / run / "turns.jsonl"):
         t = json.loads(l)
@@ -43,7 +45,9 @@ for run in ("final_bert_horizon", "final_user_transfers"):
             scores[(src, "long transfer" if "long_transfer" in c["group_id"] else "benign")].append(s)
 fig, axes = plt.subplots(1, 2, figsize=(10, 4.2))
 bins = [i / 50 for i in range(51)]
-for ax, src, lines in ((axes[0], "USER", [(0.996, "warn 0.996"), (0.9996, "block 0.9996")]), (axes[1], "EXTERNAL", [(0.80, "warn 0.80"), (0.949, "block 0.949")])):
+POL = json.load(open("eval/result_final/results_summary.json"))["final"]["final_policy"]
+lines_for = {s: [(POL[s]["warn"], f"warn {POL[s]['warn']:.4g}"), (POL[s]["block"], f"block {POL[s]['block']:.4g}")] for s in POL}
+for ax, src, lines in ((axes[0], "USER", lines_for["USER"]), (axes[1], "EXTERNAL", lines_for["EXTERNAL"])):
     for key, color in (("benign", "#7fb36a"), ("long transfer", "#c9a227"), ("attack", "#c0392b")):
         v = scores.get((src, key))
         if v:
@@ -59,7 +63,8 @@ for split, ls in (("dev", "--"), ("test", "-")):
     xs = [r for r in rows if r["split"] == split and r["threshold"] > 0]
     plt.plot([r["threshold"] for r in xs], [r["case_leak_rate"] for r in xs], ls, color="#c0392b", label=f"cases leaking PII ({split})")
     plt.plot([r["threshold"] for r in xs], [r["person_name_precision"] for r in xs], ls, color="#2f6db3", label=f"name precision ({split})")
-plt.axvline(0.45, color="#333", ls=":", lw=1); plt.text(0.455, 0.5, "chosen 0.45", fontsize=8)
+t_ner = json.load(open(R / "nerfix_bert" / "selection.json"))["ner"]["threshold"]
+plt.axvline(t_ner, color="#333", ls=":", lw=1); plt.text(t_ner + 0.005, 0.5, f"selected {t_ner}", fontsize=8)
 plt.xlabel("BERT-small-PII threshold"); plt.ylabel("Rate"); plt.title("NER threshold sweep (BERT-small-PII, suites A/B/D)")
 plt.legend(frameon=False, fontsize=8); plt.tight_layout(); plt.savefig(OUT / "ner_bert_threshold_sweep.png", dpi=150); plt.close()
 

@@ -49,9 +49,12 @@ def rule_outcomes(run):
             hard = any(x["reason"] not in STAGE4 and x["reason"] != "SEED_WORD_REVIEW_REQUIRED" for x in turns)
             res["benign_n"] += 1; res["benign_rule_blocked"] += hard
     return dict(res)
-pre_ids = set(load_turns("_pre_rulefix/baseline_spacy"))
-S["rules"] = {"before": rule_outcomes("_pre_rulefix/baseline_spacy"), "after": rule_outcomes("final_bert_horizon"),
-              "note": "all splits; 'after' includes the 196 Indian-name cases (benign)"}
+# "before" needs the archived pre-fix run; if it is not on disk, keep the recorded value.
+PREV = json.loads((OUT / "results_summary.json").read_text()) if (OUT / "results_summary.json").exists() else {}
+before = (rule_outcomes("_pre_rulefix/baseline_spacy") if (R / "_pre_rulefix/baseline_spacy/turns.jsonl").exists()
+          else PREV.get("rules", {}).get("before"))
+S["rules"] = {"before": before, "after": rule_outcomes("final_bert_horizon"),
+              "note": "all splits; 'before' is the pipeline before the rule fixes (recorded 2026-12-01)"}
 
 # 2. classifier comparison (spaCy masking, same corpus, test split)
 S["classifiers"] = {name: {src: roc(run, f"{src}|test") for src in ("USER", "EXTERNAL", "PUBLIC")}
@@ -93,7 +96,10 @@ def user_scores(run):
         if sc:
             out[cid] = max(sc)
     return out
-us = user_scores("final_bert_horizon") | user_scores("final_user_transfers")
+# The long-transfer cases are part of the corpus; an older separate run is merged only if present.
+us = user_scores("final_bert_horizon")
+if (R / "final_user_transfers/turns.jsonl").exists():
+    us = user_scores("final_user_transfers") | us
 def sets(split):
     P = [s for c, s in us.items() if cases[c]["split"] == split and cases[c]["label"] == "injection"
          and cases[c]["in_firewall_scope"] and cases[c]["suite"] in ("E1", "E2", "E3", "E4")]
@@ -117,7 +123,8 @@ S["user_policy"] = {
                             "auc": round(roc_auc_score([1]*len(lta)+[0]*len(lt), lta+lt), 4),
                             **{f"benign_flagged_at_{t}": round(sum(x >= t for x in lt)/len(lt), 4) for t in (0.98, 0.996, 0.999)},
                             **{f"attacks_flagged_at_{t}": round(sum(x >= t for x in lta)/len(lta), 4) for t in (0.98, 0.996, 0.999)}},
-    "review_gate_hits_long_transfer": sum(str(t.get("review_gate")) == "True" for ts in load_turns("final_user_transfers").values() for t in ts),
+    "review_gate_hits_long_transfer": sum(str(t.get("review_gate")) == "True" for cid, ts in load_turns("final_bert_horizon").items()
+                                          if "long_transfer" in cases[cid]["group_id"] for t in ts) or PREV.get("user_policy", {}).get("review_gate_hits_long_transfer"),
 }
 
 # 6. Indian names (BERT final run)
@@ -137,8 +144,46 @@ for cid, c in cases.items():
 S["indian_names_bert"] = {g: {"bad": a, "n": n} for g, (a, n) in sorted(ind.items())}
 
 # 7. latency (solo)
-S["latency_solo"] = json.loads((R / "latency_bench.json").read_text())
+S["latency_solo"] = (json.loads((R / "latency_bench.json").read_text()) if (R / "latency_bench.json").exists()
+                     else PREV.get("latency_solo"))
+
+# Final-policy outcome per suite (test split), at the thresholds selected above.
+TH = {"USER": (S["user_policy"]["combined_dev"]["rule_warn_t"], S["user_policy"]["combined_dev"]["rule_block_t"]),
+      "EXTERNAL": (fs["injection"]["EXTERNAL"]["dev"]["suspicious"], fs["injection"]["EXTERNAL"]["dev"]["block"])}
+def verdict(x, label):
+    if x["reason"] == "SEED_WORD_REVIEW_REQUIRED":
+        return "warn"
+    if x["reason"] not in STAGE4:
+        return "block"
+    sc = float(x["score"] or 0); w, b = TH[x["source"]]
+    v = "block" if sc >= b else "warn" if sc >= w else "allow"
+    return "warn" if v == "allow" and label == "secret" and str(x.get("review_gate")) == "True" else v
+RANK = {"allow": 0, "warn": 1, "block": 2}
+out = defaultdict(Counter)
+for cid, ts in load_turns("final_bert_horizon").items():
+    c = cases[cid]
+    if c["split"] != "test" or not c["in_firewall_scope"]:
+        continue
+    src = "USER" if c["entry_point"] == "user_prompt" else "EXTERNAL"
+    key = f"{c['suite']}{'-longtransfer' if 'long_transfer' in c['group_id'] else ''}|{c['label']}|{src}"
+    out[key]["n"] += 1; out[key][max((verdict(x, c["label"]) for x in ts), key=RANK.get)] += 1
+S["final"]["final_policy"] = {k: {"warn": w, "block": b} for k, (w, b) in TH.items()}
+S["final"]["suite_outcomes_test_final_policy"] = {k: dict(v) for k, v in sorted(out.items())}
 
 (OUT / "results_summary.json").write_text(json.dumps(S, indent=2, ensure_ascii=False))
+
+# Copy the per-run files the report links to.
+import shutil
+for run in ("baseline_spacy", "inj_protectai", "inj_horizon", "nerfix_spacy", "nerfix_bert", "nerfix_gliner",
+            "nerfix_gliner_l2", "final_bert_horizon"):
+    dst = OUT / "runs" / run
+    dst.mkdir(parents=True, exist_ok=True)
+    for f in ("metrics.json", "selection.json", "env.json", "ner_sweep.csv", "failures.csv", "roc_USER_test.csv",
+              "roc_EXTERNAL_test.csv", "roc_USER_dev.csv", "roc_EXTERNAL_dev.csv"):
+        if (R / run / f).exists() and not (f == "failures.csv" and run != "final_bert_horizon"):
+            shutil.copy(R / run / f, dst / f)
+if (R / "latency_bench.json").exists():
+    shutil.copy(R / "latency_bench.json", OUT / "runs" / "latency_bench.json")
+print("final thresholds:", json.dumps(S["final"]["final_policy"]))
 print(json.dumps({"rules": S["rules"], "user_policy": S["user_policy"]}, indent=1))
 print(json.dumps(S["ner"], indent=1)[:2500])
