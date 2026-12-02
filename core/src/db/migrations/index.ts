@@ -1220,4 +1220,15 @@ export const APP_MIGRATIONS: readonly Migration[] = [
       CREATE INDEX contract_chat_messages_session ON contract_chat_messages(session_id, id);
     `),
   },
+  {
+    // Which chat turn produced an artifact, so the report card under THAT reply always opens THAT contract. Without
+    // it every "Show code" button in a chat resolves to the newest artifact, so an older report showed the wrong code.
+    // Null for artifacts built before this migration, and for builds that did not come from a chat turn.
+    version: 46,
+    name: 'contract_artifacts_turn_id',
+    up: (db) => db.exec(`
+      ALTER TABLE contract_artifacts ADD COLUMN turn_id TEXT;
+      CREATE INDEX contract_artifacts_turn ON contract_artifacts(user_id, session_id, turn_id);
+    `),
+  },
 ];

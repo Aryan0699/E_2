@@ -29,6 +29,11 @@ export interface Message {
   timestamp: string;
   turnId?: string;
   traceAvailable?: boolean;
+  /**
+   * A smart contract was generated in this turn. Its test and security report is rendered under the reply from
+   * GET /contracts/<id>, so the figures come from the tools themselves and not from the assistant's wording.
+   */
+  contractArtifactId?: string;
 }
 export interface Conversation {
   id: string;

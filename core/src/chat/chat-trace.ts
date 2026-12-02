@@ -15,7 +15,9 @@ export interface ChatTraceEvent {
 }
 
 export type ChatTraceDetails = Omit<ChatTraceEvent, 'id' | 'turnId' | 'createdAt'>;
-const MAX_DETAIL = 4000;
+// Tool input/output is what advanced mode is for: 4 KB cut a contract report or a simulation result in half, right
+// where the reason for a failure sits. These rows are the owner's own and are never sent to a model.
+const MAX_DETAIL = 16_000;
 const trim = (value: string | undefined): string | undefined => value?.slice(0, MAX_DETAIL);
 const listeners = new Map<string, Set<(event: ChatTraceEvent) => void>>();
 const key = (userId: string, sessionId: string, turnId: string) => `${userId}:${sessionId}:${turnId}`;

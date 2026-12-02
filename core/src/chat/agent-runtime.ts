@@ -96,6 +96,8 @@ export interface ChatHistoryMessage {
   readonly createdAt: number;
   readonly turnId?: string;
   readonly traceAvailable?: boolean;
+  /** A contract was generated in this turn; the app renders its report card under the reply. */
+  readonly contractArtifactId?: string;
 }
 
 /** A chat and its owner, from the verified session. Scopes vault lookups and cancels. */

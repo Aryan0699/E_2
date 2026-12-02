@@ -172,11 +172,33 @@ function withPlaceholders(text: string, base: string, key: string) {
   );
 }
 
+/**
+ * A field whose value is itself JSON, as a real object. Tool results often carry a stringified payload, which
+ * otherwise renders as one long escaped line ("{\"status\":\"built\",...}") and is the part worth reading.
+ */
+function expandNestedJson(value: unknown, depth = 0): unknown {
+  if (depth > 4) return value;
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (!/^[[{]/.test(trimmed)) return value;
+    try {
+      return expandNestedJson(JSON.parse(trimmed), depth + 1);
+    } catch {
+      return value;
+    }
+  }
+  if (Array.isArray(value)) return value.map((v) => expandNestedJson(v, depth + 1));
+  if (value && typeof value === "object") {
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, expandNestedJson(v, depth + 1)]));
+  }
+  return value;
+}
+
 /** JSON is pretty-printed and coloured by token type; anything else is shown as plain text. */
 function Code({ text }: { text: string }) {
   let pretty: string;
   try {
-    pretty = JSON.stringify(JSON.parse(text), null, 2);
+    pretty = JSON.stringify(expandNestedJson(JSON.parse(text)), null, 2);
   } catch {
     return <>{withPlaceholders(text, "", "t")}</>;
   }

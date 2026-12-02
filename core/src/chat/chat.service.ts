@@ -17,6 +17,7 @@ import { flowMessages } from '../contracts/chat_flow_store.js';
 import { llmFromEnv, type JsonLlm } from '../contracts/llm.js';
 import type { PipelineDeps } from '../contracts/pipeline.js';
 import { ragClientFromEnv } from '../contracts/rag.js';
+import { artifactIdsByTurn, getArtifactByTurn } from '../contracts/store.js';
 import { DEPLOY_UPLOADED_TEXT, handleContractChat, type ContractAction } from './contract-chat.js';
 import type { FirewallInput, FirewallResult } from '../firewall/index.js';
 import type { FirewallStageEvent } from '../firewall/types.js';
@@ -43,6 +44,11 @@ export type ChatOutbound =
     readonly runId: string | null;
     readonly status: Exclude<ChatTurnStatus, 'waiting'>;
     readonly text: string;
+    /**
+     * A smart contract was generated in this turn. The app renders its test and security report under this reply,
+     * read from /contracts/<id>, instead of the model describing the results itself.
+     */
+    readonly contractArtifactId?: string;
   }
   | { readonly type: 'chat.question'; readonly turnId: string; readonly runId: string | null; readonly text: string }
   /** The chat got its first title (written by the model after a completed turn). */
@@ -511,7 +517,12 @@ export class ChatService {
             }
           } catch (err) { log.warn({ err }, 'could not save the chat title'); }
         }
-        emit({ type: 'chat.answer', turnId, runId: turn.runId, status: turn.status, text: rehydrate(displayChatText(turn.text)) });
+        // The report is rendered by the app from the stored artifact, so the model never has to retell it.
+        let contractArtifactId: string | undefined;
+        try { contractArtifactId = getArtifactByTurn(userId, chatSessionId, turnId)?.id; }
+        catch { /* no contract tables in minimal setups; the reply must still go out */ }
+        emit({ type: 'chat.answer', turnId, runId: turn.runId, status: turn.status, text: rehydrate(displayChatText(turn.text)),
+          ...(contractArtifactId ? { contractArtifactId } : {}) });
         record({ kind: 'reply', label: 'Assistant reply', status: turn.status === 'completed' ? 'success' : 'failed' });
         final = turn.status === 'completed' ? 'completed' : 'failed';
       }
@@ -577,10 +588,15 @@ export class ChatService {
   history(userId: string, chatSessionId: string, limit: number): ChatHistoryMessage[] {
     this.#d.sessions.assertOwner(chatSessionId, userId);
     const rehydrate = this.#rehydrator({ userId, chatSessionId });
+    // Which reply carries which contract report. Looked up once for the whole chat, so reopening it restores every
+    // report card against the contract that reply actually produced (not merely the newest one).
+    let artifacts: Record<string, string> = {};
+    try { artifacts = artifactIdsByTurn(userId, chatSessionId); } catch { /* no contract tables in minimal setups */ }
     const agentMessages = this.#d.runtime
       .history(chatSessionId, limit)
       .map((m) => ({ role: m.role, content: rehydrate(displayChatText(m.content)), createdAt: m.createdAt,
-        ...(m.turnId ? { turnId: m.turnId, traceAvailable: this.#d.trace?.hasTurn(userId, chatSessionId, m.turnId) ?? false } : {}) }));
+        ...(m.turnId ? { turnId: m.turnId, traceAvailable: this.#d.trace?.hasTurn(userId, chatSessionId, m.turnId) ?? false,
+          ...(artifacts[m.turnId] && m.role === 'assistant' ? { contractArtifactId: artifacts[m.turnId] } : {}) } : {}) }));
     const blocked = (this.#d.trace?.blockedReplies(userId, chatSessionId) ?? []).flatMap((reply): ChatHistoryMessage[] => [
       { role: 'user', content: reply.userMessage, createdAt: reply.createdAt - 1, turnId: reply.turnId },
       { role: 'assistant', content: reply.content, createdAt: reply.createdAt, turnId: reply.turnId, traceAvailable: true },

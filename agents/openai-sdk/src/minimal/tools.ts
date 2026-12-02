@@ -94,10 +94,44 @@ export interface TurnTools extends MCPServer {
   dispose(): void;
 }
 
+/**
+ * What the advanced-mode timeline calls a finished tool call. Contract generation is one tool called over and over
+ * while a job runs, so "build_custom_contract completed" ten times says nothing: name the pipeline stage the job
+ * reached (retrieve, generate, compile, mapping, static, slither, tests, mutation, coverage) and, when it ends, the
+ * outcome. Anything else keeps the plain "<tool> completed/failed".
+ */
+export function traceLabel(name: string, failed: boolean, result: Record<string, unknown>): string {
+  if (CONTRACT_TOOLS.has(name)) {
+    const status = String(result['status'] ?? '');
+    const stage = typeof result['stage'] === 'string' ? result['stage'] : '';
+    if (status === 'generating') return `Contract build: ${stage ? stage.replaceAll('_', ' ') : 'working'}`;
+    if (status === 'built') return 'Contract build: finished (compiled, tested, scanned)';
+    if (status === 'failed') return `Contract build failed${result['code'] ? `: ${String(result['code']).toLowerCase().replaceAll('_', ' ')}` : ''}`;
+    if (status === 'needs_clarification') return 'Contract build: needs an answer from the user';
+    if (status === 'needs_fix') return 'Contract build: the request did not pass its checks';
+  }
+  return `${name} ${failed ? 'failed' : 'completed'}`;
+}
+
+/**
+ * A thrown error as one readable line for the owner's trace. URLs and anything that looks like a credential are
+ * dropped: this reaches the owner's advanced-mode log, never the model.
+ */
+export function errorReason(error: unknown): string {
+  const name = error instanceof Error && error.name ? error.name : 'Error';
+  const message = error instanceof Error ? error.message : String(error);
+  const clean = message
+    .replace(/\b[a-z][a-z0-9+.-]*:\/\/\S+/gi, '[url]')
+    .replace(/\b(sk|pk|key|token|bearer)[-_a-z0-9]*\s*[:=]\s*\S+/gi, '$1=[redacted]')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return `${name}: ${clean}`.slice(0, 500);
+}
+
 export const safeTrace = (value: unknown): string => {
   const hiddenKeys = /secret|password|private.?key|api.?key|authorization|access.?token|refresh.?token|signature|mnemonic|seed.?phrase/i;
   const cleaned = JSON.stringify(value, (key, item) => hiddenKeys.test(key) ? '[redacted]' : item);
-  return (cleaned ?? String(value)).replace(/\b0x[0-9a-fA-F]{64}\b/g, '[redacted]').slice(0, 4000);
+  return (cleaned ?? String(value)).replace(/\b0x[0-9a-fA-F]{64}\b/g, '[redacted]').slice(0, 16_000);
 };
 
 /** Per invocation, never shared between users or carried into a clarification turn. */
@@ -464,7 +498,7 @@ export function turnTools(opts: {
             status: report.status === 'success' ? 'success' : 'failed', output: safeTrace(report),
             ...(typeof (report.stepIndex ?? report.step) === 'number' ? { stepIndex: Number(report.stepIndex ?? report.step) } : {}) });
         }
-        opts.onTrace?.({ kind: 'tool', label: `${name} ${failed ? 'failed' : 'completed'}`, status: failed ? 'failed' : 'success', output: safeTrace(result) });
+        opts.onTrace?.({ kind: 'tool', label: traceLabel(name, failed, r), status: failed ? 'failed' : 'success', output: safeTrace(result) });
         flowLog("minimal-wallet", host, failed ? "tool.failed" : "tool.end", { tool: name, ...toolResultFields(result), ms: Date.now() - started });
         opts.onEnd(failed);
         return content;
@@ -483,6 +517,10 @@ export function turnTools(opts: {
         const result = error instanceof ReviewWorkflowError ? { error: { code: error.code, message: error.message } }
           : { error: { code: 'TOOL_TRANSPORT_FAILED' } };
         observations.push({ tool: name, failed: true, result });
+        // Without this the timeline left the "<tool> called" row running for ever and said nothing about why the turn
+        // stopped. The model still gets only the opaque code; the owner's own trace gets the real reason.
+        opts.onTrace?.({ kind: 'tool', label: `${name} failed`, status: 'failed',
+          output: safeTrace({ ...result, reason: errorReason(error) }) });
         opts.onEnd(true);
         if (error instanceof ReviewWorkflowError) return resultContent(result);
         throw error;

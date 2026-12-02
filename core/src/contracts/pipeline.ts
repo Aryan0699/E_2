@@ -12,7 +12,7 @@ import { compile, CompileError } from './compile.js';
 import type { JsonLlm } from './llm.js';
 import { extractRequirements, type RagClient } from './rag.js';
 import { decideRoute, type RouteDecision, type RoutingMode, type ToolChoice } from './route.js';
-import { buildRiskReport, riskSummaryLines, type RiskReport } from './risk.js';
+import { buildRiskReport, type RiskReport } from './risk.js';
 // applyOutbound + redactForLlm: redacts Ethereum addresses for LLM and RAG calls; token names, symbols and numeric values pass through verbatim.
 import { applyOutbound, contractRedactionOn, NO_SURROGATES, redactForLlm, restoreSource, type SurrogatePlan } from './surrogates.js';
 import { mapSpec, type ContractSpec, type MappedSpec } from './spec.js';
@@ -23,7 +23,8 @@ import { getContractAddress, type Hex } from 'viem';
 export type BuildResult =
   | { status: 'built'; artifactId: string; origin: 'openzeppelin' | 'rag' | 'user'; contractType: string; features: readonly string[];
       upgradeable: string; deploySteps: number; next: string; risk?: RiskReport }
-  | { status: 'generating'; jobId: string; next: string }
+  /** `stage` is the generator's current step (retrieve, generate, compile, slither, tests...), for the advanced-mode trace. */
+  | { status: 'generating'; jobId: string; next: string; stage?: string }
   | { status: 'needs_clarification'; question: string; next: string }
   | { status: 'needs_fix'; problems: readonly string[]; next: string }
   | { status: 'failed'; code: string; message: string };
@@ -55,6 +56,8 @@ export interface BuildRequest {
   readonly custom?: { readonly name: string; readonly symbol?: string; readonly description: string };
   /** Real values of the placeholders the model passed (from the gate's resolution); used to fill RAG requirements. */
   readonly placeholderValues?: Readonly<Record<string, string>>;
+  /** The chat turn this build belongs to, stored on the artifact so its report card opens exactly this contract. */
+  readonly turnId?: string;
 }
 
 /**
@@ -134,6 +137,7 @@ function buildOpenZeppelin(req: BuildRequest, mapped: MappedSpec): BuildResult {
     id: artifactId, userId: req.userId, sessionId: req.sessionId, chainId: req.chainId, ownerAddress: req.owner,
     origin: 'openzeppelin', contractType: mapped.type, spec: req.spec, sources: { ...built.sources }, contracts: { ...built.contracts },
     steps: built.steps, expectations: built.expectations, reports: {}, createdAt: Date.now(),
+    turnId: req.turnId ?? null,
   });
   return {
     status: 'built', artifactId, origin: 'openzeppelin', contractType: mapped.type, features: mapped.featureIds,
@@ -182,11 +186,11 @@ async function startRag(req: BuildRequest, deps: PipelineDeps, mapped: MappedSpe
     return { status: 'failed', code: 'CUSTOM_CONTRACTS_UNAVAILABLE', message: 'The custom contract service is not reachable.' };
   }
   saveJob({ id: jobId, userId: req.userId, sessionId: req.sessionId, chainId: req.chainId, status: 'queued', stage: null, failure: null, request, artifactId: null });
-  return { status: 'generating', jobId, next: NEXT_GENERATING };
+  return { status: 'generating', jobId, stage: 'queued', next: NEXT_GENERATING };
 }
 
 /** Polls a RAG job; on success recompiles the source here and stores a deployable artifact. */
-export async function pollRagJob(input: { jobId: string; userId: string; owner: Address }, deps: PipelineDeps): Promise<BuildResult> {
+export async function pollRagJob(input: { jobId: string; userId: string; owner: Address; turnId?: string }, deps: PipelineDeps): Promise<BuildResult> {
   const job = getJob(input.jobId, input.userId);
   if (!job) return { status: 'failed', code: 'JOB_NOT_FOUND', message: 'No such contract job for this user.' };
   if (job.artifactId) return builtFromArtifact(job.artifactId, input.userId);
@@ -201,7 +205,8 @@ export async function pollRagJob(input: { jobId: string; userId: string; owner: 
   }
   if (remote.status === 'queued' || remote.status === 'running') {
     saveJob({ ...job, status: remote.status, stage: remote.stage });
-    return { status: 'generating', jobId: input.jobId, next: `Still working (stage: ${remote.stage ?? 'queued'}). Call this tool again right now with the same {"jobId":"${input.jobId}"}. Keep calling until it returns built or failed; do not end your turn.` };
+    return { status: 'generating', jobId: input.jobId, ...(remote.stage ? { stage: remote.stage } : {}),
+      next: `Still working (stage: ${remote.stage ?? 'queued'}). Call this tool again right now with the same {"jobId":"${input.jobId}"}. Keep calling until it returns built or failed; do not end your turn.` };
   }
   if (remote.status === 'failed' || !remote.result) {
     saveJob({ ...job, status: 'failed', stage: remote.stage, failure: remote.failure });
@@ -240,6 +245,8 @@ export async function pollRagJob(input: { jobId: string; userId: string; owner: 
     steps, expectations: { type: 'custom', owner: input.owner, main: steps[0]!.creates!, upgradeable: 'none', featuresOn: [], featuresOff: [] },
     reports: { ...remote.result.reports, untested_requirements: remote.result.untested_requirements, requirements_mapping: remote.result.requirements_mapping },
     createdAt: Date.now(),
+    // The turn that collected the finished job is the turn whose reply reports it, so its card opens this contract.
+    turnId: input.turnId ?? null,
   });
   saveJob({ ...job, status: 'succeeded', stage: 'done', artifactId });
   return builtFromArtifact(artifactId, input.userId);
@@ -259,12 +266,24 @@ function builtFromArtifact(artifactId: string, userId: string): BuildResult {
 
 const list = (value: unknown): string[] => (Array.isArray(value) ? value.filter((x): x is string => typeof x === 'string') : []);
 
-/** What the model must tell the user about a custom contract before anything is deployed. */
+/**
+ * What the model may say about a custom contract before anything is deployed.
+ *
+ * The test and security report is NOT written by the model: core renders it from the stored report (risk.ts ->
+ * /contracts/<id> -> the report card under this reply), so the numbers, the failed checks and the Slither findings
+ * are always exactly what the tools produced. The model is told the headline only, so it cannot contradict the card,
+ * and is forbidden from restating or summarising the results.
+ */
 export function riskInstruction(risk: RiskReport): string {
-  return 'Tell the user ALL of the following, in plain words and without contradicting it (never say "nothing was found" or "passed" for anything listed as failed):\n' +
-    `${riskSummaryLines(risk).join('\n')}\n` +
-    'Then tell them the contract will now be simulated and they will be asked whether to deploy it; nothing is deployed unless they approve. ' +
-    'They can open the "Show code" button in the chat header to read the code and the test results.';
+  const realTotal = risk.testsTotal - (risk.harnessFailures?.length ?? 0);
+  return 'A full test and security report is shown to the user automatically, right under your reply, as a report card ' +
+    'with a "Show code" button. Do NOT write the report yourself: do not list the tests, the failures, the Slither ' +
+    'findings or the risk level, and never summarise them (your summary could contradict the card). ' +
+    `For your own context only: overall risk ${risk.level}, ${risk.testsPassed} of ${realTotal} behaviour tests passed, ` +
+    `${risk.testsFailed} failed, ${risk.securityFindings.length} static-analysis finding(s). ` +
+    'Say in one or two short sentences that the contract was generated, tested and security-scanned, that the report ' +
+    'below has the details, and that it will now be simulated and they will be asked whether to deploy it; nothing is ' +
+    'deployed unless they approve.';
 }
 
 function failed(error: unknown): BuildResult {

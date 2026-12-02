@@ -411,7 +411,7 @@ async function afterBuild(input: ContractChatInput, flow: ContractFlow, first: B
       const lines = [
         '**A fixed version was generated.** It is new, AI-generated code written from the description of your contract (the AI never saw your code), then compiled, tested and security-scanned here. It is not an audit.',
         risk ? riskSummaryLines(risk).map((l) => `- ${l}`).join('\n') : '',
-        'Open **Show code** in the chat header to read the fixed code before deciding.',
+        'Open **Show code** on the report card below this reply to read the fixed code before deciding.',
       ].filter(Boolean).join('\n\n');
       const fixContext = `A fixed version of the analyzed contract was generated (new AI-generated code).${risk ? ` Overall risk: ${risk.level}; ${risk.testsPassed}/${risk.testsTotal - (risk.harnessFailures?.length ?? 0)} tests passed${risk.harnessFailures?.length ? `; ${risk.harnessFailures.length} test(s) broke in their own setup (test problem, NOT a vulnerability)` : ''}.` : ''}`;
       saveFlow({ ...flow, kind: 'deploy', stage: 'awaiting_confirm', jobId: null, artifactId: artifact.id, codeHash: planHash(artifact.steps),
