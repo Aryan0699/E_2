@@ -122,7 +122,7 @@ def check_mapping(job: dict, output: dict, abi: list[dict]) -> list[str]:
     if [i["type"] for i in (ctor or {}).get("inputs", [])] != ["address"]:
         problems.append("the constructor must be exactly constructor(address initialOwner)")
     want = {r["id"] for r in job["extracted"]["requirements"]}
-    mapping = {m.get("requirement_id"): m.get("functions", []) for m in output.get("requirements_mapping", []) if isinstance(m, dict)}
+    mapping = {str(m.get("requirement_id")): (m.get("functions") or []) for m in output.get("requirements_mapping", []) if isinstance(m, dict)}
     if set(mapping) != want:
         problems.append(f"requirements_mapping ids {sorted(mapping)} must be exactly {sorted(want)}")
     for rid, names in mapping.items():
@@ -248,13 +248,17 @@ def run_job(job: dict, retriever, generator: dict, workdir: Path, on_stage: Call
     first = finder(source)
     if first is None:
         raise StageFailed("slither", "slither_unavailable", "Static analysis could not run, so the contract is not accepted.", reports)
+    found_first = len(first)
     if first:
         secured = security_repair(source, requirements, repair, max_rounds=1, finder=finder, compiler=compiler, fix=service_fix)
         source = secured["source_code"]
         first = finder(source) or []
     # Findings that survive the repair attempt are not fatal: they are reported and scored (core/src/contracts/risk.ts)
     # and the user decides whether to deploy. Slither also reports false positives (e.g. writes through storage pointers).
-    reports["slither"] = {"findings": first}
+    # "ran" lets core say "Slither ran and found nothing" instead of leaving it ambiguous; "repaired" is how many of
+    # the first findings the repair round removed, so the report can show the scan's real before/after.
+    reports["slither"] = {"findings": first, "ran": True, "found_first_pass": found_first,
+                          "repaired": max(0, found_first - len(first))}
     _, _, contracts = concrete_compile(source)
     abi = contracts[output["contract_name"]]["abi"]
 
@@ -292,7 +296,11 @@ def run_job(job: dict, retriever, generator: dict, workdir: Path, on_stage: Call
     harness = [n for n in failed if is_setup_failure(n, str(reasons.get(n, "")), bodies.get(n, ""))]
     failed = [n for n in failed if n not in harness]
     reports["tests"] = {"compiled": run["compiled"], "total": len(run["results"]), "failed": failed, "harness_failed": harness,
+                        "passed": sorted(n for n, ok in run["results"].items() if ok),
                         "failure_reasons": {n: str(reasons.get(n, ""))[:200] for n in failed + harness},
+                        # test name -> the plain sentence saying what that test checks (written by the test's author:
+                        # our templates, or the blind LLM's "checks" field). core shows it for every failed test.
+                        "intents": {n: suite.intents[n] for n in run["results"] if n in suite.intents},
                         "blind_tests": len([n for n in run["results"] if n.startswith("test_llm_")]),
                         "blind_tests_vacuous": list(suite.llm_dropped)}
     if not run["compiled"] or not run["results"]:

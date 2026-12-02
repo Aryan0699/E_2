@@ -34,3 +34,7 @@ ui/
 yo.txt
 q
 ok.md
+output/
+fsm-srg/rag/data/raw/
+
+

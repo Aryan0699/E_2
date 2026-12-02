@@ -98,6 +98,6 @@ export function builtContractFacts(artifact: ArtifactRecord): string | null {
   if (e.governor) {
     lines.push(`Governor settings: voting delay ${e.governor.votingDelay} seconds, voting period ${e.governor.votingPeriod} seconds, quorum ${e.governor.quorumPercent}% of the voting token.`);
   }
-  lines.push('The full source code is behind the "Show code" button in the chat header.');
+  lines.push('The full source code is behind the "Show code" button on the report card under the reply that generated it.');
   return lines.join('\n');
 }

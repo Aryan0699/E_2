@@ -23,7 +23,8 @@ export interface ChatBackend {
   send(
     conversationId: string,
     text: string,
-    options: { signal: AbortSignal; executionMode?: 'wallet' | 'autopay'; uploadId?: string; uploadIds?: readonly string[]; onProgress?: (label: string) => void;
+    options: {
+      signal: AbortSignal; executionMode?: 'wallet' | 'autopay'; uploadId?: string; uploadIds?: readonly string[]; onProgress?: (label: string) => void;
       onAccepted?: (turnId: string, traceAvailable: boolean) => void;
       /** The model named this chat (first completed turn only). */
       onTitled?: (title: string) => void;
@@ -31,7 +32,8 @@ export interface ChatBackend {
       /** Smart Contract Mode toggle. */
       contractMode?: boolean;
       /** Smart Contract Mode action, and pasted contract code (sent next to the text; never shown to the assistant). */
-      contractAction?: "generate" | "analyze" | "deploy"; code?: string },
+      contractAction?: "generate" | "analyze" | "deploy"; code?: string
+    },
   ): Promise<Message[]>;
 }
 
@@ -78,8 +80,25 @@ export function progressLabel(event: Record<string, unknown>): string | undefine
   }
 }
 
-function message(role: Message["role"], content: MessageContent[], at = Date.now(), turnId?: string, traceAvailable?: boolean, attachments?: readonly ChatAttachment[]): Message {
-  return { id: crypto.randomUUID(), role, content, timestamp: new Date(at).toISOString(), ...(turnId ? { turnId } : {}), ...(traceAvailable ? { traceAvailable } : {}), ...(attachments?.length ? { attachments } : {}) };
+function message(
+  role: Message["role"],
+  content: MessageContent[],
+  at = Date.now(),
+  turnId?: string,
+  traceAvailable?: boolean,
+  attachments?: readonly ChatAttachment[],
+  contractArtifactId?: string,
+): Message {
+  return {
+    id: crypto.randomUUID(),
+    role,
+    content,
+    timestamp: new Date(at).toISOString(),
+    ...(turnId ? { turnId } : {}),
+    ...(traceAvailable ? { traceAvailable } : {}),
+    ...(attachments?.length ? { attachments } : {}),
+    ...(contractArtifactId ? { contractArtifactId } : {}),
+  };
 }
 
 /** The reply that ends a chat.send, as the page's message parts. A server-side failure throws (page shows retry). */
@@ -240,8 +259,8 @@ export function createLiveChatBackend(
 
     async history(conversationId) {
       const reply = await socket.request("chat.history", { chatSessionId: conversationId, limit: 50 });
-      const messages = (reply["messages"] ?? []) as { role: Message["role"]; content: string; createdAt: number; turnId?: string; traceAvailable?: boolean; attachments?: ChatAttachment[] }[];
-      return messages.map((m) => message(m.role, [{ kind: "text", text: m.content }], m.createdAt, m.turnId, m.traceAvailable, m.attachments));
+      const messages = (reply["messages"] ?? []) as { role: Message["role"]; content: string; createdAt: number; turnId?: string; traceAvailable?: boolean; attachments?: ChatAttachment[]; contractArtifactId?: string }[];
+      return messages.map((m) => message(m.role, [{ kind: "text", text: m.content }], m.createdAt, m.turnId, m.traceAvailable, m.attachments, m.contractArtifactId));
     },
 
     async send(conversationId, text, { signal, onProgress, onAccepted, onTitled, onSeedReview, uploadId, uploadIds, executionMode = 'wallet', contractMode, contractAction, code }) {
@@ -307,7 +326,10 @@ export function createLiveChatBackend(
             },
           },
         );
-        return [user, message("assistant", replyContent(final, warning), Date.now(), turnId, traceAvailable)];
+        // A contract generated in this turn: the app renders its report card under the reply, from the stored
+        // artifact, so the results shown are the tools' own and not the model's retelling of them.
+        const artifactId = typeof final["contractArtifactId"] === "string" ? final["contractArtifactId"] : undefined;
+        return [user, message("assistant", replyContent(final, warning), Date.now(), turnId, traceAvailable, undefined, artifactId)];
       } catch (error) {
         if (error instanceof ChatRequestError && error.code === "DISCONNECTED") {
           throw new ChatRequestError("DELIVERY_UNKNOWN", "Connection lost. Check conversation history for the result.");

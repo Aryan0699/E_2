@@ -18,6 +18,8 @@ import { ToolError, invalidInput, throwIfAborted } from '../utils/errors.js';
 const HostArg = z.object({
   userId: z.string().max(1024),
   chatSessionId: z.string().max(1024),
+  /** The chat turn, stored on the artifact so the report card under this reply opens exactly this contract. */
+  turnId: z.string().max(1024).optional(),
   unresolvedArgs: z.record(z.string(), z.unknown()).nullable().optional(),
 }).strict().optional();
 
@@ -87,6 +89,7 @@ async function context(host: z.infer<typeof HostArg>) {
   const scoped = host && host.userId === identity.userId ? host : undefined;
   return {
     rt: runtime, owner, userId: identity.userId, sessionId: scoped?.chatSessionId ?? identity.sessionId,
+    turnId: scoped?.turnId,
     // REDACTION (disabled for now). With redaction ON the pipeline got the firewall-sanitized request (placeholders):
     // userText: scoped ? runtime.readUserRequest(scoped.userId, scoped.chatSessionId) : null,
     // With redaction OFF it gets the user's real words, so requirement extraction and the RAG generator see every value
@@ -119,12 +122,13 @@ export async function buildStandardContractTool(input: z.infer<typeof BuildStand
   const c = await context(parsed.data._host);
   throwIfAborted(ctx.signal);
   // The router can send a standard request to custom generation: its follow-up poll arrives here with only the jobId.
-  if (parsed.data.jobId) return pollRagJob({ jobId: parsed.data.jobId, userId: c.userId, owner: c.owner }, c.rt.deps);
+  if (parsed.data.jobId) return pollRagJob({ jobId: parsed.data.jobId, userId: c.userId, owner: c.owner, ...(c.turnId ? { turnId: c.turnId } : {}) }, c.rt.deps);
   if (!parsed.data.spec) throw new ToolError('INVALID_INPUT', 'spec is required.');
   const unresolved = unresolvedSpec(c.unresolved);
   return buildContract({
     mode: 'llm_judge', tool: 'standard', chainId: parsed.data.chainId, owner: c.owner, userId: c.userId, sessionId: c.sessionId,
     userText: c.userText, spec: parsed.data.spec, ...(unresolved ? { unresolvedSpec: unresolved } : {}),
+    ...(c.turnId ? { turnId: c.turnId } : {}),
     placeholderValues: alignPlaceholders(c.unresolved, parsed.data),
   }, c.rt.deps);
 }
@@ -134,7 +138,7 @@ export async function buildCustomContractTool(input: z.infer<typeof BuildCustomC
   if (!parsed.success) throw invalidInput(parsed.error);
   const c = await context(parsed.data._host);
   throwIfAborted(ctx.signal);
-  if (parsed.data.jobId) return pollRagJob({ jobId: parsed.data.jobId, userId: c.userId, owner: c.owner }, c.rt.deps);
+  if (parsed.data.jobId) return pollRagJob({ jobId: parsed.data.jobId, userId: c.userId, owner: c.owner, ...(c.turnId ? { turnId: c.turnId } : {}) }, c.rt.deps);
   if (!parsed.data.name || !parsed.data.description) throw new ToolError('INVALID_INPUT', 'name and description are required unless jobId is given.');
   // Custom code is always a plain constructor(address initialOwner) contract: it can never be a proxy, so its
   // mapping check would always fail. Upgradeability exists only on the standard OpenZeppelin path.
@@ -144,6 +148,7 @@ export async function buildCustomContractTool(input: z.infer<typeof BuildCustomC
   return buildContract({
     mode: 'llm_judge', tool: 'custom', chainId: parsed.data.chainId, owner: c.owner, userId: c.userId, sessionId: c.sessionId,
     userText: c.userText, custom: { name: parsed.data.name, description: parsed.data.description, ...(parsed.data.symbol ? { symbol: parsed.data.symbol } : {}) },
+    ...(c.turnId ? { turnId: c.turnId } : {}),
     placeholderValues: alignPlaceholders(c.unresolved, parsed.data),
   }, c.rt.deps);
 }

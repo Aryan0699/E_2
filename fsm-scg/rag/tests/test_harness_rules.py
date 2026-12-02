@@ -58,3 +58,23 @@ def test_setup_label_from_an_llm_test_is_verified_against_its_body():
     assert not is_setup_failure("test_llm_c", "SETUP: not in the body", honest)  # cannot locate it: fail closed
     assert is_setup_failure("test_perm_withdraw_owner_succeeds", "SETUP: contribute as backer failed", "")  # our own templates
     assert not is_setup_failure("test_llm_a", "withdraw works", honest)
+
+
+def test_every_test_records_what_it_checks_in_plain_words():
+    """The report explains a failed check with the sentence written next to the test, not with its function name."""
+    suite = Suite("Crowd", ABI, EXTRACTED, FIXTURES)
+    suite.build_templates()
+    # Templates describe themselves.
+    assert suite.intents["test_perm_withdraw_owner_succeeds"] == 'A owner can "withdraw", as your request says they should.'
+    assert "stranger" in suite.intents["test_perm_withdraw_stranger_reverts"]
+    # The sentence is also a comment in the test file the user can read under "Show code".
+    assert "// Checks: " in suite.render()
+    # An LLM-written test uses its own "checks" field; without one it falls back to the test's name as words.
+    suite.add_llm_tests([
+        {"name": "owner_only_withdraw", "checks": "Only the owner can take the money out.",
+         "body": 'vm.prank(stranger); (bool ok,) = address(c).call(abi.encodeWithSignature("withdraw()")); assertFalse(ok);'},
+        {"name": "refund_path",
+         "body": 'vm.prank(stranger); (bool ok,) = address(c).call(abi.encodeWithSignature("withdraw()")); assertFalse(ok);'},
+    ])
+    assert suite.intents["test_llm_owner_only_withdraw"] == "Only the owner can take the money out."
+    assert suite.intents["test_llm_refund_path"] == "refund path"

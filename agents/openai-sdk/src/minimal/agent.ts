@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { ChatHost, ChatTurnOptions, ReferenceGate } from "../../../../core/src/chat/agent-runtime.js";
 import type { ChatMessage, Clarification } from "../ports/state-store.js";
 import { SYSTEM_PROMPT } from "./prompt.js";
-import { object, PREPARE_TOOLS, safeTrace, turnTools, type Observation } from "./tools.js";
+import { errorReason, object, PREPARE_TOOLS, safeTrace, turnTools, type Observation } from "./tools.js";
 import { errorFields, flowLog } from "../flow-log.js";
 import type { WorkflowContext, TransactionWorkflow } from '../../../../core/src/transactions/intent-review.js';
 import { createIntentReviewer } from './reviewer.js';
@@ -365,7 +365,10 @@ export function createWalletAgent(opts: {
         flowLog("minimal-wallet", input.host, "model.end", { status: reply.status, toolCalls: observations.length, tools: toolNames(), ...usageFields(), ms: Date.now() - started });
         return { ...reply, ...(history ? { conversation: history } : {}) };
       } catch (error) {
-        onEvent({ type: 'trace', details: { kind: 'model', label: 'Model stopped', status: 'failed', output: 'The model could not finish this request.' } });
+        // The owner's advanced-mode trace gets the real reason; the chat reply below still says only the generic line.
+        onEvent({ type: 'trace', details: { kind: 'model', label: 'Model stopped', status: 'failed',
+          output: safeTrace({ message: 'The model could not finish this request.', reason: errorReason(error),
+            toolCalls: observations.length, tools: toolNames() }) } });
         const detail = error instanceof Error ? error.message.replace(/\s+/g, " ").slice(0, 200) : undefined;
         flowLog("minimal-wallet", input.host, "model.error", { ...errorFields(error), detail, toolCalls: observations.length, tools: toolNames(), ...usageFields(), ms: Date.now() - started });
         if (overBudget) return receiptResult(observations, input.clarifications) ?? budgetResult();

@@ -30,6 +30,14 @@ export interface FailedTest {
   readonly impact?: string;
   /** What the user should do about it. */
   readonly action?: string;
+  /**
+   * The test author's own sentence saying what this test checks, written WITH the test (our templates, or the blind
+   * LLM's "checks" field) and reported by the service as reports.tests.intents. This is the plain-language "what was
+   * being checked" the user sees; it is never guessed here from the test's name.
+   */
+  readonly intent?: string;
+  /** The assertion message or revert reason the test runner gave, trimmed. Shown as evidence, not interpreted. */
+  readonly reason?: string;
 }
 
 export const FAILURE_KIND_LABEL: Record<FailureKind, string> = {
@@ -51,6 +59,12 @@ export interface RiskReport {
   readonly level: RiskLevel;
   readonly testsTotal: number;
   readonly testsPassed: number;
+  /** Tests that failed on the behaviour they check (harness/setup failures are counted separately). */
+  readonly testsFailed: number;
+  /** How many of the tests were written by the LLM from the user's request (the rest are templates). */
+  readonly blindTests?: number;
+  /** Whether static analysis actually ran. False means "not scanned", which is NOT "nothing found". */
+  readonly slitherRan?: boolean;
   readonly failedTests: readonly FailedTest[];
   /** Static-analysis (Slither) High/Medium findings in the generated code. Scanners also report false positives. */
   readonly securityFindings: readonly SecurityFinding[];
@@ -174,9 +188,35 @@ function securityFindings(reports: Record<string, unknown>): SecurityFinding[] {
 
 const POINTS = { high: 25, medium: 15, low: 8 } as const;
 
+/** Strings keyed by test name, as the service reports them (intents, failure reasons). */
+function byTestName(value: unknown): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [name, text] of Object.entries(obj(value))) {
+    if (typeof text === 'string' && text.trim()) out[name] = text.trim();
+  }
+  return out;
+}
+
+/**
+ * The failed test, explained with the sentence its own author wrote (reports.tests.intents) rather than a meaning
+ * guessed from the test's name. For an LLM-written test the name carries no information, so the intent REPLACES the
+ * generic wording; for our templates the hand-written explanation stays and the intent rides along beside it.
+ */
+function explainFailure(name: string, intents: Record<string, string>, reasons: Record<string, string>, setup = false): FailedTest {
+  const base = setup ? describeSetupFailure(name) : describeFailedTest(name);
+  const intent = intents[name];
+  const reason = reasons[name];
+  const withIntent: FailedTest = intent && /^test_llm_/.test(name)
+    ? { ...base, meaning: intent, expected: intent }
+    : base;
+  return { ...withIntent, ...(intent ? { intent } : {}), ...(reason ? { reason } : {}) };
+}
+
 export function buildRiskReport(reports: Record<string, unknown>, untestedRequirements: readonly string[] = []): RiskReport {
   const tests = obj(reports['tests']);
-  const failed = list(tests['failed']).map(describeFailedTest);
+  const intents = byTestName(tests['intents']);
+  const reasons = byTestName(tests['failure_reasons']);
+  const failed = list(tests['failed']).map((name) => explainFailure(name, intents, reasons));
   const total = typeof tests['total'] === 'number' ? tests['total'] : 0;
   const findings = securityFindings(reports);
   const weak = list(obj(reports['mutation'])['surviving_in_functions']);
@@ -223,13 +263,16 @@ export function buildRiskReport(reports: Record<string, unknown>, untestedRequir
     level: score >= 50 ? 'high' : score >= 25 ? 'medium' : 'low',
     testsTotal: total,
     testsPassed: Math.max(0, total - failed.length - harness.length),
+    testsFailed: failed.length,
+    blindTests: typeof tests['blind_tests'] === 'number' ? tests['blind_tests'] : 0,
+    slitherRan: obj(reports['slither'])['ran'] !== false,
     failedTests: failed,
     securityFindings: findings,
     weaklyTestedFunctions: weak,
     untestedRequirements: untested,
     droppedTests: dropped,
     harnessFailures: harness,
-    harnessDetails: harness.map(describeSetupFailure),
+    harnessDetails: harness.map((name) => explainFailure(name, intents, reasons, true)),
     disclosures,
     drivers,
     notes,
@@ -253,7 +296,8 @@ const testLabel = (name: string) => name.replace(/^test(Fuzz)?_/, '').replace(/^
 /** One self-contained line per failed check (lines may be shown as list items, so no line breaks). */
 function explainLine(t: FailedTest): string {
   const kind = t.kind ?? 'behaviour';
-  return `[${FAILURE_KIND_LABEL[kind]}] ${t.meaning}. Should happen: ${t.expected ?? '-'} What happened: ${t.actual ?? '-'} Effect on your contract: ${t.impact ?? '-'} What to do: ${t.action ?? DONT_DEPLOY}`;
+  const checked = t.intent && t.intent !== t.meaning ? ` What this test checks: ${t.intent}` : '';
+  return `[${FAILURE_KIND_LABEL[kind]}] ${t.meaning}.${checked} Should happen: ${t.expected ?? '-'} What happened: ${t.actual ?? '-'} Effect on your contract: ${t.impact ?? '-'} What to do: ${t.action ?? DONT_DEPLOY}`;
 }
 
 export function riskSummaryLines(input: RiskReport): string[] {
@@ -272,15 +316,21 @@ export function riskSummaryLines(input: RiskReport): string[] {
   }
   if (risk.harnessFailures.length) {
     lines.push(`Not vulnerabilities: ${risk.harnessFailures.length} test(s) broke in the test setup itself, before checking your contract. This is a problem with the automatic test, not a contract bug or vulnerability, and these do not count as failed tests or towards the risk level. That behaviour is unchecked, so verify it yourself:`);
-    for (const t of risk.harnessFailures.map(describeSetupFailure)) lines.push(explainLine(t));
+    const setupDetails = risk.harnessDetails?.length ? risk.harnessDetails : risk.harnessFailures.map(describeSetupFailure);
+    for (const t of setupDetails) lines.push(explainLine(t));
   }
   if (risk.securityFindings.length) {
     lines.push(`Static analysis (Slither): ${risk.securityFindings.map((f) => `${f.impact} ${f.check.replace(/[-_]/g, ' ')}`).join('; ')} (scanners can report false positives).`);
+  } else if (risk.slitherRan === false) {
+    lines.push('Static analysis (Slither) did not run, so the code was NOT scanned. That is not the same as "nothing found".');
   } else {
     lines.push(`Static analysis (Slither) reported no issues${risk.level === 'low' ? '' : ', but this does NOT mean the contract is safe: see the test results'}.`);
   }
+  // "Nothing was found" may only be said when something actually looked. With no scan there is no such claim to make.
   if (risk.failedTests.length === 0 && risk.securityFindings.length === 0 && realTotal > 0) {
-    lines.push('Nothing wrong was found: every behaviour test passed and the scanner reported no issues. The risk level only reflects parts the tests did not fully check, and the fact that it is unaudited code.');
+    lines.push(risk.slitherRan === false
+      ? 'Every behaviour test passed, but the code was not security-scanned, so nothing can be said about what a scanner would find. The risk level also reflects parts the tests did not fully check, and the fact that it is unaudited code.'
+      : 'Nothing wrong was found: every behaviour test passed and the scanner reported no issues. The risk level only reflects parts the tests did not fully check, and the fact that it is unaudited code.');
   }
   // Tests-decide mode: what the mapping gate would have rejected is shown, never scored (the tests are the judge).
   const dropped = risk.fixturesDropped ?? [];

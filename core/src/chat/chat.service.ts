@@ -19,6 +19,7 @@ import { flowMessages } from '../contracts/chat_flow_store.js';
 import { llmFromEnv, type JsonLlm } from '../contracts/llm.js';
 import type { PipelineDeps } from '../contracts/pipeline.js';
 import { ragClientFromEnv } from '../contracts/rag.js';
+import { artifactIdsByTurn, getArtifactByTurn } from '../contracts/store.js';
 import { DEPLOY_UPLOADED_TEXT, handleContractChat, type ContractAction } from './contract-chat.js';
 import type { FirewallInput, FirewallResult } from '../firewall/index.js';
 import type { FirewallStageEvent } from '../firewall/types.js';
@@ -45,6 +46,11 @@ export type ChatOutbound =
     readonly runId: string | null;
     readonly status: Exclude<ChatTurnStatus, 'waiting'>;
     readonly text: string;
+    /**
+     * A smart contract was generated in this turn. The app renders its test and security report under this reply,
+     * read from /contracts/<id>, instead of the model describing the results itself.
+     */
+    readonly contractArtifactId?: string;
   }
   | { readonly type: 'chat.question'; readonly turnId: string; readonly runId: string | null; readonly text: string }
   /** The chat got its first title (written by the model after a completed turn). */
@@ -79,8 +85,10 @@ const TITLE_CHARS = 60;
 
 export interface ChatServiceDeps {
   readonly runtime: ChatAgentRuntime;
-  readonly firewall: { run(input: FirewallInput, onStage?: (event: FirewallStageEvent) => void,
-    options?: { seedReviewApproved?: boolean }): Promise<FirewallResult> };
+  readonly firewall: {
+    run(input: FirewallInput, onStage?: (event: FirewallStageEvent) => void,
+      options?: { seedReviewApproved?: boolean }): Promise<FirewallResult>
+  };
   readonly uploads?: UploadStore;
   readonly attachments?: AttachmentStore;
   /** True once the firewall worker has started; until then turns fail fast with 503. */
@@ -377,23 +385,31 @@ export class ChatService {
         this.#pendingFirewall += 1;
         try { check = await this.#d.firewall.run(firewallInput, onFirewallStage); }
         finally { this.#pendingFirewall -= 1; }
-        log.info({ verdict: check.verdict, traceId: check.traceId, reasonCode: check.reasonCode,
-          seedWordCount: check.seedWordCount, ms: check.durationMs }, 'firewall verdict');
+        log.info({
+          verdict: check.verdict, traceId: check.traceId, reasonCode: check.reasonCode,
+          seedWordCount: check.seedWordCount, ms: check.durationMs
+        }, 'firewall verdict');
       }
       if (check?.reasonCode === 'SEED_WORD_REVIEW_REQUIRED') {
-        record({ kind: 'firewall', label: 'Possible seed words detected', status: 'warning',
-          output: `${check.seedWordCount} possible BIP-39 words detected. Waiting for user confirmation.` });
+        record({
+          kind: 'firewall', label: 'Possible seed words detected', status: 'warning',
+          output: `${check.seedWordCount} possible BIP-39 words detected. Waiting for user confirmation.`
+        });
         const decision = await this.#waitForSeedReview(userId, chatSessionId, turnId, check.seedWordCount, signal, emit);
         log.info({ seedWordCount: check.seedWordCount, decision }, 'seed word review decision');
-        record({ kind: 'firewall', label: 'Seed word review decision', status: decision === 'approved' ? 'success' : 'failed',
-          output: `Detected: ${check.seedWordCount}; ${decision === 'approved' ? 'user chose: Yes' : decision === 'denied' ? 'user chose: No' : `review ${decision.replaceAll('_', ' ')}`}` });
+        record({
+          kind: 'firewall', label: 'Seed word review decision', status: decision === 'approved' ? 'success' : 'failed',
+          output: `Detected: ${check.seedWordCount}; ${decision === 'approved' ? 'user chose: Yes' : decision === 'denied' ? 'user chose: No' : `review ${decision.replaceAll('_', ' ')}`}`
+        });
         if (signal.aborted) { final = this.#emitAborted(emit, turnId, null, timeout.aborted); return; }
         if (decision !== 'approved') {
           const denial = decision === 'denied'
             ? 'Request denied by user due to more number of seed words detected.'
             : 'Seed word review timed out. Please send the request again.';
-          emit({ type: 'chat.blocked', turnId, reasonCode: 'SEED_WORD_REVIEW_DENIED',
-            message: denial });
+          emit({
+            type: 'chat.blocked', turnId, reasonCode: 'SEED_WORD_REVIEW_DENIED',
+            message: denial
+          });
           recordBlocked(denial);
           final = 'completed';
           return;
@@ -429,14 +445,18 @@ export class ChatService {
         this.#pendingFirewall += 1;
         try { attachmentCheck = await this.#d.firewall.run(attachmentInput); }
         finally { this.#pendingFirewall -= 1; }
-        log.info({ verdict: attachmentCheck.verdict, traceId: attachmentCheck.traceId,
-          reasonCode: attachmentCheck.reasonCode, source: attachmentCheck.source, ms: attachmentCheck.durationMs }, 'attachment firewall verdict');
+        log.info({
+          verdict: attachmentCheck.verdict, traceId: attachmentCheck.traceId,
+          reasonCode: attachmentCheck.reasonCode, source: attachmentCheck.source, ms: attachmentCheck.durationMs
+        }, 'attachment firewall verdict');
         const attachmentStage = attachmentCheck.blocked && attachmentCheck.blockingStage
           ? attachmentCheck.blockingStage.replaceAll('_', ' ').toLowerCase()
           : 'stage 4 prompt injection';
-        record({ kind: 'firewall_stage', label: attachmentStage,
+        record({
+          kind: 'firewall_stage', label: attachmentStage,
           status: attachmentCheck.blocked ? 'failed' : attachmentCheck.verdict === 'SUSPICIOUS' ? 'warning' : 'success',
-          output: `User: ${check?.verdict ?? 'not supplied'} (score ${check?.injectionScore ?? 'unavailable'}); attachment (EXTERNAL): ${attachmentCheck.verdict} (score ${attachmentCheck.injectionScore ?? 'unavailable'}); reason: ${attachmentCheck.reasonCode}` });
+          output: `User: ${check?.verdict ?? 'not supplied'} (score ${check?.injectionScore ?? 'unavailable'}); attachment (EXTERNAL): ${attachmentCheck.verdict} (score ${attachmentCheck.injectionScore ?? 'unavailable'}); reason: ${attachmentCheck.reasonCode}`
+        });
         if (signal.aborted) { final = this.#emitAborted(emit, turnId, null, timeout.aborted); return; }
         if (attachmentCheck.blocked || attachmentCheck.sanitizedPrompt === null) {
           emit({ type: 'chat.blocked', turnId, reasonCode: attachmentCheck.reasonCode, message: BLOCKED_MESSAGE });
@@ -496,20 +516,22 @@ export class ChatService {
           contractMode,
           ...(contractContext ? { contractContext } : {}),
         },
-        { signal, onEvent: (event) => {
-          if (event.type === 'trace') { record(event.details); return; }
-          if (event.type === 'ticket_ready') {
-            const title = cleanTitle(event.title);
-            if (title) {
-              try { this.#d.titles?.saveTicketTitle(userId, event.ticketId, title); }
-              catch (err) { log.warn({ err }, 'could not save the ticket title'); }
+        {
+          signal, onEvent: (event) => {
+            if (event.type === 'trace') { record(event.details); return; }
+            if (event.type === 'ticket_ready') {
+              const title = cleanTitle(event.title);
+              if (title) {
+                try { this.#d.titles?.saveTicketTitle(userId, event.ticketId, title); }
+                catch (err) { log.warn({ err }, 'could not save the ticket title'); }
+              }
+              const { title: _title, ...withoutTitle } = event;
+              emit({ type: 'chat.status', turnId, event: withoutTitle });
+              return;
             }
-            const { title: _title, ...withoutTitle } = event;
-            emit({ type: 'chat.status', turnId, event: withoutTitle });
-            return;
+            emit({ type: 'chat.status', turnId, event });
           }
-          emit({ type: 'chat.status', turnId, event });
-        } },
+        },
       );
 
       if (turn.status === 'cancelled') {
@@ -533,7 +555,14 @@ export class ChatService {
             }
           } catch (err) { log.warn({ err }, 'could not save the chat title'); }
         }
-        emit({ type: 'chat.answer', turnId, runId: turn.runId, status: turn.status, text: rehydrate(displayChatText(turn.text)) });
+        // The report is rendered by the app from the stored artifact, so the model never has to retell it.
+        let contractArtifactId: string | undefined;
+        try { contractArtifactId = getArtifactByTurn(userId, chatSessionId, turnId)?.id; }
+        catch { /* no contract tables in minimal setups; the reply must still go out */ }
+        emit({
+          type: 'chat.answer', turnId, runId: turn.runId, status: turn.status, text: rehydrate(displayChatText(turn.text)),
+          ...(contractArtifactId ? { contractArtifactId } : {})
+        });
         record({ kind: 'reply', label: 'Assistant reply', status: turn.status === 'completed' ? 'success' : 'failed' });
         final = turn.status === 'completed' ? 'completed' : 'failed';
       }
@@ -590,8 +619,10 @@ export class ChatService {
         const text = this.#rehydrator({ userId, chatSessionId: row.id })(displayChatText(row.firstMessage)).replace(/\s+/g, ' ').trim();
         title = text.length > TITLE_CHARS ? `${text.slice(0, TITLE_CHARS - 1)}…` : text;
       }
-      return { chatSessionId: row.id, title: title ?? (blocked.length ? 'Blocked message' : null),
-        messageCount: row.messageCount + blocked.length * 2, createdAt: row.createdAt, updatedAt: row.updatedAt };
+      return {
+        chatSessionId: row.id, title: title ?? (blocked.length ? 'Blocked message' : null),
+        messageCount: row.messageCount + blocked.length * 2, createdAt: row.createdAt, updatedAt: row.updatedAt
+      };
     });
   }
 
@@ -602,13 +633,21 @@ export class ChatService {
     const rawMessages = this.#d.runtime.history(chatSessionId, limit);
     const turnIds = rawMessages.flatMap((m) => (m.role === 'user' && m.turnId ? [m.turnId] : []));
     const attachmentsByTurn = this.#d.attachments?.listByTurns(userId, chatSessionId, turnIds);
+    // Which reply carries which contract report. Looked up once for the whole chat, so reopening it restores every
+    // report card against the contract that reply actually produced (not merely the newest one).
+    let artifacts: Record<string, string> = {};
+    try { artifacts = artifactIdsByTurn(userId, chatSessionId); } catch { /* no contract tables in minimal setups */ }
     const agentMessages = rawMessages.map((m) => {
       const attachments = m.role === 'user' && m.turnId ? attachmentsByTurn?.get(m.turnId) : undefined;
       return {
         role: m.role,
         content: rehydrate(displayChatText(m.content)),
         createdAt: m.createdAt,
-        ...(m.turnId ? { turnId: m.turnId, traceAvailable: this.#d.trace?.hasTurn(userId, chatSessionId, m.turnId) ?? false } : {}),
+        ...(m.turnId ? {
+          turnId: m.turnId,
+          traceAvailable: this.#d.trace?.hasTurn(userId, chatSessionId, m.turnId) ?? false,
+          ...(artifacts[m.turnId] && m.role === 'assistant' ? { contractArtifactId: artifacts[m.turnId] } : {}),
+        } : {}),
         ...(attachments?.length ? { attachments } : {}),
       };
     });
@@ -668,7 +707,7 @@ export class ChatService {
 
   subscribeWorkflow(userId: string, chatSessionId: string, listener: () => void): () => void {
     this.#d.sessions.assertOwner(chatSessionId, userId);
-    return this.#d.runtime.subscribeWorkflow?.({ userId, chatSessionId }, listener) ?? (() => {});
+    return this.#d.runtime.subscribeWorkflow?.({ userId, chatSessionId }, listener) ?? (() => { });
   }
 
   /** Real values back for the chat owner: vault placeholders and calculator results. */

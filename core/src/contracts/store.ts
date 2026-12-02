@@ -21,16 +21,18 @@ export interface ArtifactRecord {
   readonly expectations: Expectations;
   readonly reports: Record<string, unknown>;
   readonly createdAt: number;
+  /** The chat turn this artifact was built in, so its report card can open exactly this contract. */
+  readonly turnId?: string | null;
 }
 
 export function saveArtifact(a: ArtifactRecord): void {
   execute(
     `INSERT INTO contract_artifacts (id, user_id, session_id, chain_id, owner_address, origin, contract_type, spec_json,
-       sources_json, contracts_json, steps_json, expectations_json, reports_json, created_at)
-     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+       sources_json, contracts_json, steps_json, expectations_json, reports_json, created_at, turn_id)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
     [a.id, a.userId, a.sessionId, a.chainId, a.ownerAddress.toLowerCase(), a.origin, a.contractType, JSON.stringify(a.spec),
       JSON.stringify(a.sources), JSON.stringify(a.contracts), JSON.stringify(a.steps), JSON.stringify(a.expectations),
-      JSON.stringify(a.reports), a.createdAt],
+      JSON.stringify(a.reports), a.createdAt, a.turnId ?? null],
   );
 }
 
@@ -43,7 +45,31 @@ function fromRow(r: ArtifactRow): ArtifactRecord {
     contracts: JSON.parse(String(r['contracts_json'])), steps: JSON.parse(String(r['steps_json'])),
     expectations: JSON.parse(String(r['expectations_json'])), reports: JSON.parse(String(r['reports_json'])),
     createdAt: Number(r['created_at']),
+    turnId: r['turn_id'] === undefined || r['turn_id'] === null ? null : String(r['turn_id']),
   };
+}
+
+/**
+ * The artifact built in one chat turn. The report card under an assistant reply uses this, so an older report in the
+ * same chat keeps opening its own contract instead of whatever was generated last.
+ */
+export function getArtifactByTurn(userId: string, sessionId: string, turnId: string): ArtifactRecord | null {
+  const row = queryOne<ArtifactRow>(
+    'SELECT * FROM contract_artifacts WHERE user_id = ? AND session_id = ? AND turn_id = ? ORDER BY created_at DESC LIMIT 1',
+    [userId, sessionId, turnId],
+  );
+  return row ? fromRow(row) : null;
+}
+
+/** turn id -> artifact id for a chat, so one history read can tag every reply that has a report. */
+export function artifactIdsByTurn(userId: string, sessionId: string): Record<string, string> {
+  const rows = query<{ id: string; turn_id: string | null }>(
+    'SELECT id, turn_id FROM contract_artifacts WHERE user_id = ? AND session_id = ? AND turn_id IS NOT NULL ORDER BY created_at',
+    [userId, sessionId],
+  );
+  const out: Record<string, string> = {};
+  for (const row of rows) if (row.turn_id) out[row.turn_id] = row.id;
+  return out;
 }
 
 /** Only the owner's artifacts are ever returned. */

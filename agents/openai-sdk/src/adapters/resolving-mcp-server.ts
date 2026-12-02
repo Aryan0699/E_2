@@ -139,6 +139,12 @@ export function coerceNumbers(value: unknown, schema: unknown): unknown {
   return value;
 }
 
+/** The chat turn the call belongs to, from the host meta. Contract tools store it on the artifact they build. */
+function turnFrom(meta: Record<string, unknown> | null | undefined): string | undefined {
+  const host = meta?.[HOST_KEY] as Partial<CallHost> | undefined;
+  return typeof host?.turnId === 'string' && host.turnId ? host.turnId : undefined;
+}
+
 function scopeFrom(meta: Record<string, unknown> | null | undefined): ChatScope | null {
   const host = meta?.[HOST_KEY] as Partial<ChatHost> | undefined;
   return host?.userId && host.chatSessionId ? { userId: host.userId, chatSessionId: host.chatSessionId, ...(host.executionMode ? { executionMode: host.executionMode } : {}), ...(host.autopaySessionRef ? { autopaySessionRef: host.autopaySessionRef } : {}) } : null;
@@ -195,7 +201,8 @@ export function withReferenceGate(inner: MCPServer, gate: ReferenceGate): MCPSer
         // Contract tools check the request against the user's own words: they get the chat scope and the args as the
         // model wrote them (placeholders intact), both from this trusted host.
         const callArgs = HOST_SCOPED_TOOLS.has(toolName) && args_
-          ? { ...args_, [HOST_ARG]: { userId: scope.userId, chatSessionId: scope.chatSessionId, unresolvedArgs: modelArgs } }
+          ? { ...args_, [HOST_ARG]: { userId: scope.userId, chatSessionId: scope.chatSessionId,
+              ...(turnFrom(meta) ? { turnId: turnFrom(meta) } : {}), unresolvedArgs: modelArgs } }
           : args_;
         content = await inner.callTool(toolName, callArgs, meta, options);
       }

@@ -4,6 +4,7 @@ __pycache__/
 artifacts/
 data/index/
 data/processed/
+data/raw/
 data/manifests/*.json
 tools/
 .env

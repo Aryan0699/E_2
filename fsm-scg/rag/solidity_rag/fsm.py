@@ -181,8 +181,9 @@ def check_fsm(fsm: dict[str, Any], seed: dict[str, Any]) -> list[str]:
     issues: list[str] = []
     if not isinstance(fsm, dict):
         return ["FSM is not a JSON object"]
-    machines = fsm.get("machines") if isinstance(fsm.get("machines"), list) else []
-    functions = fsm.get("functions") if isinstance(fsm.get("functions"), list) else []
+    raw_machines, raw_functions = fsm.get("machines"), fsm.get("functions")
+    machines: list[Any] = raw_machines if isinstance(raw_machines, list) else []
+    functions: list[Any] = raw_functions if isinstance(raw_functions, list) else []
     if not machines:
         issues.append("no machines declared")
     if not functions:
@@ -370,7 +371,7 @@ def fsm_conformance_repair(source: str, fsm: dict[str, Any], requirements: list[
         accepted = bool(ok and compiled and new_issues is not None and len(new_issues) < len(issues))
         log.append({"step": f"fsm_{round_number}", "accepted": accepted, "intent_guard": guard, "compile_ok": compiled,
                     "issues_before": len(issues), "issues_after": None if new_issues is None else len(new_issues)})
-        if not accepted:
+        if not accepted or new_issues is None:
             break
         current, issues = candidate, new_issues
     return {"source_code": current, "issues_before": before, "issues_after": len(issues), "remaining": issues, "log": log}

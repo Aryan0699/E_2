@@ -29,6 +29,11 @@ def _ident(text: str) -> str:
     return re.sub(r"[^A-Za-z0-9_]", "_", text)[:40] or "x"
 
 
+def _words(text: str) -> str:
+    """An identifier as plain words: 'withdraw_after_deadline' -> 'withdraw after deadline'."""
+    return re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", str(text)).replace("_", " ").strip().lower() or str(text)
+
+
 def _sig(fn: dict) -> str:
     return f"{fn['name']}({','.join(i['type'] for i in fn.get('inputs', []))})"
 
@@ -64,6 +69,9 @@ class Suite:
         roles |= {"owner", "stranger"}
         self.roles = {r: r for r in sorted(roles)}
         self.tests: list[tuple[str, list[str], str]] = []  # (name, requirement ids, body)
+        # test name -> one plain sentence saying what that test checks. Written into the test file as a comment and
+        # reported to core, which shows it for every failed test instead of guessing a meaning from the test's name.
+        self.intents: dict[str, str] = {}
         # LLM-written tests dropped because they check nothing (they would always "pass" and inflate the result).
         self.llm_dropped: list[str] = []
 
@@ -103,14 +111,18 @@ class Suite:
     def _reqs(self, quote: str) -> list[str]:
         return [r["id"] for r in self.extracted.get("requirements", []) if quote and (quote.lower() in r.get("quote", "").lower() or r.get("quote", "").lower() in quote.lower())]
 
-    def add(self, name: str, reqs: list[str], lines: list[str]) -> None:
-        self.tests.append((f"test_{_ident(name)}", reqs, "\n        ".join(lines)))
+    def add(self, name: str, reqs: list[str], lines: list[str], intent: str = "") -> None:
+        test_name = f"test_{_ident(name)}"
+        self.tests.append((test_name, reqs, "\n        ".join(lines)))
+        if intent.strip():
+            self.intents[test_name] = " ".join(intent.split())[:300]
 
     # -- templates -----------------------------------------------------------------------------------------
     def build_templates(self) -> None:
         if "owner" in self.fns:
             self.add("ownership", [], ['(bool ok, bytes memory out) = address(c).call(abi.encodeWithSignature("owner()"));',
-                                       "assertTrue(ok);", "assertEq(abi.decode(out, (address)), owner);"])
+                                       "assertTrue(ok);", "assertEq(abi.decode(out, (address)), owner);"],
+                     "The contract is owned by the account that deployed it.")
         can = {}
         for actor in self.extracted.get("actors", []):
             for action in actor.get("can", []):
@@ -121,30 +133,36 @@ class Suite:
             for action in actor.get("can", []):
                 if action not in self.fixtures:
                     continue
-                self.add(f"perm_{action}_{role}_succeeds", reqs, self._with_setup(action) + [self._call(action, role, "ok")])
+                self.add(f"perm_{action}_{role}_succeeds", reqs, self._with_setup(action) + [self._call(action, role, "ok")],
+                         f'A {_words(role)} can "{_words(action)}", as your request says they should.')
             # "X can do A" is not "ONLY X can do A": negatives only for actions the user made exclusive.
             for action in actor.get("only", []):
                 if action not in self.fixtures:
                     continue
                 for other in [r for r in self.roles if r not in can.get(action, set())]:
-                    self.add(f"perm_{action}_{other}_reverts", reqs, self._with_setup(action) + [self._call(action, other, "revert")])
+                    self.add(f"perm_{action}_{other}_reverts", reqs, self._with_setup(action) + [self._call(action, other, "revert")],
+                             f'Only the allowed role can "{_words(action)}": a {_words(other)} is refused.')
             for action in actor.get("cannot", []):
                 if action in self.fixtures and role in self.roles:
-                    self.add(f"forbidden_{action}_{role}", reqs, self._with_setup(action) + [self._call(action, role, "revert")])
+                    self.add(f"forbidden_{action}_{role}", reqs, self._with_setup(action) + [self._call(action, role, "revert")],
+                             f'A {_words(role)} can never "{_words(action)}"; the contract must refuse it.')
         for rule in self.extracted.get("order_rules", []):
             action, after = rule.get("action"), rule.get("only_after")
             if action in self.fixtures and after in self._setup_chain(action):
                 chain = self._setup_chain(action)
                 before = chain[:chain.index(after)]
                 self.add(f"order_{action}_before_{after}_reverts", self._reqs(rule.get("quote", "")),
-                         [self._call(p, setup=True) for p in before] + [self._call(action, None, "revert")])
+                         [self._call(p, setup=True) for p in before] + [self._call(action, None, "revert")],
+                         f'"{_words(action)}" is refused until "{_words(str(after))}" has happened first.')
         for flow in self.extracted.get("value_flows", []):
             action = flow.get("action")
             if flow.get("asset") != "ETH" or action not in self.fixtures:
                 continue
             lines = self._with_setup(action) + ["uint256 beforeBal = address(c).balance;", self._call(action)]
             lines.append("assertGt(address(c).balance, beforeBal);" if flow.get("direction") == "in" else "assertLt(address(c).balance, beforeBal);")
-            self.add(f"flow_{action}_{flow.get('direction')}", self._reqs(flow.get("quote", "")), lines)
+            direction = "into" if flow.get("direction") == "in" else "out of"
+            self.add(f"flow_{action}_{flow.get('direction')}", self._reqs(flow.get("quote", "")), lines,
+                     f'"{_words(action)}" really moves ETH {direction} the contract.')
         # A stranger calling anything never ends up with more ETH (fuzzed numbers).
         for fn in self.fns.values():
             if fn.get("stateMutability") in ("view", "pure"):
@@ -153,10 +171,13 @@ class Suite:
                 args = ", ".join([json.dumps(_sig(fn))] + [("amount" if i["type"].startswith("uint") else _lit(0, i["type"], self.roles)) for i in fn.get("inputs", [])])
             except ValueError:
                 continue
-            self.tests.append((f"testFuzz_stranger_{_ident(fn['name'])}", [],
+            fuzz_name = f"testFuzz_stranger_{_ident(fn['name'])}"
+            self.tests.append((fuzz_name, [],
                                "uint256 amount = bound(seed, 0, 1e24);\n        uint256 beforeBal = stranger.balance;\n        "
                                f"vm.prank(stranger); address(c).call(abi.encodeWithSignature({args}));\n        "
                                "assertLe(stranger.balance, beforeBal);"))
+            self.intents[fuzz_name] = (f'Someone with no role never gains ETH by calling "{_words(fn["name"])}" '
+                                       "with any amount (tried with many random numbers).")
 
     def add_llm_tests(self, tests: list[dict]) -> None:
         for t in tests:
@@ -168,14 +189,22 @@ class Suite:
             if not has_real_check(body):
                 self.llm_dropped.append(name)
                 continue
-            self.add(f"llm_{t.get('name', 'case')}", [str(r) for r in t.get("requirement_ids", [])], [body])
+            # "checks" is the test author's own sentence saying what this test proves. It is what the user sees in the
+            # report when the test fails, so fall back to the test name only when the model did not write one.
+            intent = str(t.get("checks") or "").strip() or _words(str(t.get("name", "case")))
+            self.add(f"llm_{t.get('name', 'case')}", [str(r) for r in t.get("requirement_ids", [])], [body], intent)
 
     def render(self) -> str:
         role_decls = "\n    ".join(f"address {r} = makeAddr(\"{r}\");" for r in self.roles if r != "owner")
         deals = "\n        ".join(f"vm.deal({r}, 100 ether);" for r in self.roles)
-        tests = "\n\n    ".join(
-            (f"function {name}(uint256 seed) public {{\n        {body}\n    }}" if name.startswith("testFuzz")
-             else f"function {name}() public {{\n        {body}\n    }}") for name, _, body in self.tests)
+        def one(name: str, body: str) -> str:
+            # The intent comment is part of the test file the user can read in "Show code".
+            note = self.intents.get(name, "")
+            header = f"// Checks: {note}\n    " if note else ""
+            signature = f"{name}(uint256 seed)" if name.startswith("testFuzz") else f"{name}()"
+            return f"{header}function {signature} public {{\n        {body}\n    }}"
+
+        tests = "\n\n    ".join(one(name, body) for name, _, body in self.tests)
         return f"""// SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 import {{Test}} from "forge-std/Test.sol";
@@ -252,7 +281,14 @@ Test setup rules (a broken setup must never look like a contract bug):
   before a direct call, or compare the returned revert data; otherwise assertFalse(ok, "<what should revert>").
 - Values the user specified (goal, deadline, price, rate...) must already be set right after deployment: read them
   through view functions in a test and compare with the request.
-Return JSON {"tests":[{"name":"snake_case","requirement_ids":["R1"],"body":"<solidity statements>"}]}"""
+Every test MUST carry "checks": ONE sentence, in plain words a non-expert understands, saying what this test proves
+about the contract. It is shown to the user as the reason the check matters when the test fails, so:
+- describe the BEHAVIOUR, not the code ("Only the owner can withdraw the funds after the deadline", NOT
+  "calls withdraw() as owner and asserts ok");
+- never name test helpers, cheatcodes or assertions in it;
+- say what SHOULD happen, not what the test does.
+Return JSON {"tests":[{"name":"snake_case","checks":"<one plain sentence>","requirement_ids":["R1"],
+"body":"<solidity statements>"}]}"""
 
 
 # A check on the behaviour (not a SETUP precondition): an assertion or an expected revert.
