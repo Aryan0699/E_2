@@ -558,3 +558,37 @@ test("chat.titled during a send reports the chat's new title before the answer e
   await sending;
   assert.deepEqual(titles, ["Check ETH balance"]);
 });
+
+test('a contract generated in the turn reaches the reply, so its report card can render', async () => {
+  const { backend, connect } = setup();
+  const sending = backend.send('c1', 'make me an escrow', { signal: new AbortController().signal });
+  const s = await connect();
+  const req = s.last('chat.send');
+  s.receive({ type: 'chat.accepted', turnId: 't', replyTo: req.id });
+  s.receive({
+    type: 'chat.answer', turnId: 't', runId: 'r', status: 'completed', replyTo: req.id,
+    text: 'Your contract is ready.', contractArtifactId: 'ctr-5f1f08e5-d4ce-4171-ba76-dbb50f660450',
+  });
+  const [, reply] = await sending;
+  assert.equal(reply!.contractArtifactId, 'ctr-5f1f08e5-d4ce-4171-ba76-dbb50f660450');
+});
+
+test('reopening a chat restores each report against the contract that reply produced', async () => {
+  const { backend, connect } = setup();
+  const loading = backend.history!('c1');
+  const s = await connect();
+  const req = s.last('chat.history');
+  s.receive({
+    type: 'chat.history.result', replyTo: req.id, chatSessionId: 'c1',
+    messages: [
+      { role: 'user', content: 'make a token', createdAt: 1, turnId: 't1' },
+      { role: 'assistant', content: 'done', createdAt: 2, turnId: 't1', contractArtifactId: 'ctr-aaa' },
+      { role: 'user', content: 'now an escrow', createdAt: 3, turnId: 't2' },
+      { role: 'assistant', content: 'done', createdAt: 4, turnId: 't2', contractArtifactId: 'ctr-bbb' },
+    ],
+  });
+  const messages = await loading;
+  // Each reply keeps its OWN contract, not whichever was generated last.
+  assert.equal(messages[1]!.contractArtifactId, 'ctr-aaa');
+  assert.equal(messages[3]!.contractArtifactId, 'ctr-bbb');
+});

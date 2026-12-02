@@ -558,7 +558,11 @@ export class ChatService {
         // The report is rendered by the app from the stored artifact, so the model never has to retell it.
         let contractArtifactId: string | undefined;
         try { contractArtifactId = getArtifactByTurn(userId, chatSessionId, turnId)?.id; }
-        catch { /* no contract tables in minimal setups; the reply must still go out */ }
+        catch (err) {
+          // The reply must still go out, but a silent miss here means the report card never appears and nothing
+          // anywhere says why, so it is logged: a missing turn_id column or table shows up as this line.
+          log.warn({ err, turnId }, 'could not look up the contract built in this turn; no report card will be shown');
+        }
         emit({
           type: 'chat.answer', turnId, runId: turn.runId, status: turn.status, text: rehydrate(displayChatText(turn.text)),
           ...(contractArtifactId ? { contractArtifactId } : {})
@@ -636,7 +640,8 @@ export class ChatService {
     // Which reply carries which contract report. Looked up once for the whole chat, so reopening it restores every
     // report card against the contract that reply actually produced (not merely the newest one).
     let artifacts: Record<string, string> = {};
-    try { artifacts = artifactIdsByTurn(userId, chatSessionId); } catch { /* no contract tables in minimal setups */ }
+    try { artifacts = artifactIdsByTurn(userId, chatSessionId); }
+    catch (err) { this.#log.warn({ err, chatSessionId }, 'could not list the contracts in this chat; its report cards will be missing'); }
     const agentMessages = rawMessages.map((m) => {
       const attachments = m.role === 'user' && m.turnId ? attachmentsByTurn?.get(m.turnId) : undefined;
       return {

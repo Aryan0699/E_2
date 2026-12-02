@@ -5,6 +5,11 @@ import { APP_MIGRATIONS } from '../../../src/db/migrations/index.js';
 import { runMigrations } from '../../../src/db/migrations.js';
 import { testConfig, testLogger } from '../../helpers.js';
 
+/** The versions `runMigrations` will apply from `version` onwards, so tests do not hardcode the tail. */
+const versionsFrom = (version: number): number[] =>
+  APP_MIGRATIONS.filter((m) => m.version >= version).map((m) => m.version);
+
+
 test('migration 39 preserves linked transactions, hashes, receipt evidence and foreign keys', (t) => {
   const db = new Database(':memory:');
   t.after(() => db.close());
@@ -19,7 +24,7 @@ test('migration 39 preserves linked transactions, hashes, receipt evidence and f
     VALUES ('sim','txn',1,'user','session','succeeded',1,1,100,1,2);`);
   const before = db.prepare('SELECT * FROM trxn_status').all();
   const refs = db.prepare('SELECT * FROM execution_trxn_reference').all();
-  assert.deepEqual(runMigrations(db, APP_MIGRATIONS, logger), [39,40,41,42,43,44,45]);
+  assert.deepEqual(runMigrations(db, APP_MIGRATIONS, logger), versionsFrom(39));
   assert.deepEqual(db.prepare('SELECT * FROM trxn_status').all(), before);
   assert.deepEqual(db.prepare('SELECT * FROM execution_trxn_reference').all(), refs);
   assert.deepEqual(db.pragma('foreign_key_check'), []);
@@ -52,7 +57,7 @@ test('upgrading branch migration 36 preserves sessions, trace, autopay and inter
     columns: (db.pragma(`table_info(${table})`) as {name: string}[]).map((column) => column.name).join(','),
     rows: db.prepare(`SELECT * FROM ${table}`).all(),
   }));
-  assert.deepEqual(runMigrations(db, APP_MIGRATIONS, logger), [37,38,39,40,41,42,43,44,45]);
+  assert.deepEqual(runMigrations(db, APP_MIGRATIONS, logger), versionsFrom(37));
   for (const snapshot of snapshots) assert.deepEqual(db.prepare(`SELECT ${snapshot.columns} FROM ${snapshot.table}`).all(), snapshot.rows, snapshot.table);
   assert.deepEqual(db.prepare('SELECT execution_id, step_index, claim_id FROM execution_wallet_claims').all(),
     [{execution_id: 'sim', step_index: 1, claim_id: 'existing-attempt'}]);
@@ -71,7 +76,7 @@ test('migration 41 removes step-position caps and preserves live claims and all 
     VALUES ('sim','txn',1,'u','s','executing',1,0,100,1,2);
     INSERT INTO execution_wallet_claims VALUES (1,'wallet','sim',1,'request','claim',1);`);
   const claims = db.prepare('SELECT * FROM execution_wallet_claims').all();
-  assert.deepEqual(runMigrations(db, APP_MIGRATIONS, logger), [41, 42, 43, 44, 45]);
+  assert.deepEqual(runMigrations(db, APP_MIGRATIONS, logger), versionsFrom(41));
   assert.deepEqual(db.prepare('SELECT * FROM execution_wallet_claims').all(), claims);
   db.exec(`INSERT INTO trxn_status (id,chain_id,to_address,value,status,created_at,updated_at) VALUES ('txn100',1,'destination','1','prepared',1,2);
     INSERT INTO execution_trxn_reference (execution_id,trxn_id,step_index,user_id,session_id,execution_status,step_count,executed_steps,expires_at,created_at,updated_at)

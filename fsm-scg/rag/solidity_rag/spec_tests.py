@@ -57,17 +57,109 @@ def _lit(value: Any, abi_type: str, roles: dict[str, str]) -> str:
     raise ValueError(f"unsupported argument type {abi_type}")
 
 
+# -- shapes --------------------------------------------------------------------------------------------------
+# Everything below this point reads model-written JSON (the extracted structure, the test fixtures, the blind
+# tests). The prompts ask for exact shapes, but a model is free to answer with another one -- an action given as
+# {"action":"contribute","as":"backer"} where a plain "contribute" was asked for, a single object where a list was
+# asked for, a number where a name was asked for. None of that may reach the builders below: an unhashable dict
+# used as a dict key or set member is a TypeError, which fails the whole job with an internal error instead of
+# producing a contract. So every such value is coerced here, once, and whatever cannot be coerced is dropped.
+
+_NAME_KEYS = ("action", "name", "id", "function", "step", "ref", "value")
+
+
+def _name(value: Any) -> str:
+    """An action/role/identifier reference as a plain string; "" when there is no usable name."""
+    if isinstance(value, str):
+        return value.strip()
+    if isinstance(value, dict):
+        for key in _NAME_KEYS:
+            inner = value.get(key)
+            if isinstance(inner, str) and inner.strip():
+                return inner.strip()
+        return ""
+    if isinstance(value, (list, tuple)) and len(value) == 1:
+        return _name(value[0])
+    if isinstance(value, bool) or value is None:
+        return ""
+    if isinstance(value, (int, float)):
+        return str(value)
+    return ""
+
+
+def _as_list(value: Any) -> list:
+    """Anything given where a list was asked for, as a list. A dict's values, a scalar wrapped, None empty."""
+    if value is None:
+        return []
+    if isinstance(value, dict):
+        return list(value.values())
+    if isinstance(value, (list, tuple, set)):
+        return list(value)
+    return [value]
+
+
+def _names(value: Any) -> list[str]:
+    """A list of action/role names, in order, without the ones that carry no name."""
+    # A lone object naming one action ({"action":"contribute","as":"backer"}) is that one action, not its values.
+    items = [value] if isinstance(value, dict) and _name(value) else _as_list(value)
+    seen: set[str] = set()
+    out: list[str] = []
+    for item in items:
+        name = _name(item)
+        if name and name not in seen:
+            seen.add(name)
+            out.append(name)
+    return out
+
+
+def _dicts(value: Any) -> list[dict]:
+    return [item for item in _as_list(value) if isinstance(item, dict)]
+
+
+def _text(value: Any) -> str:
+    return value.strip() if isinstance(value, str) else ""
+
+
+def _normalize_extracted(extracted: Any) -> dict:
+    """The extracted structure with every field the test builder reads forced to its documented shape.
+
+    Keys this module does not read are passed through untouched, so callers that share the dict keep them.
+    """
+    source = extracted if isinstance(extracted, dict) else {}
+    actors = []
+    for actor in _dicts(source.get("actors")):
+        role = _name(actor.get("role"))
+        if not ROLE_RE.match(role):
+            continue
+        actors.append({"role": role.lower(), "quote": _text(actor.get("quote")),
+                       "can": _names(actor.get("can")), "only": _names(actor.get("only")),
+                       "cannot": _names(actor.get("cannot"))})
+    order_rules = [{"action": _name(rule.get("action")), "only_after": _name(rule.get("only_after")),
+                    "quote": _text(rule.get("quote"))} for rule in _dicts(source.get("order_rules"))]
+    value_flows = [{"action": _name(flow.get("action")), "asset": _name(flow.get("asset")),
+                    "direction": _name(flow.get("direction")), "quote": _text(flow.get("quote"))}
+                   for flow in _dicts(source.get("value_flows"))]
+    requirements = [{**req, "id": _name(req.get("id")), "quote": _text(req.get("quote"))}
+                    for req in _dicts(source.get("requirements"))]
+    return {**source, "actors": actors,
+            "order_rules": [r for r in order_rules if r["action"] and r["only_after"]],
+            "value_flows": [f for f in value_flows if f["action"]],
+            "requirements": [r for r in requirements if r["id"]]}
+
+
 class Suite:
     """Builds the test file for one contract."""
 
     def __init__(self, contract_name: str, abi: list[dict], extracted: dict, fixtures: list[dict]):
         self.name = contract_name
-        self.fns = {f["name"]: f for f in abi if f.get("type") == "function"}
-        self.extracted = extracted
-        self.fixtures = {f["action"]: f for f in fixtures if isinstance(f, dict) and f.get("action")}
-        roles = {a["role"].lower() for a in extracted.get("actors", []) if ROLE_RE.match(str(a.get("role", "")))}
+        self.fns = {f["name"]: f for f in abi if isinstance(f, dict) and f.get("type") == "function" and isinstance(f.get("name"), str)}
+        self.extracted = _normalize_extracted(extracted)
+        roles = {a["role"] for a in self.extracted["actors"]}
         roles |= {"owner", "stranger"}
         self.roles = {r: r for r in sorted(roles)}
+        # Fixtures are checked against the ABI here, so every fixture that survives can be called: _call never fails
+        # and no test is built on one that cannot run. Unusable ones are listed for the report instead of ending the job.
+        self.fixtures, self.dropped_fixtures = self._usable_fixtures(fixtures)
         self.tests: list[tuple[str, list[str], str]] = []  # (name, requirement ids, body)
         # test name -> one plain sentence saying what that test checks. Written into the test file as a comment and
         # reported to core, which shows it for every failed test instead of guessing a meaning from the test's name.
@@ -75,16 +167,54 @@ class Suite:
         # LLM-written tests dropped because they check nothing (they would always "pass" and inflate the result).
         self.llm_dropped: list[str] = []
 
+    # -- fixtures --------------------------------------------------------------------------------------------
+    def _usable_fixtures(self, fixtures: Any) -> tuple[dict[str, dict], list[str]]:
+        """Model-written fixtures, normalized and checked against the ABI.
+
+        A fixture is kept only if it can actually be turned into a call: it names an action, it maps to a function
+        the contract has, and its arguments match that function's inputs in count and type. The rest are dropped
+        with a reason -- a fixture nobody can call would otherwise either crash the builder or produce a test that
+        fails for the harness's reasons rather than the contract's.
+        """
+        kept: dict[str, dict] = {}
+        dropped: list[dict] = []   # {action, reason}, the shape core's risk report reads
+        for fixture in _dicts(fixtures):
+            action = _name(fixture.get("action"))
+            if not action:
+                dropped.append({"action": "(unnamed)", "reason": "the fixture does not name an action"})
+                continue
+            if action in kept:
+                dropped.append({"action": action, "reason": "defined more than once"})
+                continue
+            function = _name(fixture.get("function")) or action
+            fn = self.fns.get(function)
+            if fn is None:
+                dropped.append({"action": action, "reason": f"the contract has no function {function}"})
+                continue
+            args = _as_list(fixture.get("args"))
+            inputs = fn.get("inputs", [])
+            if len(args) != len(inputs):
+                dropped.append({"action": action, "reason": f"{len(args)} arguments given for {_sig(fn)}"})
+                continue
+            try:
+                [_lit(a, i["type"], self.roles) for a, i in zip(args, inputs)]
+            except (ValueError, KeyError, TypeError) as error:
+                dropped.append({"action": action, "reason": str(error)})
+                continue
+            kept[action] = {**fixture, "action": action, "function": function, "args": args,
+                            "as": _name(fixture.get("as")).lower(), "setup": _names(fixture.get("setup"))}
+        # A precondition pointing at a fixture that was dropped (or at nothing) cannot run either: forget it.
+        for fixture in kept.values():
+            fixture["setup"] = [pre for pre in fixture["setup"] if pre in kept and pre != fixture["action"]]
+        return kept, dropped
+
     # -- calling a fixture -----------------------------------------------------------------------------------
     def _call(self, action: str, as_role: str | None = None, expect: str = "ok", setup: bool = False) -> str:
         fx = self.fixtures[action]
-        fn = self.fns[fx.get("function", action)]
-        args = fx.get("args", [])
-        inputs = fn.get("inputs", [])
-        if len(args) != len(inputs):
-            raise ValueError(f"fixture {action}: {len(args)} args for {_sig(fn)}")
+        fn = self.fns[fx["function"]]
+        args, inputs = fx["args"], fn.get("inputs", [])
         encoded = ", ".join([json.dumps(_sig(fn))] + [_lit(a, i["type"], self.roles) for a, i in zip(args, inputs)])
-        role = (as_role or fx.get("as") or "owner").lower()
+        role = (as_role or fx["as"] or "owner").lower()
         who = self.roles.get(role, "stranger")
         value = str(fx.get("value_wei", "0")).replace(",", "")
         value = value if re.fullmatch(r"\d{1,40}", value) else "0"
@@ -180,8 +310,8 @@ class Suite:
                                        "with any amount (tried with many random numbers).")
 
     def add_llm_tests(self, tests: list[dict]) -> None:
-        for t in tests:
-            body = str(t.get("body", ""))
+        for t in _dicts(tests):
+            body = t.get("body") if isinstance(t.get("body"), str) else ""
             # Blind tests may only use the harness: no cheatcodes that rewrite state, no imports, no new contracts.
             if re.search(r"\b(vm\.(store|etch|deal|mockCall)|import|new\s+\w+|selfdestruct|assembly)\b", body.replace("vm.deal(", "VMDEAL(")):
                 continue

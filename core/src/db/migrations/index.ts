@@ -1106,9 +1106,9 @@ export const APP_MIGRATIONS: readonly Migration[] = [
         );
       `);
     },
-    // Smart contracts: built artifacts (source, compiled code, deploy plan), RAG build jobs, and the routing
-    // experiment log.
   },
+  // Smart contracts: built artifacts (source, compiled code, deploy plan), RAG build jobs, and the routing
+  // experiment log.
   {
     version: 44,
     name: 'smart_contracts',

@@ -263,14 +263,18 @@ def run_job(job: dict, retriever, generator: dict, workdir: Path, on_stage: Call
     abi = contracts[output["contract_name"]]["abi"]
 
     on_stage("tests")
+    # The fixtures and the extracted structure are model-written: Suite normalizes both and keeps only the fixtures
+    # it can actually call, so a fixture in an unexpected shape costs coverage (reported here) and never the job.
     suite = Suite(output["contract_name"], abi, job["extracted"], B.bind_args(output.get("test_fixtures", [])))
-    try:
-        suite.build_templates()
-    except ValueError as error:
-        raise StageFailed("tests", "bad_fixture", str(error), reports)
+    if suite.dropped_fixtures:
+        reports["fixtures_dropped"] = suite.dropped_fixtures
+    suite.build_templates()
     chat = lambda system, user: llm_json([{"role": "user", "content": f"{system}\n\n{user}"}])
     blind_request = job["request_text"] + ((chr(10) + chr(10) + B.prompt_table()) if B else "")
-    blind = blind_tests(chat, blind_request, job["extracted"], abi, list(suite.roles))
+    try:
+        blind = blind_tests(chat, blind_request, job["extracted"], abi, list(suite.roles))
+    except Exception as error:  # the blind pass is a second opinion; the template tests still decide without it
+        blind, reports["blind_tests_unavailable"] = [], str(error)[:200]
     suite.add_llm_tests(blind)
     run = run_forge(workdir / "forge", B.bind(source), B.bind(suite.render()), evm)
     if not run["compiled"]:
