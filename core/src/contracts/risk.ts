@@ -71,6 +71,12 @@ export interface RiskReport {
   /** Plain-language reasons for the score, in order of weight. Always non-empty; never contradicts the parts above. */
   readonly drivers: readonly string[];
   readonly notes: readonly string[];
+  /** Which review architecture produced this report: 'gate' (mapping gate, default) or 'tests' (tests decide). */
+  readonly reviewMode?: 'gate' | 'tests';
+  /** 'tests' mode only: structure problems the mapping gate would have rejected. Not verified, not scored. */
+  readonly mappingAdvisory?: readonly string[];
+  /** 'tests' mode only: actions whose test fixture could not be called, so they have no generated test. */
+  readonly fixturesDropped?: readonly { readonly action: string; readonly reason: string }[];
 }
 
 const list = (value: unknown): string[] => (Array.isArray(value) ? value.filter((x): x is string => typeof x === 'string') : []);
@@ -227,6 +233,12 @@ export function buildRiskReport(reports: Record<string, unknown>, untestedRequir
     disclosures,
     drivers,
     notes,
+    reviewMode: reports['review_mode'] === 'tests' ? 'tests' : 'gate',
+    mappingAdvisory: list(obj(reports['mapping_advisory'])['problems']).slice(0, 12),
+    fixturesDropped: (Array.isArray(reports['fixtures_dropped']) ? reports['fixtures_dropped'] : []).flatMap((d) => {
+      const x = obj(d);
+      return typeof x['action'] === 'string' ? [{ action: x['action'], reason: String(x['reason'] ?? '').slice(0, 200) }] : [];
+    }).slice(0, 12),
   };
 }
 
@@ -270,9 +282,19 @@ export function riskSummaryLines(input: RiskReport): string[] {
   if (risk.failedTests.length === 0 && risk.securityFindings.length === 0 && realTotal > 0) {
     lines.push('Nothing wrong was found: every behaviour test passed and the scanner reported no issues. The risk level only reflects parts the tests did not fully check, and the fact that it is unaudited code.');
   }
+  // Tests-decide mode: what the mapping gate would have rejected is shown, never scored (the tests are the judge).
+  const dropped = risk.fixturesDropped ?? [];
+  if (dropped.length) {
+    lines.push(`Not tested: ${dropped.length} action(s) had no usable automatic test (${dropped.map((d) => d.action.replace(/_/g, ' ')).join(', ')}). This is not a bug found; try them yourself in the simulation.`);
+  }
+  const advisory = risk.mappingAdvisory ?? [];
+  if (advisory.length) {
+    lines.push(`Structure notes (not verified by tests, no risk points): ${advisory.join('; ')}.`);
+  }
   // Disclosures are the code generator's own description of its code: useful, but NOT verified by any test.
   if (risk.disclosures.length) lines.push(`Behaviour to know before deploying: ${risk.disclosures.join(' ')}`);
   for (const note of risk.notes ?? []) lines.push(note);
+  if (risk.reviewMode === 'tests') lines.push('Review mode: tests-decide (the requirement-mapping gate was reporting only).');
   lines.push('This is unaudited AI-generated code; the risk level is an estimate, not a safety guarantee.');
   // Two tests that fail the same way (or a name listed twice) must not show the same explanation twice.
   return [...new Set(lines)];
