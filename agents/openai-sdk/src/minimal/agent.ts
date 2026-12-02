@@ -193,6 +193,27 @@ export function receiptResult(observations: Observation[], clarifications: reado
   return { status: "failed", text: `Transaction preparation stopped (${String(reason)}).${detail} Check Activity before submitting another proposal.` };
 }
 
+/** True when the text is the required Reply envelope (optionally inside one JSON fence). */
+export function parsesAsReply(text: string): boolean {
+  try {
+    Reply.parse(JSON.parse(text.trim().replace(/^```(?:json)?\s*/, "").replace(/\s*```$/, "")));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * A turn that called no tool at all changed nothing, so a reply that merely missed the JSON envelope (typically a
+ * plain-language answer to a question about a contract or a balance) can be asked for again instead of being reported
+ * to the user as a failure. Prose is never accepted as a result: only the re-asked envelope is.
+ */
+export function needsEnvelopeRepair(text: string, observations: Observation[]): boolean {
+  return observations.length === 0 && text.trim().length > 0 && !parsesAsReply(text);
+}
+
+export const REPAIR_INSTRUCTION = 'Your last message was not in the required format, so the user never saw it. Send that same answer again as ONE JSON object and nothing else: {"kind":"answer","text":"<your answer>"}. Call no tools.';
+
 export function interpretReply(text: string, observations: Observation[], clarifications: readonly { question: string }[] = []): WalletResult {
   const receipt = receiptResult(observations, clarifications);
   // The "deploy this contract?" question is returned exactly as built: its text is how a resumed run recognises it.
@@ -314,20 +335,35 @@ export function createWalletAgent(opts: {
         if (overBudget) return receiptResult(observations, input.clarifications) ?? budgetResult();
         if (signal.aborted) return { status: "cancelled", text: "Stopped. Check Activity before retrying any transaction." };
         onEvent({ type: "answering" });
-        const interpreted = interpretReply(result.finalOutput ?? "", observations, input.clarifications);
+        let finalOutput = result.finalOutput ?? "";
+        let history = result.history;
+        // Nothing was built or sent this turn and the format was wrong: ask once for the same answer in the envelope.
+        if (needsEnvelopeRepair(finalOutput, observations)) {
+          flowLog("minimal-wallet", input.host, "model.repair", { chars: finalOutput.length });
+          try {
+            const repaired = await invoke(agent, [...(history ?? modelItems), user(REPAIR_INSTRUCTION)], { maxTurns: 1, signal, context: input.host });
+            if (parsesAsReply(repaired.finalOutput ?? "")) {
+              finalOutput = repaired.finalOutput ?? "";
+              history = repaired.history ?? history;
+            }
+          } catch (err) {
+            flowLog("minimal-wallet", input.host, "model.repair_failed", { ...errorFields(err) });
+          }
+        }
+        const interpreted = interpretReply(finalOutput, observations, input.clarifications);
         // A transaction turn ends on its receipt, so its ticket label doubles as the chat title.
         const title = interpreted.title ?? ticketTitle;
         const reply: WalletResult = title ? { ...interpreted, title } : interpreted;
         // Tool receipts stay authoritative for execution; a structured final answer may revise only future scope.
         if (input.workflow) {
           try {
-            const structured = Reply.parse(JSON.parse((result.finalOutput ?? '').trim().replace(/^```(?:json)?\s*/, '').replace(/\s*```$/, '')));
+            const structured = Reply.parse(JSON.parse(finalOutput.trim().replace(/^```(?:json)?\s*/, '').replace(/\s*```$/, '')));
             if (structured.pendingTasks) reply.pendingTasks = structured.pendingTasks;
           } catch { /* receipt handling still recovers committed tool work */ }
         }
-        onEvent({ type: 'trace', details: { kind: 'model', label: 'Model finished', status: reply.status === 'failed' ? 'failed' : 'success', output: safeTrace(result.finalOutput ?? '') } });
+        onEvent({ type: 'trace', details: { kind: 'model', label: 'Model finished', status: reply.status === 'failed' ? 'failed' : 'success', output: safeTrace(finalOutput) } });
         flowLog("minimal-wallet", input.host, "model.end", { status: reply.status, toolCalls: observations.length, tools: toolNames(), ...usageFields(), ms: Date.now() - started });
-        return { ...reply, ...(result.history ? { conversation: result.history } : {}) };
+        return { ...reply, ...(history ? { conversation: history } : {}) };
       } catch (error) {
         onEvent({ type: 'trace', details: { kind: 'model', label: 'Model stopped', status: 'failed', output: 'The model could not finish this request.' } });
         const detail = error instanceof Error ? error.message.replace(/\s+/g, " ").slice(0, 200) : undefined;

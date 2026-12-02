@@ -16,7 +16,8 @@ import { appendFlowMessage, getFlow, planHash, saveFlow, setFlowStage, type Cont
 import { classifyDeployAnswer } from '../contracts/deploy_answer.js';
 import { checkIntent, type FailedCheckExplanation, type IntentReport } from '../contracts/intent.js';
 import type { JsonLlm } from '../contracts/llm.js';
-import { getArtifact } from '../contracts/store.js';
+import { getArtifact, getLatestArtifact } from '../contracts/store.js';
+import { builtContractFacts } from '../contracts/artifact_facts.js';
 import { riskSummaryLines } from '../contracts/risk.js';
 import { buildContract, pollRagJob, type BuildResult, type PipelineDeps } from '../contracts/pipeline.js';
 import { prepareUserDeploy, type UserDeployResult } from '../contracts/user_deploy.js';
@@ -84,7 +85,7 @@ export async function handleContractChat(input: ContractChatInput, deps: Contrac
   }
 
   const flow = getFlow(userId, sessionId);
-  if (!flow) return { handled: false };
+  if (!flow) return passThrough(userId, sessionId, null);
 
   // 2. A flow waiting for this answer (the flow's own mode must be selected, so other chat is not captured).
   if (flow.kind === 'analyze' && flow.stage === 'awaiting_expected' && input.action === 'analyze' && !wantsFix(input.text)) {
@@ -144,7 +145,24 @@ export async function handleContractChat(input: ContractChatInput, deps: Contrac
     }
   }
   // 3. Anything else is normal chat, with the sanitized description so the user can ask about it.
-  return { handled: false, ...(flow.contextText ? { contractContext: flow.contextText } : {}) };
+  return passThrough(userId, sessionId, flow);
+}
+
+/**
+ * Nothing to answer here, so the agent takes the turn. It is given the sanitized description of a contract the user
+ * analyzed or uploaded when there is one, and otherwise the facts of the contract this chat BUILT, so that follow-up
+ * questions about a generated contract ("who is the owner?", "what address did you pass as defaultAdmin?") can be
+ * answered from the build instead of failing or being guessed.
+ */
+function passThrough(userId: string, sessionId: string, flow: ContractFlow | null): ContractChatOutcome {
+  if (flow?.contextText) return { handled: false, contractContext: flow.contextText };
+  // Extra context must never cost the user their turn: without it the agent simply answers with less to go on.
+  let facts: string | null = null;
+  try {
+    const built = getLatestArtifact(userId, sessionId);
+    facts = built ? builtContractFacts(built) : null;
+  } catch { facts = null; }
+  return { handled: false, ...(facts ? { contractContext: facts } : {}) };
 }
 
 // ------------------------------------------------------------------ analyze

@@ -22,6 +22,11 @@ export interface FeatureDef {
   readonly notThis?: readonly string[];
   /** Sets the Wizard option(s). */
   readonly apply: (options: WizardOptions) => void;
+  /**
+   * Other feature ids this one cannot work without. `mapSpec` turns each on as well, because the Wizard
+   * silently ignores an option whose prerequisite is off (e.g. `incremental` without `mintable`).
+   */
+  readonly requires?: readonly string[];
   /** Function signatures the deployed contract must have when the feature is on, and must NOT have when off. */
   readonly functions: readonly string[];
 }
@@ -101,9 +106,11 @@ export const FEATURES: readonly FeatureDef[] = [
   },
   {
     id: 'auto_increment_ids', types: ['erc721'],
-    definition: 'Token ids are assigned automatically 0,1,2,... on mint.',
+    definition: 'Token ids are assigned automatically 0,1,2,... on mint. Implies mintable: the owner mints with safeMint(address).',
     apply: (o) => { o['incremental'] = true; },
-    functions: [],
+    // The Wizard only emits the auto-incrementing `safeMint` when `mintable` is on; without it `incremental` is dropped.
+    requires: ['mintable'],
+    functions: ['safeMint(address)'],
   },
   {
     id: 'supply_tracking', types: ['erc1155'],

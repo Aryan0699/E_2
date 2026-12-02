@@ -388,6 +388,44 @@ test("the real SDK stops after propose_transaction and renders the backend resul
   }
 });
 
+test("a question answered outside the envelope is re-asked once, and only the envelope is accepted", async () => {
+  const outputs = ["All three roles are held by your connected wallet.", reply("answer", "All three roles are held by your connected wallet.")];
+  let attempts = 0;
+  const agent = createWalletAgent({ model: "test", maxTurns: 4, references, allowedTools: DEFAULT_TOOLS,
+    server: fakeServer(async () => content({ status: "unused" })),
+    invoke: async () => ({ finalOutput: outputs[attempts++] ?? "" }),
+  });
+  const result = await agent.execute({ request: "Who holds the roles?", history: [], clarifications: [], host, options: options() });
+  assert.equal(attempts, 2, "the model is asked exactly once more");
+  assert.equal(result.status, "completed");
+  assert.match(result.text, /All three roles/);
+});
+
+test("a repair turn that stays unformatted still fails closed, and a tool turn is never re-asked", async () => {
+  let attempts = 0;
+  const stubborn = createWalletAgent({ model: "test", maxTurns: 4, references, allowedTools: DEFAULT_TOOLS,
+    server: fakeServer(async () => content({ status: "unused" })),
+    invoke: async () => { attempts++; return { finalOutput: "I sent the funds!" }; },
+  });
+  const failed = await stubborn.execute({ request: "Send", history: [], clarifications: [], host, options: options() });
+  assert.equal(attempts, 2);
+  assert.equal(failed.status, "failed");
+
+  // A turn that called a tool changed state, so its malformed reply is never re-asked.
+  let toolAttempts = 0;
+  const afterTool = createWalletAgent({ model: "test", maxTurns: 4, references, allowedTools: DEFAULT_TOOLS,
+    server: fakeServer(async () => content({ chainId: 11155111, blockNumber: "1" })),
+    invoke: async (agent) => {
+      toolAttempts++;
+      await call(agent.mcpServers[0]!, "read_chain", {});
+      return { finalOutput: "The chain is fine." };
+    },
+  });
+  const result = await afterTool.execute({ request: "What block?", history: [], clarifications: [], host, options: options() });
+  assert.equal(toolAttempts, 1);
+  assert.equal(result.status, "failed");
+});
+
 test("a post-proposal model error returns the existing ticket and does not retry", async () => {
   let attempts = 0;
   const agent = createWalletAgent({ model: "test", maxTurns: 4, references, allowedTools: DEFAULT_TOOLS,

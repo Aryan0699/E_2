@@ -114,6 +114,17 @@ export function mapSpec(spec: ContractSpec): MappedSpec {
     if (!featureIds.includes(f.id)) { def.apply(options); featureIds.push(f.id); }
   }
 
+  // A feature the Wizard would silently drop without its prerequisite turns that prerequisite on too, so the
+  // generated contract matches what the user asked for and featuresOn/featuresOff stay truthful.
+  for (const id of [...featureIds]) {
+    for (const required of featureById.get(id)?.requires ?? []) {
+      const def = featureById.get(required);
+      if (!def || !def.types.includes(type) || featureIds.includes(required)) continue;
+      def.apply(options);
+      featureIds.push(required);
+    }
+  }
+
   const params: Record<string, string> = {};
   for (const p of spec.params) {
     const def = paramById.get(p.id);
