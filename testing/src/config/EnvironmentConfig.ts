@@ -13,4 +13,12 @@ export interface EnvironmentConfig {
   appStartCommand: string;
   appStartArgs: string[];
   appEnvironmentVariables: Record<string, string>;
+  /**
+   * Which E_2 chat runtime to test. Unset = whatever core/.env's CHAT_AGENT_MODULE selects.
+   * "minimal" = single agent + reviewer; "planned" = planner + builder + reviewer.
+   */
+  agentRuntime?: AgentRuntime;
 }
+
+export const AGENT_RUNTIMES = ["minimal", "planned"] as const;
+export type AgentRuntime = (typeof AGENT_RUNTIMES)[number];

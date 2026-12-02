@@ -51,6 +51,7 @@ export const environmentEnvironmentKeys: Record<string, string> = {
   appStartCommand: "TEST_APP_START_COMMAND",
   appStartArgs: "TEST_APP_START_ARGS",
   appEnvironmentVariables: "TEST_APP_ENVIRONMENT_VARIABLES",
+  agentRuntime: "TEST_AGENT_RUNTIME",
 };
 
 export const environmentEnvironmentParsers: Record<

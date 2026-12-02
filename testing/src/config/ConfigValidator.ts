@@ -1,3 +1,4 @@
+import { AGENT_RUNTIMES } from "./EnvironmentConfig.js";
 
 export interface ConfigValidationResult {
   valid: boolean;
@@ -251,6 +252,12 @@ export class ConfigValidator {
     }
     if (forkBlock !== undefined && forkUrl === undefined) {
       errors.push("anvilForkBlockNumber needs anvilForkUrl (TEST_ANVIL_FORK_URL).");
+    }
+    if (
+      config.agentRuntime !== undefined &&
+      !(AGENT_RUNTIMES as readonly unknown[]).includes(config.agentRuntime)
+    ) {
+      errors.push(`agentRuntime must be one of: ${AGENT_RUNTIMES.join(", ")} (TEST_AGENT_RUNTIME).`);
     }
     // A real chain ID without a fork gives an empty chain that the core worker
     // treats as that real chain (e.g. ENS via RPC_URL_1 would point at it and fail).

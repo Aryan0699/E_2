@@ -6,7 +6,7 @@ import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
 import type { FrameworkConfig } from "../config/FrameworkConfig.js";
-import type { EnvironmentConfig } from "../config/EnvironmentConfig.js";
+import type { AgentRuntime, EnvironmentConfig } from "../config/EnvironmentConfig.js";
 import type { InstanceContext } from "../models/InstanceContext.js";
 import type { WorkerInstanceProvider } from "../scheduler/InstanceManager.js";
 import type { AnvilManager } from "../anvil/AnvilManager.js";
@@ -148,6 +148,15 @@ export interface InstanceWorkspaceBuilderOptions {
   /** <dataRoot>/instances */
   instancesRoot: string;
   platformAdapter: PlatformAdapter;
+  /** EnvironmentConfig.agentRuntime; unset = core/.env's CHAT_AGENT_MODULE. */
+  agentRuntime?: AgentRuntime;
+}
+
+/** Runtime entry points, relative to core/ (same paths core's http:minimal / http:planned use). */
+const MINIMAL_RUNTIME_MODULE = "../agents/openai-sdk/src/minimal/chat-runtime.ts";
+const PLANNED_RUNTIME_MODULE = "../agents/openai-sdk/src/planned/chat-runtime.ts";
+function agentRuntimeModule(runtime: AgentRuntime): string {
+  return runtime === "planned" ? PLANNED_RUNTIME_MODULE : MINIMAL_RUNTIME_MODULE;
 }
 
 /** Files copied next to src/ so tsx and the ESM loader see the same package. */
@@ -165,10 +174,12 @@ export class InstanceWorkspaceBuilder {
     const coreSource = path.resolve(this.options.coreSourceDirectory);
     const coreEnv = await readEnvFile(path.join(coreSource, ".env"));
 
-    // Agent package location comes from core's own CHAT_AGENT_MODULE setting.
+    // Agent runtime: testing's TEST_AGENT_RUNTIME if set, else core's own CHAT_AGENT_MODULE.
     const agentModule = path.resolve(
       coreSource,
-      coreEnv.get("CHAT_AGENT_MODULE") ?? "../agents/openai-sdk/src/minimal/chat-runtime.ts",
+      this.options.agentRuntime !== undefined
+        ? agentRuntimeModule(this.options.agentRuntime)
+        : coreEnv.get("CHAT_AGENT_MODULE") ?? MINIMAL_RUNTIME_MODULE,
     );
     const agentSource = packageRootOf(agentModule);
     const agentModuleRelative = path.relative(agentSource, agentModule);

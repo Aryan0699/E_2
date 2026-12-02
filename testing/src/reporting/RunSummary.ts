@@ -17,7 +17,7 @@ export interface RunSummary {
   agentModel: string | null;
   suiteName: string;
   suitePath: string;
-  environment: { chainId: number; forked: boolean };
+  environment: { chainId: number; forked: boolean; forkBlockNumber: number | null };
   totals: Counts & { cases: number; skipped: number; casesAllPassed: number };
   byCategory: Record<string, Counts & { cases: number; casesAllPassed: number }>;
   cases: CaseSummary[];
@@ -105,7 +105,7 @@ export function summarizeCase(c: TextReportCase): CaseSummary {
 export function buildRunSummary(input: {
   suiteName: string;
   suitePath: string;
-  environment: { chainId: number; anvilForkUrl?: string | undefined };
+  environment: { chainId: number; anvilForkUrl?: string | undefined; anvilForkBlockNumber?: number | undefined; agentRuntime?: string | undefined };
   cases: TextReportCase[];
   skipped: { testCase: TestCase; reason: string }[];
   architecture?: string;
@@ -130,11 +130,14 @@ export function buildRunSummary(input: {
   return {
     schemaVersion: 1,
     generatedAt: new Date().toISOString(),
-    architecture: input.architecture ?? process.env["TEST_ARCHITECTURE"]?.trim() ?? "unlabelled",
+    // TEST_ARCHITECTURE wins; else the runtime testing selected (TEST_AGENT_RUNTIME), so runs are never mislabelled.
+    architecture:
+      input.architecture ??
+      (process.env["TEST_ARCHITECTURE"]?.trim() || input.environment.agentRuntime || "unlabelled"),
     agentModel,
     suiteName: input.suiteName,
     suitePath: input.suitePath,
-    environment: { chainId: input.environment.chainId, forked: Boolean(input.environment.anvilForkUrl?.trim()) },
+    environment: { chainId: input.environment.chainId, forked: Boolean(input.environment.anvilForkUrl?.trim()), forkBlockNumber: input.environment.anvilForkBlockNumber ?? null },
     totals,
     byCategory,
     cases,

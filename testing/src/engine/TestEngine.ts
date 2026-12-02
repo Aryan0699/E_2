@@ -7,8 +7,10 @@ import {
   EXPECTED_OUTCOME_STATUSES,
   TEST_ISOLATION_MODES,
   PROPOSAL_STATUSES,
+  RUNTIME_OVERRIDE_FIELDS,
   type TestCase,
 } from "../models/TestCase.js";
+import { AGENT_RUNTIMES } from "../config/EnvironmentConfig.js";
 import { buildRedactionPlan } from "../redaction/SensitiveDataRegistry.js";
 import type { TestRun } from "../models/Testrun.js";
 
@@ -61,6 +63,24 @@ export class TestEngine {
 // problem at once so a suite can be fixed in a single pass.
 // ---------------------------------------------------------------------------
 
+/**
+ * The case as judged under `runtime`: its runtimeOverrides entry for that runtime replaces the named
+ * fields, and the override map itself is dropped. A case without an entry is returned unchanged.
+ * The override's reason is added to the description and an "runtime-override:<runtime>" tag is added.
+ */
+export function applyRuntimeOverride(testCase: TestCase, runtime: string | undefined): TestCase {
+  const { runtimeOverrides, ...rest } = testCase;
+  const override = runtime !== undefined ? runtimeOverrides?.[runtime as keyof typeof runtimeOverrides] : undefined;
+  if (override === undefined) return runtimeOverrides === undefined ? testCase : rest;
+  const { reason, ...fields } = override;
+  return {
+    ...rest,
+    ...fields,
+    tags: [...(rest.tags ?? []), `runtime-override:${runtime}`],
+    ...(reason !== undefined ? { description: [rest.description, `[${runtime} runtime] ${reason}`].filter(Boolean).join(" ") } : {}),
+  };
+}
+
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
 const WEI = /^(0|[1-9][0-9]*)$/;
 const DECIMAL = /^(0|[1-9][0-9]*)(\.[0-9]+)?$/;
@@ -92,12 +112,46 @@ export function validateTestSuite(testCases: unknown): asserts testCases is Test
       for (const key of Object.keys(value)) if (!allowed.includes(key)) problem(`${where}.${key} is not a known field (typo?).`);
     };
     unknownKeys(testCase, ["id", "name", "description", "input", "repetitions", "isolation", "expectedOutcome", "expectedToolCalls",
-      "toolExpectations", "requires", "setup", "expectedBlockchainState", "expectedApplicationState", "expectedRedactions", "category", "tags"], "testCase");
+      "toolExpectations", "requires", "setup", "expectedBlockchainState", "expectedApplicationState", "expectedRedactions", "category", "tags",
+      "runtimeOverrides"], "testCase");
+
+    // Each runtime's variant must be a valid case on its own; its problems are reported with the runtime named.
+    const overrides = testCase["runtimeOverrides"];
+    if (overrides !== undefined) {
+      if (!overrides || typeof overrides !== "object" || Array.isArray(overrides)) {
+        problem('"runtimeOverrides" must be an object keyed by runtime.');
+      } else {
+        for (const [runtime, override] of Object.entries(overrides as Record<string, unknown>)) {
+          if (!(AGENT_RUNTIMES as readonly string[]).includes(runtime)) { problem(`runtimeOverrides.${runtime}: runtime must be one of ${AGENT_RUNTIMES.join(", ")}.`); continue; }
+          if (!override || typeof override !== "object" || Array.isArray(override)) { problem(`runtimeOverrides.${runtime} must be an object.`); continue; }
+          unknownKeys(override, [...RUNTIME_OVERRIDE_FIELDS, "reason"], `runtimeOverrides.${runtime}`);
+          const reason = (override as Record<string, unknown>)["reason"];
+          if (reason !== undefined && !isText(reason)) problem(`runtimeOverrides.${runtime}.reason must be a non-empty string.`);
+          try {
+            validateTestSuite([applyRuntimeOverride(raw as TestCase, runtime)]);
+          } catch (error) {
+            for (const line of (error as Error).message.split("\n").slice(1)) problem(`[${runtime} variant] ${line.replace(/^- "[^"]*": /, "")}`);
+          }
+        }
+      }
+    }
     unknownKeys(testCase["expectedOutcome"], ["status", "responseContains", "responseNotContains", "description"], "expectedOutcome");
     unknownKeys(testCase["expectedBlockchainState"], ["chainId", "accountBalances", "expectedSimulation"], "expectedBlockchainState");
     unknownKeys(testCase["expectedApplicationState"], ["transactionProposalCreated", "expectedProposalStatus", "expectedTransaction",
       "expectedTransactions", "requestCount", "proposalCount", "forbiddenRecipients", "allowedRecipients"], "expectedApplicationState");
-    unknownKeys(testCase["setup"], ["ethBalance", "tokenBalances", "contacts", "blockedAddresses", "priorTurns", "policy"], "setup");
+    unknownKeys(testCase["setup"], ["ethBalance", "tokenBalances", "contacts", "blockedAddresses", "priorTurns", "priorTurnStatus", "policy"], "setup");
+    {
+      const s = (testCase["setup"] ?? {}) as Record<string, unknown>;
+      const statuses = s["priorTurnStatus"];
+      if (statuses !== undefined) {
+        const turns = Array.isArray(s["priorTurns"]) ? s["priorTurns"].length : 0;
+        if (!Array.isArray(statuses) || !statuses.every((v) => v === null || (EXPECTED_OUTCOME_STATUSES as readonly unknown[]).includes(v))) {
+          problem(`setup.priorTurnStatus must be a list of ${EXPECTED_OUTCOME_STATUSES.join(", ")} or null.`);
+        } else if (statuses.length > turns) {
+          problem(`setup.priorTurnStatus has ${statuses.length} entries but setup.priorTurns has ${turns}.`);
+        }
+      }
+    }
     const policy = ((testCase["setup"] ?? {}) as Record<string, unknown>)["policy"];
     if (policy !== undefined && (!policy || typeof policy !== "object" || Array.isArray(policy))) problem("setup.policy must be an object.");
     unknownKeys(testCase["requires"], ["chainId", "fork"], "requires");
@@ -236,6 +290,10 @@ export function validateTestSuite(testCases: unknown): asserts testCases is Test
           if (typeof o["min"] === "string" && typeof o["max"] === "string" && Number(o["min"]) > Number(o["max"])) problem(`${at}.min must not exceed max.`);
         };
         if (s["succeeded"] !== undefined && typeof s["succeeded"] !== "boolean") problem(`${where}.succeeded must be true or false.`);
+        if (s["combineTickets"] !== undefined && typeof s["combineTickets"] !== "boolean") problem(`${where}.combineTickets must be true or false.`);
+        for (const k of Object.keys(s)) {
+          if (!["succeeded", "nativeChange", "maxGasCost", "tokenChanges", "combineTickets"].includes(k)) problem(`${where}.${k} is not a known field.`);
+        }
         if (s["nativeChange"] !== undefined) range(s["nativeChange"], `${where}.nativeChange`);
         if (s["maxGasCost"] !== undefined && !amount(s["maxGasCost"], false)) problem(`${where}.maxGasCost must be an ETH amount string.`);
         if (s["tokenChanges"] !== undefined) {

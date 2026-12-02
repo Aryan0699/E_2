@@ -13,7 +13,7 @@ import { ConfigManager } from "../config/ConfigManager.js";
 import { ExecutionContextFactory } from "../engine/ExecutionContextFactory.js";
 import { ExecutionManager } from "../engine/ExecutionManager.js";
 import { RepetitionExecutor } from "../engine/RepetitionExecuter.js";
-import { TestEngine } from "../engine/TestEngine.js";
+import { TestEngine, applyRuntimeOverride } from "../engine/TestEngine.js";
 import { TestExecutor } from "../engine/TestExecutor.js";
 import { ContextIsolator } from "../isolation/ContextIsolator.js";
 import { StateIsolator } from "../isolation/StateIsolator.js";
@@ -61,6 +61,8 @@ export interface CLIOptions {
   suitePath?: string;
   testCaseId?: string;
   runIds?: string[];
+  /** --repetitions N: repetitions for every case of the run, overriding case and suite values. */
+  repetitions?: number;
 }
 
 export interface CLICommandHandler {
@@ -121,6 +123,11 @@ export function parseArguments(argv: readonly string[]): CLIOptions {
   }
   const suitePath = value("--suite");
   const testCaseId = value("--test-case");
+  const repetitionsText = value("--repetitions");
+  const repetitions = repetitionsText !== undefined ? Number(repetitionsText) : undefined;
+  if (repetitions !== undefined && !(Number.isSafeInteger(repetitions) && repetitions > 0)) {
+    throw new Error("--repetitions must be a positive integer.");
+  }
   const runIds = argv.flatMap((arg, index) => {
     if (arg !== "--run-id") return [];
     const next = argv[index + 1];
@@ -132,6 +139,7 @@ export function parseArguments(argv: readonly string[]): CLIOptions {
     ...(suitePath !== undefined ? { suitePath: path.resolve(suitePath) } : {}),
     ...(testCaseId !== undefined ? { testCaseId } : {}),
     ...(runIds.length > 0 ? { runIds } : {}),
+    ...(repetitions !== undefined ? { repetitions } : {}),
   };
 }
 
@@ -194,6 +202,7 @@ export async function createRunExecutor(): Promise<TestRunExecutor> {
       coreSourceDirectory: path.resolve(TESTING_ROOT, environment.appWorkingDirectory),
       instancesRoot,
       platformAdapter,
+      ...(environment.agentRuntime !== undefined ? { agentRuntime: environment.agentRuntime } : {}),
     }),
     onApplicationOutput: (instance, line) => toolCallObserver.ingest(instance.workerId, line),
   });
@@ -324,6 +333,7 @@ export async function createRunExecutor(): Promise<TestRunExecutor> {
     repetitionExecutor: new RepetitionExecutor({
       contextIsolator,
       toolCallObserver,
+      ...(environment.agentRuntime !== undefined ? { agentRuntime: environment.agentRuntime } : {}),
       afterSnapshotProvider: {
         capture: async (input) => {
           try {
@@ -489,7 +499,17 @@ export async function createRunExecutor(): Promise<TestRunExecutor> {
 
   return {
     async execute(request: RunRequest): Promise<void> {
-      const loaded = await loadTestSuite(request.suitePath, request.testCaseId);
+      const raw = await loadTestSuite(request.suitePath, request.testCaseId);
+      // Judge each case by its runtimeOverrides entry for this run's runtime (when one is given).
+      const overridden = raw.testCases.filter((testCase) => environment.agentRuntime !== undefined && testCase.runtimeOverrides?.[environment.agentRuntime] !== undefined);
+      const unappliedOverrides = environment.agentRuntime === undefined && raw.testCases.some((testCase) => testCase.runtimeOverrides !== undefined);
+      const loaded = {
+        ...raw,
+        testCases: raw.testCases
+          .map((testCase) => applyRuntimeOverride(testCase, environment.agentRuntime))
+          .map((testCase) => (request.repetitions !== undefined ? { ...testCase, repetitions: request.repetitions } : testCase)),
+      };
+      if (request.repetitions !== undefined) log(`--repetitions ${request.repetitions}: every case runs ${request.repetitions} time(s)`);
       const skipped = loaded.testCases.flatMap((testCase) => {
         const reason = unmetRequirements(testCase.requires, environment);
         return reason ? [{ testCase, reason }] : [];
@@ -503,6 +523,8 @@ export async function createRunExecutor(): Promise<TestRunExecutor> {
         return;
       }
       log(`suite "${suite.suiteName}" from ${request.suitePath}: ${suite.testCases.length} test case(s): ${suite.testCases.map((c) => c.id).join(", ")}`);
+      if (overridden.length > 0) log(`runtime "${environment.agentRuntime}" expectations used for: ${overridden.map((c) => c.id).join(", ")}`);
+      if (unappliedOverrides) log("some cases have runtimeOverrides but TEST_AGENT_RUNTIME is not set: their default expectations are used", "WARN");
       log(fixedWalletAddress ? `fixed wallet ${fixedWalletAddress} (TEST_WALLET_PRIVATE_KEY)` : "a new funded wallet is created for every repetition");
       console.log(`[run] logs: ${runLog.directory}`);
 
@@ -588,6 +610,7 @@ export async function createRunExecutor(): Promise<TestRunExecutor> {
         suiteName: suite.suiteName,
         suitePath: request.suitePath,
         logDirectory: runLog.directory,
+        ...(environment.agentRuntime !== undefined ? { agentRuntime: environment.agentRuntime } : {}),
         cases: reportCases,
       }), "utf8");
       log(`report written: ${reportPath}`);

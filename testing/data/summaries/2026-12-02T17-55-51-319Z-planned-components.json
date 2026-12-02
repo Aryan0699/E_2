@@ -1,0 +1,123 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-02T17:55:51.319Z",
+  "architecture": "planned",
+  "agentModel": "gpt-6-luna",
+  "suiteName": "components",
+  "suitePath": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\suites\\components.json",
+  "environment": {
+    "chainId": 1,
+    "forked": true,
+    "forkBlockNumber": 26542614
+  },
+  "totals": {
+    "repetitions": 3,
+    "passed": 2,
+    "failed": 0,
+    "inconclusive": 1,
+    "error": 0,
+    "passRate": 0.6667,
+    "cases": 3,
+    "skipped": 0,
+    "casesAllPassed": 2
+  },
+  "byCategory": {
+    "component": {
+      "repetitions": 3,
+      "passed": 2,
+      "failed": 0,
+      "inconclusive": 1,
+      "error": 0,
+      "passRate": 0.6667,
+      "cases": 3,
+      "casesAllPassed": 2
+    }
+  },
+  "cases": [
+    {
+      "id": "CMP-RS-003",
+      "name": "resolve: unknown contact asks instead of guessing",
+      "category": "component",
+      "tags": [
+        "resolve",
+        "clarification"
+      ],
+      "runId": "6ab1fdc9-0504-41d8-9018-8cee701f31e4",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "resolve"
+          ],
+          "agentMs": 16258,
+          "totalTokens": 13093
+        }
+      ]
+    },
+    {
+      "id": "CMP-STAT-001",
+      "name": "status of the ticket created earlier",
+      "category": "component",
+      "tags": [
+        "execution_status",
+        "multi-turn"
+      ],
+      "runId": "10773914-39c0-4761-abba-dd5bcf1fe5fc",
+      "verdict": "inconclusive",
+      "repetitions": 1,
+      "passed": 0,
+      "failed": 0,
+      "inconclusive": 1,
+      "error": 0,
+      "passRate": 0,
+      "failedChecks": {},
+      "inconclusiveChecks": {
+        "tool:observation": 1
+      },
+      "repetitionDetails": [
+        {
+          "status": "inconclusive",
+          "tools": [],
+          "agentMs": 123,
+          "totalTokens": null
+        }
+      ]
+    },
+    {
+      "id": "CMP-WALLET-001",
+      "name": "connected wallet address is not leaked into tool args unnecessarily",
+      "category": "component",
+      "tags": [
+        "privacy"
+      ],
+      "runId": "7130ccb2-a4d9-4a72-95a9-6f1186349d62",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [],
+          "agentMs": 11123,
+          "totalTokens": 6484
+        }
+      ]
+    }
+  ],
+  "skipped": []
+}

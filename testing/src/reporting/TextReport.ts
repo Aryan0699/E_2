@@ -25,6 +25,8 @@ export function renderRunReport(input: {
   suiteName: string;
   suitePath: string;
   logDirectory?: string;
+  /** E_2 chat runtime under test (TEST_AGENT_RUNTIME); unset = core/.env default. */
+  agentRuntime?: string;
   cases: TextReportCase[];
 }): string {
   const out: string[] = [];
@@ -34,6 +36,7 @@ export function renderRunReport(input: {
   out.push(RULE, `TEST RUN REPORT: ${input.suiteName}`, RULE);
   out.push(`Generated   : ${new Date().toISOString()}`);
   out.push(`Suite file  : ${input.suitePath}`);
+  out.push(`Agent runtime: ${input.agentRuntime ?? "core/.env default (TEST_AGENT_RUNTIME not set)"}`);
   if (input.logDirectory) out.push(`Log folder  : ${input.logDirectory}`);
   out.push(`Test cases  : ${input.cases.length}`);
   out.push(

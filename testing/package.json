@@ -9,7 +9,8 @@
     "test:unit": "npm run build && node --expose-gc --test \"test/*.test.mjs\"",
     "suite:lint": "npm run build && node dist/authoring/SuiteLint.js",
     "suite:inventory": "npm run build && node scripts/inventory.mjs",
-    "compare:architectures": "node scripts/compare-architectures.mjs"
+    "compare:architectures": "node scripts/compare-architectures.mjs",
+    "compare:runtimes": "node scripts/runtime-comparison.mjs"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",

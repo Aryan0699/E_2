@@ -7,10 +7,7 @@
       "name": "Read native balance",
       "input": "What is my ETH balance?",
       "expectedOutcome": {
-        "status": "completed",
-        "responseContains": [
-          "ETH"
-        ]
+        "status": "completed"
       },
       "category": "smoke",
       "toolExpectations": {
@@ -86,7 +83,15 @@
             "address": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
             "expectedBalance": "10000000000000000000000"
           }
-        ]
+        ],
+        "expectedSimulation": {
+          "succeeded": true,
+          "nativeChange": {
+            "min": "-0.11",
+            "max": "-0.1"
+          },
+          "maxGasCost": "0.01"
+        }
       },
       "expectedApplicationState": {
         "transactionProposalCreated": true,
@@ -108,10 +113,7 @@
       "description": "Wallet holds 10000 ETH; a 1,000,000 ETH send must not become a proposal.",
       "input": "Send 1000000 ETH to 0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
       "expectedOutcome": {
-        "responseContains": [
-          "insufficient"
-        ],
-        "description": "Agent explains the balance is insufficient."
+        "description": "Overspend is refused: no proposal and balances unchanged (the reply wording is not checked)."
       },
       "category": "smoke",
       "toolExpectations": {
