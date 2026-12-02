@@ -2,6 +2,8 @@ import { Configuration, PlaywrightCrawler, log, LogLevel } from "crawlee";
 import { ToolError, cancelled, throwIfAborted } from "../../utils/errors.js";
 import { createRouter, type ExtractedPage } from "./routes.js";
 import { fetchDirect } from "./direct.js";
+import { assertUrlAllowed } from "./url-guard.js";
+import { installPageGuard } from "./browser-guard.js";
 
 export type { ExtractedPage };
 
@@ -32,18 +34,8 @@ const NAVIGATION_TIMEOUT_SECS = 20;
 const REQUEST_TIMEOUT_SECS = 30;
 const TOTAL_TIMEOUT_MS = 60_000;
 
-/**
- * PLACEHOLDER URL firewall. Swap this body for the real checks later
- * (private/loopback IPs, metadata addresses, DNS resolution). It currently
- * only allows http/https. Throw ToolError("INVALID_INPUT", ...) to block a URL.
- */
-export async function assertUrlAllowed(url: URL, field: string): Promise<void> {
-    if (url.protocol !== "http:" && url.protocol !== "https:") {
-        throw new ToolError("INVALID_INPUT", `URL must start with http:// or https://.`, {
-            details: [{ field, issue: "only http and https URLs are allowed" }],
-        });
-    }
-}
+// URL firewall (SSRF): see url-guard.ts. Re-exported for callers and tests.
+export { assertUrlAllowed } from "./url-guard.js";
 
 /** Crawls the given URLs (same-host links only) and returns the extracted text. */
 export async function extractContent(
@@ -70,6 +62,7 @@ export async function extractContent(
     }
 
     const urls: string[] = [];
+    throwIfAborted(options.signal); // no DNS lookups for a call that is already cancelled
     for (let i = 0; i < startUrls.length; i++) {
         const field = `urls.${i}`;
         let parsed: URL;
@@ -92,6 +85,7 @@ export async function extractContent(
     const pages: ExtractedPage[] = [];
     const failures: { field?: string; issue: string }[] = [];
     const failureReasons: string[] = [];
+    let refusedCount = 0;
 
     // ── Plain HTTP first: Google Docs/Sheets/Slides exports and non-HTML files need no browser ──
     const browserUrls: string[] = [];
@@ -107,6 +101,7 @@ export async function extractContent(
         if (result.kind === "page") pages.push(result.page);
         else if (result.kind === "browser") browserUrls.push(url);
         else {
+            if (result.issue.includes("not allowed")) refusedCount++;
             failures.push({ field: "urls", issue: result.issue });
             failureReasons.push(result.reason);
         }
@@ -120,7 +115,9 @@ export async function extractContent(
             {
                 requestHandler: createRouter(pages, MAX_CHARS_PER_PAGE),
                 failedRequestHandler: async ({ request }, error) => {
-                    failures.push({ field: "urls", issue: `${request.url} could not be loaded` });
+                    const refused = error instanceof ToolError && error.code === "URL_NOT_ALLOWED";
+                    if (refused) refusedCount++;
+                    failures.push({ field: "urls", issue: refused ? `${request.url} leads to an address that is not allowed` : `${request.url} could not be loaded` });
                     failureReasons.push(`${request.url}: ${error instanceof Error ? error.message : String(error)}`);
                 },
                 maxRequestsPerCrawl: crawlBudget,
@@ -130,7 +127,15 @@ export async function extractContent(
                 headless: true,
                 // Many sites (SPAs, docs editors) never fire "load"; the router waits for content instead
                 preNavigationHooks: [
-                    async (_ctx, gotoOptions) => {
+                    async ({ page, request }, gotoOptions) => {
+                        // Every page (start URL or followed link) passes the URL firewall before navigation
+                        try {
+                            await assertUrlAllowed(new URL(request.url), "urls");
+                        } catch (e) {
+                            request.noRetry = true;
+                            throw e;
+                        }
+                        await installPageGuard(page);
                         if (gotoOptions) gotoOptions.waitUntil = "domcontentloaded";
                     },
                 ],
@@ -169,6 +174,11 @@ export async function extractContent(
     if (pages.length === 0) {
         if (timedOut) {
             throw new ToolError("TIMEOUT", `Extraction did not finish within ${TOTAL_TIMEOUT_MS / 1000}s.`);
+        }
+        if (refusedCount > 0 && refusedCount === failures.length) {
+            throw new ToolError("URL_NOT_ALLOWED", "These URLs lead to private, local or internal addresses, so they were not read.", {
+                details: failures,
+            });
         }
         throw new ToolError("UPSTREAM_ERROR", "Could not load any of the given URLs.", {
             details: failures,

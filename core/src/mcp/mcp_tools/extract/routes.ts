@@ -1,5 +1,6 @@
 import { createPlaywrightRouter } from "crawlee";
 import { extractMainText } from "./clean.js";
+import { assertPageClean } from "./browser-guard.js";
 
 export interface ExtractedPage {
     url: string;
@@ -28,6 +29,9 @@ export function createRouter(pages: ExtractedPage[], maxChars: number) {
         const url = request.loadedUrl ?? request.url;
         const contentType = response?.headers()["content-type"] ?? "";
 
+        // 0. URL firewall: discard the page if it (or a redirect) came from a private/internal address
+        await assertPageClean(page, response);
+
         // 1. Web2 JSON API: capture the payload directly
         if (response && contentType.includes("application/json")) {
             let text: string;
@@ -44,11 +48,14 @@ export function createRouter(pages: ExtractedPage[], maxChars: number) {
         await page.waitForLoadState("networkidle", { timeout: 5_000 }).catch(() => {});
         const title = await page.title();
         const content = await extractMainText(page);
+        await assertPageClean(page, response); // late subresources/redirects seen while rendering
         pages.push(toPage(url, "webpage", title, content, maxChars));
 
         await enqueueLinks({
             strategy: "same-hostname",
             exclude: ["**/*.pdf"],
+            // Followed links are checked again in preNavigationHooks; drop obvious refusals early
+            transformRequestFunction: (req) => (/^https?:/i.test(req.url) ? req : false),
         });
     });
 

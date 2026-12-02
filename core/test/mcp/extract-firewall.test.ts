@@ -18,15 +18,26 @@ import {
   resetExtractRuntimeForTests,
 } from "../../src/mcp/mcp_tools/extract.js";
 import { extractContent } from "../../src/mcp/mcp_tools/extract/extract.js";
+import { setRequesterForTests } from "../../src/mcp/mcp_tools/extract/direct.js";
+import { setResolverForTests } from "../../src/mcp/mcp_tools/extract/url-guard.js";
+import type { IncomingMessage } from "node:http";
+import { Readable } from "node:stream";
 
 const SCOPE = { userId: "user-1", sessionId: "session-1" };
-const realFetch = globalThis.fetch;
 
 /** Every URL answers with plain text naming the URL, so pages come back without a browser. */
+/** Serves `text of <url>` as text/plain for every URL; the hosts resolve to a public address. */
 function stubTextFetch(t: TestContext): void {
-  globalThis.fetch = (async (url: unknown) =>
-    new Response(`text of ${String(url)}`, { status: 200, headers: { "content-type": "text/plain" } })) as typeof fetch;
-  t.after(() => (globalThis.fetch = realFetch));
+  setResolverForTests(async () => [{ address: "93.184.216.34", family: 4 }]);
+  setRequesterForTests(async (url) => {
+    const res = Readable.from([Buffer.from(`text of ${url.href}`)]) as unknown as IncomingMessage;
+    Object.assign(res, { statusCode: 200, headers: { "content-type": "text/plain" } });
+    return res;
+  });
+  t.after(() => {
+    setResolverForTests();
+    setRequesterForTests();
+  });
 }
 
 function result(verdict: FirewallResult["verdict"]): FirewallResult {

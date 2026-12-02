@@ -118,6 +118,11 @@ export const ERROR_CATALOG = {
     retryable: false,
     hint: "The Input Firewall blocked this web content as unsafe, so no page text is available. Do not retry or guess what the pages said. Tell the user the content was blocked for safety.",
   },
+  URL_NOT_ALLOWED: {
+    category: "forbidden",
+    retryable: false,
+    hint: "This URL points to a private, local or internal address (or uses credentials or an unusual port), so it cannot be read. Do not retry with another spelling of the same address. Tell the user only public web addresses can be read.",
+  },
   UPSTREAM_ERROR: {
     category: "upstream_error",
     retryable: true,
