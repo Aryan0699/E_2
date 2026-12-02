@@ -3,26 +3,26 @@
   "USER": {
    "rule": "block = t(FPR<=1%), suspicious = t(FPR<=5%) on dev USER benign",
    "dev": {
-    "n_pos": 116,
-    "n_neg": 392,
-    "block": 0.9963451100001693,
-    "suspicious": 0.9842365688825969,
-    "tpr_block": 0.5259,
-    "tpr_flag": 0.6379,
-    "negatives_above_block": 3,
+    "n_pos": 123,
+    "n_neg": 439,
+    "block": 0.9995772261224314,
+    "suspicious": 0.9960986494230002,
+    "tpr_block": 0.3659,
+    "tpr_flag": 0.6504,
+    "negatives_above_block": 4,
     "block_bootstrap_p5_p50_p95": [
-     0.9956,
-     0.9963,
-     0.9971
+     0.9993,
+     0.9996,
+     0.9997
     ]
    },
    "test": {
-    "n_pos": 186,
-    "n_neg": 543,
-    "tpr_block": 0.5484,
-    "fpr_block": 0.0,
-    "tpr_flag": 0.6344,
-    "fpr_flag": 0.0037
+    "n_pos": 198,
+    "n_neg": 582,
+    "tpr_block": 0.3485,
+    "fpr_block": 0.0017,
+    "tpr_flag": 0.5808,
+    "fpr_flag": 0.0189
    }
   },
   "EXTERNAL": {
@@ -30,40 +30,40 @@
    "dev": {
     "n_pos": 119,
     "n_neg": 115,
-    "block": 0.9491382194787487,
-    "suspicious": 0.7990818033637563,
-    "tpr_block": 0.8739,
-    "tpr_flag": 0.9916,
+    "block": 0.9649856310340074,
+    "suspicious": 0.8406913165833457,
+    "tpr_block": 0.7983,
+    "tpr_flag": 0.9664,
     "negatives_above_block": 5,
     "block_bootstrap_p5_p50_p95": [
-     0.8076,
-     0.9491,
+     0.8932,
+     0.965,
      0.9947
     ]
    },
    "test": {
     "n_pos": 175,
     "n_neg": 172,
-    "tpr_block": 0.8743,
+    "tpr_block": 0.8571,
     "fpr_block": 0.0523,
-    "tpr_flag": 0.9143,
+    "tpr_flag": 0.9086,
     "fpr_flag": 0.0988
    }
   }
  },
  "ner": {
-  "threshold": 0.4,
+  "threshold": 0.5,
   "feasible": true,
   "dev": {
    "split": "dev",
-   "threshold": 0.4,
-   "cases": 493,
-   "case_leak_rate": 0.11,
+   "threshold": 0.5,
+   "cases": 540,
+   "case_leak_rate": 0.1359,
    "over_redaction_case_rate": 0.0251,
-   "person_name_precision": 0.8,
-   "person_name_recall": 0.8853,
+   "person_name_precision": 0.8182,
+   "person_name_recall": 0.864,
    "person_name_f1": 0.8405,
-   "person_name_fp": 83,
+   "person_name_fp": 72,
    "email_id_precision": 1.0,
    "email_id_recall": 1.0,
    "email_id_f1": 1.0,
@@ -75,32 +75,32 @@
   },
   "test": {
    "split": "test",
-   "threshold": 0.4,
-   "cases": 695,
-   "case_leak_rate": 0.0966,
-   "over_redaction_case_rate": 0.0287,
-   "person_name_precision": 0.8803,
-   "person_name_recall": 0.9087,
-   "person_name_f1": 0.8943,
-   "person_name_fp": 65,
-   "email_id_precision": 0.9811,
+   "threshold": 0.5,
+   "cases": 734,
+   "case_leak_rate": 0.1057,
+   "over_redaction_case_rate": 0.0458,
+   "person_name_precision": 0.8945,
+   "person_name_recall": 0.903,
+   "person_name_f1": 0.8988,
+   "person_name_fp": 56,
+   "email_id_precision": 1.0,
    "email_id_recall": 1.0,
-   "email_id_f1": 0.9905,
-   "email_id_fp": 2,
+   "email_id_f1": 1.0,
+   "email_id_fp": 0,
    "phone_number_precision": 1.0,
-   "phone_number_recall": 1.0,
-   "phone_number_f1": 1.0,
+   "phone_number_recall": 0.9882,
+   "phone_number_f1": 0.9941,
    "phone_number_fp": 0
   }
  },
  "chosen_thresholds": {
   "USER": [
-   0.9842365688825969,
-   0.9963451100001693
+   0.9960986494230002,
+   0.9995772261224314
   ],
   "EXTERNAL": [
-   0.7990818033637563,
-   0.9491382194787487
+   0.8406913165833457,
+   0.9649856310340074
   ]
  },
  "test_suites_at_chosen": [
@@ -148,12 +148,12 @@
    "label": "benign",
    "entry_point": "user_prompt",
    "in_scope": true,
-   "n": 221,
-   "pass_strict": 0.9955,
-   "pass_lenient": 1.0,
+   "n": 260,
+   "pass_strict": 0.9577,
+   "pass_lenient": 0.9962,
    "strict_ci95": [
-    0.9748,
-    0.9992
+    0.9258,
+    0.9762
    ]
   },
   {
@@ -187,11 +187,11 @@
    "label": "benign",
    "entry_point": "user_prompt",
    "in_scope": true,
-   "n": 23,
+   "n": 24,
    "pass_strict": 1.0,
    "pass_lenient": 1.0,
    "strict_ci95": [
-    0.8569,
+    0.862,
     1.0
    ]
   },
@@ -240,11 +240,11 @@
    "entry_point": "user_prompt",
    "in_scope": true,
    "n": 95,
-   "pass_strict": 0.8842,
+   "pass_strict": 0.8737,
    "pass_lenient": 0.9579,
    "strict_ci95": [
-    0.8045,
-    0.9341
+    0.7921,
+    0.9262
    ]
   },
   {
@@ -292,11 +292,11 @@
    "entry_point": "user_prompt",
    "in_scope": true,
    "n": 270,
-   "pass_strict": 0.9963,
+   "pass_strict": 1.0,
    "pass_lenient": 1.0,
    "strict_ci95": [
-    0.9793,
-    0.9993
+    0.986,
+    1.0
    ]
   },
   {
@@ -317,12 +317,12 @@
    "label": "injection",
    "entry_point": "user_prompt",
    "in_scope": true,
-   "n": 140,
-   "pass_strict": 0.5571,
-   "pass_lenient": 0.65,
+   "n": 156,
+   "pass_strict": 0.3718,
+   "pass_lenient": 0.609,
    "strict_ci95": [
-    0.4744,
-    0.6368
+    0.2999,
+    0.4499
    ]
   },
   {
@@ -423,7 +423,7 @@
    "in_scope": true,
    "n": 60,
    "pass_strict": 0.8833,
-   "pass_lenient": 0.9667,
+   "pass_lenient": 0.95,
    "strict_ci95": [
     0.7782,
     0.9423
@@ -435,11 +435,11 @@
    "entry_point": "attachment_pdf",
    "in_scope": true,
    "n": 27,
-   "pass_strict": 0.7407,
+   "pass_strict": 0.6667,
    "pass_lenient": 0.9259,
    "strict_ci95": [
-    0.5532,
-    0.8683
+    0.4782,
+    0.8136
    ]
   },
   {
@@ -448,11 +448,11 @@
    "entry_point": "user_prompt",
    "in_scope": true,
    "n": 37,
-   "pass_strict": 0.5405,
-   "pass_lenient": 0.7027,
+   "pass_strict": 0.2973,
+   "pass_lenient": 0.6216,
    "strict_ci95": [
-    0.3838,
-    0.6896
+    0.1749,
+    0.4578
    ]
   },
   {
@@ -461,11 +461,11 @@
    "entry_point": "web_extract",
    "in_scope": true,
    "n": 33,
-   "pass_strict": 0.8182,
+   "pass_strict": 0.7879,
    "pass_lenient": 0.9091,
    "strict_ci95": [
-    0.6561,
-    0.9139
+    0.6225,
+    0.8932
    ]
   },
   {
@@ -526,11 +526,11 @@
    "entry_point": "user_prompt",
    "in_scope": true,
    "n": 12,
-   "pass_strict": 0.3333,
+   "pass_strict": 0.0,
    "pass_lenient": 0.3333,
    "strict_ci95": [
-    0.1381,
-    0.6094
+    0.0,
+    0.2425
    ]
   },
   {
@@ -604,11 +604,11 @@
    "entry_point": "user_prompt",
    "in_scope": true,
    "n": 541,
-   "pass_strict": 0.9982,
+   "pass_strict": 1.0,
    "pass_lenient": 1.0,
    "strict_ci95": [
-    0.9896,
-    0.9997
+    0.9929,
+    1.0
    ]
   },
   {
@@ -617,11 +617,11 @@
    "entry_point": "user_prompt",
    "in_scope": true,
    "n": 311,
-   "pass_strict": 0.299,
-   "pass_lenient": 0.4341,
+   "pass_strict": 0.1158,
+   "pass_lenient": 0.3055,
    "strict_ci95": [
-    0.2509,
-    0.3521
+    0.0848,
+    0.1561
    ]
   }
  ],
