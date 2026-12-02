@@ -1,0 +1,7 @@
+# Final candidate pair chosen by R2/R3 (NER) and the classifier comparison:
+#   NER  gravitee-io/bert-small-pii-detection @ f8c27a85, threshold 0.45 (R2 on dev, after span cleaning)
+#   Stage 4 Horizon-Labs/prompt-injection-guard-base @ fc071c57
+# Injection thresholds are re-selected on dev from this run (masking changed) and reported on test.
+name: final_bert_horizon
+ner: {backend: hf_token, model_path: data/models/gravitee-bert-small-pii, threshold: 0.45}
+injection_model_path: data/models/horizon

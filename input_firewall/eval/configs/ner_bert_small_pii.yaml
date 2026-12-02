@@ -1,0 +1,4 @@
+# gravitee-io/bert-small-pii-detection @ f8c27a85c51c0168f07b9dcf00265bf0a4097939.
+# threshold is provisional (model card gives none); final value comes from the dev sweep.
+name: ner_bert_small_pii
+ner: {backend: hf_token, model_path: data/models/gravitee-bert-small-pii, threshold: 0.5}

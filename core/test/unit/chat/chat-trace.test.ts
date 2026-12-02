@@ -48,7 +48,7 @@ test('orchestrator trace reports policy stages and a successful simulation hash 
   assert.ok(events.some((event) => event.includes('integrity:Transaction 2 intent matched simulation:success')));
 });
 
-test('open trace subscription streams rows written outside the HTTP process', async (t) => {
+test('trace snapshots, local pushes and cross-process polling preserve redacted values', async (t) => {
   const config = testConfig({ APP_DB_PATH: path.join(tempDir(t), 'app.db') });
   initDatabase({ config, keyProvider: new StaticKeyProvider() });
   execute("INSERT INTO users (user_id, username, password_hash, created_at) VALUES ('alice', 'alice', 'hash', 1)");
@@ -56,8 +56,10 @@ test('open trace subscription streams rows written outside the HTTP process', as
   const turnId = '00000000-0000-4000-8000-000000000002';
   chatTrace.setEnabled('alice', true);
   chatTrace.start('alice', chatId, turnId);
+  const input = 'Send <Placeholder_Number1> ETH to <Placeholder_Public_address1>';
+  chatTrace.append('alice', chatId, turnId, { kind: 'model', label: 'Model input summary', status: 'running', input });
   const subscriptions = new Map<string, () => void>();
-  const messages: { type: string; event?: { label: string } }[] = [];
+  const messages: { type: string; event?: { label: string; input?: string; output?: string }; events?: { label: string; input?: string }[] }[] = [];
   const conn = {
     hasSubscription: (key: string) => subscriptions.has(key),
     subscriptionCount: () => subscriptions.size,
@@ -70,11 +72,14 @@ test('open trace subscription streams rows written outside the HTTP process', as
   try {
     await handler.handle({ conn, session: { userId: 'alice' } as Session,
       payload: { chatSessionId: chatId, turnId, after: 0 }, messageId: 'watch' });
+    assert.equal(messages.find((message) => message.type === 'chat.trace.snapshot')?.events?.find((event) => event.label === 'Model input summary')?.input, input);
+    chatTrace.append('alice', chatId, turnId, { kind: 'tool', label: 'resolve <PlaceholderContactName1>', status: 'success', output: '<Placeholder_Public_address1>' });
+    assert.equal(messages.find((message) => message.event?.label === 'resolve <PlaceholderContactName1>')?.event?.output, '<Placeholder_Public_address1>');
     // A separate process writes the same table but cannot call this process's in-memory listeners.
     execute('INSERT INTO chat_trace_events (user_id, chat_session_id, turn_id, kind, payload_json, created_at) VALUES (?, ?, ?, ?, ?, ?)',
-      ['alice', chatId, turnId, 'orchestrator_stage', JSON.stringify({ kind: 'orchestrator_stage', label: 'pre policy', status: 'success' }), Date.now()]);
+      ['alice', chatId, turnId, 'orchestrator_stage', JSON.stringify({ kind: 'orchestrator_stage', label: 'pre policy', status: 'success', input }), Date.now()]);
     await new Promise((resolve) => setTimeout(resolve, 380));
-    assert.ok(messages.some((message) => message.type === 'chat.trace' && message.event?.label === 'pre policy'));
+    assert.equal(messages.find((message) => message.type === 'chat.trace' && message.event?.label === 'pre policy')?.event?.input, input);
   } finally {
     for (const stop of subscriptions.values()) stop();
   }

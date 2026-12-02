@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import type { Auth } from '../../auth.js';
 import type { TransactionVisualizationRepository } from '../../repositories/transaction-visualization.repository.js';
-import { restoreTraceEvent, type ChatTraceEvent } from '../../chat/chat-trace.js';
+import type { ChatTraceEvent } from '../../chat/chat-trace.js';
 import { HttpError } from '../errors.js';
 import { authenticate } from '../middleware/authenticate.js';
 
@@ -18,8 +18,6 @@ export function transactionVisualizationRoutes(deps: {
   readonly visualization: TransactionVisualizationRepository;
   /** Advanced-mode trace of the turn that created a ticket (chatTrace.forTicket). */
   readonly trace?: { forTicketScoped(userId: string, ticketId: string): { chatSessionId: string; events: readonly ChatTraceEvent[] } | null };
-  /** Restores a chat's placeholders for its owner; events are returned as stored when absent. */
-  readonly rehydrate?: (scope: { userId: string; chatSessionId: string }) => (text: string) => string;
 }): Router {
   const router = Router();
   const user = authenticate(deps.auth, ['user']);
@@ -46,8 +44,7 @@ export function transactionVisualizationRoutes(deps: {
     res.set('Cache-Control', 'no-store');
     const userId = req.auth!.session.userId;
     const found = deps.trace?.forTicketScoped(userId, ticketId);
-    const restore = found && deps.rehydrate?.({ userId, chatSessionId: found.chatSessionId });
-    res.json({ events: found ? found.events.map((event) => (restore ? restoreTraceEvent(event, restore) : event)) : [] });
+    res.json({ events: found?.events ?? [] });
   });
   return router;
 }

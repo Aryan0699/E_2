@@ -397,6 +397,7 @@ Global augmentation of `Express.Request`: `id: string` (request-id middleware), 
 - `chat.workflow.subscribe/unsubscribe {chatSessionId}`: owner-checked subscription to the runtime's workflow updates (key `workflow:<chat>`, max 20 per socket → 429 `TOO_MANY_SUBSCRIPTIONS`). Replies and pushes `chat.workflow.update {chatSessionId, workflow|null}` (task text rehydrated).
 - `chat.settings.get/set {advancedMode}` → `chatTrace.enabled/setEnabled(userId)` (column `users.advanced_mode_enabled`) → `chat.settings.result`.
 - `chat.trace.subscribe {chatSessionId, turnId, after}`: owner-checked; pushes local trace events immediately and polls the DB every 300 ms for events written by the MCP child process (the orchestrator runs in another process). Max 20 per socket (this one throws a plain `Error`, so it surfaces as 500 `INTERNAL_ERROR`). If the turn published a ticket that is not terminal, it also watches that ticket and appends `execution` events. Replies `chat.trace.snapshot` (≤500 events after `after`).
+  Trace labels/input/output are sent as stored, without placeholder rehydration, for snapshots, live pushes and ticket trace REST responses. In particular, `Model input summary` retains the sanitized references; it remains a shortened preview rather than the full model payload. Normal chat replies/history and transaction details retain their separate owner-visible rehydration behavior.
 - `chat.cancel {chatSessionId, turnId?}` → `ChatService.cancel`.
 
 **[handlers/ticket.handlers.ts](../../core/src/http/ws/handlers/ticket.handlers.ts)**

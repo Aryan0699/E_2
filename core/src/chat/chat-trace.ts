@@ -111,16 +111,3 @@ export const chatTrace = {
     });
   },
 };
-
-/**
- * The event as its owner sees it: placeholders in the label, input and output replaced with real
- * values. Stored events keep their placeholders; only what is sent to the owner is restored.
- */
-export function restoreTraceEvent(event: ChatTraceEvent, restore: (text: string) => string): ChatTraceEvent {
-  return {
-    ...event,
-    label: restore(event.label),
-    ...(event.input === undefined ? {} : { input: restore(event.input) }),
-    ...(event.output === undefined ? {} : { output: restore(event.output) }),
-  };
-}

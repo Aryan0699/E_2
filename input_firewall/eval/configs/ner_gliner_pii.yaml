@@ -1,0 +1,7 @@
+# gravitee-io/gliner-pii-detection @ e6282f2fa32fa6098f64043c6afe0b53e9ae8db7, label set L1 (training labels).
+name: ner_gliner_pii
+ner:
+  backend: gliner
+  model_path: data/models/gravitee-gliner-pii
+  threshold: 0.5
+  labels: [name, first_name, last_name, email, phone_number, street_address, date_of_birth, iban, credit_card_number, api_key, password]

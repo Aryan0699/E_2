@@ -139,7 +139,6 @@ export function createApp(deps: AppDeps): Express {
   // The caller's transaction history, optionally filtered by ?sessionId, ?timestamp, ?limit.
   app.use('/chat/transactions', transactionVisualizationRoutes({
     auth: deps.auth, visualization: transactionVisualizationRepository, trace: chatTrace,
-    ...(deps.rehydrateChat ? { rehydrate: deps.rehydrateChat } : {}),
   }));
   app.use(
     '/chat/transactions',

@@ -1,0 +1,10 @@
+# Evaluation-only dependencies (NOT needed to run the firewall). Install on top of requirements.txt:
+#   .venv/bin/pip install -r requirements.txt -r requirements-eval.txt
+# Verified not to change any pinned runtime version (transformers 5.17.0, torch 2.15.0, tokenizers 0.23.3).
+gliner==0.2.30
+datasets==5.2.0
+scikit-learn==1.9.1
+pandas==3.1.2
+Faker==40.63.0
+matplotlib==3.11.2
+PyYAML>=6.0

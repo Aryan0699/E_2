@@ -85,7 +85,7 @@ class EntityReplacementStage:
             )
 
         try:
-            clean_spans = detect(canonical.clean_text, secret.clean_contacts if secret else ())
+            clean_spans = detect(canonical.scan_text, secret.clean_contacts if secret else ())
             decoded_spans: list[tuple[DecodedSegment, list[EntitySpan]]] = []
             source_regions: list[tuple[int, int]] = []
             ordered_identities: list[MappingIdentity] = []

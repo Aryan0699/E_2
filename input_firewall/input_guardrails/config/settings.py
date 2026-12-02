@@ -25,6 +25,14 @@ class Settings:
     ambiguous_person_threshold: float = 0.95
     ambiguous_names: tuple[str, ...] = ("mark", "grace", "will")
     ens_suffixes: tuple[str, ...] = ("eth",)
+    # Stage-3 NER backend: spacy (default, Presidio + nlp_model) | hf_token | gliner.
+    # person_threshold is the score cut-off for every mapped NER label.
+    ner_backend: str = "spacy"
+    ner_model_path: Path = ROOT / "data/models/gravitee-bert-small-pii"
+    ner_labels: tuple[str, ...] = ("name", "first_name", "last_name", "email", "phone_number",
+                                   "street_address", "date_of_birth", "iban", "credit_card_number",
+                                   "api_key", "password")
+    ner_window_overlap: int = 64
     contact_aliases: Mapping[str, Mapping[str, str]] = field(default_factory=dict, repr=False)
     database_path: Path = ROOT / "data/vault_v2.db"
     log_path: Path = ROOT / "logs/guardrails.jsonl"
@@ -60,8 +68,12 @@ class Settings:
                 raise ValueError("INVALID_CONFIGURATION")
             if item.type is str and (not isinstance(value, str) or not value.strip()):
                 raise ValueError("INVALID_CONFIGURATION")
-        for name in ("model_path", "database_path", "log_path"):
+        for name in ("model_path", "database_path", "log_path", "ner_model_path"):
             object.__setattr__(self, name, Path(getattr(self, name)))
+        if self.ner_backend not in {"spacy", "hf_token", "gliner"}:
+            raise ValueError("INVALID_NER_BACKEND")
+        if not self.ner_labels or any(not isinstance(x, str) or not x.strip() for x in self.ner_labels):
+            raise ValueError("INVALID_NER_LABELS")
         if self.device not in {"cpu", "cuda", "mps"}:
             raise ValueError("INVALID_MODEL_DEVICE")
         if self.model_overlap_tokens >= self.model_window_tokens - 2:
@@ -83,8 +95,21 @@ class Settings:
     def from_env(cls):
         """Read non-secret environment overrides; never read keys or .env files."""
         overrides = {}
-        for name in ("model_path", "database_path", "log_path", "device", "nlp_model"):
+        for name in ("model_path", "model_repository", "database_path", "log_path", "device", "nlp_model",
+                     "ner_backend", "ner_model_path"):
             value = os.environ.get("INPUT_GUARDRAILS_" + name.upper())
             if value is not None:
                 overrides[name] = Path(value) if name.endswith("_path") else value
+        labels = os.environ.get("INPUT_GUARDRAILS_NER_LABELS")
+        if labels is not None:
+            overrides["ner_labels"] = tuple(x.strip() for x in labels.split(",") if x.strip())
+        threshold = os.environ.get("INPUT_GUARDRAILS_NER_THRESHOLD")
+        if threshold is not None:
+            value = float(threshold)
+            overrides["person_threshold"] = value
+            # The stricter threshold for ambiguous first names must never fall below the base one.
+            overrides["ambiguous_person_threshold"] = max(value, cls.ambiguous_person_threshold)
+        ambiguous = os.environ.get("INPUT_GUARDRAILS_NER_AMBIGUOUS_THRESHOLD")
+        if ambiguous is not None:
+            overrides["ambiguous_person_threshold"] = float(ambiguous)
         return cls(**overrides)

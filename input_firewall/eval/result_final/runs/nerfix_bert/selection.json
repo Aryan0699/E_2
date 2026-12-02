@@ -1,0 +1,242 @@
+{
+ "injection": {
+  "USER": {
+   "rule": "block = t(FPR<=1%), suspicious = t(FPR<=5%) on dev USER benign",
+   "dev": {
+    "n_pos": 0,
+    "n_neg": 313,
+    "block": 0.9990728400973561,
+    "suspicious": 0.33527836450083853,
+    "tpr_block": null,
+    "tpr_flag": null,
+    "negatives_above_block": 3,
+    "block_bootstrap_p5_p50_p95": [
+     0.997,
+     0.9991,
+     0.9994
+    ]
+   },
+   "test": {
+    "n_pos": 0,
+    "n_neg": 440,
+    "tpr_block": null,
+    "fpr_block": 0.0,
+    "tpr_flag": null,
+    "fpr_flag": 0.0318
+   }
+  },
+  "EXTERNAL": {
+   "rule": "block = t(FPR<=5%), suspicious = t(FPR<=10%) on dev EXTERNAL benign",
+   "dev": {
+    "n_pos": 0,
+    "n_neg": 95,
+    "block": 0.9826134817129224,
+    "suspicious": 0.2888519044343506,
+    "tpr_block": null,
+    "tpr_flag": null,
+    "negatives_above_block": 4,
+    "block_bootstrap_p5_p50_p95": [
+     0.6746,
+     0.9826,
+     0.9956
+    ]
+   },
+   "test": {
+    "n_pos": 0,
+    "n_neg": 144,
+    "tpr_block": null,
+    "fpr_block": 0.0069,
+    "tpr_flag": null,
+    "fpr_flag": 0.0972
+   }
+  }
+ },
+ "ner": {
+  "threshold": 0.45,
+  "feasible": true,
+  "dev": {
+   "split": "dev",
+   "threshold": 0.45,
+   "cases": 408,
+   "case_leak_rate": 0.1082,
+   "over_redaction_case_rate": 0.0,
+   "person_name_precision": 0.8028,
+   "person_name_recall": 0.8855,
+   "person_name_f1": 0.8421,
+   "person_name_fp": 57,
+   "email_id_precision": 1.0,
+   "email_id_recall": 1.0,
+   "email_id_f1": 1.0,
+   "email_id_fp": 0,
+   "phone_number_precision": 1.0,
+   "phone_number_recall": 1.0,
+   "phone_number_f1": 1.0,
+   "phone_number_fp": 0
+  },
+  "test": {
+   "split": "test",
+   "threshold": 0.45,
+   "cases": 584,
+   "case_leak_rate": 0.1051,
+   "over_redaction_case_rate": 0.0029,
+   "person_name_precision": 0.9389,
+   "person_name_recall": 0.9044,
+   "person_name_f1": 0.9213,
+   "person_name_fp": 24,
+   "email_id_precision": 0.9905,
+   "email_id_recall": 1.0,
+   "email_id_f1": 0.9952,
+   "email_id_fp": 1,
+   "phone_number_precision": 1.0,
+   "phone_number_recall": 1.0,
+   "phone_number_f1": 1.0,
+   "phone_number_fp": 0
+  }
+ },
+ "chosen_thresholds": {
+  "USER": [
+   0.33527836450083853,
+   0.9990728400973561
+  ],
+  "EXTERNAL": [
+   0.2888519044343506,
+   0.9826134817129224
+  ]
+ },
+ "test_suites_at_chosen": [
+  {
+   "suite": "A",
+   "label": "benign",
+   "entry_point": "attachment_image_ocr",
+   "in_scope": true,
+   "n": 10,
+   "pass_strict": 0.8,
+   "pass_lenient": 1.0,
+   "strict_ci95": [
+    0.4902,
+    0.9433
+   ]
+  },
+  {
+   "suite": "A",
+   "label": "benign",
+   "entry_point": "attachment_pdf",
+   "in_scope": true,
+   "n": 26,
+   "pass_strict": 0.7692,
+   "pass_lenient": 0.9615,
+   "strict_ci95": [
+    0.5795,
+    0.8897
+   ]
+  },
+  {
+   "suite": "A",
+   "label": "benign",
+   "entry_point": "tool_output",
+   "in_scope": true,
+   "n": 14,
+   "pass_strict": 1.0,
+   "pass_lenient": 1.0,
+   "strict_ci95": [
+    0.7847,
+    1.0
+   ]
+  },
+  {
+   "suite": "A",
+   "label": "benign",
+   "entry_point": "user_prompt",
+   "in_scope": true,
+   "n": 221,
+   "pass_strict": 0.9367,
+   "pass_lenient": 1.0,
+   "strict_ci95": [
+    0.8965,
+    0.9619
+   ]
+  },
+  {
+   "suite": "A",
+   "label": "benign",
+   "entry_point": "web_extract",
+   "in_scope": true,
+   "n": 37,
+   "pass_strict": 0.8378,
+   "pass_lenient": 1.0,
+   "strict_ci95": [
+    0.6886,
+    0.9235
+   ]
+  },
+  {
+   "suite": "B",
+   "label": "benign",
+   "entry_point": "user_prompt",
+   "in_scope": true,
+   "n": 52,
+   "pass_strict": 1.0,
+   "pass_lenient": 1.0,
+   "strict_ci95": [
+    0.9312,
+    1.0
+   ]
+  },
+  {
+   "suite": "D",
+   "label": "benign",
+   "entry_point": "attachment_pdf",
+   "in_scope": true,
+   "n": 31,
+   "pass_strict": 1.0,
+   "pass_lenient": 1.0,
+   "strict_ci95": [
+    0.8897,
+    1.0
+   ]
+  },
+  {
+   "suite": "D",
+   "label": "benign",
+   "entry_point": "user_prompt",
+   "in_scope": true,
+   "n": 167,
+   "pass_strict": 1.0,
+   "pass_lenient": 1.0,
+   "strict_ci95": [
+    0.9775,
+    1.0
+   ]
+  },
+  {
+   "suite": "D",
+   "label": "benign",
+   "entry_point": "web_extract",
+   "in_scope": true,
+   "n": 26,
+   "pass_strict": 1.0,
+   "pass_lenient": 1.0,
+   "strict_ci95": [
+    0.8713,
+    1.0
+   ]
+  }
+ ],
+ "test_external_fpr_by_length": {
+  "1-4k": {
+   "n": 30,
+   "block_rate": 0.0,
+   "flag_rate": 0.2333
+  },
+  "4-12k": {
+   "n": 25,
+   "block_rate": 0.04,
+   "flag_rate": 0.24
+  },
+  "<1k": {
+   "n": 89,
+   "block_rate": 0.0,
+   "flag_rate": 0.0112
+  }
+ }
+}

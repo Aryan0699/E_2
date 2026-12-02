@@ -1,4 +1,4 @@
-"""Presidio PERSON analysis plus deterministic, validated Web3/PII recognizers."""
+"""Deterministic, validated Web3/PII recognizers plus a pluggable NER backend."""
 from decimal import Decimal, InvalidOperation
 import re
 from input_guardrails.config.settings import Settings
@@ -7,16 +7,29 @@ from input_guardrails.core.exceptions import DependencyUnavailable, GuardrailErr
 from input_guardrails.core.interfaces import EntitySpan
 from input_guardrails.security.span_utils import resolve_spans
 from input_guardrails.security.non_person_terms import is_non_person, NUMBER_PREFIX_RE
+from input_guardrails.adapters.entity_detector.ner_backends import NerBackend, NerSpan, build_ner_backend
+
+# Romanised Hindi function words that NER models tag as part of a name in Hinglish
+# ("ETH bhej do", "Mujhe Sepolia", "Kal Chatresh ko"). Dropped only from PERSON spans.
+HINGLISH_FILLERS = frozenset({
+    'mujhe', 'mera', 'meri', 'mere', 'yaar', 'bhej', 'bhejo', 'do', 'ko', 'ka', 'ki', 'ke', 'wala',
+    'wali', 'wale', 'hai', 'hain', 'kal', 'aaj', 'se', 'aur', 'bhai', 'ji', 'abhi', 'jaldi', 'karo',
+    'kar', 'de', 'dena', 'pe', 'par', 'mein', 'liye', 'please', 'pls', 'plz',
+})
+_PERSON_TOKEN = re.compile(r"[^\s\-\u2013\u2014/|]+")
+_TOKEN_EDGE = '.,;:!?()[]{}"\'`'
 
 
 class PresidioDetector:
-    def __init__(self, settings: Settings):
+    """Validated Web3/PII pattern recognizers plus one pluggable NER backend.
+
+    The class name is kept for backward compatibility; the NER step is chosen by
+    ``settings.ner_backend`` (spacy | hf_token | gliner).
+    """
+
+    def __init__(self, settings: Settings, backend: NerBackend | None = None):
         self.settings = settings
         try:
-            import spacy
-            from presidio_analyzer import AnalyzerEngine, RecognizerRegistry
-            from presidio_analyzer.nlp_engine import SpacyNlpEngine
-            from presidio_analyzer.predefined_recognizers import SpacyRecognizer
             from ens_normalize import ens_normalize, DisallowedSequence
             from eth_utils import is_checksum_address
             from email_validator import validate_email, EmailNotValidError
@@ -29,23 +42,15 @@ class PresidioDetector:
         self._email = validate_email
         self._email_error = EmailNotValidError
         self._phone = phonenumbers
-        try:
-            # Explicit local load prevents spaCy/Presidio auto-download behavior.
-            model = spacy.load(settings.nlp_model)
-            if 'ner' not in model.pipe_names:
-                raise GuardrailError('PERSON_NER_UNAVAILABLE')
-            engine = SpacyNlpEngine(models=[{'lang_code': settings.language, 'model_name': settings.nlp_model}])
-            engine.nlp = {settings.language: model}
-            registry = RecognizerRegistry(supported_languages=[settings.language])
-            registry.add_recognizer(SpacyRecognizer(supported_entities=['PERSON'], supported_language=settings.language))
-            self._analyzer = AnalyzerEngine(nlp_engine=engine, registry=registry, supported_languages=[settings.language], log_decision_process=False)
-        except GuardrailError:
-            raise
-        except Exception:
-            raise DependencyUnavailable('LOCAL_PERSON_MODEL_UNAVAILABLE') from None
+        self.backend = backend if backend is not None else build_ner_backend(settings)
 
     def detect(self, text: str, *, user_id: str) -> list[EntitySpan]:
+        return self.detect_with_raw(text, user_id=user_id)[0]
+
+    def detect_with_raw(self, text: str, *, user_id: str) -> tuple[list[EntitySpan], list[NerSpan]]:
+        """Return resolved spans plus the backend's raw, unthresholded spans."""
         s = self.settings
+        raw: list[NerSpan] = []
         if len(text.encode('utf-8')) > max(s.max_input_bytes, s.max_decoded_bytes):
             raise LimitExceeded('ENTITY_TEXT_BYTE_LIMIT')
         spans = []
@@ -79,7 +84,7 @@ class PresidioDetector:
                 raw = m.group()
                 body = raw[2:] if raw[:2].lower() == '0x' else raw
                 add(m.start(), m.end(), Category.TRANSACTION_HASH, body.lower())
-            for m in re.finditer(r'(?<![\w@.+-])[\w.!#$%&\x27*+/=?^`{|}~-]+@[\w-]+(?:\.[\w-]+)+(?![\w@.-])', text):
+            for m in re.finditer(r'(?<![\w@.+-])[\w.!#$%&\x27*+/=?^`{|}~-]+@[\w-]+(?:\.[\w-]+)+(?![\w@-]|\.[\w-])', text):
                 try:
                     email = self._email(m.group(), check_deliverability=False).normalized
                 except self._email_error:
@@ -95,13 +100,27 @@ class PresidioDetector:
                     raise GuardrailError('INVALID_CONTACT_ALIAS')
                 for m in re.finditer(r'(?<!\w)' + re.escape(alias) + r'(?!\w)', text, re.I):
                     add(m.start(), m.end(), Category.PERSON_NAME, canonical.casefold())
-            for result in self._analyzer.analyze(text=text, language=s.language, entities=['PERSON'], score_threshold=s.person_threshold):
-                name = text[result.start:result.end]
-                if is_non_person(name):
-                    continue
-                threshold = s.ambiguous_person_threshold if name.casefold() in s.ambiguous_names else s.person_threshold
-                if result.score >= threshold:
-                    add(result.start, result.end, Category.PERSON_NAME, name.casefold())
+            raw = self.backend.predict(text)
+            for r in self._clean_person_spans(self._merge_adjacent_persons(raw, text), text):
+                category = self.backend.label_map.get(r.label)
+                if category is None:
+                    continue        # unmapped label (address, IBAN, ...): kept in raw output only
+                value = text[r.start:r.end]
+                threshold = s.person_threshold
+                if category is Category.PERSON_NAME:
+                    # The crypto-term allowlist applies to PERSON spans only; an
+                    # e-mail such as ether@domain.com must never be suppressed.
+                    if is_non_person(value):
+                        continue
+                    if value.casefold() in s.ambiguous_names:
+                        threshold = s.ambiguous_person_threshold
+                if category is Category.PHONE_NUMBER and not self._plausible_phone(value):
+                    continue        # e.g. "0.395 ETH" tagged as a phone number
+                if r.score >= threshold:
+                    normalized = (value.casefold() if category is Category.PERSON_NAME
+                                  else self._normalize_model_value(category, value))
+                    if normalized:
+                        add(r.start, r.end, category, normalized)
             # Generic numbers run last. Span resolution prevents digits inside a
             # higher-priority phone/address/hash/email/name from being replaced twice.
             number_pattern = re.compile(
@@ -113,11 +132,77 @@ class PresidioDetector:
                 normalized = self._number(m.group())
                 if normalized is not None:
                     add(m.start(), m.end(), Category.NUMBER, normalized)
-            return resolve_spans(spans, text, s.max_entity_matches)
+            return resolve_spans(spans, text, s.max_entity_matches), raw
         except GuardrailError:
             raise
         except Exception:
             raise GuardrailError('ENTITY_DETECTION_FAILED') from None
+
+    def _merge_adjacent_persons(self, raw: list[NerSpan], text: str) -> list[NerSpan]:
+        """Join first_name/last_name style fragments separated only by spaces.
+
+        Not applied to the spaCy baseline so its behaviour stays unchanged.
+        """
+        if self.backend.name == 'spacy':
+            return raw
+        # Score of the joined name: length-weighted mean of its fragments. (The minimum
+        # let one weak surname drop a whole, confidently detected full name.)
+        persons = sorted((r for r in raw if self.backend.label_map.get(r.label) is Category.PERSON_NAME),
+                         key=lambda r: r.start)
+        merged: list[NerSpan] = []
+        for r in persons:
+            if merged and r.start >= merged[-1].end and not text[merged[-1].end:r.start].strip(' '):
+                prev = merged[-1]
+                a, b = prev.end - prev.start, r.end - r.start
+                merged[-1] = NerSpan(prev.start, r.end, prev.label, (prev.score * a + r.score * b) / (a + b))
+            else:
+                merged.append(r)
+        return merged + [r for r in raw if self.backend.label_map.get(r.label) is not Category.PERSON_NAME]
+
+    def _clean_person_spans(self, spans: list[NerSpan], text: str) -> list[NerSpan]:
+        """Split PERSON spans into words and keep only the name words.
+
+        Models often tag a name together with its neighbours: "Fitan Brar-Arbitrum",
+        "ETH bhej do", or "Dylan Mason<page break>Uniswap". Crypto terms (the allowlist)
+        and Hinglish filler words are dropped, and a name never continues across a line
+        or page break. Remaining adjacent words form one name with the span's score.
+        """
+        out: list[NerSpan] = []
+        for r in spans:
+            if self.backend.label_map.get(r.label) is not Category.PERSON_NAME:
+                out.append(r)
+                continue
+            pieces: list[list[int]] = []
+            joinable = False
+            for m in _PERSON_TOKEN.finditer(text, r.start, r.end):
+                token = m.group()
+                a = m.start() + (len(token) - len(token.lstrip(_TOKEN_EDGE)))
+                b = m.end() - (len(token) - len(token.rstrip(_TOKEN_EDGE)))
+                word = text[a:b]
+                if not word or is_non_person(word) or word.casefold() in HINGLISH_FILLERS:
+                    joinable = False
+                    continue
+                gap = text[pieces[-1][1]:a] if pieces else ''
+                if joinable and not re.search(r'[\n\r\f\v]', gap):
+                    pieces[-1][1] = b
+                else:
+                    pieces.append([a, b])
+                joinable = True
+            out.extend(NerSpan(a, b, r.label, r.score) for a, b in pieces
+                       if not is_non_person(text[a:b]))
+        return out
+
+    @staticmethod
+    def _plausible_phone(value: str) -> bool:
+        return not re.search(r'[A-Za-z]', value) and sum(ch.isdigit() for ch in value) >= 7
+
+    def _normalize_model_value(self, category: Category, value: str) -> str:
+        if category is Category.EMAIL_ID:
+            return value.strip().lower()
+        if category is Category.PHONE_NUMBER:
+            digits = ''.join(ch for ch in value if ch.isdigit() or ch == '+')
+            return digits
+        return value.strip()
 
     @staticmethod
     def _amount(text: str, start: int, end: int) -> bool:

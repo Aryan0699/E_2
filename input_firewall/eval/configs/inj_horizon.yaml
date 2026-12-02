@@ -1,0 +1,4 @@
+# Stage-4 alternative: Horizon-Labs/prompt-injection-guard-base (already shipped in data/models, unused)
+name: inj_horizon
+ner: {backend: spacy, threshold: 0.85}
+injection_model_path: data/models/horizon

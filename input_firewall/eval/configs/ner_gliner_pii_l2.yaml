@@ -1,0 +1,7 @@
+# Same GLiNER model, label set L2 (minimal natural-language prompts) - label prompt is a variable.
+name: ner_gliner_pii_l2
+ner:
+  backend: gliner
+  model_path: data/models/gravitee-gliner-pii
+  threshold: 0.5
+  labels: [person, email, phone number]

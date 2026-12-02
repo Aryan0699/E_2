@@ -181,6 +181,10 @@ def _build_pipeline(settings: Settings, worker: WorkerSettings, channel: StdioCh
     try:
         classifier = step('injection_classifier', lambda: PromptGuardClassifier(settings))
         detector = step('entity_detector', lambda: PresidioDetector(settings))
+        from input_guardrails.adapters.entity_detector.ner_backends import fingerprint
+        ner_info = fingerprint(detector.backend, settings)
+        components['entity_detector'].update(ner_info)
+        _log(logging.INFO, 'ner model loaded', **ner_info)
         audit = step('audit_logger', lambda: AuditLogger(settings))
         vault = step('vault', lambda: IpcVault(
             channel, timeout_seconds=worker.vault_rpc_timeout_seconds))

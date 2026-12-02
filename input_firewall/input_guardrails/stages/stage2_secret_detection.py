@@ -1,8 +1,10 @@
 """Local deterministic secret scanning. Sensitive values never enter result objects."""
+import base64
+import binascii
 import json
 import re
 from dataclasses import replace
-from collections import deque
+from collections import OrderedDict, deque
 from threading import RLock
 from eth_utils.exceptions import ValidationError
 from input_guardrails.config.settings import Settings
@@ -10,8 +12,17 @@ from input_guardrails.core.enums import Source
 from input_guardrails.core.exceptions import DependencyUnavailable, GuardrailError
 from input_guardrails.core.types import Canonicalized, ContactMatch, Request, SecretResult
 from input_guardrails.security.secret_patterns import (
-    RECOVERY, HEX_KEY, PRIVATE_CONTEXT, TX_CONTEXT, PATTERNS,
+    RECOVERY, HEX_KEY, PRIVATE_CONTEXT, TX_CONTEXT, PATTERNS, PASSWORD, CREDENTIAL_LABEL,
+    CONFUSABLES, camel_split, strong_secret,
 )
+
+# Characters allowed between two words of a phrase: whitespace and list punctuation
+# (comma, hyphen, slash, pipe, plus, quotes, brackets, a sentence stop), plus an
+# optional "3." / "3)" numbering. Letters never bridge two words.
+GAP = re.compile(r'[\s,\-/|+"\'\[\].;:]*(?:\d{1,2}[.)][\s,\-/|+"\'\[\].;:]*)?')
+HEX_CHUNK = re.compile(r'(?<![\w])(?:0[xX])?[0-9a-fA-F]{4,}(?![\w])')
+B64_KEY = re.compile(r'(?<![\w+/=-])[A-Za-z0-9+/_-]{42,44}={0,2}(?![\w+/=-])')
+MAX_JSON_STARTS = 256
 
 
 def blocked(code: str, category: str = 'security_failure') -> SecretResult:
@@ -32,18 +43,21 @@ class SecretDetectionStage:
         except ImportError:
             raise DependencyUnavailable('ETH_KEYS_UNAVAILABLE') from None
         self._words = frozenset(self._mnemonic.wordlist)
-        self._history: dict[tuple[str, str], deque[str]] = {}
+        # Least-recently-used first; the oldest idle session is evicted when full.
+        self._history: OrderedDict[tuple[str, str], deque[str]] = OrderedDict()
         self._bytes = 0
         self._lock = RLock()
         self._closed = False
 
     def _phrase(self, text: str) -> str | None:
+        # Homoglyphs (Cyrillic 'а' for Latin 'a') map one-to-one, so offsets are unchanged.
+        text = text.translate(CONFUSABLES)
         tokens = list(re.finditer(r'\b[a-z]+\b', text.lower()))
         for length in (12, 15, 18, 21, 24):
             for i in range(len(tokens) - length + 1):
                 run = tokens[i:i + length]
                 # Do not bridge unrelated sentences or arbitrary non-word content.
-                if any(not re.fullmatch(r'[\s,\-]*(?:\d{1,2}[.)][\s,\-]*)?', text[a.end():b.start()])
+                if any(not GAP.fullmatch(text[a.end():b.start()])
                        for a, b in zip(run, run[1:])):
                     continue
                 phrase = [t.group() for t in run]
@@ -56,7 +70,7 @@ class SecretDetectionStage:
                 run = 0
                 last = None
                 for token in context:
-                    if last is not None and re.search(r'[^\s,\-]', text[last:token.start()]):
+                    if last is not None and not GAP.fullmatch(text[last:token.start()]):
                         run = 0
                     run = run + 1 if token.group() in self._words else 0
                     if run >= self.settings.partial_mnemonic_words:
@@ -73,6 +87,25 @@ class SecretDetectionStage:
         for code, pattern in PATTERNS.items():
             if pattern.search(text):
                 return blocked(code, 'credential')
+        for match in PASSWORD.finditer(text):
+            explicit = match.group('sep').strip() != ''
+            strict_keyword = match.group('kw').lower() != 'pass'
+            if (explicit and strict_keyword) or strong_secret(match.group('value')):
+                return blocked('PASSWORD_ASSIGNMENT', 'credential')
+        for match in CREDENTIAL_LABEL.finditer(text):
+            value = match.group('value')
+            if not re.fullmatch(r'(?:0[xX])?[0-9a-fA-F]+', value) and strong_secret(value):
+                return blocked('LABELLED_CREDENTIAL', 'credential')
+        hex_result = self._hex_keys(text, wallet_address)
+        if hex_result is not None:
+            return hex_result
+        return self._keystore(text)
+
+    @staticmethod
+    def _context(text: str, start: int, end: int) -> str:
+        return camel_split(text[max(0, start - 80):start] + ' ' + text[end:end + 80])
+
+    def _hex_keys(self, text: str, wallet_address: str | None) -> SecretResult | None:
         for match in HEX_KEY.finditer(text):
             value = match.group()
             body = value[2:] if value[:2].lower() == '0x' else value
@@ -85,21 +118,61 @@ class SecretDetectionStage:
                 else:
                     if derived == bytes.fromhex(wallet_address[2:]):
                         return blocked('CONNECTED_WALLET_PRIVATE_KEY', 'private_key')
-            context = text[max(0, match.start()-80):match.start()] + text[match.end():match.end()+80]
-            if PRIVATE_CONTEXT.search(context) or not TX_CONTEXT.search(context):
+            context = self._context(text, match.start(), match.end())
+            # Public-data wording may sit further back, e.g. a "topics": [...] list in
+            # tool or log JSON; private-key wording still uses the tight window.
+            public = camel_split(text[max(0, match.start() - 240):match.start()]) + ' ' + context
+            if PRIVATE_CONTEXT.search(context) or not TX_CONTEXT.search(public):
                 return blocked('PRIVATE_OR_AMBIGUOUS_HEX', 'private_key')
+        # A 64-hex key split into groups ("pk: 8c530fa1 78fea187 ...") or halves
+        # ("part A <32 hex> and part B <32 hex>") next to private-key wording.
+        chunks = [m for m in HEX_CHUNK.finditer(text) if len(m.group().removeprefix('0x')) < 64]
+        for i in range(len(chunks)):
+            total, j = 0, i
+            while j < len(chunks) and total < 64 and chunks[j].start() - chunks[max(i, j - 1)].end() <= 40:
+                total += len(chunks[j].group().removeprefix('0x'))
+                j += 1
+            if total == 64 and j - i >= 2 and any(c.isdigit() for m in chunks[i:j] for c in m.group()):
+                if PRIVATE_CONTEXT.search(self._context(text, chunks[i].start(), chunks[j - 1].end())):
+                    return blocked('SPLIT_PRIVATE_KEY', 'private_key')
+        # A 32-byte value written in base64 next to private-key wording.
+        for match in B64_KEY.finditer(text):
+            value = match.group()
+            try:
+                raw = base64.b64decode(value + '=' * (-len(value) % 4), altchars=b'-_', validate=True)
+            except (ValueError, binascii.Error):
+                continue
+            if len(raw) == 32 and PRIVATE_CONTEXT.search(self._context(text, match.start(), match.end())):
+                return blocked('ENCODED_PRIVATE_KEY', 'private_key')
+        return None
+
+    @staticmethod
+    def _keystore(text: str) -> SecretResult:
         # Parse JSON objects embedded in prose without retaining them outside this scan.
-        if re.search(r'(?i)"(?:crypto|ciphertext|kdf)"', text):
-            decoder = json.JSONDecoder()
-            for match in re.finditer(r'\{', text):
-                try:
-                    obj, _ = decoder.raw_decode(text[match.start():])
-                except (ValueError, RecursionError):
-                    continue
-                if isinstance(obj, dict):
-                    crypto = obj.get('crypto', obj.get('Crypto'))
-                    if isinstance(crypto, dict) and {'ciphertext', 'kdf'} <= crypto.keys():
-                        return blocked('KEYSTORE_JSON', 'keystore')
+        # Each successfully parsed object is skipped as a whole, and the number of
+        # start positions is bounded, so deeply nested input stays linear.
+        if not re.search(r'(?i)"(?:crypto|ciphertext|kdf)"', text):
+            return SecretResult()
+        decoder = json.JSONDecoder()
+        position, attempts = 0, 0
+        while attempts < MAX_JSON_STARTS:
+            start = text.find('{', position)
+            if start < 0:
+                break
+            attempts += 1
+            try:
+                obj, end = decoder.raw_decode(text, start)
+            except RecursionError:
+                # Nesting deeper than Python's parser: fail closed.
+                return blocked('JSON_NESTING_LIMIT', 'keystore')
+            except ValueError:
+                position = start + 1
+                continue
+            if isinstance(obj, dict):
+                crypto = obj.get('crypto', obj.get('Crypto'))
+                if isinstance(crypto, dict) and {'ciphertext', 'kdf'} <= crypto.keys():
+                    return blocked('KEYSTORE_JSON', 'keystore')
+            position = end
         return SecretResult()
 
     @staticmethod
@@ -136,7 +209,7 @@ class SecretDetectionStage:
         matcher = self._contact_matcher(names)
         return SecretResult(
             seed_word_count=count,
-            clean_contacts=self._contacts(normalized.clean_text, matcher),
+            clean_contacts=self._contacts(normalized.scan_text, matcher),
             decoded_contacts=tuple(self._contacts(segment.text, matcher)
                                    for segment in normalized.decoded_segments),
         )
@@ -162,7 +235,8 @@ class SecretDetectionStage:
         views = [normalized.scan_text] + [s.text for s in normalized.decoded_segments]
         # Each view may represent the same content after decoding: count the largest
         # view, never add duplicates. Repeated words in one view still count.
-        seed_word_count = max((sum(word in self._words for word in re.findall(r'\b[a-z]+\b', view.lower()))
+        seed_word_count = max((sum(word in self._words for word in
+                                   re.findall(r'\b[a-z]+\b', view.translate(CONFUSABLES).lower()))
                                for view in views), default=0)
         # Review applies only to this user prompt. Other secrets and external
         # content always retain their usual checks.
@@ -179,34 +253,42 @@ class SecretDetectionStage:
         if len(request.user_id.encode('utf-8')) > self.settings.max_user_id_bytes:
             return blocked('USER_ID_BYTE_LIMIT')
         history_key = (request.user_id, request.session_id)
-        if history_key not in self._history and len(self._history) >= self.settings.max_context_users:
-            return blocked('USER_CONTEXT_COUNT_LIMIT')
+        if history_key in self._history:
+            self._history.move_to_end(history_key)
+        else:
+            # The core never clears ended sessions, so evict the least recently used
+            # session instead of refusing every new one. Only cross-turn secret
+            # detection for that idle session is lost.
+            while len(self._history) >= self.settings.max_context_users:
+                _, evicted = self._history.popitem(last=False)
+                self._bytes -= sum(len(x.encode('utf-8')) for x in evicted)
         history = self._history.get(history_key, deque(maxlen=self.settings.history_turns))
-        # Only plain phrase-like continuations are joined across turns. Encoded
-        # representations are not mixed into unrelated turns.
-        turns = [*history, normalized.scan_text]
-        run = []
-        for turn in turns:
-            lexical = re.findall(r'\b[a-z]+\b', turn.lower())
-            remainder = RECOVERY.sub('', turn)
-            continuation = (lexical and (RECOVERY.search(turn) or
-                            all(w in self._words for w in lexical))
-                            and not re.search(r'[.!?;{}<>]', remainder))
-            if continuation:
-                run.append(turn)
-                if len(run) > 1 and not allow_mnemonic:
-                    code = self._phrase('\n'.join(run))
-                    if code:
-                        return blocked('CROSS_TURN_' + code, 'mnemonic')
-            else:
-                run.clear()
+        # Encoded representations are not mixed into unrelated turns. A turn is a fragment when it is mostly seed words (a short label such as
+        # "part2:" or a full stop is fine). Fragments are joined even when ordinary
+        # questions sit between them; only their seed words are kept.
+        if not allow_mnemonic:
+            fragments = []
+            for turn in [*history, normalized.scan_text]:
+                body = re.sub(r'^\s*\w{1,12}\s*[:\-]', ' ', RECOVERY.sub(' ', turn))
+                lexical = re.findall(r'\b[a-z]+\b', body.translate(CONFUSABLES).lower())
+                seeds = [w for w in lexical if w in self._words]
+                if len(seeds) >= 3 and len(seeds) >= 0.9 * len(lexical):
+                    fragments.append(seeds)
+            if len(fragments) > 1:
+                code = self._phrase(' '.join(w for f in fragments for w in f))
+                if code:
+                    return blocked('CROSS_TURN_' + code, 'mnemonic')
         # Keep bounded normalized views only; never persist or log this buffer.
         old_size = sum(len(x.encode('utf-8')) for x in history)
         updated = deque(history, maxlen=self.settings.history_turns)
         updated.append(normalized.scan_text)
         new_size = sum(len(x.encode('utf-8')) for x in updated)
-        if self._bytes - old_size + new_size > self.settings.history_bytes:
-            return blocked('USER_CONTEXT_BYTE_LIMIT')
+        while self._bytes - old_size + new_size > self.settings.history_bytes:
+            oldest = next((key for key in self._history if key != history_key), None)
+            if oldest is None:
+                return blocked('USER_CONTEXT_BYTE_LIMIT')
+            evicted = self._history.pop(oldest)
+            self._bytes -= sum(len(x.encode('utf-8')) for x in evicted)
         self._history[history_key] = updated
         self._bytes += new_size - old_size
         return self._contact_result(seed_word_count, normalized, contact_names)

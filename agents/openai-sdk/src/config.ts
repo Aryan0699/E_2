@@ -63,9 +63,9 @@ const EnvSchema = z.object({
   PLANNER_MAX_STEPS: z.coerce.number().int().min(1).max(20).default(6),
 
   // A run waiting for the user's answer expires after this long (checked on the next message).
-  CLARIFY_TTL_MS: z.coerce.number().int().min(10_000).default(180_000),
+  CLARIFY_TTL_MS: z.coerce.number().int().min(10_000).default(300_000),
   // Distinct questions one run may ask before it is cancelled.
-  CLARIFY_MAX_QUESTIONS: z.coerce.number().int().min(1).max(5).default(2),
+  CLARIFY_MAX_QUESTIONS: z.coerce.number().int().min(1).max(10).default(2),
 });
 
 export interface AppConfig {

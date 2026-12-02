@@ -1,0 +1,3 @@
+# Current production pipeline: spaCy en_core_web_sm PERSON @0.85, Prompt Guard 2 86M.
+name: baseline_spacy
+ner: {backend: spacy, threshold: 0.85}

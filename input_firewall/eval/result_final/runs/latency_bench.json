@@ -1,0 +1,92 @@
+{
+  "config": "final_bert_horizon",
+  "ner_backend": "hf_token",
+  "classifier": "Horizon-Labs/prompt-injection-guard-base",
+  "cpu_threads": 4,
+  "load_seconds": {
+    "ner": 8.01,
+    "classifier": 16.38
+  },
+  "buckets": {
+    "USER <1 KB": {
+      "n": 40,
+      "total_p50": 215.5,
+      "total_p95": 342.5,
+      "total_max": 491.0,
+      "ner_p50": 30.5,
+      "ner_p95": 92.0,
+      "cls_p50": 167.9,
+      "cls_p95": 259.0
+    },
+    "USER 1-4 KB": {
+      "n": 40,
+      "total_p50": 4.0,
+      "total_p95": 10.8,
+      "total_max": 10.9,
+      "ner_p50": 0.0,
+      "ner_p95": 0.0,
+      "cls_p50": 0.0,
+      "cls_p95": 0.0
+    },
+    "USER 4-12 KB": {
+      "n": 26,
+      "total_p50": 6.9,
+      "total_p95": 12.4,
+      "total_max": 18.5,
+      "ner_p50": 0.0,
+      "ner_p95": 0.0,
+      "cls_p50": 0.0,
+      "cls_p95": 0.0
+    },
+    "USER >12 KB": {
+      "n": 1,
+      "total_p50": 17.5,
+      "total_p95": 17.5,
+      "total_max": 17.5,
+      "ner_p50": 0.0,
+      "ner_p95": 0.0,
+      "cls_p50": 0.0,
+      "cls_p95": 0.0
+    },
+    "EXTERNAL <1 KB": {
+      "n": 40,
+      "total_p50": 393.0,
+      "total_p95": 840.0,
+      "total_max": 1232.4,
+      "ner_p50": 75.8,
+      "ner_p95": 158.9,
+      "cls_p50": 295.7,
+      "cls_p95": 668.5
+    },
+    "EXTERNAL 1-4 KB": {
+      "n": 40,
+      "total_p50": 2628.1,
+      "total_p95": 4135.9,
+      "total_max": 5338.8,
+      "ner_p50": 440.6,
+      "ner_p95": 944.4,
+      "cls_p50": 2173.0,
+      "cls_p95": 3605.5
+    },
+    "EXTERNAL 4-12 KB": {
+      "n": 40,
+      "total_p50": 6341.2,
+      "total_p95": 14396.4,
+      "total_max": 16008.4,
+      "ner_p50": 1172.4,
+      "ner_p95": 3226.6,
+      "cls_p50": 4936.1,
+      "cls_p95": 12542.4
+    },
+    "EXTERNAL >12 KB": {
+      "n": 4,
+      "total_p50": 22412.7,
+      "total_p95": 40351.6,
+      "total_max": 40351.6,
+      "ner_p50": 4207.6,
+      "ner_p95": 6817.6,
+      "cls_p50": 17508.4,
+      "cls_p95": 33491.7
+    }
+  }
+}

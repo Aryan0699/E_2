@@ -92,10 +92,16 @@ def normalize_term(value: str) -> str:
     return ' '.join(value.strip(_EDGE_PUNCT).casefold().split())
 
 
+NFT_COLLECTIONS = {
+    'Pudgy Penguin', 'Pudgy Penguins', 'Lil Pudgys', 'Bored Ape', 'Bored Apes', 'BAYC', 'MAYC',
+    'Mutant Ape', 'CryptoPunk', 'CryptoPunks', 'Azuki', 'Doodles', 'Milady', 'Moonbirds',
+    'Art Blocks', 'Chromie Squiggle', 'Nouns', 'Otherside', 'OpenSea', 'Blur', 'Magic Eden',
+}
+
 NON_PERSON_TERMS = frozenset(
     normalize_term(term)
     for group in (STANDARDS_AND_CONCEPTS, SMART_CONTRACTS_AND_ACCOUNTS, SWAPS_BRIDGES_DEFI,
-                  AUTOPAY_AND_AUTOMATION, CHAINS_NETWORKS_WALLETS, TOKENS)
+                  AUTOPAY_AND_AUTOMATION, CHAINS_NETWORKS_WALLETS, TOKENS, NFT_COLLECTIONS)
     for term in group
 )
 
