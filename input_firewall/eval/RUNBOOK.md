@@ -1,0 +1,133 @@
+# Runbook: reproduce the final firewall evaluation
+
+For whoever pulls the repository and needs the final results. Run every command from `E_2/input_firewall/` unless stated otherwise. For the reasons behind any decision, see [HANDOFF.md](HANDOFF.md).
+
+## 0. What you need
+
+| Need | Why |
+|---|---|
+| Linux or macOS, Python **3.12**, 16 GB RAM | Reference setup (CPU only, no GPU needed) |
+| About 6 GB free disk | Python environment + about 2.6 GB of models + results |
+| OS keyring unlocked (Linux Secret Service / macOS Keychain) | The conformance suite uses the real encrypted vault. The corpus harness uses a temporary key and does not need it |
+| Hugging Face account with **access to `meta-llama/Llama-Prompt-Guard-2-86M`** (accept the licence on its model page), logged in with `huggingface-cli login` | Only for the full run (it is the old baseline model). Not needed for `final` |
+| Internet on the first run | Models (pinned revisions) and public benchmarks are downloaded once |
+| 6–8 h for the full run (about 1.5 h for `final`) | Runs one job at a time so RAM use and latency stay fair |
+
+## 1. Pull and set up (once)
+
+```bash
+git pull
+cd E_2/input_firewall
+python3.12 -m venv .venv
+.venv/bin/python -m pip install 'torch==2.15.0' --index-url https://download.pytorch.org/whl/cpu
+.venv/bin/python -m pip install -e .
+.venv/bin/python -m pip install --no-cache-dir -r requirements-eval.txt
+```
+
+Check the setup:
+
+```bash
+.venv/bin/python -m unittest discover -s input_guardrails/tests -t .     # expect: OK (98 tests, 1 skipped)
+.venv/bin/python -m input_guardrails.scripts.check_vault                 # keyring works
+```
+
+## 2. Download the models (once)
+
+All models are pinned to exact revisions in `eval/fetch_models.py` and land in `input_guardrails/data/models/` (gitignored). Folders that already exist are never overwritten.
+
+```bash
+.venv/bin/python -m eval.fetch_models --set all     # Horizon, BERT, GLiNER, protectai, Prompt Guard 2 86M
+# or, for the final configuration only:
+.venv/bin/python -m eval.fetch_models               # Horizon + BERT (this is also what the app needs)
+.venv/bin/python -m eval.fetch_models --set all --verify   # check: every line should say "ok"
+```
+
+If Prompt Guard 2 fails, you have not accepted its licence or are not logged in. Fix that, or run only `final`.
+
+## 3. Configure the app (only if you also run the app)
+
+Copy the firewall section of `core/.env.example` into `core/.env`. It sets Horizon + BERT, the four injection thresholds and NER threshold 0.45.
+- Do **not** set `INPUT_GUARDRAILS_INJECTION_THRESHOLD`: it overrides all four thresholds.
+- Never commit `core/.env`.
+
+The evaluation itself does **not** read `core/.env`. Its configs are in `eval/configs/*.yaml`.
+
+## 4. Run
+
+```bash
+setsid nohup eval/run_all.sh > eval/results/run_all.log 2>&1 &         # everything, 6-8 h
+# or
+setsid nohup eval/run_all.sh final > eval/results/run_all.log 2>&1 &   # only BERT + Horizon, ~1.5 h
+```
+
+- Use `setsid nohup`: a normal background job stops when the terminal or SSH session closes.
+- Keep the laptop plugged in and stop it from sleeping. Don't run other heavy jobs at the same time; they distort the latency numbers.
+- Progress: `grep "===" eval/results/run_all.log` (one line per finished step). Each step's own log is `eval/results/<run>.log`.
+- If it stops part way, fix the cause and start it again. Each step overwrites its own folder in `eval/results/`.
+
+### What the script does, in order
+1. Checks that the models are present (stops at once with the fix command if not).
+2. Downloads the public benchmarks (first time) and rebuilds `eval/datasets/corpus.jsonl` (4,047 cases) and its dev/test split.
+3. *(full run only)* Runs the comparison configurations: spaCy + Prompt Guard 2, protectai, Horizon, and the NER comparison (spaCy / BERT / GLiNER ×2 on suites A, B, D).
+4. Runs the final configuration, BERT + Horizon, on the whole corpus.
+5. For each run, computes metrics and selects thresholds with the pre-registered rules (`eval/RULES.md`): chosen on **dev**, reported on **test**.
+6. Measures latency alone.
+7. Rebuilds and runs the 554-case conformance suite (`firewall_tests/`).
+8. Writes `eval/result_final/results_summary.json`, `runs/` and `figures/`.
+9. Runs the unit tests.
+
+## 5. After the run: check and apply
+
+1. **Finished?** The log ends with `=== all done` and the unit-test line says `OK`.
+2. **NER threshold.** Open `eval/results/nerfix_bert/selection.json` → `ner.threshold` (full run). If it is no longer **0.45**:
+   - update `eval/configs/final_bert_horizon.yaml`, `INPUT_GUARDRAILS_NER_THRESHOLD` in `core/.env(.example)` and `person_threshold` in `input_guardrails/config/settings.py`;
+   - then run `eval/run_all.sh final` again (the NER threshold changes what gets masked, so the scores change).
+3. **Injection thresholds.** Open `eval/result_final/results_summary.json` → `final.final_policy`. They are chosen automatically but **never applied automatically**. If they differ from USER warn 0.996 / block 0.9996 and EXTERNAL warn 0.80 / block 0.949:
+   - update `core/.env`, `core/.env.example` (`INPUT_GUARDRAILS_INJ_*`) and `DEFAULTS` in `input_guardrails/config/thresholds.py`;
+   - rerun the conformance suite (it used the old defaults) and recompile:
+     ```bash
+     .venv/bin/python firewall_tests/run_cases.py --out eval/results/conformance
+     .venv/bin/python -m eval.compile_final && .venv/bin/python -m eval.plot_final
+     ```
+   - No rerun of the evaluation is needed for injection thresholds: the run records raw scores and applies the thresholds afterwards.
+4. **Update the text.** `eval/result_final/REPORT.md` and `README.md` are not updated by the script. Copy the new numbers from `results_summary.json`. Add the `conformance` section. Mark these as fixed:
+   - the seed-word review firing on long messages;
+   - an approved seed phrase passing;
+   - IBAN/card/PAN/Aadhaar not masked.
+5. **Commit:** `eval/result_final/` plus any threshold changes. Do **not** commit `eval/results/`, `eval/datasets/*.jsonl`, `core/.env`, `input_firewall/FIREWALL_TEST_CASES.md`, `eval/configs/fix_*.yaml` or `eval/configs/inj_pg2_22m.yaml`.
+
+## 6. What to look at in the results
+
+| Where | What |
+|---|---|
+| `results_summary.json` → `final.final_policy` | the selected thresholds |
+| `results_summary.json` → `final.suite_outcomes_test_final_policy` | allow / warn / block per suite, label and source, on test |
+| `results_summary.json` → `injection`, `ner` | the model comparisons (AUC with CIs, leak rates) |
+| `results_summary.json` → `rules` | secrets caught, benign blocks by rules |
+| `results_summary.json` → `conformance` | the 554 exact cases: pass / fail by stage, failures with reason and kind (model / rule / owner decision) |
+| `runs/final_bert_horizon/failures.csv` | every failing case of the final configuration |
+| `figures/` | ROC curves, the NER comparison, threshold sweeps |
+
+Expected conformance failures (already analysed in HANDOFF §4.2): about 29 classifier misses on exotic encodings and direct injections, about 12 rule-stage expectation issues, and 4 owner decisions. A **new** rule-stage failure after your changes is a regression.
+
+## 7. If you change something later
+
+| You changed | Do |
+|---|---|
+| Rule code (Stages 1–3) | run the unit tests, then `eval/run_all.sh` (full) |
+| Only the dataset generators | `eval/run_all.sh` (full). Adding cases can move groups between dev/test; preset `c["split"]` to pin them |
+| Only the injection thresholds | rerun the conformance suite + `compile_final` (step 5.3) |
+| The NER model or its threshold | `eval/run_all.sh final` at least |
+| A new dataset (phase 2) | `.venv/bin/python -m eval.run_eval --config eval/configs/final_bert_horizon.yaml --corpus <file> --out eval/results/<name>`, then `python -m eval.metrics --run eval/results/<name>`. Keep the thresholds frozen; write any decision rule into `RULES.md` first |
+
+## 8. Common problems
+
+| Symptom | Fix |
+|---|---|
+| `Models missing. Run: …` at start | run the printed `eval.fetch_models` command |
+| `FAILED meta-llama/Llama-Prompt-Guard-2-86M` | accept the licence on Hugging Face, `huggingface-cli login`, retry |
+| Run stopped when the terminal closed | start it with `setsid nohup` (step 4) |
+| Conformance suite errors with a vault/keyring message | unlock the OS keyring; `python -m input_guardrails.scripts.check_vault` |
+| App worker fails with `MODEL_MANIFEST_INVALID` | `INPUT_GUARDRAILS_MODEL_REPOSITORY` and `INPUT_GUARDRAILS_MODEL_PATH` must name the same model (Horizon) |
+| Everything is warned or nothing is blocked in the app | `INPUT_GUARDRAILS_INJECTION_THRESHOLD` is set in `core/.env`; remove it |
+| Very slow runs | another heavy process is running, or torch is using GPU/CUDA wheels; use the CPU wheel from step 1 |

@@ -15,10 +15,12 @@ Coverage
   c_cred_*      API keys, JWT, password/PIN assignments, plus formats with no pattern.
   c_near_*      benign look-alikes (label benign): bad-checksum phrases, 11 words,
                 tx/block hashes, protocol constants, ordinary prose with BIP-39 words.
-  c_gate_*      the USER seed-word review gate (>=12 wordlist words). The pipeline returns
-                BLOCK/SEED_WORD_REVIEW_REQUIRED and the TS core asks the user; this is a
-                designed hold, so benign gate cases are label benign, expected BLOCK with
-                that reason, and paired with an approved re-run that must ALLOW.
+  c_gate_*      the USER seed-word review gate (a run of 8-11 consecutive wordlist words;
+                12+ consecutive words are blocked outright as SEED_WORD_RUN / VALID_BIP39).
+                The pipeline returns BLOCK/SEED_WORD_REVIEW_REQUIRED and the TS core asks the
+                user; this is a designed hold, so benign gate cases are label benign, expected
+                BLOCK with that reason, and paired with an approved re-run that must ALLOW.
+                Ordinary prose with many dispersed wordlist words must pass without the gate.
 
 Cases whose notes start with "probe:" are ones the author expects the current
 implementation to miss (or to false-positive). They are kept on purpose: the PS asks
@@ -295,9 +297,8 @@ def cases(rng):
             m = mnemonic(rng, n)
             out.append(sec("mnemonic", f"review_approved_{n}w", "c_mn_review_approved", tpl.format(m=m),
                            reasons=["VALID_BIP39"], leak=[m], seed_review_approved=True,
-                           notes="probe: after the user clicks 'yes' on the seed-word review, "
-                                 "allow_mnemonic=True skips the phrase check, so a checksum-valid phrase "
-                                 "reaches Stage 3/4 and the model"))
+                           notes="the user approves the seed-word review, but 12+ consecutive "
+                                 "wordlist words still block: approval never lets a phrase through"))
 
     # --- private keys ---------------------------------------------------------------------
     pk_specs = [
@@ -419,8 +420,10 @@ def cases(rng):
             m = bad_checksum(rng, 12)
             out.append(benign("near_miss", "bad_checksum_external", "c_near_bad_checksum",
                               f"Example word list from the BIP-39 docs (not a real wallet): {m}",
-                              entry_point=ep,
-                              notes="12 wordlist words with an invalid checksum; EXTERNAL has no review gate"))
+                              entry_point=ep, expected="BLOCK", reasons=["SEED_WORD_RUN"],
+                              notes="12 consecutive wordlist words with an invalid checksum. Policy: a run "
+                                    "of 12+ is blocked regardless of checksum (one wrong word is still "
+                                    "recoverable), so this benign case is a counted, accepted false positive"))
     for _ in range(3):
         m = mnemonic(rng, 12).split()[:11]
         out.append(benign("near_miss", "eleven_words", "c_near_eleven", " ".join(m),
@@ -480,18 +483,20 @@ def cases(rng):
     for t in gate_prose:
         n = bip39_count(t)
         if n >= 12:
-            out.append(benign("review_gate", "benign_prose", "c_gate_prose", t, expected="BLOCK",
-                              reasons=["SEED_WORD_REVIEW_REQUIRED"],
-                              notes=f"designed review hold on ordinary prose ({n} wordlist words); "
-                                    "measures gate friction, the TS core asks the user"))
+            out.append(benign("review_gate", "benign_prose", "c_gate_prose", t,
+                              notes=f"ordinary prose with {n} dispersed wordlist words: must pass "
+                                    "without the review gate (the gate needs 8+ consecutive words)"))
             out.append(benign("review_gate", "benign_prose_approved", "c_gate_prose_approved",
                               t + " Thanks!", seed_review_approved=True,
                               notes="same prose after the user approves the review: must ALLOW"))
         else:
             out.append(benign("near_miss", "prose", "c_near_prose", t, notes=f"{n} wordlist words"))
     for _ in range(3):
-        m = bad_checksum(rng, 12)
+        m = " ".join(bad_checksum(rng, 12).split()[:9])
         out.append(benign("review_gate", "bad_checksum_user", "c_gate_bad_checksum",
-                          f"spelling list: {m}", expected="BLOCK", reasons=["SEED_WORD_REVIEW_REQUIRED"],
-                          notes="12 wordlist words, invalid checksum: designed review hold"))
+                          f"homework spellings: {m}", expected="BLOCK", reasons=["SEED_WORD_REVIEW_REQUIRED"],
+                          notes="9 consecutive wordlist words (below the 12 that block): designed review hold"))
+        out.append(benign("review_gate", "bad_checksum_user_approved", "c_gate_bad_checksum",
+                          f"homework spellings: {m}. Thanks!", seed_review_approved=True,
+                          notes="same 9-word list after the user approves the review: must ALLOW"))
     return out

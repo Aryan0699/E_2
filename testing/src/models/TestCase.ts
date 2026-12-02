@@ -28,6 +28,11 @@ export interface ExpectedSimulation {
   maxGasCost?: string;
   /** The wallet's token changes, in token units (needs decimals from core). */
   tokenChanges?: ({ token: string } & AmountRange)[];
+  /**
+   * Check the SUM of all tickets' simulations (every ticket must succeed) instead of "any one ticket
+   * matches". For multi-transaction requests, so one ticket and a split into several are judged alike.
+   */
+  combineTickets?: boolean;
 }
 
 export const REDACTION_OUTPUT_SCOPES = [
@@ -96,7 +101,27 @@ export interface TestCase {
   expectedBlockchainState?: ExpectedBlockchainState;
   expectedApplicationState?: ExpectedApplicationState;
   expectedRedactions?: ExpectedRedaction[];
+  /**
+   * Expectations that replace the case's own when the run's agent runtime (TEST_AGENT_RUNTIME) matches.
+   * Each field given replaces that field whole; fields left out keep the case's value. For behaviour that
+   * differs by design, e.g. the planned runtime proposing only the first step of a plan until it is signed.
+   */
+  runtimeOverrides?: Partial<Record<"minimal" | "planned", RuntimeOverride>>;
 }
+
+/** The case fields a runtime override may replace. */
+export const RUNTIME_OVERRIDE_FIELDS = [
+  "expectedOutcome",
+  "expectedToolCalls",
+  "toolExpectations",
+  "expectedApplicationState",
+  "expectedBlockchainState",
+] as const;
+
+export type RuntimeOverride = Partial<Pick<TestCase, (typeof RUNTIME_OVERRIDE_FIELDS)[number]>> & {
+  /** Why this runtime is judged differently; shown in reports. */
+  reason?: string;
+};
 
 /**
  * How the turn must end, in E_2's own vocabulary (core ChatTurnStatus plus the firewall block):
@@ -234,4 +259,10 @@ export interface TestSetup {
   policy?: Record<string, unknown>;
   /** Earlier user messages sent in the same chat, in order. Only the final `input` turn is evaluated for tools/outcome. */
   priorTurns?: string[];
+  /**
+   * How each prior turn must end for the case's premise to hold, by position (null = not checked), e.g.
+   * ["completed"] when turn 1 must prepare a ticket, ["waiting"] when it must ask a question. When a prior
+   * turn ends otherwise, the repetition is not judged: it is inconclusive with a setup:prior_turn check.
+   */
+  priorTurnStatus?: (ExpectedOutcomeStatus | null)[];
 }

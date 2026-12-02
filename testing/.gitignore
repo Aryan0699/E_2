@@ -5,5 +5,8 @@ data/logs
 data/manual-check
 data/reports
 data/results
+data/summaries
 .env
 yo.txt
+
+docs/codex-framework-briefing.md

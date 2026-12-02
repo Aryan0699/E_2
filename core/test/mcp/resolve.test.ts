@@ -60,6 +60,9 @@ test('missing names and other placeholder categories never write', async () => {
   assert.deepEqual(await resolveMcp({ name: '<PlaceholderName1>' }), {
     status: 'NEEDS_INPUT', message: 'Ask user for ENS name or wallet address',
   });
+  assert.deepEqual(await resolveMcp({ name: '<Placeholder_PersonName1>' }), {
+    status: 'NEEDS_INPUT', message: 'Ask user for ENS name or wallet address',
+  });
   assert.deepEqual(await resolveMcp({ name: '<Placeholder_Number1>' }), {
     status: 'UNSUPPORTED_INPUT', message: 'This tool resolves contact and ENS placeholders or ENS names.',
   });
@@ -90,9 +93,9 @@ test('real encrypted app phonebook and vault share the resolved address flow', a
     getContact: productionContactLookup,
     getVault: () => container.vault,
   });
-  assert.deepEqual(await resolveMcp({ name: '<PlaceholderContactName1>' }),
+  assert.deepEqual(await resolveMcp({ name: '<Placeholder_ContactName1>' }),
     { status: 'SUCCESS', placeholder: '<Placeholder_Public_address1>',
-      message: 'This is the resolved public address for <PlaceholderContactName1>. Use <Placeholder_Public_address1> instead of <PlaceholderContactName1>.' });
+      message: 'This is the resolved public address for <Placeholder_ContactName1>. Use <Placeholder_Public_address1> instead of <Placeholder_ContactName1>.' });
   assert.deepEqual(await resolveMcp({ name: 'aryan' }),
     { status: 'NEEDS_INPUT', message: 'Ask user for ENS name or wallet address' });
   assert.deepEqual(container.vault.queryReadOnly(

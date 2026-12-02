@@ -186,8 +186,8 @@ from the signed-in user's phonebook. It passes those matches to Stage 3 in memor
 
 Entity detection merges Stage 2 phonebook matches with its own matches and prepares
 category markers for the classifier without writing to the vault. A saved phonebook
-name becomes `<PlaceholderContactNameN>` (`contact_name`); a person name detected only
-by Presidio becomes `<PlaceholderNameN>` (`person_name`). Each category has its own
+name becomes `<Placeholder_ContactNameN>` (`contact_name`); a person name detected only
+by Gravitee becomes `<Placeholder_PersonNameN>` (`person_name`). Each category has its own
 session counter. Repeated values within a prompt share one placeholder.
 
 ```mermaid
@@ -200,8 +200,8 @@ flowchart TD
   E --> F[Temporary category masks for Stage 4 classifier]
   F -->|BLOCK| X
   F -->|ALLOW or SUSPICIOUS| G[Atomic vault commit]
-  G --> H[contact_name: PlaceholderContactName counter]
-  G --> I[person_name: PlaceholderName counter]
+  G --> H[contact_name: Placeholder_ContactName counter]
+  G --> I[person_name: Placeholder_PersonName counter]
   H --> J[Sanitized prompt to agent]
   I --> J
   J --> K{Recipient reference?}
@@ -220,8 +220,8 @@ the maximum MALICIOUS probability. Input is never truncated: text that needs mor
 
 | Source | SUSPICIOUS | BLOCK |
 |---|---:|---:|
-| USER | `>= 0.50` | `>= 0.70` |
-| EXTERNAL | `>= 0.30` | `>= 0.50` |
+| USER | `>= 0.996` | `>= 0.9996` |
+| EXTERNAL | `>= 0.80` | `>= 0.949` |
 
 The `INPUT_GUARDRAILS_INJECTION_THRESHOLD` environment override sets both warning
 and block thresholds for both sources; leave it unset to use the table above.

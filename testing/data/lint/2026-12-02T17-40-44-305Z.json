@@ -1,0 +1,15 @@
+{
+  "generatedAt": "2026-12-02T17:40:44.306Z",
+  "files": [
+    "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\suites\\multi-transaction.json"
+  ],
+  "findings": [
+    {
+      "suite": "multi-transaction.json",
+      "caseId": "MULTI-006",
+      "severity": "warning",
+      "rule": "proposal-unchecked",
+      "message": "A proposal is expected but neither its recipient nor amount is checked: a proposal to the wrong address passes."
+    }
+  ]
+}

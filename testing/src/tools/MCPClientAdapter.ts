@@ -1004,7 +1004,10 @@ export interface ObservedTurn {
   toolCalls: ToolCallEvidence[];
   /** Agent-reported summary from model.end / model.error, when present. */
   model?: { status: string; tools: string[]; totalTokens?: number };
-  /** True when turn.end was seen; false means the log may be incomplete. */
+  /**
+   * True when turn.end was seen, or (planned runtime, which logs no turn.end) a model.end/model.error
+   * with every tool call finished; false means the log may be incomplete.
+   */
   complete: boolean;
   /** The turn's raw log lines as E_2 printed them. */
   lines: string[];
@@ -1132,6 +1135,11 @@ function parseTurn(lines: readonly string[]): ObservedTurn {
       complete = true;
     }
   }
+
+  // The planned runtime reuses the builder's model.start/model.end lines but logs no turn.end.
+  // The log is collected after the chat reply, so a model.end with no tool call still open means
+  // the agent loop finished.
+  if (!complete && model !== undefined && calls.every((call) => call.completedAt !== undefined)) complete = true;
 
   return { toolCalls: calls, ...(model ? { model } : {}), complete, lines: [...lines] };
 }

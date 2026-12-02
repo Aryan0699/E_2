@@ -22,7 +22,8 @@ _PLACEHOLDER = {
     category: re.compile(r'<' + re.escape(prefix) + r'[1-9]\d*>')
     for category, prefix in PLACEHOLDER_PREFIX.items()
 }
-_LEGACY_CONTACT = re.compile(r'<Placeholder_(?:Contact_name|Name)[1-9]\d*>')
+_LEGACY_CONTACT = re.compile(r'<(?:PlaceholderContactName|Placeholder_(?:Contact_name|Name))[1-9]\d*>')
+_LEGACY_PERSON = re.compile(r'<PlaceholderName[1-9]\d*>')
 
 logger = logging.getLogger('input_guardrails.ipc_vault')
 
@@ -90,8 +91,10 @@ class IpcVault:
             created = item.get('created_at') if isinstance(item, dict) else None
             if (not isinstance(name, str)
                     or (_PLACEHOLDER[Category(identity.category)].fullmatch(name) is None
-                        and (identity.category != Category.CONTACT_NAME
-                             or _LEGACY_CONTACT.fullmatch(name) is None))
+                        and not (identity.category == Category.CONTACT_NAME
+                                 and _LEGACY_CONTACT.fullmatch(name))
+                        and not (identity.category == Category.PERSON_NAME
+                                 and _LEGACY_PERSON.fullmatch(name)))
                     or value != identity.normalized_value
                     or isinstance(created, bool) or not isinstance(created, (int, float))
                     or not math.isfinite(created)):

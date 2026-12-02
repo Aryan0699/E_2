@@ -170,6 +170,28 @@ for cid, ts in load_turns("final_bert_horizon").items():
 S["final"]["final_policy"] = {k: {"warn": w, "block": b} for k, (w, b) in TH.items()}
 S["final"]["suite_outcomes_test_final_policy"] = {k: dict(v) for k, v in sorted(out.items())}
 
+# Conformance suite (firewall_tests/): exact per-case expectations, all rule + model stages.
+conf = R / "conformance" / "results.json"
+if conf.exists():
+    rows = json.loads(conf.read_text())
+    meta = {c["id"]: c for c in json.loads(Path("firewall_tests/firewall_test_cases.json").read_text())["cases"]}
+    def kind(i):
+        c = meta.get(i, {})
+        return ("model" if c.get("model_dependent") else "owner_decision" if c.get("needs_owner_decision")
+                else "exploratory" if c.get("exploratory") else "rule")
+    by = defaultdict(Counter)
+    for r in rows:
+        by[r["target"]][r["status"]] += 1
+    S["conformance"] = {
+        "cases": len(rows), "status": dict(Counter(r["status"] for r in rows)),
+        "by_stage": {k: dict(v) for k, v in sorted(by.items())},
+        "fail_by_kind": dict(Counter(kind(r["id"]) for r in rows if r["status"] == "FAIL")),
+        "failures": [{"id": r["id"], "title": r["title"], "kind": kind(r["id"]),
+                      "first_failure": next((f for t in r["turns"] for f in t.get("failures", [])), "")}
+                     for r in rows if r["status"] in ("FAIL", "WRONG_REASON")]}
+else:
+    S["conformance"] = PREV.get("conformance")
+
 (OUT / "results_summary.json").write_text(json.dumps(S, indent=2, ensure_ascii=False))
 
 # Copy the per-run files the report links to.
@@ -184,6 +206,9 @@ for run in ("baseline_spacy", "inj_protectai", "inj_horizon", "nerfix_spacy", "n
             shutil.copy(R / run / f, dst / f)
 if (R / "latency_bench.json").exists():
     shutil.copy(R / "latency_bench.json", OUT / "runs" / "latency_bench.json")
+if conf.exists():
+    (OUT / "runs" / "conformance").mkdir(parents=True, exist_ok=True)
+    shutil.copy(conf, OUT / "runs" / "conformance" / "results.json")
 print("final thresholds:", json.dumps(S["final"]["final_policy"]))
 print(json.dumps({"rules": S["rules"], "user_policy": S["user_policy"]}, indent=1))
 print(json.dumps(S["ner"], indent=1)[:2500])

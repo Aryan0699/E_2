@@ -41,7 +41,7 @@ const DEPLOY_BUILT_CONTRACT_TOOL = {
 };
 const MAX_QUEUED_TRANSACTIONS = 10;
 type Content = Awaited<ReturnType<MCPServer["callTool"]>>;
-export interface Observation { tool: string; result: unknown; failed: boolean }
+export interface Observation { tool: string; result: unknown; failed: boolean; args?: unknown }
 
 export function contentValue(content: Content): unknown {
   const text = content.filter((c) => c.type === "text").map((c) => c.text).join("\n");
@@ -144,6 +144,8 @@ export function turnTools(opts: {
   request?: string;
   workflowContext?: import('../../../../core/src/transactions/intent-review.js').WorkflowContext;
   clarifications?: readonly { question: string; answer: string }[];
+  /** Same context the builder model received (earlier chat messages and subtask conversation), already masked. */
+  builderContext?: { history: unknown[]; conversation: unknown[] };
   onTicket?(ticketId: string, mode: 'wallet' | 'autopay', title?: string): void;
   onSimulation?(simulationId: string): void;
   onTrace?(details: Extract<ChatEvent, { type: 'trace' }>['details']): void;
@@ -374,7 +376,10 @@ export function turnTools(opts: {
           }
           const snapshot = { request: opts.request ?? '', workflow: opts.workflowContext, clarifications: opts.clarifications ?? [], items: structuredClone(items),
             origins: workflow.origins(referencesIn({ request: opts.request, clarifications: opts.clarifications, inputs: items.map((item) => item.input) })) };
-          const packet = await reviewPacket(snapshot, record, (text) => walletReferences(opts.references, host).maskOutput(text, { userId: host.userId, chatSessionId: host.chatSessionId }));
+          const packet = { ...await reviewPacket(snapshot, record, (text) => walletReferences(opts.references, host).maskOutput(text, { userId: host.userId, chatSessionId: host.chatSessionId })),
+            // Everything the builder saw: earlier messages plus this turn's tool calls and (masked) results.
+            builderContext: { ...(opts.builderContext ?? { history: [], conversation: [] }),
+              toolCalls: observations.filter((o) => o.tool !== 'execute_txn').map((o) => ({ tool: o.tool, args: o.args, result: o.result, failed: o.failed })) } };
           review = await opts.review!(packet);
           // Legacy reviewers remain supported, but cannot request clarification or authorize unclear sends.
           if (review.decision === 'needs_builder' || review.decision === 'stop') review = { ...review, decision: 'cannot_proceed' };
@@ -491,7 +496,7 @@ export function turnTools(opts: {
             ...(name === 'to_base_units' && r.outputUnit === 'base_units' ? { output: { unit: 'base_units' as const, asset: object(r.asset) as unknown as NonNullable<ReferenceOrigin['output']>['asset'] } } : {}),
           })));
         }
-        observations.push({ tool: name, result, failed });
+        observations.push({ tool: name, args: structuredClone(args ?? {}), result, failed });
         if (PREPARE_TOOLS.has(name)) for (const step of Array.isArray(object(r.simulation).steps) ? object(r.simulation).steps as unknown[] : []) {
           const report = object(step);
           opts.onTrace?.({ kind: 'simulation', label: `Transaction ${String(report.stepIndex ?? report.step ?? '?')} simulated`,

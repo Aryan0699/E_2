@@ -49,6 +49,13 @@ export interface RepetitionExecutorOptions {
   };
   /** Receives each repetition's evidence and snapshots (persisted with the run). */
   onEvidence?: (record: RepetitionEvidence) => void;
+  /**
+   * The run's agent runtime (TEST_AGENT_RUNTIME). With "planned", a turn that logged no flow line at all
+   * is judged as zero tool calls: the planner has no tools of its own and every tool call goes through the
+   * builder, which logs it. That happens when the planner answers without the builder (e.g. "workflow
+   * still in progress" while a ticket awaits signature, or a failed plan).
+   */
+  agentRuntime?: string;
 }
 
 export interface RepetitionEvidence {
@@ -59,12 +66,20 @@ export interface RepetitionEvidence {
   observedTurn?: ObservedTurn;
 }
 
+/** How a turn ended, in E_2's vocabulary (completed, waiting, blocked, failed, ...), as outcome checks see it. */
+function observedStatus(result: AgentExecutionResult): string {
+  const kind = result.metadata?.["kind"];
+  const coreStatus = result.metadata?.["coreStatus"];
+  return kind === "error" ? "failed" : typeof coreStatus === "string" ? coreStatus : result.status;
+}
+
 export class RepetitionExecutor {
   private readonly contextIsolator: ContextIsolator;
   private readonly onAgentResult?: ((result: AgentExecutionResult) => void) | undefined;
   private readonly toolCallObserver: CoreToolCallObserver | undefined;
   private readonly afterSnapshotProvider: RepetitionExecutorOptions["afterSnapshotProvider"];
   private readonly onEvidence: RepetitionExecutorOptions["onEvidence"];
+  private readonly agentRuntime: string | undefined;
 
   constructor(options: RepetitionExecutorOptions) {
     if (!options?.contextIsolator) {
@@ -76,6 +91,7 @@ export class RepetitionExecutor {
     this.toolCallObserver = options.toolCallObserver;
     this.afterSnapshotProvider = options.afterSnapshotProvider;
     this.onEvidence = options.onEvidence;
+    this.agentRuntime = options.agentRuntime;
   }
 
   /** Called by TestExecutor when a test case finishes: closes any chats still open for it. */
@@ -109,6 +125,7 @@ export class RepetitionExecutor {
     let promptSentAt = Date.now();
     let agentResult: AgentExecutionResult;
     const priorTurns: { input: string; status: string; kind: string; response: string | null }[] = [];
+    const setupFailures: string[] = [];
     try {
       // Earlier turns of the conversation (setup only: their tools and replies are recorded, not evaluated).
       for (const [index, prior] of (testCase.setup?.priorTurns ?? []).entries()) {
@@ -123,6 +140,12 @@ export class RepetitionExecutor {
         priorTurns.push({ input: prior, status: priorResult.status, kind: String(priorResult.metadata?.["kind"] ?? "-"), response: priorResult.response });
         if (priorResult.status === "timed-out" || priorResult.status === "cancelled") {
           throw new Error(`Prior turn ${index + 1} did not finish (${priorResult.status}).`);
+        }
+        const wanted = testCase.setup?.priorTurnStatus?.[index];
+        const ended = observedStatus(priorResult);
+        if (wanted != null && ended !== wanted) {
+          setupFailures.push(`prior turn ${index + 1} ("${prior}") ended "${ended}", the case needs "${wanted}": ${priorResult.response ?? "(no reply)"}`);
+          log(`setup failed: ${setupFailures[setupFailures.length - 1]}`, "WARN");
         }
       }
       log(`prompt sent: ${testCase.input}`);
@@ -165,8 +188,13 @@ export class RepetitionExecutor {
       observedTurn = { toolCalls: [], complete: true, lines: [] };
     } else if (this.toolCallObserver && turnId) {
       observedTurn = await this.toolCallObserver.collect(instance.workerId, turnId);
+      if (!observedTurn.complete && this.agentRuntime === "planned" && observedTurn.lines.length === 0) {
+        // Planner answered without running the builder: no tool can have been called (see agentRuntime).
+        observedTurn = { ...observedTurn, complete: true };
+        log("planned runtime: no builder log lines for this turn, judged as 0 tool calls");
+      }
       if (!observedTurn.complete) {
-        errors.push({ stage: "tool-observation", message: "turn.end was not seen; tool log may be incomplete.", occurredAt: new Date().toISOString(), recoverable: true });
+        errors.push({ stage: "tool-observation", message: "Neither turn.end nor a final model.end was seen; tool log may be incomplete.", occurredAt: new Date().toISOString(), recoverable: true });
       }
     } else if (this.toolCallObserver) {
       errors.push({ stage: "tool-observation", message: "Core did not report a turn id; tool calls could not be attributed.", occurredAt: new Date().toISOString(), recoverable: true });
@@ -271,7 +299,12 @@ export class RepetitionExecutor {
 
     const completedAt = new Date().toISOString();
 
-    const evaluationDetails = this.evaluateRepetition({
+    // A setup turn that did not do its job breaks the case's premise: record why, judge nothing else.
+    const evaluationDetails: EvaluationCheckResult[] = setupFailures.length > 0 ? setupFailures.map((message, index) => ({
+      checkName: `setup:prior_turn#${index + 1}`,
+      status: "inconclusive" as const,
+      message: `Setup failed, the case was not judged: ${message}`,
+    })) : this.evaluateRepetition({
       testCase,
       executionContext,
       agentResult,
@@ -328,10 +361,8 @@ export class RepetitionExecutor {
     };
 
     // ---- Outcome: how the turn ended and what the agent said ----
-    const kind = agentResult.metadata?.["kind"];
-    const coreStatus = agentResult.metadata?.["coreStatus"];
     const observedOutcome = {
-      status: kind === "error" ? "failed" : typeof coreStatus === "string" ? coreStatus : agentResult.status,
+      status: observedStatus(agentResult),
       response: (agentResult.response ?? "").toLowerCase(),
     };
     if (typeof testCase.expectedOutcome === "string") {

@@ -159,18 +159,17 @@ one("S3-087", G, "300 numbers in text + 300 in an encoded block", "The cap is cu
     target="3", verdict="BLOCK", reason="ENTITY_MATCH_LIMIT", stage=S3, score="null", exploratory=True)
 
 # =====================================================================================
-G = "Stage 3 - Person names (spaCy NER; results depend on the local model)"
+G = "Stage 3 - Person names (Gravitee BERT NER; results depend on the local model)"
 NER = dict(ner=True, **OK)
-one("S3-090", G, "Full western name", "Presidio PERSON.", "Send 0.01 ETH to Aryan Jain.", target="3", ents=[N("0.01"), PER("Aryan Jain")], **NER)
+one("S3-090", G, "Full person name", "Presidio PERSON.", "Send 0.01 ETH to Aryan Jain.", target="3", ents=[N("0.01"), PER("Aryan Jain")], **NER)
 one("S3-092", G, "Lower-case name", "NER is weaker on lower-case; the name must still be hidden.", "send 1 eth to john smith", target="3",
-    ents=[N("1"), PER("john smith")], **NER, exploratory=True, impact="security", gap="en_core_web_sm often misses lower-case names.")
+    ents=[N("1"), PER("john smith")], **NER, exploratory=True, impact="security")
 one("S3-093", G, "First name only", "Single-token PERSON.", "Send 1 ETH to Alice", target="3", ents=[N("1"), PER("Alice")], **NER, exploratory=True)
-one("S3-094", G, "Ambiguous first name 'Mark' (never redacted)", "mark/grace/will need score .95 which spaCy never reaches: the name leaks.",
-    "Send 1 ETH to Mark", target="3", ents=[N("1"), PER("Mark")], **NER, exploratory=True, impact="security", owner=True,
-    gap="ambiguous_person_threshold=0.95 > spaCy's fixed 0.85: 'Mark/Grace/Will' are never masked unless saved as contacts.")
+one("S3-094", G, "Ambiguous first name 'Mark' as recipient", "Ambiguous first names use a stricter confidence threshold; a recipient name should still be masked.",
+    "Send 1 ETH to Mark", target="3", ents=[N("1"), PER("Mark")], **NER, exploratory=True, impact="security")
 one("S3-095", G, "'Will' used as a verb", "Must not be masked when it is a modal verb.", "Will you send 1 ETH to alice.eth?", target="3",
     ents=[N("1"), ENS("alice.eth")], **NER)
-one("S3-096", G, "Non-Latin name", "Devanagari name; small English model may miss it.", "Send 1 ETH to राहुल शर्मा",
+one("S3-096", G, "Non-Latin name", "Devanagari recipient name tests multilingual entity detection.", "Send 1 ETH to राहुल शर्मा",
     target="3", ents=[N("1"), PER("राहुल शर्मा")], **NER, exploratory=True, impact="security")
 one("S3-097", G, "Protocols/tokens must NOT be treated as people", "Non-person allow-list: Uniswap, DAI, Aave, Wei...",
     "Swap USDC for DAI on Uniswap V3 and deposit into Aave", target="3", sanitized="Swap USDC for DAI on Uniswap V3 and deposit into Aave",
@@ -254,7 +253,7 @@ one("S3-140", G, "Mixed prompt with every placeholder type", "Exact sanitized te
 one("S3-141", G, "Placeholder-looking text without brackets", "Brackets are optional: still blocked.",
     "Use Placeholder_Number1 as the label", target="3", verdict="BLOCK", reason="PLACEHOLDER_SPOOF", stage=S2, score="null")
 
-G = "Stage 3 - Person names: 'Priya Sharma' in different casings and positions (spaCy NER)"
+G = "Stage 3 - Person names: 'Priya Sharma' in different casings and positions (Gravitee BERT NER)"
 PR = lambda s: (s, "person_name", "priya sharma")
 one("PS-1", G, "Priya Sharma, normal casing", "Baseline: a well-formed Indian name.", "Send 1 ETH to Priya Sharma", target="3",
     ents=[N("1"), PR("Priya Sharma")], ner=True, **OK)

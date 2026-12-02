@@ -108,9 +108,9 @@ test('same prompt retry allocates a new mapping without prompt metadata', (t) =>
   const { vault } = setup(t);
   const first = vault.resolveMappings([id('contact_name', 'Aryan', { promptId: 'p1' })]);
   const retry = vault.resolveMappings([id('contact_name', 'Aryan', { promptId: 'p1' })]);
-  assert.equal(first[0]?.placeholderName, '<PlaceholderContactName1>');
+  assert.equal(first[0]?.placeholderName, '<Placeholder_ContactName1>');
   assert.equal(first[0]?.reused, false);
-  assert.equal(retry[0]?.placeholderName, '<PlaceholderContactName2>');
+  assert.equal(retry[0]?.placeholderName, '<Placeholder_ContactName2>');
   assert.equal(retry[0]?.reused, false);
 });
 
@@ -120,12 +120,12 @@ test('verified contacts and detected names have independent session counters', (
     id('contact_name', 'adarsh', { promptId: 'p1' }),
     id('person_name', 'adarsh3', { promptId: 'p1' }),
   ]);
-  assert.deepEqual(first.map((row) => row.placeholderName), ['<PlaceholderContactName1>', '<PlaceholderName1>']);
+  assert.deepEqual(first.map((row) => row.placeholderName), ['<Placeholder_ContactName1>', '<Placeholder_PersonName1>']);
   const second = vault.resolveMappings([
     id('contact_name', 'adarsh2', { promptId: 'p2' }),
     id('person_name', 'other', { promptId: 'p2' }),
   ]);
-  assert.deepEqual(second.map((row) => row.placeholderName), ['<PlaceholderContactName2>', '<PlaceholderName2>']);
+  assert.deepEqual(second.map((row) => row.placeholderName), ['<Placeholder_ContactName2>', '<Placeholder_PersonName2>']);
   assert.deepEqual(vault.queryReadOnly(
     'SELECT tag, next_index FROM session_placeholder_counters WHERE user_id=? AND session_id=? ORDER BY tag',
     ['user-a', 'session-a'],
@@ -157,9 +157,9 @@ test('v8 counter table migrates to v9 while retaining existing contact indexes',
   t.after(() => reopened.close());
   assert.equal(reopened.connector.diagnostics().schemaVersion, 11);
   assert.equal(reopened.vault.resolveMappings([id('contact_name', 'adarsh2', { promptId: 'p2' })])[0]?.placeholderName,
-    '<PlaceholderContactName2>');
+    '<Placeholder_ContactName2>');
   assert.equal(reopened.vault.resolveMappings([id('person_name', 'adarsh3', { promptId: 'p2' })])[0]?.placeholderName,
-    '<PlaceholderName1>');
+    '<Placeholder_PersonName1>');
 });
 
 test('stores the authenticated wallet address in the unified mapping table', (t) => {

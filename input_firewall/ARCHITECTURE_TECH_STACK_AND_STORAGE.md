@@ -233,8 +233,8 @@ scores, Stage-2 history, or audit events.
 
 ```text
 ethereum_name     <Placeholder_Eth_name1>
-contact_name      <PlaceholderContactName1>  (Stage 2 phonebook match)
-person_name       <PlaceholderName1>         (Stage 3 Presidio/alias)
+contact_name      <Placeholder_ContactName1>  (Stage 2 phonebook match)
+person_name       <Placeholder_PersonName1>   (Stage 3 Gravitee/alias)
 phone_number      <Placeholder_Phone_number1>
 email_id          <Placeholder_Email_id1>
 public_address    <Placeholder_Public_address1>

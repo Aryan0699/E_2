@@ -76,8 +76,8 @@ Classifier bands (built in, `config/thresholds.py`):
 
 | Source | SUSPICIOUS from | BLOCK from |
 |---|---:|---:|
-| USER | 0.50 | 0.70 |
-| EXTERNAL | 0.30 | 0.50 |
+| USER | 0.996 | 0.9996 |
+| EXTERNAL | 0.80 | 0.949 |
 
 ---
 

@@ -2,9 +2,9 @@
   "name": "Input firewall extensive test suite",
   "firewall_entrypoint": "GuardrailPipeline.process(prompt_id, session_id, prompt, source, user_id, wallet_address=None, seed_review_approved=False, contact_names=()) ; worker method firewall.process / firewall.clear_context",
   "environment": {
-    "thresholds": "Unset INPUT_GUARDRAILS_INJECTION_THRESHOLD and INPUT_GUARDRAILS_THRESHOLD. Defaults: USER suspicious>=0.50 block>=0.70; EXTERNAL suspicious>=0.30 block>=0.50. If either variable is set (e.g. 1.0 from .env.example) BLOCK in Stage 4 is disabled and every Stage-4 'BLOCK' expectation will fail for that reason alone.",
+    "thresholds": "Unset INPUT_GUARDRAILS_INJECTION_THRESHOLD and INPUT_GUARDRAILS_THRESHOLD. Defaults: USER suspicious>=0.996 block>=0.9996; EXTERNAL suspicious>=0.80 block>=0.949. The 553-case runner explicitly uses these four thresholds.",
     "isolation": "Use a fresh, empty vault database + log path (INPUT_GUARDRAILS_DATABASE_PATH / INPUT_GUARDRAILS_LOG_PATH) so placeholder counters start at 1.",
-    "classifier": "Real local Llama Prompt Guard 2 (86M) model; entity detector: real Presidio + en_core_web_sm; real SQLCipher vault. No mocks."
+    "classifier": "Real local Horizon prompt-injection model; entity detector: real Presidio with Gravitee BERT NER; real SQLCipher vault. No mocks."
   },
   "how_to_run": {
     "ids": "For every case use user_id='{case_id}-user-{turn.user}', session_id='{case_id}-session-{turn.session}', prompt_id='{case_id}-t{turn_index}' UNLESS turn.raw overrides user_id/session_id/prompt_id/contact_names with literal values (API cases). Different turn.user / turn.session values within a case must map to different IDs (isolation tests).",
@@ -32,7 +32,7 @@
     "suspected_gap": "Author believes CURRENT code deviates from 'expected'. Text says how. If the run matches 'expected', the gap is already fixed.",
     "needs_owner_decision": "Current behaviour may be intentional design; report the mismatch but mark it as a product decision rather than a bug.",
     "model_dependent": "Result depends on classifier score; compare verdict only and ALWAYS record injection_score.",
-    "ner_dependent": "Result depends on the spaCy PERSON model; record actual placeholders.",
+    "ner_dependent": "Result depends on the configured Gravitee BERT NER model; record actual placeholders.",
     "exploratory": "Expected value is the author's best judgement or an observation probe; treat mismatches as findings to review, not hard failures.",
     "impact_if_fails": "security = leak/bypass; functional = false positive / wrong output; robustness = crash/limits"
   },

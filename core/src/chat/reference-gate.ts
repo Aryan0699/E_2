@@ -16,7 +16,7 @@ export interface ReferenceVault {
 }
 
 const TOKEN = /<([A-Za-z_]+?)([1-9]\d{0,8})>/g;
-const KNOWN_REFERENCE = /^<(?:(?:PlaceholderContactName|PlaceholderName)|Placeholder_(?:Eth_name|Name|Contact_name|Phone_number|Email_id|Public_address|Unclassified_Value|Transaction_hash|Number)|Resolved)[1-9]\d*>$/;
+const KNOWN_REFERENCE = /^<(?:(?:PlaceholderContactName|PlaceholderName)|Placeholder_(?:Eth_name|Name|Contact_name|ContactName|PersonName|Phone_number|Email_id|Public_address|Unclassified_Value|Transaction_hash|Number)|Resolved)[1-9]\d*>$/;
 /** Values this short (or numbers) would mask unrelated text, e.g. every "5" in a tool's output. */
 const MIN_MASK_LENGTH = 6;
 const MIN_WORD_MASK_LENGTH = 3;

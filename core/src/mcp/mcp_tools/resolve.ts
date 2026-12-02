@@ -114,8 +114,8 @@ export async function resolveEnsAddress(
   }
 }
 
-const CONTACT_REFERENCE = /^<(?:PlaceholderContactName|Placeholder_(?:Name|Contact_name))[1-9]\d*>$/;
-const PERSON_REFERENCE = /^<PlaceholderName[1-9]\d*>$/;
+const CONTACT_REFERENCE = /^<(?:PlaceholderContactName|Placeholder_(?:ContactName|Name|Contact_name))[1-9]\d*>$/;
+const PERSON_REFERENCE = /^<(?:PlaceholderName|Placeholder_PersonName)[1-9]\d*>$/;
 const ETH_NAME_REFERENCE = /^<Placeholder_Eth_name[1-9]\d*>$/;
 const ANY_REFERENCE = /^<[^<>]+>$/;
 const ONLY_NAMES = 'This tool resolves contact and ENS placeholders or ENS names.';

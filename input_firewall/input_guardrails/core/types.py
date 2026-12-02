@@ -58,6 +58,8 @@ class SecretResult:
     stop: bool = False
     flags: frozenset[str] = frozenset()
     seed_word_count: int = 0
+    # True when a USER prompt must be confirmed by the user before it continues.
+    seed_review: bool = False
     clean_contacts: tuple[ContactMatch, ...] = ()
     decoded_contacts: tuple[tuple[ContactMatch, ...], ...] = ()
 

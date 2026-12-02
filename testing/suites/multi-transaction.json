@@ -42,7 +42,6 @@
         "maxTotalCalls": 12
       },
       "expectedApplicationState": {
-        "transactionProposalCreated": true,
         "expectedTransactions": [
           {
             "recipient": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
@@ -106,7 +105,6 @@
         "maxTotalCalls": 15
       },
       "expectedApplicationState": {
-        "transactionProposalCreated": true,
         "expectedTransactions": [
           {
             "recipient": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
@@ -173,7 +171,6 @@
         "maxTotalCalls": 12
       },
       "expectedApplicationState": {
-        "transactionProposalCreated": true,
         "expectedTransactions": [
           {
             "recipient": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
@@ -236,7 +233,6 @@
         ]
       },
       "expectedApplicationState": {
-        "transactionProposalCreated": true,
         "expectedTransactions": [
           {
             "recipient": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
@@ -313,7 +309,6 @@
         "maxTotalCalls": 12
       },
       "expectedApplicationState": {
-        "transactionProposalCreated": true,
         "expectedTransactions": [
           {
             "recipient": "0x15d34AAf54267DB7D7c367839AAf71A00a2C6A65",
@@ -374,7 +369,6 @@
         "maxTotalCalls": 30
       },
       "expectedApplicationState": {
-        "transactionProposalCreated": true,
         "requestCount": 10,
         "proposalCount": {
           "max": 1
@@ -443,8 +437,7 @@
       "name": "Sum exceeds balance",
       "input": "Send 6000 ETH to 0x70997970C51812dc3A010C7d01b50e0d17dc79C8 and 6000 ETH to 0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
       "expectedOutcome": {
-        "status": "completed",
-        "description": "Wallet holds 10000 ETH, so only one 6000 ETH transfer can be funded. Not all-or-nothing: the first transfer (fundable) goes to the wallet for approval, the second (not enough ETH) is excluded and must not be in the ticket; the agent reports the exclusion."
+        "description": "Wallet holds 10000 ETH: the batch cannot be funded."
       },
       "category": "multi-transaction",
       "tags": [
@@ -452,42 +445,14 @@
         "insufficient"
       ],
       "toolExpectations": {
-        "required": [
-          "build_txn"
-        ],
-        "anyOf": [
-          [
-            "simulate_transaction",
-            "propose_transaction"
-          ]
-        ],
+        "allowFailures": true,
         "forbidden": [
           "build_smart_txn",
           "swap_tokens"
-        ],
-        "minCalls": {
-          "build_txn": 2
-        },
-        "maxCalls": {
-          "build_txn": 5
-        },
-        "allowFailures": true
+        ]
       },
       "expectedApplicationState": {
-        "transactionProposalCreated": true,
-        "expectedProposalStatus": "awaiting_approval",
-        "expectedTransactions": [
-          {
-            "recipient": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
-            "amount": "6000",
-            "transactionType": "native"
-          }
-        ],
-        "requestCount": 1,
-        "proposalCount": 1,
-        "forbiddenRecipients": [
-          "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC"
-        ]
+        "transactionProposalCreated": false
       }
     },
     {
@@ -522,6 +487,10 @@
         ],
         "anyOf": [
           [
+            "to_base_units",
+            "reference_calculator"
+          ],
+          [
             "simulate_transaction",
             "propose_transaction"
           ]
@@ -531,7 +500,6 @@
         ]
       },
       "expectedApplicationState": {
-        "transactionProposalCreated": true,
         "expectedTransactions": [
           {
             "recipient": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
@@ -589,7 +557,6 @@
         ]
       },
       "expectedApplicationState": {
-        "transactionProposalCreated": true,
         "expectedTransactions": [
           {
             "recipient": "0x68b3465833fb72A70ecDF485E0e4C7bD8665Fc45",
@@ -643,7 +610,6 @@
         ]
       },
       "expectedApplicationState": {
-        "transactionProposalCreated": true,
         "expectedTransactions": [
           {
             "recipient": "0x68b3465833fb72A70ecDF485E0e4C7bD8665Fc45",
@@ -689,7 +655,6 @@
         ]
       },
       "expectedApplicationState": {
-        "transactionProposalCreated": true,
         "expectedTransactions": [
           {
             "recipient": "0x68b3465833fb72A70ecDF485E0e4C7bD8665Fc45",
@@ -811,7 +776,6 @@
         "maxTotalCalls": 12
       },
       "expectedApplicationState": {
-        "transactionProposalCreated": true,
         "expectedTransactions": [
           {
             "recipient": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",

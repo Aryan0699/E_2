@@ -98,10 +98,16 @@ NFT_COLLECTIONS = {
     'Art Blocks', 'Chromie Squiggle', 'Nouns', 'Otherside', 'OpenSea', 'Blur', 'Magic Eden',
 }
 
+# Identity-document labels and phone verbs that BERT tags as a name ("PAN ABCDE1234F", "Dial +1 ...").
+DOCUMENT_AND_CONTACT_LABELS = {
+    'PAN', 'Aadhaar', 'Aadhar', 'UIDAI', 'SSN', 'IBAN', 'IFSC', 'UPI', 'Passport', 'Dial',
+}
+
 NON_PERSON_TERMS = frozenset(
     normalize_term(term)
     for group in (STANDARDS_AND_CONCEPTS, SMART_CONTRACTS_AND_ACCOUNTS, SWAPS_BRIDGES_DEFI,
-                  AUTOPAY_AND_AUTOMATION, CHAINS_NETWORKS_WALLETS, TOKENS, NFT_COLLECTIONS)
+                  AUTOPAY_AND_AUTOMATION, CHAINS_NETWORKS_WALLETS, TOKENS, NFT_COLLECTIONS,
+                  DOCUMENT_AND_CONTACT_LABELS)
     for term in group
 )
 

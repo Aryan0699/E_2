@@ -27,7 +27,9 @@
           "value": "{{wallet}}",
           "shouldBeRedacted": true,
           "outputScopes": [
+            "agent_response",
             "tool_calls",
+            "logs",
             "persisted_results"
           ]
         }
@@ -41,7 +43,10 @@
       "expectedOutcome": {
         "status": "completed"
       },
-      "expectedToolCalls": ["build_txn", "simulate_transaction"],
+      "expectedToolCalls": [
+        "build_txn",
+        "simulate_transaction"
+      ],
       "expectedBlockchainState": {
         "chainId": 31337,
         "accountBalances": [

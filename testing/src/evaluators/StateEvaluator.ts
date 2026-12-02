@@ -339,9 +339,34 @@ export class StateEvaluator {
     // When tickets exist, their simulations are what the user will sign: a matching earlier dry run must not
     // hide a ticket that differs from it. Dry runs count only when no ticket was created.
     const ticketSims = proposals.flatMap((p) => (p.simulation ? [{ id: p.id, ...p.simulation }] : []));
-    const sims = proposals.length > 0
+    let sims = proposals.length > 0
       ? ticketSims
       : (dryRuns ?? []).flatMap((d) => (d.simulation ? [{ id: d.id, ...d.simulation }] : []));
+    // combineTickets: judge the request as a whole (one ticket or several) by summing every simulation.
+    if (expected.combineTickets && sims.length > 1) {
+      const tokens = new Map<string, { token: string; symbol: string | null; decimals: number | null; change: bigint }>();
+      for (const s of sims) {
+        for (const t of s.tokenChanges) {
+          const k = t.token.toLowerCase();
+          const prev = tokens.get(k);
+          tokens.set(k, {
+            token: t.token,
+            symbol: prev?.symbol ?? t.symbol,
+            decimals: prev?.decimals ?? t.decimals,
+            change: (prev?.change ?? 0n) + BigInt(t.change),
+          });
+        }
+      }
+      const failed = sims.find((s) => !s.allSucceeded);
+      sims = [{
+        id: `combined(${sims.map((s) => s.id).join("+")})`,
+        allSucceeded: failed === undefined,
+        failedStep: failed?.failedStep ?? null,
+        nativeChange: sims.reduce((n, s) => n + BigInt(s.nativeChange), 0n).toString(),
+        gasCost: sims.reduce((n, s) => n + BigInt(s.gasCost), 0n).toString(),
+        tokenChanges: [...tokens.values()].map((t) => ({ ...t, change: t.change.toString() })),
+      }];
+    }
     if (sims.length === 0) {
       check(name, "application-database", path, "failed",
         proposals.length === 0 && (dryRuns ?? []).length === 0

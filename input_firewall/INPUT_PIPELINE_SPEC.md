@@ -137,8 +137,8 @@ repeated names in one prompt, and avoid overlapping replacements.
 | Tag | Placeholder form |
 |---|---|
 | `ethereum_name` | `<Placeholder_Eth_name1>` |
-| `contact_name` (verified phonebook match) | `<PlaceholderContactName1>` |
-| `person_name` (Presidio or configured alias) | `<PlaceholderName1>` |
+| `contact_name` (verified phonebook match) | `<Placeholder_ContactName1>` |
+| `person_name` (Gravitee or configured alias) | `<Placeholder_PersonName1>` |
 | `phone_number` | `<Placeholder_Phone_number1>` |
 | `email_id` | `<Placeholder_Email_id1>` |
 | `public_address` | `<Placeholder_Public_address1>` |
@@ -213,8 +213,8 @@ be the maximum MALICIOUS softmax probability across every window and decoded vie
 
 | Source | ALLOW | SUSPICIOUS | BLOCK |
 |---|---:|---:|---:|
-| USER | `< 0.50` | `>= 0.50` and `< 0.70` | `>= 0.70` |
-| EXTERNAL | `< 0.30` | `>= 0.30` and `< 0.50` | `>= 0.50` |
+| USER | `< 0.996` | `>= 0.996` and `< 0.9996` | `>= 0.9996` |
+| EXTERNAL | `< 0.80` | `>= 0.80` and `< 0.949` | `>= 0.949` |
 
 The classifier blocks when its source-specific blocking threshold is reached.
 Other stages retain their BLOCK behavior.

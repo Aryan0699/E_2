@@ -29,7 +29,7 @@ import {
   saveNumberReference,
 } from "../../src/mcp/mcp_tools/reference_calculator.js";
 import { ToolError } from "../../src/mcp/utils/errors.js";
-import { collectReferences, processReferenceExpression, type DatabaseClient } from "../../src/mcp/mcp_tools/calculator_relational.js";
+import { collectReferences, processReferenceExpression, type CalculationResult, type DatabaseClient } from "../../src/mcp/mcp_tools/calculator_relational.js";
 import { StaticKeyProvider } from "../helpers.js";
 
 const isCode = (code: string) => (e: unknown) => e instanceof ToolError && e.code === code;
@@ -62,16 +62,18 @@ async function evaluate(expr: string): Promise<number> {
   return f.saved[0]!;
 }
 
+// Arithmetic results carry a reference; fails the test if a comparison result comes back instead.
+function refOf(r: CalculationResult): string {
+  assert.ok("reference" in r, `expected a reference, got ${JSON.stringify(r)}`);
+  return r.reference;
+}
+
 describe("parser: placeholders vs relational operators", () => {
   const cases: Array<[string, number]> = [
     ["(<Placeholder_Number1> + <Placeholder_Number2>) * <Placeholder_Number1>", 150],
-    ["<Placeholder_Number1> < <Placeholder_Number2>", 0],
-    ["<Placeholder_Number1><<Placeholder_Number2>", 0],
-    ["<Placeholder_Number1> <= <Placeholder_Number2>", 0],
-    ["<Placeholder_Number1> > <Placeholder_Number2>", 1],
-    ["<Placeholder_Number1>><Placeholder_Number2>", 1],
-    ["<Placeholder_Number1> >= <Placeholder_Number1>", 1],
-    ["<Placeholder_Number1> != <Placeholder_Number2>", 1],
+    // A comparison inside parentheses is 1 or 0 in arithmetic, and the result is saved.
+    ["(<Placeholder_Number1> > <Placeholder_Number2>) * 5", 5],
+    ["(<Placeholder_Number1> < <Placeholder_Number2>) + 7", 7],
     ["<Placeholder_Number12> * <Placeholder_Number1>", 30],
     ["<Placeholder_Number4> - <Placeholder_Number2>", 25],
     ["-<Placeholder_Number1> ^ <Placeholder_Number12>", -1000],
@@ -99,8 +101,32 @@ describe("parser: placeholders vs relational operators", () => {
   test("a result reference is returned as <Placeholder_NumberN>", async () => {
     const f = fakeDb(VALUES);
     const r = await processReferenceExpression("<Placeholder_Number1> + <Placeholder_Number2>", f.db);
-    assert.equal(r.reference, "<Placeholder_Number99>");
+    assert.equal(refOf(r), "<Placeholder_Number99>");
   });
+});
+
+describe("parser: an outermost comparison returns satisfied and saves nothing", () => {
+  const cases: Array<[string, boolean]> = [
+    ["<Placeholder_Number1> < <Placeholder_Number2>", false],
+    ["<Placeholder_Number1><<Placeholder_Number2>", false],
+    ["<Placeholder_Number1> <= <Placeholder_Number2>", false],
+    ["<Placeholder_Number1> > <Placeholder_Number2>", true],
+    ["<Placeholder_Number1>><Placeholder_Number2>", true],
+    ["<Placeholder_Number1> >= <Placeholder_Number1>", true],
+    ["<Placeholder_Number1> == <Placeholder_Number1>", true],
+    ["<Placeholder_Number1> != <Placeholder_Number2>", true],
+    // Balance-vs-threshold shape from CMP-RC-CALC-002: arithmetic on each side, comparison outermost.
+    ["<Placeholder_Number1> * 10^18 / 10^18 > <Placeholder_Number2>", true],
+    ["(<Placeholder_Number1> + <Placeholder_Number2>) * 2 >= 100", false],
+  ];
+  for (const [expr, expected] of cases) {
+    test(`${expr} -> satisfied: ${expected}`, async () => {
+      const f = fakeDb(VALUES);
+      const r = await processReferenceExpression(expr, f.db);
+      assert.deepEqual(r, { satisfied: expected, expression: expr });
+      assert.deepEqual(f.saved, [], "nothing saved for a comparison");
+    });
+  }
 });
 
 describe("parser: rejected input never touches the store", () => {
@@ -159,7 +185,9 @@ describe("reference_calculator resolving placeholders through the reference gate
   const A = { userId: "u1", chatSessionId: "s1" };
   const B = { userId: "u2", chatSessionId: "s2" };
   // Runs the tool as the agent host would: with `scope` as this call's signed-in caller (host_context.ts).
-  const run = (expression: string, scope?: ChatScope) => callHostScope(scope, () => referenceCalculator({ expression }));
+  const runAny = (expression: string, scope?: ChatScope) => callHostScope(scope, () => referenceCalculator({ expression }));
+  // Arithmetic calls: the result always carries a reference.
+  const run = async (expression: string, scope?: ChatScope) => ({ reference: refOf(await runAny(expression, scope)) });
 
   const seed = (userId: string, sessionId: string, values: string[]) =>
     vault.vault.resolveMappings(
@@ -330,6 +358,31 @@ describe("reference_calculator resolving placeholders through the reference gate
 
   test("with neither a chat scope nor a host identity the calculator fails closed", async () => {
     await assert.rejects(run("<Placeholder_Number1> + <Placeholder_Number2>"), isCode("INTERNAL_ERROR"));
+  });
+
+  test("a comparison returns satisfied in plain view, saves nothing and records no origin", async () => {
+    const recorded: unknown[] = [];
+    configureReferenceCalculatorRuntime({ gate, saveNumberPlaceholder, recordOrigin: (_s, o) => recorded.push(o) });
+    const count = () => vault.vault.countRows().placeholders;
+    const before = count();
+    // Chat A: <Placeholder_Number1> = 10, <Placeholder_Number2> = 5.
+    assert.deepEqual(await runAny("<Placeholder_Number1> > <Placeholder_Number2>", A), { satisfied: true, expression: "<Placeholder_Number1> > <Placeholder_Number2>" });
+    assert.deepEqual(await runAny("<Placeholder_Number1> / 2 < <Placeholder_Number2>", A), { satisfied: false, expression: "<Placeholder_Number1> / 2 < <Placeholder_Number2>" });
+    assert.equal(count(), before, "no placeholder saved");
+    assert.deepEqual(recorded, [], "no origin recorded");
+    // A comparison inside arithmetic still gives a reference: (10 > 5) * 5 = 5.
+    const r = await run("(<Placeholder_Number1> > <Placeholder_Number2>) * 5", A);
+    assert.equal(row(r.reference, A)!.value, 5);
+    assert.equal(recorded.length, 1);
+  });
+
+  test("through defineTool: a comparison's JSON has satisfied and no reference", async () => {
+    const tool = tools.find((t) => t.name === "reference_calculator")!;
+    const res = await tool.run({ expression: "<Placeholder_Number1> >= <Placeholder_Number2>" }, { _meta: { [HOST_META_KEY]: B } });
+    assert.equal(res.isError, undefined);
+    const body = JSON.parse((res.content[0] as { text: string }).text);
+    assert.equal(body.satisfied, true);
+    assert.equal("reference" in body, false);
   });
 
   test("raw numbers are accepted and the result is saved as a placeholder", async () => {

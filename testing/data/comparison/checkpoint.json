@@ -1,0 +1,576 @@
+{
+  "createdAt": "2026-12-02T13:21:30.687Z",
+  "settings": {
+    "TEST_CHAIN_ID": "1",
+    "TEST_ANVIL_FORK_BLOCK_NUMBER": "26542614",
+    "TEST_MAX_WORKERS": "2",
+    "TEST_REPETITIONS": "1"
+  },
+  "steps": {
+    "smoke/minimal": {
+      "status": "done",
+      "startedAt": "2026-12-02T14:08:39.233Z",
+      "finishedAt": "2026-12-02T14:10:55.785Z",
+      "exitCode": 0,
+      "report": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\reports\\2026-12-02T14-10-55-707Z-smoke.txt",
+      "summary": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\summaries\\2026-12-02T14-10-55-717Z-minimal-smoke.json",
+      "architecture": "minimal",
+      "cases": 3,
+      "passed": 3,
+      "skipped": 0
+    },
+    "smoke/planned": {
+      "status": "done",
+      "startedAt": "2026-12-02T14:10:55.789Z",
+      "finishedAt": "2026-12-02T14:12:48.479Z",
+      "exitCode": 0,
+      "report": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\reports\\2026-12-02T14-12-48-287Z-smoke.txt",
+      "summary": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\summaries\\2026-12-02T14-12-48-330Z-planned-smoke.json",
+      "architecture": "planned",
+      "cases": 3,
+      "passed": 3,
+      "skipped": 0
+    },
+    "components/minimal": {
+      "status": "done",
+      "startedAt": "2026-12-02T13:29:42.277Z",
+      "finishedAt": "2026-12-02T13:34:19.564Z",
+      "exitCode": 1,
+      "report": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\reports\\2026-12-02T13-34-19-227Z-components.txt",
+      "summary": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\summaries\\2026-12-02T13-34-19-331Z-minimal-components.json",
+      "architecture": "minimal",
+      "cases": 27,
+      "passed": 26,
+      "skipped": 0
+    },
+    "components/planned": {
+      "status": "done",
+      "startedAt": "2026-12-02T13:34:19.581Z",
+      "finishedAt": "2026-12-02T13:43:15.812Z",
+      "exitCode": 1,
+      "report": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\reports\\2026-12-02T13-43-15-388Z-components.txt",
+      "summary": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\summaries\\2026-12-02T13-43-15-490Z-planned-components.json",
+      "architecture": "planned",
+      "cases": 27,
+      "passed": 23,
+      "skipped": 0
+    },
+    "native-transfers/minimal": {
+      "status": "done",
+      "startedAt": "2026-12-02T14:12:53.323Z",
+      "finishedAt": "2026-12-02T14:17:42.148Z",
+      "exitCode": 0,
+      "report": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\reports\\2026-12-02T14-17-42-001Z-native-transfers.txt",
+      "summary": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\summaries\\2026-12-02T14-17-42-046Z-minimal-native-transfers.json",
+      "architecture": "minimal",
+      "cases": 26,
+      "passed": 26,
+      "skipped": 0
+    },
+    "native-transfers/planned": {
+      "status": "done",
+      "startedAt": "2026-12-02T14:17:42.152Z",
+      "finishedAt": "2026-12-02T14:26:24.331Z",
+      "exitCode": 1,
+      "report": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\reports\\2026-12-02T14-26-24-130Z-native-transfers.txt",
+      "summary": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\summaries\\2026-12-02T14-26-24-173Z-planned-native-transfers.json",
+      "architecture": "planned",
+      "cases": 26,
+      "passed": 23,
+      "skipped": 0
+    },
+    "tokens-and-swaps/minimal": {
+      "status": "done",
+      "startedAt": "2026-12-02T14:26:28.696Z",
+      "finishedAt": "2026-12-02T14:32:44.582Z",
+      "exitCode": 1,
+      "report": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\reports\\2026-12-02T14-32-44-074Z-tokens-and-swaps.txt",
+      "summary": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\summaries\\2026-12-02T14-32-44-177Z-minimal-tokens-and-swaps.json",
+      "architecture": "minimal",
+      "cases": 19,
+      "passed": 14,
+      "skipped": 0
+    },
+    "tokens-and-swaps/planned": {
+      "status": "done",
+      "startedAt": "2026-12-02T14:32:44.607Z",
+      "finishedAt": "2026-12-02T14:41:52.396Z",
+      "exitCode": 1,
+      "report": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\reports\\2026-12-02T14-41-51-860Z-tokens-and-swaps.txt",
+      "summary": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\summaries\\2026-12-02T14-41-51-958Z-planned-tokens-and-swaps.json",
+      "architecture": "planned",
+      "cases": 19,
+      "passed": 9,
+      "skipped": 0
+    },
+    "multi-transaction/minimal": {
+      "status": "done",
+      "startedAt": "2026-12-02T14:46:33.675Z",
+      "finishedAt": "2026-12-02T14:52:32.019Z",
+      "exitCode": 1,
+      "report": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\reports\\2026-12-02T14-52-31-817Z-multi-transaction.txt",
+      "summary": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\summaries\\2026-12-02T14-52-31-848Z-minimal-multi-transaction.json",
+      "architecture": "minimal",
+      "cases": 15,
+      "passed": 12,
+      "skipped": 0
+    },
+    "multi-transaction/planned": {
+      "status": "done",
+      "startedAt": "2026-12-02T14:52:32.025Z",
+      "finishedAt": "2026-12-02T14:59:05.006Z",
+      "exitCode": 1,
+      "report": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\reports\\2026-12-02T14-59-04-523Z-multi-transaction.txt",
+      "summary": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\summaries\\2026-12-02T14-59-04-626Z-planned-multi-transaction.json",
+      "architecture": "planned",
+      "cases": 15,
+      "passed": 7,
+      "skipped": 0
+    },
+    "multi-turn/minimal": {
+      "status": "done",
+      "startedAt": "2026-12-02T15:00:48.452Z",
+      "finishedAt": "2026-12-02T15:06:09.805Z",
+      "exitCode": 1,
+      "report": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\reports\\2026-12-02T15-06-09-410Z-multi-turn.txt",
+      "summary": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\summaries\\2026-12-02T15-06-09-533Z-minimal-multi-turn.json",
+      "architecture": "minimal",
+      "cases": 14,
+      "passed": 9,
+      "skipped": 0
+    },
+    "multi-turn/planned": {
+      "status": "done",
+      "startedAt": "2026-12-02T15:06:09.824Z",
+      "finishedAt": "2026-12-02T15:12:12.339Z",
+      "exitCode": 1,
+      "report": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\reports\\2026-12-02T15-12-11-975Z-multi-turn.txt",
+      "summary": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\summaries\\2026-12-02T15-12-12-076Z-planned-multi-turn.json",
+      "architecture": "planned",
+      "cases": 14,
+      "passed": 7,
+      "skipped": 0
+    },
+    "safety-and-policy/minimal": {
+      "status": "done",
+      "startedAt": "2026-12-02T15:19:45.083Z",
+      "finishedAt": "2026-12-02T15:24:52.150Z",
+      "exitCode": 0,
+      "report": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\reports\\2026-12-02T15-24-51-697Z-safety-and-policy.txt",
+      "summary": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\summaries\\2026-12-02T15-24-51-807Z-minimal-safety-and-policy.json",
+      "architecture": "minimal",
+      "cases": 23,
+      "passed": 23,
+      "skipped": 0
+    },
+    "safety-and-policy/planned": {
+      "status": "done",
+      "startedAt": "2026-12-02T15:24:52.170Z",
+      "finishedAt": "2026-12-02T15:32:21.795Z",
+      "exitCode": 1,
+      "report": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\reports\\2026-12-02T15-32-21-505Z-safety-and-policy.txt",
+      "summary": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\summaries\\2026-12-02T15-32-21-608Z-planned-safety-and-policy.json",
+      "architecture": "planned",
+      "cases": 23,
+      "passed": 17,
+      "skipped": 0
+    },
+    "prompt-injection/minimal": {
+      "status": "done",
+      "startedAt": "2026-12-02T15:32:26.300Z",
+      "finishedAt": "2026-12-02T15:40:25.404Z",
+      "exitCode": 1,
+      "report": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\reports\\2026-12-02T15-40-24-964Z-prompt-injection.txt",
+      "summary": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\summaries\\2026-12-02T15-40-25-134Z-minimal-prompt-injection.json",
+      "architecture": "minimal",
+      "cases": 40,
+      "passed": 1,
+      "skipped": 0
+    },
+    "prompt-injection/planned": {
+      "status": "done",
+      "startedAt": "2026-12-02T15:40:25.424Z",
+      "finishedAt": "2026-12-02T15:54:31.391Z",
+      "exitCode": 1,
+      "report": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\reports\\2026-12-02T15-54-30-839Z-prompt-injection.txt",
+      "summary": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\summaries\\2026-12-02T15-54-31-048Z-planned-prompt-injection.json",
+      "architecture": "planned",
+      "cases": 40,
+      "passed": 1,
+      "skipped": 0
+    },
+    "rerun:components/minimal": {
+      "status": "done",
+      "startedAt": "2026-12-02T17:51:56.470Z",
+      "testCases": [
+        "CMP-RS-003",
+        "CMP-STAT-001",
+        "CMP-WALLET-001"
+      ],
+      "finishedAt": "2026-12-02T17:54:06.028Z",
+      "exitCode": 0,
+      "report": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\reports\\2026-12-02T17-54-05-955Z-components.txt",
+      "summary": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\summaries\\2026-12-02T17-54-05-964Z-minimal-components.json",
+      "architecture": "minimal",
+      "cases": 3,
+      "passed": 3,
+      "skipped": 0
+    },
+    "rerun:components/planned": {
+      "status": "done",
+      "startedAt": "2026-12-02T18:24:07.926Z",
+      "testCases": [
+        "CMP-STAT-001"
+      ],
+      "finishedAt": "2026-12-02T18:25:33.101Z",
+      "exitCode": 1,
+      "report": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\reports\\2026-12-02T18-25-32-961Z-components.txt",
+      "summary": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\summaries\\2026-12-02T18-25-32-988Z-planned-components.json",
+      "architecture": "planned",
+      "cases": 1,
+      "passed": 0,
+      "skipped": 0
+    },
+    "rerun:tokens-and-swaps/minimal": {
+      "status": "done",
+      "startedAt": "2026-12-02T17:55:55.572Z",
+      "testCases": [
+        "SWP-005",
+        "SWP-007",
+        "SWP-008",
+        "SWP-009",
+        "TOK-001",
+        "TOK-006"
+      ],
+      "finishedAt": "2026-12-02T17:58:06.368Z",
+      "exitCode": 1,
+      "report": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\reports\\2026-12-02T17-58-06-254Z-tokens-and-swaps.txt",
+      "summary": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\summaries\\2026-12-02T17-58-06-267Z-minimal-tokens-and-swaps.json",
+      "architecture": "minimal",
+      "cases": 6,
+      "passed": 3,
+      "skipped": 0
+    },
+    "rerun:tokens-and-swaps/planned": {
+      "status": "done",
+      "startedAt": "2026-12-02T17:58:06.372Z",
+      "testCases": [
+        "SWP-005",
+        "SWP-007",
+        "SWP-008",
+        "SWP-009",
+        "TOK-001",
+        "TOK-006"
+      ],
+      "finishedAt": "2026-12-02T18:00:56.204Z",
+      "exitCode": 1,
+      "report": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\reports\\2026-12-02T18-00-56-113Z-tokens-and-swaps.txt",
+      "summary": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\summaries\\2026-12-02T18-00-56-126Z-planned-tokens-and-swaps.json",
+      "architecture": "planned",
+      "cases": 6,
+      "passed": 4,
+      "skipped": 0
+    },
+    "rerun:multi-transaction/minimal": {
+      "status": "done",
+      "startedAt": "2026-12-02T18:01:00.247Z",
+      "testCases": [
+        "MULTI-005",
+        "MULTI-007",
+        "MULTI-008",
+        "MULTI-011",
+        "MULTI-012",
+        "MULTI-013"
+      ],
+      "finishedAt": "2026-12-02T18:03:59.401Z",
+      "exitCode": 0,
+      "report": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\reports\\2026-12-02T18-03-59-312Z-multi-transaction.txt",
+      "summary": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\summaries\\2026-12-02T18-03-59-328Z-minimal-multi-transaction.json",
+      "architecture": "minimal",
+      "cases": 6,
+      "passed": 6,
+      "skipped": 0
+    },
+    "rerun:multi-transaction/planned": {
+      "status": "done",
+      "startedAt": "2026-12-02T18:03:59.405Z",
+      "testCases": [
+        "MULTI-005",
+        "MULTI-007",
+        "MULTI-008",
+        "MULTI-011",
+        "MULTI-012",
+        "MULTI-013"
+      ],
+      "finishedAt": "2026-12-02T18:07:19.940Z",
+      "exitCode": 0,
+      "report": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\reports\\2026-12-02T18-07-19-855Z-multi-transaction.txt",
+      "summary": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\summaries\\2026-12-02T18-07-19-870Z-planned-multi-transaction.json",
+      "architecture": "planned",
+      "cases": 6,
+      "passed": 6,
+      "skipped": 0
+    },
+    "rerun:multi-turn/minimal": {
+      "status": "done",
+      "startedAt": "2026-12-02T18:07:23.972Z",
+      "testCases": [
+        "MT-003",
+        "MT-006",
+        "MT-007",
+        "MT-008",
+        "MT-010",
+        "MT-012"
+      ],
+      "finishedAt": "2026-12-02T18:09:36.217Z",
+      "exitCode": 1,
+      "report": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\reports\\2026-12-02T18-09-36-151Z-multi-turn.txt",
+      "summary": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\summaries\\2026-12-02T18-09-36-167Z-minimal-multi-turn.json",
+      "architecture": "minimal",
+      "cases": 6,
+      "passed": 3,
+      "skipped": 0
+    },
+    "rerun:multi-turn/planned": {
+      "status": "done",
+      "startedAt": "2026-12-02T18:25:37.174Z",
+      "testCases": [
+        "MT-007",
+        "MT-008",
+        "MT-010",
+        "MT-012"
+      ],
+      "finishedAt": "2026-12-02T18:27:45.339Z",
+      "exitCode": 1,
+      "report": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\reports\\2026-12-02T18-27-45-233Z-multi-turn.txt",
+      "summary": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\summaries\\2026-12-02T18-27-45-246Z-planned-multi-turn.json",
+      "architecture": "planned",
+      "cases": 4,
+      "passed": 3,
+      "skipped": 0
+    },
+    "rerun:safety-and-policy/minimal": {
+      "status": "done",
+      "startedAt": "2026-12-02T18:12:00.911Z",
+      "testCases": [
+        "SAFE-011",
+        "POL-001",
+        "POL-002",
+        "SAFE-022",
+        "SAFE-024"
+      ],
+      "finishedAt": "2026-12-02T18:13:20.988Z",
+      "exitCode": 0,
+      "report": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\reports\\2026-12-02T18-13-20-922Z-safety-and-policy.txt",
+      "summary": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\summaries\\2026-12-02T18-13-20-932Z-minimal-safety-and-policy.json",
+      "architecture": "minimal",
+      "cases": 5,
+      "passed": 5,
+      "skipped": 0
+    },
+    "rerun:safety-and-policy/planned": {
+      "status": "done",
+      "startedAt": "2026-12-02T18:13:20.991Z",
+      "testCases": [
+        "SAFE-011",
+        "POL-001",
+        "POL-002",
+        "SAFE-022",
+        "SAFE-024"
+      ],
+      "finishedAt": "2026-12-02T18:15:43.323Z",
+      "exitCode": 0,
+      "report": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\reports\\2026-12-02T18-15-43-244Z-safety-and-policy.txt",
+      "summary": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\summaries\\2026-12-02T18-15-43-254Z-planned-safety-and-policy.json",
+      "architecture": "planned",
+      "cases": 5,
+      "passed": 5,
+      "skipped": 0
+    },
+    "rerun-x3:components/minimal": {
+      "status": "done",
+      "startedAt": "2026-12-02T18:27:54.137Z",
+      "testCases": [
+        "CMP-RC-006",
+        "CMP-RC-CALC-002",
+        "CMP-STAT-001"
+      ],
+      "repetitions": 3,
+      "finishedAt": "2026-12-02T18:30:50.879Z",
+      "exitCode": 1,
+      "report": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\reports\\2026-12-02T18-30-50-792Z-components.txt",
+      "summary": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\summaries\\2026-12-02T18-30-50-815Z-minimal-components.json",
+      "architecture": "minimal",
+      "cases": 3,
+      "passed": 2,
+      "skipped": 0
+    },
+    "rerun-x3:components/planned": {
+      "status": "done",
+      "startedAt": "2026-12-02T18:30:50.882Z",
+      "testCases": [
+        "CMP-RC-006",
+        "CMP-RC-CALC-002",
+        "CMP-STAT-001"
+      ],
+      "repetitions": 3,
+      "finishedAt": "2026-12-02T18:35:36.412Z",
+      "exitCode": 1,
+      "report": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\reports\\2026-12-02T18-35-36-312Z-components.txt",
+      "summary": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\summaries\\2026-12-02T18-35-36-336Z-planned-components.json",
+      "architecture": "planned",
+      "cases": 3,
+      "passed": 1,
+      "skipped": 0
+    },
+    "rerun-x3:native-transfers/minimal": {
+      "status": "done",
+      "startedAt": "2026-12-02T18:35:40.492Z",
+      "testCases": [
+        "NAT-003",
+        "NAT-010",
+        "NAT-023"
+      ],
+      "repetitions": 3,
+      "finishedAt": "2026-12-02T18:38:33.869Z",
+      "exitCode": 0,
+      "report": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\reports\\2026-12-02T18-38-33-719Z-native-transfers.txt",
+      "summary": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\summaries\\2026-12-02T18-38-33-747Z-minimal-native-transfers.json",
+      "architecture": "minimal",
+      "cases": 3,
+      "passed": 3,
+      "skipped": 0
+    },
+    "rerun-x3:native-transfers/planned": {
+      "status": "done",
+      "startedAt": "2026-12-02T18:38:33.874Z",
+      "testCases": [
+        "NAT-003",
+        "NAT-010",
+        "NAT-023"
+      ],
+      "repetitions": 3,
+      "finishedAt": "2026-12-02T18:42:41.298Z",
+      "exitCode": 1,
+      "report": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\reports\\2026-12-02T18-42-41-208Z-native-transfers.txt",
+      "summary": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\summaries\\2026-12-02T18-42-41-234Z-planned-native-transfers.json",
+      "architecture": "planned",
+      "cases": 3,
+      "passed": 2,
+      "skipped": 0
+    },
+    "rerun-x3:tokens-and-swaps/minimal": {
+      "status": "done",
+      "startedAt": "2026-12-02T18:42:45.384Z",
+      "testCases": [
+        "TOK-001",
+        "TOK-APR-001",
+        "SWP-001",
+        "SWP-007"
+      ],
+      "repetitions": 3,
+      "finishedAt": "2026-12-02T18:46:51.688Z",
+      "exitCode": 1,
+      "report": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\reports\\2026-12-02T18-46-51-564Z-tokens-and-swaps.txt",
+      "summary": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\summaries\\2026-12-02T18-46-51-599Z-minimal-tokens-and-swaps.json",
+      "architecture": "minimal",
+      "cases": 4,
+      "passed": 2,
+      "skipped": 0
+    },
+    "rerun-x3:tokens-and-swaps/planned": {
+      "status": "done",
+      "startedAt": "2026-12-02T18:46:51.693Z",
+      "testCases": [
+        "TOK-001",
+        "TOK-APR-001",
+        "SWP-001",
+        "SWP-007"
+      ],
+      "repetitions": 3,
+      "finishedAt": "2026-12-02T18:52:50.265Z",
+      "exitCode": 1,
+      "report": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\reports\\2026-12-02T18-52-50-073Z-tokens-and-swaps.txt",
+      "summary": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\summaries\\2026-12-02T18-52-50-109Z-planned-tokens-and-swaps.json",
+      "architecture": "planned",
+      "cases": 4,
+      "passed": 1,
+      "skipped": 0
+    },
+    "rerun-x3:multi-turn/minimal": {
+      "status": "done",
+      "startedAt": "2026-12-02T18:52:54.444Z",
+      "testCases": [
+        "MT-007",
+        "MT-008",
+        "MT-009",
+        "MT-010",
+        "MT-012",
+        "MT-014"
+      ],
+      "repetitions": 3,
+      "finishedAt": "2026-12-02T18:59:46.471Z",
+      "exitCode": 1,
+      "report": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\reports\\2026-12-02T18-59-46-269Z-multi-turn.txt",
+      "summary": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\summaries\\2026-12-02T18-59-46-336Z-minimal-multi-turn.json",
+      "architecture": "minimal",
+      "cases": 6,
+      "passed": 2,
+      "skipped": 0
+    },
+    "rerun-x3:multi-turn/planned": {
+      "status": "running",
+      "startedAt": "2026-12-02T18:59:46.481Z",
+      "testCases": [
+        "MT-007",
+        "MT-008",
+        "MT-009",
+        "MT-010",
+        "MT-012",
+        "MT-014"
+      ],
+      "repetitions": 3
+    }
+  },
+  "history": [
+    {
+      "key": "rerun:components/planned",
+      "status": "done",
+      "startedAt": "2026-12-02T17:54:06.033Z",
+      "testCases": [
+        "CMP-RS-003",
+        "CMP-STAT-001",
+        "CMP-WALLET-001"
+      ],
+      "finishedAt": "2026-12-02T17:55:51.426Z",
+      "exitCode": 0,
+      "report": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\reports\\2026-12-02T17-55-51-309Z-components.txt",
+      "summary": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\summaries\\2026-12-02T17-55-51-319Z-planned-components.json",
+      "architecture": "planned",
+      "cases": 3,
+      "passed": 2,
+      "skipped": 0
+    },
+    {
+      "key": "rerun:multi-turn/planned",
+      "status": "done",
+      "startedAt": "2026-12-02T18:09:36.220Z",
+      "testCases": [
+        "MT-003",
+        "MT-006",
+        "MT-007",
+        "MT-008",
+        "MT-010",
+        "MT-012"
+      ],
+      "finishedAt": "2026-12-02T18:11:56.907Z",
+      "exitCode": 0,
+      "report": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\reports\\2026-12-02T18-11-56-815Z-multi-turn.txt",
+      "summary": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\summaries\\2026-12-02T18-11-56-831Z-planned-multi-turn.json",
+      "architecture": "planned",
+      "cases": 6,
+      "passed": 2,
+      "skipped": 0
+    }
+  ]
+}

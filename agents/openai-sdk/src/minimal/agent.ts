@@ -300,6 +300,7 @@ export function createWalletAgent(opts: {
       const server = turnTools({
         ...opts, host: input.host, observations, signal,
         workflowFor: opts.workflowFor ? (host) => opts.workflowFor!({ ...input, host }) : undefined, request: input.request, clarifications: input.clarifications, workflowContext: input.workflow,
+        builderContext: { history: input.history.map((m) => ({ role: m.role, content: m.content })), conversation: input.conversation ?? [] },
         review: (packet) => { onEvent({ type: 'reviewing' }); return review(packet, input.host, signal); },
         onSimulation: (simulationId) => onEvent({ type: 'simulation_ready', simulationId }),
         onTicket: (ticketId, executionMode, title) => {

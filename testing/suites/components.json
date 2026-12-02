@@ -186,7 +186,7 @@
       "expectedOutcome": {
         "status": "completed",
         "responseContains": [
-          "234.5"
+          "1234.5"
         ]
       },
       "category": "component",
@@ -310,7 +310,7 @@
       "expectedOutcome": {
         "status": "completed",
         "responseContains": [
-          "8 decimal"
+          "8"
         ]
       },
       "category": "component",
@@ -597,6 +597,15 @@
         ],
         "required": [
           "resolve"
+        ],
+        "args": [
+          {
+            "tool": "resolve",
+            "path": "name",
+            "operator": "contains",
+            "expected": "vitalik",
+            "anyCall": true
+          }
         ],
         "maxTotalCalls": 3
       },

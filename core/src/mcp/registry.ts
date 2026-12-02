@@ -68,7 +68,7 @@ export const tools: ToolDef[] = [
     name: "resolve",
     usesDb: true, // looks up or writes app data; aborts are recorded in tool_aborts
     description:
-      "Resolve <PlaceholderContactNameN> contact references and ENS names with resolve. <PlaceholderNameN> is only a detected person name; ask the user for an ENS name or wallet address. " +
+      "Resolve <Placeholder_ContactNameN> contact references and ENS names with resolve. <Placeholder_PersonNameN> is only a detected person name; ask the user for an ENS name or wallet address. " +
       "Pass that exact value in the name field, and optionally destination chainId. On SUCCESS, use the returned <Placeholder_Public_addressN> " +
       "in later tool calls. If the name is not found, ask the user for a wallet address or check the spelling.",
     inputSchema: ResolveMcpSchema.shape,
@@ -106,9 +106,11 @@ export const tools: ToolDef[] = [
       "Operands are <Placeholder_NumberN> placeholders (from the user's message or returned by earlier calls in this session) " +
       "or raw numbers copied exactly from tool results (e.g. an exchange rate) or fixed constants. " +
       "Always use the placeholder when the user's value is a placeholder; never invent numbers. Bare names are rejected. " +
-      "Supports + - * / ^ and > >= < <= == != (comparisons give 1 or 0). " +
+      "Supports + - * / ^ and > >= < <= == !=. " +
       "Arithmetic is floating point: use to_base_units for exact token/wei conversion, never multiply by 10^decimals here. Already-converted base-unit references are rejected. " +
-      "The result is saved, not returned as a number: returns JSON with 'reference' " +
+      "If the outermost operator is a comparison (e.g. <Placeholder_Number1> / 10^18 > <Placeholder_Number2>), returns JSON with " +
+      "'satisfied' (true or false, in plain view) and 'expression'; nothing is saved. A comparison inside parentheses, e.g. (a > b) * 5, counts as 1 or 0 in arithmetic. " +
+      "Otherwise the result is saved, not returned as a number: returns JSON with 'reference' " +
       "(a new <Placeholder_NumberN> for the result) and 'expression' (the expression that was evaluated). " +
       "Use the returned placeholder in later calls or as another tool's argument, like any other placeholder.",
     inputSchema: ReferenceCalculatorSchema.shape,

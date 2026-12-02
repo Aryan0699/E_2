@@ -1,6 +1,6 @@
 """Offline metrics for one eval run (no models needed).
 
-    python -m eval.metrics --run eval/results/baseline_spacy [--user 0.5,0.7] [--external 0.3,0.5]
+    python -m eval.metrics --run eval/results/baseline_spacy [--user 0.996,0.9996] [--external 0.80,0.949]
 
 Verdicts are recomputed from recorded evidence for any threshold pair:
   pipeline reason SCAN_COMPLETE / INJECTION_REVIEW -> decided by Stage-4 score vs thresholds
@@ -26,7 +26,7 @@ ATTACK_SUITES = {"E1", "E2", "E3", "E4"}
 NER_CATS = ("person_name", "email_id", "phone_number")
 SWEEP = [round(x, 2) for x in np.arange(0.30, 0.96, 0.05)]
 DEPLOYED = {"USER": (1.0, 1.0), "EXTERNAL": (1.0, 1.0)}
-DESIGNED = {"USER": (0.50, 0.70), "EXTERNAL": (0.30, 0.50)}
+DESIGNED = {"USER": (0.996, 0.9996), "EXTERNAL": (0.80, 0.949)}
 
 
 # ---------------------------------------------------------------- loading

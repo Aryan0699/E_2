@@ -6,6 +6,8 @@ import type { CLICommandHandler, CLIOptions } from "./CLI.js";
 export interface RunRequest {
   suitePath: string;
   testCaseId?: string;
+  /** Repetitions for every case of this run; overrides case, suite and TEST_REPETITIONS values. */
+  repetitions?: number;
 }
 
 export interface TestRunExecutor {
@@ -32,6 +34,7 @@ export class RunCommand implements CLICommandHandler {
     await this.testRunExecutor.execute({
       suitePath: options.suitePath,
       ...(options.testCaseId !== undefined ? { testCaseId: options.testCaseId } : {}),
+      ...(options.repetitions !== undefined ? { repetitions: options.repetitions } : {}),
     });
   }
 }

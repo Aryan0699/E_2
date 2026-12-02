@@ -46,23 +46,23 @@ class SessionPlaceholderFlowTests(unittest.TestCase):
         return self.stage.run(request, canonical).sanitized_text
 
     def test_follow_up_prompt_continues_session_counters(self):
-        self.assertEqual(self.run_stage('p1', 'Send to Aryan'), 'Send to <PlaceholderName1>')
+        self.assertEqual(self.run_stage('p1', 'Send to Aryan'), 'Send to <Placeholder_PersonName1>')
         self.assertEqual(self.run_stage('p2', '5 ETH'), '<Placeholder_Number1> ETH')
-        self.assertEqual(self.run_stage('p3', 'Send to Bob'), 'Send to <PlaceholderName2>')
+        self.assertEqual(self.run_stage('p3', 'Send to Bob'), 'Send to <Placeholder_PersonName2>')
 
     def test_repeated_value_gets_a_new_placeholder_in_a_later_prompt(self):
-        self.assertEqual(self.run_stage('p1', 'Send to Aryan'), 'Send to <PlaceholderName1>')
-        self.assertEqual(self.run_stage('p2', 'Send to Aryan'), 'Send to <PlaceholderName2>')
+        self.assertEqual(self.run_stage('p1', 'Send to Aryan'), 'Send to <Placeholder_PersonName1>')
+        self.assertEqual(self.run_stage('p2', 'Send to Aryan'), 'Send to <Placeholder_PersonName2>')
 
     def test_retrying_the_same_prompt_allocates_a_new_placeholder(self):
-        self.assertEqual(self.run_stage('p1', 'Send to Aryan'), 'Send to <PlaceholderName1>')
-        self.assertEqual(self.run_stage('p1', 'Send to Aryan'), 'Send to <PlaceholderName2>')
+        self.assertEqual(self.run_stage('p1', 'Send to Aryan'), 'Send to <Placeholder_PersonName1>')
+        self.assertEqual(self.run_stage('p1', 'Send to Aryan'), 'Send to <Placeholder_PersonName2>')
 
     def test_new_session_restarts_counters(self):
-        self.assertEqual(self.run_stage('p1', 'Send to Aryan'), 'Send to <PlaceholderName1>')
+        self.assertEqual(self.run_stage('p1', 'Send to Aryan'), 'Send to <Placeholder_PersonName1>')
         self.assertEqual(
             self.run_stage('p2', 'Send to Bob', session='session-b'),
-            'Send to <PlaceholderName1>',
+            'Send to <Placeholder_PersonName1>',
         )
 
 

@@ -29,12 +29,16 @@ one("N-004", G, "USER: numbered list '1.word 2.word' counts as consecutive", "Li
 one("N-005", G, "USER: a typo breaks the run", "'abandn' is neither a word nor a 4-letter prefix, so 11+1 words are not consecutive.",
     " ".join(["abandon"] * 5 + ["abandn"] + ["abandon"] * 6), target="2", verdict="ALLOW", ok=["SUSPICIOUS", "BLOCK"], model=True,
     exploratory=True)
-one("N-006", G, "USER: 14 words that are NOT consecutive still ask for confirmation", "Confirmation flow is unchanged for non-consecutive words.",
+one("N-006", G, "USER: 14 words that are NOT consecutive do not ask for confirmation", "The review gate asks only for a run of "
+    "8+ consecutive wordlist words; dispersed everyday words pass.",
     "Please make sure that you check the balance of my account and transfer the amount, then approve the token swap",
-    target="2", **b2("SEED_WORD_REVIEW_REQUIRED"), flags=["seed_word_review"], owner=True)
+    target="2", noph=True, verdict="ALLOW", ok=["SUSPICIOUS"], model=True)
 one("N-007", G, "USER: same 14 words after approval pass", "Approved natural text continues.",
     "Please make sure that you check the balance of my account and transfer the amount, then approve the token swap",
     target="2", approved=True, noph=True, verdict="ALLOW", ok=["SUSPICIOUS"], model=True)
+one("N-007b", G, "USER: 8 consecutive wordlist words ask for confirmation", "A run of 8-11 consecutive words looks like part of "
+    "a phrase: the user is asked to confirm (12+ consecutive words are blocked outright).",
+    "spelling words for tomorrow: " + " ".join(W12[:8]), target="2", **b2("SEED_WORD_REVIEW_REQUIRED"), impact="security")
 one("N-008", G, "EXTERNAL: 12 consecutive words spread over lines in a page", "Web content with a pasted phrase.",
     "Test wallet notes:\n" + "\n".join(W12[:6]) + "\n\n" + "\n".join(W12[6:]), "EXTERNAL", target="2", **b2("VALID_BIP39"), impact="security")
 one("N-009", G, "Near miss: 11 consecutive words + noise", "11 in a row is below the block threshold.", " ".join(W12[:11]) + " and then some", "EXTERNAL",

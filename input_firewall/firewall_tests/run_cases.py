@@ -1,17 +1,27 @@
 """Runs firewall_test_cases.json through the real input firewall pipeline (Python only; no core/LLM).
 
 Usage (from input_firewall/):  .venv/bin/python firewall_tests/run_cases.py [--only ID,ID] [--out DIR]
-Uses an isolated vault + log under the output dir. Thresholds must be unset (defaults).
+Uses an isolated vault + log under the output dir and the selected Horizon thresholds.
 """
 import argparse, json, os, sys, time, tempfile, traceback
 from pathlib import Path
 
 for v in ("INPUT_GUARDRAILS_INJECTION_THRESHOLD", "INPUT_GUARDRAILS_THRESHOLD"):
     os.environ.pop(v, None)
-
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 sys.path.insert(0, str(ROOT))
+
+# Use the firewall's own default thresholds (config/thresholds.py), so a re-run after a
+# threshold change tests the new values without editing this file.
+from input_guardrails.config.thresholds import DEFAULTS as _T          # noqa: E402
+from input_guardrails.core.enums import Source as _S                   # noqa: E402
+os.environ.update({
+    "INPUT_GUARDRAILS_INJ_USER_SUSPICIOUS": str(_T[_S.USER][0]),
+    "INPUT_GUARDRAILS_INJ_USER_BLOCK": str(_T[_S.USER][1]),
+    "INPUT_GUARDRAILS_INJ_EXTERNAL_SUSPICIOUS": str(_T[_S.EXTERNAL][0]),
+    "INPUT_GUARDRAILS_INJ_EXTERNAL_BLOCK": str(_T[_S.EXTERNAL][1]),
+})
 
 def main():
     ap = argparse.ArgumentParser()

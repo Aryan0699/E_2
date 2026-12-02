@@ -18,6 +18,7 @@ from time import monotonic, time
 
 from input_guardrails.adapters.storage.ipc_vault import IpcVault
 from input_guardrails.config.settings import Settings
+from input_guardrails.config.thresholds import THRESHOLDS
 from input_guardrails.core.exceptions import GuardrailError
 from input_guardrails.ipc.channel import PROTOCOL_VERSION, ChannelClosed, StdioChannel
 
@@ -98,6 +99,22 @@ def _log(level: int, msg: str, **fields) -> None:
 
 def _instrument_stages(pipeline, channel=None) -> None:
     """Log timing and safe metadata for preparation, classification, and commit."""
+    focused = os.environ.get('CONSOLE_LOG_MODE') in ('debug', 'firewall')
+    ner_views = []
+    detector = pipeline.stage3.detector
+    if focused and callable(getattr(detector, 'detect_with_raw', None)):
+        original_detect = detector.detect_with_raw
+
+        def detect_with_scores(*args, **kwargs):
+            accepted, raw = original_detect(*args, **kwargs)
+            ner_views.append({
+                'view': len(ner_views),
+                'scores': [{'start': r.start, 'end': r.end, 'label': r.label, 'score': r.score} for r in raw],
+                'accepted': [{'start': r.start, 'end': r.end, 'category': r.category.value} for r in accepted],
+            })
+            return accepted, raw
+
+        detector.detect_with_raw = detect_with_scores
     summaries = (
         ('stage1', 'run', 'STAGE_1_CANONICALIZATION', lambda r: {
             'flags': sorted(r.flags), 'decoded_segments': len(r.decoded_segments)}),
@@ -119,6 +136,8 @@ def _instrument_stages(pipeline, channel=None) -> None:
 
         def run(*args, _original=original, _label=label, _summarize=summarize, **kwargs):
             started = monotonic()
+            if _label == 'STAGE_3_ENTITY_PREPARATION':
+                ner_views.clear()
             _log(logging.DEBUG, 'stage started', stage=_label)
             request_id = getattr(pipeline, '_trace_request_id', None)
             if channel is not None and request_id is not None:
@@ -139,8 +158,20 @@ def _instrument_stages(pipeline, channel=None) -> None:
                     channel.emit('stage.progress', {'request_id': request_id, 'stage': _label, 'status': 'failed', 'summary': {'reason_code': 'STAGE_FAILED'}})
                 raise
             summary = _summarize(result)
+            if focused:
+                summary['duration_ms'] = round((monotonic() - started) * 1000, 3)
+                if _label == 'STAGE_3_ENTITY_PREPARATION':
+                    summary.update({'ner_backend': pipeline.settings.ner_backend,
+                                    'threshold': pipeline.settings.person_threshold,
+                                    'ambiguous_name_threshold': pipeline.settings.ambiguous_person_threshold,
+                                    'ner_views': list(ner_views), 'rule_based_scores': 'not applicable'})
+                if _label == 'STAGE_4_PROMPT_INJECTION':
+                    source = args[1] if len(args) > 1 else kwargs.get('source')
+                    suspicious, block = THRESHOLDS[source]
+                    summary.update({'source': source.value, 'suspicious_threshold': suspicious,
+                                    'block_threshold': block, 'blocking_enabled': block < 1.0})
             _log(logging.INFO, 'stage completed', stage=_label,
-                 duration_ms=round((monotonic() - started) * 1000, 3), **summary)
+                 **{'duration_ms': round((monotonic() - started) * 1000, 3), **summary})
             if channel is not None and request_id is not None:
                 channel.emit('stage.progress', {'request_id': request_id, 'stage': _label, 'status': 'success', 'summary': summary})
             return result

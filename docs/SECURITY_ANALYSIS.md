@@ -332,7 +332,7 @@ Status: COMPLIANT / PARTIAL / VIOLATION / NOT DEMONSTRATED. "Sev" is the severit
 
 - **HARDENING** (misconfiguration trap) / affects "handles malicious inputs"
 - Severity: **Medium**
-- Evidence: `input_firewall/.env.example:4` has `INPUT_GUARDRAILS_INJECTION_THRESHOLD=1.0`; in `config/thresholds.py:4-9` an override replaces both USER and EXTERNAL pairs with that value, so no score blocks or flags. Defaults are USER 0.50/0.70 and EXTERNAL 0.30/0.50. The file notes `.env` is not read automatically, so this bites only if exported as-is.
+- Historical finding: an earlier example set `INPUT_GUARDRAILS_INJECTION_THRESHOLD=1.0`, which disabled model-based blocking if exported. The current example no longer sets it; defaults are USER 0.996/0.9996 and EXTERNAL 0.80/0.949.
 - Fix: delete the line or set the real defaults; fail startup if the threshold is above 0.9.
 
 ### SEC-034 Injection classifier is weak on instruction-style attacks; SUSPICIOUS is warn-only
