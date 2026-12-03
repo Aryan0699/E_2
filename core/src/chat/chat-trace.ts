@@ -37,7 +37,7 @@ export const chatTrace = {
     const createdAt = Date.now();
     const payload = {
       kind: details.kind, label: details.label, status: details.status,
-      ...(details.input === undefined ? {} : { input: details.kind === 'reply' && details.label === 'Request blocked' ? details.input : trim(details.input)! }),
+      ...(details.input === undefined ? {} : { input: trim(details.input)! }),
       ...(details.output === undefined ? {} : { output: trim(details.output)! }),
       ...(details.stepIndex === undefined ? {} : { stepIndex: details.stepIndex }),
       ...(details.ticketId === undefined ? {} : { ticketId: details.ticketId }),

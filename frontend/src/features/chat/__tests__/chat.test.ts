@@ -309,8 +309,10 @@ test("question, blocked and chat.error map to the page's message kinds", async (
   const b = backend.send("c1", "seed words…", { signal });
   await tick();
   s.receive({ type: 'chat.accepted', replyTo: s.last('chat.send').id, turnId: 't', advancedMode: true });
-  s.receive({ type: "chat.blocked", replyTo: s.last("chat.send").id, turnId: "t", reasonCode: "SECRET", message: "Blocked." });
-  const blockedReply = (await b)[1]!;
+  s.receive({ type: "chat.blocked", replyTo: s.last("chat.send").id, turnId: "t", reasonCode: "SECRET", message: "Blocked.", historyText: "[Message withheld because it may contain sensitive information]" });
+  const blockedMessages = await b;
+  assert.deepEqual(blockedMessages[0]!.content, [{ kind: 'text', text: '[Message withheld because it may contain sensitive information]' }]);
+  const blockedReply = blockedMessages[1]!;
   assert.deepEqual(blockedReply.content, [{ kind: "warning", text: "Blocked." }]);
   assert.equal(blockedReply.turnId, 't');
   assert.equal(blockedReply.traceAvailable, true);

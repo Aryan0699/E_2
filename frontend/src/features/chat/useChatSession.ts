@@ -377,6 +377,7 @@ export function useChatSession(backend: ChatBackend, visible: boolean, onPromptS
       });
       if (!alive.current) return;
       const assistantMessages = messages.filter((m) => m.role !== "user");
+      const savedUser = messages.find((m) => m.role === 'user');
       updateChat(chatId, {
         error: "",
         autopayEnabled: executionMode === 'autopay' && assistantMessages.some((message) => message.content.some((part) => part.kind === "clarification")),
@@ -386,7 +387,9 @@ export function useChatSession(backend: ChatBackend, visible: boolean, onPromptS
           c.id === chatId
             ? {
                 ...c,
-                messages: [...c.messages, ...assistantMessages],
+                messages: [...c.messages.map((message) => message.id === userMessageId && savedUser?.content[0]?.kind === 'text'
+                  && savedUser.content[0].text !== trimmed
+                  ? { ...savedUser, id: message.id } : message), ...assistantMessages],
                 messageCount: undefined,
               }
             : c,

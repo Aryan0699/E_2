@@ -300,7 +300,9 @@ export function createLiveChatBackend(
             },
           },
         );
-        return [user, message("assistant", replyContent(final, warning), Date.now(), turnId, traceAvailable)];
+        const savedUser = final.type === 'chat.blocked' && typeof final['historyText'] === 'string'
+          ? message('user', [{ kind: 'text', text: final['historyText'] }]) : user;
+        return [savedUser, message("assistant", replyContent(final, warning), Date.now(), turnId, traceAvailable)];
       } catch (error) {
         if (error instanceof ChatRequestError && error.code === "DISCONNECTED") {
           throw new ChatRequestError("DELIVERY_UNKNOWN", "Connection lost. Check conversation history for the result.");

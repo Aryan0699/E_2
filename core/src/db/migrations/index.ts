@@ -1107,4 +1107,13 @@ export const APP_MIGRATIONS: readonly Migration[] = [
       `);
     },
   },
+  {
+    version: 44,
+    name: 'withhold_existing_blocked_chat_inputs',
+    up: (db) => db.exec(`
+      UPDATE chat_trace_events
+      SET payload_json = json_set(payload_json, '$.input', '[Message withheld because it may contain sensitive information]')
+      WHERE kind = 'reply' AND json_extract(payload_json, '$.label') = 'Request blocked';
+    `),
+  },
 ];
