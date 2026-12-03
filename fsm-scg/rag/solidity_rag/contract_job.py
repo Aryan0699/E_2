@@ -5,6 +5,7 @@ retrieve -> generate -> compile+repair -> mapping (R6) -> static rules -> Slithe
 Reuses the E3 experiment pieces (hybrid retrieval k=8, the same generator LLM, the intent-guarded repair loop).
 """
 import json
+import os
 import re
 from pathlib import Path
 from typing import Any, Callable
@@ -14,10 +15,19 @@ from .generation import _chat_json, _clip_tokens, _parse_json
 from .oz import OZ_NODE_MODULES, bad_imports, compile_oz, compiler_for
 from .repair import compile_and_repair, hoist_nested_types, security_repair, slither_findings
 from .spec_tests import Suite, blind_tests, is_setup_failure, mutants, run_forge
+from .solidity_ast import declared_members
 from .static_rules import check as static_check
 from .util import ROOT, load_yaml
 
 PRAGMA = re.compile(r"pragma\s+solidity\s+[^;]*;")
+CONSTRUCTOR_PROBLEM = "the constructor must be exactly constructor(address initialOwner)"
+
+
+def review_mode(env=os.environ) -> str:
+    """CONTRACT_REVIEW_MODE: "gate" (default) rejects a contract whose requirements_mapping/fixtures fail check_mapping;
+    "tests" only reports those problems and lets the tests, scanners and coverage judge the contract. Kept side by side
+    so both architectures can be compared."""
+    return "tests" if str(env.get("CONTRACT_REVIEW_MODE", "gate")).strip().lower() == "tests" else "gate"
 
 
 class StageFailed(Exception):
@@ -106,8 +116,14 @@ def build_prompt(job: dict, chunks: list[dict], previous_errors: str | None = No
 CONFIG_FN = re.compile(r"^(configure|config|setup|setUp|init|initialize|initialise|start|launch|createCampaign|setParams|setConfig)", re.I)
 
 
-def check_mapping(job: dict, output: dict, abi: list[dict]) -> list[str]:
-    """R6: every mapped function exists with the right shape; every action has a fixture; ids match exactly."""
+def check_mapping(job: dict, output: dict, abi: list[dict], source: str = "") -> list[str]:
+    """R6: every mapped function exists with the right shape; every action has a fixture; ids match exactly.
+
+    A mapped name must be something the contract declares in `source` (read from its syntax tree: any function,
+    modifier, state variable, constructor, receive or fallback) or inherits into its ABI. Requirements are often
+    enforced outside public entry points (a soulbound `_update` override, an `onlyCreator` modifier, `receive()` for
+    incoming ETH, an internal `_allocate` helper), so the ABI alone is not the right test. Names that are neither are
+    invented and rejected."""
     problems: list[str] = []
     # Constructor completeness: values the user gave must not wait for a separate configuration transaction.
     words = " ".join([job.get("request_text", "")] + [r.get("text", "") for r in job["extracted"]["requirements"]]).lower()
@@ -120,17 +136,19 @@ def check_mapping(job: dict, output: dict, abi: list[dict]) -> list[str]:
     fns = {f["name"]: f for f in abi if f.get("type") == "function"}
     ctor = next((f for f in abi if f.get("type") == "constructor"), None)
     if [i["type"] for i in (ctor or {}).get("inputs", [])] != ["address"]:
-        problems.append("the constructor must be exactly constructor(address initialOwner)")
+        problems.append(CONSTRUCTOR_PROBLEM)
     want = {r["id"] for r in job["extracted"]["requirements"]}
     mapping = {str(m.get("requirement_id")): (m.get("functions") or []) for m in output.get("requirements_mapping", []) if isinstance(m, dict)}
     if set(mapping) != want:
         problems.append(f"requirements_mapping ids {sorted(mapping)} must be exactly {sorted(want)}")
+    # One rule, no per-construct cases: anything the contract declares or inherits into its ABI.
+    declared = declared_members(source) if source else set()
     for rid, names in mapping.items():
         for name in names:
             # The prompt forces a constructor(address initialOwner) with constant parameters, so one-time setup
             # such as a premint legitimately lives in the constructor.
-            if name not in fns and not (name == "constructor" and ctor):
-                problems.append(f"{rid} maps to {name}, which is not a public/external function")
+            if name not in fns and name not in declared and not (name == "constructor" and ctor):
+                problems.append(f"{rid} maps to {name}, which the contract does not declare or inherit")
     payable_in = {f["action"] for f in job["extracted"].get("value_flows", []) if f.get("asset") == "ETH" and f.get("direction") == "in"}
     fixtures = {f.get("action"): f for f in output.get("test_fixtures", []) if isinstance(f, dict)}
     for actor in job["extracted"].get("actors", []):
@@ -140,7 +158,9 @@ def check_mapping(job: dict, output: dict, abi: list[dict]) -> list[str]:
             # constructor) cannot have a fixture; it is not a failure, the coverage stage reports it as untested.
             if not fx or (fx.get("function", action) == "constructor" and ctor):
                 continue
-            fn = fns.get(fx.get("function", action))
+            target = fx.get("function", action)
+            entry = next((f for f in abi if f.get("type") == target and target in ("receive", "fallback")), None)
+            fn = fns.get(target) or (entry and {**entry, "name": target})
             if not fn:
                 problems.append(f"fixture {action} calls {fx.get('function', action)}, which does not exist")
             elif action in payable_in and fn.get("stateMutability") != "payable":
@@ -190,7 +210,8 @@ def run_job(job: dict, retriever, generator: dict, workdir: Path, on_stage: Call
     def concrete_compile(src: str):
         return compile_oz(B.bind(src), evm)
     requirements = [f"{r['id']}: {r['text']}" for r in job["extracted"]["requirements"]]
-    reports: dict[str, Any] = {}
+    mode = review_mode()
+    reports: dict[str, Any] = {"review_mode": mode}
 
     on_stage("retrieve")
     query = " ".join([job["request_text"], *(r["text"] for r in job["extracted"]["requirements"])])
@@ -200,30 +221,59 @@ def run_job(job: dict, retriever, generator: dict, workdir: Path, on_stage: Call
     abi: list[dict] = []
     source = ""
     previous = None
+
+    def debug_dump(attempt: int, name: str, content: Any) -> None:
+        """Local debugging only: what each attempt produced and why it failed. Abstract source (PH_* names), never
+        bound values; nothing here is sent to core or to an LLM."""
+        try:
+            folder = workdir / f"attempt_{attempt}"
+            folder.mkdir(parents=True, exist_ok=True)
+            text = content if isinstance(content, str) else json.dumps(content, indent=1, default=str)
+            (folder / name).write_text(text, encoding="utf-8")
+        except OSError:
+            pass
+
+    debug_dump(0, "requirements.json", {"requirements": job["extracted"]["requirements"],
+                                        "actors": job["extracted"].get("actors", []),
+                                        "value_flows": job["extracted"].get("value_flows", [])})
     for attempt in (1, 2):  # one regeneration with the exact list of problems
         on_stage("generate")
         output = llm_json(build_prompt(job, chunks, previous))
+        debug_dump(attempt, "model_output.json", {k: v for k, v in output.items() if k != "source_code"})
         if not isinstance(output.get("source_code"), str) or not output.get("contract_name"):
             previous = "Return contract_name and source_code."
+            debug_dump(attempt, "failure.txt", previous)
             continue
+        debug_dump(attempt, "generated.sol", output["source_code"])
         on_stage("compile")
         repaired = compile_and_repair(service_fix(output["source_code"]), requirements, repair, max_rounds=2,
                                       compiler=compiler, fix=service_fix)
+        debug_dump(attempt, "compile_log.json", repaired.get("log", []))
+        debug_dump(attempt, "after_repair.sol", repaired["source_code"])
         reports["compile"] = {"compiled": repaired["compiled"], "repair_rounds": repaired["repair_rounds"]}
         if not repaired["compiled"]:
             previous = "It did not compile."
+            debug_dump(attempt, "failure.txt", previous)
             continue
         source = repaired["source_code"]
         ok, _, contracts = concrete_compile(source)
         main = contracts.get(output["contract_name"])
         if not main:
             previous = f"contract_name {output['contract_name']} is not a contract in the source."
+            debug_dump(attempt, "failure.txt", previous)
             continue
         abi = main["abi"]
         on_stage("mapping")
-        problems = check_mapping(job, output, abi)
+        problems = check_mapping(job, output, abi, source)
         if output.get("status") != "complete" or output.get("unimplemented_requirements"):
             problems.append("every requirement must be implemented (status complete, unimplemented_requirements empty)")
+        debug_dump(attempt, "mapping_problems.json", {"problems": problems, "review_mode": mode,
+                                                      "abi_functions": sorted(f["name"] for f in abi if f.get("type") == "function")})
+        if mode == "tests":
+            # Only what makes testing (and the real deploy) impossible blocks; the rest is reported for the user.
+            blocking = [p for p in problems if p == CONSTRUCTOR_PROBLEM]
+            reports["mapping_advisory"] = {"problems": [p for p in problems if p not in blocking]}
+            problems = blocking
         reports["mapping"] = {"problems": problems}
         if not problems:
             break
@@ -266,8 +316,21 @@ def run_job(job: dict, retriever, generator: dict, workdir: Path, on_stage: Call
     # The fixtures and the extracted structure are model-written: Suite normalizes both and keeps only the fixtures
     # it can actually call, so a fixture in an unexpected shape costs coverage (reported here) and never the job.
     suite = Suite(output["contract_name"], abi, job["extracted"], B.bind_args(output.get("test_fixtures", [])))
-    if suite.dropped_fixtures:
-        reports["fixtures_dropped"] = suite.dropped_fixtures
+    # Suite already dropped the fixtures it cannot call (both modes): report them.
+    dropped = [{"action": d["action"], "reason": B.unbind(str(d["reason"]))[:200]} for d in suite.dropped_fixtures]
+    if mode == "tests":
+        # Tests decide: a fixture aimed at a view/pure function cannot test a state-changing action either; that action
+        # is then untested, not a failed contract.
+        for action in list(suite.fixtures):
+            target = suite.fixtures[action].get("function", action)
+            reason = suite.fixture_problem(action)
+            if reason is None and suite.fns.get(target, {}).get("stateMutability") in ("view", "pure"):
+                reason = f"fixture {action} calls {target}, which does not change state"
+            if reason:
+                dropped.append({"action": action, "reason": B.unbind(reason)[:200]})
+                del suite.fixtures[action]
+    if dropped:
+        reports["fixtures_dropped"] = dropped
     suite.build_templates()
     chat = lambda system, user: llm_json([{"role": "user", "content": f"{system}\n\n{user}"}])
     blind_request = job["request_text"] + ((chr(10) + chr(10) + B.prompt_table()) if B else "")
@@ -324,20 +387,28 @@ def run_job(job: dict, retriever, generator: dict, workdir: Path, on_stage: Call
         m = run_forge(workdir / "mutant", mutated, test_file, evm)
         if m["compiled"] and all(m["results"].values()):
             survivors.append(fn_name)
-    mapping = {m["requirement_id"]: m.get("functions", []) for m in output["requirements_mapping"]}
+    if mode == "tests":
+        # Unchecked model output: keep well-formed entries only.
+        mapping = {m.get("requirement_id"): [f for f in m.get("functions", []) if isinstance(f, str)]
+                   for m in output.get("requirements_mapping", []) if isinstance(m, dict) and isinstance(m.get("functions", []), list)}
+    else:
+        mapping = {m["requirement_id"]: m.get("functions", []) for m in output["requirements_mapping"]}
     untested = sorted({rid for rid, fns in mapping.items() if any(f in survivors for f in fns)})
     reports["mutation"] = {"surviving_in_functions": sorted(set(survivors))}
 
     on_stage("coverage")
     exercised = {name for name in run["results"]}
-    for rid in mapping:
-        if not any(rid in reqs for name, reqs, _ in suite.tests) and not any(f in " ".join(exercised) for f in mapping[rid]):
+    # In tests mode every requirement is checked, so one the model left unmapped shows as untested, not silently skipped.
+    coverage_ids = [r["id"] for r in job["extracted"]["requirements"]] if mode == "tests" else list(mapping)
+    for rid in coverage_ids:
+        if not any(rid in reqs for name, reqs, _ in suite.tests) and not any(f in " ".join(exercised) for f in mapping.get(rid, [])):
             untested.append(rid)
     reports["coverage"] = {"untested_requirements": sorted(set(untested))}
     reports["disclosures"] = [str(d)[:300] for d in output.get("disclosures", []) if isinstance(d, str) and d.strip()][:12]
     reports["assumptions"] = [str(a)[:300] for a in output.get("assumptions", []) if isinstance(a, str) and a.strip()][:12]
     return {
-        "contract_name": output["contract_name"], "source": B.bind_clean(source), "requirements_mapping": output["requirements_mapping"],
+        "contract_name": output["contract_name"], "source": B.bind_clean(source), "requirements_mapping": output["requirements_mapping"] if mode == "gate" else
+        [{"requirement_id": str(rid), "functions": fns} for rid, fns in mapping.items() if rid is not None],
         "test_fixtures": output.get("test_fixtures", []), "reports": reports, "untested_requirements": sorted(set(untested)),
         "llm_calls": calls["n"],
     }

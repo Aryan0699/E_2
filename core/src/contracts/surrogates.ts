@@ -47,7 +47,7 @@ export interface SurrogatePlan {
   /** Numbers: placeholder -> Solidity identifier + real value (for the RAG service's compiler/tests, never prompts). */
   readonly bindings: readonly { readonly token: string; readonly identifier: string; readonly value: string }[];
   /** stand-in -> real value + how it may be restored */
-  readonly restore: readonly { readonly surrogate: string; readonly real: string; readonly kind: 'text' | 'address' }[];
+  readonly restore: readonly { readonly surrogate: string; readonly real: string; readonly kind: 'text' | 'address'; readonly placeholder?: string }[];
 }
 
 const standInAddress = (i: number) => getAddress(`0x${'0'.repeat(32)}5afe${i.toString(16).padStart(4, '0')}`);
@@ -55,7 +55,7 @@ const standInAddress = (i: number) => getAddress(`0x${'0'.repeat(32)}5afe${i.toS
 /** Stand-ins for every placeholder in `values` (placeholder -> real value from the reference gate). */
 export function planSurrogates(values: Readonly<Record<string, string>>): SurrogatePlan {
   const outbound: Record<string, string> = {};
-  const restore: { surrogate: string; real: string; kind: 'text' | 'address' }[] = [];
+  const restore: { surrogate: string; real: string; kind: 'text' | 'address'; placeholder?: string }[] = [];
   const bindings: { token: string; identifier: string; value: string }[] = [];
   let n = 0;
   for (const [placeholder, real] of Object.entries(values)) {
@@ -78,12 +78,12 @@ export function planSurrogates(values: Readonly<Record<string, string>>): Surrog
     if (isAddress(real.trim(), { strict: false })) {
       const s = standInAddress(n);
       outbound[placeholder] = s;
-      restore.push({ surrogate: s, real: getAddress(real.trim()), kind: 'address' });
+      restore.push({ surrogate: s, real: getAddress(real.trim()), kind: 'address', placeholder });
       log(`  address  ${placeholder} → ${s}  (real: ${mask(getAddress(real.trim()))})`);
     } else {
       const s = `Value${n}`;
       outbound[placeholder] = s;
-      restore.push({ surrogate: s, real, kind: 'text' });
+      restore.push({ surrogate: s, real, kind: 'text', placeholder });
       log(`  text     ${placeholder} → "${s}"  (real: "${mask(real)}")`);
     }
   }
@@ -115,9 +115,14 @@ export function applyOutbound<T>(value: T, plan: SurrogatePlan, missing: Set<str
         return plan.outbound[t] ?? t;
       });
       for (const [real, standIn] of realToStandIn) {
-        if (real.length >= 2 && s.includes(real)) {
+        if (real.length < 2) continue;
+        // Case-insensitive, and whole words only where the value starts/ends with a word character ("Al" != "Allow").
+        const escaped = real.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const pattern = new RegExp(`${/^\w/.test(real) ? '(?<![\\w])' : ''}${escaped}${/\w$/.test(real) ? '(?![\\w])' : ''}`, 'gi');
+        const next = s.replace(pattern, standIn);
+        if (next !== s) {
           specSwaps.push(`${mask(real)} → ${standIn}`);
-          s = s.split(real).join(standIn);
+          s = next;
         }
       }
       return s;
@@ -149,17 +154,21 @@ const KNOWN_NON_NAMES = new Set([
 export function redactForLlm(
   text: string,
   placeholderValues: Readonly<Record<string, string>> = {},
+  /** Every placeholder -> typed value the firewall stored for this chat: names/addresses in the user's own request. */
+  knownValues: Readonly<Record<string, string>> = {},
 ): { text: string; plan: SurrogatePlan } {
   const t0 = Date.now();
   log(`── redactForLlm ──────────────────────────────`);
-  log(`  input: ${text.length} chars, ${Object.keys(placeholderValues).length} placeholder value(s)`);
+  log(`  input: ${text.length} chars, ${Object.keys(placeholderValues).length} placeholder value(s), ${Object.keys(knownValues).length} known value(s)`);
 
-  // Filter out numeric placeholders so values are never redacted.
+  // Filter out numeric placeholders so values are never redacted (an unclassified plain number is a value too;
+  // phone numbers keep their own category and stay redacted).
   const nonNumericValues: Record<string, string> = {};
   const numericSkipped: string[] = [];
-  for (const [k, v] of Object.entries(placeholderValues)) {
+  for (const [k, v] of Object.entries({ ...knownValues, ...placeholderValues })) {
+    if (!v || v === k) continue;
     const kind = k.slice(1, -1).replace(/\d+$/, '');
-    if (NUMERIC.test(kind) && numericValue(v) !== null) { numericSkipped.push(k); continue; }
+    if ((NUMERIC.test(kind) || /unclassified/i.test(kind)) && numericValue(v) !== null) { numericSkipped.push(k); continue; }
     nonNumericValues[k] = v;
   }
   if (numericSkipped.length > 0) log(`  numeric (kept as-is): ${numericSkipped.join(', ')}`);
@@ -167,7 +176,7 @@ export function redactForLlm(
   log(`  placeholder plan:`);
   const basePlan = planSurrogates(nonNumericValues);
   const outbound: Record<string, string> = { ...basePlan.outbound };
-  const restore: { surrogate: string; real: string; kind: 'text' | 'address' }[] = [...basePlan.restore];
+  const restore: { surrogate: string; real: string; kind: 'text' | 'address'; placeholder?: string }[] = [...basePlan.restore];
   let n = restore.length;
 
   const hasReal = (real: string) => restore.some((r) => r.real.toLowerCase() === real.toLowerCase());
@@ -216,6 +225,22 @@ export function redactForLlm(
   if (applied.missing.size > 0) log(`  WARNING: ${applied.missing.size} placeholder(s) had no mapping: ${[...applied.missing].join(', ')}`);
   log(`── done (${Date.now() - t0}ms) ─────────────────────────────`);
   return { text: applied.value, plan };
+}
+
+/**
+ * Text produced by a contract LLM (e.g. a clarification question) on its way to the wallet agent: each stand-in becomes
+ * the placeholder the agent already knows (the user sees the real value after rehydration). A stand-in with no
+ * placeholder (found by the heuristics, so the agent saw it as typed) becomes its real value.
+ */
+export function standInsToPlaceholders(text: string, plan: SurrogatePlan): string {
+  let s = text;
+  for (const r of [...plan.restore].sort((a, b) => b.surrogate.length - a.surrogate.length)) {
+    const target = r.placeholder ?? r.real;
+    s = r.kind === 'address'
+      ? s.replace(new RegExp(r.surrogate, 'gi'), target)
+      : s.replace(new RegExp(`\\b${r.surrogate}\\b`, 'g'), target);
+  }
+  return s;
 }
 
 /** Restores redacted addresses and names in any plain text or JSON structure. */

@@ -70,7 +70,6 @@ import { createContractProbe } from "../contracts/probes.js";
 import { setIntentProbe } from "../simulator/index.js";
 import { configureContractToolRuntime, createContractToolRuntime } from "./mcp_tools/build_contract.js";
 import { createRehydrator } from "../chat/rehydrate.js";
-import { contractRedactionOn } from "../contracts/surrogates.js";
 import { currentCallHost } from "./host_context.js";
 
 export const TRANSACTION_TOOLS = [
@@ -287,11 +286,20 @@ export function configureHostRuntimes(options: HostRuntimeOptions = {}): HostRun
   setIntentProbe(createContractProbe());
   configureContractToolRuntime(createContractToolRuntime({
     getOwner: () => (resolveCallIdentity(fallback).account?.address as `0x${string}` | undefined),
-    // The contract pipeline reads the user's request with real values from this chat's vault. With redaction off
-    // (CONTRACT_LLM_REDACTION, default off) it gets the words exactly as typed, not the vault's lowercased copy.
+    // The contract pipeline reads the user's request with real values from this chat's vault: the words exactly as
+    // typed, not the vault's lowercased copy. With CONTRACT_LLM_REDACTION=on the pipeline then swaps names for
+    // stand-ins and addresses for dummy addresses itself (contracts/surrogates.ts), using knownValues below.
     rehydrate: (userId, chatSessionId) => {
       resolveVault ??= createVaultContainer(getConfig(), createLogger(getConfig().log, { service: 'mcp', fd: 2 }));
-      return createRehydrator(resolveVault.vault, { userId, chatSessionId }, { typedWords: !contractRedactionOn() });
+      return createRehydrator(resolveVault.vault, { userId, chatSessionId }, { typedWords: true });
+    },
+    knownValues: (userId, chatSessionId) => {
+      resolveVault ??= createVaultContainer(getConfig(), createLogger(getConfig().log, { service: 'mcp', fd: 2 }));
+      const values: Record<string, string> = {};
+      for (const row of resolveVault.vault.listMappings({ userId, sessionId: chatSessionId, limit: 10_000 })) {
+        values[row.placeholder_name] = row.display_value || row.placeholder_value;
+      }
+      return values;
     },
     getHost: () => {
       const { userId, sessionId } = resolveCallIdentity(fallback).context;

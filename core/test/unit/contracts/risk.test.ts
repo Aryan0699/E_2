@@ -53,3 +53,19 @@ test('coverage gaps alone never lift a contract whose tests all pass out of "low
   assert.match(text, /Nothing wrong was found/);
   assert.ok(!/Partly checked/.test(text));
 });
+
+test('tests-decide mode shows mapping notes and untested fixtures without scoring them', async () => {
+  const { riskSummaryLines } = await import('../../../src/contracts/risk.js');
+  const reports = { tests: { total: 8, failed: [] }, review_mode: 'tests',
+    mapping_advisory: { problems: ['R3 maps to madeUp, which the contract does not declare or inherit'] },
+    fixtures_dropped: [{ action: 'refund', reason: 'fixture refund calls refundAll, which is not in the ABI' }] };
+  const r = buildRiskReport(reports);
+  assert.equal(r.score, buildRiskReport({ tests: { total: 8, failed: [] } }).score);
+  assert.equal(r.reviewMode, 'tests');
+  const text = riskSummaryLines(r).join('\n');
+  assert.match(text, /Not tested: 1 action\(s\).*refund/);
+  assert.match(text, /Structure notes .*madeUp/);
+  assert.match(text, /Review mode: tests-decide/);
+  // Gate mode (and reports stored before this existed) render exactly as before.
+  assert.doesNotMatch(riskSummaryLines(buildRiskReport({ tests: { total: 8, failed: [] } })).join('\n'), /Review mode|Structure notes|Not tested/);
+});

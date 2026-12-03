@@ -39,6 +39,8 @@ model provider key for the agent runtime. Each package has its own install; ther
 - [Orchestrator](docs/orchestrator.md): deterministic checks, policy, simulation, tracing, and preparation records.
 - [Execution](docs/execution.md): proposal review, browser-wallet submission, and on-chain verification.
 - [Transaction simulator](docs/simulator.md): one private Anvil fork per request.
+- [Smart Contract Mode](docs/spec/smart-contract-mode.md) covers generation, analysis, and deployment in chat.
+- [Smart contract generation pipeline](docs/spec/smart-contract-generation-pipeline.md) covers routing, build checks, artifacts, and deployment review.
 - [Frontend](frontend/README.md): connected pages, sign-in, configuration, and verification commands.
 - [UI & Stitch Design System](ui/README.md): ChatGPT/Claude-inspired design system, Stitch tokens, and onboarding spec.
 - [OpenAI SDK agent](agents/openai-sdk/README.md): model loop, MCP filter, clarification, and storage adapters.

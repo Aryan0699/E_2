@@ -14,7 +14,7 @@ import { extractRequirements, type RagClient } from './rag.js';
 import { decideRoute, type RouteDecision, type RoutingMode, type ToolChoice } from './route.js';
 import { buildRiskReport, type RiskReport } from './risk.js';
 // applyOutbound + redactForLlm: redacts Ethereum addresses for LLM and RAG calls; token names, symbols and numeric values pass through verbatim.
-import { applyOutbound, contractRedactionOn, NO_SURROGATES, redactForLlm, restoreSource, type SurrogatePlan } from './surrogates.js';
+import { applyOutbound, contractRedactionOn, NO_SURROGATES, redactForLlm, restoreSource, standInsToPlaceholders, type SurrogatePlan } from './surrogates.js';
 import { mapSpec, type ContractSpec, type MappedSpec } from './spec.js';
 import { getArtifact, getJob, logRouting, saveArtifact, saveJob } from './store.js';
 import { CREATE2_FACTORY_ADDRESS } from '../domain/execution-intent.js';
@@ -58,6 +58,8 @@ export interface BuildRequest {
   readonly placeholderValues?: Readonly<Record<string, string>>;
   /** The chat turn this build belongs to, stored on the artifact so its report card opens exactly this contract. */
   readonly turnId?: string;
+  /** CONTRACT_LLM_REDACTION=on only: every placeholder -> typed value the firewall stored for this chat. */
+  readonly knownValues?: Readonly<Record<string, string>>;
 }
 
 /**
@@ -161,12 +163,13 @@ async function startRag(req: BuildRequest, deps: PipelineDeps, mapped: MappedSpe
   // RAG calls. Off (default): the request goes as the user typed it, and there is nothing to restore afterwards.
   const redact = contractRedactionOn();
   const { text: redactedText, plan } = redact
-    ? redactForLlm(userText.value, req.placeholderValues ?? {})
+    ? redactForLlm(userText.value, req.placeholderValues ?? {}, req.knownValues ?? {})
     : { text: userText.value, plan: NO_SURROGATES };
   process.stderr.write(`[pipeline] extractRequirements → LLM (redaction=${redact ? 'on' : 'off'}, length=${redactedText.length})\n`);
   const { extracted } = await extractRequirements(deps.llm, redactedText);
   if (extracted.ambiguities[0]) {
-    return { status: 'needs_clarification', question: extracted.ambiguities[0], next: 'Ask the user this question, then call the tool again.' };
+    // The question is about stand-ins: the agent gets the placeholders it knows instead (no-op with redaction off).
+    return { status: 'needs_clarification', question: standInsToPlaceholders(extracted.ambiguities[0], plan), next: 'Ask the user this question, then call the tool again.' };
   }
   if (extracted.requirements.length === 0) {
     return { status: 'needs_clarification', question: 'What exactly should the contract do?', next: 'Ask the user, then call the tool again.' };
@@ -181,7 +184,9 @@ async function startRag(req: BuildRequest, deps: PipelineDeps, mapped: MappedSpe
     restore: plan.restore,
   };
   try {
-    await deps.rag.submit(request);
+    // The stand-in -> real map stays here (saved with the job below); the RAG service never needs it.
+    const { restore: _localOnly, ...forService } = request;
+    await deps.rag.submit(forService);
   } catch {
     return { status: 'failed', code: 'CUSTOM_CONTRACTS_UNAVAILABLE', message: 'The custom contract service is not reachable.' };
   }

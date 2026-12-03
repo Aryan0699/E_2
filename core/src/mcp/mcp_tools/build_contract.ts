@@ -11,6 +11,7 @@ import { alignPlaceholders, buildContract, pollRagJob, type BuildResult, type Pi
 import { ragClientFromEnv } from '../../contracts/rag.js';
 import { ContractSpecSchema, type ContractSpec } from '../../contracts/spec.js';
 import { currentUserRequest } from '../../contracts/store.js';
+import { contractRedactionOn } from '../../contracts/surrogates.js';
 import type { ToolContext } from '../define_tool.js';
 import { ToolError, invalidInput, throwIfAborted } from '../utils/errors.js';
 
@@ -53,6 +54,9 @@ export interface ContractToolRuntime {
   readUserRequest(userId: string, chatSessionId: string): string | null;
   /** The chat's placeholder -> real value function (vault). Used while redaction is disabled (see context()). */
   rehydrate?(userId: string, chatSessionId: string): (text: string) => string;
+  /** CONTRACT_LLM_REDACTION=on: every placeholder -> typed value of this chat (vault), so the pipeline knows which
+   *  words are names (stand-ins) and addresses (dummy addresses); numbers stay as they are. */
+  knownValues?(userId: string, chatSessionId: string): Record<string, string>;
 }
 
 let runtime: ContractToolRuntime | undefined;
@@ -61,7 +65,7 @@ export function configureContractToolRuntime(configured: ContractToolRuntime): v
   runtime = configured;
 }
 
-export function createContractToolRuntime(options: Pick<ContractToolRuntime, 'getOwner' | 'getHost' | 'rehydrate'>, env: NodeJS.ProcessEnv = process.env): ContractToolRuntime {
+export function createContractToolRuntime(options: Pick<ContractToolRuntime, 'getOwner' | 'getHost' | 'rehydrate' | 'knownValues'>, env: NodeJS.ProcessEnv = process.env): ContractToolRuntime {
   return {
     ...options,
     deps: {
@@ -96,6 +100,7 @@ async function context(host: z.infer<typeof HostArg>) {
     // (no "what percent?" questions, no missing-value errors).
     userText: scoped ? realUserRequest(runtime, scoped.userId, scoped.chatSessionId) : null,
     unresolved: scoped?.unresolvedArgs ?? null,
+    knownValues: scoped && contractRedactionOn() ? knownValuesOf(runtime, scoped.userId, scoped.chatSessionId) : {},
   };
 }
 
@@ -107,6 +112,14 @@ function realUserRequest(rt: ContractToolRuntime, userId: string, chatSessionId:
     return rt.rehydrate(userId, chatSessionId)(text);
   } catch {
     return text;
+  }
+}
+
+function knownValuesOf(rt: ContractToolRuntime, userId: string, chatSessionId: string): Record<string, string> {
+  try {
+    return rt.knownValues?.(userId, chatSessionId) ?? {};
+  } catch {
+    return {};
   }
 }
 
@@ -128,8 +141,8 @@ export async function buildStandardContractTool(input: z.infer<typeof BuildStand
   return buildContract({
     mode: 'llm_judge', tool: 'standard', chainId: parsed.data.chainId, owner: c.owner, userId: c.userId, sessionId: c.sessionId,
     userText: c.userText, spec: parsed.data.spec, ...(unresolved ? { unresolvedSpec: unresolved } : {}),
+    placeholderValues: alignPlaceholders(c.unresolved, parsed.data), knownValues: c.knownValues,
     ...(c.turnId ? { turnId: c.turnId } : {}),
-    placeholderValues: alignPlaceholders(c.unresolved, parsed.data),
   }, c.rt.deps);
 }
 
@@ -149,7 +162,7 @@ export async function buildCustomContractTool(input: z.infer<typeof BuildCustomC
     mode: 'llm_judge', tool: 'custom', chainId: parsed.data.chainId, owner: c.owner, userId: c.userId, sessionId: c.sessionId,
     userText: c.userText, custom: { name: parsed.data.name, description: parsed.data.description, ...(parsed.data.symbol ? { symbol: parsed.data.symbol } : {}) },
     ...(c.turnId ? { turnId: c.turnId } : {}),
-    placeholderValues: alignPlaceholders(c.unresolved, parsed.data),
+    placeholderValues: alignPlaceholders(c.unresolved, parsed.data), knownValues: c.knownValues,
   }, c.rt.deps);
 }
 

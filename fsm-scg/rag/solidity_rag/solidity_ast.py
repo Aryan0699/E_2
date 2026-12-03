@@ -108,3 +108,31 @@ def chunk_solidity(document: dict[str, Any]) -> tuple[list[dict[str, Any]], list
     if not chunks:
         raise RuntimeError(f"Tree-sitter produced no chunkable declaration for {document['path']}")
     return chunks, warnings
+
+
+_DECLARATIONS = {"function_definition", "modifier_definition", "state_variable_declaration", "constructor_definition",
+                 "fallback_receive_definition"}
+
+
+def declared_members(source: str) -> set[str]:
+    """Names of everything a contract in `source` declares: functions (any visibility), modifiers, state variables,
+    `constructor`, `receive` and `fallback`. Comments and strings are never declarations, so they never count.
+    Used by the requirement-mapping gate: a requirement may be implemented by any of these, not only by ABI entries."""
+    data = source.encode("utf-8")
+    names: set[str] = set()
+
+    def visit(node: Any) -> None:
+        if node.type in _DECLARATIONS:
+            if node.type == "constructor_definition":
+                names.add("constructor")
+            elif node.type == "fallback_receive_definition":
+                names.add(_text(data, node.children[0]))  # the keyword: receive / fallback
+            else:
+                name = _first_identifier(data, node)
+                if name:
+                    names.add(name)
+        for child in node.children:
+            visit(child)
+
+    visit(_parser().parse(data).root_node)
+    return names

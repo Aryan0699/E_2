@@ -262,3 +262,122 @@ def test_scan_endpoint_runs_the_scanner_only_and_never_echoes_source():
         assert seen == [ESCROW, "contract BOOM {}"]
     finally:
         srv.shutdown()
+
+
+def test_mapping_gate_accepts_anything_the_contract_declares_but_not_invented_names():
+    # One rule for every construct: internal helpers/hooks, modifiers, receive(), state variables all count.
+    ok, _, contracts = compile_oz(ESCROW)
+    abi = contracts["SimpleEscrow"]["abi"]
+    extra = ("\nabstract contract Hook { uint256 internal cap; modifier onlyCreator() { _; }"
+             " function _update(address, uint256, address) internal virtual returns (address) {}"
+             " function _allocate(uint256) internal {} }\n")
+    def mapped(*names):
+        rest = [m for m in OUTPUT["requirements_mapping"] if m["requirement_id"] != "R1"]
+        return {**OUTPUT, "requirements_mapping": [*rest, {"requirement_id": "R1", "functions": list(names)}]}
+    assert check_mapping({"extracted": EXTRACTED}, mapped("_update", "_allocate", "onlyCreator", "cap"), abi, ESCROW + extra) == []
+    # Not declared anywhere, or only mentioned in a comment: rejected.
+    assert any("_allocate" in p for p in check_mapping({"extracted": EXTRACTED}, mapped("_allocate"), abi, ESCROW))
+    commented = ESCROW + "\n// function _allocate(uint256 amount) internal\n"
+    assert any("_allocate" in p for p in check_mapping({"extracted": EXTRACTED}, mapped("_allocate"), abi, commented))
+    assert any("madeUp" in p for p in check_mapping({"extracted": EXTRACTED}, mapped("madeUp"), abi, ESCROW + extra))
+
+
+RECEIVER = """// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.24;
+contract Receiver {
+    address public owner;
+    mapping(address => uint256) public credit;
+    constructor(address initialOwner) { owner = initialOwner; }
+    receive() external payable { credit[msg.sender] += msg.value; }
+    function withdraw() external { uint256 a = credit[msg.sender]; credit[msg.sender] = 0; payable(msg.sender).transfer(a); }
+}
+"""
+
+
+def test_mapping_gate_and_harness_accept_receive():
+    ok, _, contracts = compile_oz(RECEIVER)
+    assert ok
+    abi = contracts["Receiver"]["abi"]
+    extracted = {"requirements": [{"id": "R1", "text": "Accept incoming ETH."}],
+                 "actors": [{"role": "payer", "can": ["pay"]}],
+                 "value_flows": [{"action": "pay", "asset": "ETH", "direction": "in"}]}
+    output = {"requirements_mapping": [{"requirement_id": "R1", "functions": ["receive"]}],
+              "test_fixtures": [{"action": "pay", "function": "receive", "value_wei": "1000"}]}
+    assert check_mapping({"extracted": extracted}, output, abi, RECEIVER) == []
+    suite = Suite("Receiver", abi, extracted, output["test_fixtures"])
+    suite.build_templates()
+    assert 'call{value: 1000}("")' in "\n".join(t[2] for t in suite.tests)
+
+
+SPLITTER = """// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.24;
+contract Splitter {
+    address public owner;
+    mapping(address => uint256) public owed;
+    constructor(address initialOwner) { owner = initialOwner; }
+    function withdraw() external { uint256 a = owed[msg.sender]; require(a > 0, "nothing"); owed[msg.sender] = 0; payable(msg.sender).transfer(a); }
+}
+"""
+
+
+def test_several_actors_with_the_same_exclusive_action_render_unique_test_names(tmp_path):
+    ok, _, contracts = compile_oz(SPLITTER)
+    assert ok
+    abi = contracts["Splitter"]["abi"]
+    extracted = {"requirements": [{"id": "R1", "text": "Each payee withdraws their own share.", "quote": "withdraw"}],
+                 "actors": [{"role": r, "can": ["withdraw"], "only": ["withdraw"], "quote": "withdraw"}
+                            for r in ("alice", "bob", "carol")],
+                 "value_flows": []}
+    suite = Suite("Splitter", abi, extracted, [{"action": "withdraw", "function": "withdraw"}])
+    suite.build_templates()
+    names = [t[0] for t in suite.tests]
+    assert len(names) == len(set(names)), names
+    if FORGE.exists():
+        run = run_forge(tmp_path / "forge", SPLITTER, suite.render(), "cancun")
+        assert run["compiled"], run.get("error")
+
+
+# --- review mode: mapping gate vs tests-decide ------------------------------------------------------------------
+
+def _run_job_with(monkeypatch, tmp_path, mode, source=ESCROW):
+    """run_job with the LLM, Slither and forge stubbed: every generated test passes, so only the review mode differs."""
+    import re as _re
+    from solidity_rag import contract_job
+    output = {"contract_name": "SimpleEscrow", "source_code": source, "status": "complete",
+              "requirements_mapping": OUTPUT["requirements_mapping"][:2] + [{"requirement_id": "R3", "functions": ["madeUp"]}],
+              "test_fixtures": FIXTURES[:2] + [{**FIXTURES[2], "function": "refundAll"}]}
+    monkeypatch.setenv("CONTRACT_REVIEW_MODE", mode)
+    monkeypatch.setattr(contract_job, "_chat_json", lambda messages, generator: (json.dumps(output), None))
+    monkeypatch.setattr(contract_job, "slither_findings", lambda *a, **k: [])
+    monkeypatch.setattr(contract_job, "blind_tests", lambda *a, **k: [])
+    monkeypatch.setattr(contract_job, "mutants", lambda src: [])
+    monkeypatch.setattr(contract_job, "run_forge", lambda folder, src, tests, evm: {
+        "compiled": True, "results": {n: True for n in _re.findall(r"function (test\w+)", tests)}, "reasons": {}})
+    job = {"request_text": "escrow", "extracted": EXTRACTED, "evm_version": "cancun"}
+    return contract_job.run_job(job, None, {"model": "fake"}, tmp_path, lambda stage: None)
+
+
+def test_gate_mode_rejects_an_invented_mapping_and_a_bad_fixture(monkeypatch, tmp_path):
+    from solidity_rag.contract_job import StageFailed
+    with pytest.raises(StageFailed) as failure:
+        _run_job_with(monkeypatch, tmp_path, "gate")
+    assert failure.value.stage == "mapping"
+
+
+def test_tests_mode_reports_mapping_problems_and_lets_the_tests_decide(monkeypatch, tmp_path):
+    result = _run_job_with(monkeypatch, tmp_path, "tests")
+    reports = result["reports"]
+    assert reports["review_mode"] == "tests"
+    assert any("madeUp" in p for p in reports["mapping_advisory"]["problems"])
+    assert [d["action"] for d in reports["fixtures_dropped"]] == ["refund"]
+    assert "R3" in result["untested_requirements"]  # mapped to nothing real and no test checks it
+    assert reports["tests"]["failed"] == [] and reports["tests"]["total"] > 0
+    assert {"requirement_id": "R3", "functions": ["madeUp"]} in result["requirements_mapping"]
+
+
+def test_tests_mode_still_requires_the_initial_owner_constructor(monkeypatch, tmp_path):
+    from solidity_rag.contract_job import StageFailed
+    no_owner = ESCROW.replace("constructor(address initialOwner) Ownable(initialOwner) {}", "constructor() Ownable(address(1)) {}")
+    with pytest.raises(StageFailed) as failure:
+        _run_job_with(monkeypatch, tmp_path, "tests", no_owner)
+    assert failure.value.stage == "mapping"

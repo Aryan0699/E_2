@@ -153,7 +153,11 @@ class Suite:
     def __init__(self, contract_name: str, abi: list[dict], extracted: dict, fixtures: list[dict]):
         self.name = contract_name
         self.fns = {f["name"]: f for f in abi if isinstance(f, dict) and f.get("type") == "function" and isinstance(f.get("name"), str)}
+        # receive()/fallback(): a fixture may target them; they take no arguments and are called with raw calldata.
+        self.special = {f["type"] for f in abi if f.get("type") in ("receive", "fallback")}
         self.extracted = _normalize_extracted(extracted)
+        self.fixtures = {f["action"]: f for f in fixtures if isinstance(f, dict) and f.get("action")}
+        
         roles = {a["role"] for a in self.extracted["actors"]}
         roles |= {"owner", "stranger"}
         self.roles = {r: r for r in sorted(roles)}
@@ -187,6 +191,14 @@ class Suite:
                 dropped.append({"action": action, "reason": "defined more than once"})
                 continue
             function = _name(fixture.get("function")) or action
+            if function in self.special:
+                # receive()/fallback(): no arguments, called with raw calldata (see _calldata).
+                if _as_list(fixture.get("args")):
+                    dropped.append({"action": action, "reason": f"{function}() takes no arguments"})
+                    continue
+                kept[action] = {**fixture, "action": action, "function": function, "args": [],
+                                "as": _name(fixture.get("as")).lower(), "setup": _names(fixture.get("setup"))}
+                continue
             fn = self.fns.get(function)
             if fn is None:
                 dropped.append({"action": action, "reason": f"the contract has no function {function}"})
@@ -209,12 +221,36 @@ class Suite:
         return kept, dropped
 
     # -- calling a fixture -----------------------------------------------------------------------------------
+    def fixture_problem(self, action: str) -> str | None:
+        """Why this fixture cannot be turned into a call (the same checks `_call` raises on), or None if it can."""
+        try:
+            self._calldata(action)
+        except ValueError as error:
+            return str(error)
+        return None
+
+    def _calldata(self, action: str) -> str:
+        fx = self.fixtures[action]
+        target = fx.get("function", action)
+        args = fx.get("args", [])
+        if target in self.special:
+            if args:
+                raise ValueError(f"fixture {action}: {target}() takes no arguments")
+            # Empty calldata reaches receive(); a non-matching selector reaches fallback().
+            return '""' if target == "receive" else 'abi.encodeWithSignature("__fallback__()")'
+        if target in self.fns:
+            fn = self.fns[target]
+            inputs = fn.get("inputs", [])
+            if not isinstance(args, list) or len(args) != len(inputs):
+                raise ValueError(f"fixture {action}: {len(args) if isinstance(args, list) else '?'} args for {_sig(fn)}")
+            encoded = ", ".join([json.dumps(_sig(fn))] + [_lit(a, i["type"], self.roles) for a, i in zip(args, inputs)])
+            return f"abi.encodeWithSignature({encoded})"
+        raise ValueError(f"fixture {action} calls {target}, which is not in the ABI")
+
     def _call(self, action: str, as_role: str | None = None, expect: str = "ok", setup: bool = False) -> str:
         fx = self.fixtures[action]
-        fn = self.fns[fx["function"]]
-        args, inputs = fx["args"], fn.get("inputs", [])
-        encoded = ", ".join([json.dumps(_sig(fn))] + [_lit(a, i["type"], self.roles) for a, i in zip(args, inputs)])
-        role = (as_role or fx["as"] or "owner").lower()
+        calldata = self._calldata(action)
+        role = (as_role or fx.get("as") or "owner").lower()
         who = self.roles.get(role, "stranger")
         value = str(fx.get("value_wei", "0")).replace(",", "")
         value = value if re.fullmatch(r"\d{1,40}", value) else "0"
@@ -223,7 +259,7 @@ class Suite:
                      "revert": f'assertFalse(ok, "{action} as {role} should revert");'}[expect]
         warp = str(fx.get("warp_seconds", "0")).replace(",", "")
         warp_line = f"vm.warp(block.timestamp + {warp}); " if re.fullmatch(r"\d{1,12}", warp) and warp != "0" else ""
-        return f"{{ {warp_line}vm.prank({who}); (bool ok,) = address(c).call{{value: {value}}}(abi.encodeWithSignature({encoded})); {assertion} }}"
+        return f"{{ {warp_line}vm.prank({who}); (bool ok,) = address(c).call{{value: {value}}}({calldata}); {assertion} }}"
 
     def _setup_chain(self, action: str, seen: set[str] | None = None) -> list[str]:
         seen = seen or set()
@@ -242,10 +278,25 @@ class Suite:
         return [r["id"] for r in self.extracted.get("requirements", []) if quote and (quote.lower() in r.get("quote", "").lower() or r.get("quote", "").lower() in quote.lower())]
 
     def add(self, name: str, reqs: list[str], lines: list[str], intent: str = "") -> None:
-        test_name = f"test_{_ident(name)}"
-        self.tests.append((test_name, reqs, "\n        ".join(lines)))
-        if intent.strip():
+        test_name = self._put(f"test_{_ident(name)}", reqs, "\n        ".join(lines))
+        if intent.strip() and test_name not in self.intents:
             self.intents[test_name] = " ".join(intent.split())[:300]
+
+    def _put(self, name: str, reqs: list[str], body: str) -> str:
+        """Every test goes through here, so the rendered file never declares a function twice (a compile error that
+        would stop the WHOLE suite). E.g. three payees who each "only" may withdraw produce the same "a stranger cannot
+        withdraw" test three times: an identical test is kept once with the requirement ids merged; a different test
+        that happens to share a name gets a numeric suffix. Returns the name the test was stored under."""
+        for index, (existing, existing_reqs, existing_body) in enumerate(self.tests):
+            if existing == name and existing_body == body:
+                self.tests[index] = (existing, sorted(set(existing_reqs) | set(reqs)), existing_body)
+                return existing
+        taken = {test[0] for test in self.tests}
+        unique, n = name, 2
+        while unique in taken:
+            unique, n = f"{name}_{n}", n + 1
+        self.tests.append((unique, list(reqs), body))
+        return unique
 
     # -- templates -----------------------------------------------------------------------------------------
     def build_templates(self) -> None:
@@ -301,14 +352,12 @@ class Suite:
                 args = ", ".join([json.dumps(_sig(fn))] + [("amount" if i["type"].startswith("uint") else _lit(0, i["type"], self.roles)) for i in fn.get("inputs", [])])
             except ValueError:
                 continue
-            fuzz_name = f"testFuzz_stranger_{_ident(fn['name'])}"
-            self.tests.append((fuzz_name, [],
-                               "uint256 amount = bound(seed, 0, 1e24);\n        uint256 beforeBal = stranger.balance;\n        "
-                               f"vm.prank(stranger); address(c).call(abi.encodeWithSignature({args}));\n        "
-                               "assertLe(stranger.balance, beforeBal);"))
-            self.intents[fuzz_name] = (f'Someone with no role never gains ETH by calling "{_words(fn["name"])}" '
-                                       "with any amount (tried with many random numbers).")
-
+            fuzz_name = self._put(f"testFuzz_stranger_{_ident(fn['name'])}", [],
+                                  "uint256 amount = bound(seed, 0, 1e24);\n        uint256 beforeBal = stranger.balance;\n        "
+                                  f"vm.prank(stranger); address(c).call(abi.encodeWithSignature({args}));\n        "
+                                  "assertLe(stranger.balance, beforeBal);")
+            self.intents.setdefault(fuzz_name, f'Someone with no role never gains ETH by calling "{_words(fn["name"])}" '
+                                               "with any amount (tried with many random numbers).")
     def add_llm_tests(self, tests: list[dict]) -> None:
         for t in _dicts(tests):
             body = t.get("body") if isinstance(t.get("body"), str) else ""
