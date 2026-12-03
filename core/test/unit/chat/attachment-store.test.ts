@@ -7,8 +7,9 @@ import { createChatSession } from '../../../src/chat/chat-sessions.js';
 import { closeDatabase, execute, initDatabase, query } from '../../../src/db/index.js';
 import { chatHistoryRepository } from '../../../src/repositories/chat-history.repository.js';
 import { StaticKeyProvider, tempDir, testConfig } from '../../helpers.js';
+import { setConfig } from '../../../src/config/env.js';
 
-afterEach(() => closeDatabase());
+afterEach(() => { closeDatabase(); setConfig(null); });
 
 test('AttachmentStore encrypts on disk, lists by turn, reads for owner only, and cleans up on chat delete', async (t) => {
   const dir = tempDir(t);
@@ -69,12 +70,33 @@ test('AttachmentStore encrypts on disk, lists by turn, reads for owner only, and
   if (deleted.kind === 'deleted') {
     assert.equal(deleted.attachmentKeys?.length, 2);
     assert.equal(query('SELECT * FROM chat_attachment_deletes').length, 2);
-    const restarted = new AttachmentStore({ directory: attachmentsDir });
+    const restarted = new AttachmentStore({ directory: attachmentsDir, keyProvider: new StaticKeyProvider('01'.repeat(32)) });
     assert.equal(await restarted.flushPendingDeletes(), 2);
   }
   assert.equal(fs.readdirSync(attachmentsDir).length, 0);
   assert.equal(query('SELECT * FROM chat_attachments').length, 0);
   assert.equal(query('SELECT * FROM chat_attachment_deletes').length, 0);
+});
+
+test('AttachmentStore uses configured file keys and decrypts attachments after restart', async (t) => {
+  const dir = tempDir(t);
+  const keyDir = path.join(dir, 'keys');
+  const config = testConfig({
+    APP_DB_PATH: path.join(dir, 'app.db'), DB_KEY_BACKEND: 'file', DB_KEY_DIR: keyDir,
+  });
+  setConfig(config);
+  initDatabase({ config });
+  const options = { directory: path.join(dir, 'attachments') };
+  const store = new AttachmentStore(options);
+  const data = Buffer.from('container attachment');
+  const saved = await store.saveTurnAttachments({
+    userId: 'alice', chatSessionId: createChatSession('alice'), turnId: 'turn-1',
+    items: [{ mimeType: 'text/plain', data }],
+  });
+  const restarted = new AttachmentStore(options);
+  assert.deepEqual((await restarted.readForUser(saved[0]!.id, 'alice'))?.data, data);
+  // Database and attachments must have separate persisted encryption keys.
+  assert.equal(fs.readdirSync(keyDir).length, 2);
 });
 
 test('persisted attachments count after restart and a rejected save leaves no extra files', async (t) => {

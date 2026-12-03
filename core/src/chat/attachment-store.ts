@@ -1,7 +1,8 @@
 import { createCipheriv, createDecipheriv, randomBytes, randomUUID } from 'node:crypto';
 import { mkdir, readFile, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { OsKeyringKeyProvider, keyringAccountForPath, type KeyProvider } from '../connectors/sqlcipher/index.js';
+import { keyProviderFor, type KeyProvider } from '../connectors/sqlcipher/index.js';
+import { getConfig } from '../config/env.js';
 import { execute, query, queryOne, transaction } from '../db/index.js';
 import { HttpError } from '../http/errors.js';
 import { MAX_SESSION_ATTACHMENTS, type UploadMimeType } from '../http/services/upload-store.js';
@@ -29,7 +30,7 @@ export interface StoredAttachmentRecord extends ChatAttachmentMeta {
 export interface AttachmentStoreOptions {
   /** Directory holding encrypted attachment objects. Mode 0700 is enforced. */
   readonly directory: string;
-  /** Key provider for AES-256-GCM object encryption (defaults to OS keyring). */
+  /** Key provider for AES-256-GCM encryption (defaults to the configured key backend). */
   readonly keyProvider?: KeyProvider;
   readonly now?: () => number;
 }
@@ -87,7 +88,7 @@ export function sanitizeFilename(raw: string | undefined, mimeType: UploadMimeTy
 /**
  * Encrypted local object store for chat attachments (images and PDFs).
  *
- * Raw bytes are encrypted with AES-256-GCM using a 256-bit key stored in the OS keyring
+ * Raw bytes are encrypted with AES-256-GCM using a 256-bit key stored in the configured key backend
  * and written to `directory/<storageKey>.enc` with 0600 permissions. Metadata lives in
  * `chat_attachments` (SQLCipher). Failed deletes are queued in `chat_attachment_deletes`
  * for retryable background cleanup.
@@ -101,7 +102,9 @@ export class AttachmentStore {
 
   constructor(options: AttachmentStoreOptions) {
     this.#dir = path.resolve(options.directory);
-    this.#keyProvider = options.keyProvider ?? new OsKeyringKeyProvider(KEY_SERVICE, keyringAccountForPath(this.#dir));
+    this.#keyProvider = options.keyProvider ?? keyProviderFor(
+      { ...getConfig().dbKeys, keyringService: KEY_SERVICE }, this.#dir,
+    );
     this.#now = options.now ?? Date.now;
   }
 

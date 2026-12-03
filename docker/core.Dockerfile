@@ -23,11 +23,13 @@ COPY agents/openai-sdk/package.json agents/openai-sdk/package-lock.json agents/o
 # Production deps only, plus tsx (core runs its TypeScript directly). Browsers come later (headless shell only).
 RUN --mount=type=cache,target=/root/.npm \
     cd core && npm ci --omit=dev --ignore-scripts && npm rebuild --omit=dev \
-    && npm install --no-save --omit=dev --ignore-scripts tsx@4.23.15 \
+    && npm install --save-prod --package-lock=false --omit=dev --ignore-scripts tsx@4.23.15 \
+    && node --import tsx -e "" \
     && cd ../agents/openai-sdk && npm ci --omit=dev --ignore-scripts && npm rebuild --omit=dev
-# Trim what is never loaded at runtime (docs, source maps, TypeScript sources, package tests).
+# Trim docs, source maps, and TypeScript sources.
+# Keep test directories: Playwright's CLI loads lib/mcp/test/testBackend at startup.
 RUN find /app -path '*/node_modules/*' \( -name '*.md' -o -name '*.map' -o -name '*.ts' ! -name '*.d.ts' -o -name 'CHANGELOG*' \) -type f -delete \
-    && find /app -path '*/node_modules/*' -type d \( -name test -o -name tests -o -name __tests__ -o -name docs -o -name example -o -name examples \) -prune -exec rm -rf {} + \
+    && find /app -path '*/node_modules/*' -type d \( -name docs -o -name example -o -name examples \) -prune -exec rm -rf {} + \
     && rm -rf /app/core/node_modules/playwright-core/.local-browsers
 
 # ── Python venv for the input firewall ──
