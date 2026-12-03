@@ -25,6 +25,7 @@ import { APP_MIGRATIONS } from './migrations/index.js';
 import { migrateCalculatorReferencesToVault } from './migrations/migrate-calculator-references.js';
 import { reconcileLegacyPolicyMigration28 } from './migrations/reconcile-legacy-policy.js';
 import { reconcileSmartContractMergeFork } from './migrations/reconcile-smart-contract-fork.js';
+import { reconcileAutopayMigrationNumber } from './migrations/reconcile-autopay-fork.js';
 import { runMigrations, type Migration } from './migrations.js';
 import type { VaultRepository } from '../repositories/vault/index.js';
 
@@ -87,6 +88,9 @@ export function initDatabase(options: InitDatabaseOptions = {}): SqliteDatabase 
       }
       if (options.migrations === undefined && reconcileSmartContractMergeFork(db)) {
         logger.warn({ module: 'db.migrations' }, 'reconciled smart-contract fork migrations 43-46 with the merged list');
+      }
+      if (options.migrations === undefined && reconcileAutopayMigrationNumber(db)) {
+        logger.warn({ module: 'db.migrations' }, 'renumbered the autopay-v2 branch migration 48 (autopay_vaults) to 49');
       }
       if (options.migrations === undefined && options.vault) {
         migrateCalculatorReferencesToVault(db, options.vault, logger);

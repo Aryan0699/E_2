@@ -32,6 +32,7 @@
     "aborts:list": "node --env-file-if-exists=.env --import tsx scripts/list-aborts.ts",
     "eval:contracts": "node --env-file-if-exists=.env --import tsx scripts/contract-routing-eval.ts",
     "test:contracts-e2e": "RUN_SIMULATOR_E2E=1 node --env-file-if-exists=.env --import tsx --test \"test/integration/contracts/*.test.ts\"",
+    "test:autopay-vault": "RUN_SIMULATOR_E2E=1 node --env-file-if-exists=.env --import tsx --test \"test/integration/autopay/*.test.ts\"",
     "eval:rag": "node --env-file-if-exists=.env --import tsx scripts/contract-rag-eval.ts"
   },
   "dependencies": {

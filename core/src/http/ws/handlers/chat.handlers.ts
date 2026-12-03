@@ -16,9 +16,11 @@ import { defineHandler, type MessageHandler } from '../dispatcher.js';
 import { HttpError } from '../../errors.js';
 import { MAX_PROMPT_ATTACHMENTS } from '../../services/upload-store.js';
 
-/** Arms an autopay session id for this user (see core/src/autopay/autopay.arming.ts). Throws if it is not valid. */
-export interface AutopayArmer {
-  arm(userId: string, sessionId: string): { sessionId: string; walletId: string; chainId: number };
+/** The user's Autopay vault record for a chain (see core/src/autopay). Holds no secret; the vault is on chain. */
+export interface AutopayVaultSelector {
+  selectVault(userId: string, chainId: number): {
+    readonly id: string; readonly status: string; readonly paused: boolean; readonly ownerAddress: string;
+  } | undefined;
 }
 
 const ChatId = z.uuid();
@@ -27,7 +29,7 @@ const traceKey = (turnId: string) => `chat-trace:${turnId}`;
 export function chatHandlers(
   chat: ChatService,
   limits: { readonly maxTextChars: number },
-  autopay?: AutopayArmer,
+  autopay?: AutopayVaultSelector,
   execution?: Pick<ExecutionService, 'getTicket'>,
 ): MessageHandler[] {
   return [
@@ -65,9 +67,8 @@ export function chatHandlers(
       allowed: ['user'],
       schema: z.strictObject({
         chatSessionId: ChatId,
-        // Next to the text, never inside it: the model never sees it. Only the host's autopay signer uses it.
+        // Next to the text, never inside it: the model never sees or sets it. The user's per-message Autopay option.
         executionMode: z.enum(['wallet', 'autopay']).default('wallet'),
-        autopaySessionId: z.string().regex(/^aps_[A-Za-z0-9_-]{43}$/).optional(),
         text: z.string().trim().max(limits.maxTextChars),
         uploadId: z.uuid().optional(),
         uploadIds: z.array(z.uuid()).min(1).max(MAX_PROMPT_ATTACHMENTS).optional(),
@@ -89,16 +90,16 @@ export function chatHandlers(
       async handle({ conn, session, payload, messageId }) {
         let execution: PromptExecution | undefined;
         if (payload.executionMode === 'autopay') {
-          if (!payload.autopaySessionId) throw new HttpError(400, 'AUTOPAY_SESSION_REQUIRED', 'Enable Autopay and provide its session ID for this request.');
           if (!autopay) throw new HttpError(503, 'AUTOPAY_DISABLED');
-          try {
-            const authorized = autopay.arm(session.userId, payload.autopaySessionId);
-            if (authorized.chainId !== session.chainId) throw new HttpError(400, 'AUTOPAY_CHAIN_MISMATCH', 'Use an Autopay session for the connected network.');
-            execution = { executionMode: 'autopay', autopaySessionRef: authorized.sessionId };
-          } catch (error) {
-            if (error instanceof HttpError) throw error;
-            throw new HttpError(401, 'AUTOPAY_SESSION_INVALID');
+          const vault = autopay.selectVault(session.userId, session.chainId);
+          if (!vault || vault.status !== 'active') {
+            throw new HttpError(409, 'AUTOPAY_NOT_SET_UP', 'Set up Autopay for this network on the Autopay page first.');
           }
+          if (vault.paused) throw new HttpError(409, 'AUTOPAY_PAUSED', 'Autopay is paused. Resume it on the Autopay page.');
+          if (vault.ownerAddress !== session.address.toLowerCase()) {
+            throw new HttpError(403, 'AUTOPAY_OWNER_MISMATCH', 'Connect the wallet that owns this Autopay vault.');
+          }
+          execution = { executionMode: 'autopay', autopaySessionRef: vault.id };
         }
         const uploadIds = payload.uploadIds?.length
           ? payload.uploadIds

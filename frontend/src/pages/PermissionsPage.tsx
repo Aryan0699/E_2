@@ -52,7 +52,7 @@ export function PermissionsPage() {
       <Permissions />
       <section className="perm-group">
         <h2 className="section-label">Autopay</h2>
-        <p className="perm-lead">Let the assistant send checked transactions from a small separate wallet, without a prompt each time, within your limits.</p>
+        <p className="perm-lead">Pay allowlisted recipients without a wallet prompt each time, from a vault contract your own wallet deploys and owns. The contract enforces your limits; this app only holds a gas-only key it lets make those payments.</p>
         <AutopayPanel />
       </section>
       <section className="perm-group">

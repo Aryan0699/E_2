@@ -757,7 +757,7 @@ function PolicyStep({ onSetUp, onSkip }: { onSetUp: () => void; onSkip: () => vo
       <FeatureCard icon={<ShieldCheck size={20} />} tone="policy" title="Transfer policies" badge="Policy"
         text="Per-transfer and daily limits, a gas cap, allowed networks and blocked recipients." />
       <FeatureCard icon={<Signature size={20} />} tone="sim" title="Autopay (optional)" badge="Off"
-        text="Let the assistant send small checked payments within a budget, without a prompt each time." />
+        text="Pay allowlisted recipients from your own vault contract without a prompt each time. Your wallet sets the on-chain limits and can revoke them any time." />
       <p className="onboarding-note">Until you set limits, the defaults apply and every transaction still waits for your signature.</p>
       <div className="onboarding-actions">
         <button type="button" className="primary" onClick={onSetUp}><ShieldCheck size={16} /> Set up policy</button>

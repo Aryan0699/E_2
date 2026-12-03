@@ -8,7 +8,6 @@ import { createLiveChatBackend, progressLabel } from "../backend";
 import type { ChatBackend } from "../backend";
 import { uploadChatFiles } from "../useChatSession";
 import { ChatRequestError, RealtimeClient } from "../../realtime/socket";
-import { setAutopaySessionId } from "../../autopay/sessionId";
 
 interface Sent {
   readonly id: string;
@@ -236,46 +235,27 @@ test("chat.send streams progress and ends with the answer (warning first if the 
   assert.deepEqual(labels, ["Checking your message", "Step 1 of 2"]);
 });
 
-test('Autopay requires explicit opt-in for each request and reports its ticket mode', async () => {
-  const data = new Map<string, string>();
-  vi.stubGlobal('sessionStorage', {
-    getItem: (key: string) => data.get(key) ?? null,
-    setItem: (key: string, value: string) => data.set(key, value),
-    removeItem: (key: string) => data.delete(key),
-  });
-  const token = `aps_${'a'.repeat(43)}`;
-  try {
-    setAutopaySessionId(token);
-    let ticket: unknown;
-    const { backend, connect, chat } = setup({ onTicketReady: (...args) => { ticket = args; } });
-    const signal = new AbortController().signal;
-    const manual = backend.send('c1', 'send normally', { signal });
-    const socket = await connect();
-    const first = socket.last('chat.send');
-    assert.deepEqual(first.payload, { chatSessionId: 'c1', text: 'send normally', executionMode: 'wallet', contractMode: false });
-    socket.receive({ type: 'chat.answer', replyTo: first.id, text: 'Done' });
-    await manual;
+test('Autopay requires explicit opt-in for each request, carries no secret, and reports its ticket mode', async () => {
+  let ticket: unknown;
+  const { backend, connect, chat } = setup({ onTicketReady: (...args) => { ticket = args; } });
+  const signal = new AbortController().signal;
+  const manual = backend.send('c1', 'send normally', { signal });
+  const socket = await connect();
+  const first = socket.last('chat.send');
+  assert.deepEqual(first.payload, { chatSessionId: 'c1', text: 'send normally', executionMode: 'wallet', contractMode: false });
+  socket.receive({ type: 'chat.answer', replyTo: first.id, text: 'Done' });
+  await manual;
 
-    const automatic = backend.send('c1', 'send automatically', {
-      signal, executionMode: 'autopay',
-    });
-    await tick();
-    const second = socket.last('chat.send');
-    assert.deepEqual(second.payload, { chatSessionId: 'c1', text: 'send automatically', executionMode: 'autopay', contractMode: false, autopaySessionId: token });
-    socket.receive({ type: 'chat.status', replyTo: second.id, event: { type: 'ticket_ready', ticketId: 'ticket-auto', executionMode: 'autopay' } });
-    socket.receive({ type: 'chat.answer', replyTo: second.id, text: 'Sent through Autopay' });
-    await automatic;
-    assert.deepEqual(ticket, ['ticket-auto', 'c1', 'autopay']);
-
-    setAutopaySessionId(undefined);
-    const before = socket.sent.length;
-    await assert.rejects(backend.send('c1', 'send', { signal, executionMode: 'autopay' }),
-      (error) => error instanceof ChatRequestError && error.code === 'AUTOPAY_SESSION_REQUIRED');
-    assert.equal(socket.sent.length, before, 'missing authorization never reaches the server');
-    chat.close();
-  } finally {
-    vi.unstubAllGlobals();
-  }
+  const automatic = backend.send('c1', 'send automatically', { signal, executionMode: 'autopay' });
+  await tick();
+  const second = socket.last('chat.send');
+  // v2: only the per-message option travels; the server picks the user's own active vault.
+  assert.deepEqual(second.payload, { chatSessionId: 'c1', text: 'send automatically', executionMode: 'autopay', contractMode: false });
+  socket.receive({ type: 'chat.status', replyTo: second.id, event: { type: 'ticket_ready', ticketId: 'ticket-auto', executionMode: 'autopay' } });
+  socket.receive({ type: 'chat.answer', replyTo: second.id, text: 'Sent through Autopay' });
+  await automatic;
+  assert.deepEqual(ticket, ['ticket-auto', 'c1', 'autopay']);
+  chat.close();
 });
 
 test('seed-word review sends the user decision for the same turn before the final reply', async () => {

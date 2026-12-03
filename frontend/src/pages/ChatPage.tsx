@@ -7,7 +7,7 @@ import { StructuredMessage } from "../components/chat/StructuredMessage";
 import type { ContractSend, useChatSession } from "../features/chat/useChatSession";
 import { ContractModeHome, type ContractAction } from "../features/contracts/ContractModeHome";
 import { ContractReportCard } from "../features/contracts/ContractReport";
-import { getAutopaySessionId, onAutopaySessionId } from "../features/autopay/sessionId";
+import { useAutopayReady } from "../features/autopay/availability";
 import type { TraceEvent } from "../features/chat/backend";
 import { useChatNav } from "../features/chat/chatNav";
 import { TraceTimeline } from "../features/chat/TraceTimeline";
@@ -73,8 +73,8 @@ export function ChatView({ chat, account, simulationPreview, ticketCard, reviewO
     const timer = setTimeout(() => setEmojiRemoved(false), 4000);
     return () => clearTimeout(timer);
   }, [emojiRemoved]);
-  const [autopayAvailable, setAutopayAvailable] = useState(() => !!getAutopaySessionId());
-  useEffect(() => onAutopaySessionId((id) => setAutopayAvailable(!!id)), []);
+  // The Autopay option is usable only when this chain has the user's own active, un-paused vault.
+  const autopayAvailable = useAutopayReady();
   const [openTraceId, setOpenTraceId] = useState<string>();
   const [traceEvents, setTraceEvents] = useState<Record<string, TraceEvent[]>>({});
   const [traceError, setTraceError] = useState<Record<string, string>>({});
@@ -448,7 +448,7 @@ export function ChatView({ chat, account, simulationPreview, ticketCard, reviewO
               ? "Emoji aren't supported in messages, so they were removed"
               : reviewOpen
                 ? "Finish the transaction above (approve, reject or sign) before sending another message"
-                : autopay ? "Autopay signs within your budget and per-transaction limit" : "You approve every transaction")}
+                : autopay ? "Autopay pays allowlisted recipients from your vault, within its on-chain limits" : "You approve every transaction")}
         </div>
       </div>
     </div>
@@ -708,7 +708,7 @@ function ModeMenu({ autopay, autopayAvailable, disabled, onChange, onSetUpAutopa
   const [open, setOpen] = useState(false);
   const options = [
     { autopay: false, icon: ShieldCheck, title: "Standard", text: "You review and sign every transaction in your wallet" },
-    { autopay: true, icon: Zap, title: "Autopay", text: "Executes within your budget and per-transaction limit" },
+    { autopay: true, icon: Zap, title: "Autopay", text: "Plain transfers from your vault, within its on-chain limits" },
   ];
   return (
     <div className="mode-menu" onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false); }}>
@@ -745,7 +745,7 @@ function ModeMenu({ autopay, autopayAvailable, disabled, onChange, onSetUpAutopa
                 <option.icon size={16} />
                 <span className="mode-option-text">
                   <strong>{option.title}</strong>
-                  <small>{unavailable ? "Turn on Autopay in Settings → Permissions first" : option.text}</small>
+                  <small>{unavailable ? "Set up (or resume) Autopay for this network in Settings → Permissions" : option.text}</small>
                 </span>
                 {selected && <Check size={16} />}
               </button>

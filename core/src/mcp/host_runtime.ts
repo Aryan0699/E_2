@@ -25,7 +25,8 @@
 //   access    allows every step
 // approve/sign/send are never reachable here: these tools only call prepare(), which stops at the handoff.
 
-import { selectAutopayWallet } from '../autopay/autopay.reference-gate.js';
+import { policyAddressFor, selectAutopayVault } from '../autopay/autopay.reference-gate.js';
+import { autopayExpectedTransaction } from '../autopay/vault/vault.calls.js';
 import { autopayRepository } from '../autopay/autopay.repository.js';
 import { configureToBaseUnitsRuntime } from './mcp_tools/to_base_units.js';
 import { getReferenceOrigin, recordReferenceOrigins } from '../repositories/reference-origins.repository.js';
@@ -239,7 +240,9 @@ export function configureHostRuntimes(options: HostRuntimeOptions = {}): HostRun
 
   const execution = options.execution ?? createExecutionService({
     store: executionTicketStore,
-    verifier: createConfiguredExecutionVerifier(config.execution),
+    verifier: createConfiguredExecutionVerifier(config.execution, autopayExpectedTransaction(
+      (chainId, address) => autopayRepository.activeVaultByAddress(chainId, address),
+    )),
     logger,
   });
 
@@ -255,9 +258,10 @@ export function configureHostRuntimes(options: HostRuntimeOptions = {}): HostRun
       userId: host.userId, chatSessionId: host.chatSessionId, executionMode: 'autopay',
       ...(host.autopaySessionRef ? { autopaySessionRef: host.autopaySessionRef } : {}),
     };
-    const wallet = selectAutopayWallet(scope, chainId ?? identity.chainId, { repository: autopayRepository, enabled: config.autopay.enabled });
-    if (!wallet) throw new ToolError('AUTOPAY_SESSION_INVALID', 'This request has no matching active Autopay session for its network.');
-    return ExecutionAccountSchema.parse({ type: 'eoa', address: wallet.address });
+    // The vault (user-owned contract) is the paying account. The core reference gate already checked eligibility.
+    const vault = selectAutopayVault(scope, chainId ?? identity.chainId, { repository: autopayRepository, enabled: config.autopay.enabled });
+    if (!vault?.vaultAddress) throw new ToolError('AUTOPAY_NOT_SET_UP', 'Autopay is not set up, is paused, or is for another network.');
+    return ExecutionAccountSchema.parse({ type: 'eoa', address: vault.vaultAddress });
   };
   const getChainId = () => resolveCallIdentity(fallback).chainId;
   configureSwapTokensRuntime({ getAccount, getChainId, getRpcUrl: (chainId) => config.execution.rpcUrls[chainId] });
@@ -477,11 +481,12 @@ function lazyOrchestrator(config: AppConfig, logger: Logger) {
       resolver: { materializeExecutionIntent: async (intent) => parseExecutionIntent(normalizeSteps(intent)) },
       accessLayer: { checkStep: async () => ({ allowed: true }) },
       policyEngine: createPolicyEngineAdapter({
-        getUserPolicy: userPolicyStore.get,
+        // An Autopay vault account is checked against its OWNER's policy and blocked list (the user's own wallet).
+        getUserPolicy: (userId, address) => userPolicyStore.get(userId, policyAddressFor(autopayRepository, userId, address)),
         getAcrossWalletLimits: acrossWalletPolicyStore.get,
         getPhoneBook: (userId, walletId) => ({
           version: '1',
-          blocked: listBlockedContacts(userId, walletId).map((entry) => ({
+          blocked: listBlockedContacts(userId, policyAddressFor(autopayRepository, userId, walletId)).map((entry) => ({
             address: entry.blockedAddress, reason: entry.name || 'Blocked address',
           })),
         }),

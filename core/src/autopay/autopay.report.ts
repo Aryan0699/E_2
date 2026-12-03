@@ -33,7 +33,7 @@ export interface AutopayStepReport {
     readonly gasUsed: string | null;
     readonly effectiveGasPriceWei: string | null;
     readonly gasCostWei: string | null;
-    /** value + gas actually paid: what was charged to the budget. */
+    /** Gas the executor paid for this step (the payment itself comes out of the vault). */
     readonly chargedWei: string | null;
   } | null;
   readonly outcome: 'succeeded' | 'failed' | 'not_sent';
@@ -56,34 +56,58 @@ export interface AutopayReport {
     readonly simulatedNativeChangeWei: string | null;
     readonly simulatedGasCostWei: string | null;
     readonly simulatedTokenChanges: readonly TokenChange[];
-    /** Charged to the autopay budget (value + gas actually paid). */
+    /** Gas the executor paid for the whole ticket. */
     readonly chargedWei: string;
     readonly gasUsed: string;
   };
   readonly failure: { readonly stepIndex: number | null; readonly reasonCode: string; readonly reason: string } | null;
-  /** Budget after this ticket. */
+  /** Unused since v2 (the vault's on-chain policy is the budget; see GET /autopay). Kept for older reports. */
   readonly budget: { readonly budgetWei: string; readonly spentWei: string; readonly remainingWei: string } | null;
 }
 
 const REASONS: Record<string, string> = {
-  tx_reverted: 'The transaction was mined but reverted on chain: the contract refused it, so nothing but gas was spent.',
+  tx_reverted: 'The transaction was mined but reverted on chain: the vault refused it, so nothing but gas was spent.',
   tx_not_for_ticket: 'The chain did not show a transaction matching what was checked.',
-  autopay_over_tx_limit: 'A step sends more than your autopay per-transaction limit, so autopay did not send it.',
-  autopay_budget_exceeded: 'This would go over what is left of your autopay budget, so autopay did not send it.',
-  autopay_token_invalid: 'The autopay session id did not unlock the wallet (wrong, replaced or expired), so nothing was signed.',
-  autopay_not_armed: 'No autopay session id came with your message, so autopay could not unlock the wallet.',
-  autopay_session_inactive: 'Autopay was turned off or expired before this step could be signed.',
-  autopay_authorization_invalid: 'The one-time authorization for this transaction did not check out, so it was not signed.',
-  autopay_request_mismatch: 'The transaction did not match the autopay wallet or chain it was checked for.',
-  autopay_insufficient_funds: 'The autopay wallet does not hold enough ETH for this amount plus gas. Fund it and try again.',
-  autopay_nonce_conflict: 'The network rejected the transaction nonce (another transaction from this wallet got there first).',
+  // Routing / local soft policy
+  autopay_not_set_up: 'Autopay is not set up for this network.',
+  autopay_paused: 'Autopay is paused.',
+  autopay_not_a_transfer: 'Autopay only pays plain ETH or token transfers; swaps, approvals and other contract calls always need your wallet.',
+  autopay_executor_changed: 'The vault no longer lists this device as its executor.',
+  autopay_chain_unavailable: 'The network could not be reached to check your vault.',
+  autopay_soft_expired: 'Your local Autopay rules have expired.',
+  autopay_soft_recipient_not_allowed: 'This recipient is not enabled in your Autopay rules.',
+  autopay_soft_token_not_allowed: 'This token is not enabled in your Autopay rules.',
+  autopay_soft_over_max_per_tx: 'This is more than your Autopay per-payment limit.',
+  autopay_soft_over_period_limit: 'This would go over your Autopay limit for the current period.',
+  autopay_soft_cooldown: 'This recipient was paid too recently (Autopay cooldown).',
+  // The vault contract (hard policy, enforced on chain)
+  vault_not_executor: 'The vault refused: this device is not its executor (it was changed or revoked).',
+  vault_inactive: 'The vault refused: Autopay is switched off in the vault.',
+  vault_expired: 'The vault refused: its Autopay permission has expired.',
+  vault_recipient_not_allowed: 'The vault refused: this recipient is not on its allowlist.',
+  vault_token_not_enabled: 'The vault refused: this token is not enabled in it.',
+  vault_zero_amount: 'The vault refused a zero amount.',
+  vault_exceeds_max_per_tx: 'The vault refused: this is more than its per-payment limit.',
+  vault_period_limit_exceeded: 'The vault refused: this would go over its limit for the current period.',
+  vault_over_period_limit: 'The vault refused: together these payments go over its limit for the current period.',
+  vault_over_max_per_tx: 'The vault refused: this is more than its per-payment limit.',
+  vault_cooldown_active: 'The vault refused: this recipient was paid too recently (cooldown).',
+  vault_cooldown: 'The vault refused: one request pays the same recipient twice within the cooldown.',
+  vault_token_not_allowed: 'The vault refused: this token is not enabled in it.',
+  vault_insufficient_balance: 'The vault does not hold enough of this token. Deposit more from your wallet.',
+  vault_native_transfer_failed: 'The recipient refused the ETH transfer.',
+  vault_check_unavailable: 'The vault could not be asked whether this payment is allowed.',
+  // Sending
+  autopay_not_a_vault_call: 'Refused to sign: the transaction was not a payment from your vault.',
+  autopay_vault_inactive: 'Autopay was switched off before this could be sent.',
+  autopay_insufficient_funds: 'The executor has no ETH left for gas. Top it up from the Autopay page.',
+  autopay_nonce_conflict: 'The network rejected the transaction nonce (another executor transaction got there first).',
   autopay_rpc_error: 'The network node could not be reached to send the transaction.',
   autopay_step_timeout: 'The transaction was sent but not confirmed in time; check its hash on a block explorer.',
   autopay_step_failed: 'The transaction was sent but the on-chain check failed.',
   autopay_owner_mismatch: 'This transaction belongs to another account, so autopay refused it.',
-  autopay_chain_mismatch: 'This transaction is for another chain than your autopay wallet.',
-  autopay_account_type: 'Autopay only sends from its own plain wallet (EOA).',
-  autopay_account_mismatch: 'This transaction is not from your autopay wallet.',
+  autopay_chain_mismatch: 'This transaction is for another chain than your vault.',
+  autopay_account_mismatch: 'This transaction is not from your vault.',
   autopay_not_simulated: 'This transaction was never simulated, so autopay will not send it.',
   autopay_interrupted: 'The server restarted while this was running; nothing more was sent.',
   autopay_state_changed: 'The transaction state changed while autopay was sending it; it stopped to be safe.',

@@ -1,3 +1,4 @@
+import { autopayRepository, policyAddressFor } from '../autopay/autopay.repository.js';
 import { query, queryOne } from '../db/index.js';
 import { userPolicyStore } from '../repositories/user-policy.repository.js';
 import { toPolicyTask } from '../orchestrator/adapters/policy-engine.adapter.js';
@@ -17,7 +18,8 @@ export function enforceWorkflowLimits(rootId: string, host: ChatHost, candidate:
     || state.host.autopaySessionRef !== host.autopaySessionRef) {
     throw new ReviewWorkflowError('WORKFLOW_NOT_CURRENT', 'The parent request is no longer active for this wallet context.');
   }
-  const policy = userPolicyStore.get(host.userId, candidate.account.address);
+  // An Autopay vault account uses its owner's policy (the user's own wallet).
+  const policy = userPolicyStore.get(host.userId, policyAddressFor(autopayRepository, host.userId, candidate.account.address));
   const limits = policy?.maximumPromptAmounts ?? [];
   const gasLimit = policy?.maximumGasCosts.find((l) => l.chainId === candidate.chainId);
   if (!limits.length && !gasLimit) return;

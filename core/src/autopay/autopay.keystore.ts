@@ -1,34 +1,23 @@
 // autopay.keystore.ts
-// The only holder of AutopayCrypto, and the only code that signs with an autopay key. Lives in the core HTTP process
+// The only holder of AutopayCrypto, and the only code that signs with an Autopay EXECUTOR key. Core HTTP process
 // only: the agent, the LLM and the MCP tool server never import it.
 //
-// Signing needs, all at once: the master key (credential store), the user's session token (held in memory only,
-// from the user's own message), a claimed execution whose one-time MAC (keyed by master key ‖ token) matches, and a
-// live session. Export and withdraw need the user's passphrase instead.
+// The executor key holds no user funds (gas only). The ONLY transaction it ever signs is
+// `executeAutopay(...)` on the user's own AutopayVault, which the contract bounds by the owner's hard policy.
+// There is no export, sweep or arbitrary-send path.
 
-import { randomUUID } from 'node:crypto';
-import { createPublicClient, http, type Hex, type PublicClient, type TransactionReceipt } from 'viem';
+import { createPublicClient, decodeFunctionData, http, isAddressEqual, type Hex, type PublicClient, type TransactionReceipt } from 'viem';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 
 import type { TransactionRequest } from '../domain/transaction-request.js';
-import {
-  AutopayCrypto,
-  AutopayCryptoError,
-  newSessionToken,
-  safeEqualHex,
-  type SessionIds,
-  type SessionKeyRecord,
-  type WalletIds,
-} from './autopay.crypto.js';
-import type { AutopayRepository, AutopayWalletRow } from './autopay.repository.js';
+import { AutopayCrypto, AutopayCryptoError, type ExecutorIds, type ExecutorKeyRecord } from './autopay.crypto.js';
+import type { AutopayVaultRow } from './autopay.repository.js';
+import { vaultArtifact } from './vault/vault.artifact.js';
 
 export type AutopayKeystoreErrorCode =
   | 'no_rpc_for_chain'
-  | 'authorization_invalid'
-  | 'session_inactive'
-  | 'request_mismatch'
-  | 'over_tx_limit'
-  | 'insufficient_balance'
+  | 'not_a_vault_call'
+  | 'vault_inactive'
   | 'insufficient_funds'
   | 'nonce_conflict'
   | 'rpc_error';
@@ -42,35 +31,29 @@ export class AutopayKeystoreError extends Error {
 
 type ChainClient = Pick<
   PublicClient,
-  'getTransactionCount' | 'estimateGas' | 'estimateFeesPerGas' | 'sendRawTransaction' | 'getBalance' | 'getTransactionReceipt'
+  'getTransactionCount' | 'estimateGas' | 'estimateFeesPerGas' | 'sendRawTransaction' | 'getTransactionReceipt'
 >;
 
 export interface AutopayKeystoreOptions {
   readonly crypto: AutopayCrypto;
-  readonly repository: AutopayRepository;
   readonly rpcUrls: Readonly<Record<number, string>>;
   readonly rpcTimeoutMs: number;
-  readonly now?: () => number;
   readonly clientFor?: (chainId: number) => ChainClient;
 }
 
-export const walletIds = (wallet: Pick<AutopayWalletRow, 'id' | 'userId' | 'address' | 'chainId'>): WalletIds => ({
-  walletId: wallet.id,
-  userId: wallet.userId,
-  address: wallet.address,
-  chainId: wallet.chainId,
+export const executorIds = (vault: Pick<AutopayVaultRow, 'id' | 'userId' | 'executorAddress' | 'chainId'>): ExecutorIds => ({
+  recordId: vault.id,
+  userId: vault.userId,
+  address: vault.executorAddress,
+  chainId: vault.chainId,
 });
 
 export class AutopayKeystore {
   readonly #crypto: AutopayCrypto;
-  readonly #repo: AutopayRepository;
-  readonly #now: () => number;
   readonly #clientFor: (chainId: number) => ChainClient;
 
   constructor(options: AutopayKeystoreOptions) {
     this.#crypto = options.crypto;
-    this.#repo = options.repository;
-    this.#now = options.now ?? Date.now;
     const clients = new Map<number, PublicClient>();
     this.#clientFor = options.clientFor ?? ((chainId) => {
       const url = options.rpcUrls[chainId];
@@ -84,92 +67,60 @@ export class AutopayKeystore {
     });
   }
 
-  /** A fresh key, encrypted under (master key ‖ passphrase). Returns public facts only. */
-  async createWallet(userId: string, chainId: number, passphrase: string): Promise<{ id: string; address: `0x${string}` }> {
-    const id = randomUUID();
+  /** A fresh executor key, sealed under the master key. Returns public facts and ciphertext only. */
+  createExecutor(input: { recordId: string; userId: string; chainId: number }): { address: `0x${string}`; key: ExecutorKeyRecord } {
     const hex = generatePrivateKey();
     const raw = Buffer.from(hex.slice(2), 'hex');
     try {
       const address = privateKeyToAccount(hex).address.toLowerCase() as `0x${string}`;
-      const key = await this.#crypto.sealWalletKey(raw, passphrase, { walletId: id, userId, address, chainId });
-      this.#repo.insertWallet({ id, userId, chainId, address, key, now: this.#now() });
-      return { id, address };
+      const key = this.#crypto.sealExecutorKey(raw, { recordId: input.recordId, userId: input.userId, address, chainId: input.chainId });
+      return { address, key };
     } finally {
       raw.fill(0);
     }
   }
 
   /**
-   * Checks the passphrase and makes a new session: a token for the user, and the wallet's data key wrapped under it.
-   * The token is returned once and never stored.
+   * Signs and broadcasts one executor → vault.executeAutopay(...) transaction. Refuses anything else: a different
+   * sender, a different target than this user's active vault, or any other function.
    */
-  async startSession(wallet: AutopayWalletRow, passphrase: string): Promise<{ token: string; sessionId: string; key: SessionKeyRecord }> {
-    const fresh = newSessionToken();
+  async sendVaultCall(vault: AutopayVaultRow, tx: TransactionRequest): Promise<Hex> {
+    if (vault.status !== 'active' || !vault.vaultAddress) throw new AutopayKeystoreError('vault_inactive');
+    if (tx.chainId !== vault.chainId || !isAddressEqual(tx.from as Hex, vault.executorAddress)
+      || !isAddressEqual(tx.to as Hex, vault.vaultAddress) || BigInt(tx.value) !== 0n) {
+      throw new AutopayKeystoreError('not_a_vault_call');
+    }
     try {
-      const ids: SessionIds = { ...walletIds(wallet), sessionId: fresh.sessionId };
-      const key = await this.#crypto.wrapForSession(wallet.key, passphrase, ids, fresh.raw);
-      return { token: fresh.token, sessionId: fresh.sessionId, key };
-    } finally {
-      fresh.raw.fill(0);
+      if (decodeFunctionData({ abi: vaultArtifact().abi, data: tx.data as Hex }).functionName !== 'executeAutopay') {
+        throw new AutopayKeystoreError('not_a_vault_call');
+      }
+    } catch (error) {
+      if (error instanceof AutopayKeystoreError) throw error;
+      throw new AutopayKeystoreError('not_a_vault_call');
     }
-  }
 
-  /** The one-time authorization for one ticket at one counter value. Needs the session token. */
-  mintAuthorization(input: {
-    tokenRaw: Buffer; sessionId: string; ticketId: string; intentHash: string; counter: number; chainId: number; from: string;
-  }): string {
-    return this.#crypto.macWithToken(input.tokenRaw, input.sessionId, [
-      'autopay-exec/v2', input.sessionId, input.ticketId, input.intentHash.toLowerCase(), String(input.counter),
-      String(input.chainId), input.from.toLowerCase(),
-    ].join('|'));
-  }
-
-  /** Signs and broadcasts one step of a claimed ticket. Every check is repeated here against the database. */
-  async sendStep(input: {
-    ticketId: string; intentHash: string; wallet: AutopayWalletRow; request: TransactionRequest; tokenRaw: Buffer;
-  }): Promise<Hex> {
-    const { wallet, request } = input;
-    const execution = this.#repo.getExecution(input.ticketId);
-    if (!execution || execution.userId !== wallet.userId || execution.status !== 'sending') {
-      throw new AutopayKeystoreError('authorization_invalid');
-    }
-    const session = this.#repo.sessionById(execution.sessionId);
-    const now = this.#now();
-    if (!session || session.walletId !== wallet.id || session.revokedAt !== null || session.expiresAt <= now) {
-      throw new AutopayKeystoreError('session_inactive');
-    }
-    let expected: string;
+    const client = this.#clientFor(vault.chainId);
     try {
-      expected = this.mintAuthorization({
-        tokenRaw: input.tokenRaw, sessionId: session.id, ticketId: input.ticketId, intentHash: input.intentHash,
-        counter: execution.counter, chainId: wallet.chainId, from: wallet.address,
+      // Everything the chain decides is read before the key is opened: it is in memory for one signature only.
+      const nonce = await client.getTransactionCount({ address: vault.executorAddress, blockTag: 'pending' });
+      const gas = await client.estimateGas({ account: vault.executorAddress, to: vault.vaultAddress, value: 0n, data: tx.data as Hex });
+      const fees = await client.estimateFeesPerGas();
+      const serialized = await this.#crypto.withExecutorKey(vault.key, executorIds(vault), (raw) => {
+        const hex = `0x${raw.toString('hex')}` as Hex;
+        const account = privateKeyToAccount(hex);
+        if (account.address.toLowerCase() !== vault.executorAddress) throw new AutopayCryptoError('KEY_ADDRESS_MISMATCH');
+        return account.signTransaction({
+          type: 'eip1559', chainId: vault.chainId, to: vault.vaultAddress!, value: 0n, data: tx.data as Hex, nonce,
+          gas: gas + gas / 5n, maxFeePerGas: fees.maxFeePerGas!, maxPriorityFeePerGas: fees.maxPriorityFeePerGas!,
+        });
       });
-    } catch {
-      throw new AutopayKeystoreError('authorization_invalid');
+      return await client.sendRawTransaction({ serializedTransaction: serialized });
+    } catch (error) {
+      throw classify(error);
     }
-    if (!safeEqualHex(expected, execution.authMac)) throw new AutopayKeystoreError('authorization_invalid');
-    if (request.from.toLowerCase() !== wallet.address || request.chainId !== wallet.chainId) {
-      throw new AutopayKeystoreError('request_mismatch');
-    }
-    const value = BigInt(request.value);
-    if (value > session.maxTxWei) throw new AutopayKeystoreError('over_tx_limit');
-
-    const ids: SessionIds = { ...walletIds(wallet), sessionId: session.id };
-    return this.#signAndSend(wallet, {
-      chainId: request.chainId,
-      to: request.to as Hex,
-      value,
-      data: request.data as Hex,
-      ...(request.nonce === undefined ? {} : { nonce: Number(request.nonce) }),
-      ...(request.gas === undefined ? {} : { gas: BigInt(request.gas) }),
-      ...(request.maxFeePerGas === undefined ? {} : {
-        maxFeePerGas: BigInt(request.maxFeePerGas),
-        maxPriorityFeePerGas: BigInt(request.maxPriorityFeePerGas!),
-      }),
-    }, (use) => this.#crypto.withKeyByToken(wallet.key, session.key, input.tokenRaw, ids, use));
   }
 
-  /** The mined receipt, for the result report and to charge the actual gas. Undefined if not found. */
+  /** The mined receipt, for the result report. Undefined if not found. */
   async receipt(chainId: number, txHash: Hex): Promise<TransactionReceipt | undefined> {
     try {
       return await this.#clientFor(chainId).getTransactionReceipt({ hash: txHash });
@@ -177,57 +128,6 @@ export class AutopayKeystore {
       return undefined;
     }
   }
-
-  /** Sweeps the whole balance (less gas) to `to`. Needs the passphrase. The caller checks `to` is the owner's. */
-  async sweep(wallet: AutopayWalletRow, to: `0x${string}`, passphrase: string): Promise<Hex> {
-    const client = this.#clientFor(wallet.chainId);
-    const balance = await client.getBalance({ address: wallet.address });
-    const fees = await client.estimateFeesPerGas();
-    const gas = 21_000n;
-    const cost = gas * fees.maxFeePerGas!;
-    if (balance <= cost) throw new AutopayKeystoreError('insufficient_balance');
-    return this.#signAndSend(wallet, {
-      chainId: wallet.chainId, to, value: balance - cost, data: '0x', gas,
-      maxFeePerGas: fees.maxFeePerGas!, maxPriorityFeePerGas: fees.maxPriorityFeePerGas!,
-    }, (use) => this.#crypto.withKeyByPassphrase(wallet.key, passphrase, walletIds(wallet), use));
-  }
-
-  /** The private key for the owner's export screen. Needs the passphrase. */
-  async exportPrivateKey(wallet: AutopayWalletRow, passphrase: string): Promise<Hex> {
-    return this.#crypto.withKeyByPassphrase(wallet.key, passphrase, walletIds(wallet), (raw) => checkedHex(raw, wallet));
-  }
-
-  async #signAndSend(
-    wallet: AutopayWalletRow,
-    tx: { chainId: number; to: Hex; value: bigint; data: Hex; nonce?: number; gas?: bigint; maxFeePerGas?: bigint; maxPriorityFeePerGas?: bigint },
-    openKey: <T>(use: (raw: Buffer) => Promise<T> | T) => Promise<T>,
-  ): Promise<Hex> {
-    const client = this.#clientFor(wallet.chainId);
-    let serialized: Hex;
-    try {
-      // Everything the chain decides is read before the key is opened: it is in memory for one signature only.
-      const nonce = tx.nonce ?? await client.getTransactionCount({ address: wallet.address, blockTag: 'pending' });
-      const gas = tx.gas ?? await client.estimateGas({ account: wallet.address, to: tx.to, value: tx.value, data: tx.data });
-      let { maxFeePerGas, maxPriorityFeePerGas } = tx;
-      if (maxFeePerGas === undefined || maxPriorityFeePerGas === undefined) {
-        const fees = await client.estimateFeesPerGas();
-        maxFeePerGas = fees.maxFeePerGas!;
-        maxPriorityFeePerGas = fees.maxPriorityFeePerGas!;
-      }
-      serialized = await openKey((raw) => privateKeyToAccount(checkedHex(raw, wallet)).signTransaction({
-        type: 'eip1559', chainId: tx.chainId, to: tx.to, value: tx.value, data: tx.data, nonce, gas, maxFeePerGas, maxPriorityFeePerGas,
-      }));
-      return await client.sendRawTransaction({ serializedTransaction: serialized });
-    } catch (error) {
-      throw classify(error);
-    }
-  }
-}
-
-function checkedHex(raw: Buffer, wallet: AutopayWalletRow): Hex {
-  const hex = `0x${raw.toString('hex')}` as Hex;
-  if (privateKeyToAccount(hex).address.toLowerCase() !== wallet.address) throw new AutopayCryptoError('KEY_ADDRESS_MISMATCH');
-  return hex;
 }
 
 /** Node errors → stable codes, so the report can say why. Our own errors pass through. */

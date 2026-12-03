@@ -11,8 +11,8 @@ import { AGENT_TOKEN, bearer, fakeAuth, jsonHeaders, serve, silentLogger, type S
 
 let disabled: Served;
 let enabled: Served;
-const status = { enabled: false, chainId: 1, address: null, hasPassphrase: false,
-  budgetWei: null, spentWei: null, remainingWei: null, maxTxWei: null, expiresAt: null };
+const status = { available: true, chainId: 1, hasRpc: true, state: 'none', vault: null, hard: null, soft: null, chainError: null };
+const unavailable = { ...status, available: false, hasRpc: false };
 const requests: unknown[] = [];
 
 function app(autopay?: AutopayService) {
@@ -28,7 +28,7 @@ before(async () => {
   enabled = await serve('', app({
     status: (actor: unknown, chainId: number) => { requests.push({ actor, chainId }); return status; },
     results: () => [],
-    enable: () => ({ status: { ...status, enabled: true }, sessionId: 'test-session' }),
+    prepare: () => { throw new Error('not in this test'); },
   } as unknown as AutopayService));
 });
 after(async () => { await disabled?.close(); await enabled?.close(); });
@@ -36,7 +36,7 @@ after(async () => { await disabled?.close(); await enabled?.close(); });
 test('the application mounts disabled Autopay status and reports unavailable without a 404', async () => {
   const response = await fetch(disabled.url('/autopay?chainId=1'), { headers: bearer() });
   assert.equal(response.status, 200);
-  assert.deepEqual(await response.json(), { ...status, available: false });
+  assert.deepEqual(await response.json(), unavailable);
   assert.equal(response.headers.get('cache-control'), 'no-store');
 });
 
@@ -52,17 +52,27 @@ test('disabled Autopay actions and results return a feature error instead of rou
     assert.equal(response.status, 503);
     assert.equal((await response.json()).code, 'AUTOPAY_DISABLED');
   }
-  const response = await fetch(disabled.url('/autopay/enable'), { method: 'POST', headers: jsonHeaders(),
-    body: JSON.stringify({ chainId: 1, passphrase: 'testing-passphrase', budgetWei: '10', maxTxWei: '1', durationMs: 60_000 }) });
-  assert.equal(response.status, 503);
-  assert.equal((await response.json()).code, 'AUTOPAY_DISABLED');
+  for (const [route, body] of [
+    ['/autopay/prepare', { chainId: 1, expiry: 2_000_000_000, minInterval: 0, recipients: [`0x${'a1'.repeat(20)}`], depositWei: '0',
+      tokens: [{ token: `0x${'00'.repeat(20)}`, maxPerTx: '1', periodLimit: '1', periodDuration: 3600 }] }],
+    ['/autopay/pause', { chainId: 1, paused: true }],
+    ['/autopay/soft', { chainId: 1, policy: {} }],
+  ] as const) {
+    const response = await fetch(disabled.url(route), { method: 'POST', headers: jsonHeaders(), body: JSON.stringify(body) });
+    assert.equal(response.status, 503, route);
+    assert.equal((await response.json()).code, 'AUTOPAY_DISABLED');
+  }
+  // The v1 server-wallet routes no longer exist.
+  for (const route of ['/autopay/enable', '/autopay/reveal', '/autopay/withdraw']) {
+    assert.equal((await fetch(disabled.url(route), { method: 'POST', headers: jsonHeaders(), body: '{}' })).status, 404, route);
+  }
 });
 
-test('available Autopay distinguishes server availability from a user session being off', async () => {
+test('available Autopay distinguishes server availability from the user not having set up a vault', async () => {
   const response = await fetch(enabled.url('/autopay?chainId=1'), { headers: bearer() });
   assert.equal(response.status, 200);
-  assert.deepEqual(await response.json(), { ...status, available: true });
-  assert.deepEqual(requests, [{ actor: { userId: 'user-1', authSessionId: 'sess-1', address: '0x1111111111111111111111111111111111111111' }, chainId: 1 }]);
+  assert.deepEqual(await response.json(), status);
+  assert.deepEqual(requests, [{ actor: { userId: 'user-1', address: '0x1111111111111111111111111111111111111111' }, chainId: 1 }]);
   const results = await fetch(enabled.url('/autopay/results?chainId=1'), { headers: bearer() });
   assert.equal(results.status, 200);
   assert.deepEqual(await results.json(), { results: [] });

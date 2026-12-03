@@ -1,17 +1,79 @@
 import { appConfig } from "../../config/env";
 
+/** One token's on-chain hard limits and live counters, as read from the vault. Amounts are base-unit strings. */
+export interface HardToken {
+  readonly token: string;
+  readonly maxPerTx: string;
+  readonly periodLimit: string;
+  readonly periodDuration: number;
+  readonly periodStart: number;
+  readonly spentInPeriod: string;
+  readonly remainingInPeriod: string;
+  readonly balance: string;
+}
+
+/** The vault contract's policy (only the owner's wallet can change it; the contract enforces it). */
+export interface HardPolicy {
+  readonly owner: string;
+  readonly executor: string;
+  readonly active: boolean;
+  /** Unix seconds. */
+  readonly expiry: number;
+  readonly minInterval: number;
+  readonly recipients: string[];
+  readonly tokens: HardToken[];
+}
+
+/** Local, 0-gas rules: always a subset of the hard policy. */
+export interface SoftPolicy {
+  readonly paused: boolean;
+  readonly expiry: number;
+  readonly minInterval: number;
+  readonly recipients: string[];
+  readonly tokens: { token: string; maxPerTx: string; periodLimit: string }[];
+}
+
 export interface AutopayStatus {
-  /** Server capability, distinct from whether this user's session is enabled. */
-  readonly available?: boolean;
-  readonly enabled: boolean;
+  /** Server capability, distinct from whether this user has a vault. */
+  readonly available: boolean;
   readonly chainId: number;
-  readonly address: `0x${string}` | null;
-  readonly hasPassphrase: boolean;
-  readonly budgetWei: string | null;
-  readonly spentWei: string | null;
-  readonly remainingWei: string | null;
-  readonly maxTxWei: string | null;
-  readonly expiresAt: number | null;
+  readonly hasRpc: boolean;
+  readonly state: "none" | "pending" | "active";
+  readonly vault: {
+    readonly id: string;
+    readonly vaultAddress: `0x${string}` | null;
+    readonly ownerAddress: `0x${string}`;
+    readonly executorAddress: `0x${string}`;
+    readonly executorBalanceWei: string | null;
+    readonly paused: boolean;
+    readonly deployTxHash: string | null;
+  } | null;
+  readonly hard: HardPolicy | null;
+  readonly soft: SoftPolicy | null;
+  readonly chainError: string | null;
+}
+
+export interface SetupInput {
+  readonly chainId: number;
+  readonly expiry: number;
+  readonly minInterval: number;
+  readonly recipients: string[];
+  readonly tokens: { token: string; maxPerTx: string; periodLimit: string; periodDuration: number }[];
+  readonly depositWei: string;
+}
+
+export interface VaultEvent {
+  readonly event: string;
+  readonly args: Record<string, unknown>;
+  readonly blockNumber: string | null;
+  readonly txHash: string | null;
+}
+
+export interface AuditRow {
+  readonly action: string;
+  readonly outcome: string;
+  readonly detail: string | null;
+  readonly createdAt: number;
 }
 
 export interface TokenChange {
@@ -61,7 +123,7 @@ export interface AutopayReport {
 }
 
 export class AutopayApiError extends Error {
-  constructor(readonly code: string) {
+  constructor(readonly code: string, readonly detail?: string) {
     super(code);
     this.name = "AutopayApiError";
   }
@@ -82,21 +144,25 @@ export function createAutopayApi(token: string) {
       },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
-    const parsed = (await response.json().catch(() => undefined)) as { code?: string } | undefined;
-    if (!response.ok) throw new AutopayApiError(parsed?.code ?? `HTTP_${response.status}`);
+    const parsed = (await response.json().catch(() => undefined)) as { code?: string; message?: string } | undefined;
+    if (!response.ok) throw new AutopayApiError(parsed?.code ?? `HTTP_${response.status}`, parsed?.message);
     return parsed as T;
   }
   return {
     status: (chainId: number) => call<AutopayStatus>("GET", `?chainId=${chainId}`),
-    enable: (input: { chainId: number; passphrase: string; budgetWei: string; maxTxWei: string; durationMs: number }) =>
-      call<{ status: AutopayStatus; sessionId: string }>("POST", "/enable", input),
-    disable: (chainId: number) => call<AutopayStatus>("POST", "/disable", { chainId }),
+    abi: () => call<{ abi: readonly unknown[] }>("GET", "/abi").then((r) => r.abi),
+    prepare: (input: SetupInput) =>
+      call<{ recordId: string; executorAddress: `0x${string}`; deploy: { data: `0x${string}`; value: string } }>("POST", "/prepare", input),
+    confirm: (input: { chainId: number; txHash?: string; vaultAddress?: string }) => call<AutopayStatus>("POST", "/confirm", input),
+    sync: (chainId: number) => call<AutopayStatus>("POST", "/sync", { chainId }),
+    updateSoft: (chainId: number, policy: SoftPolicy) => call<AutopayStatus>("POST", "/soft", { chainId, policy }),
+    pause: (chainId: number, paused: boolean) => call<AutopayStatus>("POST", "/pause", { chainId, paused }),
+    forget: (chainId: number) => call<AutopayStatus>("POST", "/forget", { chainId }),
     results: (chainId: number, limit = 10) =>
       call<{ results: AutopayReport[] }>("GET", `/results?chainId=${chainId}&limit=${limit}`).then((r) => r.results),
-    revealChallenge: (chainId: number) =>
-      call<{ challengeId: string; message: string; expiresAt: number }>("POST", "/reveal/challenge", { chainId }),
-    reveal: (challengeId: string, signature: `0x${string}`, passphrase: string) =>
-      call<{ address: string; privateKey: `0x${string}` }>("POST", "/reveal", { challengeId, signature, passphrase }),
-    withdraw: (chainId: number, passphrase: string) => call<{ txHash: `0x${string}` }>("POST", "/withdraw", { chainId, passphrase }),
+    audit: (chainId: number, limit = 50) => call<{ audit: AuditRow[] }>("GET", `/audit?chainId=${chainId}&limit=${limit}`).then((r) => r.audit),
+    events: (chainId: number) => call<{ events: VaultEvent[] }>("GET", `/events?chainId=${chainId}`).then((r) => r.events),
   };
 }
+
+export type AutopayApi = ReturnType<typeof createAutopayApi>;

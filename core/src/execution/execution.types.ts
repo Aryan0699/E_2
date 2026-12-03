@@ -72,6 +72,9 @@ export interface VerifyInput {
   readonly txHash: `0x${string}`;
   /** The transaction must be mined in a block after this one (the block the simulation forked from). */
   readonly afterBlock: bigint;
+  /** The ticket being verified, and how it is executed (an Autopay ticket is sent as a vault call; see `expected`). */
+  readonly ticketId?: string;
+  readonly executionMode?: 'wallet' | 'autopay';
 }
 
 /** Fields compared between the mined transaction and the request. */

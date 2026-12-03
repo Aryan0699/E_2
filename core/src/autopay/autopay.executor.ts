@@ -1,23 +1,23 @@
 // autopay.executor.ts
-// Runs explicitly opted-in checked tickets without a wallet prompt, with their authorized live autopay wallet, and only while the
-// user's session token is armed (it came with the user's own message; see autopay.arming.ts).
+// Runs opted-in, checked tickets that pay from the user's own AutopayVault, with no wallet prompt.
 //
-// Same path as the browser wallet (per step: claim → authorize → sign → submit → verify on chain), plus:
-//   - the ticket's owner, chain and account must be the autopay wallet's own, and the ticket newer than the arming;
-//   - every step within the per-transaction limit, the whole ticket within the remaining budget (value + gas);
-//   - the claim advances the session nonce compare-and-set and reserves the budget in the append-only ledger;
-//   - each mined step is charged at what it actually cost (value + gas used × effective price) and unsent steps are
-//     released, so spent_wei always equals the ledger;
-//   - a result report (attempted, simulated, actual, reason) is written for the owner after every ticket.
+// Same path as the browser wallet (per step: claim → authorize → send → submit → verify on chain), except that the
+// transaction sent is executor → vault.executeAutopay(token, to, amount, ticketRef). Before each step the request is
+// re-checked (soft policy + the vault itself via eth_call), because the owner may have changed the rules since. The
+// contract enforces the hard policy again when the transaction is mined; nothing here can exceed it.
+//
+// The ticket's own request (vault → recipient) is what the user saw and what was simulated; the verifier maps it to
+// the executor transaction (see vault.calls.ts), so a mined transaction that differs in any way is a mismatch.
 
 import { isTerminal, type ExecutionTicket } from '../domain/execution-ticket.js';
 import type { ExecutionService, ExecutionTicketStore } from '../execution/index.js';
 import type { Logger } from '../logger/logger.js';
 import type { HostContext } from '../orchestrator/index.js';
-import type { AutopayArming } from './autopay.arming.js';
+import { checkEligibility, type EligibilityDeps } from './autopay.eligibility.js';
 import type { AutopayKeystore } from './autopay.keystore.js';
 import { finish, initialReport, withStep, type AutopayReport } from './autopay.report.js';
-import type { AutopayRepository, AutopaySessionRow, AutopayWalletRow } from './autopay.repository.js';
+import type { AutopayRepository, AutopayVaultRow } from './autopay.repository.js';
+import { vaultTransactionFor } from './vault/vault.calls.js';
 
 export interface AutopayExecutorDeps {
   readonly service: Pick<
@@ -27,9 +27,7 @@ export interface AutopayExecutorDeps {
   readonly store: Pick<ExecutionTicketStore, 'get' | 'listSteps'>;
   readonly keystore: AutopayKeystore;
   readonly repository: AutopayRepository;
-  readonly arming: AutopayArming;
-  /** Reserved per step for gas when the request fixes no gas/fees. */
-  readonly gasReserveWei: bigint;
+  readonly eligibility: EligibilityDeps;
   readonly pollIntervalMs: number;
   readonly stepTimeoutMs: number;
   /** How often a sent step is checked on chain. Default 1500 ms. */
@@ -46,7 +44,7 @@ export class AutopayExecutor {
   readonly #d: AutopayExecutorDeps;
   readonly #now: () => number;
   readonly #log: Logger | undefined;
-  readonly #busyWallets = new Set<string>();
+  readonly #busyVaults = new Set<string>();
   #timer: NodeJS.Timeout | undefined;
   #ticking = false;
 
@@ -77,12 +75,12 @@ export class AutopayExecutor {
       for (const ticketId of (this.#d.candidates ?? ((n) => this.#d.repository.listCandidateTicketIds(n)))(20)) {
         const ticket = this.#d.store.get(ticketId, this.#now());
         if (!ticket || ticket.status !== 'awaiting_approval' || ticket.executionMode !== 'autopay' || !ticket.autopaySessionRef) continue;
-        const wallet = this.#d.repository.walletByAddress(ticket.account.address);
-        if (!wallet || this.#busyWallets.has(wallet.id)) continue;
-        this.#busyWallets.add(wallet.id);
-        runs.push(this.#run(ticket, wallet)
+        const vault = this.#d.repository.vaultById(ticket.autopaySessionRef);
+        if (!vault || this.#busyVaults.has(vault.id)) continue;
+        this.#busyVaults.add(vault.id);
+        runs.push(this.#run(ticket, vault)
           .catch((error: unknown) => this.#log?.error({ ticketId, code: codeOf(error) }, 'autopay run failed'))
-          .finally(() => this.#busyWallets.delete(wallet.id)));
+          .finally(() => this.#busyVaults.delete(vault.id)));
       }
     } catch (error) {
       this.#log?.error({ code: codeOf(error) }, 'autopay tick failed');
@@ -92,117 +90,95 @@ export class AutopayExecutor {
     await Promise.all(runs);
   }
 
-  async #run(ticket: ExecutionTicket, wallet: AutopayWalletRow): Promise<void> {
-    const { repository, keystore, service, arming } = this.#d;
+  async #run(ticket: ExecutionTicket, vault: AutopayVaultRow): Promise<void> {
+    const { repository, keystore, service } = this.#d;
     const ticketId = ticket.id;
     let report = initialReport(ticket, this.#now());
-    const context: HostContext = { userId: ticket.userId, walletId: wallet.address, sessionId: ticket.sessionId, source: 'AUTOPAY' };
+    const context: HostContext = { userId: ticket.userId, walletId: vault.ownerAddress, sessionId: ticket.sessionId, source: 'AUTOPAY' };
 
-    const refusal = refusalOf(ticket, wallet);
-    if (refusal) return this.#decline(ticket, wallet, report, refusal, null, context);
+    // Already claimed (running, or finished): never touch it again, not even to refuse it.
+    if (repository.getExecution(ticketId)) return;
 
-    const session = repository.liveSession(wallet.id, this.#now());
-    if (!session || session.id !== ticket.autopaySessionRef) return; // Never switch a ticket to another session or the user's wallet.
-    const tokenRaw = arming.tokenFor(wallet.userId, session.id, ticket.createdAt);
-    if (!tokenRaw) return; // The signer is not armed; keep the ticket paused without opening a user-wallet prompt.
+    const refusal = refusalOf(ticket, vault);
+    if (refusal) return this.#decline(ticket, vault, report, refusal, null, context);
 
-    try {
-      // Budget: per step within the per-transaction limit; the whole ticket within what is left.
-      const reservations: { stepIndex: number; amountWei: bigint }[] = [];
-      for (const request of ticket.transactionRequests) {
-        const value = BigInt(request.value);
-        if (value > session.maxTxWei) return this.#decline(ticket, wallet, report, 'autopay_over_tx_limit', request.stepIndex, context);
-        const gas = request.gas !== undefined && request.maxFeePerGas !== undefined
-          ? BigInt(request.gas) * BigInt(request.maxFeePerGas)
-          : this.#d.gasReserveWei;
-        reservations.push({ stepIndex: request.stepIndex, amountWei: value + gas });
+    // Whole-ticket check first, so a request that no longer fits is refused before anything is sent.
+    const verdict = await checkEligibility(this.#d.eligibility, vault, ticket.transactionRequests);
+    if (!verdict.ok) return this.#decline(ticket, vault, report, verdict.code, null, context);
+
+    if (!repository.claimExecution({ ticketId, vaultId: vault.id, userId: vault.userId, now: this.#now() })) return;
+    this.#audit(vault, 'claimed', ticketId);
+    this.#save(report, vault);
+
+    let sentAny = false;
+    for (const request of ticket.transactionRequests) {
+      const step = request.stepIndex;
+      const tx = vaultTransactionFor(request, ticketId, vault.executorAddress);
+      if (!tx) return this.#end(ticket, vault, report, { status: 'failed', failure: { stepIndex: step, reasonCode: 'autopay_not_a_transfer' } }, sentAny, context);
+      if (sentAny) {
+        // Re-ask the vault for this step alone: an earlier step changed its window and cooldowns.
+        const again = await checkEligibility(this.#d.eligibility, vault, [request]);
+        if (!again.ok) return this.#end(ticket, vault, report, { status: 'failed', failure: { stepIndex: step, reasonCode: again.code } }, sentAny, context);
       }
-
-      const counter = session.nonceCounter + 1;
-      const authMac = keystore.mintAuthorization({
-        tokenRaw, sessionId: session.id, ticketId, intentHash: ticket.intentHash, counter, chainId: wallet.chainId, from: wallet.address,
-      });
-      const claim = repository.claimExecution({
-        ticketId, sessionId: session.id, userId: wallet.userId, expectedCounter: session.nonceCounter, authMac, reservations, now: this.#now(),
-      });
-      if (claim === 'budget_exceeded') return this.#decline(ticket, wallet, report, 'autopay_budget_exceeded', null, context);
-      if (claim !== 'claimed') return;
-      this.#audit(wallet, 'claimed', ticketId);
-      this.#save(report, wallet);
-
-      let sentAny = false;
-      for (const request of ticket.transactionRequests) {
-        const step = request.stepIndex;
-        if (!repository.moveExecution(ticketId, ['claimed', 'sent'], 'sending', this.#now())) {
-          return this.#end(ticket, wallet, session, report, { status: 'failed', failure: { stepIndex: step, reasonCode: 'autopay_state_changed' } }, sentAny, context);
-        }
-        // This branch's ticket flow: claim the step, authorize it, then report the hash with the same attempt id.
-        const claimed = service.claimStep(ticketId, { stepIndex: step }, context);
-        const attemptId = claimed.ok ? claimed.steps.find((s) => s.stepIndex === step)?.attemptId ?? undefined : undefined;
-        if (!claimed.ok || !attemptId) {
-          repository.moveExecution(ticketId, ['sending'], sentAny ? 'sent' : 'claimed', this.#now());
-          const code = claimed.ok ? 'autopay_state_changed' : `autopay_${claimed.code}`;
-          return this.#end(ticket, wallet, session, report, { status: 'failed', failure: { stepIndex: step, reasonCode: code } }, sentAny, context);
-        }
-        const authorized = service.authorizeWallet(ticketId, { stepIndex: step, attemptId }, context);
-        if (!authorized.ok) {
-          service.releaseClaim(ticketId, { stepIndex: step, attemptId }, context);
-          repository.moveExecution(ticketId, ['sending'], sentAny ? 'sent' : 'claimed', this.#now());
-          return this.#end(ticket, wallet, session, report, { status: 'failed', failure: { stepIndex: step, reasonCode: `autopay_${authorized.code}` } }, sentAny, context);
-        }
-        let txHash: `0x${string}`;
-        try {
-          txHash = await keystore.sendStep({ ticketId, intentHash: ticket.intentHash, wallet, request, tokenRaw });
-        } catch (error) {
-          // Not signed, or refused by the node: nothing for this step is on chain. Release the claim so #end can reject with the actual reasonCode.
-          this.#log?.error({ ticketId, stepIndex: step, err: error }, 'autopay sendStep failed');
-          service.releaseClaim(ticketId, { stepIndex: step, attemptId }, context);
-          repository.moveExecution(ticketId, ['sending'], sentAny ? 'sent' : 'claimed', this.#now());
-          return this.#end(ticket, wallet, session, report, { status: 'failed', failure: { stepIndex: step, reasonCode: `autopay_${codeOf(error)}` } }, sentAny, context);
-        }
-        sentAny = true;
-        repository.moveExecution(ticketId, ['sending'], 'sent', this.#now());
-        report = withStep(report, step, {
-          actual: { status: 'pending', txHash, blockNumber: null, gasUsed: null, effectiveGasPriceWei: null, gasCostWei: null, chargedWei: null },
-        });
-        this.#save(report, wallet);
-
-        const submitted = service.submitStep(ticketId, { stepIndex: step, txHash, attemptId }, context);
-        const settled: StepOutcome = submitted.ok ? await this.#waitForStep(ticketId, step) : 'failed';
-        report = await this.#charge(report, session, ticketId, step, request.value, txHash, wallet.chainId);
-        if (settled !== 'confirmed') {
-          const code = this.#stepFailureCode(ticketId, step, settled, submitted.ok ? undefined : submitted.code);
-          return this.#end(ticket, wallet, session, report, { status: 'failed', failure: { stepIndex: step, reasonCode: code } }, true, context);
-        }
-        report = withStep(report, step, { outcome: 'succeeded' });
+      if (!repository.moveExecution(ticketId, ['claimed', 'sent'], 'sending', this.#now())) {
+        return this.#end(ticket, vault, report, { status: 'failed', failure: { stepIndex: step, reasonCode: 'autopay_state_changed' } }, sentAny, context);
       }
-      repository.moveExecution(ticketId, ['sent'], 'succeeded', this.#now());
-      return this.#end(ticket, wallet, session, report, { status: 'succeeded' }, true, context);
-    } finally {
-      tokenRaw.fill(0);
+      const claimed = service.claimStep(ticketId, { stepIndex: step }, context);
+      const attemptId = claimed.ok ? claimed.steps.find((s) => s.stepIndex === step)?.attemptId ?? undefined : undefined;
+      if (!claimed.ok || !attemptId) {
+        repository.moveExecution(ticketId, ['sending'], sentAny ? 'sent' : 'claimed', this.#now());
+        const code = claimed.ok ? 'autopay_state_changed' : `autopay_${claimed.code}`;
+        return this.#end(ticket, vault, report, { status: 'failed', failure: { stepIndex: step, reasonCode: code } }, sentAny, context);
+      }
+      const authorized = service.authorizeWallet(ticketId, { stepIndex: step, attemptId }, context);
+      if (!authorized.ok) {
+        service.releaseClaim(ticketId, { stepIndex: step, attemptId }, context);
+        repository.moveExecution(ticketId, ['sending'], sentAny ? 'sent' : 'claimed', this.#now());
+        return this.#end(ticket, vault, report, { status: 'failed', failure: { stepIndex: step, reasonCode: `autopay_${authorized.code}` } }, sentAny, context);
+      }
+      let txHash: `0x${string}`;
+      try {
+        txHash = await keystore.sendVaultCall(vault, tx);
+      } catch (error) {
+        this.#log?.error({ ticketId, stepIndex: step, code: codeOf(error) }, 'autopay send failed');
+        service.releaseClaim(ticketId, { stepIndex: step, attemptId }, context);
+        repository.moveExecution(ticketId, ['sending'], sentAny ? 'sent' : 'claimed', this.#now());
+        return this.#end(ticket, vault, report, { status: 'failed', failure: { stepIndex: step, reasonCode: `autopay_${codeOf(error)}` } }, sentAny, context);
+      }
+      sentAny = true;
+      repository.moveExecution(ticketId, ['sending'], 'sent', this.#now());
+      report = withStep(report, step, {
+        actual: { status: 'pending', txHash, blockNumber: null, gasUsed: null, effectiveGasPriceWei: null, gasCostWei: null, chargedWei: null },
+      });
+      this.#save(report, vault);
+
+      const submitted = service.submitStep(ticketId, { stepIndex: step, txHash, attemptId }, context);
+      const settled: StepOutcome = submitted.ok ? await this.#waitForStep(ticketId, step) : 'failed';
+      report = await this.#receipt(report, step, txHash, vault.chainId);
+      if (settled !== 'confirmed') {
+        const code = this.#stepFailureCode(ticketId, step, settled, submitted.ok ? undefined : submitted.code);
+        return this.#end(ticket, vault, report, { status: 'failed', failure: { stepIndex: step, reasonCode: code } }, true, context);
+      }
+      report = withStep(report, step, { outcome: 'succeeded' });
     }
+    repository.moveExecution(ticketId, ['sent'], 'succeeded', this.#now());
+    return this.#end(ticket, vault, report, { status: 'succeeded' }, true, context);
   }
 
-  /** Reads the receipt and charges the step at its actual cost (or keeps the reservation if it can't be read). */
-  async #charge(
-    report: AutopayReport, session: AutopaySessionRow, ticketId: string, step: number, valueWei: string, txHash: `0x${string}`, chainId: number,
-  ): Promise<AutopayReport> {
+  /** Reads the mined receipt for the report (gas paid by the executor). */
+  async #receipt(report: AutopayReport, step: number, txHash: `0x${string}`, chainId: number): Promise<AutopayReport> {
     const receipt = await this.#d.keystore.receipt(chainId, txHash);
     if (!receipt) return report;
     const gasCost = receipt.gasUsed * receipt.effectiveGasPrice;
-    const reverted = receipt.status !== 'success';
-    // A reverted transaction moves no value; only its gas is spent.
-    const charged = (reverted ? 0n : BigInt(valueWei)) + gasCost;
-    this.#d.repository.settleStep({ sessionId: session.id, ticketId, stepIndex: step, actualWei: charged, txHash: receipt.transactionHash, now: this.#now() });
     return withStep(report, step, {
       actual: {
-        status: reverted ? 'reverted' : 'confirmed',
+        status: receipt.status === 'success' ? 'confirmed' : 'reverted',
         txHash: receipt.transactionHash,
         blockNumber: receipt.blockNumber.toString(),
         gasUsed: receipt.gasUsed.toString(),
         effectiveGasPriceWei: receipt.effectiveGasPrice.toString(),
         gasCostWei: gasCost.toString(),
-        chargedWei: charged.toString(),
+        chargedWei: gasCost.toString(),
       },
     });
   }
@@ -214,45 +190,38 @@ export class AutopayExecutor {
     return record?.reasonCode ?? this.#d.store.get(ticketId, this.#now())?.reasonCode ?? 'autopay_step_failed';
   }
 
-  /** Over a limit or not ours: nothing is claimed; the ticket is refused with a report saying why. */
-  #decline(ticket: ExecutionTicket, wallet: AutopayWalletRow, report: AutopayReport, code: string, stepIndex: number | null, context: HostContext): void {
+  /** Not allowed or not ours: nothing is claimed; the ticket is refused with a report saying why. */
+  #decline(ticket: ExecutionTicket, vault: AutopayVaultRow, report: AutopayReport, code: string, stepIndex: number | null, context: HostContext): void {
     this.#log?.info({ ticketId: ticket.id, code }, 'autopay declined a ticket');
-    this.#audit(wallet, code, ticket.id);
-    const session = this.#d.repository.liveSession(wallet.id, this.#now());
-    this.#save(finish(report, { status: 'declined', failure: { stepIndex, reasonCode: code } }, budgetOf(session), this.#now()), wallet);
+    this.#audit(vault, code, ticket.id);
+    this.#save(finish(report, { status: 'declined', failure: { stepIndex, reasonCode: code } }, null, this.#now()), vault);
     // Not ours to refuse when the ticket belongs to someone else: leave it alone.
     if (code !== 'autopay_owner_mismatch') this.#d.service.reject(ticket.id, { reasonCode: code }, context);
   }
 
   #end(
-    ticket: ExecutionTicket, wallet: AutopayWalletRow, session: AutopaySessionRow, report: AutopayReport,
+    ticket: ExecutionTicket, vault: AutopayVaultRow, report: AutopayReport,
     outcome: { status: 'succeeded' | 'failed'; failure?: { stepIndex: number | null; reasonCode: string } }, sentAny: boolean, context: HostContext,
   ): void {
     const { repository, service } = this.#d;
-    // Give back every step that never reached the chain.
-    const unsent = report.steps.filter((s) => s.actual === null).map((s) => s.stepIndex);
-    repository.releaseSteps({ sessionId: session.id, ticketId: ticket.id, stepIndexes: unsent, now: this.#now() });
     if (outcome.status === 'failed') {
       repository.moveExecution(ticket.id, ['claimed', 'sending', 'sent'], 'failed', this.#now(), outcome.failure?.reasonCode);
       // Something on chain is never rejected over: the StepWatcher settles the ticket.
       if (!sentAny) service.reject(ticket.id, { reasonCode: outcome.failure?.reasonCode ?? 'autopay_failed' }, context);
     }
-    const final = finish(report, outcome, budgetOf(repository.sessionById(session.id)), this.#now());
-    this.#save(final, wallet);
-    this.#audit(wallet, outcome.status === 'succeeded' ? 'succeeded' : outcome.failure?.reasonCode ?? 'failed', ticket.id);
+    this.#save(finish(report, outcome, null, this.#now()), vault);
+    this.#audit(vault, outcome.status === 'succeeded' ? 'succeeded' : outcome.failure?.reasonCode ?? 'failed', ticket.id);
   }
 
-  #save(report: AutopayReport, wallet: AutopayWalletRow): void {
-    this.#d.repository.saveResult({ report, userId: wallet.userId, walletId: wallet.id, now: this.#now() });
+  #save(report: AutopayReport, vault: AutopayVaultRow): void {
+    this.#d.repository.saveResult({ report, userId: vault.userId, vaultId: vault.id, now: this.#now() });
   }
 
-  #audit(wallet: AutopayWalletRow, outcome: string, ticketId: string): void {
-    this.#d.repository.audit({ userId: wallet.userId, walletId: wallet.id, action: 'execute', outcome, detail: ticketId, now: this.#now() });
+  #audit(vault: AutopayVaultRow, outcome: string, ticketId: string): void {
+    this.#d.repository.audit({ userId: vault.userId, vaultId: vault.id, action: 'execute', outcome, detail: ticketId, now: this.#now() });
   }
 
-  /**
-   * Reconcile this exact item; the background watcher may already have settled it. Confirmation counts are not an item cursor.
-   */
+  /** Reconcile this exact item; the background watcher may already have settled it. */
   async #waitForStep(ticketId: string, stepIndex: number): Promise<StepOutcome> {
     const deadline = this.#now() + this.#d.stepTimeoutMs;
     const interval = this.#d.verifyIntervalMs ?? 1_500;
@@ -274,7 +243,7 @@ export class AutopayExecutor {
     }
   }
 
-  /** After a restart nothing is ever re-sent; the held tokens are gone anyway. */
+  /** After a restart nothing is ever re-sent. */
   #recover(): void {
     const { repository, service } = this.#d;
     for (const ticketId of repository.listUnfinishedExecutions()) {
@@ -283,42 +252,32 @@ export class AutopayExecutor {
       if (!execution) continue;
       const nothingSent = execution.status === 'claimed';
       repository.moveExecution(ticketId, ['claimed', 'sending', 'sent'], 'failed', this.#now(), 'autopay_interrupted');
-      if (ticket) {
-        if (nothingSent) {
-          repository.releaseSteps({ sessionId: execution.sessionId, ticketId, stepIndexes: ticket.transactionRequests.map((r) => r.stepIndex), now: this.#now() });
-          service.reject(ticketId, { reasonCode: 'autopay_interrupted' }, {
-            userId: ticket.userId, walletId: ticket.account.address, sessionId: ticket.sessionId, source: 'AUTOPAY',
-          });
-        }
-        const wallet = repository.walletByAddress(ticket.account.address);
-        const previous = wallet ? repository.getResult(wallet.userId, ticketId) : undefined;
-        if (wallet && previous) {
-          this.#save(finish(previous, { status: 'failed', failure: { stepIndex: null, reasonCode: 'autopay_interrupted' } },
-            budgetOf(repository.sessionById(execution.sessionId)), this.#now()), wallet);
-        }
+      if (ticket && nothingSent) {
+        service.reject(ticketId, { reasonCode: 'autopay_interrupted' }, {
+          userId: ticket.userId, walletId: ticket.account.address, sessionId: ticket.sessionId, source: 'AUTOPAY',
+        });
+      }
+      const vault = repository.vaultById(execution.vaultId);
+      const previous = vault ? repository.getResult(vault.userId, ticketId) : undefined;
+      if (vault && previous) {
+        this.#save(finish(previous, { status: 'failed', failure: { stepIndex: null, reasonCode: 'autopay_interrupted' } }, null, this.#now()), vault);
       }
       this.#log?.warn({ ticketId, status: execution.status }, 'autopay execution interrupted by restart');
     }
   }
 }
 
-function refusalOf(ticket: ExecutionTicket, wallet: AutopayWalletRow): string | undefined {
-  if (wallet.archivedAt !== null) return 'autopay_wallet_archived';
-  if (ticket.userId !== wallet.userId) return 'autopay_owner_mismatch';
-  if (ticket.chainId !== wallet.chainId) return 'autopay_chain_mismatch';
-  if (ticket.account.type !== 'eoa') return 'autopay_account_type';
-  if (ticket.account.address.toLowerCase() !== wallet.address) return 'autopay_account_mismatch';
+function refusalOf(ticket: ExecutionTicket, vault: AutopayVaultRow): string | undefined {
+  if (vault.status !== 'active' || !vault.vaultAddress) return 'autopay_not_set_up';
+  if (ticket.userId !== vault.userId) return 'autopay_owner_mismatch';
+  if (vault.paused) return 'autopay_paused';
+  if (ticket.chainId !== vault.chainId) return 'autopay_chain_mismatch';
+  if (ticket.account.address.toLowerCase() !== vault.vaultAddress) return 'autopay_account_mismatch';
   if (ticket.simulatedBlock === null) return 'autopay_not_simulated';
   for (const request of ticket.transactionRequests) {
-    if (request.from.toLowerCase() !== wallet.address || request.chainId !== wallet.chainId) return 'autopay_request_mismatch';
+    if (request.from.toLowerCase() !== vault.vaultAddress || request.chainId !== vault.chainId) return 'autopay_account_mismatch';
   }
   return undefined;
-}
-
-function budgetOf(session: AutopaySessionRow | undefined): AutopayReport['budget'] {
-  if (!session) return null;
-  const remaining = session.budgetWei - session.spentWei;
-  return { budgetWei: session.budgetWei.toString(), spentWei: session.spentWei.toString(), remainingWei: (remaining < 0n ? 0n : remaining).toString() };
 }
 
 function codeOf(error: unknown): string {

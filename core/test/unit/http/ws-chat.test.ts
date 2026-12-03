@@ -35,8 +35,8 @@ const fakeAuth = {
 const owners = new Map<string, string>();
 let nextChat = 0;
 const receivedHosts = new Map<string, ChatHost>();
-const armed: string[] = [];
-const AUTOPAY_TOKEN = `aps_${'a'.repeat(43)}`;
+const selected: string[] = [];
+let vaultState: 'none' | 'paused' | 'active' = 'active';
 const AUTOPAY_REF = 'ab'.repeat(32);
 
 const runtime: ChatAgentRuntime = {
@@ -109,10 +109,10 @@ describe('chat over /ws', () => {
     server = createServer();
     handle = attachWebSocket(server, {
       auth: fakeAuth, sockets: new SessionSockets(), logger, allowedOrigins: [], maxPayload: 64 * 1024,
-      handlers: chatHandlers(chat, { maxTextChars: 50 }, { arm(userId, token) {
-        if (token !== AUTOPAY_TOKEN) throw new Error('invalid token');
-        armed.push(userId);
-        return { sessionId: AUTOPAY_REF, walletId: 'auto-wallet', chainId: 1 };
+      handlers: chatHandlers(chat, { maxTextChars: 50 }, { selectVault(userId, chainId) {
+        selected.push(userId);
+        return vaultState === 'none' || chainId !== 1 ? undefined
+          : { id: AUTOPAY_REF, status: 'active', paused: vaultState === 'paused', ownerAddress: userId.toLowerCase() };
       } }),
     });
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -188,7 +188,7 @@ describe('chat over /ws', () => {
     ws.close();
   });
 
-  test('Autopay is opt-in and only its non-secret binding reaches the runtime', async () => {
+  test('Autopay is opt-in per message and binds only the user\'s active vault reference', async () => {
     const { ws, inbox } = await connect(url);
     ws.send(JSON.stringify({ id: 'a', type: 'auth', payload: { token: 'tok-alice' } }));
     await waitFor(inbox, (m) => m.type === 'auth.ok');
@@ -198,26 +198,29 @@ describe('chat over /ws', () => {
       chatSessionId: created['chatSessionId'], text: id, ...extra,
     } }));
 
-    const before = armed.length;
-    send('manual-with-token', { autopaySessionId: AUTOPAY_TOKEN });
-    await waitFor(inbox, (m) => m.type === 'chat.answer' && m.replyTo === 'manual-with-token');
-    assert.equal(armed.length, before);
-    assert.equal(receivedHosts.get('manual-with-token')?.executionMode, undefined);
-    assert.equal(receivedHosts.get('manual-with-token')?.walletAddress, ALICE);
+    const before = selected.length;
+    send('manual', {});
+    await waitFor(inbox, (m) => m.type === 'chat.answer' && m.replyTo === 'manual');
+    assert.equal(selected.length, before, 'no vault lookup without the per-message Autopay option');
+    assert.equal(receivedHosts.get('manual')?.executionMode, undefined);
+    assert.equal(receivedHosts.get('manual')?.walletAddress, ALICE);
 
-    send('missing-token', { executionMode: 'autopay' });
-    assert.equal((await waitFor(inbox, (m) => m.replyTo === 'missing-token'))['code'], 'AUTOPAY_SESSION_REQUIRED');
-    send('invalid-token', { executionMode: 'autopay', autopaySessionId: `aps_${'b'.repeat(43)}` });
-    assert.equal((await waitFor(inbox, (m) => m.replyTo === 'invalid-token'))['code'], 'AUTOPAY_SESSION_INVALID');
+    vaultState = 'none';
+    send('not-set-up', { executionMode: 'autopay' });
+    assert.equal((await waitFor(inbox, (m) => m.replyTo === 'not-set-up'))['code'], 'AUTOPAY_NOT_SET_UP');
+    vaultState = 'paused';
+    send('paused', { executionMode: 'autopay' });
+    assert.equal((await waitFor(inbox, (m) => m.replyTo === 'paused'))['code'], 'AUTOPAY_PAUSED');
+    send('old-token-field', { executionMode: 'autopay', autopaySessionId: `aps_${'a'.repeat(43)}` });
+    assert.ok((await waitFor(inbox, (m) => m.replyTo === 'old-token-field'))['code'], 'the v1 secret token field is no longer accepted');
 
-    send('explicit-autopay', { executionMode: 'autopay', autopaySessionId: AUTOPAY_TOKEN });
+    vaultState = 'active';
+    send('explicit-autopay', { executionMode: 'autopay' });
     await waitFor(inbox, (m) => m.type === 'chat.answer' && m.replyTo === 'explicit-autopay');
     const host = receivedHosts.get('explicit-autopay')!;
     assert.equal(host.executionMode, 'autopay');
     assert.equal(host.autopaySessionRef, AUTOPAY_REF);
     assert.equal(host.walletAddress, ALICE, 'authentication retains the UI wallet');
-    assert.ok(!JSON.stringify(host).includes(AUTOPAY_TOKEN));
-    assert.equal(armed.length, before + 1);
     ws.close();
   });
 

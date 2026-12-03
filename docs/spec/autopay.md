@@ -1,169 +1,296 @@
-# Autopay: server-held wallet, key hierarchy and executor
+# Autopay
 
-Verified against branch `single_agent_and_planner_agent` at `05869e8` (2026-12-01). Source: `core/src/autopay/*`, `core/src/http/routes/autopay.routes.ts`, wiring in `core/src/http/server.ts`, WebSocket arming in `core/src/http/ws/handlers/chat.handlers.ts`, migration 34 in `core/src/db/migrations/index.ts`.
+Pay without a wallet prompt for each payment, **without this system ever holding the key to the user's funds or
+having unchecked authority to sign.**
 
-## 1. Purpose & scope
+| | |
+|---|---|
+| Current design | **v2: user-owned `AutopayVault` contract + local gas-only executor + local soft policy** (branch `autopay-v2`) |
+| Rejected design | v1: server-held autopay wallet (kept below as a tested-and-rejected design) |
+| Code | `core/src/autopay/*`, contract `core/src/autopay/vault/AutopayVault.sol`, routes `core/src/http/routes/autopay.routes.ts`, UI `frontend/src/features/autopay/*` |
+| Tests | `core/test/integration/autopay/*` (anvil: contract, full backend flow, simulation), `core/test/unit/autopay/autopay.test.ts`, `frontend/src/features/autopay/__tests__/*` |
 
-Autopay is the **only** path in which the backend signs and broadcasts a transaction without a wallet-extension confirmation by the user for that transaction. A user funds a small, separate, server-generated EOA ("autopay wallet", one live wallet per user and chain), turns Autopay on with a passphrase, a budget, a per-transaction cap and a duration, and then opts in **per chat request**. Tickets that were prepared for an opted-in request are executed by `AutopayExecutor` inside the core HTTP process. Everything else (ordinary requests, the user's connected wallet) still requires the browser wallet to sign; the backend never holds the connected wallet's key.
+---
 
-The feature is off unless `AUTOPAY_ENABLED=true`. When off, `/autopay` returns `available: false` for status and 503 `AUTOPAY_DISABLED` for everything else, and `chat.send` with `executionMode: "autopay"` fails with 503.
+## 1. Why v1 was rejected
 
-| File | Lines | Role |
-|---|---:|---|
-| [autopay.crypto.ts](../../core/src/autopay/autopay.crypto.ts) | 427 | The only module that handles a plaintext private key: master-key providers, scrypt, HKDF, AES-256-GCM envelopes, session-token format |
-| [autopay.keystore.ts](../../core/src/autopay/autopay.keystore.ts) | 240 | The only code that signs: create wallet, start session, mint/verify one-time MAC, `sendStep`, `sweep`, `exportPrivateKey` |
-| [autopay.arming.ts](../../core/src/autopay/autopay.arming.ts) | 103 | In-memory holder of the raw session token (the "armed" signer) |
-| [autopay.service.ts](../../core/src/autopay/autopay.service.ts) | 295 | User actions: enable, disable, status, results, reveal (export) challenge/confirm, withdraw; passphrase lockout; reveal rate limit |
-| [autopay.executor.ts](../../core/src/autopay/autopay.executor.ts) | 327 | Background loop that claims and executes eligible tickets; budget reservation and settlement; restart recovery |
-| [autopay.repository.ts](../../core/src/autopay/autopay.repository.ts) | 317 | SQL only; ciphertext in and out; append-only ledger; atomic `claimExecution` |
-| [autopay.report.ts](../../core/src/autopay/autopay.report.ts) | 187 | Per-ticket owner report (attempted / simulated / actual / reason) |
-| [autopay.reference-gate.ts](../../core/src/autopay/autopay.reference-gate.ts) | 39 | `selectAutopayWallet`, `withAutopayAccount`: forces the execution account to the autopay wallet for opted-in requests |
-| [autopay/index.ts](../../core/src/autopay/index.ts) | 20 | Barrel; comment says only the core HTTP process may import it |
-| [http/routes/autopay.routes.ts](../../core/src/http/routes/autopay.routes.ts) | 106 | `/autopay/*` REST routes, `user` actor only |
+### 1.1 What v1 did
 
-## 2. Where the private key lives and who can decrypt it
+The backend generated its own EOA per user and chain (the "autopay wallet"). The user funded it, turned Autopay on with
+a passphrase, a budget, a per-transaction cap and a duration, and received a session token (`aps_…`). Opted-in chat
+requests were then signed **by the backend** with that wallet's key. The key was stored encrypted:
+`AES-GCM(DEK)`, with the DEK wrapped under `HKDF(KEK ‖ passphrase-key)` and `HKDF(KEK ‖ session token)`, the KEK in the
+OS keyring. The budget, per-transaction cap, expiry and opt-in were enforced **in backend code**.
 
-### 2.1 Key hierarchy (`autopay.crypto.ts:1-27`)
+### 1.2 Why it fails the problem statement
 
-| Layer | What it is | Where it lives |
+The PS eligibility gate is pass/fail: *"Submissions that require your team to hold users' private keys or give your
+server unchecked authority to sign will not be eligible."* v1 fails it on both counts, and the v1 spec said so itself:
+
+| v1 property | Problem |
+|---|---|
+| The user's autopay funds sat in an EOA whose key the server generated and held | "server holds users' private keys" |
+| While a user was armed, the core process held the KEK **and** the raw session token, so it could decrypt the key and sign anything (v1 spec §2.3) | "unchecked authority to sign": the limits were code, not cryptography |
+| ERC-20 transfers carried `value = 0`, so the budget ignored them; the whole token balance could move (v1 §8.2) | The budget did not bound token payments |
+| Policy and the blocked list were keyed by the autopay wallet's address, which never had a policy row (v1 §8.1) | User limits silently did not apply |
+| `/autopay/reveal` exported the private key; `/autopay/withdraw` swept by passphrase | More server-side key handling |
+
+Hardening v1 (HSMs, shorter TTLs, more checks) would not change the core fact: **a server-side key with unbounded
+on-chain power**. So the design was replaced, not patched.
+
+---
+
+## 2. Alternatives considered
+
+| Option | What it is | Verdict |
 |---|---|---|
-| Private key | secp256k1 key generated with viem `generatePrivateKey` in `AutopayKeystore.createWallet` (keystore:515) | Only as `AES-256-GCM(DEK)` ciphertext in `autopay_wallets.key_ciphertext` (app DB, itself SQLCipher-encrypted). Plaintext exists in a `Buffer` zeroed right after one use |
-| DEK | random 32 bytes per wallet | Never stored plain. Stored twice, wrapped: `autopay_wallets.wrapped_dek` and `autopay_sessions.wrapped_dek` |
-| KEK (master key) | 32 random bytes, 64 hex chars | OS credential store (`@napi-rs/keyring`, service `AUTOPAY_KEYRING_SERVICE` default `wallet-agent/autopay-kek/v1`, account `autopay-master-key`) **or** a 0600 secret file (`AUTOPAY_MASTER_KEY_FILE`, must not be group/other readable on non-Windows; never created by the app). Never in env, DB or logs. Auto-created in the keyring on first use (crypto:105-122) |
-| Passphrase key (PDK) | `scrypt(passphrase NFKC, per-wallet salt)`, defaults N=2^17 r=8 p=1, accepted range N 2^15..2^20, p<=4 | Never stored; derived from the passphrase the user types |
-| Wallet-row wrap key | `HKDF-SHA256(KEK ‖ PDK, wrapSalt, "autopay/wrap-passphrase/v2")` | Derived transiently |
-| Session token | 32 random bytes shown to the user as `aps_<base64url>` (47 chars; pattern `^aps_[A-Za-z0-9_-]{43}$`) | **The server stores only `SHA-256("autopay/session-id/v1" ‖ raw)`** as `autopay_sessions.id`. The raw token is held in browser `sessionStorage` (`frontend/src/features/autopay/sessionId.ts`) and, while armed, in core process memory |
-| Session-row wrap key | `HKDF-SHA256(KEK ‖ token, wrapSalt, "autopay/wrap-session/v2")` | Derived transiently |
-| Execution MAC key | `HKDF(KEK ‖ token, salt = sessionId, "autopay/exec-mac/v2")` | Derived transiently |
+| **Pre-signed transactions** | The user signs N transactions ahead; the server only broadcasts | Zero signing authority, but rigid: fixed nonce, gas and amount, and it breaks if the user sends anything else. Fine for fixed schedules only |
+| **EIP-712 / Permit2 signature transfers** | The user signs an off-chain permit per payment; a relayer submits it | ERC-20 only, and still one signature per payment |
+| **Shared singleton vault** (one contract for all users) | Same rules as v2, but one deployment holding everyone's funds | Rejected: one bug drains everyone, and someone (us) must deploy and publish it per chain |
+| **ERC-4337 session keys** (Kernel, Biconomy, Safe modules) | A smart account with a policy-scoped session key | Needs a smart account and a bundler (a third-party provider unless self-run); heavier for the user |
+| **EIP-7702 + ERC-7710/7715 delegations** (e.g. the MetaMask Delegation Framework) | The user's EOA grants a caveat-scoped delegation | Keeps funds in the EOA and is the natural upgrade path, but needs a 7702-capable wallet and chain plus framework contracts. Noted as future work |
+| **Keeper networks** (Gelato, Chainlink Automation) | A third party triggers payments | A trusted intermediary; the PS FAQ caps "User control" at 5/20 |
+| **Per-user vault (chosen)** | The user's wallet deploys its own small vault; a local executor key may only call one bounded function | Works with any EOA wallet and on any chain the user picks, needs no provider, and is easy to audit and test |
 
-Every ciphertext is bound by GCM additional data (`aad()`, crypto:179) to purpose, wallet id, user id, lowercase address and chain id (and session id for session wraps), so a blob copied to another row or user fails to open. `kekIdOf` (HMAC of a constant with the KEK, 16 hex) is stored per wallet so a wrong/rotated master key is detected as `KEK_MISMATCH` rather than a generic failure. `ENVELOPE_VERSION = 2`; anything else is `UNSUPPORTED_VERSION`.
+---
 
-### 2.2 Who can decrypt, and when
-
-| Capability | Needs | Code |
-|---|---|---|
-| Sign an autopay transaction (`withKeyByToken`) | KEK **and** raw session token **and** a live (non-revoked, unexpired) session row **and** an `autopay_executions` row in `sending` whose stored MAC equals a freshly computed `HMAC(KEK ‖ token)` over `(sessionId, ticketId, intentHash, counter, chainId, from)` | keystore:555-596, crypto:336-356 |
-| Export the private key (`withKeyByPassphrase`) | KEK **and** passphrase, plus a fresh user-wallet signature over a 2-minute challenge, plus <= `AUTOPAY_REVEALS_PER_HOUR` per hour | service:183-229 |
-| Withdraw (sweep whole balance) | KEK **and** passphrase; destination must be one of the user's linked wallets (`user_wallets`); sessions are revoked first | service:232-252, keystore:609-620 |
-| Start a session | KEK and passphrase (wraps the DEK under a new token) | keystore:533-542 |
-
-Consequences, stated precisely:
-
-- The database alone, the KEK alone, or both together cannot sign or export (crypto header comment; `withKeyByToken` needs the token, `withKeyByPassphrase` the passphrase).
-- The MCP tool server and the agent processes do not import the keystore. They run as the same OS user as core, so they *can* read the OS keyring (the KEK and the DB encryption key) and open the app DB; `mcp/host_runtime.ts:28-29` imports only `selectAutopayWallet` and `autopayRepository` (ciphertext access). They never see the raw token or passphrase, so the KEK + DB they could reach is still not sufficient to sign.
-- The LLM never receives the token: `chat.send` carries it in a separate payload field `autopaySessionId` next to `text` (chat.handlers.ts:69,85-88); only the hash-derived 64-hex `autopaySessionRef` flows to the MCP process and into stored simulation/ticket records (`mcp/host_context.ts:18`).
-- The passphrase is never stored. It transits the core HTTP process in request bodies (`/autopay/enable`, `/reveal`, `/withdraw`) and is NFKC-normalised in scrypt. Minimum 12 chars, <= 256, >= 4 distinct characters (service:291).
-
-### 2.3 What a compromised backend process could do
-
-A compromise of the **core HTTP process** (code execution, debugger/heap dump, malicious dependency) is outside the cryptographic protection, because that process legitimately holds every ingredient at the right times:
-
-1. It can call the keyring and read the KEK at any time (`master.getKey()` is called per operation and at startup, server.ts:189).
-2. While a user is armed (a `chat.send` with the token happened within `AUTOPAY_ARM_TTL_MS`, default 15 min, extended on each message, capped at session expiry) the raw token sits in `AutopayArming.#armed` (arming:686) as a plain `Buffer`. With KEK + token + the DB rows it can decrypt the wallet key directly, bypassing `AutopayExecutor`, the ledger, `maxTxWei` and the budget (those are enforced in code, not by cryptography; `sendStep` re-checks `maxTxWei` but a malicious caller can use `withKeyByToken` or read memory instead). The signing key is then bounded only by the wallet's on-chain balance.
-3. It sees the passphrase in plaintext whenever the user enables, exports or withdraws, and the full private key in the `/autopay/reveal` response; with the passphrase it can export the key without the token (but export also needs the KEK, which it has). The reveal route's wallet-signature challenge and rate limit are in-process checks and would be bypassed by a code-level compromise.
-4. It can mint new sessions only with the passphrase; it cannot mint tokens for existing sessions (tokens are random, only the hash is stored).
-5. It can read audit/results rows and forge new ones (`autopay_audit` and `autopay_ledger` are append-only via SQLite triggers, but triggers are enforced by the same connection the attacker controls).
-
-A compromise limited to the **database file** (stolen backup) yields only ciphertext; and without the OS keyring DB key, the file is itself SQLCipher-encrypted. A compromise of **the model / prompt injection** cannot set `executionMode`, `autopaySessionRef` or the account (host-injected: reference-gate `withAutopayAccount`, `mcp/host_runtime.ts:248-254`), but a prompt-injected builder can still *propose* transactions in an opted-in request; those go through policy, simulation and the intent reviewer (see Known issues for the policy caveat) and then execute without a human click, bounded by `maxTxWei` (native value only), the native budget and the wallet balance.
-
-## 3. Lifecycle
+## 3. v2 design
 
 ```
-POST /autopay/enable {chainId, passphrase, budgetWei, maxTxWei, durationMs}
-   first time: strongEnough(passphrase) -> createWallet (new key sealed under KEK+PDK) -> audit wallet_created
-   startSession: verify passphrase by opening the wallet's wrapped DEK (PASSPHRASE_INVALID on wrong), new token, DEK re-wrapped under KEK+token
-   insertSession (revokes any live session of this wallet with reason 'replaced'; one live session per wallet by unique index)
-   response: { status, sessionId: "aps_..." }   <- the raw token; field is named sessionId; shown once, never stored server-side
-
-WS chat.send { executionMode: "autopay", autopaySessionId: "aps_..." }
-   AutopayArming.arm(userId, token): parse, hash -> session row must belong to this user, not revoked, not expired,
-   wallet not archived and be the wallet's live session; chain must equal the connected session chain (AUTOPAY_CHAIN_MISMATCH)
-   a bad token disarms whatever was held (guessing costs the user's window)
-   -> host scope { executionMode: 'autopay', autopaySessionRef: sessionId }
-
-builder/reviewer pipeline (host-side): reference gate forces account = autopay wallet and chainId = wallet chain for the
-   simulate/propose calls (AUTOPAY_SESSION_INVALID if no live matching session); policy -> simulation -> review -> ticket
-   published with final.autopay.sessionId (orchestrator.ts:132; reviewed-execution.ts:41 re-checks mode/session match)
-
-AutopayExecutor.tick() every AUTOPAY_POLL_INTERVAL_MS (min 250, default 2000), one run per wallet (#busyWallets)
-   candidates: awaiting_approval tickets with autopay.sessionId, wallet matching the account, no execution/result row yet (limit 20)
-   refusalOf(): wallet archived / owner / chain / account type != eoa / account != wallet / not simulated / any request.from or chainId mismatch -> decline + ticket reject
-   live session must equal ticket.autopaySessionRef (never switches session/wallet); armed token must exist and ticket.createdAt >= armedAt,
-      else the ticket stays paused (no wallet prompt is opened)
-   per request: value <= session.maxTxWei else decline; reservation = value + (gas*maxFeePerGas if fixed else AUTOPAY_GAS_RESERVE_WEI)
-   claimExecution(): one SQLite transaction: no prior execution, session live, nonce_counter == expected (CAS), spent+total <= budget,
-      counter++, reserve rows in ledger, insert autopay_executions(claimed, counter, auth_mac)
-   per step sequentially: execution claimed/sent -> sending; execution.claimStep -> authorizeWallet (same claim/attempt-id path as the browser wallet, source 'AUTOPAY')
-      -> keystore.sendStep (re-verifies execution row, session, MAC, from/chain, value cap; reads nonce 'pending', gas, fees BEFORE opening the key;
-         signs EIP-1559; sendRawTransaction) -> submitStep(txHash, attemptId) -> poll verifyStep until confirmed/failed/timeout (AUTOPAY_STEP_TIMEOUT_MS, 300 s)
-      -> receipt: settleStep charges value (0 if reverted) + gasUsed*effectiveGasPrice and replaces the reservation
-   any failure: releaseClaim(walletRejected) so the ticket ends as if the wallet declined; unsent steps' reservations are released; report saved
-   Restart: #recover() marks unfinished executions failed 'autopay_interrupted'; nothing is re-sent; held tokens are gone anyway
-
-POST /autopay/disable   revokes sessions (reason user_disabled) and disarms
+User's wallet (MetaMask) ──deploys & owns──► AutopayVault (per user, per chain)   ← holds the autopay funds
+        │  only the owner: set/raise limits, add/remove recipients,                 enforces the HARD policy
+        │  expiry, cooldown, deposit, withdraw, revoke                              on every payment
+        │
+        │                       executeAutopay(token, to, amount, ticketRef)   ← the ONLY thing it can call
+        │                                   ▲
+This app (self-run)                         │
+  executor key (gas only, sealed under the OS-keyring master key) ──────────────┘
+  soft policy (local, ⊆ hard policy)  ·  router  ·  executor loop  ·  audit
 ```
 
-The browser wallet runner must not run an Autopay ticket; the backend does not itself forbid a user-authenticated `/execution` claim on an autopay ticket (see issues).
+### 3.1 The contract: `AutopayVault.sol`
 
-## 4. REST surface (`user` actor only; agent tokens are refused; responses `Cache-Control: no-store`)
+* `owner` = `msg.sender` of the deployment, i.e. the user's wallet. It is set once and has no setter.
+* **Hard policy:**
+  * `executor` (one address), `active`, and `expiry` (unix seconds);
+  * `minInterval`: the cooldown between two payments **to the same recipient** (`lastPaid[recipient]`);
+  * the recipient allowlist;
+  * per token (`address(0)` = ETH): `maxPerTx`, `periodLimit` and `periodDuration`, with `periodStart` and
+    `spentInPeriod` tracked on chain.
+* **`executeAutopay`** has `msg.sender == executor` and checks, in order: active → not expired → recipient allowed →
+  amount > 0 → token enabled → `amount ≤ maxPerTx` → cooldown → period rollover → `spent + amount ≤ periodLimit` →
+  balance. It is checks-effects-interactions, `nonReentrant`, uses `SafeERC20`, and emits
+  `Executed(token, to, amount, ticketRef)`.
+* **Owner-only:** `deposit`, `withdraw`, `setTokenLimits`, `disableToken`, `add/removeRecipients`, `setExpiry`,
+  `setMinInterval`, `setExecutor`, `setActive`, `revoke` (cannot fail), and `revokeAndWithdraw(tokens)`.
+* It has no upgradeability, no `delegatecall` and no arbitrary call, so **the executor can only move funds as a transfer
+  to an allowlisted recipient.**
+* **Setup is one transaction:** the payable constructor takes the executor, expiry, cooldown, recipients and per-token
+  limits, so deploy + configure + ETH deposit happen in one wallet prompt. ERC-20 deposits add approve + deposit.
+* **Recognition:** `owner` is plain storage (no immutables), so every genuine vault has the **same runtime code hash**.
+  The backend accepts a vault only if `keccak256(code) == runtimeCodeHash`, `owner() == the user's wallet` and
+  `executor() == this device's executor`.
+* Errors are named (`RecipientNotAllowed`, `ExceedsMaxPerTx`, `PeriodLimitExceeded`, `CooldownActive`, `Expired`,
+  `Inactive`, `NotExecutor`, …) and are mapped to readable reasons.
+
+### 3.2 Chain and deployment
+
+* **One vault per (user, chain)**, deployed by the user's own wallet during **first-time setup** for that chain (the
+  wizard's final step). Turning Autopay off and on again, local edits and on-chain updates **never redeploy**. A redeploy
+  is only needed if the contract code itself changes.
+* The setup wizard has a **network selector, defaulting to the connected chain**. Choosing another chain asks the
+  wallet to switch first. The executor needs gas on that chain.
+* Chat uses Autopay only on the network of the signed-in session. The option is disabled when that chain has no active,
+  un-paused vault.
+* **Simulation:** the simulator forks the selected chain at the latest block, so the user's vault (and its current
+  policy) is on the fork at the same address. A transfer "from the vault" is simulated by impersonating the vault, and
+  since a contract never pays its own gas on the real chain, **contract accounts are simulated gas-free** (base fee 0,
+  fee 0). The vault's simulated balance change is then exactly the payment, and a token-only vault is not refused for
+  lacking ETH (`core/src/simulator/eoa/eoa-executor.ts`).
+
+### 3.3 The local executor key
+
+* It is created during setup by the user's own instance, one per (user, chain), and is **gas only**: it never holds the
+  user's funds. The UI shows its balance and offers a one-click top-up from the user's wallet.
+* It is sealed under the master key: `AES-GCM(DEK)`, with the DEK under `HKDF(KEK)`. The GCM additional data binds it
+  to its record, user, address and chain (`autopay.crypto.ts`, envelope v3). No passphrase or session token is needed,
+  because the on-chain ceiling is the protection, and an unattended key is safe *because* it is bounded.
+* `AutopayKeystore.sendVaultCall` refuses anything except `executeAutopay` on this user's active vault from this
+  executor with value 0. There is no export, sweep or reveal path.
+
+### 3.4 Two policy layers
+
+| | Hard policy | Soft policy |
+|---|---|---|
+| Where | The vault contract | Local DB (`autopay_soft_policies`) |
+| Who changes it | Only the owner's wallet (gas) | The user on the Autopay page (no gas) |
+| Enforced by | The contract, on every payment | The access layer, before a request is built and before each send |
+| Rule | It is the ceiling | Must be ⊆ hard: caps ≤, expiry ≤, cooldown ≥, recipients and tokens ⊆ |
+
+`clampToHard` runs on every sync. If the owner lowers the hard policy on chain, the soft policy is tightened to fit and
+audited as `soft_policy / clamped_to_hard`. Raising the hard policy never raises the soft one.
+
+**The two update modes in the UI:**
+
+* **Local update (no gas):** tighten caps, shorten expiry, lengthen the cooldown, pause, uncheck recipients or tokens.
+  Re-enabling or relaxing **up to** the on-chain values is allowed. Anything above them is refused with "use On-chain
+  update".
+* **On-chain update (wallet):** set or raise token limits or add a token, add or remove recipients, set expiry, set the
+  cooldown, deposit, withdraw, top up executor gas, and revoke-and-withdraw. After each receipt the page calls
+  `POST /autopay/sync`.
+
+### 3.5 Flow of a payment
+
+```
+chat.send { executionMode: "autopay" }           ← the per-message option; no secret travels any more
+  host: user's ACTIVE, un-paused vault for the session chain, owned by the session wallet? else 409 AUTOPAY_NOT_SET_UP/PAUSED
+  host scope { executionMode: 'autopay', autopaySessionRef: <vault record id> }      (the model never sees or sets it)
+
+builder → reference gate (core process, autopay.reference-gate.ts):
+  1. every step a plain ETH transfer or an exact ERC-20 transfer()?        (swaps, approvals, calls → refused)
+  2. soft check (recipient, token, per-payment cap, period incl. on-chain spending, per-recipient cooldown, pause, expiry)
+  3. THE HARD CHECK: eth_call executeAutopay(...) from the executor against the live vault (no gas, nothing sent)
+     + for several payments in one request, their SUM against the on-chain window and cooldown
+  ok  → account := the vault, chain := its chain
+  not → AUTOPAY_NOT_ELIGIBLE with the reason; NOTHING is built. The user can resend without Autopay to sign it in their wallet.
+→ policy (the vault is mapped to its OWNER's policy and blocked list) → simulation (as the vault, gas-free) → intent reviewer → ticket
+
+AutopayExecutor (core process, every AUTOPAY_POLL_INTERVAL_MS):
+  candidate = awaiting_approval ticket tagged with an active vault, account = that vault, not yet claimed
+  already claimed? → never touched again
+  re-check eligibility (soft + eth_call) → claimExecution (once per ticket)
+  per step: claimStep → authorizeWallet → keystore.sendVaultCall(executor → vault.executeAutopay(token,to,amount,ticketRef))
+            → submitStep → verifyStep (the verifier maps the ticket's "vault → recipient" request to the exact executor call)
+  report + audit; any failure ends the ticket with a reason; restart → unfinished executions are marked interrupted, never re-sent
+```
+
+**Why the eligibility check runs twice:** the contract enforces the rules again at mining time, so the access-layer check
+is not what keeps funds safe. Checking first means a request that would revert is refused up front with a clear reason,
+and the executor never wastes gas on a revert.
+
+**Fallback:** a request that does not fit is refused before anything is built, and the reason goes back to the user.
+It is never silently switched to the wallet, and never silently paid.
+
+### 3.6 Verification on chain
+
+The ticket's request stays "vault → recipient", which is what the user saw and what was simulated. The verifier hook
+`autopayExpectedTransaction` (used by both the core and MCP processes) maps it, **for Autopay tickets only**, to the
+exact transaction that must be mined: `from = executor, to = vault, value = 0, data = executeAutopay(token, to, amount,
+ticketRef)`, where `ticketRef = keccak256(ticketId, stepIndex, request)`. Any difference is a mismatch, and a
+transaction from another sender is `not_for_ticket`. Token-spending evidence is read for the vault.
+
+### 3.7 Auditability
+
+* **On chain** (the source of truth): `Configured`, `TokenLimitsSet`, `TokenDisabled`, `RecipientAdded/Removed`,
+  `ExpirySet`, `MinIntervalSet`, `ExecutorSet`, `ActiveSet`, `Deposited`, `Withdrawn`, `Executed(…, ticketRef)` and
+  `Revoked`. Served by `GET /autopay/events`.
+* **Local, append-only** `autopay_audit` (SQLite triggers forbid UPDATE and DELETE):
+  * setup: `executor_created`, `vault_active`, `vault_rejected_<reason>`, `forgotten`;
+  * changes: `toggle paused/resumed`, `soft_policy updated` (with a diff), `refused_above_hard`, `clamped_to_hard`,
+    `hard_policy synced`;
+  * routing and execution: `route autopay_eligible / <reason>`, and `execute claimed / succeeded / <reason>`.
+* A **per-ticket report** (`autopay_results`) records what was attempted, simulated and mined, the executor's gas, and
+  the reason for any failure.
+* The **Activity** tab shows payments, on-chain events and the local trail side by side, so the PS question "what the
+  model proposed → what the user authorised → what was signed" can be answered per payment.
+
+---
+
+## 4. Trust model: what each party can do
+
+| Party | Can | Cannot |
+|---|---|---|
+| **User's wallet (owner)** | Everything: deploy, set or raise limits, add recipients, withdraw, revoke (one tx) | n/a |
+| **This app, fully compromised** (it has the master key, so the executor key) | Pay **allowlisted recipients**, at most `maxPerTx` per payment, `periodLimit` per token per period, once per `minInterval` per recipient, until `expiry` | Pay anyone else, raise any limit, add a recipient, extend expiry, change the executor, withdraw, touch the user's wallet. **Worst case = the remaining period budget, not the balance** (tested, §6) |
+| **The model / prompt injection** | Propose transfers in a message the user sent **with** the Autopay option; these still pass the soft check, the vault check, policy, simulation and the intent reviewer | Turn Autopay on, change any rule, choose the vault or account (host-set), or use Autopay for swaps or calls |
+| **Database thief** | Read ciphertext and public data | Open the executor key (it needs the OS-keyring master key) |
+| **Public chain observers** | See the vault, its owner, its executor, the allowlist and every payment | n/a (see §5) |
+
+---
+
+## 5. Limitations and trade-offs
+
+1. **Public data.** The allowlist, the owner ↔ vault ↔ executor link and every payment are public. A possible mitigation
+   is salted recipient hashes in the contract, so the list is revealed only at first payment; not implemented.
+2. **Fixed period windows** allow up to 2× `periodLimit` across a window boundary. The per-recipient cooldown narrows
+   this. A sliding window costs more gas.
+3. **Funds must be moved into the vault.** That is the price of an EOA-compatible design. EIP-7702 + ERC-7710
+   delegations would keep them in the EOA (§2).
+4. **Transfers only.** Swaps or contract calls cannot be bounded on chain without an oracle, so they always need the
+   wallet. This is intentional.
+5. **Spending-history limits** in the policy engine (daily or monthly across past transactions) count vault payments
+   under the vault address, not the owner's wallet history. Per-transaction and per-prompt limits do use the owner's
+   policy. The vault's own period cap is the binding limit.
+6. **Several payments in one request:** the contract checks each one; the router also checks their sum against the
+   on-chain window. Between the check and mining, another payment could use up the window, in which case the later
+   step reverts (funds safe, gas spent).
+7. **Fee-on-transfer tokens:** the cap counts the amount sent, not the amount received.
+8. **The executor needs gas on each chain**, and the user tops it up. A low-gas warning is shown.
+9. The v1 tables (`autopay_wallets`, `autopay_sessions`, `autopay_ledger`, `autopay_executions`) are **left in place
+   and unused**, so funds in an old v1 wallet are not lost. v2 never reads or writes them.
+
+---
+
+## 6. Evidence: v1 vs v2 under the same attacks
+
+| Attack | v1 (server-held wallet) | v2 (vault) | v2 evidence |
+|---|---|---|---|
+| Backend compromised, attacker sends to their own address | Succeeds: key decrypted, balance drained (v1 spec §2.3, documented) | **Reverts** `RecipientNotAllowed` | `vault.integration.test.ts` › ATTACK |
+| Drain the ETH balance in one tx | Succeeds | **Reverts** `ExceedsMaxPerTx` | same |
+| Drain the ERC-20 balance | Succeeds (budget ignored tokens, §8.2) | **Reverts** `ExceedsMaxPerTx` (per-token caps) | same |
+| Spam an allowlisted recipient | Bounded only by the code budget | **Reverts** `CooldownActive` | same |
+| Rotate recipients to beat the cap | Bounded only by the code budget | **Reverts** `PeriodLimitExceeded`; total loss = `periodLimit` | same (asserts the loss = 0.2 ETH of 1 ETH) |
+| Executor raises limits, adds itself, withdraws, swaps the executor, extends expiry | n/a (the server *was* the owner) | **Reverts** `NotOwner` for each | same |
+| After the owner revokes | n/a | **Reverts** `NotExecutor` | same; `autopay-flow` › pause/revoke |
+| Prompt asks to pay a non-allowlisted address | Policy did not apply to the autopay wallet (§8.1) | Refused before build: `AUTOPAY_NOT_ELIGIBLE` | `autopay-flow` › routing |
+| Prompt asks for a swap or approval via Autopay | Would execute if within the code budget | Refused: transfers only | `autopay-flow` › routing |
+| Soft policy says yes, vault says no | n/a | Refused: the eth_call to the vault is the hard check | `autopay-flow` › "the vault contract is the hard check" |
+| A look-alike contract or someone else's vault | n/a | Refused: code hash and owner check | `autopay-flow` › recognition |
+| Mined transaction differs from the ticket | n/a | `not_for_ticket` / mismatch | `autopay-flow` › verifier |
+| Turn Autopay on or raise limits from chat | v1 needed the UI too | No chat path at all; the old token field is refused | `ws-chat.test.ts`, `chat.service.test.ts` |
+
+Reproduce (in `core/`, needs `anvil`):
+
+```
+npm run test:autopay-vault          # contract (10), backend flow (8), simulation as the vault (1)
+node --import tsx --test test/unit/autopay/autopay.test.ts
+```
+
+---
+
+## 7. Interfaces
+
+### 7.1 REST (`user` actor only; agent tokens refused; `Cache-Control: no-store`)
 
 | Route | Body / query | Result |
 |---|---|---|
-| `GET /autopay?chainId=` | | status incl. wallet address (to fund), budget/spent/remaining, maxTx, expiresAt, `available` |
-| `POST /autopay/enable` | strict `{chainId, passphrase<=256, budgetWei, maxTxWei (decimal strings <=78 digits), durationMs}` | `{status, sessionId}`; checks 0<maxTx<=budget, <= `AUTOPAY_MAX_BUDGET_WEI`/`AUTOPAY_MAX_TX_WEI`, 60 s <= duration <= `AUTOPAY_MAX_SESSION_MS`; chain must be in `AUTH_CHAIN_IDS` and have an execution RPC |
-| `POST /autopay/disable` | `{chainId}` | status |
-| `GET /autopay/results?chainId=&limit=` (1-50, default 20) and `GET /autopay/results/:ticketId` | | `AutopayReport`s |
-| `POST /autopay/reveal/challenge` | `{chainId}` | `{challengeId, message, expiresAt}` (2 min, in-memory map) |
-| `POST /autopay/reveal` | `{challengeId, signature (0x hex), passphrase}` | `{address, privateKey}`; challenge is single-use; signer must equal the session wallet |
-| `POST /autopay/withdraw` | `{chainId, passphrase, to?}` | `{txHash}`; `to` defaults to connected wallet and must be a linked wallet |
+| `GET /autopay?chainId=` | | `{available, chainId, hasRpc, state: none\|pending\|active, vault, hard, soft, chainError}` |
+| `GET /autopay/abi` | | The vault ABI (the page encodes the owner's own calls) |
+| `POST /autopay/prepare` | `{chainId, expiry, minInterval, recipients[], tokens[{token,maxPerTx,periodLimit,periodDuration}], depositWei}` | `{recordId, executorAddress, deploy: {data, value}}` for the user's wallet to send |
+| `POST /autopay/confirm` | `{chainId, txHash \| vaultAddress}` | Status. 422 `VAULT_NOT_RECOGNIZED` unless the code hash, owner and executor match |
+| `POST /autopay/sync` | `{chainId}` | Status after re-reading the hard policy (soft clamped) |
+| `POST /autopay/soft` | `{chainId, policy}` | Status. 422 `SOFT_POLICY_TOO_LOOSE` with the violations |
+| `POST /autopay/pause` | `{chainId, paused}` | Status |
+| `POST /autopay/forget` | `{chainId}` | Archives the local record (funds stay in the vault) |
+| `GET /autopay/results`, `/results/:ticketId`, `/audit`, `/events` | `chainId`, `limit` | Reports, local trail, on-chain trail |
 
-Error mapping (`autopay.routes.ts:33-46`): `chain_not_allowed` 403, `invalid_input`/`weak_passphrase` 400, `passphrase_invalid`/`challenge_invalid`/`signature_invalid` 401, `passphrase_locked`/`rate_limited` 429, `not_enabled`/`insufficient_balance` 409, `destination_not_owned` 403, `not_found` 404. Codes are returned upper-cased.
-
-## 5. Data (migration 34 `autopay`)
+### 7.2 Data (migration 49 `autopay_vaults`)
 
 | Table | Notes |
 |---|---|
-| `autopay_wallets` | ciphertext + public KDF params; unique live wallet per (user, chain); `address` unique lowercase |
-| `autopay_sessions` | `id` = token hash; `wrapped_dek`, `nonce_counter`, `budget_wei`, `spent_wei`, `max_tx_wei`, `expires_at`, `revoked_at/reason`; unique live session per wallet |
-| `autopay_executions` | per ticket: `counter`, `auth_mac`, status `claimed|sending|sent|succeeded|failed`; `UNIQUE(session_id, counter)` |
-| `autopay_ledger` | append-only (UPDATE/DELETE trigger aborts); `reserve|settle|release`; `spent_wei` must equal the sum (`ledgerTotal`) |
-| `autopay_results` | per-ticket `AutopayReport` JSON for the owner (host only, never given to the model) |
-| `autopay_audit` | append-only trail: wallet_created, enable, disable, reveal outcomes, withdraw, execute outcomes; codes only |
+| `autopay_vaults` | `id` (64 hex = the host's `autopaySessionRef`), user, chain, owner, vault address, executor address, executor key ciphertext, `status pending\|active\|archived`, `paused`. One live record per (user, chain) |
+| `autopay_soft_policies` | JSON soft policy per vault |
+| `autopay_vault_executions` | One row per ticket, `claimed→sending→sent→succeeded\|failed`, so a ticket is executed at most once |
+| `autopay_results`, `autopay_audit` | Shared with v1 (`wallet_id` holds the vault record id) |
 
-## 6. Configuration (core `config/env.ts:143-168`)
+### 7.3 Configuration
 
 | Env | Default | Meaning |
 |---|---|---|
-| `AUTOPAY_ENABLED` | `false` | master switch |
-| `AUTOPAY_MASTER_KEY_BACKEND` | `os-keyring` | `os-keyring` or `file` |
-| `AUTOPAY_MASTER_KEY_FILE` | unset | required when backend=file |
-| `AUTOPAY_KEYRING_SERVICE` | `wallet-agent/autopay-kek/v1` | keyring service name |
-| `AUTOPAY_ARM_TTL_MS` | 900000 (max 3600000) | how long the token stays armed after the last opted-in message |
-| `AUTOPAY_MAX_PASSPHRASE_FAILURES` / `AUTOPAY_PASSPHRASE_LOCK_MS` | 5 / 900000 | per-user passphrase lockout |
-| `AUTOPAY_MAX_SESSION_MS` | 86400000 (max 7 d) | longest session |
-| `AUTOPAY_MAX_BUDGET_WEI` / `AUTOPAY_MAX_TX_WEI` | 0.1 ETH / 0.05 ETH | caps on user-chosen budget / per-tx value |
-| `AUTOPAY_GAS_RESERVE_WEI` | 0.002 ETH | per-step gas reserve when the request fixes no gas/fees |
-| `AUTOPAY_POLL_INTERVAL_MS` / `AUTOPAY_STEP_TIMEOUT_MS` | 2000 (min 250) / 300000 | executor loop and per-step wait |
-| `AUTOPAY_REVEALS_PER_HOUR` | 3 (max 10) | key export rate |
+| `AUTOPAY_ENABLED` | `false` | Master switch |
+| `AUTOPAY_MASTER_KEY_BACKEND` / `AUTOPAY_MASTER_KEY_FILE` / `AUTOPAY_KEYRING_SERVICE` | `os-keyring` | Where the master key that seals executor keys lives |
+| `AUTOPAY_POLL_INTERVAL_MS` / `AUTOPAY_STEP_TIMEOUT_MS` | 2000 / 300000 | Executor loop and per-step wait |
 
-Startup: when enabled, `master.getKey()` is called once so a missing credential store fails at boot (server.ts:189). The per-user **policy** has an `autopay` field that is forced to `{enabled:false, maximumTransactionAmount:'0'}` on every policy save ("paused until the permission flow is implemented", `policy.service.ts:89`); it is unrelated to the `AUTOPAY_*` feature above.
-
-## 7. Trust boundary: enforced in code outside the LLM
-
-- Execution mode, session reference, wallet account and chain are host-set (`ChatHost`, `withAutopayAccount`, MCP host identity); the model cannot supply them (`reference-gate` overrides `account` and `chainId`).
-- Opt-in is per request: a token must accompany that `chat.send`; an enabled session alone executes nothing. Tickets older than the arming time are never executed (`tokenFor(... ticketCreatedAt)`).
-- Executor refuses owner/chain/account/type/simulation mismatches, enforces `maxTxWei`, budget (value + gas, reserved atomically with CAS on a nonce counter), session expiry/revocation, one claim per ticket, sequential steps with on-chain verification before the next, and never resends after restart.
-- Budget and per-tx cap are **native-value only** (see issues). Policy checks (limits, blocked recipients, simulation) still run before ticket publication.
-
-## 8. Known issues / limitations / pending work
-
-1. **Per-wallet policy and blocked-recipient list do not apply to the autopay wallet by default.** `policy-engine.adapter.ts:84-92` loads the policy by `intent.account.address`; for Autopay that is the autopay wallet address, whose policy row never exists and cannot be created by the UI (`policy.controller.ts` always uses `session.address`), so `?? unrestricted` (empty limits, `supportedOperations: []`) applies: native and `erc20_transfer` steps pass with no per-wallet limits, while `contract_call` steps are denied (`pre-policy.ts:27-31` requires `contract_call` in `supportedOperations`), so Autopay effectively supports plain transfers only unless a policy row exists for that address; the blocked list is also keyed by that address (`:120`, `phonebook_blocked.wallet_id` = connected wallet). Across-wallet limits and history-based checks need separate verification. The only hard bounds are `maxTxWei`, the native budget and the funded balance.
-2. **Budget/`maxTxWei` count only native value + gas.** ERC-20 transfers carry `value=0` (`executor:407-414`), so an opted-in request can move the autopay wallet's entire token balance without touching the budget.
-3. **Raw token and (during actions) passphrase are in process memory**; a compromised core process defeats the hierarchy (section 2.3). The arming map holds the token for up to 15 min after each opted-in message.
-4. **Token travels in a WebSocket JSON message and lives in `sessionStorage`** (`features/autopay/sessionId.ts`), readable by any script on the origin. The enable response names the secret `sessionId`, easily confused with the DB session id (the hash).
-5. **Passphrase lockout, reveal rate limit, reveal challenges are in-memory** (`service.ts:77-79`): reset on restart. Lockout is per user, not per IP.
-6. **No server-side exclusion of a user-wallet claim on an autopay ticket**: `execution.service` does not reference `executionMode`; only the frontend keeps Autopay tickets out of the wallet runner. A concurrent claimant is arbitrated by the step-claim mechanism.
-7. **A failed signing step ends the whole ticket** (`releaseClaim walletRejected`), including independent later steps; unlike the wallet runner there is no per-item skip continuation.
-8. **Pending work already acknowledged in code:** policy `autopay` permission flow is paused (`policy.service.ts:89`); no multi-process executor (`#busyWallets` and `#ticking` are per process); no key rotation tool (KEK change gives `KEK_MISMATCH`, wallets must be withdrawn first); `archived_at` is read but nothing sets it.
-9. **Logging:** executor/service log only codes (`codeOf`) and ticket ids; pino redacts `privateKey, secret, authMac, signature, wrappedDek, passphrase, autopaySessionId, sessionToken` at top level and one wildcard level only (`logger.ts:9-40`); deeper nesting is not redacted.
-10. Verified-hash recovery and `reason` strings in reports are shown to the owner; reports include addresses and amounts (host only).
+The v1 variables (`AUTOPAY_ARM_TTL_MS`, `*_PASSPHRASE_*`, `AUTOPAY_MAX_SESSION_MS`, `AUTOPAY_MAX_BUDGET_WEI`,
+`AUTOPAY_MAX_TX_WEI`, `AUTOPAY_GAS_RESERVE_WEI` and `AUTOPAY_REVEALS_PER_HOUR`) are gone. Limits now live in each
+user's vault, set by their own wallet.

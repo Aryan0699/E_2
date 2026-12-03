@@ -384,8 +384,10 @@ describe('ChatService.send', () => {
     assert.equal(schema.safeParse({ chatSessionId, text: 'Compare', uploadId: ids[0], uploadIds: ids }).success, false);
     assert.equal(schema.safeParse({ chatSessionId, text: '', uploadIds: ids,
       workflowReply: { workflowId: CHAT_A, subtaskId: 'pay', questionVersion: 2 },
-      executionMode: 'autopay', autopaySessionId: `aps_${'a'.repeat(43)}`,
+      executionMode: 'autopay',
     }).success, true);
+    // Autopay v2 has no secret session token: the old field is refused.
+    assert.equal(schema.safeParse({ chatSessionId, text: 'pay', executionMode: 'autopay', autopaySessionId: `aps_${'a'.repeat(43)}` }).success, false);
   });
 
   test('the verified wallet address reaches the firewall and agent host', async () => {

@@ -3399,6 +3399,165 @@ textarea:focus-visible {
   }
 }
 
+/* ---------- Autopay v2: setup wizard and vault management ---------- */
+.autopay-setup,
+.autopay-manage,
+.autopay-update,
+.autopay-activity {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.autopay-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text);
+}
+
+.autopay-field input,
+.autopay-field select,
+.autopay-field textarea {
+  width: 100%;
+  padding: 10px 12px;
+  font-size: 14px;
+  background: var(--bg);
+  color: var(--text);
+  font-family: inherit;
+}
+
+.autopay-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.autopay-table th,
+.autopay-table td {
+  text-align: left;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border);
+  vertical-align: middle;
+}
+
+.autopay-table th {
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+.autopay-table input {
+  width: 100%;
+  min-width: 70px;
+  padding: 6px 8px;
+  background: var(--bg);
+  color: var(--text);
+}
+
+.autopay-facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 6px 14px;
+  margin: 0;
+  font-size: 14px;
+}
+
+.autopay-facts dt {
+  color: var(--text-muted);
+}
+
+.autopay-facts dd {
+  margin: 0;
+  color: var(--text);
+}
+
+.autopay-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  color: var(--text);
+}
+
+.autopay-toggle small {
+  color: var(--text-muted);
+}
+
+.autopay-tabs {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--border);
+}
+
+.autopay-tabs button {
+  border: none;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: none;
+  padding: 8px 10px;
+  color: var(--text-muted);
+}
+
+.autopay-tabs button.active {
+  color: var(--primary-text);
+  border-bottom-color: var(--primary);
+}
+
+.autopay-update h4,
+.autopay-activity h4,
+.autopay-review h3 {
+  margin: 6px 0 0;
+  font-size: 14px;
+  color: var(--text);
+}
+
+.autopay-recipients {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+}
+
+.autopay-panel code {
+  font-size: 12px;
+  margin-right: 6px;
+  word-break: break-all;
+}
+
+.autopay-panel code.muted {
+  opacity: 0.5;
+  text-decoration: line-through;
+}
+
+.autopay-review ul,
+.autopay-activity ul,
+.autopay-progress {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 14px;
+  color: var(--text);
+}
+
+@media (max-width: 760px) {
+  .autopay-table {
+    display: block;
+    overflow-x: auto;
+  }
+
+  .autopay-facts {
+    grid-template-columns: 1fr;
+  }
+}
+
 /* User messages: Ethereum-blue bubble (text contrast >= 4.5:1 in both themes). */
 .message-row.user .message-bubble {
   background: color-mix(in srgb, var(--primary) 16%, var(--bg));

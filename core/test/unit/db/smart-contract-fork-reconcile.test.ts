@@ -41,7 +41,8 @@ test('reconciles the forked 43-46 rows and applies the missing chat_attachments'
   assert.ok(db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'chat_attachment_deletes'").get());
   assert.deepEqual(db.pragma('foreign_key_check'), []);
 
-  // The normal run is then a no-op and the reconciler is idempotent.
+  // The normal run then applies only migrations newer than the fork (48+), and the reconciler is idempotent.
+  assert.deepEqual(runMigrations(db, APP_MIGRATIONS, logger), APP_MIGRATIONS.filter((m) => m.version > 47).map((m) => m.version));
   assert.deepEqual(runMigrations(db, APP_MIGRATIONS, logger), []);
   assert.equal(reconcileSmartContractMergeFork(db), false);
 });
@@ -54,7 +55,7 @@ test('reconciles a fork that stopped partway through the branch', (t) => {
     [{ version: 43, name: 'chat_attachments' }, { version: 44, name: 'smart_contracts' },
      { version: 45, name: 'contract_artifacts_user_origin' }],
   );
-  assert.deepEqual(runMigrations(db, APP_MIGRATIONS, logger), [46, 47]);
+  assert.deepEqual(runMigrations(db, APP_MIGRATIONS, logger), APP_MIGRATIONS.filter((m) => m.version >= 46).map((m) => m.version));
 });
 
 test('leaves an already-merged database alone', (t) => {

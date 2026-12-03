@@ -4,7 +4,7 @@ An access layer between an existing AI model and an Ethereum wallet, built for *
 (Ethereum Foundation problem statement: [docs/Ethereum_Foundation.md](docs/Ethereum_Foundation.md)). The user asks in
 natural language; a local input firewall protects secrets and private details; a selectable agent runtime builds
 transactions through MCP tools; the host simulates them on private Anvil forks under deterministic policy; a fresh
-reviewer checks intent; and the user's own wallet (or an explicitly opted-in Autopay wallet) sends them. Core then
+reviewer checks intent; and the user's own wallet sends them (or, for an explicitly opted-in plain transfer, the user's own on-chain Autopay vault pays it within limits the contract enforces). Core then
 verifies the result on chain.
 
 ## Current status
@@ -117,7 +117,7 @@ documents marked as superseded).
 | Deterministic policy engine (per-transaction/prompt/daily/monthly/gas limits, across-wallet limits, blocked contacts) and orchestrator (`core/src/policy/`, `core/src/orchestrator/`) |
 | Fork-session simulator with asset-diff reports (`core/src/simulator/`) |
 | Execution tickets, claim/authorize/report protocol, receipt verification, recovery (`core/src/execution/`) |
-| Autopay: encrypted server-held wallet, passphrase-armed budgeted sessions, executor and audit (`core/src/autopay/`) |
+| Autopay v2: user-deployed `AutopayVault` contract (hard policy on chain), local gas-only executor, soft policy, router, executor and audit (`core/src/autopay/`, see `docs/spec/autopay.md`) |
 | Accounts, SIWE sessions, lockout, policy unlock (`core/src/auth.ts`) |
 | Frontend: shared execution controller and runner, realtime socket with resubscribe, workflow/trace views, approvals revocation, Autopay panel (`frontend/`) |
 
@@ -135,6 +135,6 @@ Measured numbers are not recorded here. The firewall's compute budget (model siz
 | OCR child processes (short-lived) | attachment extraction | `tesseract`, `pdftoppm` invoked per upload (`core/src/chat/document-extraction.ts`) |
 | Frontend dev server | `npm run dev` in `frontend/` | `VITE_API_URL`, `API_PROXY_TARGET`, `VITE_CHAIN_IDS`, `VITE_RPC_URL_<id>` |
 
-Autopay limits: `AUTOPAY_ENABLED` (false), `AUTOPAY_MAX_BUDGET_WEI`, `AUTOPAY_MAX_TX_WEI`, `AUTOPAY_MAX_SESSION_MS`.
+Autopay: `AUTOPAY_ENABLED` (false). Limits are not server settings: each user sets them in their own vault contract from the Autopay page (`docs/spec/autopay.md`).
 Model calls (builder, planner, reviewer) go to the configured provider (`OPENAI_BASE_URL` may point to a local
 gateway); chain RPC and explorer calls are external. Database files live in `core/data/`.

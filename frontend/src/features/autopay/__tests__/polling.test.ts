@@ -2,8 +2,7 @@ import { afterEach, expect, test, vi } from 'vitest';
 import { AutopayApiError, type AutopayStatus } from '../api';
 import { pollAutopay } from '../polling';
 
-const status: AutopayStatus = { available: true, enabled: false, chainId: 1, address: null, hasPassphrase: false,
-  budgetWei: null, spentWei: null, remainingWei: null, maxTxWei: null, expiresAt: null };
+const status: AutopayStatus = { available: true, chainId: 1, hasRpc: true, state: 'none', vault: null, hard: null, soft: null, chainError: null };
 afterEach(() => vi.useRealTimers());
 
 test('an unavailable server is queried once and no results requests or polling follow', async () => {
@@ -20,7 +19,7 @@ test('an unavailable server is queried once and no results requests or polling f
   stop();
 });
 
-test('user-level Autopay off still loads history and polls an available server', async () => {
+test('no vault yet still loads history and polls an available server', async () => {
   vi.useFakeTimers();
   const api = { status: vi.fn().mockResolvedValue(status), results: vi.fn().mockResolvedValue([]) };
   const stop = pollAutopay(api, 1, vi.fn(), vi.fn());

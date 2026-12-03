@@ -1266,4 +1266,51 @@ export const APP_MIGRATIONS: readonly Migration[] = [
       WHERE kind = 'reply' AND json_extract(payload_json, '$.label') = 'Request blocked';
     `),
   },
+  {
+    // Autopay v2: the user's own AutopayVault contract holds the funds and enforces the hard policy on chain; this
+    // instance keeps only a gas-only EXECUTOR key (ciphertext under the master key) that the vault lets make bounded
+    // transfers, plus the user's local soft policy (a subset of the hard one). The v1 tables (autopay_wallets,
+    // autopay_sessions, autopay_ledger, autopay_executions) are left untouched so funds in an old server-held wallet
+    // stay recoverable; v2 never reads or writes them. autopay_results / autopay_audit are shared (wallet_id = vault id).
+    version: 49,
+    name: 'autopay_vaults',
+    up: (db) => db.exec(`
+      CREATE TABLE autopay_vaults (
+        id                TEXT    PRIMARY KEY,
+        user_id           TEXT    NOT NULL,
+        chain_id          INTEGER NOT NULL,
+        owner_address     TEXT    NOT NULL CHECK (owner_address = lower(owner_address) AND length(owner_address) = 42),
+        vault_address     TEXT    CHECK (vault_address IS NULL OR (vault_address = lower(vault_address) AND length(vault_address) = 42)),
+        executor_address  TEXT    NOT NULL UNIQUE CHECK (executor_address = lower(executor_address) AND length(executor_address) = 42),
+        enc_version       INTEGER NOT NULL,
+        kek_id            TEXT    NOT NULL,
+        wrap_salt         TEXT    NOT NULL,
+        wrapped_dek       TEXT    NOT NULL,
+        key_ciphertext    TEXT    NOT NULL,
+        status            TEXT    NOT NULL CHECK (status IN ('pending', 'active', 'archived')),
+        paused            INTEGER NOT NULL DEFAULT 0 CHECK (paused IN (0, 1)),
+        deploy_tx_hash    TEXT,
+        created_at        INTEGER NOT NULL,
+        updated_at        INTEGER NOT NULL
+      );
+      CREATE UNIQUE INDEX autopay_vaults_live ON autopay_vaults(user_id, chain_id) WHERE status <> 'archived';
+      CREATE UNIQUE INDEX autopay_vaults_address ON autopay_vaults(chain_id, vault_address) WHERE vault_address IS NOT NULL AND status <> 'archived';
+
+      CREATE TABLE autopay_soft_policies (
+        vault_id     TEXT    PRIMARY KEY REFERENCES autopay_vaults(id),
+        policy_json  TEXT    NOT NULL CHECK (json_valid(policy_json)),
+        updated_at   INTEGER NOT NULL
+      );
+
+      CREATE TABLE autopay_vault_executions (
+        ticket_id    TEXT    PRIMARY KEY,
+        vault_id     TEXT    NOT NULL REFERENCES autopay_vaults(id),
+        user_id      TEXT    NOT NULL,
+        status       TEXT    NOT NULL CHECK (status IN ('claimed', 'sending', 'sent', 'succeeded', 'failed')),
+        reason_code  TEXT,
+        created_at   INTEGER NOT NULL,
+        updated_at   INTEGER NOT NULL
+      );
+    `),
+  },
 ];

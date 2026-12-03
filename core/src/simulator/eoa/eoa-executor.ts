@@ -97,6 +97,13 @@ export interface EoaExecutionClient {
   dropTransaction(hash: Hash): Promise<void>;
   /** Read-only re-run of a request at a block; rejects with the node's error when the call reverts. */
   replayCall(request: EoaTransactionRequest, blockNumber: bigint): Promise<void>;
+  /**
+   * True when the account is a contract (not an EOA, and not an EIP-7702 delegated EOA). Such an account cannot pay
+   * gas on the real chain (e.g. an Autopay vault: its executor pays), so its steps are simulated gas-free.
+   */
+  isContractAccount?(address: Address): Promise<boolean>;
+  /** Makes the next block's base fee 0, so a gas-free (fee 0) transaction can be mined on the fork. */
+  zeroNextBaseFee?(): Promise<void>;
 }
 
 export interface EoaExecutorOptions {
@@ -129,6 +136,11 @@ export function eoaExecutionClientFromViem(clients: ViemEoaClients): EoaExecutio
     mineBlock: async () => {
       await testClient.mine({ blocks: 1 });
     },
+    isContractAccount: async (address) => {
+      const code = (await publicClient.getCode({ address }))?.toLowerCase() ?? '0x';
+      return code !== '0x' && !code.startsWith('0xef0100');
+    },
+    zeroNextBaseFee: () => testClient.setNextBlockBaseFeePerGas({ baseFeePerGas: 0n }),
     getTransactionReceipt: async (hash) => {
       try {
         const receipt = await publicClient.getTransactionReceipt({ hash });
@@ -354,7 +366,13 @@ export class EoaExecutor {
       'dispatching transaction to fork',
     );
 
-    const request = buildTransactionRequest(account, step, requestedNonce ?? expectedNonce);
+    let request = buildTransactionRequest(account, step, requestedNonce ?? expectedNonce);
+    // A contract account (an Autopay vault) never pays gas on the real chain: its executor does. Simulate gas-free
+    // so the account's balance change is exactly the payment, and a token-only vault is not refused for lacking ETH.
+    if (this.#client.isContractAccount && this.#client.zeroNextBaseFee && await this.#client.isContractAccount(account)) {
+      await this.#client.zeroNextBaseFee();
+      request = { ...request, maxFeePerGas: 0n, maxPriorityFeePerGas: 0n };
+    }
     let hash: Hash;
     try {
       hash = await this.#client.sendTransaction(request);

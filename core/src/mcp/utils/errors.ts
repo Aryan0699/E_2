@@ -33,10 +33,15 @@ export type ErrorCategory =
 export const ERROR_CATALOG = {
   INSUFFICIENT_FUNDS: { category: 'invalid_input', retryable: false,
     hint: 'Explain the insufficient balance. Do not change the amount or execution wallet without user instruction.' },
-  AUTOPAY_SESSION_INVALID: {
+  AUTOPAY_NOT_SET_UP: {
     category: "conflict",
     retryable: false,
-    hint: "Tell the user this request needs an active Autopay session for its network. Do not switch execution wallets or rebuild unchanged transactions automatically.",
+    hint: "Tell the user Autopay is not set up, is paused, or is for another network: they can turn it on from the Autopay page, or send the request without Autopay to sign it in their wallet. Do not switch execution wallets or rebuild the transaction automatically.",
+  },
+  AUTOPAY_NOT_ELIGIBLE: {
+    category: "conflict",
+    retryable: false,
+    hint: "Tell the user why Autopay cannot pay this (the message says why) and that they can send the request without Autopay to sign it in their wallet. Do not change the amount, recipient or execution wallet, and do not retry automatically.",
   },
     RESULT_SAVE_FAILED: {
     category: "upstream_error",

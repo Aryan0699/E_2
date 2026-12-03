@@ -1,6 +1,5 @@
 import type { ChatAttachment, Conversation, Message, MessageContent } from "../../types";
 import { request } from "../../services/apiClient";
-import { getAutopaySessionId } from "../autopay/sessionId";
 import { ChatRequestError, type RealtimeClient, type ServerMessage } from "../realtime/socket";
 
 /** What the chat page needs from a backend (the API host over its WebSocket; stubs in tests). */
@@ -279,8 +278,6 @@ export function createLiveChatBackend(
       signal.throwIfAborted();
       signal.addEventListener("abort", stop, { once: true });
       try {
-        const autopaySessionId = executionMode === 'autopay' ? getAutopaySessionId() : undefined;
-        if (executionMode === 'autopay' && !autopaySessionId) throw new ChatRequestError('AUTOPAY_SESSION_REQUIRED', 'Enable Autopay in Settings → Permissions before using it for this request.');
         const attachmentPayload = uploadIds?.length ? { uploadIds } : uploadId ? { uploadId } : {};
         const final = await socket.request(
           "chat.send",
@@ -295,7 +292,6 @@ export function createLiveChatBackend(
             ...(workflowReplies.has(conversationId)
               ? { workflowReply: workflowReplies.get(conversationId) }
               : {}),
-            ...(autopaySessionId ? { autopaySessionId } : {}),
           },
           {
             isFinal: (m) => FINAL.has(m.type),

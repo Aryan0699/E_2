@@ -1,3 +1,4 @@
+import { autopayRepository } from '../autopay/autopay.repository.js';
 import { getReferenceOrigin, recordReferenceOrigins } from '../repositories/reference-origins.repository.js';
 import { enforceWorkflowLimits } from './workflow-limits.js';
 import { createHash, randomUUID } from 'node:crypto';
@@ -35,11 +36,16 @@ export function createReviewedExecution(host: ChatHost, taskId: string, options:
       || row.wallet_address !== wallet || row.chain_id !== host.walletChainId) return fail('ATTEMPT_NOT_CURRENT', 'This is not the current attempt for this task and wallet.');
     return row;
   };
+  // Autopay requests pay from the user's own vault (the account the reference gate swapped in); all others from the
+  // connected wallet.
+  const payingAccount = (): string | undefined => host.executionMode === 'autopay' && host.autopaySessionRef
+    ? autopayRepository.vaultById(host.autopaySessionRef)?.vaultAddress ?? undefined
+    : wallet;
   const saved = (row: Row): OrchestratorRunRecord => {
     const record = row.simulation_id ? getSimulationResult(row.simulation_id) : undefined;
     if (!record || !record.intent || record.userId !== host.userId || record.sessionId !== host.chatSessionId
       || record.final.autopay?.sessionId !== (host.executionMode === 'autopay' ? host.autopaySessionRef : undefined)
-      || record.intent?.account.address.toLowerCase() !== wallet || record.intent.chainId !== host.walletChainId) {
+      || record.intent?.account.address.toLowerCase() !== payingAccount() || record.intent.chainId !== host.walletChainId) {
       return fail('SIMULATION_NOT_FOUND', 'The current attempt has no matching stored simulation.');
     }
     return record;

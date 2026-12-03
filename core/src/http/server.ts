@@ -35,11 +35,12 @@ import { createPolicyService } from './services/policy.service.js';
 import { attachWebSocket } from './ws/ws-server.js';
 import { SessionSockets } from './ws/session-sockets.js';
 import {
-  AutopayArming,
   AutopayCrypto,
   AutopayExecutor,
   AutopayKeystore,
   AutopayService,
+  VaultChain,
+  autopayExpectedTransaction,
   autopayRepository,
   createMasterKeyProvider,
   withAutopayAccount,
@@ -124,10 +125,13 @@ async function main(): Promise<void> {
   // One shared instance: the stop routes and (later) the chat handler that starts runs must use the same one.
   const runs = new RunRegistry();
   // The gate reads saved placeholders from the vault and masks known tool output values.
-  // Only explicitly opted-in requests use their authorized Autopay wallet; ordinary requests keep the connected wallet.
+  // Only requests the user explicitly sent with the Autopay option are paid from their own AutopayVault, and only when
+  // the soft policy and the vault contract itself (eth_call) allow it; ordinary requests keep the connected wallet.
+  const vaultChain = new VaultChain({ rpcUrls: config.execution.rpcUrls, rpcTimeoutMs: config.execution.rpcTimeoutMs });
+  const autopayEligibility = { chain: vaultChain, repository: autopayRepository, logger };
   const references = withAutopayAccount(createReferenceGate({
     vault: container.vault,
-  }), { repository: autopayRepository, enabled: config.autopay.enabled });
+  }), { repository: autopayRepository, enabled: config.autopay.enabled, eligibility: autopayEligibility });
 
   initDatabase({ vault: container.vault });
   const attachments = new AttachmentStore({
@@ -144,7 +148,10 @@ async function main(): Promise<void> {
     },
     onStepSubmitted: (ref) => stepWatcher?.track(ref),
     store: executionTicketStore,
-    verifier: createConfiguredExecutionVerifier(config.execution),
+    // Autopay tickets are checked as "vault → recipient" and sent as "executor → vault.executeAutopay(...)".
+    verifier: createConfiguredExecutionVerifier(config.execution, autopayExpectedTransaction(
+      (chainId, address) => autopayRepository.activeVaultByAddress(chainId, address),
+    )),
     events: executionEvents,
     logger,
   });
@@ -187,9 +194,8 @@ async function main(): Promise<void> {
     ticketListeners.set(ticketId, stop);
   });
 
-  // Autopay: the keystore is the only place an autopay key is decrypted, and it lives in this process only.
-  const autopayUsers = new DbUserStore();
-  let autopay: { service: AutopayService; executor: AutopayExecutor; arming: AutopayArming } | undefined;
+  // Autopay: the keystore is the only place the (gas-only) executor key is decrypted, and it lives in this process only.
+  let autopay: { service: AutopayService; executor: AutopayExecutor } | undefined;
   if (config.autopay.enabled) {
     const master = createMasterKeyProvider({
       backend: config.autopay.masterKeyBackend,
@@ -197,37 +203,24 @@ async function main(): Promise<void> {
       file: config.autopay.masterKeyFile,
     });
     master.getKey().fill(0); // fail at startup, not on the first payment, if the credential store is unreachable
-    const arming = new AutopayArming({ repository: autopayRepository, ttlMs: config.autopay.armTtlMs });
     const keystore = new AutopayKeystore({
       crypto: new AutopayCrypto(master),
-      repository: autopayRepository,
       rpcUrls: config.execution.rpcUrls,
       rpcTimeoutMs: config.execution.rpcTimeoutMs,
     });
     autopay = {
-      arming,
       service: new AutopayService({
         keystore,
-        arming,
         repository: autopayRepository,
-        limits: {
-          chainIds: chainIds.filter((id) => config.execution.rpcUrls[id] !== undefined),
-          maxSessionMs: config.autopay.maxSessionMs,
-          maxBudgetWei: config.autopay.maxBudgetWei,
-          maxTxWei: config.autopay.maxTxWei,
-          revealsPerHour: config.autopay.revealsPerHour,
-          maxPassphraseFailures: config.autopay.maxPassphraseFailures,
-          passphraseLockMs: config.autopay.passphraseLockMs,
-        },
-        listWallets: (userId) => autopayUsers.listWallets(userId),
+        chain: vaultChain,
+        chainIds: chainIds.filter((id) => config.execution.rpcUrls[id] !== undefined),
       }),
       executor: new AutopayExecutor({
         service: execution.service,
         store: executionTicketStore,
         keystore,
-        arming,
         repository: autopayRepository,
-        gasReserveWei: config.autopay.gasReserveWei,
+        eligibility: autopayEligibility,
         pollIntervalMs: config.autopay.pollIntervalMs,
         stepTimeoutMs: config.autopay.stepTimeoutMs,
         logger,
@@ -263,7 +256,7 @@ async function main(): Promise<void> {
     allowedOrigins: config.http.allowedOrigins,
     maxPayload: config.firewall.maxMessageBytes,
     handlers: [
-      ...chatHandlers(chat, config.chat, autopay?.arming, executionService),
+      ...chatHandlers(chat, config.chat, autopay ? { selectVault: (userId, chainId) => autopayRepository.liveVault(userId, chainId) } : undefined, executionService),
       ...createTicketHandlers({ service: execution.service, events: execution.events }),
       ...createStatsHandlers({ visualization: transactionVisualizationRepository, events: execution.events }),
     ],

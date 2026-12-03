@@ -1,256 +1,121 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { formatEther, parseEther } from "viem";
-import { useSendTransaction, useSignMessage } from "wagmi";
+import type { Abi } from "viem";
 
+import { appConfig } from "../../config/env";
 import { useAuthSession } from "../auth/useAuthSession";
-import { AutopayApiError, createAutopayApi, type AutopayStatus } from "./api";
-import { getAutopaySessionId, isAutopaySessionId, onAutopaySessionId, setAutopaySessionId } from "./sessionId";
-import { pollAutopay, readAutopay, type AutopaySnapshot } from "./polling";
-
-const HOURS = [1, 4, 12, 24] as const;
-const REVEAL_VISIBLE_MS = 60_000;
-
-const eth = (wei: string | null | undefined) => (wei == null ? "-" : `${formatEther(BigInt(wei))} ETH`);
+import { createAutopayApi, type AutopayReport, type AutopayStatus } from "./api";
+import { AutopayManage } from "./AutopayManage";
+import { AutopaySetup } from "./AutopaySetup";
+import { autopayReadyFrom, setAutopayReady } from "./availability";
+import { chainName, describe } from "./format";
+import { pollAutopay, type AutopaySnapshot } from "./polling";
 
 /**
- * Autopay mode. Turning it on asks for a passphrase and gives a session id (shown once). While this tab holds that id,
- * it is sent only with chat requests explicitly selecting Autopay; their checked transactions use the autopay wallet
- * without a wallet prompt, within the budget set here. Each one gets a result card below.
+ * Autopay v2. Funds sit in a vault contract the user's own wallet deploys and owns; a gas-only executor key on this
+ * device may only make bounded transfers from it (allowlisted recipients, caps per payment and per period, a cooldown
+ * per recipient, an expiry), all enforced by the contract. Configured ONLY here, never from chat. In chat, Autopay is
+ * still an explicit option per message.
  */
 export function AutopayPanel() {
   const auth = useAuthSession();
   const session = auth.session;
-  const chainId = session?.chainId;
   const api = useMemo(() => (session ? createAutopayApi(session.token) : undefined), [session]);
-  const { signMessageAsync } = useSignMessage();
-  const send = useSendTransaction();
-
-  const [status, setStatus] = useState<AutopayStatus>();
+  const [chainId, setChainId] = useState<number | undefined>(session?.chainId);
+  const [snapshot, setSnapshot] = useState<AutopaySnapshot>();
+  const [abi, setAbi] = useState<Abi>();
   const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [passphrase, setPassphrase] = useState("");
-  const [confirmPassphrase, setConfirmPassphrase] = useState("");
-  const [budget, setBudget] = useState("0.02");
-  const [maxTx, setMaxTx] = useState("0.005");
-  const [hours, setHours] = useState<(typeof HOURS)[number]>(4);
-  const [fund, setFund] = useState("0.02");
-  const [held, setHeld] = useState(getAutopaySessionId);
-  const [fresh, setFresh] = useState<string>();
-  const [pasted, setPasted] = useState("");
-  const [revealed, setRevealed] = useState<string>();
+  const [setup, setSetup] = useState(false);
 
-  useEffect(() => onAutopaySessionId(setHeld), []);
+  useEffect(() => { setChainId(session?.chainId); }, [session?.chainId]);
 
-  const acceptSnapshot = useCallback(({ status }: AutopaySnapshot) => {
-    setStatus(status);
+  const accept = useCallback((next: AutopaySnapshot) => {
+    setSnapshot(next);
     setError("");
-    if (!status.enabled) setAutopaySessionId(undefined);
+    setAutopayReady(next.status.chainId, autopayReadyFrom(next.status));
   }, []);
 
-  const refresh = useCallback(async () => {
+  useEffect(() => {
+    setSnapshot(undefined);
+    if (!api || chainId === undefined) return;
+    return pollAutopay(api, chainId, accept, (e) => setError(describe(e)), 8_000);
+  }, [api, chainId, accept]);
+
+  useEffect(() => {
+    if (!api) return;
+    api.abi().then((a) => setAbi(a as Abi)).catch(() => undefined);
+  }, [api]);
+
+  const refresh = useCallback(async (next?: AutopayStatus) => {
     if (!api || chainId === undefined) return;
     try {
-      acceptSnapshot(await readAutopay(api, chainId));
+      const status = next ?? await api.status(chainId);
+      const results: AutopayReport[] = status.available ? await api.results(chainId) : [];
+      accept({ status, results });
     } catch (e) {
       setError(describe(e));
     }
-  }, [api, chainId, acceptSnapshot]);
+  }, [api, chainId, accept]);
 
-  useEffect(() => {
-    setStatus(undefined);
-    setError("");
-    if (!api || chainId === undefined) return;
-    return pollAutopay(api, chainId, acceptSnapshot, (error) => setError(describe(error)));
-  }, [api, chainId, acceptSnapshot]);
-
-  useEffect(() => {
-    if (!revealed) return;
-    const timer = setTimeout(() => setRevealed(undefined), REVEAL_VISIBLE_MS);
-    return () => clearTimeout(timer);
-  }, [revealed]);
-
-  if (!session || !api || chainId === undefined) return <p className="notice">Sign in with your wallet to use autopay.</p>;
+  if (!session || !api || chainId === undefined) return <p className="notice">Sign in with your wallet to use Autopay.</p>;
+  const status = snapshot?.status;
   if (status?.available === false) return <p className="notice">Autopay is disabled on this server.</p>;
-
-  async function run(action: () => Promise<unknown>) {
-    setBusy(true);
-    setError("");
-    try {
-      await action();
-      await refresh();
-    } catch (e) {
-      setError(describe(e));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  const firstTime = !status?.hasPassphrase;
-  const needPassphrase = () => {
-    if (!passphrase) throw new Error("Enter your autopay passphrase.");
-  };
-
-  const turnOn = () =>
-    run(async () => {
-      needPassphrase();
-      if (firstTime && passphrase !== confirmPassphrase) throw new Error("The two passphrases do not match.");
-      const result = await api.enable({
-        chainId,
-        passphrase,
-        budgetWei: parseEther(budget).toString(),
-        maxTxWei: parseEther(maxTx).toString(),
-        durationMs: hours * 60 * 60_000,
-      });
-      setAutopaySessionId(result.sessionId);
-      setFresh(result.sessionId);
-      setPassphrase("");
-      setConfirmPassphrase("");
-    });
-
-  const turnOff = () =>
-    run(async () => {
-      await api.disable(chainId);
-      setAutopaySessionId(undefined);
-      setFresh(undefined);
-    });
-
-  const usePasted = () => {
-    if (!isAutopaySessionId(pasted)) return setError("That is not an autopay session id (it starts with aps_).");
-    setAutopaySessionId(pasted.trim());
-    setPasted("");
-    setError("");
-  };
-
-  const reveal = () =>
-    run(async () => {
-      needPassphrase();
-      const challenge = await api.revealChallenge(chainId);
-      const signature = await signMessageAsync({ message: challenge.message });
-      const { privateKey } = await api.reveal(challenge.challengeId, signature, passphrase);
-      setRevealed(privateKey);
-      setPassphrase("");
-    });
-
-  const withdraw = () =>
-    run(async () => {
-      needPassphrase();
-      await api.withdraw(chainId, passphrase);
-      setAutopaySessionId(undefined);
-      setPassphrase("");
-    });
-
-  const fundWallet = () =>
-    run(async () => {
-      if (!status?.address) return;
-      await send.mutateAsync({ to: status.address, value: parseEther(fund), chainId });
-    });
 
   return (
     <div className="autopay-panel">
-      <div className="emergency-row">
-        <span className={`badge badge-${status?.enabled ? (held ? "green" : "amber") : "amber"}`}>
-          {!status?.enabled ? "Autopay off" : held ? "Autopay on in this tab" : "Autopay on: enter the session id to use it here"}
-        </span>
-        {status?.enabled && (
-          <button className="danger-button" disabled={busy} onClick={turnOff}>Turn off autopay</button>
-        )}
-      </div>
-
-      {!status?.enabled && (
-        <div className="autopay-limits">
-          <label>
-            {firstTime ? "Choose a passphrase (12+ characters)" : "Autopay passphrase"}{" "}
-            <input type="password" autoComplete="new-password" value={passphrase} onChange={(e) => setPassphrase(e.target.value)} />
-          </label>
-          {firstTime && (
-            <label>
-              Repeat it <input type="password" autoComplete="new-password" value={confirmPassphrase} onChange={(e) => setConfirmPassphrase(e.target.value)} />
-            </label>
-          )}
-          <label>Total budget (ETH) <input value={budget} onChange={(e) => setBudget(e.target.value)} inputMode="decimal" /></label>
-          <label>Max per transaction (ETH) <input value={maxTx} onChange={(e) => setMaxTx(e.target.value)} inputMode="decimal" /></label>
-          <label>
-            Stay on for{" "}
-            <select value={hours} onChange={(e) => setHours(Number(e.target.value) as (typeof HOURS)[number])}>
-              {HOURS.map((h) => <option key={h} value={h}>{h} hour{h === 1 ? "" : "s"}</option>)}
-            </select>
-          </label>
-          {firstTime && <p className="notice warn">The passphrase cannot be recovered. Without it you can not turn autopay on again, export the key or withdraw.</p>}
-          <button className="primary" disabled={busy || !status} onClick={turnOn}>Turn on autopay</button>
-        </div>
+      {appConfig.chains.length > 1 && (
+        <label className="autopay-field">
+          Network
+          <select value={chainId} onChange={(e) => { setSetup(false); setChainId(Number(e.target.value)); }}>
+            {appConfig.chains.map((c) => <option key={c.id} value={c.id}>{c.name}{c.id === session.chainId ? " (connected)" : ""}</option>)}
+          </select>
+        </label>
       )}
+      {!status && !error && <p>Loading…</p>}
 
-      {fresh && (
-        <div className="notice" role="status">
-          <p>Your Autopay session ID is shown only now. This tab keeps it until you close it. In chat, switch the mode next to the send button to Autopay for each request you want it to handle.</p>
-          <code style={{ wordBreak: "break-all", userSelect: "all" }}>{fresh}</code>{" "}
-          <button onClick={() => void navigator.clipboard?.writeText(fresh)}>Copy</button>{" "}
-          <button onClick={() => setFresh(undefined)}>Done</button>
-        </div>
-      )}
-
-      {status?.enabled && !held && (
+      {status?.state === "none" && !setup && (
         <div className="emergency-row">
-          <input value={pasted} onChange={(e) => setPasted(e.target.value)} placeholder="aps_…" aria-label="Autopay session id" />
-          <button onClick={usePasted}>Use in this tab</button>
+          <span className="badge amber">Autopay off · {chainName(chainId)}</span>
+          <button type="button" className="primary" onClick={() => setSetup(true)} disabled={!status.hasRpc}>Set up Autopay</button>
+          {!status.hasRpc && <p className="notice warn">This server has no RPC for this network.</p>}
         </div>
       )}
-
-      {status?.enabled && (
-        <p>
-          Spent {eth(status.spentWei)} of {eth(status.budgetWei)} ({eth(status.remainingWei)} left) · max {eth(status.maxTxWei)} per
-          transaction · until {status.expiresAt ? new Date(status.expiresAt).toLocaleString() : "-"}
-        </p>
+      {status?.state === "none" && setup && (
+        <AutopaySetup api={api} abi={abi} defaultChainId={chainId}
+          onDone={(done) => { setSetup(false); if (done !== chainId) setChainId(done); else void refresh(); }} />
       )}
-
-      {status?.address && (
-        <>
-          <p>Autopay wallet: <code>{status.address}</code>. It only ever spends what you send to it.</p>
-          <div className="emergency-row">
-            <input value={fund} onChange={(e) => setFund(e.target.value)} inputMode="decimal" aria-label="Amount to fund (ETH)" />
-            <button disabled={busy} onClick={fundWallet}>Fund from my wallet</button>
-          </div>
-          <div className="emergency-row">
-            <input type="password" autoComplete="current-password" placeholder="Passphrase" value={passphrase} onChange={(e) => setPassphrase(e.target.value)} aria-label="Autopay passphrase" />
-            <button disabled={busy} onClick={withdraw}>Withdraw all to my wallet</button>
-            <button disabled={busy} onClick={reveal}>Show private key</button>
-          </div>
-        </>
+      {status?.state === "pending" && <FinishSetup api={api} chainId={chainId} onDone={refresh} />}
+      {status?.state === "active" && (
+        <AutopayManage api={api} abi={abi} status={status} results={snapshot?.results ?? []} onChanged={(next) => void refresh(next)} />
       )}
-
-      {revealed && (
-        <div className="notice warn" role="alert">
-          <p>Anyone with this key can spend the autopay wallet. It is hidden again in a minute and never shown to the assistant.</p>
-          <code style={{ wordBreak: "break-all", userSelect: "all" }}>{revealed}</code>
-          <button onClick={() => setRevealed(undefined)}>Hide</button>
-        </div>
+      {chainId !== session.chainId && status?.state === "active" && (
+        <p className="notice">Chat uses Autopay only on the network your wallet is connected to ({chainName(session.chainId)}).</p>
       )}
-
-      {error && <p className="notice warn">{error}</p>}
+      {error && <p className="notice warn" role="alert">{error}</p>}
     </div>
   );
 }
 
-function describe(error: unknown): string {
-  if (error instanceof AutopayApiError) {
-    const messages: Record<string, string> = {
-      INVALID_INPUT: "Those limits are not allowed (the per-transaction limit must be within the budget, and both under the server's caps).",
-      WEAK_PASSPHRASE: "Use a passphrase of at least 12 characters.",
-      PASSPHRASE_INVALID: "Wrong passphrase.",
-      PASSPHRASE_LOCKED: "Too many wrong passphrases. Wait 15 minutes and try again.",
-      CHAIN_NOT_ALLOWED: "Autopay is not available on this network.",
-      NOT_ENABLED: "Turn autopay on first.",
-      SIGNATURE_INVALID: "The signature did not come from your signed-in wallet.",
-      CHALLENGE_INVALID: "That request expired. Try again.",
-      RATE_LIMITED: "Too many key exports this hour. Try again later.",
-      INSUFFICIENT_BALANCE: "Nothing to withdraw beyond the network fee.",
-      HTTP_404: "Autopay is unavailable on this server. Check the server configuration.",
-      AUTOPAY_DISABLED: "Autopay is disabled on this server.",
-      NOT_FOUND: "Autopay is unavailable on this server. Check the server configuration.",
-      TOKEN_INVALID: "Your sign-in is no longer valid. Sign in again.",
-      TOKEN_EXPIRED: "Your sign-in expired. Sign in again.",
-    };
-    return messages[error.code] ?? `Autopay request failed (${error.code}).`;
-  }
-  return error instanceof Error ? error.message : "Something went wrong.";
+/** Setup was started (executor created) but the deploy was not confirmed here, e.g. the page was closed. */
+function FinishSetup({ api, chainId, onDone }: { api: ReturnType<typeof createAutopayApi>; chainId: number; onDone: (s?: AutopayStatus) => Promise<void> }) {
+  const [value, setValue] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const act = async (fn: () => Promise<AutopayStatus>) => {
+    setBusy(true);
+    setError("");
+    try { await onDone(await fn()); } catch (e) { setError(describe(e)); } finally { setBusy(false); }
+  };
+  const input = value.trim();
+  return (
+    <div className="autopay-setup">
+      <p>Setup was started but not finished. If your wallet already deployed the vault, paste the deploy transaction hash (or the vault address) to verify it. Otherwise start over.</p>
+      <div className="emergency-row">
+        <input value={value} onChange={(e) => setValue(e.target.value)} placeholder="0x… transaction hash or vault address" aria-label="Deploy transaction or vault" />
+        <button type="button" disabled={busy || !/^0x[0-9a-fA-F]{40}([0-9a-fA-F]{24})?$/.test(input)}
+          onClick={() => void act(() => api.confirm(input.length === 66 ? { chainId, txHash: input } : { chainId, vaultAddress: input }))}>Verify</button>
+        <button type="button" disabled={busy} onClick={() => void act(() => api.forget(chainId))}>Start over</button>
+      </div>
+      {error && <p className="notice warn" role="alert">{error}</p>}
+    </div>
+  );
 }

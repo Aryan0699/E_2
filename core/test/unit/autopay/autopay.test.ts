@@ -1,471 +1,208 @@
+// Autopay v2, pure parts (no chain): policy layers, step ↔ vault-call mapping, executor-key sealing.
+// The on-chain parts (vault contract, setup, eligibility via eth_call, executor, verifier) are in
+// test/integration/autopay/*.test.ts (need anvil).
+
 import assert from 'node:assert/strict';
-import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { after, before, test } from 'node:test';
+import { test } from 'node:test';
+import { decodeFunctionData, encodeFunctionData, erc20Abi, zeroAddress, type Hex } from 'viem';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
-import { encodeAbiParameters, parseTransaction, type Hex } from 'viem';
 
+import { AutopayCrypto, FileMasterKey, StaticMasterKey } from '../../../src/autopay/index.js';
 import {
-  AutopayArming,
-  AutopayCrypto,
-  AutopayError,
-  AutopayExecutor,
-  AutopayKeystore,
-  AutopayService,
-  FileMasterKey,
-  StaticMasterKey,
-  autopayRepository,
-  withAutopayAccount,
-  type AutopayReport,
-} from '../../../src/autopay/index.js';
-import { newSessionToken, parseSessionToken, sessionIdOf } from '../../../src/autopay/autopay.crypto.js';
-import { closeDatabase, execute, initDatabase, query, queryOne } from '../../../src/db/index.js';
-import type { ReferenceGate } from '../../../src/chat/agent-runtime.js';
-import type { ExecutionTicket } from '../../../src/domain/execution-ticket.js';
-import { StaticKeyProvider, testConfig, testLogger } from '../../helpers.js';
-import { configureHostRuntimes } from '../../../src/mcp/host_runtime.js';
-import { HOST_META_KEY } from '../../../src/mcp/host_context.js';
-import { tools } from '../../../src/mcp/registry.js';
-import { resetProposeTransactionRuntimeForTests } from '../../../src/mcp/mcp_tools/propose_transaction.js';
+  clampToHard, softCheck, softFromHard, subsetViolations, type HardPolicy, type SoftPolicy,
+} from '../../../src/autopay/autopay.policy.js';
+import { setupProblems } from '../../../src/autopay/autopay.service.js';
+import { reasonText } from '../../../src/autopay/autopay.report.js';
+import {
+  autopayExpectedTransaction, ticketRefOf, transferOf, vaultRevertCode, vaultTransactionFor,
+} from '../../../src/autopay/vault/vault.calls.js';
+import { vaultArtifact } from '../../../src/autopay/vault/vault.artifact.js';
+import type { TransactionRequest } from '../../../src/domain/transaction-request.js';
 
-const CHAIN = 11155111;
-const PASS = 'correct horse battery staple';
-const LIMITS = {
-  chainIds: [CHAIN], maxSessionMs: 86_400_000, maxBudgetWei: 10n ** 18n, maxTxWei: 10n ** 17n, revealsPerHour: 5,
-  maxPassphraseFailures: 3, passphraseLockMs: 60_000,
-};
-const KDF = { N: 2 ** 15, r: 8, p: 1 }; // the minimum allowed, to keep tests fast
+const ALICE = `0x${'a1'.repeat(20)}`;
+const BOB = `0x${'b0'.repeat(20)}`;
+const MALLORY = `0x${'ee'.repeat(20)}`;
+const USDC = `0x${'05'.repeat(20)}`;
+const VAULT = `0x${'fa'.repeat(20)}`;
+const EXECUTOR = `0x${'ec'.repeat(20)}`;
+const ETH: string = zeroAddress;
+const NOW = 1_800_000_000;
 
-let dir: string;
-let now = 1_700_000_000_000;
-const sent: Hex[] = [];
-const receipts = new Map<string, { status: 'success' | 'reverted'; gasUsed: bigint }>();
-let nextHash = 1;
-const fakeClient = {
-  getTransactionCount: async () => 7,
-  estimateGas: async () => 21_000n,
-  estimateFeesPerGas: async () => ({ maxFeePerGas: 10n, maxPriorityFeePerGas: 1n }),
-  getBalance: async () => 10n ** 16n,
-  sendRawTransaction: async ({ serializedTransaction }: { serializedTransaction: Hex }) => {
-    sent.push(serializedTransaction);
-    return `0x${(nextHash++).toString(16).padStart(64, '0')}` as Hex;
-  },
-  getTransactionReceipt: async ({ hash }: { hash: Hex }) => {
-    const r = receipts.get(hash) ?? { status: 'success' as const, gasUsed: 21_000n };
-    return { transactionHash: hash, status: r.status, gasUsed: r.gasUsed, effectiveGasPrice: 3n, blockNumber: 100n };
-  },
+const hard: HardPolicy = {
+  owner: `0x${'0a'.repeat(20)}`, executor: EXECUTOR, active: true, expiry: NOW + 86_400, minInterval: 3_600,
+  recipients: [ALICE, BOB],
+  tokens: [
+    { token: ETH, maxPerTx: 100n, periodLimit: 250n, periodDuration: 86_400, periodStart: NOW - 10, spentInPeriod: 0n, balance: 1_000n },
+    { token: USDC, maxPerTx: 5_000_000n, periodLimit: 10_000_000n, periodDuration: 86_400, periodStart: NOW - 10, spentInPeriod: 0n, balance: 50_000_000n },
+  ],
 };
 
-const crypto = new AutopayCrypto(new StaticMasterKey(Buffer.alloc(32, 7)), { kdf: KDF });
-const keystore = new AutopayKeystore({
-  crypto, repository: autopayRepository, rpcUrls: {}, rpcTimeoutMs: 1_000, now: () => now, clientFor: () => fakeClient as never,
-});
-const arming = new AutopayArming({ repository: autopayRepository, ttlMs: 10 * 60_000, now: () => now });
+const erc20Transfer = (to: string, amount: bigint) =>
+  encodeFunctionData({ abi: erc20Abi, functionName: 'transfer', args: [to as Hex, amount] });
 
-function makeUser(name: string) {
-  const wallet = privateKeyToAccount(generatePrivateKey());
-  const actor = { userId: name, authSessionId: `auth-${name}`, address: wallet.address.toLowerCase() as `0x${string}` };
-  const service = new AutopayService({
-    keystore, arming, repository: autopayRepository, limits: LIMITS, listWallets: () => [actor.address], now: () => now,
-  });
-  return { wallet, actor, service };
-}
+// ── soft policy: a subset of the hard policy ─────────────────────────────────
 
-const enableInput = (over: Partial<{ budgetWei: string; maxTxWei: string; passphrase: string }> = {}) => ({
-  chainId: CHAIN, passphrase: PASS, budgetWei: '1000000', maxTxWei: '1000', durationMs: 3_600_000, ...over,
-});
-
-before(() => {
-  dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'autopay-db-')));
-  const config = testConfig({ APP_DB_PATH: path.join(dir, 'app.db') });
-  initDatabase({ config, logger: testLogger(config), keyProvider: new StaticKeyProvider() });
+test('soft = hard is a valid subset; anything looser is reported precisely', () => {
+  const soft = softFromHard(hard);
+  assert.deepEqual(subsetViolations(soft, hard), []);
+  const loose: SoftPolicy = {
+    ...soft,
+    expiry: hard.expiry + 1,
+    minInterval: hard.minInterval - 1,
+    recipients: [...soft.recipients, MALLORY],
+    tokens: [{ token: ETH, maxPerTx: '101', periodLimit: '251' }, { token: `0x${'99'.repeat(20)}`, maxPerTx: '1', periodLimit: '1' }],
+  };
+  const v = subsetViolations(loose, hard);
+  for (const expected of ['expiry_after_hard_expiry', 'cooldown_shorter_than_hard', `recipient_not_in_hard_allowlist:${MALLORY}`,
+    `max_per_tx_above_hard:${ETH}`, `period_limit_above_hard:${ETH}`, `token_not_in_hard_policy:0x${'99'.repeat(20)}`]) {
+    assert.ok(v.includes(expected), `missing ${expected} in ${v.join(',')}`);
+  }
 });
 
-after(() => {
-  closeDatabase();
-  fs.rmSync(dir, { recursive: true, force: true });
+test('tightening locally is always accepted; relaxing back up to the hard ceiling too', () => {
+  const tight: SoftPolicy = { ...softFromHard(hard), paused: true, recipients: [ALICE], minInterval: 7_200, tokens: [{ token: ETH, maxPerTx: '10', periodLimit: '20' }] };
+  assert.deepEqual(subsetViolations(tight, hard), []);
+  assert.deepEqual(subsetViolations(softFromHard(hard), hard), []);
 });
 
-test('session tokens: only the hash is an id, and parsing is strict', () => {
-  const fresh = newSessionToken();
-  assert.match(fresh.token, /^aps_[A-Za-z0-9_-]{43}$/);
-  assert.ok(parseSessionToken(fresh.token).equals(fresh.raw));
-  assert.equal(sessionIdOf(fresh.raw), fresh.sessionId);
-  assert.ok(!fresh.sessionId.includes(fresh.raw.toString('hex')));
-  assert.throws(() => parseSessionToken('aps_short'));
-  assert.throws(() => parseSessionToken(`xps_${fresh.raw.toString('base64url')}`));
+test('clampToHard tightens the soft policy after the owner lowered the hard one, never loosens it', () => {
+  const soft = softFromHard(hard);
+  const lowered: HardPolicy = { ...hard, expiry: hard.expiry - 100, minInterval: 7_200, recipients: [ALICE],
+    tokens: [{ ...hard.tokens[0]!, maxPerTx: 50n, periodLimit: 60n }] };
+  const { soft: clamped, changed } = clampToHard(soft, lowered);
+  assert.equal(changed, true);
+  assert.deepEqual(clamped.recipients, [ALICE]);
+  assert.equal(clamped.expiry, lowered.expiry);
+  assert.equal(clamped.minInterval, 7_200);
+  assert.deepEqual(clamped.tokens, [{ token: ETH, maxPerTx: '50', periodLimit: '60' }]);
+  assert.deepEqual(subsetViolations(clamped, lowered), []);
+  // Raising the hard policy does not raise the soft one.
+  const raised: HardPolicy = { ...hard, tokens: [{ ...hard.tokens[0]!, maxPerTx: 1_000n, periodLimit: 5_000n }, hard.tokens[1]!] };
+  const again = clampToHard(soft, raised);
+  assert.equal(again.changed, false);
+  assert.equal(again.soft.tokens[0]!.maxPerTx, '100');
+});
+
+test('softCheck: recipient, token, per-payment cap, period (with on-chain spending), cooldown, pause, expiry', () => {
+  const soft: SoftPolicy = { ...softFromHard(hard), tokens: [{ token: ETH, maxPerTx: '40', periodLimit: '100' }] };
+  const none = new Map<string, number>();
+  const pay = (to: string, amount: bigint, token = ETH) => ({ token: token as Hex, to: to as Hex, amount });
+  assert.equal(softCheck(soft, hard, [pay(ALICE, 40n)], NOW, none), undefined);
+  assert.equal(softCheck(soft, hard, [pay(MALLORY, 1n)], NOW, none), 'autopay_soft_recipient_not_allowed');
+  assert.equal(softCheck(soft, hard, [pay(ALICE, 1n, USDC)], NOW, none), 'autopay_soft_token_not_allowed');
+  assert.equal(softCheck(soft, hard, [pay(ALICE, 41n)], NOW, none), 'autopay_soft_over_max_per_tx');
+  const spent: HardPolicy = { ...hard, tokens: [{ ...hard.tokens[0]!, spentInPeriod: 70n }] };
+  assert.equal(softCheck(soft, spent, [pay(ALICE, 31n)], NOW, none), 'autopay_soft_over_period_limit');
+  assert.equal(softCheck(soft, spent, [pay(ALICE, 30n)], NOW, none), undefined);
+  assert.equal(softCheck({ ...soft, expiry: NOW + 10 * 86_400 }, spent, [pay(ALICE, 40n)], NOW + 86_400, none), undefined, 'the on-chain window rolled over');
+  assert.equal(softCheck(soft, hard, [pay(ALICE, 1n)], NOW, new Map([[ALICE, NOW - 60]])), 'autopay_soft_cooldown');
+  assert.equal(softCheck(soft, hard, [pay(ALICE, 1n)], NOW, new Map([[ALICE, NOW - 3_600]])), undefined);
+  assert.equal(softCheck(soft, hard, [pay(ALICE, 1n), pay(ALICE, 1n)], NOW, none), 'autopay_soft_cooldown', 'same recipient twice in one request');
+  assert.equal(softCheck(soft, hard, [pay(ALICE, 40n), pay(BOB, 40n), pay(ALICE, 0n)].slice(0, 2), NOW, none), undefined);
+  assert.equal(softCheck({ ...soft, paused: true }, hard, [pay(ALICE, 1n)], NOW, none), 'autopay_paused');
+  assert.equal(softCheck({ ...soft, expiry: NOW }, hard, [pay(ALICE, 1n)], NOW, none), 'autopay_soft_expired');
+});
+
+// ── ticket step ↔ vault call ─────────────────────────────────────────────────
+
+test('transferOf accepts only plain native transfers and exact ERC-20 transfer() calls', () => {
+  assert.deepEqual(transferOf({ to: ALICE, value: '5', data: '0x' }), { token: ETH, to: ALICE, amount: 5n });
+  assert.deepEqual(transferOf({ to: USDC, value: '0', data: erc20Transfer(ALICE, 5_000_000n) }), { token: USDC, to: ALICE, amount: 5_000_000n });
+  assert.equal(transferOf({ to: ALICE, value: '0', data: '0x' }), undefined, 'zero native');
+  assert.equal(transferOf({ to: USDC, value: '1', data: erc20Transfer(ALICE, 1n) }), undefined, 'ETH sent along a token call');
+  assert.equal(transferOf({ to: USDC, value: '0', data: `${erc20Transfer(ALICE, 1n)}00` }), undefined, 'trailing bytes');
+  const approve = encodeFunctionData({ abi: erc20Abi, functionName: 'approve', args: [ALICE as Hex, 1n] });
+  assert.equal(transferOf({ to: USDC, value: '0', data: approve }), undefined, 'approve is not a payment');
+  assert.equal(transferOf({ to: USDC, value: '0', data: '0x12345678' }), undefined, 'arbitrary call (e.g. a swap)');
+  assert.equal(transferOf({ to: 'nope', value: '1', data: '0x' }), undefined);
+  assert.equal(transferOf({ to: ALICE, value: '', data: '0x' }), undefined);
+});
+
+test('the executor transaction is exactly vault.executeAutopay(token, to, amount, ref) for that ticket step', () => {
+  const request = { stepIndex: 2, chainId: 1, from: VAULT, to: USDC, value: '0', data: erc20Transfer(ALICE, 7n) } as TransactionRequest;
+  const tx = vaultTransactionFor(request, 'ticket-1', EXECUTOR)!;
+  assert.equal(tx.from, EXECUTOR);
+  assert.equal(tx.to, VAULT);
+  assert.equal(tx.value, '0');
+  const decoded = decodeFunctionData({ abi: vaultArtifact().abi, data: tx.data as Hex });
+  assert.equal(decoded.functionName, 'executeAutopay');
+  assert.deepEqual(decoded.args?.slice(0, 3).map((a) => (typeof a === 'string' ? a.toLowerCase() : a)), [USDC, ALICE, 7n]);
+  assert.equal(decoded.args?.[3], ticketRefOf(request, 'ticket-1'));
+  assert.notEqual(ticketRefOf(request, 'ticket-1'), ticketRefOf(request, 'ticket-2'), 'the ref binds the ticket');
+  assert.notEqual(ticketRefOf(request, 'ticket-1'), ticketRefOf({ ...request, stepIndex: 3 }, 'ticket-1'), 'and the step');
+});
+
+test('verifier hook maps only Autopay tickets from a known vault', () => {
+  const request = { stepIndex: 1, chainId: 1, from: VAULT, to: ALICE, value: '5', data: '0x' } as TransactionRequest;
+  const hook = autopayExpectedTransaction((chainId, address) => (chainId === 1 && address === VAULT ? { executorAddress: EXECUTOR } : undefined));
+  assert.equal(hook({ request, ticketId: 't', executionMode: 'wallet' }), undefined, 'wallet tickets are compared as-is');
+  assert.equal(hook({ request: { ...request, chainId: 5 }, ticketId: 't', executionMode: 'autopay' }), undefined, 'unknown vault');
+  assert.equal(hook({ request, executionMode: 'autopay' }), undefined, 'no ticket id, no mapping');
+  assert.equal(hook({ request, ticketId: 't', executionMode: 'autopay' })?.from, EXECUTOR);
+});
+
+test('vault reverts map to stable reason codes with readable text', () => {
+  const selector = (name: string) => {
+    const item = vaultArtifact().abi.find((i) => i.type === 'error' && i.name === name)!;
+    return encodeFunctionData({ abi: [{ ...item, type: 'function', outputs: [], stateMutability: 'nonpayable' }] as never, functionName: name, args: name === 'CooldownActive' ? [ALICE, 1n] : name === 'RecipientNotAllowed' ? [ALICE] : [] } as never).slice(0, 10);
+  };
+  assert.equal(vaultRevertCode(new Error(`execution reverted: custom error ${selector('NotExecutor')}`)), 'vault_not_executor');
+  assert.equal(vaultRevertCode(new Error(`execution reverted: custom error ${selector('RecipientNotAllowed')}`)), 'vault_recipient_not_allowed');
+  for (const code of ['vault_not_executor', 'vault_recipient_not_allowed', 'vault_exceeds_max_per_tx', 'vault_period_limit_exceeded',
+    'vault_cooldown_active', 'vault_expired', 'vault_inactive', 'autopay_not_a_transfer', 'autopay_soft_over_max_per_tx']) {
+    assert.doesNotMatch(reasonText(code), /^It failed/, `no text for ${code}`);
+  }
+});
+
+// ── setup input ──────────────────────────────────────────────────────────────
+
+test('setup input is validated before any key is created', () => {
+  const ok = { chainId: 1, expiry: NOW + 86_400, minInterval: 3_600, recipients: [ALICE], depositWei: '0',
+    tokens: [{ token: ETH, maxPerTx: '1', periodLimit: '2', periodDuration: 86_400 }] };
+  assert.deepEqual(setupProblems(ok, NOW, BOB), []);
+  assert.ok(setupProblems({ ...ok, expiry: NOW }, NOW, BOB).includes('expiry'));
+  assert.ok(setupProblems({ ...ok, recipients: [] }, NOW, BOB).includes('recipients'));
+  assert.ok(setupProblems({ ...ok, recipients: [ALICE, ALICE] }, NOW, BOB).some((p) => p.startsWith('duplicate_recipient')));
+  assert.ok(setupProblems({ ...ok, tokens: [{ ...ok.tokens[0]!, maxPerTx: '3' }] }, NOW, BOB).some((p) => p.startsWith('limits')));
+  assert.ok(setupProblems({ ...ok, tokens: [{ ...ok.tokens[0]!, periodDuration: 1 }] }, NOW, BOB).some((p) => p.startsWith('periodDuration')));
+});
+
+// ── executor key sealing ─────────────────────────────────────────────────────
+
+test('executor key: sealed under the master key, bound to its record, opened only with the same master key', async () => {
+  const crypto = new AutopayCrypto(new StaticMasterKey(Buffer.alloc(32, 7)));
+  const hex = generatePrivateKey();
+  const address = privateKeyToAccount(hex).address.toLowerCase();
+  const ids = { recordId: 'r1', userId: 'u1', address, chainId: 1 };
+  const record = crypto.sealExecutorKey(Buffer.from(hex.slice(2), 'hex'), ids);
+  assert.ok(!record.keyCiphertext.ciphertext.toString('hex').includes(hex.slice(2)));
+  const opened = await crypto.withExecutorKey(record, ids, (key) => `0x${key.toString('hex')}`);
+  assert.equal(opened, hex);
+  await assert.rejects(crypto.withExecutorKey(record, { ...ids, userId: 'u2' }, () => 1), { code: 'DECRYPT_FAILED' }, 'moved to another user');
+  await assert.rejects(crypto.withExecutorKey(record, { ...ids, recordId: 'r2' }, () => 1), { code: 'DECRYPT_FAILED' }, 'moved to another record');
+  const other = new AutopayCrypto(new StaticMasterKey(Buffer.alloc(32, 8)));
+  await assert.rejects(other.withExecutorKey(record, ids, () => 1), { code: 'KEK_MISMATCH' });
 });
 
 test('file master key: must be 64 hex and (on POSIX) private', (t) => {
-  const file = path.join(dir, 'kek');
-  fs.writeFileSync(file, 'ab'.repeat(32), { mode: 0o600 });
-  assert.equal(new FileMasterKey(file).getKey().length, 32);
-  if (process.platform !== 'win32') {
-    fs.chmodSync(file, 0o644);
-    assert.throws(() => new FileMasterKey(file).getKey(), { code: 'KEK_FILE_INSECURE' });
-    // Restore private permissions so the next assertion reaches key parsing.
-    fs.chmodSync(file, 0o600);
-  } else {
-    t.diagnostic('permission check is POSIX-only');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'autopay-kek-'));
+  try {
+    const file = path.join(dir, 'kek');
+    fs.writeFileSync(file, 'ab'.repeat(32), { mode: 0o600 });
+    assert.equal(new FileMasterKey(file).getKey().length, 32);
+    if (process.platform !== 'win32') {
+      fs.chmodSync(file, 0o644);
+      assert.throws(() => new FileMasterKey(file).getKey(), { code: 'KEK_FILE_INSECURE' });
+      fs.chmodSync(file, 0o600);
+    } else {
+      t.diagnostic('permission check is POSIX-only');
+    }
+    fs.writeFileSync(file, 'not hex');
+    assert.throws(() => new FileMasterKey(file).getKey(), { code: 'KEK_INVALID' });
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
   }
-  fs.writeFileSync(file, 'not hex');
-  assert.throws(() => new FileMasterKey(file).getKey(), { code: 'KEK_INVALID' });
-});
-
-test('enable needs a strong passphrase the first time and the same one after; returns the session id once', async () => {
-  const { actor, service } = makeUser('alice');
-  await assert.rejects(service.enable(actor, enableInput({ passphrase: 'short' })), { code: 'weak_passphrase' });
-
-  const first = await service.enable(actor, enableInput());
-  assert.match(first.sessionId, /^aps_/);
-  assert.equal(first.status.enabled, true);
-  assert.equal(first.status.hasPassphrase, true);
-
-  // Nothing stored is the token, the passphrase or the key.
-  const rows = JSON.stringify(query(`SELECT * FROM autopay_sessions`)) + JSON.stringify(query(`SELECT * FROM autopay_wallets`));
-  assert.ok(!rows.includes(first.sessionId.slice(4)));
-  assert.ok(!rows.includes(PASS));
-
-  await assert.rejects(service.enable(actor, enableInput({ passphrase: 'a wrong passphrase!!' })), { code: 'passphrase_invalid' });
-  const second = await service.enable(actor, enableInput());
-  assert.notEqual(second.sessionId, first.sessionId, 'every enable gives a new session id');
-  // The old one is dead.
-  assert.throws(() => arming.arm(actor.userId, first.sessionId));
-});
-
-test('wrong passphrases lock passphrase actions', async () => {
-  const { actor, service } = makeUser('mallory');
-  await service.enable(actor, enableInput());
-  for (let i = 0; i < 3; i += 1) {
-    await assert.rejects(service.enable(actor, enableInput({ passphrase: `nope nope nope ${i}` })), { code: 'passphrase_invalid' });
-  }
-  await assert.rejects(service.enable(actor, enableInput()), { code: 'passphrase_locked' });
-  now += LIMITS.passphraseLockMs + 1;
-  await service.enable(actor, enableInput());
-});
-
-test('reveal needs the wallet signature AND the passphrase', async () => {
-  const { wallet, actor, service } = makeUser('bob');
-  const { status } = await service.enable(actor, enableInput());
-  const challenge = service.revealChallenge(actor, CHAIN);
-  const signature = await wallet.signMessage({ message: challenge.message });
-  await assert.rejects(service.reveal(actor, { challengeId: challenge.challengeId, signature, passphrase: 'wrong wrong wrong' }), { code: 'passphrase_invalid' });
-  const again = service.revealChallenge(actor, CHAIN);
-  const { privateKey } = await service.reveal(actor, {
-    challengeId: again.challengeId, signature: await wallet.signMessage({ message: again.message }), passphrase: PASS,
-  });
-  assert.equal(privateKeyToAccount(privateKey).address.toLowerCase(), status.address);
-  const rows = JSON.stringify(query(`SELECT * FROM autopay_wallets`));
-  assert.ok(!rows.includes(privateKey.slice(2)), 'key stored in the clear');
-});
-
-test('the key cannot sign without the session token, even with the master key and the database', async () => {
-  const { actor, service } = makeUser('carol');
-  const { sessionId: token } = await service.enable(actor, enableInput());
-  const wallet = autopayRepository.liveWallet(actor.userId, CHAIN)!;
-  const session = autopayRepository.liveSession(wallet.id, now)!;
-  const ids = { walletId: wallet.id, userId: wallet.userId, address: wallet.address, chainId: CHAIN, sessionId: session.id };
-
-  await assert.rejects(crypto.withKeyByToken(wallet.key, session.key, randomBytes(32), ids, () => 0), { code: 'TOKEN_INVALID' });
-  const raw = parseSessionToken(token);
-  const address = await crypto.withKeyByToken(wallet.key, session.key, raw, ids, (key) => privateKeyToAccount(`0x${key.toString('hex')}`).address);
-  assert.equal(address.toLowerCase(), wallet.address);
-  // Another master key: nothing opens.
-  const other = new AutopayCrypto(new StaticMasterKey(Buffer.alloc(32, 9)), { kdf: KDF });
-  await assert.rejects(other.withKeyByToken(wallet.key, session.key, raw, ids, () => 0), { code: 'KEK_MISMATCH' });
-  // The session's wrapped key moved to another user's ids: does not open.
-  await assert.rejects(crypto.withKeyByToken(wallet.key, session.key, raw, { ...ids, userId: 'eve' }, () => 0));
-});
-
-test('arming: only a live session of the same user, only for tickets proposed after it, wiped on disable', async () => {
-  const { actor, service } = makeUser('dave');
-  const { sessionId: token } = await service.enable(actor, enableInput());
-  const session = autopayRepository.liveSession(autopayRepository.liveWallet(actor.userId, CHAIN)!.id, now)!;
-  assert.throws(() => arming.arm('someone-else', token));
-  arming.arm(actor.userId, token);
-  assert.equal(arming.tokenFor(actor.userId, session.id, now - 1), undefined, 'older ticket');
-  const held = arming.tokenFor(actor.userId, session.id, now)!;
-  assert.equal(sessionIdOf(held), session.id);
-  service.disable(actor, CHAIN);
-  assert.equal(arming.tokenFor(actor.userId, session.id, now), undefined);
-});
-
-// ── executor, end to end with a fake chain ──────────────────────────────────
-
-function ticketFor(id: string, from: string, userId: string, values: string[], createdAt: number): ExecutionTicket {
-  return {
-    executionMode: 'autopay', autopaySessionRef: autopayRepository.liveSession(autopayRepository.walletByAddress(from)?.id ?? '', now)?.id ?? null,
-    id, userId, sessionId: 'chat', requestId: `req-${id}`, status: 'awaiting_approval', plan: null, intentHash: `0x${'11'.repeat(32)}` as never,
-    chainId: CHAIN, account: { type: 'eoa', address: from }, simulatedBlock: '99',
-    simulation: {
-      simulation: { chainId: CHAIN, blockNumber: '99', forkPid: null, steps: values.length, allSucceeded: true, failedStep: null, balanceChangesExplained: true, notices: [] },
-      steps: values.map((v, i) => ({ step: i + 1, kind: 'native_transfer', status: 'success', reasonCode: null, gasUsed: '21000', gasCost: '63000', maxGasCost: '210000', nativeChange: `-${BigInt(v) + 63000n}`, tokenChanges: [] })),
-      total: { nativeChange: '0', gasCost: '0', maxGasCost: '0', tokenChanges: [] },
-    },
-    transactionRequests: values.map((value, i) => ({ stepIndex: i + 1, chainId: CHAIN, from, to: `0x${'77'.repeat(20)}`, value, data: '0x' })),
-    stepCount: values.length, executedSteps: 0, reasonCode: null, createdAt, updatedAt: createdAt, expiresAt: createdAt + 600_000,
-  };
-}
-
-function harness(ticket: ExecutionTicket, revertStep?: number) {
-  let current = ticket;
-  const calls: string[] = [];
-  const pending = new Map<number, string>();
-  const settled = new Map<number, 'confirmed' | 'reverted'>();
-  const ok = () => ({ ok: true as const, ticket: current, steps: [...pending].map(([stepIndex, attemptId]) => ({ stepIndex, attemptId }) as never) });
-  const executor = new AutopayExecutor({
-    service: {
-      claimStep: (_id, { stepIndex }) => { calls.push(`claim:${stepIndex}`); pending.set(stepIndex, `attempt-${stepIndex}`); return ok(); },
-      authorizeWallet: (_id, { stepIndex }) => { calls.push(`authorize:${stepIndex}`); current = { ...current, status: 'executing' }; return ok(); },
-      releaseClaim: (_id, input) => { calls.push(`release:${input.stepIndex}${input.walletRejected ? ':rejected' : ''}`); if (input.walletRejected) current = { ...current, status: 'rejected' }; return ok(); },
-      submitStep: (_id, { stepIndex, txHash, attemptId }) => {
-        calls.push(`submit:${stepIndex}`);
-        assert.equal(attemptId, `attempt-${stepIndex}`);
-        if (stepIndex === revertStep) receipts.set(txHash, { status: 'reverted', gasUsed: 30_000n });
-        return ok();
-      },
-      verifyStep: async ({ stepIndex }) => {
-        settled.set(stepIndex, stepIndex === revertStep ? 'reverted' : 'confirmed');
-        current = stepIndex === revertStep
-          ? { ...current, status: 'failed', reasonCode: 'tx_reverted' }
-          : { ...current, executedSteps: stepIndex, status: stepIndex === current.stepCount ? 'succeeded' : 'executing' };
-        return { outcome: 'settled' as const, ticket: current };
-      },
-      reject: (_id, input) => { calls.push(`reject:${input.reasonCode}`); current = { ...current, status: 'rejected' }; return ok(); },
-      getTicket: () => ok(),
-    },
-    store: { get: () => current, listSteps: () => [...settled].map(([stepIndex,status]) => ({ ticketId:ticket.id,stepIndex,status,txHash:null,blockNumber:null,nonce:null,reasonCode:null,createdAt:now,updatedAt:now })) },
-    keystore,
-    arming,
-    repository: autopayRepository,
-    gasReserveWei: 100_000n,
-    pollIntervalMs: 1_000,
-    stepTimeoutMs: 2_000,
-    verifyIntervalMs: 1,
-    now: () => now,
-    candidates: () => (current.status === 'awaiting_approval' ? [ticket.id] : []),
-  });
-  return { executor, calls, current: () => current };
-}
-
-async function armedUser(name: string, over: Partial<{ budgetWei: string; maxTxWei: string }> = {}) {
-  const user = makeUser(name);
-  const { sessionId } = await user.service.enable(user.actor, enableInput(over));
-  arming.arm(user.actor.userId, sessionId);
-  const wallet = autopayRepository.liveWallet(user.actor.userId, CHAIN)!;
-  return { ...user, wallet, session: () => autopayRepository.liveSession(wallet.id, now)! };
-}
-
-test('executor: no armed session id → nothing is signed', async () => {
-  const { actor, service } = makeUser('erin');
-  await service.enable(actor, enableInput());
-  const wallet = autopayRepository.liveWallet(actor.userId, CHAIN)!;
-  const h = harness(ticketFor('t-unarmed', wallet.address, actor.userId, ['100'], now));
-  const before = sent.length;
-  await h.executor.tick();
-  assert.equal(sent.length, before);
-  assert.deepEqual(h.calls, []);
-});
-
-test('executor: a normal wallet ticket never auto-signs, even with the same account and an armed session', async () => {
-  const u = await armedUser('manual-ticket');
-  const before = sent.length;
-  const manual = harness({ ...ticketFor('manual', u.wallet.address, u.actor.userId, ['1'], now), executionMode: 'wallet', autopaySessionRef: null });
-  await manual.executor.tick();
-  assert.deepEqual(manual.calls, []);
-  assert.equal(sent.length, before);
-  const stale = harness({ ...ticketFor('stale', u.wallet.address, u.actor.userId, ['1'], now), autopaySessionRef: 'ff'.repeat(32) });
-  await stale.executor.tick();
-  assert.deepEqual(stale.calls, []);
-  assert.equal(sent.length, before, 'a different session cannot authorize this ticket');
-});
-
-test('real MCP validation selects the authorized prompt wallet while preserving the signed-in identity', async (t) => {
-  t.mock.method(Date, 'now', () => now);
-  const u = await armedUser('mcp-account');
-  const sessionRef = u.session().id;
-  const seen: Array<{ account: unknown; context: unknown }> = [];
-  configureHostRuntimes({
-    env: { APP_DB_PATH: path.join(dir, 'app.db'), AUTOPAY_ENABLED: 'true', LOG_LEVEL: 'fatal', RPC_URL_11155111: 'http://synthetic.invalid' },
-    prepare: async (intent, context) => {
-      seen.push({ account: intent.account, context });
-      throw new Error('stop after validation');
-    },
-  });
-  t.after(() => resetProposeTransactionRuntimeForTests());
-  const simulate = tools.find((tool) => tool.name === 'simulate_transaction')!;
-  const run = async (executionMode: 'wallet' | 'autopay', account?: string, ref = sessionRef, chainId = CHAIN) => {
-    const result = await simulate.run({ chainId, steps: [{ kind: 'native_transfer', to: u.actor.address, value: '1' }],
-      ...(account ? { account: { type: 'eoa', address: account } } : {}),
-    }, { _meta: { [HOST_META_KEY]: {
-      userId: u.actor.userId, chatSessionId: 'mcp-chat', walletAddress: u.actor.address, walletChainId: CHAIN,
-      executionMode, autopaySessionRef: ref,
-    } } } as never);
-    const first = result.content[0];
-    assert.ok(first?.type === 'text');
-    return JSON.parse(first.text) as { error?: { code: string } };
-  };
-
-  await run('wallet', u.actor.address);
-  await run('autopay', u.wallet.address);
-  await run('autopay');
-  assert.equal(seen.length, 3, 'all three requests reach preparation without an account mismatch');
-  assert.deepEqual(seen.map((entry) => entry.account), [
-    { type: 'eoa', address: u.actor.address }, { type: 'eoa', address: u.wallet.address }, { type: 'eoa', address: u.wallet.address },
-  ]);
-  assert.deepEqual(seen[1]?.context, { userId: u.actor.userId, sessionId: 'mcp-chat', walletId: u.actor.address,
-    source: 'USER', executionMode: 'autopay', autopaySessionRef: u.session().id });
-
-  const balanceOwners: string[] = [];
-  t.mock.method(globalThis, 'fetch', async (_url: unknown, init?: RequestInit) => {
-    const request = JSON.parse(String(init?.body)) as { id: number; method: string; params: any[] };
-    let result: string;
-    if (request.method === 'eth_chainId') result = '0xaa36a7';
-    else if (request.method === 'eth_blockNumber') result = '0x12345';
-    else if (request.method === 'eth_getBalance') { balanceOwners.push(String(request.params[0]).toLowerCase()); result = '0xde0b6b3a7640000'; }
-    else if (request.params[0]?.data?.startsWith('0x1698ee82')) result = encodeAbiParameters([{ type: 'address' }], [u.actor.address]);
-    else result = encodeAbiParameters([{ type: 'uint256' }, { type: 'uint160' }, { type: 'uint32' }, { type: 'uint256' }], [10000n, 0n, 0, 50000n]);
-    return Response.json({ jsonrpc: '2.0', id: request.id, result });
-  });
-  for (const executionMode of ['wallet', 'autopay'] as const) {
-    const result = await tools.find((tool) => tool.name === 'swap_tokens')!.run({ tokenIn: 'ETH', tokenOut: 'LINK', amountIn: '0.0001', slippageBps: 50 },
-      { _meta: { [HOST_META_KEY]: { userId: u.actor.userId, chatSessionId: 'mcp-chat', walletAddress: u.actor.address,
-        walletChainId: CHAIN, executionMode, autopaySessionRef: sessionRef } } });
-    assert.ok(!result.isError, JSON.stringify(result));
-  }
-  assert.deepEqual(balanceOwners, [u.actor.address, u.wallet.address], 'swap reads use the selected execution wallet, independently of login identity');
-
-  assert.equal((await run('wallet', u.wallet.address)).error?.code, 'INVALID_INPUT');
-  assert.equal((await run('autopay', u.actor.address)).error?.code, 'INVALID_INPUT');
-  assert.equal((await run('autopay', undefined, 'ff'.repeat(32))).error?.code, 'AUTOPAY_SESSION_INVALID');
-  assert.equal((await run('autopay', undefined, u.session().id, 1)).error?.code, 'AUTOPAY_SESSION_INVALID');
-  u.service.disable(u.actor, CHAIN);
-  assert.equal((await run('autopay', undefined)).error?.code, 'AUTOPAY_SESSION_INVALID');
-  assert.equal(seen.length, 3, 'invalid contexts never reach preparation or fall back to the UI wallet');
-});
-
-test('executor: success — signs without a prompt, charges actual gas, ledger matches, report says what happened', async () => {
-  const u = await armedUser('frank');
-  const h = harness(ticketFor('t-ok', u.wallet.address, u.actor.userId, ['100', '200'], now));
-  await h.executor.tick();
-
-  assert.deepEqual(h.calls, ['claim:1', 'authorize:1', 'submit:1', 'claim:2', 'authorize:2', 'submit:2']);
-  const tx = parseTransaction(sent.at(-1)!);
-  assert.equal(tx.value, 200n);
-  // Charged at the receipt: value + 21000 gas × price 3, per step.
-  const expected = 100n + 63_000n + 200n + 63_000n;
-  assert.equal(u.session().spentWei, expected);
-  assert.equal(autopayRepository.ledgerTotal(u.session().id), u.session().spentWei, 'spent always equals the ledger');
-
-  const report = autopayRepository.getResult(u.actor.userId, 't-ok') as AutopayReport;
-  assert.equal(report.status, 'succeeded');
-  assert.match(report.headline, /2 transactions confirmed, 42000 gas used/);
-  assert.equal(report.steps[0]!.actual!.status, 'confirmed');
-  assert.equal(report.steps[0]!.simulated!.gasUsed, '21000');
-  assert.equal(report.totals.chargedWei, expected.toString());
-  assert.equal(report.budget!.remainingWei, (1_000_000n - expected).toString());
-});
-
-test('executor: a revert — reports what was attempted, why it failed, charges only gas, releases the unsent step', async () => {
-  const u = await armedUser('grace');
-  const h = harness(ticketFor('t-revert', u.wallet.address, u.actor.userId, ['100', '200', '300'], now), 2);
-  await h.executor.tick();
-
-  assert.deepEqual(h.calls, ['claim:1', 'authorize:1', 'submit:1', 'claim:2', 'authorize:2', 'submit:2'], 'step 3 never sent');
-  const report = autopayRepository.getResult(u.actor.userId, 't-revert')!;
-  assert.equal(report.status, 'failed');
-  assert.equal(report.failure!.stepIndex, 2);
-  assert.equal(report.failure!.reasonCode, 'tx_reverted');
-  assert.match(report.failure!.reason, /reverted/);
-  assert.match(report.headline, /Failed at step 2/);
-  assert.equal(report.steps[1]!.attempted.valueWei, '200');
-  assert.equal(report.steps[1]!.actual!.status, 'reverted');
-  assert.equal(report.steps[2]!.outcome, 'not_sent');
-  // Step 1 in full, step 2 gas only (30000 × 3), step 3 released.
-  assert.equal(u.session().spentWei, 100n + 63_000n + 90_000n);
-  assert.equal(autopayRepository.ledgerTotal(u.session().id), u.session().spentWei);
-});
-
-test('executor: over the per-transaction limit or the budget → declined, nothing signed, report says why', async () => {
-  const u = await armedUser('heidi', { budgetWei: '200000', maxTxWei: '1000' });
-  const before = sent.length;
-  const tooBig = harness(ticketFor('t-big', u.wallet.address, u.actor.userId, ['5000'], now));
-  await tooBig.executor.tick();
-  assert.equal(autopayRepository.getResult(u.actor.userId, 't-big')!.failure!.reasonCode, 'autopay_over_tx_limit');
-  assert.deepEqual(tooBig.calls, ['reject:autopay_over_tx_limit']);
-
-  const overBudget = harness(ticketFor('t-budget', u.wallet.address, u.actor.userId, ['900', '900'], now));
-  await overBudget.executor.tick(); // 2 × (900 + 100000 gas reserve) > 200000
-  const report = autopayRepository.getResult(u.actor.userId, 't-budget')!;
-  assert.equal(report.status, 'declined');
-  assert.match(report.headline, /budget/);
-  assert.equal(sent.length, before);
-  assert.equal(u.session().spentWei, 0n);
-});
-
-test('executor: someone else\'s ticket on my wallet address is refused', async () => {
-  const u = await armedUser('ivan');
-  const h = harness(ticketFor('t-other', u.wallet.address, 'not-ivan', ['1'], now));
-  const before = sent.length;
-  await h.executor.tick();
-  assert.equal(sent.length, before);
-  assert.equal(autopayRepository.getResult(u.actor.userId, 't-other')!.failure!.reasonCode, 'autopay_owner_mismatch');
-});
-
-test('a forged MAC in the database is refused by the keystore', async () => {
-  const u = await armedUser('judy');
-  const token = arming.tokenFor(u.actor.userId, u.session().id, now)!;
-  const authMac = keystore.mintAuthorization({ tokenRaw: token, sessionId: u.session().id, ticketId: 't-forged', intentHash: `0x${'11'.repeat(32)}`, counter: 1, chainId: CHAIN, from: u.wallet.address });
-  autopayRepository.claimExecution({ ticketId: 't-forged', sessionId: u.session().id, userId: u.actor.userId, expectedCounter: 0, authMac, reservations: [{ stepIndex: 1, amountWei: 1n }], now });
-  execute(`UPDATE autopay_executions SET auth_mac = ?, status = 'sending' WHERE ticket_id = ?`, ['00'.repeat(32), 't-forged']);
-  await assert.rejects(keystore.sendStep({
-    ticketId: 't-forged', intentHash: `0x${'11'.repeat(32)}`, wallet: u.wallet, tokenRaw: token,
-    request: { stepIndex: 1, chainId: CHAIN, from: u.wallet.address, to: u.actor.address, value: '1', data: '0x' },
-  }), { code: 'authorization_invalid' });
-  // A replay with the old counter is refused too.
-  assert.equal(autopayRepository.claimExecution({ ticketId: 't-replay', sessionId: u.session().id, userId: u.actor.userId, expectedCounter: 0, authMac, reservations: [], now }), 'session_moved');
-});
-
-test('withdraw: passphrase required, own wallets only, turns autopay off', async () => {
-  const u = await armedUser('ken');
-  await assert.rejects(u.service.withdraw(u.actor, { chainId: CHAIN, passphrase: PASS, to: `0x${'99'.repeat(20)}` }), (e: unknown) => e instanceof AutopayError && e.code === 'destination_not_owned');
-  await assert.rejects(u.service.withdraw(u.actor, { chainId: CHAIN, passphrase: 'wrong wrong wrong' }), { code: 'passphrase_invalid' });
-  // The failed attempt already turned autopay off (sweeps never race a payment).
-  assert.equal(u.service.status(u.actor, CHAIN).enabled, false);
-  const { txHash } = await u.service.withdraw(u.actor, { chainId: CHAIN, passphrase: PASS });
-  assert.match(txHash, /^0x/);
-});
-
-test('ledger and audit are append-only', () => {
-  assert.throws(() => execute(`DELETE FROM autopay_ledger`));
-  assert.throws(() => execute(`UPDATE autopay_ledger SET amount_wei = '0'`));
-  assert.throws(() => execute(`DELETE FROM autopay_audit`));
-  assert.ok(queryOne(`SELECT 1 FROM autopay_ledger WHERE kind = 'settle'`));
-});
-
-test('the reference gate sends proposals from the autopay wallet only while it is on', async () => {
-  const inner: ReferenceGate = { resolveArgs: async (args) => ({ ok: true, args }), maskOutput: async (text) => text };
-  const gate = withAutopayAccount(inner, { repository: autopayRepository, enabled: true, now: () => now });
-  const u = await armedUser('lena');
-  const scope = { userId: u.actor.userId, chatSessionId: 'chat-1', executionMode: 'autopay' as const, autopaySessionRef: u.session().id };
-  const modelAccount = { type: 'eoa', address: `0x${'55'.repeat(20)}` };
-  const on = await gate.resolveArgs({ chainId: CHAIN, account: modelAccount, steps: [] }, scope);
-  assert.ok(on.ok);
-  assert.deepEqual(on.args!['account'], { type: 'eoa', address: u.wallet.address });
-  // No chain named: the one live autopay wallet is used, and the chain filled in.
-  const noChain = await gate.resolveArgs({ account: modelAccount, steps: [] }, scope);
-  assert.ok(noChain.ok);
-  assert.equal(noChain.args!['chainId'], CHAIN);
-  // Not a proposal (no steps): untouched.
-  const other = await gate.resolveArgs({ chainId: CHAIN, account: modelAccount }, scope);
-  assert.ok(other.ok);
-  assert.deepEqual(other.args!['account'], modelAccount);
-  u.service.disable(u.actor, CHAIN);
-  const off = await gate.resolveArgs({ chainId: CHAIN, account: modelAccount, steps: [] }, scope);
-  assert.equal(off.ok, false);
-  const manual = await gate.resolveArgs({ chainId: CHAIN, account: modelAccount, steps: [] }, {userId:u.actor.userId,chatSessionId:'chat-1'});
-  assert.ok(manual.ok);
-  assert.deepEqual(manual.args!['account'],modelAccount);
 });

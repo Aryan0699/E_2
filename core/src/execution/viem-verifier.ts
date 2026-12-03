@@ -30,6 +30,12 @@ export interface ViemVerifierOptions {
   readonly receiptTimeoutMs: number;
   readonly pollingIntervalMs?: number;
   readonly logger?: Logger;
+  /**
+   * The transaction actually expected on chain for this step, when it differs from the ticket's request. Autopay
+   * tickets are checked as "vault → recipient" but sent as "executor → vault.executeAutopay(...)"; this maps one to the
+   * other so the mined transaction is still compared field by field. Undefined = the request itself.
+   */
+  readonly expected?: (input: VerifyInput) => TransactionRequest | undefined;
 }
 
 /**
@@ -47,7 +53,15 @@ export function createViemExecutionVerifier(options: ViemVerifierOptions): Execu
   const log = options.logger ?? getLogger().child({ module: 'viem-verifier' });
   return {
     async verify(input: VerifyInput): Promise<Verification> {
-      const { request, txHash, afterBlock } = input;
+      const { txHash, afterBlock } = input;
+      const owner = input.request.from;
+      let request: TransactionRequest;
+      try {
+        request = options.expected?.(input) ?? input.request;
+      } catch (err) {
+        log.warn({ reason: 'expected_unavailable', err }, 'verification could not map the request');
+        return { kind: 'unavailable', reason: 'rpc_error' };
+      }
       const client = options.clientFor(request.chainId);
       if (!client) return { kind: 'unavailable', reason: 'no_rpc_for_chain' };
 
@@ -97,7 +111,7 @@ export function createViemExecutionVerifier(options: ViemVerifierOptions): Execu
       const field = firstMismatch(transaction, request);
       if (field) return { kind: 'mismatch', field, ...mined };
       if (receipt.status !== 'success') return { kind: 'reverted', ...mined };
-      return { kind: 'confirmed', ...mined, tokenSpending: receiptTokenSpending(receipt, request.from) };
+      return { kind: 'confirmed', ...mined, tokenSpending: receiptTokenSpending(receipt, owner) };
     },
   };
 }
@@ -128,9 +142,10 @@ export function createConfiguredExecutionVerifier(config: {
   readonly confirmations: number;
   readonly receiptTimeoutMs: number;
   readonly rpcTimeoutMs: number;
-}): ExecutionVerifier {
+}, expected?: ViemVerifierOptions['expected']): ExecutionVerifier {
   const clients = new Map<number, VerifierChainClient>();
   return createViemExecutionVerifier({
+    ...(expected ? { expected } : {}),
     confirmations: config.confirmations,
     receiptTimeoutMs: config.receiptTimeoutMs,
     clientFor: (chainId) => {

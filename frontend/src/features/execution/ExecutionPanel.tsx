@@ -313,7 +313,7 @@ export function ExecutionPanel({
       )}
 
       {!!ticket.warnings?.length && <ul className="notice warn">{ticket.warnings.map((warning, index) => <li key={index}>{warning}</li>)}</ul>}
-      {ticket.executionMode === 'autopay' && !final && <Notice>Autopay is handling this request within your configured limits.</Notice>}
+      {ticket.executionMode === 'autopay' && !final && <Notice>Autopay is paying this from your vault, within its on-chain limits.</Notice>}
 
       {ticket.reasonCode && <Notice tone={ticket.status === 'succeeded' ? undefined : 'warn'}>{reasonText(ticket.reasonCode)}</Notice>}
       {update.notice && <Notice tone="warn">{reasonText(update.notice.code)}</Notice>}

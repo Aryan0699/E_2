@@ -14,6 +14,8 @@ import { parseUserConfigurables } from '../../../src/policy/index.js';
 import type { ChatHost } from '../../../src/chat/agent-runtime.js';
 import { CONTEXT, Harness, RESOLVED, UNRESOLVED, partialFixture } from '../orchestrator/fakes.js';
 import { StaticKeyProvider, testConfig, testLogger } from '../../helpers.js';
+import { AutopayCrypto, StaticMasterKey, autopayRepository } from '../../../src/autopay/index.js';
+import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 
 let dir: string;
 before(() => {
@@ -57,8 +59,17 @@ test('publishes the reviewed stored batch once without another simulation; no ti
   assert.equal(queryOne<{ n: number }>('SELECT count(*) AS n FROM execution_trxn_reference WHERE execution_id = ?', [sim])?.n, 3);
 });
 
-test('reviewed tickets retain the explicit execution mode and authorized session from simulation', async () => {
+test('reviewed tickets retain the explicit execution mode and the vault reference from simulation', async () => {
+  // Autopay v2: the request pays from the user's own vault, so the intent account must be that registered vault.
   const sessionRef = 'ab'.repeat(32);
+  const crypto = new AutopayCrypto(new StaticMasterKey(Buffer.alloc(32, 3)));
+  const executor = privateKeyToAccount(generatePrivateKey()).address.toLowerCase();
+  autopayRepository.insertPendingVault({ id: sessionRef, userId: CONTEXT.userId, chainId: RESOLVED.chainId,
+    ownerAddress: `0x${'0a'.repeat(20)}`, executorAddress: executor,
+    key: crypto.sealExecutorKey(Buffer.alloc(32, 1), { recordId: sessionRef, userId: CONTEXT.userId, address: executor, chainId: RESOLVED.chainId }),
+    now: Date.now() });
+  autopayRepository.activateVault({ id: sessionRef, vaultAddress: RESOLVED.account.address, deployTxHash: null,
+    soft: { paused: false, expiry: 2_000_000_000, minInterval: 0, recipients: [], tokens: [] }, now: Date.now() });
   const optedIn = fixture({ executionMode: 'autopay', autopaySessionRef: sessionRef });
   const { id, sim } = await optedIn.prepare();
   optedIn.workflow.reviewed(id, approve);
@@ -80,6 +91,9 @@ test('reviewed tickets retain the explicit execution mode and authorized session
   execute("UPDATE simulation_results SET final_json = json_set(final_json, '$.autopay.sessionId', ?) WHERE id = ?", ['cd'.repeat(32), changed.sim]);
   assert.throws(() => tampered.workflow.execute(changed.id), /matching stored simulation/);
   assert.equal(getExecutionTicket(changed.sim), undefined);
+  // The fixture vault reuses the harness wallet address (impossible on chain: a vault is a contract); drop it so later
+  // tests see that wallet's own policy again.
+  autopayRepository.archiveVault(sessionRef, Date.now());
 });
 
 test('dry-run review, stop and a construction mismatch cannot publish a ticket', async () => {

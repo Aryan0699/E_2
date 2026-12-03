@@ -338,6 +338,8 @@ export class ExecutionService {
         request,
         txHash: step.txHash as `0x${string}`,
         afterBlock: BigInt(ticket.simulatedBlock),
+        ticketId: ticket.id,
+        executionMode: ticket.executionMode ?? 'wallet',
       });
     } catch {
       verification = { kind: 'unavailable', reason: 'rpc_error' };
