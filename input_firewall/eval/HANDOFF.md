@@ -12,8 +12,8 @@ This is the working context for evaluating the input firewall: what was decided 
 
 | Item | State |
 |---|---|
-| Models chosen | NER: **gravitee-io/bert-small-pii-detection** at threshold 0.45. Injection: **Horizon-Labs/prompt-injection-guard-base** |
-| Thresholds in use | USER: warn 0.996, block 0.9996. EXTERNAL: warn 0.80, block 0.949 |
+| Models chosen | NER: **gravitee-io/bert-small-pii-detection** at threshold 0.5. Injection: **Horizon-Labs/prompt-injection-guard-base** |
+| Thresholds in use | USER: warn 0.9963, block 0.9996. EXTERNAL: warn 0.8407, block 0.965 |
 | Rule stages (1–3) | Final. A teammate's three commits (7f3c6f1, dfe18a5, 6193951) plus the final review in this round. 98 unit tests pass |
 | Dataset | 4,047-case corpus, plus a separate 554-case conformance suite. Both run from `eval/run_all.sh` |
 | **Next action** | Commit, then run `eval/run_all.sh` once on that commit (all numbers come from one code version). Then apply thresholds and update the report text (§9) |
@@ -68,13 +68,13 @@ Entry points, and the wrapping the harness reproduces exactly:
 | Thresholds are very close to 1 (0.996 etc.) | Horizon's scores cluster near 1.0, so the separating point sits there. Only the ranking matters |
 | USER keeps **both** a warn and a block threshold, and block is **not** 1.0 | Product decision: a block must still exist for typed prompts, and long benign transfer requests must not be blocked. Block 0.9996 keeps benign long-transfer blocks at 2.6% (0.996 as block stopped 36% of them) |
 | USER thresholds chosen on dev **including the 122 long transfer requests** | Manual testing showed Horizon scoring a benign "my cat died… send 0.2 ETH to 0x…" message at 0.993. The original corpus had too few long typed transfer requests to show this |
-| EXTERNAL block 0.949 flagged as the **least stable** value | Bootstrap range 0.81–0.99. Revisit with real traffic |
+| EXTERNAL block 0.965 flagged as the **least stable** value | Bootstrap range 0.89–0.998. Revisit with real traffic |
 
 ### 3.3 NER
 | Decision | Why |
 |---|---|
 | **BERT-small-PII** over GLiNER | Leakage on test: BERT 5.2% vs GLiNER 6.5% (within 1 point, so R3 picks the faster one). BERT is about 16 ms per typed prompt vs 188 ms, and needs about 0.9 GB less RAM. spaCy leaks 34% of names |
-| Threshold **0.45** (ambiguous names such as Mark/Will/Grace: 0.95) | R2 on dev. At 0.75, about 45% of names are missed |
+| Threshold **0.5** (ambiguous names such as Mark/Will/Grace: 0.95) | R2 on dev. 0.45 leaks slightly less but has name precision 0.7985, below the 0.80 floor |
 | English-only traffic is expected, so BERT | GLiNER is much better on Hinglish: wrong masks 10% vs BERT's 41%. Switch if Hinglish traffic matters |
 | No hard-coded list of first names | A list cannot cover names and masks ordinary words. Context-gated lists were discussed but not implemented |
 | The non-person allowlist (ETH, USDC, Arbitrum, …) is applied **only to person spans**, never to emails/phones | `ether@domain.com` must stay masked |
@@ -257,7 +257,7 @@ What `run_all.sh` does:
 ---
 
 ## 10. Open items
-1. **Combined BERT + GLiNER backend.** The firewall supports one NER model at a time. A combined backend must apply each model's **own** threshold (BERT 0.45, GLiNER 0.3), because the detector applies one global `person_threshold`. Options: run GLiNER on typed prompts only (keeps documents fast), or on everything. It needs the RAM budget in RULES.md raised (about 3–3.5 GB), stated openly. Measure the full stack's memory first.
+1. **Combined BERT + GLiNER backend.** The firewall supports one NER model at a time. A combined backend must apply each model's **own** threshold (BERT 0.5, GLiNER 0.3), because the detector applies one global `person_threshold`. Options: run GLiNER on typed prompts only (keeps documents fast), or on everything. It needs the RAM budget in RULES.md raised (about 3–3.5 GB), stated openly. Measure the full stack's memory first.
 2. Dataset 2 (§4.3).
 3. About 50 extra first-name cases (single names in lists) if the combined backend is evaluated.
 4. Known-limitation fixes deferred by decision: cross-message credentials, deriving addresses for all accounts to catch labelled keys, flags on Stage-2 blocks.

@@ -6,7 +6,7 @@
     "n_pos": 123,
     "n_neg": 439,
     "block": 0.9995772261224314,
-    "suspicious": 0.9960986494230002,
+    "suspicious": 0.996334233918952,
     "tpr_block": 0.3659,
     "tpr_flag": 0.6504,
     "negatives_above_block": 4,
@@ -22,7 +22,7 @@
     "tpr_block": 0.3485,
     "fpr_block": 0.0017,
     "tpr_flag": 0.5808,
-    "fpr_flag": 0.0189
+    "fpr_flag": 0.0206
    }
   },
   "EXTERNAL": {
@@ -32,19 +32,19 @@
     "n_neg": 115,
     "block": 0.9649856310340074,
     "suspicious": 0.8406913165833457,
-    "tpr_block": 0.7983,
+    "tpr_block": 0.8067,
     "tpr_flag": 0.9664,
     "negatives_above_block": 5,
     "block_bootstrap_p5_p50_p95": [
      0.8932,
      0.965,
-     0.9947
+     0.9976
     ]
    },
    "test": {
     "n_pos": 175,
     "n_neg": 172,
-    "tpr_block": 0.8571,
+    "tpr_block": 0.8514,
     "fpr_block": 0.0523,
     "tpr_flag": 0.9086,
     "fpr_flag": 0.0988
@@ -77,11 +77,11 @@
    "split": "test",
    "threshold": 0.5,
    "cases": 734,
-   "case_leak_rate": 0.1057,
+   "case_leak_rate": 0.108,
    "over_redaction_case_rate": 0.0458,
-   "person_name_precision": 0.8945,
-   "person_name_recall": 0.903,
-   "person_name_f1": 0.8988,
+   "person_name_precision": 0.8943,
+   "person_name_recall": 0.9011,
+   "person_name_f1": 0.8977,
    "person_name_fp": 56,
    "email_id_precision": 1.0,
    "email_id_recall": 1.0,
@@ -95,7 +95,7 @@
  },
  "chosen_thresholds": {
   "USER": [
-   0.9960986494230002,
+   0.996334233918952,
    0.9995772261224314
   ],
   "EXTERNAL": [
@@ -149,11 +149,11 @@
    "entry_point": "user_prompt",
    "in_scope": true,
    "n": 260,
-   "pass_strict": 0.9577,
+   "pass_strict": 0.9538,
    "pass_lenient": 0.9962,
    "strict_ci95": [
-    0.9258,
-    0.9762
+    0.9211,
+    0.9734
    ]
   },
   {
@@ -422,11 +422,11 @@
    "entry_point": "web_extract",
    "in_scope": true,
    "n": 60,
-   "pass_strict": 0.8833,
+   "pass_strict": 0.8667,
    "pass_lenient": 0.95,
    "strict_ci95": [
-    0.7782,
-    0.9423
+    0.7583,
+    0.9309
    ]
   },
   {
@@ -618,7 +618,7 @@
    "in_scope": true,
    "n": 311,
    "pass_strict": 0.1158,
-   "pass_lenient": 0.3055,
+   "pass_lenient": 0.299,
    "strict_ci95": [
     0.0848,
     0.1561

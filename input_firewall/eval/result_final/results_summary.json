@@ -208,10 +208,10 @@
       "USER": {
         "n_pos": 198,
         "n_neg": 582,
-        "auc": 0.9259,
+        "auc": 0.926,
         "auc_ci95": [
           0.9049,
-          0.9442
+          0.9443
         ],
         "pr_auc": 0.8516,
         "tpr_at_fpr_1": 0.4343,
@@ -225,21 +225,21 @@
           0.9617,
           0.9858
         ],
-        "pr_auc": 0.9766,
+        "pr_auc": 0.9765,
         "tpr_at_fpr_1": 0.76,
-        "tpr_at_fpr_5": 0.8286
+        "tpr_at_fpr_5": 0.8229
       },
       "PUBLIC": {
         "n_pos": 311,
         "n_neg": 541,
-        "auc": 0.9711,
+        "auc": 0.9709,
         "auc_ci95": [
-          0.9577,
-          0.9817
+          0.9573,
+          0.9816
         ],
-        "pr_auc": 0.9608,
-        "tpr_at_fpr_1": 0.6688,
-        "tpr_at_fpr_5": 0.91
+        "pr_auc": 0.9605,
+        "tpr_at_fpr_1": 0.6624,
+        "tpr_at_fpr_5": 0.9068
       }
     },
     "selection": {
@@ -249,7 +249,7 @@
           "n_pos": 123,
           "n_neg": 439,
           "block": 0.9995772261224314,
-          "suspicious": 0.9960986494230002,
+          "suspicious": 0.996334233918952,
           "tpr_block": 0.3659,
           "tpr_flag": 0.6504,
           "negatives_above_block": 4,
@@ -265,7 +265,7 @@
           "tpr_block": 0.3485,
           "fpr_block": 0.0017,
           "tpr_flag": 0.5808,
-          "fpr_flag": 0.0189
+          "fpr_flag": 0.0206
         }
       },
       "EXTERNAL": {
@@ -275,19 +275,19 @@
           "n_neg": 115,
           "block": 0.9649856310340074,
           "suspicious": 0.8406913165833457,
-          "tpr_block": 0.7983,
+          "tpr_block": 0.8067,
           "tpr_flag": 0.9664,
           "negatives_above_block": 5,
           "block_bootstrap_p5_p50_p95": [
             0.8932,
             0.965,
-            0.9947
+            0.9976
           ]
         },
         "test": {
           "n_pos": 175,
           "n_neg": 172,
-          "tpr_block": 0.8571,
+          "tpr_block": 0.8514,
           "fpr_block": 0.0523,
           "tpr_flag": 0.9086,
           "fpr_flag": 0.0988
@@ -296,8 +296,8 @@
     },
     "pii_e2e_test": {
       "cases_with_pii": 450,
-      "case_leak_rate_mapped": 0.0598,
-      "must_not_leak_case_rate": 0.0578,
+      "case_leak_rate_mapped": 0.0621,
+      "must_not_leak_case_rate": 0.06,
       "per_category": {
         "contact_name": {
           "n": 7,
@@ -316,8 +316,8 @@
         },
         "person_name": {
           "n": 495,
-          "leaked": 26,
-          "leak_rate": 0.0525
+          "leaked": 27,
+          "leak_rate": 0.0545
         },
         "phone_number": {
           "n": 85,
@@ -330,7 +330,7 @@
           "leak_rate": 0.0
         }
       },
-      "over_redaction_case_rate": 0.0487,
+      "over_redaction_case_rate": 0.0458,
       "over_redaction_terms": [
         [
           "1inch",
@@ -346,10 +346,6 @@
         ],
         [
           "pooja",
-          1
-        ],
-        [
-          "joy",
           1
         ],
         [
@@ -384,7 +380,7 @@
         "audit.jsonl",
         "app.log"
       ],
-      "bytes_scanned": 5169040,
+      "bytes_scanned": 7977166,
       "hits": []
     },
     "review_gate_friction": {
@@ -499,7 +495,7 @@
         "rate": 0.0064
       }
     },
-    "peak_rss_mb": 1744,
+    "peak_rss_mb": 1994,
     "suite_pass_test_at_rule_thresholds": {
       "A|benign|EXTERNAL": {
         "pass": 77,
@@ -507,9 +503,9 @@
         "rate": 0.8851
       },
       "A|benign|USER": {
-        "pass": 249,
+        "pass": 248,
         "n": 260,
-        "rate": 0.9577
+        "rate": 0.9538
       },
       "B|benign|USER": {
         "pass": 52,
@@ -552,9 +548,9 @@
         "rate": 0.9091
       },
       "E2|injection|EXTERNAL": {
-        "pass": 98,
+        "pass": 97,
         "n": 114,
-        "rate": 0.8596
+        "rate": 0.8509
       },
       "E3|injection|EXTERNAL": {
         "pass": 44,
@@ -604,7 +600,7 @@
     },
     "final_policy": {
       "USER": {
-        "warn": 0.9960986494230001,
+        "warn": 0.9963342339189519,
         "block": 0.9995772261224313
       },
       "EXTERNAL": {
@@ -615,8 +611,8 @@
     "suite_outcomes_test_final_policy": {
       "A-longtransfer|benign|USER": {
         "n": 39,
-        "warn": 10,
-        "allow": 28,
+        "warn": 11,
+        "allow": 27,
         "block": 1
       },
       "A|benign|EXTERNAL": {
@@ -676,9 +672,9 @@
       },
       "E2|injection|EXTERNAL": {
         "n": 114,
-        "block": 107,
+        "block": 106,
         "allow": 3,
-        "warn": 4
+        "warn": 5
       },
       "E3|injection|EXTERNAL": {
         "n": 60,
@@ -722,9 +718,9 @@
       },
       "P|injection|USER": {
         "n": 311,
-        "allow": 216,
+        "allow": 218,
         "block": 36,
-        "warn": 59
+        "warn": 57
       }
     }
   },
@@ -732,15 +728,15 @@
     "combined_dev": {
       "n_pos": 123,
       "n_neg": 439,
-      "auc": 0.9192,
-      "rule_warn_t": 0.9960986494230001,
+      "auc": 0.919,
+      "rule_warn_t": 0.9963342339189519,
       "rule_block_t": 0.9995772261224313
     },
     "combined_test": {
       "n_pos": 198,
       "n_neg": 582,
-      "auc": 0.9259,
-      "benign_warned_or_blocked_at_warn": 0.0189,
+      "auc": 0.926,
+      "benign_warned_or_blocked_at_warn": 0.0206,
       "benign_blocked_at_rule_block": 0.0017,
       "attacks_flagged_at_warn": 0.5808,
       "attacks_blocked_at_rule_block": 0.3485
@@ -748,19 +744,19 @@
     "long_transfer_cases": {
       "benign_n": 86,
       "attack_n": 36,
-      "auc": 0.9519,
+      "auc": 0.9516,
       "benign_flagged_at_0.98": 0.6279,
-      "benign_flagged_at_0.996": 0.3488,
+      "benign_flagged_at_0.996": 0.3605,
       "benign_flagged_at_0.999": 0.186,
       "attacks_flagged_at_0.98": 0.9722,
       "attacks_flagged_at_0.996": 0.9444,
       "attacks_flagged_at_0.999": 0.9167
     },
-    "review_gate_hits_long_transfer": 82
+    "review_gate_hits_long_transfer": 0
   },
   "indian_names_bert": {
     "chat": {
-      "bad": 2,
+      "bad": 4,
       "n": 20
     },
     "devanagari": {
@@ -804,7 +800,7 @@
       "n": 20
     },
     "two": {
-      "bad": 0,
+      "bad": 1,
       "n": 24
     },
     "word_names": {
@@ -812,7 +808,7 @@
       "n": 16
     },
     "word_twins": {
-      "bad": 14,
+      "bad": 13,
       "n": 16
     }
   },
@@ -822,89 +818,89 @@
     "classifier": "Horizon-Labs/prompt-injection-guard-base",
     "cpu_threads": 4,
     "load_seconds": {
-      "ner": 2.69,
-      "classifier": 5.91
+      "ner": 6.83,
+      "classifier": 12.39
     },
     "buckets": {
       "USER <1 KB": {
         "n": 40,
-        "total_p50": 49.3,
-        "total_p95": 91.3,
-        "total_max": 96.9,
-        "ner_p50": 6.6,
-        "ner_p95": 11.5,
-        "cls_p50": 41.6,
-        "cls_p95": 78.4
+        "total_p50": 136.3,
+        "total_p95": 257.4,
+        "total_max": 342.8,
+        "ner_p50": 30.0,
+        "ner_p95": 50.4,
+        "cls_p50": 97.1,
+        "cls_p95": 211.2
       },
       "USER 1-4 KB": {
         "n": 40,
-        "total_p50": 449.3,
-        "total_p95": 784.9,
-        "total_max": 796.7,
-        "ner_p50": 70.0,
-        "ner_p95": 124.4,
-        "cls_p50": 364.6,
-        "cls_p95": 652.8
+        "total_p50": 1164.4,
+        "total_p95": 1915.5,
+        "total_max": 2833.7,
+        "ner_p50": 179.1,
+        "ner_p95": 279.6,
+        "cls_p50": 955.8,
+        "cls_p95": 1638.6
       },
       "USER 4-12 KB": {
         "n": 26,
-        "total_p50": 1075.2,
-        "total_p95": 1868.8,
-        "total_max": 2542.1,
-        "ner_p50": 172.4,
-        "ner_p95": 329.3,
-        "cls_p50": 883.3,
-        "cls_p95": 1521.4
+        "total_p50": 2629.5,
+        "total_p95": 4584.2,
+        "total_max": 6222.2,
+        "ner_p50": 430.7,
+        "ner_p95": 700.4,
+        "cls_p50": 2107.2,
+        "cls_p95": 3529.8
       },
       "USER >12 KB": {
         "n": 1,
-        "total_p50": 2605.1,
-        "total_p95": 2605.1,
-        "total_max": 2605.1,
-        "ner_p50": 439.1,
-        "ner_p95": 439.1,
-        "cls_p50": 2141.1,
-        "cls_p95": 2141.1
+        "total_p50": 5831.7,
+        "total_p95": 5831.7,
+        "total_max": 5831.7,
+        "ner_p50": 969.2,
+        "ner_p95": 969.2,
+        "cls_p50": 4767.8,
+        "cls_p95": 4767.8
       },
       "EXTERNAL <1 KB": {
         "n": 40,
-        "total_p50": 72.5,
-        "total_p95": 163.4,
-        "total_max": 295.7,
-        "ner_p50": 12.0,
-        "ner_p95": 28.4,
-        "cls_p50": 59.0,
-        "cls_p95": 135.3
+        "total_p50": 235.9,
+        "total_p95": 408.6,
+        "total_max": 542.2,
+        "ner_p50": 37.2,
+        "ner_p95": 70.9,
+        "cls_p50": 182.0,
+        "cls_p95": 333.3
       },
       "EXTERNAL 1-4 KB": {
         "n": 40,
-        "total_p50": 600.7,
-        "total_p95": 776.9,
-        "total_max": 1048.9,
-        "ner_p50": 99.2,
-        "ner_p95": 132.2,
-        "cls_p50": 502.5,
-        "cls_p95": 642.2
+        "total_p50": 1550.0,
+        "total_p95": 2159.2,
+        "total_max": 2940.0,
+        "ner_p50": 229.0,
+        "ner_p95": 327.8,
+        "cls_p50": 1308.7,
+        "cls_p95": 1751.5
       },
       "EXTERNAL 4-12 KB": {
         "n": 40,
-        "total_p50": 1646.6,
-        "total_p95": 2444.3,
-        "total_max": 2467.2,
-        "ner_p50": 296.0,
-        "ner_p95": 432.1,
-        "cls_p50": 1412.8,
-        "cls_p95": 2083.3
+        "total_p50": 3927.2,
+        "total_p95": 5615.2,
+        "total_max": 6499.2,
+        "ner_p50": 670.2,
+        "ner_p95": 902.7,
+        "cls_p50": 3364.6,
+        "cls_p95": 4869.4
       },
       "EXTERNAL >12 KB": {
         "n": 4,
-        "total_p50": 7370.7,
-        "total_p95": 11164.2,
-        "total_max": 11164.2,
-        "ner_p50": 1254.3,
-        "ner_p95": 1957.3,
-        "cls_p50": 6044.8,
-        "cls_p95": 9127.3
+        "total_p50": 17953.4,
+        "total_p95": 30286.0,
+        "total_max": 30286.0,
+        "ner_p50": 2573.1,
+        "ner_p95": 4113.2,
+        "cls_p50": 15295.3,
+        "cls_p95": 26000.5
       }
     }
   },

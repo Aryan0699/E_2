@@ -46,7 +46,7 @@ If Prompt Guard 2 fails, you have not accepted its licence or are not logged in.
 
 ## 3. Configure the app (only if you also run the app)
 
-Copy the firewall section of `core/.env.example` into `core/.env`. It sets Horizon + BERT, the four injection thresholds and NER threshold 0.45.
+Copy the firewall section of `core/.env.example` into `core/.env`. It sets Horizon + BERT, the four injection thresholds and NER threshold 0.5.
 - Do **not** set `INPUT_GUARDRAILS_INJECTION_THRESHOLD`: it overrides all four thresholds.
 - Never commit `core/.env`.
 
@@ -79,10 +79,10 @@ setsid nohup eval/run_all.sh final > eval/results/run_all.log 2>&1 &   # only BE
 ## 5. After the run: check and apply
 
 1. **Finished?** The log ends with `=== all done` and the unit-test line says `OK`.
-2. **NER threshold.** Open `eval/results/nerfix_bert/selection.json` → `ner.threshold` (full run). If it is no longer **0.45**:
+2. **NER threshold.** Open `eval/results/nerfix_bert/selection.json` → `ner.threshold` (full run). If it is no longer **0.5**:
    - update `eval/configs/final_bert_horizon.yaml`, `INPUT_GUARDRAILS_NER_THRESHOLD` in `core/.env(.example)` and `person_threshold` in `input_guardrails/config/settings.py`;
    - then run `eval/run_all.sh final` again (the NER threshold changes what gets masked, so the scores change).
-3. **Injection thresholds.** Open `eval/result_final/results_summary.json` → `final.final_policy`. They are chosen automatically but **never applied automatically**. If they differ from USER warn 0.996 / block 0.9996 and EXTERNAL warn 0.80 / block 0.949:
+3. **Injection thresholds.** Open `eval/result_final/results_summary.json` → `final.final_policy`. They are chosen automatically but **never applied automatically**. If they differ from USER warn 0.9963 / block 0.9996 and EXTERNAL warn 0.8407 / block 0.965:
    - update `core/.env`, `core/.env.example` (`INPUT_GUARDRAILS_INJ_*`) and `DEFAULTS` in `input_guardrails/config/thresholds.py`;
    - rerun the conformance suite (it used the old defaults) and recompile:
      ```bash

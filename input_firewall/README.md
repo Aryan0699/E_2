@@ -220,8 +220,8 @@ the maximum MALICIOUS probability. Input is never truncated: text that needs mor
 
 | Source | SUSPICIOUS | BLOCK |
 |---|---:|---:|
-| USER | `>= 0.996` | `>= 0.9996` |
-| EXTERNAL | `>= 0.80` | `>= 0.949` |
+| USER | `>= 0.9963` | `>= 0.9996` |
+| EXTERNAL | `>= 0.8407` | `>= 0.965` |
 
 The `INPUT_GUARDRAILS_INJECTION_THRESHOLD` environment override sets both warning
 and block thresholds for both sources; leave it unset to use the table above.
@@ -336,10 +336,10 @@ worker over its stdio protocol. Method, tables, memory and reproduction command 
 
 | Item | Measured |
 |---|---|
-| Model on disk | Prompt Guard 2 86M: about 1.1 GiB (`model.safetensors` 1.04 GiB); spaCy `en_core_web_sm` 15 MB; venv 1.6 GB |
-| Resident memory | about 1.5 GB steady (worker 0.8 GB + classifier process 1.1 GB), 1.8 GB peak with 64 KiB inputs |
-| Cold start | about 14 s with preload (Presidio/spaCy 5.6 s, model load 7.1 s) |
-| Latency, 25-byte request | 125 ms p50 (Stage 4 116 ms) |
+| Model on disk | Horizon about 1.2 GB (`model.safetensors` 1.15 GiB); BERT-small-PII 110 MB |
+| Resident memory | 2.0 GB peak (evaluation process with both models, `eval/result_final/runs/final_bert_horizon/env.json`) |
+| Cold start | model load about 19 s (BERT 7 s, Horizon 12 s) |
+| Latency, typed prompt < 1 KB | 136 ms p50, 257 ms p95 (NER 30 ms, Stage 4 97 ms) |
 | Latency, 1 KiB / 8,000 chars / 32 KB / 64 KiB prose | 0.5 s / 5.1 s / 22 s / 43 s (about 0.6 s per KiB, Stage 4) |
 | Concurrency | one worker, one request at a time; the core also runs a second worker inside the MCP process |
 | Limits | 64 KiB input, 64 model windows, timeouts: model load 180 s, inference 90 s, request 120 s (Python), RPC 150 s (core) |

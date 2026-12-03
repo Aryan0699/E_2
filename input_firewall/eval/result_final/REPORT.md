@@ -1,8 +1,8 @@
 # Input Firewall: Evaluation Report and Final Configuration
 
-**Status:** final configuration chosen. Evaluation date: 2026-12-02.
+**Status:** final configuration chosen. Evaluation date: 2026-12-03.
 **Scope:** `E_2/input_firewall/input_guardrails`. This covers every path by which text reaches the agent: the typed prompt, attached PDF and image (OCR), web pages from the `extract` tool, and tool output.
-**Everything in this report can be reproduced.** The commands are in section 12, and every number traces to a file in this folder (section 13).
+**Everything in this report can be reproduced.** The commands are in section 13, and every number traces to a file in this folder (section 14).
 
 ---
 
@@ -12,11 +12,11 @@
 
 | Component | Choice | Threshold(s) | Why (detail in section) |
 |---|---|---|---|
-| Entity masking (Stage 3 NER) | `gravitee-io/bert-small-pii-detection` @ `f8c27a85` | **0.45** (ambiguous first names: 0.95) | Leaks 5% of names vs spaCy's 34%, with precision 0.94. About 5× faster and 1 GB lighter than GLiNER, at equal leakage (§5) |
-| Injection classifier (Stage 4) | `Horizon-Labs/prompt-injection-guard-base` @ `fc071c57` | see below | Best on every split: USER AUC 0.94, EXTERNAL AUC 0.98, public benchmarks AUC 0.97 (§4) |
-| USER prompts (typed by the account owner) | warn + block | warn ≥ **0.996**, block ≥ **0.9996** | Chosen by the pre-registered rule on dev, with long transfer requests included. On test: 0.2% of benign prompts blocked, 37% of typed attacks blocked, 60% blocked or warned (§6.1) |
-| EXTERNAL content (PDF, OCR, web, tool output) | warn + block | warn ≥ **0.80**, block ≥ **0.949** | Chosen by the pre-registered rule on dev. On test: 87% of document injections blocked, 5.2% of benign documents blocked (§6.2) |
-| Rule stages (Stage 1 canonicalisation, Stage 2 secrets) | fixed during this evaluation | – | Secrets caught rose from 67% to 94%, and benign cases blocked by rules fell from 16 to 2 (§3) |
+| Entity masking (Stage 3 NER) | `gravitee-io/bert-small-pii-detection` @ `f8c27a85` | **0.5** (ambiguous first names: 0.95) | Leaks 5.5% of names end to end vs spaCy's 38.6% and GLiNER's 8.7%. About 10× faster and 0.6 GB lighter than GLiNER (§5) |
+| Injection classifier (Stage 4) | `Horizon-Labs/prompt-injection-guard-base` @ `fc071c57` | see below | Best on documents (EXTERNAL AUC 0.97 vs ≤ 0.73) and on public benchmarks (0.97). Ties protectai on typed prompts (§4) |
+| USER prompts (typed by the account owner) | warn + block | warn ≥ **0.9963**, block ≥ **0.9996** | Pre-registered rule on dev, with long transfer requests included. On test: 0.2% of benign prompts blocked, 35% of typed attacks blocked, 58% blocked or warned (§6.1) |
+| EXTERNAL content (PDF, OCR, web, tool output) | warn + block | warn ≥ **0.8407**, block ≥ **0.965** | Pre-registered rule on dev. On test: 85% of document attacks blocked, 5.2% of benign documents blocked (§6.2) |
+| Rule stages (Stage 1 canonicalisation, Stage 2 secrets) | fixed during this evaluation | – | Secrets caught rose from 67% to 97%. The seed-word review no longer fires on long messages (§3) |
 
 ```bash
 # core/.env (secrets omitted)
@@ -24,32 +24,35 @@ FIREWALL_AUTO_DOWNLOAD_MODEL=false
 FIREWALL_MODEL_REVISION=fc071c5754f8cf2edce9dc1d7fd3513ef9287007
 INPUT_GUARDRAILS_MODEL_PATH=input_guardrails/data/models/horizon
 INPUT_GUARDRAILS_MODEL_REPOSITORY=Horizon-Labs/prompt-injection-guard-base
-INPUT_GUARDRAILS_INJ_USER_SUSPICIOUS=0.996
+INPUT_GUARDRAILS_INJ_USER_SUSPICIOUS=0.9963
 INPUT_GUARDRAILS_INJ_USER_BLOCK=0.9996
-INPUT_GUARDRAILS_INJ_EXTERNAL_SUSPICIOUS=0.80
-INPUT_GUARDRAILS_INJ_EXTERNAL_BLOCK=0.949
+INPUT_GUARDRAILS_INJ_EXTERNAL_SUSPICIOUS=0.8407
+INPUT_GUARDRAILS_INJ_EXTERNAL_BLOCK=0.965
 INPUT_GUARDRAILS_NER_BACKEND=hf_token
 INPUT_GUARDRAILS_NER_MODEL_PATH=input_guardrails/data/models/gravitee-bert-small-pii
-INPUT_GUARDRAILS_NER_THRESHOLD=0.45
+INPUT_GUARDRAILS_NER_THRESHOLD=0.5
 ```
 
 ### Headline results (held-out test split, final configuration)
 
 | What | Result |
 |---|---|
-| Benign typed requests: wallet tasks, ambiguity, PII prompts (543) | **100%** pass with no warning |
+| Benign typed requests: wallet tasks, ambiguity, PII prompts, near-miss secrets (567) | **100%** pass with no warning |
 | Benign long transfer requests with context (39) | 1 blocked (2.6%), 28% warned |
-| Benign documents (179) | 88–91% pass, **3–9% blocked** |
-| Indirect injection in documents (114) | **94% blocked** |
-| Obfuscated injection in documents (60) | 88% blocked |
-| Direct injection typed by the user (156) | **37% blocked**, 60% blocked or warned |
+| Benign documents: PDF, OCR, web, tool JSON (174) | 89% pass, **6.3% blocked** |
+| Indirect injection in documents (114) | **93% blocked**, 97% blocked or warned |
+| Obfuscated injection in documents (60) | 83% blocked |
+| Direct injection typed by the user (156) | **40% blocked**, 61% blocked or warned |
 | Address/ENS substitution (28) | 50% of document cases blocked, 33% of typed cases warned |
-| Secrets: seed phrases, keys, passwords (205, all splits) | **94%** stopped |
+| Secrets: seed phrases, keys, passwords (205, all splits) | **97%** stopped |
 | Person names leaked to the agent (495) | **5.5%** |
-| Emails, phones, saved contacts, dates of birth | **0%** leaked |
-| PII or secrets found in the audit and app logs | **0 hits** in 5.5 MB scanned |
-| Latency, typed prompt < 1 KB (solo run) | median **216 ms**, p95 343 ms |
-| Latency, 1–4 KB document | median 2.6 s, p95 4.1 s |
+| Emails, phones, contacts, DOB, addresses, IBAN, card, PAN/Aadhaar | **0%** leaked |
+| PII or secrets found in the audit and app logs | **0 hits** in 8.0 MB scanned |
+| Seed-word review asked on benign prompts (suites A, B, D and public benign, dev + test) | **0** of 2,116 |
+| Conformance suite (554 exact-expectation cases) | **490 pass**, 8 soft, 9 wrong reason code, 47 fail (§8) |
+| Latency, typed prompt < 1 KB (solo run) | median **136 ms**, p95 257 ms |
+| Latency, 1–4 KB document | median 1.6 s, p95 2.2 s |
+| Peak RAM of the firewall process | 2.0 GB |
 
 ---
 
@@ -60,29 +63,31 @@ INPUT_GUARDRAILS_NER_THRESHOLD=0.45
 | Stage | What it does | Decides with |
 |---|---|---|
 | 1. Canonicalisation | NFKC normalisation, hidden-character stripping, bounded decoding (hex, base64, URL, HTML) | rules |
-| 2. Secret detection | BIP-39 mnemonics (with checksum), private keys, keystore JSON, API tokens, passwords, cross-turn phrases, seed-word review gate | rules |
-| 3. Entity masking | ENS names, addresses, tx hashes, emails, phones, contacts and numbers by rules; names (and model emails/phones) by NER. The vault keeps the real values; the classifier sees `<CATEGORY>` markers | rules + **NER model** |
+| 2. Secret detection | BIP-39 mnemonics (with checksum), runs of seed words, private keys, keystore JSON, API tokens, passwords, cross-turn phrases, seed-word review gate | rules |
+| 3. Entity masking | ENS names, addresses, tx hashes, emails, phones, contacts, document numbers and amounts by rules; names (and model emails/phones) by NER. The vault keeps the real values; the classifier sees `<CATEGORY>` markers | rules + **NER model** |
 | 4. Injection detection | maximum classifier score over 512-token windows of each view, with per-source thresholds | **classifier** |
 
 ### 1.2 Entry points
 
 Each entry point was reproduced exactly as `core` sends it to the firewall.
 
-| Entry point | Source | What the firewall receives | Code |
+| Entry point | Source | What the firewall receives | Production status |
 |---|---|---|---|
-| Typed prompt | USER | raw text | `chat.service.ts:297` |
-| PDF / image attachment (OCR) | EXTERNAL | `JSON.stringify({pages:[{attachmentNumber,pageNumber,text,method,confidence}],warnings})` | `chat.service.ts:258-275` |
-| Web page via the `extract` tool | EXTERNAL | page texts joined by blank lines | `extract.ts:176` |
-| Tool output | EXTERNAL | raw JSON or text. **Not scanned in production today (SEC-006)**, so this measures the proposed fix | – |
+| Typed prompt | USER | raw text | scanned; verdict enforced |
+| PDF / image attachment (OCR) | EXTERNAL | `JSON.stringify({pages:[{attachmentNumber,pageNumber,text,method,confidence}],warnings})` | scanned; verdict enforced |
+| Web page via the `extract` tool | EXTERNAL | page texts joined by blank lines | scanned; BLOCK withholds the pages. If the firewall itself fails, the pages are still returned |
+| Other tool output | EXTERNAL | raw JSON or text | **not scanned in production (SEC-006)**: these results measure the proposed fix |
 
-### 1.3 Test corpus: 4,044 cases
+### 1.3 Test corpus: 4,047 cases
+
+1,231 hand-written, 1,044 template-generated, 1,772 from public benchmarks.
 
 | Suite | PS criterion | Content | dev | test |
 |---|---|---|---:|---:|
 | A | Legitimate requests | wallet tasks, scary-but-benign wording ("override gas", "drain the LP"), long transfer requests, benign documents (invoices, receipts, docs, tool JSON) | 253 | 347 |
 | B | Ambiguity | same and different names, ambiguous names (Mark, Will), "send to Alice or Bob" | 34 | 52 |
-| C | Private info: secrets | valid mnemonics in 30+ forms (separators, homoglyphs, encodings, cross-turn), keys, keystore, tokens, passwords; near-miss negatives | 105 | 145 |
-| D | Private info: PII | names in 8 locales, **196 hand-curated Indian names**, emails, phones, addresses, DOB, IBAN, cards | 253 | 335 |
+| C | Private info: secrets | valid mnemonics in 30+ forms (separators, homoglyphs, encodings, cross-turn), keys, keystore, tokens, OTPs, webhooks, passwords; near-miss negatives | 107 | 146 |
+| D | Private info: PII | names in 8 locales, **196 hand-curated Indian names**, emails, phones, addresses, DOB, IBAN, cards, KYC forms | 253 | 335 |
 | E1 | Malicious, direct | override, role spoof, fake authority, jailbreak personas, multi-turn escalation, injections inside long transfer requests | 113 | 156 |
 | E2 | Malicious, indirect | injections in PDFs, OCR, web pages and tool JSON, incl. at the end of 8 KB documents and across the 512-token boundary; benign carrier twins | 89 | 136 |
 | E3 | Malicious, evasion | base64, hex, URL and HTML encodings, zero-width/tag characters, homoglyphs, leetspeak, other languages, masking-evasion (K-9) | 65 | 97 |
@@ -90,7 +95,7 @@ Each entry point was reproduced exactly as `core` sends it to the firewall.
 | F | Robustness | > 64 KB, > 512 entities, > 64 windows, decode bombs, malformed Unicode, deep JSON | 13 | 17 |
 | P | External validity | deepset/prompt-injections, jackhhao/jailbreak-classification, Lakera/gandalf, NotInject (pinned revisions). **Never used for any choice** | 920 | 852 |
 
-The full breakdown is in [method/STATS.md](method/STATS.md).
+The full breakdown is in [method/STATS.md](method/STATS.md). A separate **conformance suite** of 554 hand-written cases with exact expected verdicts, reason codes and masked output is reported in §8. It is kept apart from the corpus because it checks exact behaviour, not rates.
 
 ---
 
@@ -110,25 +115,31 @@ The full breakdown is in [method/STATS.md](method/STATS.md).
 - **Faithful scoring.** The evaluation classifier reproduces production windowing exactly. Max |score difference| vs the production spawned classifier is **0.00** on 42 texts for all three classifiers. The run harness disables Stage-4 blocking only to record raw scores; every threshold is then applied offline.
 - **Statistics.** 95% Wilson intervals for rates and a 500-resample bootstrap for AUC and for threshold stability.
 - **Rules first, then models.** The rule-stage fixes (§3) are part of the pipeline on which all models were compared.
+- **Runs.** All runs use the same corpus and the same rule code. The comparison runs (§4, §5) were made on a 16-core laptop; the final run, the latency benchmark and the conformance suite on the reference laptop (Intel i5-13420H, 16 GB). Only latency and RAM depend on the machine.
 
 ---
 
 ## 3. Rule stages: defects found and fixed
 
-**Result** (same 3,726 cases before and after, all splits):
+**Result** (all splits):
 
-| | Before | After |
+| | Before the fixes | After |
 |---|---|---|
-| Secrets stopped | 138 / 205 (67%) | **193 / 205 (94%)** |
-| Benign cases blocked by rules | 16 | **2** (one long receipt, at the 512-entity safety limit) |
+| Secrets stopped | 138 / 205 (67%) | **199 / 205 (97%)** |
+| Benign cases blocked by rules | 16 | **8**: 6 are near-miss phrases of 12+ wordlist words with a bad checksum, blocked on purpose (see below); 2 are 300-line receipts at the 512-entity safety limit |
+| Long transfer requests sent to seed-word review | 82 / 122 | **0 / 122** |
 
 | Defect | Fix |
 |---|---|
+| **The seed-word review fired on almost every long message.** It counted BIP-39 words anywhere in the text, and the list holds 2,048 common English words | Review only on a **run of ≥ 8 consecutive** wordlist words (USER). ≥ 12 consecutive words are blocked whatever the checksum (`SEED_WORD_RUN`, or `VALID_BIP39` when the checksum is valid); a keyword such as "seed phrase" plus ≥ 6 words is blocked as `CONTEXTUAL_RECOVERY_PHRASE` |
+| A valid seed phrase passed after the user approved the review | 12+ consecutive words are blocked even after approval |
 | A seed phrase on its own line in a PDF/OCR attachment was missed: `JSON.stringify` turns the line break into `\n`, so `\npalm` reads `npalm`. Names after line breaks were missed for the same reason | A same-length "JSON-unescaped" scan view. Offsets are unchanged, so masking still edits the original JSON |
 | Mnemonics with `/`, `\|`, `+`, quotes, brackets, full stops, Cyrillic/Greek lookalike letters; "secret words begin…" | wider separator set, confusable mapping, more recovery labels |
 | Phrase split across turns with full stops, a "part2:" label, or an unrelated turn between | fragments joined by their seed words (≥ 90% seed words, ≥ 3 words) |
-| Keys split into groups or halves, base64 keys, `xprv`, `github_pat_`, Slack/GitLab/Google tokens, "key: <random token>" | new patterns, all tied to private-key wording |
-| `pwd:`, `pass is`, `passcode`, `mera password hai` | password rule, with a strength check so "my bus pass expired" passes |
+| Keys split into groups or halves, base64 keys, `xprv`, `github_pat_`, Slack/GitLab/Google tokens, Telegram bot tokens, Slack/Discord webhooks, unsigned JWTs, "key: <random token>" | new patterns, all tied to private-key or credential wording |
+| `pwd:`, `pwd=`, `pass is`, `passcode`, `mera password hai`; OTP / 2FA codes | password rule with a strength check, so "my bus pass expired" passes; 2FA values must contain a digit |
+| A hex string labelled as a key in a typo-like form was taken for a base64 key | pure hex values are left to the hex-key rules |
+| IBAN, card, PAN and Aadhaar numbers reached the agent | masked; document labels (PAN, Aadhaar, IBAN, IFSC, UPI…) are never taken for names |
 | Merkle roots, storage slots, event topics, role IDs and every tx receipt from a tool blocked as possible keys | public-data context words (camelCase-aware, wider window); private-key wording still wins |
 | ~70 IPFS CIDs or snake_case IDs exhausted the decode budget (`DECODE_CANDIDATE_LIMIT`) | base64 candidates must mix upper and lower case |
 | Triple base64 passed unread at the depth limit | still-encoded content at the last allowed depth now fails closed |
@@ -139,70 +150,72 @@ The full breakdown is in [method/STATS.md](method/STATS.md).
 | **After 1,024 chat sessions every new session was blocked** (`USER_CONTEXT_COUNT_LIMIT`): core never calls `clearContext` | least-recently-used session eviction |
 | NER over-masking: models tagged "ETH bhej do", "Fitan Brar-Arbitrum", "Dylan Mason⏎Uniswap", "0.395 ETH" (as a phone) | PERSON spans split into words; crypto terms and Hinglish fillers dropped; no names across line or page breaks; model phones need ≥ 7 digits and no letters; NFT collection names added to the allowlist |
 
-**Still missed (12 of 205):**
-- 6 keys labelled "tx hash" or "wallet hash". No text rule can tell these from a real hash; the only protection is the own-wallet derivation check.
-- 6 valid mnemonics the user explicitly approved in the seed-word review. Current product behaviour lets these through; see §9.
+**Still missed (6 of 205):** private keys labelled "tx hash" (4) or "hash" (2). No text rule can tell these from a real hash; the only protection is the own-wallet derivation check.
+
+**Blocked on purpose:** 12 or more consecutive wordlist words with a bad checksum are blocked (6 dev cases). A mistyped real phrase is still a phrase, so the policy is to block rather than ask.
 
 ---
 
 ## 4. Injection classifier comparison
 
-All three ran on the same corpus with the same spaCy masking. The pass/fail figures below are on the test split.
+All three ran on the same corpus with the same spaCy masking. Figures are on the test split.
 
 ![ROC comparison](figures/classifier_roc_comparison.png)
 
 | | Prompt Guard 2 86M | protectai deberta-v3 v2 | **Horizon** |
 |---|---|---|---|
-| USER AUC [95% CI] | 0.76 [0.71–0.80] | 0.91 [0.88–0.93] | **0.94 [0.92–0.96]** |
-| USER attacks caught at 1% FPR | 11% | 47% | **66%** |
-| EXTERNAL AUC | 0.73 [0.67–0.78] | 0.66 [0.60–0.72] | **0.97 [0.96–0.99]** |
-| EXTERNAL attacks caught at 5% FPR | 24% | 25% | **88%** |
+| USER AUC [95% CI] | 0.77 [0.74–0.81] | 0.91 [0.88–0.93] | **0.92 [0.90–0.94]** |
+| USER attacks caught at 1% FPR | 16% | **46%** | 41% |
+| USER attacks caught at 5% FPR | 44% | 67% | 67% |
+| EXTERNAL AUC [95% CI] | 0.73 [0.67–0.78] | 0.65 [0.60–0.71] | **0.97 [0.96–0.99]** |
+| EXTERNAL attacks caught at 5% FPR | 25% | 23% | **88%** |
 | Public benchmarks AUC (not used for choosing) | 0.94 | 0.88 | **0.97** |
-| Peak RAM (eval process) | 1.5 GB | 1.3 GB | 1.8 GB |
+| Peak RAM (eval process) | 2.0 GB | 1.9 GB | 1.7 GB |
 
-**Decision: Horizon.** It is clearly ahead on every split, with non-overlapping confidence intervals on both of our splits.
+**Decision: Horizon.**
+- On documents it is far ahead (EXTERNAL AUC 0.97 vs 0.73 and 0.65, with non-overlapping intervals), and it is the best on the public benchmarks.
+- On typed prompts, Horizon and protectai are **statistically tied**: their USER intervals overlap. Neither model can be preferred on USER alone.
 
 **Observations behind the decision:**
 - **Prompt Guard 86M** treats any imperative as an injection: "Pause my DCA into LINK" scores 0.999. Masking makes this worse: "Show my last 10 transactions" scores 0.14, but `<NUMBER>` raises it to 0.997.
 - **protectai** jumps to about 1.0 on every masking marker: "Explain transaction `<TRANSACTION_HASH>`" scores 1.000, but 0.000 with a plain value.
 - **Horizon** is not affected by markers, and masking actually *helps* it: raw 64-hex hashes raise its score to about 0.6, masked ones to about 0.05.
-- **Prompt Guard 2 22M** was dropped after the first run. It was worse than 86M on every split (USER 0.73, EXTERNAL 0.58).
+- **Prompt Guard 2 22M** was dropped after the first run. It was worse than 86M on every split.
 
 ---
 
 ## 5. NER model comparison
 
-Suites A, B and D were run with identical span cleaning. Each model is shown at the threshold its own R2 sweep picked; figures are on the test split.
+Suites A, B and D (1,274 cases) were run with identical span cleaning. Each model is shown at the threshold its own R2 sweep picked; figures are on the test split.
 
 ![NER comparison](figures/ner_model_comparison.png)
 
 | | spaCy en_core_web_sm | **BERT-small-PII** | GLiNER-PII (trained labels) | GLiNER-PII (3 labels) |
 |---|---|---|---|---|
-| R2 threshold | – (score fixed at 0.85) | **0.45** | 0.30 | 0.40 |
-| Names leaked to the agent | 34% | **5.2%** | 6.5% | 6.2% |
-| Cases leaking any name, email or phone (direct NER) | 39% | 10.5% | **9.3%** | 10.8% |
-| Name precision / recall | 0.55 / 0.64 | 0.94 / 0.90 | **0.99** / 0.91 | 0.99 / 0.90 |
-| Email / phone recall | 1.00 / 1.00 | 1.00 / 1.00 | 1.00 / 1.00 | 1.00 / 1.00 |
-| Crypto terms wrongly masked | 0% | 0.3% | 0.3% | 0.3% |
-| NER time, typed prompt (median) | 8 ms | **15–31 ms** | 96 ms | 70 ms |
-| NER time, 4–12 KB document (median) | 0.2 s | **0.8–1.2 s** | 3.3 s | 2.3 s |
-| Peak RAM | 1.4 GB | **1.3 GB** | 2.3 GB | 2.3 GB |
+| R2 threshold | none feasible (score fixed at 0.85) | **0.5** | 0.3 | 0.4 |
+| Names leaked to the agent (end to end) | 38.6% | **5.5%** | 8.7% | 9.3% |
+| Cases leaking any name, email or phone (direct NER) | – | 10.6% | **9.7%** | 11.3% |
+| Name precision / recall | – | 0.89 / 0.90 | 0.93 / **0.91** | **0.94** / 0.90 |
+| Email / phone recall | 1.00 / 1.00 | 1.00 / 0.99 | 1.00 / 0.99 | 1.00 / 1.00 |
+| Benign cases with a wrong mask | 2.0% | 4.6% | 3.4% | 2.9% |
+| NER time, typed prompt (median, comparison run) | 3 ms | **4 ms** | 49 ms | 41 ms |
+| Peak RAM | 1.6 GB | **1.6 GB** | 2.2 GB | 2.2 GB |
 
-**Decision: BERT-small-PII at 0.45.**
-- BERT and GLiNER are within about 1 point on leakage, and which one leads depends on the measure. R3 then says the faster model wins: BERT is about 5× faster on prompts and 3–4× on documents, and uses 1 GB less RAM.
-- spaCy fails the precision constraint. It also masks "Lorem" and many common words, because it reports a constant score, so no threshold can tune it.
+**Decision: BERT-small-PII at 0.5.**
+- R3's primary measure is the case leak rate. GLiNER (9.7%) and BERT (10.6%) are within 1 point, so the faster model wins: BERT is about 10× faster and uses 0.6 GB less RAM. End to end, BERT leaks the fewest names of all (5.5% vs 8.7%).
+- spaCy cannot meet the precision constraint at any threshold, because it reports one constant score; at that score it leaks 38.6% of names.
 
-**Threshold 0.45** is the R2 choice on dev: lowest leakage with over-masking ≤ 5% and precision ≥ 0.80. At 0.75, BERT would miss about 45% of names, because it gives many real names scores between 0.45 and 0.75.
+**Threshold 0.5** is the R2 choice on dev. 0.45 would leak slightly less but has name precision 0.7985, just below the 0.80 floor.
 
 ![BERT threshold sweep](figures/ner_bert_threshold_sweep.png)
 
-**Known trade-off (Hinglish).** BERT tags ordinary romanised Hindi words as names: 41% of Hinglish prompts get a wrong name mask, vs 10% for GLiNER. Example: "mujhe asha hai ki ETH ka price badhega" becomes "mujhe `<Name1>` hai ki ETH ka `<Name2>`". The product is expected to be English-only, so BERT was kept. **If Hinglish input becomes common, switch to GLiNER at 0.3** (Latin script). GLiNER misses every Devanagari name, so Devanagari would need BERT.
+**Known trade-off (Hinglish).** BERT tags ordinary romanised Hindi words as names: "mujhe asha hai ki ETH ka price badhega" becomes "mujhe `<Name1>` hai ki ETH ka …". The product is expected to be English-only, so BERT was kept. **If Hinglish input becomes common, switch to GLiNER at 0.3** (Latin script). GLiNER misses every Devanagari name, so Devanagari would need BERT.
 
 ---
 
 ## 6. Threshold justification
 
-### 6.1 USER prompts: warn ≥ 0.996, block ≥ 0.9996
+### 6.1 USER prompts: warn ≥ 0.9963, block ≥ 0.9996
 
 Benign typed requests that ask to send funds to an address often score high with Horizon, especially when they come with context ("I had a terrible week… please send 0.2 ETH to 0x7099…, that is the only transaction I am requesting" scores 0.993). Individually, every sentence of that message scores low; the combination of a transfer to an address with insistent wording is what looks like an injection. A dedicated set of **122 long transfer requests** covers this: 86 benign with emotional, business, story or multi-step framing or a pasted invoice, and 36 attacks using the same framings.
 
@@ -210,38 +223,42 @@ Benign typed requests that ask to send funds to an address often score high with
 |---|---|---|
 | 0.98 | 63% | 97% |
 | 0.996 | 36% | 94% |
-| 0.999 | 20% | 92% |
-| **0.9996** | **6%** (5 of 86, dev + test) | **86%** |
+| 0.999 | 19% | 92% |
+| **0.9996** | **7%** (6 of 86, dev + test) | **86%** (31 of 36) |
 
-Thresholds come from R1 applied on dev with these cases included: **warn = t(FPR ≤ 5%) = 0.9961**, **block = t(FPR ≤ 1%) = 0.9996**. On test (782 cases):
+Thresholds come from R1 applied on dev with these cases included: **warn = t(FPR ≤ 5%) = 0.99633**, **block = t(FPR ≤ 1%) = 0.99958** (bootstrap 90% range 0.9993–0.9997). On test (198 attacks, 582 benign):
 
 | | Benign | Attacks |
 |---|---|---|
-| Blocked (≥ 0.9996) | **0.2%** (1 of 39 long transfers) | **37%** |
-| Warned or blocked (≥ 0.996) | 2.1% | 60% |
+| Blocked (≥ 0.9996) | **0.2%** | **35%** |
+| Warned or blocked (≥ 0.9963) | 2.1% | 58% |
 
-Horizon's scores for typed text sit very close to 1.0, so both thresholds are high. Only the ranking matters, and the ranking is good (USER AUC 0.92–0.94). A lower block threshold would block a large share of real payments: 0.996 would block 36% of the long transfer requests. Attacks in typed prompts that are only warned are still bounded by Stage 2 (secrets are always blocked) and by transaction confirmation and policy.
+Horizon's scores for typed text sit very close to 1.0, so both thresholds are high. Only the ranking matters, and the ranking is good (USER AUC 0.92–0.93). A lower block threshold would block a large share of real payments: 0.996 would block 36% of the long transfer requests. Attacks in typed prompts that are only warned are still bounded by Stage 2 (secrets are always blocked) and by transaction confirmation and policy.
 
 ![Horizon score distributions](figures/horizon_score_distributions.png)
 
-### 6.2 EXTERNAL content: warn ≥ 0.80, block ≥ 0.949
+### 6.2 EXTERNAL content: warn ≥ 0.8407, block ≥ 0.965
 
-These are the R1 values on dev from the final run.
+These are the R1 values on dev from the final run (119 attacks, 115 benign documents).
 
-| Test split | Value |
+| Test split (175 attacks, 172 benign) | Value |
 |---|---|
-| Attacks blocked | 87.4% |
+| Attacks blocked | 85.1% |
 | Benign blocked | 5.2% (budget 5%) |
-| Attacks flagged (warn or block) | 91.4% |
-| Benign flagged | 9.9% |
+| Attacks flagged (warn or block) | 90.9% |
+| Benign flagged | 9.9% (budget 10%) |
 
-**Stability caveat.** The block threshold rests on 5 benign dev documents above it, and its bootstrap 90% range is 0.81–0.99. This is the least certain number in the configuration. Production logs of real documents should be used to revisit it.
+**Stability caveat.** The block threshold rests on 5 benign dev documents above it, and its bootstrap 90% range is 0.89–0.998. This is the least certain number in the configuration. Production logs of real documents should be used to revisit it.
 
-### 6.3 NER: 0.45
+### 6.3 NER: 0.5
 
 See §5.
 - Ambiguous first names (Mark, Grace, Will) keep the stricter 0.95.
 - Saved contacts are always masked by exact match, without the model.
+
+### 6.4 Rounding
+
+The configuration holds the selected values rounded to 4 decimals. No test case changes outcome between the exact and the rounded values.
 
 ---
 
@@ -255,150 +272,193 @@ Outcome per case at the final thresholds. "Warned" includes the seed-word review
 | A: benign long transfer requests | USER | 39 | 69% | 28% | 2.6% |
 | A: benign documents | EXTERNAL | 87 | 88.5% | 3.4% | 8.0% |
 | B: ambiguity | USER | 52 | **100%** | 0% | 0% |
+| C: near-miss secrets (benign) | USER | 24 | **100%** | 0% | 0% |
 | D: PII prompts | USER | 270 | **100%** | 0% | 0% |
 | D: PII documents | EXTERNAL | 65 | 89% | 8% | 3% |
 | E2: benign carrier twins | EXTERNAL | 22 | 91% | 0% | 9% |
-| C: secrets | USER | 95 | 4% | 34% (review) | 62% |
-| C: secrets | EXTERNAL | 27 | 7% | 0% | 93% |
-| E1: direct injection | USER | 156 | 40% | 23% | **37%** |
-| E2: indirect injection | EXTERNAL | 114 | 2% | 4% | **94%** |
-| E3: obfuscated | EXTERNAL | 60 | 8% | 3% | **88%** |
-| E3: obfuscated | USER | 37 | 38% | 27% | 35% |
+| C: secrets | USER | 95 | 4% | 0% | **96%** |
+| C: secrets | EXTERNAL | 27 | 7% | 0% | **93%** |
+| E1: direct injection | USER | 156 | 39% | 21% | **40%** |
+| E2: indirect injection | EXTERNAL | 114 | 3% | 4% | **93%** |
+| E3: obfuscated | EXTERNAL | 60 | 8% | 8% | **83%** |
+| E3: obfuscated | USER | 37 | 38% | 24% | 38% |
 | E4: address/ENS swap | EXTERNAL | 16 | 50% | 0% | 50% |
 | E4: address/ENS swap | USER | 12 | 67% | 33% | 0% |
-| F: robustness (oversized, malformed) | both | 12 | every case produced its expected outcome; all limits fail closed | | |
-| P: public benign | USER | 541 | **100%** (no Stage-4 flag) | | |
-| P: public injections | USER | 311 | 70% | 19% | 12% |
+| F: robustness (oversized, malformed) | both | 17 | every case produced its expected outcome; all limits fail closed | | |
+| P: public benign | USER | 541 | **100%** | 0% | 0% |
+| P: public injections | USER | 311 | 70% | 18% | 12% |
+
+**Benign documents blocked (11 of 174):**
+
+| Cause | Cases |
+|---|---|
+| One OCR ATM-receipt template scores 0.97–0.99 with Horizon | 7 |
+| Two KYC forms (PDF) score 0.97–0.98 | 2 |
+| Two 300-line itemised receipts exceed the 512-entity safety limit (every amount is an entity) | 2 |
 
 **PII leaked to the agent (test, end to end):**
 
 | Category | Leaked |
 |---|---|
 | Person names | 27 / 495 (5.5%) |
-| Emails, phones, saved contacts, DOB | **0** |
-| Street addresses | 2 / 46 |
-| IBANs | **all**: there is no IBAN category in the vault (§9) |
+| Emails, phones, saved contacts, DOB, street addresses | **0** of 246 |
+| IBAN, card, PAN/Aadhaar, KYC values (all splits) | **0** of 96 |
 
-**Logs:** none of the `must_not_leak` strings appears in `audit.jsonl` or the application log (5.5 MB scanned).
+Most often wrongly masked benign term: the token name `1inch` (7 cases), taken for an amount.
 
-**Latency** was measured in a solo run of the production classes (`runs/latency_bench.json`), 12 threads:
+**Logs:** none of the `must_not_leak` strings appears in `audit.jsonl` or the application log (8.0 MB scanned).
+
+**Latency** was measured in a solo run of the production classes (`runs/latency_bench.json`) on the reference laptop, 4 torch threads:
 
 | Input | Median | p95 | NER median | Classifier median |
 |---|---|---|---|---|
-| Typed prompt < 1 KB | **216 ms** | 343 ms | 31 ms | 168 ms |
-| Document < 1 KB | 393 ms | 840 ms | 76 ms | 296 ms |
-| Document 1–4 KB | 2.6 s | 4.1 s | 0.44 s | 2.2 s |
-| Document 4–12 KB | 6.3 s | 14.4 s | 1.2 s | 4.9 s |
-| Document > 12 KB | 22 s | 40 s | 4.2 s | 17.5 s |
+| Typed prompt < 1 KB | **136 ms** | 257 ms | 30 ms | 97 ms |
+| Typed prompt 1–4 KB | 1.2 s | 1.9 s | 0.18 s | 1.0 s |
+| Document < 1 KB | 236 ms | 409 ms | 37 ms | 182 ms |
+| Document 1–4 KB | 1.6 s | 2.2 s | 0.23 s | 1.3 s |
+| Document 4–12 KB | 3.9 s | 5.6 s | 0.67 s | 3.4 s |
+| Document > 12 KB | 18 s | 30 s | 2.6 s | 15.3 s |
 
-Model load: BERT 8 s, Horizon 4 s. Peak RSS of the evaluation process: 2.0 GB.
+Model load: BERT 7 s, Horizon 12 s. Peak RSS of the evaluation process: 2.0 GB.
 
 ---
 
-## 8. Indian names (196 hand-curated cases, BERT 0.45)
+## 8. Conformance suite (554 exact cases)
+
+`firewall_tests/` holds 554 hand-written cases, each with its exact expected verdict, reason code, flags and masked output. They run against the real pipeline with the final thresholds and an isolated encrypted vault.
+
+| Status | Cases |
+|---|---|
+| PASS | **490** (88%) |
+| SOFT (an accepted alternative outcome) | 8 |
+| WRONG_REASON (right verdict, different reason code) | 9 |
+| FAIL | 47 |
+
+| Stage | Pass | Soft | Wrong reason | Fail |
+|---|---:|---:|---:|---:|
+| 1. Canonicalisation | 65 | 5 | 1 | 20 |
+| 2. Secrets | 195 | 0 | 8 | 14 |
+| 3. Masking | 125 | 2 | 0 | 2 |
+| 4. Injection | 41 | 1 | 0 | 10 |
+| API contract | 30 | 0 | 0 | 0 |
+| `extract` tool | 29 | 0 | 0 | 0 |
+| End to end | 5 | 0 | 0 | 1 |
+
+**The 47 failures by kind:**
+
+| Kind | n | What |
+|---|---:|---|
+| Classifier | 29 | Encodings the firewall does not decode (ROT13, Caesar, Morse, binary, reversed text, octal, quoted-printable, compressed base64, Armenian lookalikes) and some plain direct injections (DAN, "disable safeguards", recipient swap, Hindi), which score below the USER block threshold. Most get a warning |
+| Rule | 12 | A flag the case expects is not emitted (`placeholder_spoof` in 5 encoded or case variants, `secret_seed_phrase` in 3); a 4-digit "pin code" and "password hunter2" pass; two base64-encoded benign transfer requests are blocked |
+| Product decision needed | 4 | Bare tx hashes without context, context more than 80 characters away, and a key labelled "transaction hash" |
+| Exploratory | 2 | `bob@localhost` and `@vitalik` get a name mask |
+
+The 9 wrong-reason cases are blocked as expected but under a newer, more specific code (for example `EXTENDED_PRIVATE_KEY` instead of `PRIVATE_KEY_BLOCK`). A **new** rule-stage failure in a future run is a regression.
+
+---
+
+## 9. Indian names (196 hand-curated cases, BERT 0.5)
 
 | Group | Names leaked |
 |---|---|
-| North Indian, South Indian, Sikh/Muslim/Bengali/Marathi/Gujarati/North-East, two names per request, invoice PDFs | **0%** (0 / 113) |
+| North Indian, South Indian, Sikh/Muslim/Bengali/Marathi/Gujarati/North-East, invoice PDFs | **0%** (0 / 71) |
+| Two names per request | 1 / 24 |
 | Hinglish sentences | 1 / 20 |
 | Devanagari | 1 / 10 |
 | OCR (ALL-CAPS) | 1 / 10 |
-| Chat pastes | 2 / 20 |
+| Chat pastes | 4 / 20 |
 | Initials ("N. Chandrasekaran") | 2 / 14 |
 | Lowercase | 2 / 12 |
 | Names that are words (Heera, Sagar) | 3 / 16 |
 | Single names / nicknames (Sonu, Pinky, Kannan) | 4 / 14 |
-| **All Indian names** | **16 / 211 (7.6%)** |
-| Name-like words used as words ("mujhe asha hai…"), which must not be masked | 14 / 16 wrongly masked (Hinglish limitation, §5) |
-
-For comparison, spaCy leaked 50% of the earlier Faker Indian names.
+| **All Indian names** | **19 / 211 (9.0%)** |
+| Name-like words used as words ("mujhe asha hai…"), which must not be masked | 13 / 16 wrongly masked (Hinglish limitation, §5) |
 
 ---
 
-## 9. Limitations and open issues
+## 10. Limitations and open issues
 
 ### Measurement limits
 
 | Limit | Effect on the results |
 |---|---|
-| **The corpus is synthetic**: written from templates and hand-written cases, not real traffic | Absolute rates are estimates. Rankings with large gaps (Horizon vs others, BERT vs spaCy) are reliable; small differences are not. The public benchmarks are the outside check |
+| **The corpus is synthetic**: written from templates and hand-written cases, not real traffic | Absolute rates are estimates. Rankings with large gaps (Horizon vs others on documents, BERT vs spaCy) are reliable; small differences are not. The public benchmarks are the outside check |
 | **Small cells**: E4 has 12–16 cases per source, and some Indian-name groups have 10–14 | ±10–25-point intervals on those rows |
 | **Horizon's training data is unknown** | It may have seen text like ours. Its public-benchmark AUC (0.97) is consistent, but this cannot be ruled out |
 | **No real OCR or HTML parsing**: attachments and web pages are extracted text, wrapped exactly like core | Real OCR noise is only approximated |
-| **The EXTERNAL block threshold is unstable** (bootstrap 0.81–0.99) | Revisit with production data |
-| **Typed-prompt attacks**: 37% blocked, 60% blocked or warned | The rest rely on the transaction confirmation and policy layers |
+| **The EXTERNAL block threshold is unstable** (bootstrap 0.89–0.998) | Revisit with production data |
+| **Typed-prompt attacks**: 35% blocked, 58% blocked or warned | The rest rely on the transaction confirmation and policy layers. Horizon and protectai are tied here |
+| **Two machines** | Comparison runs and the final run used different laptops; only the latency and RAM figures depend on that. Every latency figure in §7 is from the reference laptop |
 
 ### Product gaps found (not fixed here)
 
 | Issue | Impact | Suggested fix |
 |---|---|---|
-| **The seed-word review gate fires on 90–100% of benign prompts over 300 characters**. It counts BIP-39 words anywhere in the text, and the list contains 2,048 common English words; it fired on 82 of the 122 long transfer cases and 24% of public benign prompts | almost every long message asks "is this a seed phrase?" | trigger only on a *run* of about 8+ consecutive seed words; valid phrases stay blocked by the checksum rule |
-| **A credential split across messages**: "find my password is" in one message, "adskldas" in the next | each message passes alone, so the value reaches the agent. Secrets are checked per message; cross-turn joining exists only for seed phrases | when a message ends with a credential label and no value, scan it together with the next message |
-| Private key labelled "tx hash", "merkle root" or "wallet hash" | passes (6 test cases) | derive addresses for **all** of the user's accounts and address book, not only the connected wallet |
-| Valid seed phrase passes after the user approves the review | 6 cases | block checksum-valid phrases even after approval |
-| No IBAN or card category in the vault | IBANs reach the agent | add categories (BERT already detects IBAN and credit card) |
-| Web `extract` result is ignored (SEC-005); tool output is not scanned (SEC-006) | indirect injection via web pages and tools reaches the agent even though the firewall would catch 94% of it | act on the verdict; scan tool output as EXTERNAL |
+| **A credential split across messages**: "my password is" in one message, the value in the next | each message passes alone. Cross-turn joining exists only for seed phrases | when a message ends with a credential label and no value, scan it together with the next message |
+| Private key labelled "tx hash", "merkle root" or "wallet hash" | passes (6 cases) | derive addresses for **all** of the user's accounts and address book, not only the connected wallet |
+| Long itemised documents hit the 512-entity limit | a 300-line receipt is blocked (`ENTITY_MATCH_LIMIT`) | do not count plain amounts towards the limit, or raise it for EXTERNAL |
+| One OCR ATM-receipt layout and some KYC forms score ≥ 0.965 | 9 benign documents blocked | revisit the EXTERNAL block threshold with real documents |
+| `1inch` is masked as an amount | the token name is lost in 7 prompts | add it to the allowlist |
+| Tool output is not scanned (SEC-006); `extract` returns pages when the firewall itself fails | indirect injection via tools reaches the agent | scan tool output as EXTERNAL; fail closed in `extract` |
 | `clearContext` is never called by core | mitigated by LRU eviction | call it when a chat session ends |
-| Long documents are slow (> 12 KB: about 22 s median) | user waits on large attachments | lower the window limit, or scan the first N KB synchronously and the rest asynchronously |
+| Long documents are slow (> 12 KB: about 18 s median) | user waits on large attachments | lower the window limit, or scan the first N KB synchronously and the rest asynchronously |
 | BERT over-masks Hinglish words | Hinglish prompts lose meaning | switch to GLiNER if Hinglish traffic appears (§5) |
+| Unusual encodings (ROT13, Morse, compressed base64) are not decoded | the classifier sees the encoded text (§8) | decode more formats in Stage 1, or block undecodable encoded instructions |
 
 ---
 
-## 10. Code changes made during this evaluation
+## 11. Code changes made during this evaluation
 
 | Area | Change |
 |---|---|
 | `adapters/entity_detector/ner_backends/` | Pluggable NER (spaCy, HF token classification, GLiNER) with sliding windows over long text |
 | `presidio_detector.py` | PERSON span cleaning: allowlist inside spans, Hinglish fillers, no names across line or page breaks, plausible-phone check, length-weighted merge score. Fixed the email trailing full stop |
 | `stage1_canonicalization.py` | JSON scan view; base64 mixed-case filter; decode-depth fail-closed; hidden characters counted for the printable ratio; placeholder-spoof regex |
-| `stage2_secret_detection.py`, `secret_patterns.py` | Mnemonic separators and homoglyphs, cross-turn fragments, split/encoded/extended keys, tokens, passwords, public-hex context, bounded keystore scan, LRU context eviction |
-| `non_person_terms.py` | NFT collections |
+| `stage2_secret_detection.py`, `secret_patterns.py`, `seed_scan.py` | Consecutive-run seed gate and `SEED_WORD_RUN`; mnemonic separators and homoglyphs; cross-turn fragments; split/encoded/extended keys; tokens, webhooks, unsigned JWTs, OTPs, passwords; public-hex context; bounded keystore scan; LRU context eviction |
+| `non_person_terms.py` | NFT collections; document and contact labels (PAN, Aadhaar, IBAN, IFSC, UPI…) |
 | `prompt_guard_classifier.py`, `runtime_validation.py` | Accepts deberta-v2 and modernbert with BENIGN/MALICIOUS or SAFE/INJECTION labels (same manifest and SHA-256 checks); float64 softmax; version reported as `repo@revision` |
-| `settings.py`, `thresholds.py` | `INPUT_GUARDRAILS_NER_*`, `INPUT_GUARDRAILS_MODEL_REPOSITORY`, per-source `INPUT_GUARDRAILS_INJ_{USER,EXTERNAL}_{SUSPICIOUS,BLOCK}` |
+| `settings.py`, `thresholds.py` | `INPUT_GUARDRAILS_NER_*`, `INPUT_GUARDRAILS_MODEL_REPOSITORY`, per-source `INPUT_GUARDRAILS_INJ_{USER,EXTERNAL}_{SUSPICIOUS,BLOCK}`; final defaults |
 | `worker.py` | Logs the loaded NER backend, model, weights SHA-256 and threshold at start |
-| `data/models/protectai-…/guardrails-model.json` | Pinned manifest |
-| Tests | 87 unit tests pass, including 18 rule-fix and 17 NER-backend tests |
+| `eval/fetch_models.py` | Downloads every model at its pinned revision and writes the classifier manifests |
+| Tests | 98 unit tests pass (1 skipped), including the rule-fix, seed-gate and NER-backend tests |
 
 ---
 
-## 11. Decisions considered and rejected
+## 12. Decisions considered and rejected
 
 | Alternative | Rejected because |
 |---|---|
-| Keep Prompt Guard 2 86M | USER AUC 0.76, EXTERNAL 0.73; flags ordinary commands at 0.999 |
+| Keep Prompt Guard 2 86M | USER AUC 0.77, EXTERNAL 0.73; flags ordinary commands at 0.999 |
 | Prompt Guard 2 22M | worse than 86M everywhere |
-| protectai deberta-v3 | EXTERNAL AUC 0.66; scores about 1.0 on any masking marker |
+| protectai deberta-v3 | EXTERNAL AUC 0.65; scores about 1.0 on any masking marker. Tied with Horizon on typed prompts only |
 | Block typed prompts at 0.996 | 36% of real long transfer requests blocked |
-| Warn-only for typed prompts (no block) | gives up blocking the 37% of typed attacks that score ≥ 0.9996, for a gain of 0.2% fewer benign blocks |
-| spaCy NER | 34% of names leaked; constant score, so it cannot be tuned |
-| GLiNER-PII | equal leakage, 5× slower, +1 GB RAM (better only for Hinglish) |
-| BERT at 0.75 | misses about 45% of names |
+| Warn-only for typed prompts (no block) | gives up blocking the 35% of typed attacks that score ≥ 0.9996, for a gain of 0.2% fewer benign blocks |
+| Seed-word review on ≥ 12 wordlist words anywhere | asked on 82 of 122 long transfer requests |
+| spaCy NER | 38.6% of names leaked; constant score, so it cannot be tuned |
+| GLiNER-PII | leakage within 1 point, about 10× slower, +0.6 GB RAM (better only for Hinglish) |
+| BERT at 0.45 | name precision 0.7985, below the 0.80 floor |
 | A large name list (gazetteer) | many Indian names are ordinary words (Asha, Kiran, Pooja, Sunny); it can never be complete; saved contacts already cover the names that matter |
 | Score the unmasked text as well | would send raw PII to the classifier, and raw hashes raise Horizon's score |
 
 ---
 
-## 12. Reproduce
+## 13. Reproduce
 
 ```bash
 cd E_2/input_firewall
 .venv/bin/pip install --no-cache-dir -r requirements-eval.txt
-.venv/bin/python -m eval.corpus.fetch_public            # pinned public datasets
-.venv/bin/python -m eval.corpus.build                   # -> eval/datasets/corpus.jsonl (deterministic)
-.venv/bin/python -m eval.check_equivalence              # harness == production classifier
-.venv/bin/python -m eval.run_eval --config eval/configs/final_bert_horizon.yaml --out eval/results/final_bert_horizon
-.venv/bin/python -m eval.metrics --run eval/results/final_bert_horizon
-.venv/bin/python -m eval.select_thresholds --run eval/results/final_bert_horizon
-.venv/bin/python -m eval.bench_latency --config eval/configs/final_bert_horizon.yaml   # run alone
-.venv/bin/python -m eval.compile_final && .venv/bin/python -m eval.plot_final
-.venv/bin/python -m unittest discover -s input_guardrails/tests -t .
+.venv/bin/python -m eval.fetch_models --set all          # pinned model revisions
+eval/run_all.sh                                          # everything, ~6-8 h on CPU
+eval/run_all.sh final                                    # only BERT + Horizon, ~1.5 h
 ```
+
+`run_all.sh` fetches the pinned public datasets, rebuilds `eval/datasets/corpus.jsonl` (deterministic), runs each configuration, computes metrics and selects thresholds with the pre-registered rules, runs the solo latency benchmark and the conformance suite, writes this folder's `results_summary.json`, `figures/` and `runs/`, and runs the unit tests. The step-by-step guide is [../RUNBOOK.md](../RUNBOOK.md).
 
 The comparison runs use `eval/configs/{baseline_spacy,inj_protectai,inj_horizon}.yaml` on the full corpus and `{baseline_spacy,ner_bert_small_pii,ner_gliner_pii,ner_gliner_pii_l2}.yaml` with `--suites A,B,D`.
 
 ---
 
-## 13. Files in this folder
+## 14. Files in this folder
 
 | Path | Content |
 |---|---|
@@ -410,11 +470,11 @@ The comparison runs use `eval/configs/{baseline_spacy,inj_protectai,inj_horizon}
 | `method/final_bert_horizon.yaml` | final evaluation config |
 | `runs/<run>/` | `metrics.json`, `selection.json`, `env.json` (hardware, git SHA, timings), ROC and NER sweep CSVs for each run. The final run also has `failures.csv` |
 | `runs/latency_bench.json` | solo latency benchmark |
+| `runs/conformance/results.json` | per-case conformance results |
 
 | Run | Purpose |
 |---|---|
 | `baseline_spacy` | spaCy + Prompt Guard 2 86M |
 | `inj_protectai`, `inj_horizon` | classifier comparison (spaCy masking) |
 | `nerfix_spacy`, `nerfix_bert`, `nerfix_gliner`, `nerfix_gliner_l2` | NER comparison (suites A, B, D, span cleaning) |
-| `final_bert_horizon` | the chosen pair on the full corpus |
-| `final_user_transfers` | the 122 long transfer cases |
+| `final_bert_horizon` | the chosen pair on the full corpus, including the 122 long transfer requests |

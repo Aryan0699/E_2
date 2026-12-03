@@ -21,7 +21,7 @@ class Settings:
     nlp_model: str = "en_core_web_sm"
     language: str = "en"
     phone_region: str = "IN"
-    person_threshold: float = 0.45
+    person_threshold: float = 0.5
     ambiguous_person_threshold: float = 0.95
     ambiguous_names: tuple[str, ...] = ("mark", "grace", "will")
     ens_suffixes: tuple[str, ...] = ("eth",)

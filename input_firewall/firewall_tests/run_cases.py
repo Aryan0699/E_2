@@ -40,6 +40,11 @@ def main():
         want = set(args.only.split(","))
         cases = [c for c in cases if c["id"] in want]
 
+    # Start from an empty vault and log: placeholder counters and cross-turn state persist in them,
+    # so a reused database makes the expected placeholder numbers and verdicts differ.
+    for leftover in out.glob("vault_test.db*"):
+        leftover.unlink()
+    (out / "guardrails_test.jsonl").unlink(missing_ok=True)
     settings = Settings(database_path=out / "vault_test.db", log_path=out / "guardrails_test.jsonl")
     pipe = create_guardrail(settings)
     pipe.classifier.load()

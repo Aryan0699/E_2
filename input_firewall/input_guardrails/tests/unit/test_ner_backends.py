@@ -92,7 +92,7 @@ class Chunking(unittest.TestCase):
 class Config(unittest.TestCase):
     def test_selected_model_defaults(self):
         self.assertEqual(Settings().ner_backend, "hf_token")
-        self.assertEqual(Settings().person_threshold, .45)
+        self.assertEqual(Settings().person_threshold, .5)
         self.assertEqual(Settings().model_repository, "Horizon-Labs/prompt-injection-guard-base")
         self.assertEqual(load_thresholds({}), DEFAULTS)
 

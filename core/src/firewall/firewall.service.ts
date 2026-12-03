@@ -139,13 +139,27 @@ export class InputFirewall {
     onStage?: (event: FirewallStageEvent) => void, options?: { seedReviewApproved?: boolean }): Promise<FirewallResult> {
     const log = this.#logger.child({ promptId: request.promptId });
     const started = performance.now();
-    log.info({ source: request.source, promptBytes: Buffer.byteLength(request.prompt) }, 'firewall run started');
+    const contactNames = this.#getContactNames(request.userId);
+    // Full firewall input (raw, before any masking). NOTE: this can contain secrets the firewall is
+    // about to block (private keys, seed phrases), so these log lines are sensitive.
+    log.info({
+      firewallInput: {
+        source: request.source,
+        userId: request.userId,
+        sessionId: request.sessionId,
+        walletAddress: request.walletAddress ?? null,
+        seedReviewApproved: options?.seedReviewApproved === true,
+        contactNames,
+        promptBytes: Buffer.byteLength(request.prompt),
+        // Deliberately not named `prompt`: the logger's redact list hides every `*.prompt` field.
+        inputText: request.prompt,
+      },
+    }, 'firewall run started');
 
     await this.#ensureStarted();
     log.debug('dispatching to python pipeline');
     let response: GuardrailResponse;
     try {
-      const contactNames = this.#getContactNames(request.userId);
       response = await this.#worker.call(
         'firewall.process',
         {

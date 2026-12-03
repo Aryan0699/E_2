@@ -124,7 +124,7 @@ S["user_policy"] = {
                             **{f"benign_flagged_at_{t}": round(sum(x >= t for x in lt)/len(lt), 4) for t in (0.98, 0.996, 0.999)},
                             **{f"attacks_flagged_at_{t}": round(sum(x >= t for x in lta)/len(lta), 4) for t in (0.98, 0.996, 0.999)}},
     "review_gate_hits_long_transfer": sum(str(t.get("review_gate")) == "True" for cid, ts in load_turns("final_bert_horizon").items()
-                                          if "long_transfer" in cases[cid]["group_id"] for t in ts) or PREV.get("user_policy", {}).get("review_gate_hits_long_transfer"),
+                                          if "long_transfer" in cases[cid]["group_id"] for t in ts),
 }
 
 # 6. Indian names (BERT final run)
