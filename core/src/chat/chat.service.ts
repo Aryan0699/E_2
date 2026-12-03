@@ -39,7 +39,7 @@ export type ChatOutbound =
   | { readonly type: 'chat.status'; readonly turnId: string; readonly event: ChatEvent | { readonly type: 'firewall' | 'extracting_document' } }
   | { readonly type: 'chat.warning'; readonly turnId: string; readonly code: 'INPUT_SUSPICIOUS'; readonly message: string }
   | { readonly type: 'chat.seed_review'; readonly turnId: string; readonly seedWordCount: number }
-  | { readonly type: 'chat.blocked'; readonly turnId: string; readonly reasonCode: string; readonly message: string }
+  | { readonly type: 'chat.blocked'; readonly turnId: string; readonly reasonCode: string; readonly message: string; readonly historyText: string }
   | {
     readonly type: 'chat.answer';
     readonly turnId: string;
@@ -149,6 +149,17 @@ const SUSPICIOUS_MESSAGE =
 const EXTERNAL_SUSPICIOUS_MESSAGE =
   'Some web content the assistant read looks like instructions to it. It was masked and used as data, but treat the reply with care.';
 const BLOCKED_MESSAGE = 'Your message was blocked by the input safety check. Please rephrase it.';
+const WITHHELD_MESSAGE = '[Message withheld because it may contain sensitive information]';
+const USER_INJECTION_MESSAGE = 'This message was blocked by the prompt injection safety check. The original message was not saved.';
+const EXTERNAL_INJECTION_MESSAGE = 'This external content was blocked by the prompt injection safety check. Its contents were not saved to chat history.';
+
+/** Only retain a preview for a single, unambiguous secret assignment. Everything else is withheld. */
+function blockedHistoryText(text: string, blockingStage?: string | null): string {
+  if (blockingStage === 'STAGE_4_PROMPT_INJECTION') return USER_INJECTION_MESSAGE;
+  if (blockingStage !== 'STAGE_2' || text.length > 512) return WITHHELD_MESSAGE;
+  const match = /^(?<prefix>(?:my|this) (?:api key|private key) is )(?<secret>\S+)$/i.exec(text.trim());
+  return match?.groups ? `${match.groups.prefix}[REDACTED]` : WITHHELD_MESSAGE;
+}
 
 const ATTACHMENT_HEADING = 'Untrusted attachment evidence (JSON):';
 
@@ -256,8 +267,8 @@ export class ChatService {
       try { trace!.append(userId, chatSessionId, turnId, details); }
       catch (error) { this.#log.warn({ err: error, turnId }, 'chat trace event unavailable'); }
     };
-    const recordBlocked = (message: string) => {
-      try { trace?.append(userId, chatSessionId, turnId, { kind: 'reply', label: 'Request blocked', status: 'failed', input: text, output: message }); }
+    const recordBlocked = (message: string, historyText: string) => {
+      try { trace?.append(userId, chatSessionId, turnId, { kind: 'reply', label: 'Request blocked', status: 'failed', input: historyText, output: message }); }
       catch (error) { this.#log.warn({ err: error, turnId }, 'blocked chat history unavailable'); }
     };
 
@@ -410,9 +421,9 @@ export class ChatService {
             : 'Seed word review timed out. Please send the request again.';
           emit({
             type: 'chat.blocked', turnId, reasonCode: 'SEED_WORD_REVIEW_DENIED',
-            message: denial
+            message: denial, historyText: WITHHELD_MESSAGE
           });
-          recordBlocked(denial);
+          recordBlocked(denial, WITHHELD_MESSAGE);
           final = 'completed';
           return;
         }
@@ -432,8 +443,9 @@ export class ChatService {
       }
       // BLOCK never falls back to the original text.
       if (check && (check.blocked || check.verdict === 'BLOCK' || check.sanitizedPrompt === null)) {
-        emit({ type: 'chat.blocked', turnId, reasonCode: check.reasonCode, message: BLOCKED_MESSAGE });
-        recordBlocked(BLOCKED_MESSAGE);
+        const historyText = blockedHistoryText(text, check.blockingStage);
+        emit({ type: 'chat.blocked', turnId, reasonCode: check.reasonCode, message: BLOCKED_MESSAGE, historyText });
+        recordBlocked(BLOCKED_MESSAGE, historyText);
         final = 'completed';
         return;
       }
@@ -461,8 +473,10 @@ export class ChatService {
         });
         if (signal.aborted) { final = this.#emitAborted(emit, turnId, null, timeout.aborted); return; }
         if (attachmentCheck.blocked || attachmentCheck.sanitizedPrompt === null) {
-          emit({ type: 'chat.blocked', turnId, reasonCode: attachmentCheck.reasonCode, message: BLOCKED_MESSAGE });
-          recordBlocked(BLOCKED_MESSAGE);
+          const historyText = attachmentCheck.blockingStage === 'STAGE_4_PROMPT_INJECTION'
+            ? EXTERNAL_INJECTION_MESSAGE : WITHHELD_MESSAGE;
+          emit({ type: 'chat.blocked', turnId, reasonCode: attachmentCheck.reasonCode, message: BLOCKED_MESSAGE, historyText });
+          recordBlocked(BLOCKED_MESSAGE, historyText);
           final = 'completed';
           return;
         }

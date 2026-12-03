@@ -329,7 +329,9 @@ export function createLiveChatBackend(
         // A contract generated in this turn: the app renders its report card under the reply, from the stored
         // artifact, so the results shown are the tools' own and not the model's retelling of them.
         const artifactId = typeof final["contractArtifactId"] === "string" ? final["contractArtifactId"] : undefined;
-        return [user, message("assistant", replyContent(final, warning), Date.now(), turnId, traceAvailable, undefined, artifactId)];
+        const savedUser = final.type === 'chat.blocked' && typeof final['historyText'] === 'string'
+          ? message('user', [{ kind: 'text', text: final['historyText'] }]) : user;
+        return [savedUser, message("assistant", replyContent(final, warning), Date.now(), turnId, traceAvailable, undefined, artifactId)];
       } catch (error) {
         if (error instanceof ChatRequestError && error.code === "DISCONNECTED") {
           throw new ChatRequestError("DELIVERY_UNKNOWN", "Connection lost. Check conversation history for the result.");

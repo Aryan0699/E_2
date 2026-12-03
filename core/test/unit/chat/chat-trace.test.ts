@@ -8,6 +8,8 @@ import type { Connection } from '../../../src/http/ws/connection.js';
 import type { Session } from '../../../src/auth.js';
 import { createChatSession } from '../../../src/chat/chat-sessions.js';
 import { closeDatabase, execute, initDatabase, query } from '../../../src/db/index.js';
+import { APP_MIGRATIONS } from '../../../src/db/migrations/index.js';
+import { getDb } from '../../../src/db/database.js';
 import { StaticKeyProvider, tempDir, testConfig } from '../../helpers.js';
 
 afterEach(() => closeDatabase());
@@ -37,6 +39,20 @@ test('advanced trace is saved per turn, streamed in order, scoped to the owner, 
   assert.equal(chatTrace.latestExecution('alice', chatId, turnId)?.label, 'Transaction approved');
   execute('DELETE FROM agent_sessions WHERE id = ?', [chatId]);
   assert.equal(query('SELECT id FROM chat_trace_events').length, 0);
+});
+
+test('blocked history migration withholds old raw prompts without removing turn events', (t) => {
+  const config = testConfig({ APP_DB_PATH: path.join(tempDir(t), 'app.db') });
+  initDatabase({ config, keyProvider: new StaticKeyProvider() });
+  execute("INSERT INTO users (user_id, username, password_hash, created_at) VALUES ('alice', 'alice', 'hash', 1)");
+  const chatId = createChatSession('alice');
+  const turnId = '00000000-0000-4000-8000-000000000044';
+  execute('INSERT INTO chat_trace_events (user_id, chat_session_id, turn_id, kind, payload_json, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+    ['alice', chatId, turnId, 'reply', JSON.stringify({ kind: 'reply', label: 'Request blocked', status: 'failed', input: 'my private key is example-secret', output: 'Blocked.' }), 1]);
+  APP_MIGRATIONS.find((migration) => migration.version === 48)!.up(getDb());
+  assert.equal(chatTrace.blockedReplies('alice', chatId)[0]?.userMessage, '[Message withheld because it may contain sensitive information]');
+  assert.equal(chatTrace.list('alice', chatId, turnId).length, 1);
+  assert.equal(query<{ payload_json: string }>('SELECT payload_json FROM chat_trace_events')[0]!.payload_json.includes('example-secret'), false);
 });
 
 test('orchestrator trace reports policy stages and a successful simulation hash check', () => {
