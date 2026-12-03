@@ -1,140 +1,526 @@
-# Ethereum AI wallet agent
+<!-- Top banner -->
+<div align="center">
 
-An access layer between an existing AI model and an Ethereum wallet, built for **Inter IIT Tech Meet 15.0**
-(Ethereum Foundation problem statement: [docs/Ethereum_Foundation.md](docs/Ethereum_Foundation.md)). The user asks in
-natural language; a local input firewall protects secrets and private details; a selectable agent runtime builds
-transactions through MCP tools; the host simulates them on private Anvil forks under deterministic policy; a fresh
-reviewer checks intent; and the user's own wallet sends them (or, for an explicitly opted-in plain transfer, the user's own on-chain Autopay vault pays it within limits the contract enforces). Core then
-verifies the result on chain.
+<h1>🛡️ Sanctum AI: Secure AI Access Layer for Ethereum Wallets</h1>
 
-## Current status
+<p>
+A local, defence-in-depth layer between an <b>AI model</b> and your <b>Ethereum wallet</b>: an
+<b>input firewall</b> that keeps secrets and personal data away from the model, <b>placeholder-only tool I/O</b>,
+<b>two selectable agent architectures</b>, a <b>deterministic policy engine</b>, <b>fork simulation</b>,
+an <b>independent intent reviewer</b>, and <b>self-custodial signing</b>. The model proposes and the user decides.
+</p>
 
-Implemented: account + SIWE sign-in, authenticated WebSocket chat with attachments (images/PDF with OCR), firewall
-before model, two selectable runtimes (**minimal** builder/reviewer and **planned** planner-assisted), host-owned
-transaction queue, policy checks, fork simulation, reviewed publication of the stored simulation, wallet execution with
-on-chain verification, ERC-20/native Uniswap V3 swaps and approvals, exact base-unit conversion, Autopay, phonebook,
-policy editor and token-approval revocation. This is a hackathon prototype, not a production release: see the
-[security analysis](docs/SECURITY_ANALYSIS.md) and each spec's "Known issues" section.
+<p>
+<a href="#system-overview"><img src="https://img.shields.io/badge/OVERVIEW-7c3aed?style=for-the-badge&logo=readme&logoColor=white" alt="Overview"></a>
+<a href="#system-architecture"><img src="https://img.shields.io/badge/ARCHITECTURE-4c1d95?style=for-the-badge" alt="Architecture"></a>
+<a href="#security-model"><img src="https://img.shields.io/badge/SECURITY-a855f7?style=for-the-badge" alt="Security"></a>
+<a href="#setup-and-run-instructions"><img src="https://img.shields.io/badge/SETUP-6d28d9?style=for-the-badge" alt="Setup"></a>
+</p>
 
-## Packages
+<p>
+<img src="https://img.shields.io/badge/Ethereum-Sepolia-3C3C3D?logo=ethereum&logoColor=white" alt="Ethereum Sepolia">
+<img src="https://img.shields.io/badge/Node.js-%E2%89%A522.9-339933?logo=nodedotjs&logoColor=white" alt="Node.js">
+<img src="https://img.shields.io/badge/Python-3.11--3.14-3776AB?logo=python&logoColor=white" alt="Python">
+<img src="https://img.shields.io/badge/React-Vite-61DAFB?logo=react&logoColor=black" alt="React">
+<img src="https://img.shields.io/badge/Foundry-Anvil-F05032" alt="Foundry Anvil">
+<img src="https://img.shields.io/badge/MCP-tools-000000" alt="MCP">
+</p>
 
-- `core/`: API/WebSocket host, authentication, encrypted databases, firewall bridge, policy, MCP tools, simulation,
-  transaction preparation, execution verification, Autopay.
-- `agents/openai-sdk/`: minimal and planned runtimes (builder, reviewer, planner) loaded in-process by core.
-- `frontend/`: React + Vite + wagmi chat, activity, permissions, phonebook and ticket review UI.
-- `ui/`: Design system, Stitch CLI workspace, ChatGPT/Claude mobile design specs, and reference assets.
-- `input_firewall/`: Python prompt-injection/entity pipeline, launched and owned by core.
-- `contracts/`: cross-boundary JSON schemas.
+<sub>Built for <b>Inter IIT Tech Meet 15.0</b>, Ethereum Foundation problem statement
+(<a href="docs/Ethereum_Foundation.md">docs/Ethereum_Foundation.md</a>). Hackathon prototype, not a production release.</sub>
 
-## Quick start
+</div>
 
-Prerequisites: Node.js >= 22.9, Python 3.11 to 3.14, [Foundry](https://book.getfoundry.sh/) (`anvil` on `PATH`),
-Tesseract and Poppler (`tesseract`, `pdftoppm`) for attachment OCR, a Linux/macOS keyring for database keys, and a
-model provider key for the agent runtime. Each package has its own install; there is no root workspace build.
-## Documentation
+---
 
-- [Current architecture audit](docs/repository-architecture-audit.md): release readiness, high/medium/low changes,
-  schema decisions, redundancy, and verification evidence.
-- [Database tables and columns](docs/database-tables-and-columns.md): final migrations 1–25 and vault/adapter schemas.
-- [Orchestrator](docs/orchestrator.md): deterministic checks, policy, simulation, tracing, and preparation records.
-- [Execution](docs/execution.md): proposal review, browser-wallet submission, and on-chain verification.
-- [Transaction simulator](docs/simulator.md): one private Anvil fork per request.
-- [Smart Contract Mode](docs/spec/smart-contract-mode.md) covers generation, analysis, and deployment in chat.
-- [Smart contract generation pipeline](docs/spec/smart-contract-generation-pipeline.md) covers routing, build checks, artifacts, and deployment review.
-- [Frontend](frontend/README.md): connected pages, sign-in, configuration, and verification commands.
-- [UI & Stitch Design System](ui/README.md): ChatGPT/Claude-inspired design system, Stitch tokens, and onboarding spec.
-- [OpenAI SDK agent](agents/openai-sdk/README.md): model loop, MCP filter, clarification, and storage adapters.
-- [Minimal wallet agent](agents/openai-sdk/src/minimal/README.md): alternative single-agent runtime using the existing tools;
-  start it with `npm run http:minimal` in `core`.
+## System Overview
 
-## Development entry points
+Sanctum AI lets a user manage an Ethereum wallet in plain language: check balances, send ETH and tokens, swap on
+Uniswap V3, manage approvals, call contracts, and generate, analyze and deploy smart contracts. It never hands the AI
+model the keys, the secrets or the final say.
 
-Each package currently owns its install and scripts; there is not yet a root workspace command.
+Every message passes through a **local input firewall** before any model sees it. The firewall blocks secrets and
+replaces addresses, names, amounts and other personal data with **placeholders** such as `<Placeholder_Public_address1>`.
+The agent works only with these placeholders. Tools resolve them on the host and mask their outputs again, so real
+values never travel back to the model. Every transaction the agent builds is checked by a **deterministic policy
+engine**, **simulated on a private Anvil fork**, and checked against the user's request by a **fresh, independent
+reviewer model**. Only then is it handed to the **user's own wallet** to sign. With Autopay, a plain transfer can be
+paid from the user's own on-chain vault, within limits the contract enforces. Core then **verifies the result on chain**.
+
+## Request Flow
+
+A request moves through the layers in order. Each layer can stop it, and the trace records which one did.
+
+```mermaid
+flowchart LR
+  U[User message<br/>+ attachments] --> FW[Input firewall<br/>4 stages, local]
+  FW -- BLOCK --> X1[Refused, never stored raw]
+  FW -- ALLOW / SUSPICIOUS<br/>placeholders only --> AG[Agent runtime<br/>minimal or planned]
+  AG <--> T[MCP tools<br/>reference gate: resolve in, mask out]
+  AG --> Q[Host-owned<br/>transaction queue]
+  Q --> P[Policy engine<br/>deterministic]
+  P --> S[Fork simulation<br/>private Anvil]
+  S --> R[Intent reviewer<br/>fresh model]
+  R -- approve --> W{Approval mode}
+  W -- Manual approval --> WAL[User's wallet signs]
+  W -- Autopay --> V[User's AutopayVault<br/>on-chain limits]
+  WAL --> C[On-chain verification]
+  V --> C
+```
+
+1. **Firewall.** The message is canonicalised and decoded, checked for secrets (keys, seed phrases, tokens),
+   entity-masked, and scored for prompt injection. Blocked input reaches no model and no tool.
+2. **Agent.** The selected runtime plans and calls MCP tools with placeholders. The *reference gate* swaps
+   placeholders for real values inside the host and masks every tool output before the model sees it.
+3. **Queue.** Builders such as `build_txn`, `build_smart_txn` and `swap_tokens` add transactions to a queue the host
+   owns. The model never hands raw calldata to the wallet.
+4. **Policy and simulation.** Per-transaction, per-prompt, daily, monthly and gas limits, blocked contacts and allowed
+   operations are checked in code. The batch is then run on a private fork, and the asset changes are reported.
+5. **Review.** A new reviewer model, with no memory of the builder's reasoning, compares what was built with what the
+   user asked. It can approve, ask for a rebuild, or refuse.
+6. **Execution.** The user signs in their own wallet (or Autopay pays a plain transfer), and core checks the receipts.
+
+## System Architecture
+
+```mermaid
+flowchart TB
+  subgraph Browser
+    FE[Frontend: React + Vite + wagmi<br/>chat, activity, permissions, phonebook, settings]
+  end
+  subgraph Core["core/ (Node.js host)"]
+    HTTP[HTTP + WebSocket API<br/>SIWE auth, sessions]
+    CHAT[Chat service<br/>trace, telemetry, attachments + OCR]
+    GATE[Reference gate<br/>placeholder resolve / mask]
+    POL[Policy engine + orchestrator]
+    SIM[Simulator<br/>Anvil fork sessions]
+    EXE[Execution tickets<br/>receipt verification, recovery]
+    AP[Autopay v2<br/>vault router + executor]
+    MCP[MCP tool server, stdio]
+    DB[(SQLCipher databases<br/>OS keyring keys)]
+  end
+  subgraph Agents["agents/openai-sdk"]
+    MIN[Minimal: builder + reviewer]
+    PLN[Planned: planner + builder per stage + reviewer]
+  end
+  FWP[input_firewall/<br/>Python worker]
+  RAG[fsm-scg/rag<br/>Solidity RAG service]
+  FE <--> HTTP
+  HTTP --> CHAT
+  CHAT --> FWP
+  CHAT --> MIN
+  CHAT --> PLN
+  MIN <--> MCP
+  PLN <--> MCP
+  MCP --> GATE
+  MCP --> POL --> SIM
+  MCP -.custom contracts.-> RAG
+  EXE --> FE
+  AP --> EXE
+  GATE --- DB
+  CHAT --- DB
+```
+
+| Package | Role |
+|---|---|
+| [`core/`](core/) | API and WebSocket host, SIWE auth, encrypted databases, firewall bridge, reference gate, MCP tools, policy, simulator, execution, Autopay, smart contract pipeline |
+| [`agents/openai-sdk/`](agents/openai-sdk/) | The two agent runtimes (minimal and planned), loaded in-process by core |
+| [`frontend/`](frontend/) | React + Vite + wagmi UI: chat, activity, permissions, phonebook, settings, transaction review |
+| [`input_firewall/`](input_firewall/) | Python four-stage input pipeline and encrypted placeholder vault, launched and owned by core |
+| [`fsm-scg/rag/`](fsm-scg/rag/) | Solidity retrieval service (dense + hybrid BM25) for custom contract generation |
+| [`testing/`](testing/) | End-to-end test harness: suites, Anvil per worker, telemetry-based evaluation, results export |
+| [`contracts/`](contracts/) | JSON schemas shared across process boundaries |
+
+---
+
+### Key Highlights
+
+| Category | Description |
+|---|---|
+| Input Firewall | Four local stages: canonicalisation and decoding, deterministic secret detection, **Gravitee BERT** entity masking, and **Horizon** prompt-injection classification. Runs on CPU with no external calls. |
+| Placeholder-only AI | The model sees `<Placeholder_…>` tokens, never raw addresses, amounts or names. Tool outputs, including token balances, allowances, event amounts and storage values, are masked before they reach the model. |
+| Two Agent Architectures | **Minimal** (one builder and a reviewer) and **Planned** (a planner, a builder per stage, and a reviewer). You can switch with one setting and compare them on the same test suites. |
+| Independent Review | A fresh reviewer model checks every batch against the original request. Hidden-value conditions are checked with an exact calculator, so the reviewer never sees the numbers. |
+| Deterministic Policy | Per-transaction, per-prompt, daily, monthly and gas limits, limits across wallets, allowed operations, and blocked contacts, all enforced in code. |
+| Fork Simulation | Every batch is run on a private Anvil fork, with asset-difference reports, before anything is signed. |
+| Self-Custody | **Manual approval** (the user signs every transaction) or **Autopay** (the user's own `AutopayVault` contract enforces hard limits on chain). |
+| Smart Contract Mode | Generate (OpenZeppelin Wizard or the RAG pipeline), analyze, and deploy contracts. The source is compiled, tested and scanned, and the deployment is simulated and probed. |
+| Transparency | Advanced mode shows every step: what the firewall sent, the planner's and builder's input and output, the reviewer's input and decision, tool calls, policy, simulation, and which external services each tool contacted. |
+| Hardened Web Extraction | `extract` blocks private, loopback and metadata addresses (SSRF), pins DNS, re-checks redirects, and fails closed when the firewall can't scan the content. |
+| Encrypted Storage | SQLCipher databases with keys in the operating system's keyring. Blocked messages are never stored raw. |
+| Reproducible Testing | A test harness that works with either architecture, with Wilson confidence intervals, attribution of each failure to a component, and JSON, CSV and Markdown results. |
+
+---
+
+### 🔥 Input Firewall
+
+Every typed prompt, attachment (PDF and image OCR), fetched web page and external tool output passes through the same pipeline:
+
+| Stage | Job | Decides with |
+|---|---|---|
+| 1. Canonicalisation | Normalise Unicode, strip hidden characters, decode hex, base64, URL and HTML encodings | rules |
+| 2. Secret detection | Seed phrases (30+ forms), private keys, keystore JSON, API tokens, passwords, the connected wallet's key material | rules |
+| 3. Entity masking | Names, emails, phones, addresses, document numbers, ENS names, transaction hashes and amounts become placeholders | rules + **`gravitee-io/bert-small-pii-detection`** |
+| 4. Injection detection | Score the masked text for prompt injection, with separate thresholds for user text and external text | **`Horizon-Labs/prompt-injection-guard-base`** |
+
+Only ALLOW and SUSPICIOUS results commit placeholders to the encrypted vault. The models were chosen on a 40% dev split
+and reported on a held-out 60% test split, using selection rules written before the results were known
+([details](input_firewall/eval/result_final/README.md)).
+
+<p align="center">
+  <img src="input_firewall/eval/result_final/figures/classifier_roc_comparison.png" width="420" alt="Injection classifier ROC comparison">
+  <img src="input_firewall/eval/result_final/figures/ner_model_comparison.png" width="420" alt="NER model comparison">
+</p>
+
+---
+
+### 🤖 Agent Architectures
+
+Both runtimes use the same tools, reference gate, policy, simulation and reviewer. Only how the work is organised differs.
+
+| | **Minimal** (`npm run http:minimal`) | **Planned** (`npm run http:planned`) |
+|---|---|---|
+| Flow | One builder loop, then the reviewer | Planner → stages grouped by dependency → a builder per stage → the reviewer |
+| Strength | Fewer model calls, one ticket per request, atomic all-or-none | Can act on *confirmed* results of earlier steps (e.g. "swap, then send what I received", using verified proceeds) |
+| Off-topic and system questions | The builder answers without tools | The planner's `answer` mode skips the builder |
+| Selection | `CHAT_AGENT_MODULE` in `core/.env` | same |
+
+**MCP tools offered to the model:** `read_chain`, `lookup_token`, `get_abi`, `get_sol_code`, `fiat_fetch`, `build_txn`,
+`build_smart_txn`, `swap_tokens`, `to_base_units`, `reference_calculator`, `resolve`, `extract`, `simulate_transaction`,
+`simulation_result`, `execution_status`, `execution_transactions`. In Smart Contract Mode the model also gets
+`build_standard_contract` and `build_custom_contract`. See [MCP_TOOLS_INDEX.md](MCP_TOOLS_INDEX.md).
+
+---
+
+### 🔐 Reference Gate and Privacy
+
+- **Resolve on the way in, mask on the way out.** A tool receives real values only inside the host. Its output is
+  masked against the vault before the model sees it.
+- **Numbers from the chain stay hidden.** `read_chain` saves balances, allowances, transfer amounts, event-log amounts and
+  storage values as exact `<Placeholder_NumberN>` references, with no precision loss.
+- **Provenance.** Every placeholder records the tool and arguments that produced it, so the reviewer can check that "all
+  my USDC" really came from `balanceOf(<ConnectedWallet>)` on USDC.
+- **Exact arithmetic without disclosure.** `reference_calculator` and the reviewer's comparison tool evaluate
+  expressions over hidden values and return only the result or `true`/`false`.
+- **Untrusted content is data.** Attachments and fetched pages are scanned as `EXTERNAL` and labelled untrusted. They
+  can never authorise a transaction.
+
+### ✅ Reviewed Execution
+
+The builder queues transactions; it doesn't send them. `simulate_transaction` runs policy and fork simulation, then the
+intent reviewer. Only an approved batch becomes a **ticket** that the user signs or rejects in the transaction card.
+Execution tickets use a claim, authorize and report protocol with receipt verification and crash recovery
+([docs/execution.md](docs/execution.md)).
+
+### ⚡ Autopay
+
+The user deploys their own `AutopayVault` contract, funds it, and sets hard limits on chain. Core holds only a
+gas-only executor key, which the vault allows to make bounded plain ETH and token transfers. Swaps, approvals, contract
+calls and deployments always go to the user's wallet ([docs/spec/autopay.md](docs/spec/autopay.md)).
+
+### 📜 Smart Contract Mode
+
+Smart Contract Mode is switched on from the composer's Modes menu. It has three actions:
+
+- **Generate.** The request is mapped to the OpenZeppelin Wizard catalog, or to the custom RAG path.
+- **Analyze.** Pasted code goes through a security check; the code is never sent to the AI.
+- **Deploy.** The contract is compiled, gets a CREATE2 deploy plan, and is simulated with read-only intent probes
+  before the user signs.
+
+See [docs/smart-contracts.md](docs/smart-contracts.md).
+
+### 🔍 Transparency ("Show steps")
+
+With Advanced mode on, every reply has a step timeline showing:
+- the sanitized prompt sent to the model;
+- the planner's input and plan;
+- the builder's input and output for each stage;
+- every tool call with its masked arguments and result, and the external service it contacted;
+- policy decisions and the simulation result;
+- the reviewer's input packet and its decision;
+- an authorization summary at the ticket.
+
+Only redacted, placeholder text is shown.
+
+---
+
+## Tech Stack
+
+| Layer | Technologies |
+|---|---|
+| Agents | OpenAI Agents SDK (`@openai/agents`), any OpenAI-compatible endpoint via `OPENAI_BASE_URL` |
+| Tools | Model Context Protocol SDK (stdio server and client) |
+| Input Firewall | Python, PyTorch (CPU), Horizon prompt-injection guard, Gravitee BERT-small-PII, Presidio |
+| Chain | viem, wagmi, SIWE, Uniswap V3 (QuoterV2, SwapRouter02), Foundry Anvil |
+| Backend | Node.js, Express, ws, zod, pino |
+| Storage | SQLCipher (`better-sqlite3-multiple-ciphers`), OS keyring (`@napi-rs/keyring`) |
+| Documents and Web | Tesseract and Poppler OCR, crawlee, Playwright, Mozilla Readability |
+| Smart Contracts | OpenZeppelin Wizard, solc, Tree-sitter Solidity, Qwen3 embeddings, Pinecone, BM25 (RAG) |
+| Frontend | React (TypeScript), Vite, Tailwind, lucide-react |
+| Testing | node:test, vitest, a custom end-to-end harness (`testing/`), pytest |
+
+---
+
+## Setup and Run Instructions
+
+### 1. Prerequisites
+
+- Node.js **≥ 22.9** and Python **3.11 to 3.14**
+- [Foundry](https://book.getfoundry.sh/) (`anvil` on `PATH`) for simulation
+- Tesseract and Poppler (`tesseract`, `pdftoppm`) for attachment OCR
+- A Linux or macOS keyring, which holds the database keys
+- An API key for an OpenAI-compatible model provider
+
+### 2. Clone the repository
 
 ```bash
-# 1. Input firewall (once; CPU-only PyTorch first, see input_firewall/README.md)
+git clone <repo-url>
+cd E_2
+```
+
+### 3. Environment variables
+
+Each package has its own `.env.example`. Copy it to `.env` and fill it in, and never commit `.env` files.
+
+```bash
+cp agents/openai-sdk/.env.example agents/openai-sdk/.env
+cp core/.env.example core/.env
+cp frontend/.env.example frontend/.env
+```
+
+#### Model provider (`agents/openai-sdk/.env`)
+
+```bash
+OPENAI_API_KEY="sk-xxxx"
+OPENAI_MODEL="<model-name>"
+OPENAI_BASE_URL=""            # optional: any OpenAI-compatible endpoint or local gateway
+```
+
+#### Chain, auth and simulation (`core/.env`)
+
+```bash
+HTTP_ALLOWED_ORIGINS=http://localhost:5173
+AUTH_SIWE_DOMAIN=localhost:5173
+AUTH_CHAIN_IDS=11155111,31337
+AUTH_RPC_URL=https://<sepolia-rpc>
+SEPOLIA_RPC_URL=https://<sepolia-rpc>
+
+SIMULATOR_ENABLED=true
+SIMULATOR_FORK_URL=https://<sepolia-rpc>
+
+ETHERSCAN_API_KEY=<key>        # get_abi / get_sol_code (https://etherscan.io/myapikey)
+CHAT_AGENT_MODULE=../agents/openai-sdk/src/minimal/chat-runtime.ts   # or the planned runtime
+AUTOPAY_ENABLED=false
+```
+
+#### Smart Contract Mode (optional, `core/.env`)
+
+```bash
+CONTRACT_LLM_BASE_URL=
+CONTRACT_LLM_API_KEY=
+CONTRACT_LLM_MODEL=
+RAG_SERVICE_URL=http://127.0.0.1:8765
+RAG_SERVICE_TOKEN=
+```
+
+#### Frontend (`frontend/.env`)
+
+```bash
+VITE_API_URL=
+API_PROXY_TARGET=http://127.0.0.1:8787
+VITE_CHAIN_IDS=11155111
+```
+
+> Never put secrets in `VITE_*` variables: Vite inlines them into the public bundle.
+
+### 4. Install the input firewall (once)
+
+```bash
 cd input_firewall
 python3 -m venv .venv
 .venv/bin/python -m pip install 'torch==2.15.0' --index-url https://download.pytorch.org/whl/cpu
 .venv/bin/python -m pip install -e .
-
-# 2. Agent runtime and core (copy each .env.example to .env and fill it in; never commit .env files)
-cd ../agents/openai-sdk && npm install        # model settings (OPENAI_*), planner/executor limits
-cd ../../core && npm install                  # HTTP_ALLOWED_ORIGINS, AUTH_*, SIMULATOR_*, AUTOPAY_*, ...
-
-# 3. Start the API host with ONE runtime
-npm run http:minimal      # single builder + reviewer
-# or
-npm run http:planned      # planner + coordinator + builder + reviewer
-# (npm run http uses CHAT_AGENT_MODULE; code default is minimal)
-
-# 4. UI (second terminal)
-cd ../frontend && npm install && cp .env.example .env && npm run dev   # http://localhost:5173
+cd ..
 ```
 
-Core requires `HTTP_ALLOWED_ORIGINS` (include `http://localhost:5173`), `AUTH_SIWE_DOMAIN` (`localhost:5173`),
-`AUTH_CHAIN_IDS` and `AUTH_RPC_URL`. The first start downloads the Prompt Guard 2 model (`FIREWALL_AUTO_DOWNLOAD_MODEL`)
-and can take minutes; `/health/ready` reports readiness. Set `SIMULATOR_ENABLED=true` with a `SIMULATOR_FORK_URL` for
-simulation. See each package's `.env.example`. Do not put secrets in frontend `VITE_*` variables: Vite inlines them into
-the public bundle.
+The first core start downloads the firewall models (`FIREWALL_AUTO_DOWNLOAD_MODEL`) and can take a few minutes.
+`/health/ready` reports when it's ready.
 
-Checks: `npm run typecheck` and `npm test` in `core/`; `npm run typecheck`, `npm run lint`, `npm test` in `frontend/`.
+### 5. Install and start core with one agent runtime
 
-## Documentation
+```bash
+cd agents/openai-sdk && npm install && cd ../..
+cd core && npm install
 
-Start with the [system specification](SYSTEM_SPECIFICATION.md): architecture diagram, module breakdown, communication and
-trust boundaries, and the **full documentation index** (current specs under [docs/spec/](docs/spec/), historical
-documents marked as superseded).
+npm run http:minimal      # minimal: one builder + reviewer
+# or
+npm run http:planned      # planned: planner + builder per stage + reviewer
+```
 
-- [Current behavior and remaining work](docs/implementation-handover.md)
-- [Frontend spec](docs/spec/frontend.md) (what the browser stores and sends, known issues)
-- [Firewall spec](docs/spec/firewall.md) (includes the compute budget)
-- [Security analysis](docs/SECURITY_ANALYSIS.md)
+The backend runs on **http://127.0.0.1:8787**.
 
-## Components used vs built by us
+### 6. Start the frontend (second terminal)
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+Open **http://localhost:5173**, connect a wallet and sign in with Ethereum (SIWE).
+
+### 7. Optional: Solidity RAG service (custom contracts)
+
+See [fsm-scg/rag/README.md](fsm-scg/rag/README.md). It's an isolated `uv` project serving on `RAG_SERVICE_URL`.
+
+### 8. Checks
+
+```bash
+cd core && npm run typecheck && npm test
+cd agents/openai-sdk && npm run typecheck && npm run test:minimal && npm run test:planned
+cd frontend && npm run typecheck && npm run lint && npm test
+cd testing && npm run test:unit
+```
+
+---
+
+## Frontend Pages
+
+[![Chat](https://img.shields.io/badge/Page-Chat-7c3aed?style=for-the-badge)](#frontend-pages)
+[![Activity](https://img.shields.io/badge/Page-Activity-4f46e5?style=for-the-badge)](#frontend-pages)
+[![Permissions](https://img.shields.io/badge/Page-Permissions-6d28d9?style=for-the-badge)](#frontend-pages)
+[![Phonebook](https://img.shields.io/badge/Page-Phonebook-2563eb?style=for-the-badge)](#frontend-pages)
+[![Settings](https://img.shields.io/badge/Page-Settings-8b5cf6?style=for-the-badge)](#frontend-pages)
+
+| Page | Description |
+|---|---|
+| **Chat** | Natural-language wallet assistant with attachments (images and PDFs). The Modes menu chooses **Manual approval** or **Autopay** and switches **Smart Contract Mode** on or off; the active modes show in the top-right corner. Transaction cards let you review, sign or reject. |
+| **Activity** | History and live execution of every ticket, with simulation results and on-chain receipts. |
+| **Permissions** | Policy editor (spending limits, allowed operations and chains, gas caps) and token-approval revocation. |
+| **Phonebook** | Saved contacts, resolved by name, and blocked addresses. |
+| **Settings** | Account, Autopay vault setup, top-up and soft limits, and Advanced mode ("Show steps"). |
+
+---
+
+## Performance Metrics
+
+These are the measured results for the input firewall in its final configuration, on the held-out test split, on CPU
+only (Intel i5-13420H). The full report is in
+[input_firewall/eval/result_final/README.md](input_firewall/eval/result_final/README.md).
+
+| Metric | Result |
+|---|---|
+| Injection classifier AUC (user / external / public benchmarks) | 0.92 / 0.97 / 0.97 |
+| Benign typed requests passed | **100%** (567 cases) |
+| Indirect injection in documents blocked | **93%** |
+| Secrets stopped (seed phrases, keys, passwords) | **97%** |
+| Names leaked to the agent | **5.5%** |
+| Emails, phones, addresses, IBAN, card, PAN/Aadhaar leaked | **0%** |
+| Sensitive data in logs | **0 hits** (8.0 MB scanned) |
+| Latency, typed prompt < 1 KB | median **136 ms**, p95 257 ms |
+| Peak RAM | 2.0 GB |
+
+The end-to-end agent suites (`testing/`) compare the minimal and planned architectures on the same cases, model and
+fork block. Their results are exported to `tests/results.{json,csv,md}` when they run.
+
+---
+
+## Security Model
+
+### 1. Defence in Depth
+- The firewall runs before any model, and blocked input never reaches a model or a tool.
+- Placeholders are scoped per user and per chat session, and forged or cross-session references are rejected.
+- Deterministic policy, simulation and an independent reviewer all sit between the model and the wallet.
+
+### 2. The Model Never Holds Authority
+- The model can't sign, can't bypass review, and can't hand calldata to the wallet directly.
+- Only the user's own words authorize a send. Attachments, web pages and chat history are context, not permission.
+
+### 3. Fail-Closed Behaviour
+- `extract` withholds content when the firewall scan fails or the caller has no identity.
+- Unverifiable non-gas conditions make the reviewer return `cannot_proceed`.
+- Oversized or malformed input is rejected cleanly.
+
+### 4. SSRF-Hardened Web Extraction
+- Only public unicast addresses are fetched, with DNS pinned at connect time.
+- Every redirect hop is checked again.
+- Sub-requests in the headless browser are intercepted, and responses served from internal addresses are discarded.
+
+### 5. Encrypted, Minimal Storage
+- SQLCipher databases with keys in the OS keyring.
+- Blocked messages are withheld from history, and logs are redacted.
+
+### Known Limitations
+- This is a hackathon prototype. See [docs/SECURITY_ANALYSIS.md](docs/SECURITY_ANALYSIS.md).
+- A condition such as "only if my balance is above 5 ETH" is checked when the transaction is built, not again when it executes.
+- Autopay pays only plain transfers, so contract deployments still need Manual approval.
+- Direct prompt injection typed by the user is caught only partly by the classifier (40% blocked, 61% blocked or warned). The policy, simulation and review layers are the backstop.
+
+---
+
+## Future Improvements
+
+### 1. Execution-Time Conditions
+Re-check conditions such as balances and prices at signing time, inside the simulation step or with a contract-side guard.
+
+### 2. Adaptive Architecture
+Run the minimal runtime by default and call the planner only for requests whose steps depend on each other, chosen with
+data from the architecture comparison.
+
+### 3. Mixed Approval Routing
+While Autopay is on, send contract calls and deployments to the user's wallet automatically instead of refusing them.
+
+### 4. Stronger Injection Defence for Typed Prompts
+Combine the classifier with structural checks, and widen the evaluation corpus for direct attacks.
+
+### 5. Unit-Aware Provenance
+Attach the token and decimals to every on-chain read, so the reviewer can compare amounts across assets without inferring units.
+
+---
+
+## Components Used vs Built
 
 | Existing open-source component | Used for |
 |---|---|
-| Llama Prompt Guard 2 (Meta, via Hugging Face; PyTorch CPU) | Stage 4 prompt-injection classification |
-| Presidio + spaCy `en_core_web_sm` | Stage 3 entity detection (addresses, names, amounts, dates) |
-| OpenAI Agents SDK (`@openai/agents`) | Builder, planner and reviewer agent loops (any OpenAI-compatible endpoint via `OPENAI_BASE_URL`) |
-| Model Context Protocol SDK (`@modelcontextprotocol/sdk`) | Stdio tool server and client |
-| viem, wagmi | Chain reads, SIWE message, ABI encoding, receipts; browser wallet connection and signing requests |
-| Foundry Anvil | Private fork per simulation |
-| SQLCipher (`better-sqlite3-multiple-ciphers`), OS keyring (`@napi-rs/keyring`) | Encrypted application and vault databases |
-| Tesseract, Poppler (`pdftoppm`) | OCR of image and PDF attachments |
-| crawlee, Playwright, Mozilla Readability | Web page extraction for the `extract` tool |
-| Uniswap V3 (QuoterV2, SwapRouter, factory) | On-chain quotes and swap execution targets |
+| Horizon prompt-injection guard, Gravitee BERT-small-PII (Hugging Face, PyTorch CPU), Presidio | Firewall stages 3 and 4 |
+| OpenAI Agents SDK, MCP SDK | Agent loops, tool server and client |
+| viem, wagmi, Foundry Anvil, Uniswap V3 | Chain I/O, wallet signing, fork simulation, swaps |
+| SQLCipher, OS keyring | Encrypted databases |
+| Tesseract, Poppler, crawlee, Playwright, Readability | OCR and web extraction |
+| OpenZeppelin Wizard, solc | Standard contract generation and compilation |
 | Express, ws, zod, pino, React, Vite, Tailwind, vitest | Server, validation, logging, UI, build and tests |
 
 | Built by the team |
 |---|
-| Firewall pipeline integration: canonicalization/decoding, deterministic secret and seed-phrase blocking, entity placeholders, encrypted vault with IPC commit protocol (`input_firewall/`, `core/src/firewall/`) |
-| Reference gate: scoped placeholder resolution on tool input, masking on tool output, owner-only rehydration, reference-origin provenance (`core/src/chat/`) |
-| Two runtimes on shared startup: minimal builder/reviewer and planner + code coordinator with persistent workflow state (`agents/openai-sdk/src/`) |
-| Host-owned transaction queue, fresh intent reviewer, publication of the stored simulation (`agents/openai-sdk/src/minimal/`, `core/src/transactions/`) |
-| MCP tool suite: exact `to_base_units`, `reference_calculator`, `resolve`, `build_*`, `swap_tokens`, `read_chain`, `extract`, and trusted per-call host identity (`core/src/mcp/`) |
-| Deterministic policy engine (per-transaction/prompt/daily/monthly/gas limits, across-wallet limits, blocked contacts) and orchestrator (`core/src/policy/`, `core/src/orchestrator/`) |
-| Fork-session simulator with asset-diff reports (`core/src/simulator/`) |
-| Execution tickets, claim/authorize/report protocol, receipt verification, recovery (`core/src/execution/`) |
-| Autopay v2: user-deployed `AutopayVault` contract (hard policy on chain), local gas-only executor, soft policy, router, executor and audit (`core/src/autopay/`, see `docs/spec/autopay.md`) |
-| Accounts, SIWE sessions, lockout, policy unlock (`core/src/auth.ts`) |
-| Frontend: shared execution controller and runner, realtime socket with resubscribe, workflow/trace views, approvals revocation, Autopay panel (`frontend/`) |
+| Firewall pipeline: canonicalisation and decoding, secret and seed-phrase rules, entity placeholders, encrypted vault with an IPC commit protocol |
+| Reference gate: scoped placeholder resolution, output masking, provenance, exact hidden-value arithmetic |
+| Minimal and planned runtimes on shared startup, host-owned queue, fresh intent reviewer |
+| MCP tool suite, deterministic policy engine, orchestrator, fork-session simulator |
+| Execution tickets with receipt verification and recovery; Autopay v2 (`AutopayVault` + executor) |
+| Smart Contract Mode pipeline (catalog, routing, intent checks, probes) and the Solidity RAG service |
+| SSRF-hardened `extract`; architecture-neutral telemetry and test harness |
+| Frontend: chat with Modes menu, execution controller, trace timeline, permissions, phonebook, Autopay |
 
-## Compute & resource usage
+---
 
-Measured numbers are not recorded here. The firewall's compute budget (model size, memory, latency) is documented in
-[docs/spec/firewall.md](docs/spec/firewall.md); this section lists what a run starts and the configuration that bounds it.
+## Documentation
 
-| Process | Started by | Configuration (default) |
-|---|---|---|
-| Core HTTP + WebSocket host, with the agent runtime in-process | `npm run http:minimal` / `http:planned` | `HTTP_HOST` (127.0.0.1), `HTTP_PORT` (8787), `CHAT_MAX_RUNS_PER_USER` (2), `CHAT_MAX_PENDING_FIREWALL` (8), `CHAT_RUN_TIMEOUT_MS` (300000), `CHAT_MAX_TEXT_CHARS` (8000), `EXECUTOR_MAX_TURNS` (6), `MODEL_MAX_TOKENS_PER_TURN` (100000), `PLANNER_MAX_STEPS` (6, planned only) |
-| MCP tool server child (stdio) | agent runtime (`MCPServerStdio`) | `MCP_COMMAND` (node), `MCP_ARGS`, `MCP_ALLOWED_TOOLS`; 30 s client start timeout; `HTTP_TIMEOUT_MS` (10000) for its external calls |
-| Python firewall worker (plus a second one inside the MCP child for `extract`) | core `PythonWorker` | `FIREWALL_PYTHON_BIN`, `FIREWALL_PRELOAD_MODEL` (true), `FIREWALL_STARTUP_TIMEOUT_MS` (300000), `FIREWALL_REQUEST_TIMEOUT_MS` (150000), `FIREWALL_MAX_MESSAGE_BYTES` (4 MiB), `FIREWALL_AUTO_DOWNLOAD_MODEL` (true) |
-| Anvil forks (on demand, loopback ports) | simulator in the MCP child, lazily on first simulate | `SIMULATOR_ENABLED` (false), `SIMULATOR_ANVIL_BIN` (anvil), `SIMULATOR_FORK_URL`, `SIMULATOR_FORK_BLOCK` (latest), `SIMULATOR_MAX_SESSIONS` (4), `SIMULATOR_SESSION_TIMEOUT_MS` (120000), `SIMULATOR_TIMEOUT_MS` (30000), `SIMULATOR_MAX_RESTARTS` (3) |
-| OCR child processes (short-lived) | attachment extraction | `tesseract`, `pdftoppm` invoked per upload (`core/src/chat/document-extraction.ts`) |
-| Frontend dev server | `npm run dev` in `frontend/` | `VITE_API_URL`, `API_PROXY_TARGET`, `VITE_CHAIN_IDS`, `VITE_RPC_URL_<id>` |
+- [System specification](SYSTEM_SPECIFICATION.md): architecture, trust boundaries, full documentation index
+- [Specs](docs/spec/): agents, planner runtime, reviewer, firewall, MCP and tools, policy, simulator, execution, Autopay, frontend
+- [Smart contracts](docs/smart-contracts.md) · [Security analysis](docs/SECURITY_ANALYSIS.md) · [Implementation handover](docs/implementation-handover.md)
+- [Input firewall](input_firewall/README.md) · [Firewall evaluation](input_firewall/eval/result_final/README.md)
+- [Agents](agents/openai-sdk/README.md) · [Frontend](frontend/README.md) · [MCP tools index](MCP_TOOLS_INDEX.md)
 
-Autopay: `AUTOPAY_ENABLED` (false). Limits are not server settings: each user sets them in their own vault contract from the Autopay page (`docs/spec/autopay.md`).
-Model calls (builder, planner, reviewer) go to the configured provider (`OPENAI_BASE_URL` may point to a local
-gateway); chain RPC and explorer calls are external. Database files live in `core/data/`.
+## References
+
+* [Ethereum Foundation problem statement](docs/Ethereum_Foundation.md)
+* [OpenAI Agents SDK](https://openai.github.io/openai-agents-js/)
+* [Model Context Protocol](https://modelcontextprotocol.io/)
+* [Horizon prompt-injection guard](https://huggingface.co/Horizon-Labs/prompt-injection-guard-base)
+* [Gravitee BERT-small-PII](https://huggingface.co/gravitee-io/bert-small-pii-detection)
+* [Microsoft Presidio](https://microsoft.github.io/presidio/)
+* [viem](https://viem.sh/) · [wagmi](https://wagmi.sh/) · [Sign-In with Ethereum (EIP-4361)](https://eips.ethereum.org/EIPS/eip-4361)
+* [Foundry Anvil](https://book.getfoundry.sh/anvil/)
+* [Uniswap V3](https://docs.uniswap.org/contracts/v3/overview)
+* [OpenZeppelin Contracts Wizard](https://wizard.openzeppelin.com/)
+* [SQLCipher](https://www.zetetic.net/sqlcipher/)
+* [OWASP Server-Side Request Forgery Prevention](https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html)
