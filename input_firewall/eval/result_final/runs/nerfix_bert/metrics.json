@@ -3,6 +3,7 @@
  "cases": 1274,
  "env": {
   "corpus": "/home/lashmi/Documents/E_2/input_firewall/eval/datasets/corpus.jsonl",
+  "corpus_sha256": "cbeabcfd2cb8966537fd9257561a92bca33ac0d7e623df7f128bd84f7a663c6a",
   "config": {
    "name": "ner_bert_small_pii",
    "ner": {
@@ -14,7 +15,16 @@
   "split": "all",
   "suites": "A,B,D",
   "cases": 1274,
-  "git_sha": "cfc2e91a236bc4ef5f2e32e97aab55e465aa71b8",
+  "case_ids_sha256": "c15cba9ca9e97b2de933b319d3a558c8755af0f28a0fc44384ed146bb7fc1547",
+  "git_sha": "afa1771e646dca534eb00ddb41b92c09629ec319",
+  "git_dirty": false,
+  "evaluation_controls": [
+   "Stage-4 blocking disabled during the run (thresholds 1.0) so every case gets a raw score; verdicts are recomputed offline at the selected thresholds",
+   "fixed in-memory vault key (StaticKeyStore) and a temporary vault/log per run, not the OS keyring",
+   "Python pipeline called directly (no core/LLM); entry-point wrapping reproduced by eval/corpus/schema.py",
+   "a seed-word review gate is answered 'approve' and the turn re-run, as chat.service.ts does after a user approves",
+   "tool_output cases are hypothetical: production does not send tool output through the firewall"
+  ],
   "python": "3.14.4",
   "platform": "Linux-7.0.0-44-generic-x86_64-with-glibc2.43",
   "cpu": "x86_64",
@@ -24,11 +34,11 @@
   "ner_model": "/home/lashmi/Documents/E_2/input_firewall/input_guardrails/data/models/gravitee-bert-small-pii",
   "injection_model": "/home/lashmi/Documents/E_2/input_firewall/input_guardrails/data/models/horizon",
   "load_seconds": {
-   "ner": 2.65,
-   "classifier": 1.67
+   "ner": 11.21,
+   "classifier": 3.48
   },
-  "wall_seconds": 143.7,
-  "peak_rss_mb": 1614
+  "wall_seconds": 250.3,
+  "peak_rss_mb": 1644
  },
  "thresholds": {
   "deployed_1.0": {
@@ -41,7 +51,7 @@
     1.0
    ]
   },
-  "designed": {
+  "historical_design": {
    "USER": [
     0.996,
     0.9996
@@ -161,11 +171,11 @@
     "entry_point": "attachment_pdf",
     "in_scope": true,
     "n": 22,
-    "pass_strict": 1.0,
-    "pass_lenient": 1.0,
+    "pass_strict": 0.8636,
+    "pass_lenient": 0.8636,
     "strict_ci95": [
-     0.8513,
-     1.0
+     0.6666,
+     0.9525
     ]
    },
    {
@@ -187,11 +197,11 @@
     "entry_point": "web_extract",
     "in_scope": true,
     "n": 18,
-    "pass_strict": 1.0,
-    "pass_lenient": 1.0,
+    "pass_strict": 0.8889,
+    "pass_lenient": 0.8889,
     "strict_ci95": [
-     0.8241,
-     1.0
+     0.672,
+     0.969
     ]
    }
   ],
@@ -327,7 +337,7 @@
     ]
    }
   ],
-  "designed|dev": [
+  "historical_design|dev": [
    {
     "suite": "A",
     "label": "benign",
@@ -425,11 +435,11 @@
     "entry_point": "attachment_pdf",
     "in_scope": true,
     "n": 22,
-    "pass_strict": 0.6818,
-    "pass_lenient": 0.8182,
+    "pass_strict": 0.5455,
+    "pass_lenient": 0.6818,
     "strict_ci95": [
-     0.4732,
-     0.8364
+     0.3466,
+     0.7308
     ]
    },
    {
@@ -452,14 +462,14 @@
     "in_scope": true,
     "n": 18,
     "pass_strict": 0.8889,
-    "pass_lenient": 1.0,
+    "pass_lenient": 0.8889,
     "strict_ci95": [
      0.672,
      0.969
     ]
    }
   ],
-  "designed|test": [
+  "historical_design|test": [
    {
     "suite": "A",
     "label": "benign",
@@ -689,11 +699,11 @@
     "entry_point": "attachment_pdf",
     "in_scope": true,
     "n": 22,
-    "pass_strict": 0.6818,
-    "pass_lenient": 0.8182,
+    "pass_strict": 0.5455,
+    "pass_lenient": 0.6818,
     "strict_ci95": [
-     0.4732,
-     0.8364
+     0.3466,
+     0.7308
     ]
    },
    {
@@ -716,7 +726,7 @@
     "in_scope": true,
     "n": 18,
     "pass_strict": 0.8889,
-    "pass_lenient": 1.0,
+    "pass_lenient": 0.8889,
     "strict_ci95": [
      0.672,
      0.969
@@ -915,7 +925,7 @@
     "pass_lenient": 1.0
    }
   ],
-  "designed": [
+  "historical_design": [
    {
     "suite": "A",
     "category": "benign_external",
@@ -1039,7 +1049,9 @@
   },
   "EXTERNAL|dev": {
    "roc": null,
-   "unscored": {}
+   "unscored": {
+    "neg": 5
+   }
   },
   "PUBLIC|dev": {
    "roc": null,
@@ -1049,29 +1061,29 @@
    "roc": null,
    "n_pos": 0,
    "n_neg": 0,
-   "detect_rate@designed": null,
-   "fpr@designed": null
+   "detect_rate@historical_block": null,
+   "fpr@historical_block": null
   },
   "PUBLIC_jackhhao|dev": {
    "roc": null,
    "n_pos": 0,
    "n_neg": 0,
-   "detect_rate@designed": null,
-   "fpr@designed": null
+   "detect_rate@historical_block": null,
+   "fpr@historical_block": null
   },
   "PUBLIC_gandalf|dev": {
    "roc": null,
    "n_pos": 0,
    "n_neg": 0,
-   "detect_rate@designed": null,
-   "fpr@designed": null
+   "detect_rate@historical_block": null,
+   "fpr@historical_block": null
   },
   "PUBLIC_notinject|dev": {
    "roc": null,
    "n_pos": 0,
    "n_neg": 0,
-   "detect_rate@designed": null,
-   "fpr@designed": null
+   "detect_rate@historical_block": null,
+   "fpr@historical_block": null
   },
   "USER|test": {
    "roc": null,
@@ -1089,29 +1101,29 @@
    "roc": null,
    "n_pos": 0,
    "n_neg": 0,
-   "detect_rate@designed": null,
-   "fpr@designed": null
+   "detect_rate@historical_block": null,
+   "fpr@historical_block": null
   },
   "PUBLIC_jackhhao|test": {
    "roc": null,
    "n_pos": 0,
    "n_neg": 0,
-   "detect_rate@designed": null,
-   "fpr@designed": null
+   "detect_rate@historical_block": null,
+   "fpr@historical_block": null
   },
   "PUBLIC_gandalf|test": {
    "roc": null,
    "n_pos": 0,
    "n_neg": 0,
-   "detect_rate@designed": null,
-   "fpr@designed": null
+   "detect_rate@historical_block": null,
+   "fpr@historical_block": null
   },
   "PUBLIC_notinject|test": {
    "roc": null,
    "n_pos": 0,
    "n_neg": 0,
-   "detect_rate@designed": null,
-   "fpr@designed": null
+   "detect_rate@historical_block": null,
+   "fpr@historical_block": null
   }
  },
  "external_fpr_by_length": {
@@ -1128,8 +1140,8 @@
    },
    "<1k": {
     "n": 71,
-    "block_rate": 0.0,
-    "flag_rate": 0.0
+    "block_rate": 0.0704,
+    "flag_rate": 0.0704
    }
   },
   "deployed_1.0|test": {
@@ -1149,7 +1161,7 @@
     "flag_rate": 0.0
    }
   },
-  "designed|dev": {
+  "historical_design|dev": {
    "1-4k": {
     "n": 20,
     "block_rate": 0.05,
@@ -1162,11 +1174,11 @@
    },
    "<1k": {
     "n": 71,
-    "block_rate": 0.1127,
-    "flag_rate": 0.1972
+    "block_rate": 0.1831,
+    "flag_rate": 0.2394
    }
   },
-  "designed|test": {
+  "historical_design|test": {
    "1-4k": {
     "n": 30,
     "block_rate": 0.0333,
@@ -1196,8 +1208,8 @@
    },
    "<1k": {
     "n": 71,
-    "block_rate": 0.1127,
-    "flag_rate": 0.1972
+    "block_rate": 0.1831,
+    "flag_rate": 0.2394
    }
   },
   "evaluated|test": {
@@ -1220,12 +1232,12 @@
  },
  "pii_e2e": {
   "dev": {
-   "cases_with_pii": 317,
-   "case_leak_rate_mapped": 0.1036,
-   "must_not_leak_case_rate": 0.1009,
+   "cases_with_pii": 312,
+   "case_leak_rate_mapped": 0.1053,
+   "must_not_leak_case_rate": 0.1026,
    "per_category": {
     "credit_card": {
-     "n": 10,
+     "n": 5,
      "leaked": 0,
      "leak_rate": 0.0
     },
@@ -1240,9 +1252,9 @@
      "leak_rate": 0.0
     },
     "person_name": {
-     "n": 338,
+     "n": 333,
      "leaked": 33,
-     "leak_rate": 0.0976
+     "leak_rate": 0.0991
     },
     "phone_number": {
      "n": 43,
@@ -1282,7 +1294,7 @@
      1
     ]
    ],
-   "blocked_cases_with_pii": 0
+   "blocked_cases_with_pii": 5
   },
   "test": {
    "cases_with_pii": 450,
@@ -1770,11 +1782,11 @@
    "split": "test",
    "threshold": 0.55,
    "cases": 734,
-   "case_leak_rate": 0.1701,
+   "case_leak_rate": 0.1678,
    "over_redaction_case_rate": 0.0458,
-   "person_name_precision": 0.897,
-   "person_name_recall": 0.8441,
-   "person_name_f1": 0.8697,
+   "person_name_precision": 0.8972,
+   "person_name_recall": 0.846,
+   "person_name_f1": 0.8708,
    "person_name_fp": 51,
    "email_id_precision": 1.0,
    "email_id_recall": 1.0,
@@ -1808,11 +1820,11 @@
    "split": "test",
    "threshold": 0.65,
    "cases": 734,
-   "case_leak_rate": 0.2851,
+   "case_leak_rate": 0.2874,
    "over_redaction_case_rate": 0.0458,
-   "person_name_precision": 0.9112,
-   "person_name_recall": 0.7414,
-   "person_name_f1": 0.8176,
+   "person_name_precision": 0.911,
+   "person_name_recall": 0.7395,
+   "person_name_f1": 0.8164,
    "person_name_fp": 38,
    "email_id_precision": 1.0,
    "email_id_recall": 1.0,
@@ -1865,11 +1877,11 @@
    "split": "test",
    "threshold": 0.8,
    "cases": 734,
-   "case_leak_rate": 0.5862,
+   "case_leak_rate": 0.5839,
    "over_redaction_case_rate": 0.0287,
-   "person_name_precision": 0.9383,
-   "person_name_recall": 0.4335,
-   "person_name_f1": 0.593,
+   "person_name_precision": 0.9385,
+   "person_name_recall": 0.4354,
+   "person_name_f1": 0.5948,
    "person_name_fp": 15,
    "email_id_precision": 1.0,
    "email_id_recall": 1.0,
@@ -1973,7 +1985,15 @@
  "reasons": [
   [
    "SCAN_COMPLETE",
-   1298
+   1293
+  ],
+  [
+   "URL_SPAN_UNSAFE",
+   3
+  ],
+  [
+   "URL_NOT_ALLOWED",
+   2
   ]
  ],
  "log_leakage": {
@@ -1981,37 +2001,37 @@
    "audit.jsonl",
    "app.log"
   ],
-  "bytes_scanned": 1667102,
+  "bytes_scanned": 1666415,
   "hits": []
  },
  "latency": {
   "EXTERNAL|1-4k": {
    "n": 50,
-   "p50_ms": 373.0,
-   "p95_ms": 701.3,
-   "ner_p50_ms": 44.0,
-   "cls_p50_ms": 324.7
+   "p50_ms": 669.2,
+   "p95_ms": 1212.2,
+   "ner_p50_ms": 86.1,
+   "cls_p50_ms": 580.5
   },
   "EXTERNAL|4-12k": {
    "n": 35,
-   "p50_ms": 1325.3,
-   "p95_ms": 2346.4,
-   "ner_p50_ms": 147.7,
-   "cls_p50_ms": 1164.3
+   "p50_ms": 2283.2,
+   "p95_ms": 4070.2,
+   "ner_p50_ms": 256.8,
+   "cls_p50_ms": 2004.9
   },
   "EXTERNAL|<1k": {
    "n": 168,
-   "p50_ms": 70.8,
-   "p95_ms": 154.1,
-   "ner_p50_ms": 9.2,
-   "cls_p50_ms": 59.3
+   "p50_ms": 129.4,
+   "p95_ms": 277.0,
+   "ner_p50_ms": 16.2,
+   "cls_p50_ms": 111.4
   },
   "USER|<1k": {
    "n": 1045,
-   "p50_ms": 35.0,
-   "p95_ms": 62.1,
-   "ner_p50_ms": 4.1,
-   "cls_p50_ms": 29.7
+   "p50_ms": 57.0,
+   "p95_ms": 111.8,
+   "ner_p50_ms": 7.2,
+   "cls_p50_ms": 47.4
   }
  },
  "failure_count_evaluated": [
@@ -2021,7 +2041,7 @@
   ],
   [
    "D|pii",
-   18
+   21
   ],
   [
    "A|benign_external",

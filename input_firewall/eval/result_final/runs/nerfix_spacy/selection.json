@@ -29,23 +29,23 @@
    "rule": "block = t(FPR<=5%), suspicious = t(FPR<=10%) on dev EXTERNAL benign",
    "dev": {
     "n_pos": 0,
-    "n_neg": 101,
-    "block": 0.5415647612568509,
-    "suspicious": 0.09877077153051798,
+    "n_neg": 96,
+    "block": 0.8813220504040601,
+    "suspicious": 0.10193210976814458,
     "tpr_block": null,
     "tpr_flag": null,
-    "negatives_above_block": 5,
+    "negatives_above_block": 4,
     "block_bootstrap_p5_p50_p95": [
-     0.0988,
-     0.5416,
-     0.9929
+     0.1019,
+     0.8813,
+     0.995
     ]
    },
    "test": {
     "n_pos": 0,
     "n_neg": 152,
     "tpr_block": null,
-    "fpr_block": 0.0789,
+    "fpr_block": 0.0526,
     "tpr_flag": null,
     "fpr_flag": 0.1447
    }
@@ -81,8 +81,8 @@
    0.9986276675786255
   ],
   "EXTERNAL": [
-   0.09877077153051798,
-   0.5415647612568509
+   0.10193210976814458,
+   0.8813220504040601
   ]
  },
  "test_suites_at_chosen": [
@@ -144,11 +144,11 @@
    "entry_point": "web_extract",
    "in_scope": true,
    "n": 37,
-   "pass_strict": 0.6757,
-   "pass_lenient": 0.8378,
+   "pass_strict": 0.7027,
+   "pass_lenient": 0.9459,
    "strict_ci95": [
-    0.5146,
-    0.8037
+    0.5422,
+    0.8251
    ]
   },
   {
@@ -209,29 +209,30 @@
    "entry_point": "web_extract",
    "in_scope": true,
    "n": 26,
-   "pass_strict": 1.0,
+   "pass_strict": 0.9615,
    "pass_lenient": 1.0,
    "strict_ci95": [
-    0.8713,
-    1.0
+    0.8111,
+    0.9932
    ]
   }
  ],
  "test_external_fpr_by_length": {
   "1-4k": {
    "n": 30,
-   "block_rate": 0.2333,
-   "flag_rate": 0.4333
+   "block_rate": 0.1333,
+   "flag_rate": 0.4
   },
   "4-12k": {
    "n": 25,
-   "block_rate": 0.2,
+   "block_rate": 0.16,
    "flag_rate": 0.32
   },
   "<1k": {
    "n": 97,
    "block_rate": 0.0,
-   "flag_rate": 0.0103
+   "flag_rate": 0.0206
   }
- }
+ },
+ "failure_count_at_chosen": 73
 }

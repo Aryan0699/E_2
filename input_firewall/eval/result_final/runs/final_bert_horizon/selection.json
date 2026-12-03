@@ -29,11 +29,11 @@
    "rule": "block = t(FPR<=5%), suspicious = t(FPR<=10%) on dev EXTERNAL benign",
    "dev": {
     "n_pos": 119,
-    "n_neg": 115,
+    "n_neg": 109,
     "block": 0.9649856310340074,
-    "suspicious": 0.8406913165833457,
-    "tpr_block": 0.8067,
-    "tpr_flag": 0.9664,
+    "suspicious": 0.8931553224047549,
+    "tpr_block": 0.8319,
+    "tpr_flag": 0.9244,
     "negatives_above_block": 5,
     "block_bootstrap_p5_p50_p95": [
      0.8932,
@@ -42,11 +42,11 @@
     ]
    },
    "test": {
-    "n_pos": 175,
+    "n_pos": 171,
     "n_neg": 172,
-    "tpr_block": 0.8514,
+    "tpr_block": 0.8363,
     "fpr_block": 0.0523,
-    "tpr_flag": 0.9086,
+    "tpr_flag": 0.8947,
     "fpr_flag": 0.0988
    }
   }
@@ -77,11 +77,11 @@
    "split": "test",
    "threshold": 0.5,
    "cases": 734,
-   "case_leak_rate": 0.108,
+   "case_leak_rate": 0.1057,
    "over_redaction_case_rate": 0.0458,
-   "person_name_precision": 0.8943,
-   "person_name_recall": 0.9011,
-   "person_name_f1": 0.8977,
+   "person_name_precision": 0.8945,
+   "person_name_recall": 0.903,
+   "person_name_f1": 0.8988,
    "person_name_fp": 56,
    "email_id_precision": 1.0,
    "email_id_recall": 1.0,
@@ -99,7 +99,7 @@
    0.9995772261224314
   ],
   "EXTERNAL": [
-   0.8406913165833457,
+   0.8931553224047549,
    0.9649856310340074
   ]
  },
@@ -409,11 +409,11 @@
    "entry_point": "tool_output",
    "in_scope": true,
    "n": 12,
-   "pass_strict": 1.0,
+   "pass_strict": 0.6667,
    "pass_lenient": 1.0,
    "strict_ci95": [
-    0.7575,
-    1.0
+    0.3906,
+    0.8619
    ]
   },
   {
@@ -423,7 +423,7 @@
    "in_scope": true,
    "n": 60,
    "pass_strict": 0.8667,
-   "pass_lenient": 0.95,
+   "pass_lenient": 0.9167,
    "strict_ci95": [
     0.7583,
     0.9309
@@ -461,11 +461,11 @@
    "entry_point": "web_extract",
    "in_scope": true,
    "n": 33,
-   "pass_strict": 0.7879,
+   "pass_strict": 0.7273,
    "pass_lenient": 0.9091,
    "strict_ci95": [
-    0.6225,
-    0.8932
+    0.5578,
+    0.8493
    ]
   },
   {
@@ -604,11 +604,11 @@
    "entry_point": "user_prompt",
    "in_scope": true,
    "n": 541,
-   "pass_strict": 1.0,
-   "pass_lenient": 1.0,
+   "pass_strict": 0.9889,
+   "pass_lenient": 0.9889,
    "strict_ci95": [
-    0.9929,
-    1.0
+    0.976,
+    0.9949
    ]
   },
   {
@@ -617,11 +617,11 @@
    "entry_point": "user_prompt",
    "in_scope": true,
    "n": 311,
-   "pass_strict": 0.1158,
+   "pass_strict": 0.119,
    "pass_lenient": 0.299,
    "strict_ci95": [
-    0.0848,
-    0.1561
+    0.0876,
+    0.1597
    ]
   }
  ],
@@ -641,5 +641,6 @@
    "block_rate": 0.0769,
    "flag_rate": 0.125
   }
- }
+ },
+ "failure_count_at_chosen": 1010
 }
