@@ -2,8 +2,11 @@
 
 Usage (from input_firewall/):  .venv/bin/python firewall_tests/run_cases.py [--only ID,ID] [--out DIR]
 Uses an isolated vault + log under the output dir and the selected Horizon thresholds.
+
+Exit status: 0 when every selected case ran to a result (known FAIL / WRONG_REASON / SOFT cases are
+reported, not fatal); 1 when a case crashed in the harness or a case or turn has no result.
 """
-import argparse, json, os, sys, time, tempfile, traceback
+import argparse, hashlib, json, os, sys, time, tempfile, traceback
 from pathlib import Path
 
 for v in ("INPUT_GUARDRAILS_INJECTION_THRESHOLD", "INPUT_GUARDRAILS_THRESHOLD"):
@@ -34,11 +37,15 @@ def main():
     from input_guardrails.core.exceptions import GuardrailError      # noqa: E402
     from input_guardrails.main import create_guardrail               # noqa: E402
 
-    data = json.load(open(HERE / "firewall_test_cases.json"))
+    # Expectations are read once, before the first case, and not reloaded during the run.
+    raw_cases = (HERE / "firewall_test_cases.json").read_bytes()
+    data = json.loads(raw_cases)
     cases = data["cases"]
     if args.only:
         want = set(args.only.split(","))
         cases = [c for c in cases if c["id"] in want]
+        if len(cases) != len(want):
+            sys.exit(f"unknown case ids: {sorted(want - {c['id'] for c in cases})}")
 
     # Start from an empty vault and log: placeholder counters and cross-turn state persist in them,
     # so a reused database makes the expected placeholder numbers and verdicts differ.
@@ -154,9 +161,28 @@ def main():
         json.dump(results, open(out / "results.json", "w"), ensure_ascii=False, indent=1)
 
     pipe.close()
-    print("DONE", {s: sum(r['status'] == s for r in results) for s in ("PASS", "SOFT", "WRONG_REASON", "FAIL")})
+    counts = {s: sum(r['status'] == s for r in results) for s in ("PASS", "SOFT", "WRONG_REASON", "FAIL")}
+    # Completeness: every case and every non-control turn has a result; no harness crash.
+    problems = []
+    if [r["id"] for r in results] != [c["id"] for c in cases]:
+        problems.append(f"{len(results)} results for {len(cases)} cases")
+    for c, r in zip(cases, results):
+        want_turns = sum(1 for t in c["turns"] if t.get("action") != "clear_context")
+        if len(r["turns"]) != want_turns:
+            problems.append(f"{c['id']}: {len(r['turns'])} of {want_turns} turns")
+    crashes = [f"{r['id']}#{t['turn']}: {t['actual']['error']}" for r in results for t in r["turns"]
+               if str(t["actual"].get("error", "")).startswith("CRASH:")]
+    if crashes:
+        problems.append(f"{len(crashes)} harness crashes, e.g. {crashes[:3]}")
+    json.dump({"cases_file_sha256": hashlib.sha256(raw_cases).hexdigest(), "cases": len(cases),
+               "selected": args.only or "all", "counts": counts, "crashes": crashes, "problems": problems},
+              open(out / "results_meta.json", "w"), indent=1)
+    for p in problems:
+        print("INCOMPLETE:", p)
+    print("DONE", counts)
+    return 1 if problems else 0
 
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

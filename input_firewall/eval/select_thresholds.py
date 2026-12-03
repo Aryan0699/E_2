@@ -3,7 +3,7 @@ then report the chosen operating point on TEST.
 
     python -m eval.select_thresholds --run eval/results/baseline_spacy
 
-Writes selection.json and curves (*.png) into the run dir.
+Writes selection.json, failures.csv (at the selected thresholds) and curves (*.png) into the run dir.
 """
 import argparse
 import json
@@ -13,7 +13,8 @@ from pathlib import Path
 import numpy as np
 
 from eval.metrics import (SWEEP, case_verdicts, injection_sets, load, rate, roc_table, suite_table,
-                          threshold_for_fpr, external_fpr_by_length, summarize_pii, pii_e2e)
+                          threshold_for_fpr, external_fpr_by_length, summarize_pii, pii_e2e,
+                          failures, write_failures)
 
 BUDGETS = {"USER": (0.05, 0.01), "EXTERNAL": (0.10, 0.05)}       # (suspicious FPR, block FPR)
 
@@ -102,6 +103,10 @@ def main(argv=None):
     sel["chosen_thresholds"] = chosen
     sel["test_suites_at_chosen"] = suite_table(cases, turns, chosen, "test")
     sel["test_external_fpr_by_length"] = external_fpr_by_length(cases, turns, chosen, "test")
+    # Failing cases at the thresholds this rule selected (the ones the report uses).
+    fails = failures(cases, turns, chosen)
+    write_failures(run / "failures.csv", fails)
+    sel["failure_count_at_chosen"] = len(fails)
     (run / "selection.json").write_text(json.dumps(sel, indent=1, default=str))
     plot(run, cases, turns, sel, m.get("ner_sweep"))
     print(json.dumps({"chosen": chosen, "ner": sel.get("ner", {}).get("threshold")}, default=str))

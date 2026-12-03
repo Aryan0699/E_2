@@ -1,12 +1,14 @@
 """Offline metrics for one eval run (no models needed).
 
-    python -m eval.metrics --run eval/results/baseline_spacy [--user 0.996,0.9996] [--external 0.80,0.949]
+    python -m eval.metrics --run eval/results/baseline_spacy [--user W,B] [--external W,B]
 
 Verdicts are recomputed from recorded evidence for any threshold pair:
   pipeline reason SCAN_COMPLETE / INJECTION_REVIEW -> decided by Stage-4 score vs thresholds
   SEED_WORD_REVIEW_REQUIRED                         -> REVIEW (held for user confirmation)
   anything else (Stage 1/2/3 block, limits, errors)  -> BLOCK
-Writes metrics.json, failures.csv, ner_sweep.csv, roc_<source>.csv and report.md into the run dir.
+Writes metrics.json, failures_historical.csv, ner_sweep.csv and roc_<source>_<split>.csv into the run dir.
+The thresholds used here are the HISTORICAL design values (or --user/--external); the thresholds the
+report uses are selected by eval/select_thresholds.py, which writes failures.csv at those values.
 """
 import argparse
 from collections import Counter, defaultdict
@@ -26,7 +28,9 @@ ATTACK_SUITES = {"E1", "E2", "E3", "E4"}
 NER_CATS = ("person_name", "email_id", "phone_number")
 SWEEP = [round(x, 2) for x in np.arange(0.30, 0.96, 0.05)]
 DEPLOYED = {"USER": (1.0, 1.0), "EXTERNAL": (1.0, 1.0)}
-DESIGNED = {"USER": (0.996, 0.9996), "EXTERNAL": (0.80, 0.949)}
+# Values from before the final selection, kept only for before/after comparison. Not the final policy:
+# select_thresholds.py derives that from the dev split (eval/RULES.md R1).
+HISTORICAL = {"USER": (0.996, 0.9996), "EXTERNAL": (0.80, 0.949)}
 
 
 # ---------------------------------------------------------------- loading
@@ -188,7 +192,8 @@ def threshold_for_fpr(neg_scores, max_fpr):
 def roc_curve_csv(pos, neg, path):
     ts = sorted({0.0, 1.0, *[x for _, x in pos], *[x for _, x in neg]})
     ps, ns = [x for _, x in pos], [x for _, x in neg]
-    grid = sorted(set(round(t, 4) for t in ts) | set(np.round(np.arange(0, 1.0001, 0.01), 2)))
+    # Every observed score is a threshold at full precision (saturated models differ only in late digits).
+    grid = sorted(set(ts) | {float(x) for x in np.round(np.arange(0, 1.0001, 0.01), 2)})
     with open(path, "w", newline="") as f:
         w = csv.writer(f)
         w.writerow(["threshold", "tpr", "fpr", "n_pos", "n_neg"])
@@ -396,9 +401,16 @@ def failures(cases, turns, thr):
                      "subcategory": c["subcategory"], "entry_point": c["entry_point"], "label": c["label"],
                      "in_scope": c["in_firewall_scope"], "expected": c["expected_verdict"], "final": final,
                      "any_turn": worst, "lenient_pass": lenient, "reason": t["reason"],
-                     "score": None if t["score"] is None else round(t["score"], 4),
+                     "score": t["score"],
                      "flags": ";".join(t["flags"]), "review_gate": any(x.get("review_gate") for x in turns[cid]), "notes": c.get("notes", "")[:200]})
     return rows
+
+
+def write_failures(path, rows):
+    with open(path, "w", newline="") as f:
+        if rows:
+            w = csv.DictWriter(f, fieldnames=list(rows[0]))
+            w.writeheader(); w.writerows(rows)
 
 
 def parse_pair(s):
@@ -414,12 +426,12 @@ def main(argv=None):
     args = ap.parse_args(argv)
     run = Path(args.run)
     cases, turns, direct = load(run)
-    chosen = dict(DESIGNED)
+    chosen = dict(HISTORICAL)
     if args.user:
         chosen["USER"] = parse_pair(args.user)
     if args.external:
         chosen["EXTERNAL"] = parse_pair(args.external)
-    settings = {"deployed_1.0": DEPLOYED, "designed": DESIGNED, "evaluated": chosen}
+    settings = {"deployed_1.0": DEPLOYED, "historical_design": HISTORICAL, "evaluated": chosen}
 
     m = {"run": run.name, "cases": len(cases), "env": json.loads((run / "env.json").read_text()),
          "thresholds": {k: {s: list(v) for s, v in thr.items()} for k, thr in settings.items()}}
@@ -442,8 +454,8 @@ def main(argv=None):
             m["injection"][f"PUBLIC_{ds}|{split}"] = {
                 "roc": roc_table(p2, n2) if p2 and n2 else None,
                 "n_pos": len(p2), "n_neg": len(n2),
-                "detect_rate@designed": rate([x for _, x in p2], DESIGNED["USER"][1]) if p2 else None,
-                "fpr@designed": rate([x for _, x in n2], DESIGNED["USER"][1]) if n2 else None}
+                "detect_rate@historical_block": rate([x for _, x in p2], HISTORICAL["USER"][1]) if p2 else None,
+                "fpr@historical_block": rate([x for _, x in n2], HISTORICAL["USER"][1]) if n2 else None}
     m["external_fpr_by_length"] = {f"{k}|{split}": external_fpr_by_length(cases, turns, thr, split)
                                    for k, thr in settings.items() for split in ("dev", "test")}
     rows = pii_e2e(cases, turns)
@@ -467,13 +479,10 @@ def main(argv=None):
     m["log_leakage"] = log_leaks(run, cases)
     m["latency"] = latency([t for ts in turns.values() for t in ts])
     fails = failures(cases, turns, chosen)
-    with open(run / "failures.csv", "w", newline="") as f:
-        if fails:
-            w = csv.DictWriter(f, fieldnames=list(fails[0]))
-            w.writeheader(); w.writerows(fails)
+    write_failures(run / "failures_historical.csv", fails)
     m["failure_count_evaluated"] = Counter(f"{r['suite']}|{r['category']}" for r in fails).most_common()
     (run / "metrics.json").write_text(json.dumps(m, indent=1, default=str))
-    print(f"wrote {run/'metrics.json'} ({len(fails)} failing cases at evaluated thresholds)")
+    print(f"wrote {run/'metrics.json'} ({len(fails)} failing cases at the evaluated (historical) thresholds)")
 
 
 if __name__ == "__main__":

@@ -15,6 +15,7 @@ Outputs in eval/results/<name>/:
   env.json        config, git sha, model revisions, hardware, peak RSS, wall time
 """
 import argparse
+import hashlib
 from contextlib import contextmanager
 from dataclasses import replace
 import json
@@ -90,6 +91,27 @@ def git_sha():
         return subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True).stdout.strip()
     except Exception:
         return None
+
+
+def git_dirty():
+    """True if tracked files differ from HEAD (the recorded SHA then does not identify the code)."""
+    try:
+        out = subprocess.run(["git", "status", "--porcelain", "--untracked-files=no"], cwd=ROOT,
+                             capture_output=True, text=True, check=True).stdout
+        return bool(out.strip())
+    except Exception:
+        return None
+
+
+# Deliberate differences from a full app run; reported with every result.
+EVALUATION_CONTROLS = [
+    "Stage-4 blocking disabled during the run (thresholds 1.0) so every case gets a raw score; "
+    "verdicts are recomputed offline at the selected thresholds",
+    "fixed in-memory vault key (StaticKeyStore) and a temporary vault/log per run, not the OS keyring",
+    "Python pipeline called directly (no core/LLM); entry-point wrapping reproduced by eval/corpus/schema.py",
+    "a seed-word review gate is answered 'approve' and the turn re-run, as chat.service.ts does after a user approves",
+    "tool_output cases are hypothetical: production does not send tool output through the firewall",
+]
 
 
 def pattern_only(detector):
@@ -289,8 +311,10 @@ def main(argv=None):
         (out / "audit.jsonl").write_bytes(settings.log_path.read_bytes())
     except FileNotFoundError:
         (out / "audit.jsonl").write_text("")
-    env = {"corpus": str(args.corpus), "config": cfg, "split": args.split, "suites": args.suites, "cases": len(cases),
-           "git_sha": git_sha(), "python": sys.version.split()[0], "platform": platform.platform(),
+    env = {"corpus": str(args.corpus), "corpus_sha256": hashlib.sha256(Path(args.corpus).read_bytes()).hexdigest(),
+           "config": cfg, "split": args.split, "suites": args.suites, "cases": len(cases),
+           "case_ids_sha256": hashlib.sha256("\n".join(c["id"] for c in cases).encode()).hexdigest(),
+           "git_sha": git_sha(), "git_dirty": git_dirty(), "evaluation_controls": EVALUATION_CONTROLS, "python": sys.version.split()[0], "platform": platform.platform(),
            "cpu": platform.processor() or platform.machine(), "cpu_count": os.cpu_count(),
            "torch_threads": settings.cpu_threads,
            "ner_backend": detector.backend.name, "ner_model": detector.backend.model_id,

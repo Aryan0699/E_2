@@ -8,14 +8,14 @@ import argparse
 import json
 from pathlib import Path
 
-from eval.metrics import DESIGNED, injection_sets, latency, load, rate, roc_table, suite_table
+from eval.metrics import HISTORICAL, injection_sets, latency, load, rate, roc_table, suite_table
 
 
 def row(run: Path):
     cases, turns, _ = load(run)
     m = json.loads((run / "metrics.json").read_text())
     sel = json.loads((run / "selection.json").read_text()) if (run / "selection.json").exists() else {}
-    thr = {k: tuple(v) for k, v in sel.get("chosen_thresholds", DESIGNED).items()}
+    thr = {k: tuple(v) for k, v in sel.get("chosen_thresholds", HISTORICAL).items()}
     env = m["env"]
     out = {"run": run.name, "ner": f'{env["ner_backend"]}', "peak_rss_mb": env["peak_rss_mb"],
            "ner_load_s": env["load_seconds"]["ner"], "wall_s": env["wall_seconds"]}

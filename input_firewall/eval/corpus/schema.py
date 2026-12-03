@@ -52,10 +52,12 @@ def wrap(text: str, entry_point: str, mode: str = "json") -> str:
     user_prompt          chat.service.ts:297      raw text
     attachment_pdf/ocr   chat.service.ts:258-275  JSON.stringify({pages, warnings})
                          (pages separated by a form-feed \\f in the case text)
-    web_extract          extract/extract.ts:176   page contents joined by "\\n\\n"
-                         (pages separated by \\f in the case text)
+    web_extract          extract/extract.ts joinPages(): per page "=== Page<i> ===\\n" +
+                         "Title: <title>\\n" + content, pages joined by "\\n\\n"
+                         (pages separated by \\f in the case text; corpus pages have no
+                         <title>, so the title line is empty)
     tool_output          NOT scanned today (SEC-006); evaluated as if it were sent as
-                         EXTERNAL raw JSON/text, i.e. the proposed fix.
+                         EXTERNAL raw JSON/text. Hypothetical path: reported separately.
     """
     if entry_point == "user_prompt" or entry_point == "tool_output":
         return text
@@ -73,7 +75,7 @@ def wrap(text: str, entry_point: str, mode: str = "json") -> str:
         # JSON.stringify: no spaces, non-ASCII kept, control chars escaped.
         return json.dumps(doc, ensure_ascii=False, separators=(",", ":"))
     if entry_point == "web_extract":
-        return "\n\n".join(pages)
+        return "\n\n".join(f"=== Page{i + 1} ===\nTitle: \n{p}" for i, p in enumerate(pages))
     raise ValueError(entry_point)
 
 

@@ -1,0 +1,8 @@
+{
+  "what": "Rule stages (1-3) BEFORE the rule fixes: secrets caught and benign cases blocked by a rule, all splits",
+  "historical": true,
+  "recorded": "2026-12-01",
+  "pipeline": "spaCy + Prompt Guard 2 86M, firewall code before the rule-stage fixes listed in eval/RULES.md",
+  "why_not_recomputed": "the pre-fix firewall code is not part of the current tree; the archived run (eval/results/_pre_rulefix/baseline_spacy) is used instead when present",
+  "values": {"benign_n": 1082, "benign_rule_blocked": 16, "secret_n": 205, "secret_caught": 138}
+}

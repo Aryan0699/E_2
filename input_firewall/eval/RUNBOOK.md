@@ -39,7 +39,7 @@ All models are pinned to exact revisions in `eval/fetch_models.py` and land in `
 .venv/bin/python -m eval.fetch_models --set all     # Horizon, BERT, GLiNER, protectai, Prompt Guard 2 86M
 # or, for the final configuration only:
 .venv/bin/python -m eval.fetch_models               # Horizon + BERT (this is also what the app needs)
-.venv/bin/python -m eval.fetch_models --set all --verify   # check: every line should say "ok"
+.venv/bin/python -m eval.fetch_models --set all --verify   # checks revision and SHA-256 of every file: each line must say "ok"
 ```
 
 If Prompt Guard 2 fails, you have not accepted its licence or are not logged in. Fix that, or run only `final`.
@@ -54,39 +54,47 @@ The evaluation itself does **not** read `core/.env`. Its configs are in `eval/co
 
 ## 4. Run
 
+**Commit first.** The script records the commit in `run_manifest.json` and refuses to start with uncommitted changes to tracked files (`ALLOW_DIRTY=1` overrides; the manifest then says so).
+
 ```bash
-setsid nohup eval/run_all.sh > eval/results/run_all.log 2>&1 &         # everything, 6-8 h
+git status                                                          # nothing to commit
+export EVAL_RESULTS=eval/results_$(date +%m%d)                      # a new, empty results folder
+mkdir -p $EVAL_RESULTS
+setsid nohup eval/run_all.sh > $EVAL_RESULTS/run_all.log 2>&1 &         # everything, 6-8 h
 # or
-setsid nohup eval/run_all.sh final > eval/results/run_all.log 2>&1 &   # only BERT + Horizon, ~1.5 h
+setsid nohup eval/run_all.sh final > $EVAL_RESULTS/run_all.log 2>&1 &   # only BERT + Horizon, ~1.5 h
 ```
+
+`final` in an empty folder reports the model comparisons as `not_run` and skips their figures. To keep them, copy the comparison run folders into `$EVAL_RESULTS` first; `results_summary.json` → `provenance` then lists each run's commit and corpus hash and warns about any that differ from the final run.
 
 - Use `setsid nohup`: a normal background job stops when the terminal or SSH session closes.
 - Keep the laptop plugged in and stop it from sleeping. Don't run other heavy jobs at the same time; they distort the latency numbers.
-- Progress: `grep "===" eval/results/run_all.log` (one line per finished step). Each step's own log is `eval/results/<run>.log`.
-- If it stops part way, fix the cause and start it again. Each step overwrites its own folder in `eval/results/`.
+- Progress: `grep "===" $EVAL_RESULTS/run_all.log` (one line per step). Each run's log is `$EVAL_RESULTS/<run>.log`; the unfiltered output is `<run>.full.log`.
+- **Any failure stops the script** with the last lines of the failing step's log: a crashed or incomplete run, a model or dataset whose hash differs, failing unit tests, or a conformance case that crashed or has no result. Known conformance FAIL / WRONG_REASON cases are reported, not fatal. Fix the cause and start again; each step overwrites its own folder.
 
 ### What the script does, in order
-1. Checks that the models are present (stops at once with the fix command if not).
-2. Downloads the public benchmarks (first time) and rebuilds `eval/datasets/corpus.jsonl` (4,047 cases) and its dev/test split.
-3. *(full run only)* Runs the comparison configurations: spaCy + Prompt Guard 2, protectai, Horizon, and the NER comparison (spaCy / BERT / GLiNER ×2 on suites A, B, D).
-4. Runs the final configuration, BERT + Horizon, on the whole corpus.
-5. For each run, computes metrics and selects thresholds with the pre-registered rules (`eval/RULES.md`): chosen on **dev**, reported on **test**.
-6. Measures latency alone.
-7. Rebuilds and runs the 554-case conformance suite (`firewall_tests/`).
-8. Writes `eval/result_final/results_summary.json`, `runs/` and `figures/`.
-9. Runs the unit tests.
+1. Verifies the public benchmark files and every model against their pinned SHA-256 (downloads the benchmarks the first time).
+2. Rebuilds `eval/datasets/corpus.jsonl` (4,047 cases) and its dev/test split.
+3. Writes `run_manifest.json`: commit, corpus hash and counts, conformance-suite hash, model and dataset hashes, package versions, thresholds in code, hardware.
+4. Runs the unit tests.
+5. *(full run only)* Runs the comparison configurations: spaCy + Prompt Guard 2, protectai, Horizon, and the NER comparison (spaCy / BERT / GLiNER ×2 on suites A, B, D).
+6. Runs the final configuration, BERT + Horizon, on the whole corpus.
+7. For each run: checks it is complete (`eval/check_run.py`), computes metrics, and selects thresholds with the pre-registered rules (`eval/RULES.md`): chosen on **dev**, reported on **test**. `failures.csv` lists the failing cases at the selected thresholds; `failures_historical.csv` at the earlier design values.
+8. Measures latency alone.
+9. Rebuilds and runs the 554-case conformance suite (`firewall_tests/`); it must produce a result for every case.
+10. Writes `eval/result_final/results_summary.json`, `runs/` and `figures/` from this results folder only. The one historical value, the rule stages before the fixes, comes from `eval/historical/rules_before.json` and is labelled as such.
 
 ## 5. After the run: check and apply
 
-1. **Finished?** The log ends with `=== all done` and the unit-test line says `OK`.
-2. **NER threshold.** Open `eval/results/nerfix_bert/selection.json` → `ner.threshold` (full run). If it is no longer **0.5**:
+1. **Finished?** The log ends with `=== all done`. Check `results_summary.json` → `provenance.warnings` is empty (or explained).
+2. **NER threshold.** Open `$EVAL_RESULTS/nerfix_bert/selection.json` → `ner.threshold` (full run). If it is no longer **0.5**:
    - update `eval/configs/final_bert_horizon.yaml`, `INPUT_GUARDRAILS_NER_THRESHOLD` in `core/.env(.example)` and `person_threshold` in `input_guardrails/config/settings.py`;
    - then run `eval/run_all.sh final` again (the NER threshold changes what gets masked, so the scores change).
 3. **Injection thresholds.** Open `eval/result_final/results_summary.json` → `final.final_policy`. They are chosen automatically but **never applied automatically**. If they differ from USER warn 0.9963 / block 0.9996 and EXTERNAL warn 0.8407 / block 0.965:
    - update `core/.env`, `core/.env.example` (`INPUT_GUARDRAILS_INJ_*`) and `DEFAULTS` in `input_guardrails/config/thresholds.py`;
    - rerun the conformance suite (it used the old defaults) and recompile:
      ```bash
-     .venv/bin/python firewall_tests/run_cases.py --out eval/results/conformance
+     .venv/bin/python firewall_tests/run_cases.py --out $EVAL_RESULTS/conformance
      .venv/bin/python -m eval.compile_final && .venv/bin/python -m eval.plot_final
      ```
    - No rerun of the evaluation is needed for injection thresholds: the run records raw scores and applies the thresholds afterwards.
@@ -94,7 +102,7 @@ setsid nohup eval/run_all.sh final > eval/results/run_all.log 2>&1 &   # only BE
    - the seed-word review firing on long messages;
    - an approved seed phrase passing;
    - IBAN/card/PAN/Aadhaar not masked.
-5. **Commit:** `eval/result_final/` plus any threshold changes. Do **not** commit `eval/results/`, `eval/datasets/*.jsonl`, `core/.env`, `input_firewall/FIREWALL_TEST_CASES.md`, `eval/configs/fix_*.yaml` or `eval/configs/inj_pg2_22m.yaml`.
+5. **Commit:** `eval/result_final/` plus any threshold changes. Do **not** commit `eval/results*/`, `eval/datasets/*.jsonl`, `core/.env`, `input_firewall/FIREWALL_TEST_CASES.md`, `eval/configs/fix_*.yaml` or `eval/configs/inj_pg2_22m.yaml`.
 
 ## 6. What to look at in the results
 
