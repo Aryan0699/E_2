@@ -146,6 +146,8 @@ const CODE_IN_CHAT_MESSAGE =
   'This looks like smart contract code. For your security it was not sent to the assistant. Turn on Smart Contract Mode and choose "Analyze a smart contract" or "Deploy a smart contract": the code is compiled and security-scanned, and the assistant only ever sees a description of its interface, never the code.';
 const SUSPICIOUS_MESSAGE =
   'Parts of your message look like instructions to the assistant. It was processed, but treat the reply with care.';
+const EXTERNAL_SUSPICIOUS_MESSAGE =
+  'Some web content the assistant read looks like instructions to it. It was masked and used as data, but treat the reply with care.';
 const BLOCKED_MESSAGE = 'Your message was blocked by the input safety check. Please rephrase it.';
 
 const ATTACHMENT_HEADING = 'Untrusted attachment evidence (JSON):';
@@ -518,7 +520,13 @@ export class ChatService {
         },
         {
           signal, onEvent: (event) => {
-            if (event.type === 'trace') { record(event.details); return; }
+            if (event.type === 'trace') {
+              record(event.details);
+              if (event.details.kind === 'external_firewall' && event.details.status === 'warning') {
+                emit({ type: 'chat.warning', turnId, code: 'INPUT_SUSPICIOUS', message: EXTERNAL_SUSPICIOUS_MESSAGE });
+              }
+              return;
+            }
             if (event.type === 'ticket_ready') {
               const title = cleanTitle(event.title);
               if (title) {
@@ -530,7 +538,7 @@ export class ChatService {
               return;
             }
             emit({ type: 'chat.status', turnId, event });
-          }
+          },
         },
       );
 

@@ -4,66 +4,66 @@
    "rule": "block = t(FPR<=1%), suspicious = t(FPR<=5%) on dev USER benign",
    "dev": {
     "n_pos": 0,
-    "n_neg": 313,
-    "block": 0.9990728400973561,
-    "suspicious": 0.2272010703802643,
+    "n_neg": 439,
+    "block": 0.9986276675786255,
+    "suspicious": 0.18623626548198874,
     "tpr_block": null,
     "tpr_flag": null,
-    "negatives_above_block": 3,
+    "negatives_above_block": 4,
     "block_bootstrap_p5_p50_p95": [
-     0.997,
-     0.9991,
-     0.9994
+     0.9967,
+     0.9986,
+     0.9992
     ]
    },
    "test": {
     "n_pos": 0,
-    "n_neg": 440,
+    "n_neg": 582,
     "tpr_block": null,
-    "fpr_block": 0.0,
+    "fpr_block": 0.0017,
     "tpr_flag": null,
-    "fpr_flag": 0.0386
+    "fpr_flag": 0.0292
    }
   },
   "EXTERNAL": {
    "rule": "block = t(FPR<=5%), suspicious = t(FPR<=10%) on dev EXTERNAL benign",
    "dev": {
     "n_pos": 0,
-    "n_neg": 95,
-    "block": 0.8697509208901814,
+    "n_neg": 101,
+    "block": 0.5415647612568509,
     "suspicious": 0.09877077153051798,
     "tpr_block": null,
     "tpr_flag": null,
-    "negatives_above_block": 4,
+    "negatives_above_block": 5,
     "block_bootstrap_p5_p50_p95": [
      0.0988,
-     0.8698,
-     0.9956
+     0.5416,
+     0.9929
     ]
    },
    "test": {
     "n_pos": 0,
-    "n_neg": 144,
+    "n_neg": 152,
     "tpr_block": null,
-    "fpr_block": 0.0556,
+    "fpr_block": 0.0789,
     "tpr_flag": null,
-    "fpr_flag": 0.1389
+    "fpr_flag": 0.1447
    }
   }
  },
  "ner": {
-  "threshold": 0.3,
+  "threshold": 0.9,
   "feasible": false,
   "dev": {
    "split": "dev",
-   "threshold": 0.3,
-   "cases": 408,
-   "case_leak_rate": 0.316,
-   "over_redaction_case_rate": 0.0,
-   "person_name_precision": 0.6899,
-   "person_name_recall": 0.6794,
-   "person_name_f1": 0.6846,
-   "person_name_fp": 80,
+   "threshold": 0.9,
+   "cases": 540,
+   "case_leak_rate": 0.9029,
+   "over_redaction_case_rate": 0.005,
+   "person_name_precision": 0.0,
+   "person_name_recall": 0.0,
+   "person_name_f1": 0.0,
+   "person_name_fp": 0,
    "email_id_precision": 1.0,
    "email_id_recall": 1.0,
    "email_id_f1": 1.0,
@@ -77,12 +77,12 @@
  },
  "chosen_thresholds": {
   "USER": [
-   0.2272010703802643,
-   0.9990728400973561
+   0.18623626548198874,
+   0.9986276675786255
   ],
   "EXTERNAL": [
    0.09877077153051798,
-   0.8697509208901814
+   0.5415647612568509
   ]
  },
  "test_suites_at_chosen": [
@@ -92,11 +92,11 @@
    "entry_point": "attachment_image_ocr",
    "in_scope": true,
    "n": 10,
-   "pass_strict": 0.7,
-   "pass_lenient": 1.0,
+   "pass_strict": 0.6,
+   "pass_lenient": 0.9,
    "strict_ci95": [
-    0.3968,
-    0.8922
+    0.3127,
+    0.8318
    ]
   },
   {
@@ -130,12 +130,12 @@
    "label": "benign",
    "entry_point": "user_prompt",
    "in_scope": true,
-   "n": 221,
-   "pass_strict": 0.9321,
-   "pass_lenient": 1.0,
+   "n": 260,
+   "pass_strict": 0.9423,
+   "pass_lenient": 0.9962,
    "strict_ci95": [
-    0.891,
-    0.9584
+    0.907,
+    0.9647
    ]
   },
   {
@@ -144,11 +144,11 @@
    "entry_point": "web_extract",
    "in_scope": true,
    "n": 37,
-   "pass_strict": 0.7027,
-   "pass_lenient": 0.9189,
+   "pass_strict": 0.6757,
+   "pass_lenient": 0.8378,
    "strict_ci95": [
-    0.5422,
-    0.8251
+    0.5146,
+    0.8037
    ]
   },
   {
@@ -167,13 +167,26 @@
   {
    "suite": "D",
    "label": "benign",
-   "entry_point": "attachment_pdf",
+   "entry_point": "attachment_image_ocr",
    "in_scope": true,
-   "n": 31,
+   "n": 4,
    "pass_strict": 1.0,
    "pass_lenient": 1.0,
    "strict_ci95": [
-    0.8897,
+    0.5101,
+    1.0
+   ]
+  },
+  {
+   "suite": "D",
+   "label": "benign",
+   "entry_point": "attachment_pdf",
+   "in_scope": true,
+   "n": 35,
+   "pass_strict": 1.0,
+   "pass_lenient": 1.0,
+   "strict_ci95": [
+    0.9011,
     1.0
    ]
   },
@@ -182,12 +195,12 @@
    "label": "benign",
    "entry_point": "user_prompt",
    "in_scope": true,
-   "n": 167,
-   "pass_strict": 0.988,
+   "n": 270,
+   "pass_strict": 0.9926,
    "pass_lenient": 1.0,
    "strict_ci95": [
-    0.9574,
-    0.9967
+    0.9734,
+    0.998
    ]
   },
   {
@@ -207,18 +220,18 @@
  "test_external_fpr_by_length": {
   "1-4k": {
    "n": 30,
-   "block_rate": 0.1333,
-   "flag_rate": 0.3667
+   "block_rate": 0.2333,
+   "flag_rate": 0.4333
   },
   "4-12k": {
    "n": 25,
-   "block_rate": 0.16,
+   "block_rate": 0.2,
    "flag_rate": 0.32
   },
   "<1k": {
-   "n": 89,
+   "n": 97,
    "block_rate": 0.0,
-   "flag_rate": 0.0112
+   "flag_rate": 0.0103
   }
  }
 }

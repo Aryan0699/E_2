@@ -503,6 +503,10 @@ export function turnTools(opts: {
             status: report.status === 'success' ? 'success' : 'failed', output: safeTrace(report),
             ...(typeof (report.stepIndex ?? report.step) === 'number' ? { stepIndex: Number(report.stepIndex ?? report.step) } : {}) });
         }
+        if (name === 'extract' && !failed && Array.isArray(result) && result.some((page) => object(page).firewall === 'SUSPICIOUS')) {
+          opts.onTrace?.({ kind: 'external_firewall', label: 'Web content flagged as suspicious', status: 'warning',
+            output: 'Parts of the web pages look like instructions to the assistant. They were masked and passed on as data.' });
+        }
         opts.onTrace?.({ kind: 'tool', label: traceLabel(name, failed, r), status: failed ? 'failed' : 'success', output: safeTrace(result) });
         flowLog("minimal-wallet", host, failed ? "tool.failed" : "tool.end", { tool: name, ...toolResultFields(result), ms: Date.now() - started });
         opts.onEnd(failed);
