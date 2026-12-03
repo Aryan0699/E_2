@@ -11,6 +11,7 @@ import {
   createInProcessExecutionEvents,
   toExecutionStatus,
   type ExecutionResponse,
+  type ReconcileEvidence,
   type TicketUpdate,
   type Verification,
   type VerifyInput,
@@ -53,6 +54,7 @@ function hash(): `0x${string}` {
 class FakeVerifier {
   readonly calls: VerifyInput[] = [];
   readonly answers = new Map<string, Array<Verification | Error>>();
+  reconcileAnswers: ReconcileEvidence[] = [];
   nonce = 0;
 
   answer(txHash: string, ...answers: Array<Verification | Error>): void {
@@ -69,6 +71,16 @@ class FakeVerifier {
     const next = this.answers.get(input.txHash)?.shift();
     if (next instanceof Error) throw next;
     return next ?? { kind: 'pending' };
+  }
+
+  async reconcile(): Promise<ReconcileEvidence> {
+    return this.reconcileAnswers.shift() ?? {
+      kind: 'not_found',
+      latestNonce: 0,
+      pendingNonce: 0,
+      scannedFromBlock: '100',
+      scannedToBlock: '101',
+    };
   }
 }
 
@@ -492,4 +504,134 @@ test('an integrity failure during the next preflight releases and skips that cla
   const released = expectOk(service.releaseClaim(id, { stepIndex: 2, attemptId }, CONTEXT));
   assert.equal(released.ticket.status, 'failed');
   assert.deepEqual(released.steps.map((step) => step.status), ['mismatch','skipped','skipped']);
+});
+
+test('confirmed invocation failure releases a signing claim back to prepared, is idempotent, and unblocks other tickets', async () => {
+  const first = await setup();
+  const second = await setup();
+  const attempt1 = authorize(first.service, first.id, 1);
+
+  const blocked = second.service.claimStep(second.id, { stepIndex: 1 }, CONTEXT);
+  assert.equal(blocked.ok, false);
+  if (!blocked.ok) {
+    assert.equal(blocked.code, 'wallet_request_pending');
+    assert.equal(blocked.blockingClaim?.ticketId, first.id);
+    assert.equal(blocked.blockingClaim?.stepIndex, 1);
+    assert.equal(blocked.blockingClaim?.attemptId, attempt1);
+    assert.equal(blocked.blockingClaim?.status, 'signing');
+  }
+
+  // Confirmed invocation failure (walletRejected = false) releases the signing claim without skipping step 1.
+  const released = expectOk(first.service.releaseClaim(first.id, { stepIndex: 1, attemptId: attempt1, walletRejected: false }, CONTEXT));
+  assert.equal(released.steps.find((step) => step.stepIndex === 1), undefined);
+  // Idempotent repeat release succeeds.
+  expectOk(first.service.releaseClaim(first.id, { stepIndex: 1, attemptId: attempt1, walletRejected: false }, CONTEXT));
+
+  // Second ticket can now claim the wallet, and stale attempt1 cannot touch the newer attempt on first ticket.
+  const secondClaim = expectOk(second.service.claimStep(second.id, { stepIndex: 1 }, CONTEXT));
+  const attempt2 = secondClaim.steps.find((step) => step.stepIndex === 1)!.attemptId!;
+  expectOk(second.service.releaseClaim(second.id, { stepIndex: 1, attemptId: attempt2 }, CONTEXT));
+
+  const newerAttempt = authorize(first.service, first.id, 1);
+  assert.notEqual(newerAttempt, attempt1);
+  expectCode(first.service.releaseClaim(first.id, { stepIndex: 1, attemptId: attempt1, walletRejected: false }, CONTEXT), 'invalid_state');
+  expectCode(first.service.submitStep(first.id, { stepIndex: 1, attemptId: attempt1, txHash: hash() }, CONTEXT), 'step_already_submitted');
+  // Newer attempt still holds the signing state intact.
+  const current = expectOk(first.service.getTicket(first.id, CONTEXT));
+  assert.equal(current.steps.find((step) => step.stepIndex === 1)?.attemptId, newerAttempt);
+  assert.equal(current.steps.find((step) => step.stepIndex === 1)?.status, 'signing');
+});
+
+test('reconcileAttempt handles unstarted claiming, on-chain recovery, pending mempool, and refuses auto-release on unchanged nonce', async () => {
+  // 1. Unstarted claiming attempt is safely released.
+  const unstarted = await setup();
+  const claimed = expectOk(unstarted.service.claimStep(unstarted.id, { stepIndex: 1 }, CONTEXT));
+  const unstartedAttempt = claimed.steps.find((s) => s.stepIndex === 1)!.attemptId!;
+  const released = await unstarted.service.reconcileAttempt(unstarted.id, { stepIndex: 1, attemptId: unstartedAttempt }, CONTEXT);
+  assert.equal(released.ok, true);
+  if (released.ok) assert.equal(released.reconcile?.outcome, 'released_unstarted');
+
+  // 2. Signing attempt with unchanged nonce & no tx found on-chain is NOT auto-released.
+  const uncertain = await setup();
+  const uncertainAttempt = authorize(uncertain.service, uncertain.id, 1);
+  uncertain.verifier.reconcileAnswers.push({
+    kind: 'not_found',
+    latestNonce: 5,
+    pendingNonce: 5,
+    scannedFromBlock: '100',
+    scannedToBlock: '105',
+  });
+  const notFound = await uncertain.service.reconcileAttempt(uncertain.id, { stepIndex: 1, attemptId: uncertainAttempt }, CONTEXT);
+  assert.equal(notFound.ok, true);
+  if (notFound.ok) {
+    assert.equal(notFound.reconcile?.outcome, 'not_found_on_chain');
+    assert.equal(notFound.steps.find((s) => s.stepIndex === 1)?.status, 'signing');
+  }
+
+  uncertain.verifier.reconcileAnswers.push({ kind: 'possible_match', txHash: hash(), blockNumber: '105' });
+  const possible = await uncertain.service.reconcileAttempt(uncertain.id, { stepIndex: 1, attemptId: uncertainAttempt }, CONTEXT);
+  assert.equal(possible.ok, true);
+  if (possible.ok) {
+    assert.equal(possible.reconcile?.outcome, 'possible_match');
+    assert.equal(possible.steps.find((s) => s.stepIndex === 1)?.status, 'signing');
+  }
+
+  // 3. Signing attempt with pending mempool evidence stays locked.
+  uncertain.verifier.reconcileAnswers.push({
+    kind: 'pending_mempool',
+    latestNonce: 5,
+    pendingNonce: 6,
+    latestBlock: '105',
+  });
+  const mempool = await uncertain.service.reconcileAttempt(uncertain.id, { stepIndex: 1, attemptId: uncertainAttempt }, CONTEXT);
+  assert.equal(mempool.ok, true);
+  if (mempool.ok) {
+    assert.equal(mempool.reconcile?.outcome, 'pending_mempool');
+    assert.equal(mempool.steps.find((s) => s.stepIndex === 1)?.status, 'signing');
+  }
+
+  // 4. Signing attempt found on-chain is automatically attached and settled, freeing the wallet lock.
+  const txHash = hash();
+  uncertain.verifier.reconcileAnswers.push({
+    kind: 'found',
+    verification: { kind: 'confirmed', txHash, blockNumber: '106', nonce: 1 },
+  });
+  const recovered = await uncertain.service.reconcileAttempt(uncertain.id, { stepIndex: 1, attemptId: uncertainAttempt }, CONTEXT);
+  assert.equal(recovered.ok, true);
+  if (recovered.ok) {
+    assert.equal(recovered.reconcile?.outcome, 'recovered_on_chain');
+    assert.equal(recovered.steps.find((s) => s.stepIndex === 1)?.status, 'confirmed');
+    assert.equal(recovered.steps.find((s) => s.stepIndex === 1)?.txHash, txHash);
+  }
+  // Idempotent repeat reconcile on already settled step.
+  const again = await uncertain.service.reconcileAttempt(uncertain.id, { stepIndex: 1, attemptId: uncertainAttempt }, CONTEXT);
+  assert.equal(again.ok, true);
+  if (again.ok) assert.equal(again.reconcile?.outcome, 'already_settled');
+});
+
+test('reconcile does not release a claim that became a signing request before its atomic update', async () => {
+  let ticketId = '';
+  let attemptId = '';
+  let authorizeBeforeAtomic = false;
+  const store = {
+    ...executionTicketStore,
+    atomic: <T>(operation: () => T): T => {
+      if (authorizeBeforeAtomic) {
+        authorizeBeforeAtomic = false;
+        assert.equal(executionTicketStore.authorizeWallet(ticketId, 1, attemptId), true);
+        assert.equal(executionTicketStore.listSteps(ticketId).find((step) => step.stepIndex === 1)?.status, 'signing');
+      }
+      return executionTicketStore.atomic(operation);
+    },
+  };
+  const setupResult = await setup(store);
+  ticketId = setupResult.id;
+  const claim = expectOk(setupResult.service.claimStep(ticketId, { stepIndex: 1 }, CONTEXT));
+  attemptId = claim.steps.find((step) => step.stepIndex === 1)!.attemptId!;
+  authorizeBeforeAtomic = true;
+
+  const result = await setupResult.service.reconcileAttempt(ticketId, { stepIndex: 1, attemptId }, CONTEXT);
+  expectCode(result, 'conflict', true);
+  const current = expectOk(setupResult.service.getTicket(ticketId, CONTEXT));
+  assert.equal(current.steps.find((step) => step.stepIndex === 1)?.status, 'signing');
 });

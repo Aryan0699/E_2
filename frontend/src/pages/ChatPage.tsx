@@ -14,6 +14,7 @@ import { TraceTimeline } from "../features/chat/TraceTimeline";
 import type { ChatAttachment, Message } from "../types";
 import { hasEmoji, stripEmoji } from "../features/chat/stripEmoji";
 import { ATTACHMENT_ACCEPT, MAX_PROMPT_ATTACHMENTS, attachmentValidationError, namePastedImage } from "../features/chat/attachments";
+import { copyMessageText } from "../features/chat/copyMessage";
 
 const SUGGESTIONS = ["Check my balance", "Send ETH", "Recent activity", "Did my last transfer go through?"];
 
@@ -136,10 +137,10 @@ export function ChatView({ chat, account, simulationPreview, ticketCard, reviewO
     if (!field) return;
     // Measure from zero so the box shrinks back; one line stays one line.
     field.style.height = "0px";
-    const height = Math.min(Math.max(field.scrollHeight, 24), 200);
+    const height = Math.min(Math.max(field.scrollHeight, 34), 200);
     field.style.height = `${height}px`;
     field.style.overflowY = field.scrollHeight > 200 ? "auto" : "hidden";
-    setMultiline(height > 40);
+    setMultiline(height > 48);
   }, [input]);
   const [multiline, setMultiline] = useState(false);
   const progress = pending?.chatId === current ? pending.progress : "";
@@ -381,6 +382,16 @@ export function ChatView({ chat, account, simulationPreview, ticketCard, reviewO
                 if (images.length === 0) return;
                 event.preventDefault();
                 addAttachments(images.map(namePastedImage));
+                const pastedText = event.clipboardData.getData("text/plain");
+                if (pastedText) {
+                  const field = event.currentTarget;
+                  const start = field.selectionStart;
+                  const end = field.selectionEnd;
+                  setInput(`${input.slice(0, start)}${pastedText}${input.slice(end)}`);
+                  requestAnimationFrame(() => {
+                    field.setSelectionRange(start + pastedText.length, start + pastedText.length);
+                  });
+                }
               }}
               onChange={(e) => {
                 const value = e.target.value;
@@ -473,7 +484,7 @@ function TimeSeparator({ message, previous }: { message: Message; previous?: Mes
 }
 
 function MessageRow({ message, previous, onReply, token, children }: { message: Message; previous?: Message; onReply: (text: string) => void; token?: string; children?: ReactNode }) {
-  const text = message.content.map((part) => ("text" in part ? part.text : "")).filter(Boolean).join("\n\n");
+  const text = copyMessageText(message);
   const separator = message.role === "user" ? <TimeSeparator message={message} previous={previous} /> : null;
   if (message.role === "user") {
     return (
@@ -668,7 +679,19 @@ function CopyText({ text, label = "Copy reply" }: { text: string; label?: string
       title={copied ? "Copied" : label}
       onClick={async () => {
         try {
-          await navigator.clipboard.writeText(text);
+          if (navigator.clipboard?.writeText) {
+            await navigator.clipboard.writeText(text);
+          } else {
+            const field = document.createElement("textarea");
+            field.value = text;
+            field.style.position = "fixed";
+            field.style.opacity = "0";
+            document.body.appendChild(field);
+            field.select();
+            const success = document.execCommand("copy");
+            field.remove();
+            if (!success) throw new Error("Copy unavailable");
+          }
           setCopied(true);
           setTimeout(() => setCopied(false), 1600);
         } catch {

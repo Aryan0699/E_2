@@ -24,7 +24,7 @@ import {
   type OrchestratorStage,
 } from './orchestrator.result.js';
 import { intentToTransactionRequests } from '../domain/transaction-request.js';
-import { selectExecutionSteps } from '../domain/execution-intent.js';
+import { selectExecutionSteps, type ExecutionStep } from '../domain/execution-intent.js';
 import { RunTracer, type StageSpan } from './orchestrator.trace.js';
 import { chatTrace, type ChatTraceDetails } from '../chat/chat-trace.js';
 import { buildSimulationDigest } from './simulation-digest.js';
@@ -52,6 +52,13 @@ interface RunScope {
   readonly deny: (span: StageSpan, value: unknown) => string;
   /** Runs one dependency call in its own span; a throw finishes the span as an error and rethrows. */
   readonly traced: <T>(span: StageSpan, call: () => Promise<T>) => Promise<T>;
+}
+
+interface SharedSessionState {
+  session: SimulationSessionPort | undefined;
+  startStepIndex: number;
+  prefixSteps: HostStepRecord[];
+  prefixReports: SimulationReport[];
 }
 
 /**
@@ -204,12 +211,16 @@ export class Orchestrator {
     return selective ? this.#checkEligible(resolved, context, scope) : this.#checkBatch(resolved, fullIntentHash, context, scope);
   }
 
-  /** Remove only actual item failures, then validate the remaining ordered batch on a fresh fork. */
+  /** Remove only actual item failures, then validate the remaining ordered batch on one private fork. */
   async #checkEligible(original: ExecutionIntent, context: HostContext, scope: RunScope): Promise<Checked | OrchestratorResult> {
     const { hostOnly, trace } = scope;
     let candidate = original;
     let positions = original.steps.map((_, index) => index + 1);
     const removed = new Map<number, DroppedStep & { report?: SimulationReport; policy?: PrePolicyDecision }>();
+    let session: SimulationSessionPort | undefined;
+    let previousCandidate: ExecutionIntent | undefined;
+    let previousSteps: HostStepRecord[] = [];
+    let previousReports: SimulationReport[] = [];
     const finish = (result: Checked | OrchestratorResult): Checked | OrchestratorResult => {
       const executable = result.status === 'checked';
       const droppedSteps = [...removed.values()].sort((a, b) => a.stepIndex - b.stepIndex);
@@ -230,63 +241,126 @@ export class Orchestrator {
       return { ...originalNumbering(result, positions), originalOutcomes: outcomes };
     };
 
-    for (;;) {
-      // Do not carry an earlier candidate's reports, warnings or hash into its replacement.
-      hostOnly.steps.length = 0;
-      delete hostOnly.simulation;
-      delete hostOnly.executableReports;
-      delete hostOnly.preBatchPolicy;
-      const result = await this.#checkSteps(candidate, hashExecutionIntent(candidate), context, scope);
-      if (result.status === 'checked') {
-        // Aggregate limits apply once to the final surviving candidate. A denial never removes more items.
-        if (this.#deps.policyEngine.evaluatePreBatch) {
-          const span = trace.stage('pre_policy');
-          let decision;
-          try { decision = await attempt(() => this.#deps.policyEngine.evaluatePreBatch!(candidate, context)); }
-          catch (error) { return finish(scope.internal(span, 'pre_policy', null, error)); }
-          hostOnly.preBatchPolicy = decision;
-          if (decision?.allowed !== true) {
-            const reasonCode = scope.deny(span, decision);
-            return finish({ status: 'pre_policy_denied', requestId: scope.requestId, stage: 'pre_policy',
-              stepIndex: null, reasonCode, ...policyMessage(decision) });
+    try {
+      for (;;) {
+        let prefixLength = 0;
+        let prefixSteps: HostStepRecord[] = [];
+        let prefixReports: SimulationReport[] = [];
+        if (session && previousCandidate) {
+          if (session.rewindTo) {
+            prefixLength = reusablePrefixLength(previousCandidate, candidate, previousSteps, previousReports);
+            const rewindSpan = trace.stage('simulate', Math.min(prefixLength + 1, candidate.steps.length));
+            try {
+              const rebuilt = await session.rewindTo(prefixLength, candidate);
+              prefixSteps = previousSteps.slice(0, prefixLength).map((step) => ({ ...step }));
+              prefixReports = previousReports.slice(0, prefixLength);
+              if (rebuilt && prefixLength > 0) {
+                const frozen = deepFreeze(rebuilt);
+                prefixReports[prefixLength - 1] = frozen;
+                prefixSteps[prefixLength - 1] = { ...prefixSteps[prefixLength - 1]!, report: frozen };
+              }
+              rewindSpan.finish({ decision: 'allow' });
+            } catch (error) {
+              if (!(error instanceof SimulatorError)) return finish(scope.internal(rewindSpan, 'simulate', prefixLength + 1, error));
+              hostOnly.error = error;
+              const isStandard = SIMULATOR_ERROR_CODES.includes(error.code);
+              const errorCode = isStandard ? error.code : 'INTERNAL_ERROR';
+              rewindSpan.finish({ decision: 'error', errorCode, error });
+              return finish({
+                status: 'simulation_failed',
+                requestId: scope.requestId,
+                stage: 'simulate',
+                stepIndex: prefixLength + 1,
+                failedStep: null,
+                errorCode,
+                retryable: error.retryable === true,
+              });
+            }
+          } else {
+            await session.close().catch(() => undefined);
+            session = undefined;
           }
-          span.finish({ decision: 'allow' });
         }
-        if (removed.size) hostOnly.executableReports = result.reports;
-        return finish(result);
-      }
-      const itemDenied = result.status === 'pre_policy_denied' && result.stepIndex !== null
-        && ['recipient_blocked', 'transaction_limit_exceeded', 'unsupported_operation'].includes(result.reasonCode);
-      const failed = result.status === 'simulation_failed' && result.errorCode === null ? result.failedStep
-        : itemDenied && result.status === 'pre_policy_denied' ? result.stepIndex : null;
-      if (failed === null || failed < 1 || failed > candidate.steps.length || candidate.steps.some((step) => step.nonce !== undefined)
-        // A contract plan is all-or-nothing: dropping e.g. the governor would leave a half-built DAO.
-        || candidate.steps.some((step) => step.kind === 'contract_deploy' || step.kind === 'contract_setup')) {
-        return finish(result);
-      }
-      const report = hostOnly.steps.findLast((step) => step.report !== undefined)?.report;
-      const simulated = itemDenied ? undefined : report?.steps[failed - 1];
-      const txn = candidate.steps[failed - 1]!;
-      const position = positions[failed - 1]!;
-      const reasonCode = itemDenied && result.status === 'pre_policy_denied' ? result.reasonCode
-        : simulated?.reasonCode ? safeReasonCode(simulated.reasonCode) : 'step_failed';
-      removed.set(position, { stepIndex: position, kind: txn.kind, to: txn.to, value: txn.value, data: txn.data,
-        reasonCode, simulated: simulated ? { status: simulated.status, gasUsed: simulated.gasUsed, gasCost: simulated.estimatedGasCost } : null,
-        ...(report ? { report } : {}),
-        ...(itemDenied && hostOnly.steps.at(-1)?.prePolicy ? { policy: hostOnly.steps.at(-1)!.prePolicy! } : {}) });
-      // A failed prerequisite excludes only its descendants, including transitive approval chains.
-      for (const n of positions) {
-        const dependent = original.steps[n - 1]!;
-        if (!removed.has(n) && dependent.dependsOn?.some((parent) => removed.has(parent))) {
-          removed.set(n, { stepIndex: n, kind: dependent.kind, to: dependent.to, value: dependent.value, data: dependent.data,
-            reasonCode: 'dependency_failed', simulated: null });
+
+        // Do not carry an earlier candidate's summary, warnings or hash into its replacement.
+        hostOnly.steps.length = 0;
+        delete hostOnly.simulation;
+        delete hostOnly.executableReports;
+        delete hostOnly.preBatchPolicy;
+        const sessionState: SharedSessionState = {
+          session,
+          startStepIndex: prefixLength + 1,
+          prefixSteps,
+          prefixReports,
+        };
+        const result = await this.#checkSteps(candidate, hashExecutionIntent(candidate), context, scope, sessionState);
+        session = sessionState.session;
+        if (result.status === 'checked') {
+          // Aggregate limits apply once to the final surviving candidate. A denial never removes more items.
+          if (this.#deps.policyEngine.evaluatePreBatch) {
+            const span = trace.stage('pre_policy');
+            let decision;
+            try { decision = await attempt(() => this.#deps.policyEngine.evaluatePreBatch!(candidate, context)); }
+            catch (error) { return finish(scope.internal(span, 'pre_policy', null, error)); }
+            hostOnly.preBatchPolicy = decision;
+            if (decision?.allowed !== true) {
+              const reasonCode = scope.deny(span, decision);
+              return finish({ status: 'pre_policy_denied', requestId: scope.requestId, stage: 'pre_policy',
+                stepIndex: null, reasonCode, ...policyMessage(decision) });
+            }
+            span.finish({ decision: 'allow' });
+          }
+          if (removed.size) hostOnly.executableReports = result.reports;
+          return finish(result);
         }
+        const itemDenied = result.status === 'pre_policy_denied' && result.stepIndex !== null
+          && ['recipient_blocked', 'transaction_limit_exceeded', 'unsupported_operation'].includes(result.reasonCode);
+        const failed = result.status === 'simulation_failed' && result.errorCode === null ? result.failedStep
+          : itemDenied && result.status === 'pre_policy_denied' ? result.stepIndex : null;
+        if (failed === null || failed < 1 || failed > candidate.steps.length || candidate.steps.some((step) => step.nonce !== undefined)
+          // A contract plan is all-or-nothing: dropping e.g. the governor would leave a half-built DAO.
+          || candidate.steps.some((step) => step.kind === 'contract_deploy' || step.kind === 'contract_setup')) {
+          return finish(result);
+        }
+        const report = hostOnly.steps.findLast((step) => step.report !== undefined)?.report;
+        const simulated = itemDenied ? undefined : report?.steps[failed - 1];
+        const txn = candidate.steps[failed - 1]!;
+        const position = positions[failed - 1]!;
+        const reasonCode = itemDenied && result.status === 'pre_policy_denied' ? result.reasonCode
+          : simulated?.reasonCode ? safeReasonCode(simulated.reasonCode) : 'step_failed';
+        removed.set(position, { stepIndex: position, kind: txn.kind, to: txn.to, value: txn.value, data: txn.data,
+          reasonCode, simulated: simulated ? { status: simulated.status, gasUsed: simulated.gasUsed, gasCost: simulated.estimatedGasCost } : null,
+          ...(report ? { report } : {}),
+          ...(itemDenied && hostOnly.steps.at(-1)?.prePolicy ? { policy: hostOnly.steps.at(-1)!.prePolicy! } : {}) });
+        // A failed prerequisite excludes only its descendants, including transitive approval chains.
+        for (const n of positions) {
+          const dependent = original.steps[n - 1]!;
+          if (!removed.has(n) && dependent.dependsOn?.some((parent) => removed.has(parent))) {
+            removed.set(n, { stepIndex: n, kind: dependent.kind, to: dependent.to, value: dependent.value, data: dependent.data,
+              reasonCode: 'dependency_failed', simulated: null });
+          }
+        }
+        const remaining = positions.filter((n) => !removed.has(n));
+        if (!remaining.length) return finish(result);
+        previousCandidate = candidate;
+        previousSteps = [...hostOnly.steps];
+        previousReports = hostOnly.steps.map((s) => s.report).filter((r): r is SimulationReport => r !== undefined);
+        positions = remaining;
+        candidate = deepFreeze(parseExecutionIntent({ ...original, steps: selectExecutionSteps(original.steps, positions) }));
+        trace.stepDropped({ stepIndex: position, reasonCode, remainingSteps: positions.length });
       }
-      const remaining = positions.filter((n) => !removed.has(n));
-      if (!remaining.length) return finish(result);
-      positions = remaining;
-      candidate = deepFreeze(parseExecutionIntent({ ...original, steps: selectExecutionSteps(original.steps, positions) }));
-      trace.stepDropped({ stepIndex: position, reasonCode, remainingSteps: positions.length });
+    } finally {
+      if (session) {
+        const closeStarted = this.#now();
+        let closed = true;
+        await session.close().catch(() => {
+          closed = false;
+        });
+        trace.sessionClosed({
+          decision: closed ? 'allow' : 'error',
+          durationMs: Math.max(0, Math.round(this.#now() - closeStarted)),
+        });
+      }
     }
   }
 
@@ -319,15 +393,18 @@ export class Orchestrator {
     fullIntentHash: IntentHash,
     context: HostContext,
     scope: RunScope,
+    sharedSession?: SharedSessionState,
   ): Promise<Checked | OrchestratorResult> {
     const { requestId, hostOnly, trace, internal, integrity, deny, traced } = scope;
 
     // Steps, strictly one after another.
-    const reports: SimulationReport[] = [];
+    const reports: SimulationReport[] = sharedSession ? [...sharedSession.prefixReports] : [];
+    if (sharedSession) hostOnly.steps.push(...sharedSession.prefixSteps);
+    const startStepIndex = sharedSession?.startStepIndex ?? 1;
     const postPolicyFailures: Array<{ stepIndex: number; reasonCode: string; message?: string; policyId?: number }> = [];
-    let session: SimulationSessionPort | undefined;
+    let session: SimulationSessionPort | undefined = sharedSession?.session;
     try {
-      for (let stepIndex = 1; stepIndex <= resolved.steps.length; stepIndex += 1) {
+      for (let stepIndex = startStepIndex; stepIndex <= resolved.steps.length; stepIndex += 1) {
         const step: HostStepRecord = { stepIndex };
         hostOnly.steps.push(step);
         const stepStarted = this.#now();
@@ -377,6 +454,7 @@ export class Orchestrator {
           if (!session) {
             const openStarted = this.#now();
             session = await this.#deps.simulator.openSession(resolved);
+            if (sharedSession) sharedSession.session = session;
             trace.sessionOpened({
               stepIndex,
               ...(session.fork?.pid === undefined ? {} : { forkPid: session.fork.pid }),
@@ -469,6 +547,33 @@ export class Orchestrator {
         postSpan.finish({ decision: 'allow' });
         step.durationMs = Math.max(0, Math.round(this.#now() - stepStarted));
       }
+      // If all surviving steps were already in the reusable prefix, still run final batch post-policy.
+      if (startStepIndex > resolved.steps.length && resolved.steps.length > 0) {
+        const lastIndex = resolved.steps.length;
+        const lastReport = reports[lastIndex - 1];
+        if (!lastReport) return internal(trace.stage('post_policy', lastIndex), 'post_policy', lastIndex, new Error('missing prefix report'));
+        if (lastReport.intentHash !== fullIntentHash) {
+          return integrity(trace.stage('simulate', lastIndex), 'simulate', lastIndex, 'report_hash');
+        }
+        const postSpan = trace.stage('post_policy', lastIndex);
+        let postPolicy;
+        try {
+          postPolicy = await attempt(() => this.#deps.policyEngine.evaluatePostSimulation(
+            { stepIndex: lastIndex, resolvedIntent: resolved, cumulativeIntent: resolved, report: lastReport },
+            context,
+          ));
+        } catch (error) {
+          return internal(postSpan, 'post_policy', lastIndex, error);
+        }
+        const lastStep = hostOnly.steps[lastIndex - 1];
+        if (lastStep) lastStep.postPolicy = postPolicy;
+        if (postPolicy?.allowed !== true) {
+          const reasonCode = deny(postSpan, postPolicy);
+          postPolicyFailures.push({ stepIndex: lastIndex, reasonCode, ...policyMessage(postPolicy) });
+        } else {
+          postSpan.finish({ decision: 'allow' });
+        }
+      }
     } finally {
       // Per-step view of the simulation, for the run's record (host only). Built on every path that simulated.
       try {
@@ -477,8 +582,8 @@ export class Orchestrator {
       } catch {
         // Reports failed the integrity checks above; the record keeps the raw reports only.
       }
-      // The fork is destroyed before approval: the user may take minutes, and the wallet never uses the fork.
-      if (session) {
+      // When owned by #checkBatch, destroy the fork here; when owned by #checkEligible, its finally closes it.
+      if (!sharedSession && session) {
         const closeStarted = this.#now();
         let closed = true;
         await session.close().catch(() => {
@@ -683,4 +788,32 @@ function originalNumbering(result: OrchestratorResult, positions: readonly numbe
     ...('failures' in result ? { failures: result.failures.map((failure) => ({ ...failure, stepIndex: positions[failure.stepIndex - 1] ?? failure.stepIndex })) } : {}),
   };
   return mapped as OrchestratorResult;
+}
+
+function sameExecutableStep(a: ExecutionStep, b: ExecutionStep): boolean {
+  if (a.kind !== b.kind || a.to.toLowerCase() !== b.to.toLowerCase() || a.value !== b.value || a.data !== b.data) return false;
+  if (a.nonce !== b.nonce || a.gas !== b.gas
+    || a.fees?.maxFeePerGas !== b.fees?.maxFeePerGas
+    || a.fees?.maxPriorityFeePerGas !== b.fees?.maxPriorityFeePerGas) return false;
+  const depsA = a.dependsOn ?? [];
+  const depsB = b.dependsOn ?? [];
+  return depsA.length === depsB.length && depsA.every((dep, idx) => dep === depsB[idx]);
+}
+
+function reusablePrefixLength(
+  previousCandidate: ExecutionIntent,
+  nextCandidate: ExecutionIntent,
+  previousSteps: readonly HostStepRecord[],
+  previousReports: readonly SimulationReport[],
+): number {
+  const limit = Math.min(previousCandidate.steps.length, nextCandidate.steps.length, previousSteps.length, previousReports.length);
+  let prefix = 0;
+  for (let i = 0; i < limit; i += 1) {
+    if (!sameExecutableStep(previousCandidate.steps[i]!, nextCandidate.steps[i]!)) break;
+    const step = previousSteps[i]!;
+    const report = previousReports[i]!;
+    if (step.access?.allowed !== true || step.prePolicy?.allowed !== true || report.outcome.allSucceeded !== true) break;
+    prefix += 1;
+  }
+  return prefix;
 }

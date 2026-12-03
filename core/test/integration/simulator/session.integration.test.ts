@@ -73,7 +73,7 @@ test('selective preparation preserves five Anvil outcomes and rechecks the three
     assert.deepEqual(hostOnly.handoff?.transactionRequests.map(({ to }) => to), subset.steps.map(({ to }) => to));
     assert.equal(hostOnly.handoff?.intentHash, hashExecutionIntent(subset));
     assert.equal(hostOnly.executableReports?.at(-1)?.intentHash, hashExecutionIntent(subset));
-    assert.notEqual(hostOnly.executableReports?.[0]?.sessionId, hostOnly.steps[0]?.report?.sessionId);
+    assert.equal(hostOnly.executableReports?.[0]?.sessionId, hostOnly.steps[0]?.report?.sessionId);
 
     // The earlier self-transfer contributes a cumulative notice. It is unrelated to
     // the later plain recipient, which must still make it into the replay.
@@ -82,7 +82,7 @@ test('selective preparation preserves five Anvil outcomes and rechecks the three
       steps: [{ ...intent.steps[0]!, to: intent.account.address }, intent.steps[1]!, intent.steps[2]!],
     });
     assert.equal(withSelfTransfer.result.status, 'awaiting_signature');
-    assert.ok(withSelfTransfer.hostOnly.steps[2]?.report?.notices.includes('recipient_is_self'));
+    assert.ok(withSelfTransfer.hostOnly.steps[1]?.report?.notices.includes('recipient_is_self'));
     assert.deepEqual(withSelfTransfer.result.originalOutcomes?.map(({ executableStep }) => executableStep), [1, null, 2]);
 
     const oneSurvivor = await prepare({ ...intent, steps: [intent.steps[1]!, intent.steps[2]!, intent.steps[3]!] });
@@ -128,11 +128,12 @@ test('selective preparation preserves five Anvil outcomes and rechecks the three
       ...intent,
       steps: [{ ...intent.steps[1]!, kind: 'contract_call' as const }, intent.steps[2]!],
     };
-    const blocked = await prepare(opaque);
-    assert.deepEqual(blocked.result.originalOutcomes?.map(({ status, executableStep }) => [status, executableStep]), [
-      ['rejected', null], ['success', null],
+    const recoveredFromContractCall = await prepare(opaque);
+    assert.deepEqual(recoveredFromContractCall.result.originalOutcomes?.map(({ status, executableStep }) => [status, executableStep]), [
+      ['rejected', null], ['success', 1],
     ]);
-    assert.equal(blocked.hostOnly.handoff, undefined);
+    assert.equal(recoveredFromContractCall.result.status, 'awaiting_signature');
+    assert.equal(recoveredFromContractCall.hostOnly.handoff?.transactionRequests.length, 1);
     const allFailed = await prepare({ ...intent, steps: [intent.steps[1]!, intent.steps[3]!] });
     assert.equal(allFailed.result.status, 'simulation_failed');
     assert.deepEqual(allFailed.result.originalOutcomes?.map(({ status }) => status), ['rejected', 'rejected']);

@@ -9,6 +9,7 @@ export interface ForkSession {
   readonly stepCount: number;
   readonly sessionId?: string;
   runStep(stepIndex: number, rollbackFailure?: boolean, retain?: (report: SimulationReport) => boolean): Promise<SimulationReport>;
+  rewindTo?(prefixLength: number, nextIntent: ExecutionIntent): Promise<SimulationReport | void>;
   markClosed?(): void;
 }
 
@@ -249,6 +250,7 @@ class PooledSession implements SimulationSession {
   readonly #options: PooledSessionOptions;
   readonly #lifetime: NodeJS.Timeout;
   readonly #ended: Promise<never>;
+  readonly rewindTo?: (prefixLength: number, nextIntent: ExecutionIntent) => Promise<SimulationReport | void>;
   #endWith: (error: SimulatorError) => void = () => undefined;
   #destroyed: Promise<void> | undefined;
   #reason: CloseReason | undefined;
@@ -264,6 +266,9 @@ class PooledSession implements SimulationSession {
       void this.destroy('session_timeout');
     }, options.sessionTimeoutMs);
     this.#lifetime.unref();
+    if (inner.rewindTo) {
+      this.rewindTo = (prefixLength, nextIntent) => this.#rewindTo(prefixLength, nextIntent);
+    }
   }
 
   get stepCount(): number {
@@ -296,6 +301,30 @@ class PooledSession implements SimulationSession {
       throw error;
     } finally {
       step.catch(() => undefined);
+    }
+  }
+
+  async #rewindTo(prefixLength: number, nextIntent: ExecutionIntent): Promise<SimulationReport | void> {
+    if (this.#destroyed) throw this.#endedError(this.#reason);
+    if (!this.#inner.rewindTo) {
+      throw new SimulatorError('SESSION_INVALID', 'validation', 'Session rewind is not supported.');
+    }
+    const op = this.#inner.rewindTo(prefixLength, nextIntent);
+    try {
+      return await withTimeout(
+        Promise.race([op, this.#ended]),
+        this.#options.stepTimeoutMs,
+        () => new SimulatorError('SIMULATION_TIMEOUT', 'execution', 'The simulation rewind did not finish in time.'),
+        () => void this.destroy('step_timeout'),
+      );
+    } catch (error) {
+      if (this.#destroyed && !(error instanceof SimulatorError && error.code === 'SIMULATION_TIMEOUT')) {
+        throw this.#endedError(this.#reason);
+      }
+      await this.destroy('closed').catch(() => undefined);
+      throw error;
+    } finally {
+      op.catch(() => undefined);
     }
   }
 

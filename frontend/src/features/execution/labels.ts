@@ -56,6 +56,7 @@ const REASONS: Readonly<Record<string, string>> = {
   test_claim_discarded: 'Old test request discarded.',
   user_rejected: 'You declined this request.',
   wallet_request_pending: 'A previous wallet request is unresolved; it may not have an open MetaMask popup.',
+  release_failed: 'The wallet reservation could not be released. Check the request status before trying again.',
   partial_execution: 'Some transactions were skipped or failed. See each item for details.',
   blocked_after_mismatch: 'Not sent because verification found a different transaction.',
   wallet_rejected: 'You declined in your wallet.',

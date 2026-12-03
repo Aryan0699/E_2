@@ -7,9 +7,13 @@ export type {
   VerifyStepResult,
 } from './execution.service.js';
 export type {
+  BlockingWalletClaim,
   ExecutionTicketStore,
   ExecutionVerifier,
   MismatchField,
+  ReconcileEvidence,
+  ReconcileInput,
+  ReleaseAttemptResult,
   Verification,
   VerifyInput,
 } from './execution.types.js';
