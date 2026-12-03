@@ -8,7 +8,7 @@
 
 import { createHash } from 'node:crypto';
 import OpenAI from 'openai';
-import { OpenAIProvider, Runner, run, type Agent, type AgentInputItem } from '@openai/agents';
+import { OpenAIProvider, Runner, run, type Agent, type AgentInputItem, type ModelSettings } from '@openai/agents';
 import type { ChatAgentRuntimeDeps } from '../../../../core/src/chat/agent-runtime.js';
 
 type Lookup = NonNullable<ChatAgentRuntimeDeps['credentials']>['model'];
@@ -18,7 +18,7 @@ type Lookup = NonNullable<ChatAgentRuntimeDeps['credentials']>['model'];
  * provider's own error text (which can quote part of the key) is never passed on.
  */
 export class ModelKeyError extends Error {
-  constructor(readonly code: 'MODEL_KEY_REJECTED' | 'MODEL_KEY_MISSING', message: string) {
+  constructor(readonly code: 'MODEL_KEY_REJECTED' | 'MODEL_KEY_MISSING' | 'MODEL_REQUEST_TOO_LARGE' | 'MODEL_RATE_LIMITED' | 'MODEL_TIMEOUT', message: string) {
     super(message);
     this.name = 'ModelKeyError';
   }
@@ -42,12 +42,11 @@ function runnerFor(userId: string | undefined): Runner | undefined {
   if (!userId || !lookup) return undefined;
   const credential = lookup(userId);
   if (!credential) return undefined;
-  const cacheKey = `${userId}:${createHash('sha256').update(`${credential.apiKey}|${credential.baseURL ?? ''}`).digest('hex')}`;
+  const cacheKey = `${userId}:${createHash('sha256').update(`${credential.apiKey}|${credential.baseURL ?? ''}|${credential.api ?? ''}`).digest('hex')}`;
   let runner = runners.get(cacheKey);
   if (!runner) {
-    const client = new OpenAI({ apiKey: credential.apiKey, ...(credential.baseURL ? { baseURL: credential.baseURL } : {}) });
-    // A custom endpoint (Ollama, vLLM, Groq …) speaks Chat Completions; api.openai.com keeps the server's choice.
-    const useResponses = credential.baseURL ? false : api === 'responses';
+    const client = new OpenAI({ apiKey: credential.apiKey, ...(credential.baseURL ? { baseURL: credential.baseURL } : {}), timeout: 120_000 });
+    const useResponses = credential.api === 'responses';
     // The model name comes from the Agent (modelNameFor); the runner only supplies the user's client.
     runner = new Runner({ modelProvider: new OpenAIProvider({ openAIClient: client, useResponses }), tracingDisabled: true });
     for (const key of runners.keys()) if (key.startsWith(`${userId}:`)) runners.delete(key); // drop the old key's client
@@ -64,7 +63,18 @@ function runnerFor(userId: string | undefined): Runner | undefined {
  */
 export function modelNameFor(host: { userId?: string }, fallback: string): string {
   if (!host.userId || !lookup) return fallback;
-  return lookup(host.userId)?.model ?? fallback;
+  const credential = lookup(host.userId);
+  return credential?.model ?? (credential && !credential.baseURL ? 'gpt-5-mini' : fallback);
+}
+
+/**
+ * Strips GPT-5+ `reasoning.effort` and `text.verbosity` defaults when the call uses Chat Completions,
+ * because those endpoints reject Responses-only parameters.
+ */
+export function modelSettingsFor(host: { userId?: string }): ModelSettings | undefined {
+  const credential = host.userId && lookup ? lookup(host.userId) : undefined;
+  const activeApi = credential ? credential.api : api;
+  return activeApi === 'responses' ? undefined : { reasoning: { effort: undefined }, text: { verbosity: undefined } };
 }
 
 /** Same signature as the SDK's run(); picks the caller's runner from options.context.userId. */
@@ -74,17 +84,17 @@ export async function runForHost<A extends Agent<any, any>>(
   options: { maxTurns: number; signal: AbortSignal; context: { userId?: string } },
 ) {
   const runner = runnerFor(options.context.userId);
-  if (!runner) {
-    if (!serverKey) throw new ModelKeyError('MODEL_KEY_MISSING', 'No model key is set up. Add your own in Settings → API keys.');
-    return run(agent, input, options);
-  }
+  if (!runner && !serverKey) throw new ModelKeyError('MODEL_KEY_MISSING', 'No model key is set up. Add your own in Settings → API keys.');
   try {
-    return await runner.run(agent, input, options);
+    return await (runner ? runner.run(agent, input, options) : run(agent, input, options));
   } catch (error) {
     const status = (error as { status?: number }).status;
     if (status === 401 || status === 403) {
       throw new ModelKeyError('MODEL_KEY_REJECTED', 'Your model key was rejected by the provider. Update it in Settings → API keys.');
     }
+    if (status === 413) throw new ModelKeyError('MODEL_REQUEST_TOO_LARGE', 'The request is too large for your model provider. Try a shorter message.');
+    if (status === 429) throw new ModelKeyError('MODEL_RATE_LIMITED', 'Your model provider is rate limiting requests. Try again later.');
+    if (error instanceof OpenAI.APIConnectionTimeoutError) throw new ModelKeyError('MODEL_TIMEOUT', 'Your model provider timed out. Try again later.');
     throw error;
   }
 }

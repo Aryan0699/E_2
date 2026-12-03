@@ -1,5 +1,5 @@
 import { Agent, user, type AgentInputItem, type Usage } from '@openai/agents';
-import { modelNameFor, runForHost } from '../adapters/runner-pool.js';
+import { modelNameFor, modelSettingsFor, runForHost } from '../adapters/runner-pool.js';
 import { z } from 'zod';
 import { randomUUID } from 'node:crypto';
 import { agentDebugInput, agentDebugOutput } from '../flow-log.js';
@@ -120,7 +120,8 @@ export function createPlanner(opts: { model: string; maxSteps: number; maxTokens
   return async (input: WalletInput): Promise<WorkflowPlan> => {
     const controller = new AbortController();
     const signal = AbortSignal.any([controller.signal, input.options.signal]);
-    const agent = new Agent({ name: 'Request planner', model: modelNameFor(input.host, opts.model), instructions: PLANNER_PROMPT });
+    const modelSettings = modelSettingsFor(input.host);
+    const agent = new Agent({ name: 'Request planner', model: modelNameFor(input.host, opts.model), ...(modelSettings ? { modelSettings } : {}), instructions: PLANNER_PROMPT });
     let used = 0;
     let last: Usage | undefined;
     agent.on('agent_end', (ctx: { usage: Usage }) => { last = ctx.usage; used = ctx.usage.totalTokens; if (used > Math.min(opts.maxTokens, input.tokenAllowance ?? Infinity)) controller.abort(); });

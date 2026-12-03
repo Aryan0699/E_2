@@ -1,5 +1,5 @@
 import { Agent, user, assistant, type AgentInputItem, type MCPServer, type Usage } from "@openai/agents";
-import { ModelKeyError, modelNameFor, runForHost } from "../adapters/runner-pool.js";
+import { ModelKeyError, modelNameFor, modelSettingsFor, runForHost } from "../adapters/runner-pool.js";
 import { z } from "zod";
 import { randomUUID } from 'node:crypto';
 import type { ChatHost, ChatTurnOptions, ReferenceGate } from "../../../../core/src/chat/agent-runtime.js";
@@ -145,7 +145,7 @@ export function receiptResult(observations: Observation[], clarifications: reado
     const eligible = step.status === "success" && (!original || typeof step.executableStep === "number");
     if (eligible) continuing.push(index);
     const outcome = step.status === "success" ? (eligible ? "passed" : "passed, excluded from wallet review")
-    : step.status === "not_run" ? "not simulated" : "failed";
+      : step.status === "not_run" ? "not simulated" : "failed";
     lines.push(`Step ${index}: ${outcome}${typeof step.reasonCode === "string" ? ` (${step.reasonCode.replaceAll("_", " ")})` : ""}`);
   }
   if (continuing.length) {
@@ -173,9 +173,11 @@ export function receiptResult(observations: Observation[], clarifications: reado
       }
       return { status: 'completed', text: `Dry-run preparation and intent review completed. Nothing was proposed or sent.\nOutcome: ${String(r.preparationStatus)}${r.reasonCode ? ` (${String(r.reasonCode)})` : ''}. Eligible transactions: ${Number(r.executableCount)}.\nSimulation: ${String(r.simulationId)}${r.maximumGasCostWei ? `\nMaximum simulated gas cost: ${String(r.maximumGasCostWei)} wei.` : ''}${dropped}${findings ? `\n${findings}` : ''}${swapTerms}` };
     }
-    if (review.decision === 'approve') return { status: 'failed', text: Number(r.executableCount) > 0
-      ? 'Intent review passed, but no execution ticket was created. Nothing was sent.'
-      : unsupportedOperationExplanation(r) ?? `No transactions are eligible for execution (${String(r.reasonCode ?? r.preparationStatus)}). Nothing was proposed.${dropped}` };
+    if (review.decision === 'approve') return {
+      status: 'failed', text: Number(r.executableCount) > 0
+        ? 'Intent review passed, but no execution ticket was created. Nothing was sent.'
+        : unsupportedOperationExplanation(r) ?? `No transactions are eligible for execution (${String(r.reasonCode ?? r.preparationStatus)}). Nothing was proposed.${dropped}`
+    };
   }
   if (!latest.failed && latest.tool === "propose_transaction" && r.status === "simulation_passed" && typeof r.simulationId === "string") {
     const headline = Array.isArray(r.originalOutcomes) ? "Dry run completed with excluded steps." : "Dry run passed.";
@@ -241,7 +243,7 @@ export function interpretReply(text: string, observations: Observation[], clarif
     // a compatible model response owns only the user-facing wording.
     const compatible = receipt.status === 'failed' ? parsed.kind === 'failure'
       : ['answer', 'result'].includes(parsed.kind) || (parsed.kind === 'proposal' && published)
-        || (parsed.kind === 'simulation' && !published);
+      || (parsed.kind === 'simulation' && !published);
     if (!compatible) return receipt;
     return { ...receipt, text: parsed.text, ...(parsed.pendingTasks ? { pendingTasks: parsed.pendingTasks } : {}) };
   }
@@ -271,8 +273,10 @@ export function createWalletAgent(opts: {
   return {
     async execute(input) {
       const started = Date.now();
-      const debugScope = { turnId: input.host.turnId, chatSessionId: input.host.chatSessionId,
-        taskId: input.taskId, subtaskId: input.workflow?.activeSubtask.id, invocationId: randomUUID() };
+      const debugScope = {
+        turnId: input.host.turnId, chatSessionId: input.host.chatSessionId,
+        taskId: input.taskId, subtaskId: input.workflow?.activeSubtask.id, invocationId: randomUUID()
+      };
       const observations: Observation[] = [];
       const { signal: callerSignal, onEvent } = input.options;
       // Own controller so the token budget can stop the run; caller cancellation still propagates.
@@ -301,7 +305,8 @@ export function createWalletAgent(opts: {
         }
       };
       let ticketTitle: string | undefined;
-      const review = createIntentReviewer({ model: opts.model, references: opts.references, invoke: opts.reviewInvoke,
+      const review = createIntentReviewer({
+        model: opts.model, references: opts.references, invoke: opts.reviewInvoke,
         accountTokens: (delta) => { reviewTokens += delta; if (usage) track({ usage }); else if (reviewTokens > budget) { overBudget = true; controller.abort(); } },
         onUsage: (u) => onEvent({ type: 'model_usage', component: 'reviewer', model: modelNameFor(input.host, opts.model), ...u }),
       });
@@ -321,8 +326,9 @@ export function createWalletAgent(opts: {
         onTelemetry: (event) => onEvent(event),
         history: input.history,
       });
+      const modelSettings = modelSettingsFor(input.host);
       const agent = new Agent({ // stoping the tool call here
-        name: "Wallet", model: modelNameFor(input.host, opts.model), instructions: input.workflow ? SYSTEM_PROMPT
+        name: "Wallet", model: modelNameFor(input.host, opts.model), ...(modelSettings ? { modelSettings } : {}), instructions: input.workflow ? SYSTEM_PROMPT
           .replace('Complete the original sanitized request', 'Complete the active subtask of the original sanitized request')
           .replace('rebuild the original request using all saved answers', 'rebuild only the active subtask using all saved answers') + WORKFLOW_INSTRUCTIONS : SYSTEM_PROMPT, mcpServers: [server],
         toolUseBehavior: { stopAtToolNames: ["propose_transaction"] }, // specific stop
@@ -338,11 +344,17 @@ export function createWalletAgent(opts: {
       const modelItems = modelInput(input);
       const stageLabel = input.workflow ? ` (${input.workflow.activeSubtask.id})` : '';
       // Exactly what the builder model receives besides its fixed instructions: placeholders only.
-      onEvent({ type: 'trace', details: { kind: 'model', label: `Builder input${stageLabel}`, status: 'success',
-        input: safeTrace({ summary: modelTraceSummary(input), messages: modelItems.map((item) => {
-          const m = item as { role?: string; content?: unknown; type?: string };
-          return { role: m.role ?? m.type ?? 'item', content: typeof m.content === 'string' ? m.content : m.content ?? null };
-        }) }) } });
+      onEvent({
+        type: 'trace', details: {
+          kind: 'model', label: `Builder input${stageLabel}`, status: 'success',
+          input: safeTrace({
+            summary: modelTraceSummary(input), messages: modelItems.map((item) => {
+              const m = item as { role?: string; content?: unknown; type?: string };
+              return { role: m.role ?? m.type ?? 'item', content: typeof m.content === 'string' ? m.content : m.content ?? null };
+            })
+          })
+        }
+      });
       try {
         flowLog("minimal-wallet", input.host, "model.start", { model: String(agent.model), history: input.history.length, clarifications: input.clarifications.length, maxTurns });
         const invoke: Invoke = opts.invoke ?? (async (a, i, o) => runForHost(a, i, o)); // the user's own model key when saved
@@ -378,15 +390,25 @@ export function createWalletAgent(opts: {
             if (structured.pendingTasks) reply.pendingTasks = structured.pendingTasks;
           } catch { /* receipt handling still recovers committed tool work */ }
         }
-        onEvent({ type: 'trace', details: { kind: 'model', label: `Builder output${stageLabel}`, status: reply.status === 'failed' ? 'failed' : 'success',
-          output: safeTrace({ modelReply: finalOutput, hostOutcome: { status: reply.status, text: reply.text, ...(reply.workflowOutcome ? { workflowOutcome: reply.workflowOutcome } : {}) } }) } });
+        onEvent({
+          type: 'trace', details: {
+            kind: 'model', label: `Builder output${stageLabel}`, status: reply.status === 'failed' ? 'failed' : 'success',
+            output: safeTrace({ modelReply: finalOutput, hostOutcome: { status: reply.status, text: reply.text, ...(reply.workflowOutcome ? { workflowOutcome: reply.workflowOutcome } : {}) } })
+          }
+        });
         flowLog("minimal-wallet", input.host, "model.end", { status: reply.status, toolCalls: observations.length, tools: toolNames(), ...usageFields(), ms: Date.now() - started });
         return { ...reply, ...(history ? { conversation: history } : {}) };
       } catch (error) {
         // The owner's advanced-mode trace gets the real reason; the chat reply below still says only the generic line.
-        onEvent({ type: 'trace', details: { kind: 'model', label: `Builder stopped${stageLabel}`, status: 'failed',
-          output: safeTrace({ message: overBudget ? 'The token budget was exhausted.' : 'The model could not finish this request.', reason: errorReason(error),
-            toolCalls: observations.length, tools: toolNames() }) } });
+        onEvent({
+          type: 'trace', details: {
+            kind: 'model', label: `Builder stopped${stageLabel}`, status: 'failed',
+            output: safeTrace({
+              message: overBudget ? 'The token budget was exhausted.' : 'The model could not finish this request.', reason: errorReason(error),
+              toolCalls: observations.length, tools: toolNames()
+            })
+          }
+        });
         const detail = error instanceof Error ? error.message.replace(/\s+/g, " ").slice(0, 200) : undefined;
         flowLog("minimal-wallet", input.host, "model.error", { ...errorFields(error), detail, toolCalls: observations.length, tools: toolNames(), ...usageFields(), ms: Date.now() - started });
         if (overBudget) return receiptResult(observations, input.clarifications) ?? budgetResult();

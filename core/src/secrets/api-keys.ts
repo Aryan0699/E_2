@@ -10,11 +10,30 @@
 // the model or returned to the browser.
 
 import { createCipheriv, createDecipheriv, createHmac, hkdfSync, randomBytes } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
 import { FileMasterKey, OsKeyringMasterKey, type MasterKeyProvider } from '../autopay/autopay.crypto.js';
 import { execute, query, queryOne } from '../db/index.js';
 
 export const API_KEY_KINDS = ['model', 'etherscan', 'coingecko'] as const;
 export type ApiKeyKind = (typeof API_KEY_KINDS)[number];
+export type ModelApi = 'responses' | 'chat_completions';
+
+export interface ModelProviderInfo {
+  readonly id: string;
+  readonly label: string;
+  readonly defaultBaseUrl: string | null;
+  readonly defaultApi: ModelApi;
+  readonly supportedApis: readonly ModelApi[];
+}
+
+function loadModelProviders(): readonly ModelProviderInfo[] {
+  const direct = new URL('./model-providers.json', import.meta.url);
+  const fallback = new URL('../../src/secrets/model-providers.json', import.meta.url);
+  return JSON.parse(readFileSync(existsSync(direct) ? direct : fallback, 'utf8')) as ModelProviderInfo[];
+}
+
+export const MODEL_PROVIDERS: readonly ModelProviderInfo[] = loadModelProviders();
+const PROVIDER_BY_ID = new Map(MODEL_PROVIDERS.map((p) => [p.id, p]));
 
 /** What a user's model key resolves to for one run. */
 export interface ModelCredential {
@@ -23,6 +42,7 @@ export interface ModelCredential {
   readonly baseURL?: string;
   /** Model name; absent = the server's default model. */
   readonly model?: string;
+  readonly api: ModelApi;
 }
 
 /** Safe to show the owner: never the key itself. */
@@ -33,6 +53,7 @@ export interface ApiKeyStatus {
   readonly hint?: string;
   readonly baseUrl?: string;
   readonly model?: string;
+  readonly api?: ModelApi;
   readonly updatedAt?: number;
 }
 
@@ -55,6 +76,7 @@ interface Row {
   hint: string;
   base_url: string | null;
   model: string | null;
+  completion_api: ModelApi | null;
   updated_at: number;
 }
 
@@ -68,7 +90,7 @@ function rowKey(kek: Buffer): Buffer {
 }
 
 export class ApiKeySealer {
-  constructor(readonly master: MasterKeyProvider) {}
+  constructor(readonly master: MasterKeyProvider) { }
 
   seal(userId: string, kind: ApiKeyKind, plaintext: string): { kekId: string; sealed: string } {
     const kek = this.master.getKey();
@@ -138,15 +160,70 @@ export function normaliseBaseUrl(raw: string): string {
   return url.toString().replace(/\/+$/, '');
 }
 
-export type ProviderCheck = (kind: ApiKeyKind, input: { key: string; baseUrl?: string; model?: string }) => Promise<void>;
+export type ProviderCheck = (
+  kind: ApiKeyKind,
+  input: { key: string; baseUrl?: string; model?: string; api?: ModelApi; supportedApis?: readonly ModelApi[] },
+) => Promise<ModelApi | void>;
 
-/** One cheap authenticated request per provider. Never includes the key or the provider's reply in errors. */
+const SYNTHETIC_TOOL_PARAMS = { type: 'object', properties: {}, additionalProperties: false };
+
+async function probeFunctionCalling(
+  baseUrl: string,
+  key: string,
+  model: string,
+  candidates: readonly ModelApi[],
+): Promise<ModelApi> {
+  let lastStatus = 0;
+  for (const candidate of candidates) {
+    const isResponses = candidate === 'responses';
+    let res: Response;
+    try {
+      res = await fetch(`${baseUrl}/${isResponses ? 'responses' : 'chat/completions'}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
+        signal: AbortSignal.timeout(10_000),
+        redirect: 'error',
+        body: JSON.stringify(
+          isResponses
+            ? {
+                model,
+                instructions: 'Reply ok.',
+                input: 'ok',
+                max_output_tokens: 16,
+                tools: [{ type: 'function', name: 'ping', description: 'Check tool support.', parameters: SYNTHETIC_TOOL_PARAMS }],
+              }
+            : {
+                model,
+                messages: [{ role: 'user', content: 'ok' }],
+                max_tokens: 16,
+                tools: [{ type: 'function', function: { name: 'ping', description: 'Check tool support.', parameters: SYNTHETIC_TOOL_PARAMS } }],
+              },
+        ),
+      });
+    } catch {
+      throw new ApiKeyError('PROVIDER_UNREACHABLE', 'Could not reach the provider to verify tool support.');
+    }
+    await res.body?.cancel().catch(() => undefined);
+    if (res.status === 401 || res.status === 403) throw new ApiKeyError('KEY_REJECTED', 'The provider rejected this key.');
+    if (res.ok) return candidate;
+    lastStatus = res.status;
+    if (res.status === 400 || res.status === 404 || res.status === 405 || res.status === 422) continue;
+    throw new ApiKeyError('PROVIDER_UNREACHABLE', `The provider answered HTTP ${res.status} while checking tool support.`);
+  }
+  throw new ApiKeyError(
+    lastStatus >= 500 ? 'PROVIDER_UNREACHABLE' : 'KEY_REJECTED',
+    'This model or endpoint does not support function-calling on any compatible API protocol.',
+  );
+}
+
+/** One cheap authenticated request per provider, plus a function-calling protocol check for models. */
 export const checkWithProvider: ProviderCheck = async (kind, input) => {
   const timeout = AbortSignal.timeout(10_000);
+  const baseUrl = input.baseUrl ?? 'https://api.openai.com/v1';
   let res: Response;
   try {
     if (kind === 'model') {
-      res = await fetch(`${input.baseUrl ?? 'https://api.openai.com/v1'}/models`, {
+      res = await fetch(`${baseUrl}/models`, {
         headers: { authorization: `Bearer ${input.key}` }, signal: timeout, redirect: 'error',
       });
     } else if (kind === 'etherscan') {
@@ -169,22 +246,28 @@ export const checkWithProvider: ProviderCheck = async (kind, input) => {
       throw new ApiKeyError('KEY_REJECTED', 'Etherscan rejected this key.');
     }
   }
-  if (kind === 'model' && input.model) {
-    const body = (await res.json().catch(() => null)) as { data?: { id?: string }[] } | null;
-    const ids = body?.data?.map((m) => m.id).filter(Boolean) ?? [];
-    if (ids.length > 0 && !ids.includes(input.model)) {
-      throw new ApiKeyError('KEY_REJECTED', `This key cannot use the model "${input.model}".`);
+  if (kind === 'model') {
+    if (input.model) {
+      const body = (await res.json().catch(() => null)) as { data?: { id?: string }[] } | null;
+      const ids = body?.data?.map((m) => m.id).filter(Boolean) ?? [];
+      if (ids.length > 0 && !ids.includes(input.model)) {
+        throw new ApiKeyError('KEY_REJECTED', `This key cannot use the model "${input.model}".`);
+      }
+    } else {
+      await res.body?.cancel().catch(() => undefined);
     }
-  } else {
-    await res.body?.cancel().catch(() => undefined);
+    const defaultApi = input.api ?? 'chat_completions';
+    const candidates = [defaultApi, ...(input.supportedApis ?? []).filter((a) => a !== defaultApi)];
+    return probeFunctionCalling(baseUrl, input.key, input.model ?? 'gpt-5-mini', candidates);
   }
+  await res.body?.cancel().catch(() => undefined);
 };
 
 // ── store ───────────────────────────────────────────────────────────────────
 
 export interface ApiKeyStore {
   status(userId: string): ApiKeyStatus[];
-  set(userId: string, kind: ApiKeyKind, input: { key: string; baseUrl?: string | undefined; model?: string | undefined }): Promise<ApiKeyStatus>;
+  set(userId: string, kind: ApiKeyKind, input: { key: string; baseUrl?: string | undefined; model?: string | undefined; provider?: string | undefined; api?: ModelApi | undefined }): Promise<ApiKeyStatus>;
   remove(userId: string, kind: ApiKeyKind): boolean;
   /** Server-side use only. Null when the user has not saved this kind. */
   reveal(userId: string, kind: ApiKeyKind): string | null;
@@ -192,10 +275,43 @@ export interface ApiKeyStore {
   modelCredential(userId: string): ModelCredential | null;
 }
 
+const explicitApiFor = (row: Pick<Row, 'base_url' | 'completion_api'>): ModelApi =>
+  row.completion_api ?? (row.base_url ? 'chat_completions' : 'responses');
+
 const toStatus = (kind: ApiKeyKind, row?: Row): ApiKeyStatus => row
   ? { kind, configured: true, hint: row.hint, updatedAt: row.updated_at,
-    ...(row.base_url ? { baseUrl: row.base_url } : {}), ...(row.model ? { model: row.model } : {}) }
+    ...(row.base_url ? { baseUrl: row.base_url } : {}), ...(row.model ? { model: row.model } : {}),
+    ...(kind === 'model' ? { api: explicitApiFor(row) } : {}) }
   : { kind, configured: false };
+
+function resolveModelProvider(input: { baseUrl?: string | undefined; model?: string | undefined; provider?: string | undefined; api?: ModelApi | undefined }) {
+  const rawUrl = input.baseUrl?.trim() || undefined;
+  let provider: ModelProviderInfo | undefined;
+  if (input.provider !== undefined) {
+    provider = PROVIDER_BY_ID.get(input.provider);
+    if (!provider) throw new ApiKeyError('INVALID_BASE_URL', 'Choose a supported model platform.');
+  } else {
+    provider = rawUrl
+      ? (MODEL_PROVIDERS.find((p) => p.defaultBaseUrl && normaliseBaseUrl(rawUrl) === p.defaultBaseUrl) ?? PROVIDER_BY_ID.get('custom'))
+      : PROVIDER_BY_ID.get('openai');
+  }
+  const resolved = provider ?? PROVIDER_BY_ID.get('custom')!;
+  if (resolved.id === 'openai' && rawUrl) {
+    throw new ApiKeyError('INVALID_BASE_URL', 'Use Custom for an OpenAI-compatible Base URL.');
+  }
+  const effectiveUrl = resolved.id === 'openai' ? undefined : (rawUrl || resolved.defaultBaseUrl || undefined);
+  if (resolved.id !== 'openai' && !effectiveUrl) {
+    throw new ApiKeyError('INVALID_BASE_URL', 'Enter a Base URL for this platform.');
+  }
+  const baseUrl = effectiveUrl ? normaliseBaseUrl(effectiveUrl) : undefined;
+  const api = input.api ?? resolved.defaultApi;
+  if (!resolved.supportedApis.includes(api)) {
+    throw new ApiKeyError('INVALID_BASE_URL', `${resolved.label} does not support ${api}.`);
+  }
+  const model = input.model?.trim() ? input.model.trim().slice(0, 200) : undefined;
+  if (baseUrl && !model) throw new ApiKeyError('INVALID_BASE_URL', 'Enter the model name to use with a custom endpoint.');
+  return { baseUrl, model, api, supportedApis: resolved.supportedApis };
+}
 
 export function createApiKeyStore(deps: { sealer: ApiKeySealer; check?: ProviderCheck; now?: () => number }): ApiKeyStore {
   const check = deps.check ?? checkWithProvider;
@@ -212,20 +328,24 @@ export function createApiKeyStore(deps: { sealer: ApiKeySealer; check?: Provider
     async set(userId, kind, input) {
       const key = input.key.trim();
       if (!KEY_TEXT.test(key)) throw new ApiKeyError('INVALID_KEY', 'The key must be 8–512 printable characters without spaces.');
-      const baseUrl = kind === 'model' && input.baseUrl?.trim() ? normaliseBaseUrl(input.baseUrl) : undefined;
-      const model = kind === 'model' && input.model?.trim() ? input.model.trim().slice(0, 200) : undefined;
-      // A custom endpoint serves its own models: the server's default model name would not exist there.
-      if (baseUrl && !model) throw new ApiKeyError('INVALID_BASE_URL', 'Enter the model name to use with a custom endpoint.');
-      await check(kind, { key, ...(baseUrl ? { baseUrl } : {}), ...(model ? { model } : {}) });
+      const resolved = kind === 'model' ? resolveModelProvider(input) : { baseUrl: undefined, model: undefined, api: undefined, supportedApis: undefined };
+      const verifiedApi = await check(kind, {
+        key,
+        ...(resolved.baseUrl ? { baseUrl: resolved.baseUrl } : {}),
+        ...(resolved.model ? { model: resolved.model } : {}),
+        ...(resolved.api ? { api: resolved.api } : {}),
+        ...(resolved.supportedApis ? { supportedApis: resolved.supportedApis } : {}),
+      });
+      const finalApi = kind === 'model' ? (verifiedApi ?? resolved.api) : undefined;
       const { kekId: kid, sealed } = deps.sealer.seal(userId, kind, key);
       const t = now();
       execute(
-        `INSERT INTO user_api_keys (user_id, kind, enc_version, kek_id, sealed, hint, base_url, model, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO user_api_keys (user_id, kind, enc_version, kek_id, sealed, hint, base_url, model, completion_api, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(user_id, kind) DO UPDATE SET enc_version = excluded.enc_version, kek_id = excluded.kek_id,
            sealed = excluded.sealed, hint = excluded.hint, base_url = excluded.base_url, model = excluded.model,
-           updated_at = excluded.updated_at`,
-        [userId, kind, VERSION, kid, sealed, key.slice(-4), baseUrl ?? null, model ?? null, t, t],
+           completion_api = excluded.completion_api, updated_at = excluded.updated_at`,
+        [userId, kind, VERSION, kid, sealed, key.slice(-4), resolved.baseUrl ?? null, resolved.model ?? null, finalApi ?? null, t, t],
       );
       return toStatus(kind, row(userId, kind));
     },
@@ -244,7 +364,8 @@ export function createApiKeyStore(deps: { sealer: ApiKeySealer; check?: Provider
       const r = row(userId, 'model');
       if (!r) return null;
       const apiKey = deps.sealer.open(userId, 'model', { kekId: r.kek_id, sealed: r.sealed });
-      return { apiKey, ...(r.base_url ? { baseURL: r.base_url } : {}), ...(r.model ? { model: r.model } : {}) };
+      return { apiKey, ...(r.base_url ? { baseURL: r.base_url } : {}), ...(r.model ? { model: r.model } : {}),
+        api: explicitApiFor(r) };
     },
   };
   return store;

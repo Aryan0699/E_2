@@ -1358,4 +1358,16 @@ export const APP_MIGRATIONS: readonly Migration[] = [
       `);
     },
   },
+  {
+    version: 52,
+    name: 'model_provider_api',
+    up(db) {
+      db.exec(`
+        ALTER TABLE user_api_keys ADD COLUMN completion_api TEXT;
+        UPDATE user_api_keys SET
+          completion_api = CASE WHEN base_url IS NULL THEN 'responses' ELSE 'chat_completions' END
+        WHERE kind = 'model';
+      `);
+    },
+  },
 ];

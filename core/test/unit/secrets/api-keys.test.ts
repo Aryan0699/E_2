@@ -23,7 +23,7 @@ before(() => {
 after(() => { closeDatabase(); fs.rmSync(dir, { recursive: true, force: true }); });
 
 const sealer = new ApiKeySealer(new StaticMasterKey(randomBytes(32)));
-const accept: ProviderCheck = async () => {};
+const accept: ProviderCheck = async () => { };
 
 test('a saved key is stored sealed, shown only as a 4-character hint, and opens for its owner', async () => {
   const store = createApiKeyStore({ sealer, check: accept });
@@ -51,9 +51,23 @@ test('a key the provider refuses is not saved; remove deletes it', async () => {
   const store = createApiKeyStore({ sealer, check: accept });
   assert.equal(store.status('carol').find((k) => k.kind === 'model')?.configured, false);
   await store.set('carol', 'model', { key: KEY, baseUrl: 'http://localhost:11434/v1/', model: 'llama3.1' });
-  assert.deepEqual(store.modelCredential('carol'), { apiKey: KEY, baseURL: 'http://localhost:11434/v1', model: 'llama3.1' });
+  assert.deepEqual(store.modelCredential('carol'), { apiKey: KEY, baseURL: 'http://localhost:11434/v1', model: 'llama3.1', api: 'chat_completions' });
   assert.equal(store.remove('carol', 'model'), true);
   assert.equal(store.modelCredential('carol'), null);
+});
+
+test('provider registry resolves default Base URL and validates supported completion APIs', async () => {
+  const store = createApiKeyStore({ sealer, check: accept });
+  const groq = await store.set('groq-user', 'model', { key: KEY, provider: 'groq', model: 'llama-3.3-70b-versatile' });
+  assert.equal(groq.baseUrl, 'https://api.groq.com/openai/v1');
+  assert.equal(groq.api, 'chat_completions');
+  await assert.rejects(
+    store.set('groq-bad', 'model', { key: KEY, provider: 'groq', model: 'llama-3.3-70b-versatile', api: 'responses' }),
+    { code: 'INVALID_BASE_URL' },
+  );
+  const status = await store.set('responses-user', 'model', { key: KEY, baseUrl: 'https://example.com/v1', model: 'gpt-6-luna', provider: 'custom', api: 'responses' });
+  assert.equal(status.api, 'responses');
+  assert.equal(store.modelCredential('responses-user')?.api, 'responses');
 });
 
 test('model endpoints: https anywhere, plain http only on this machine; a custom endpoint needs a model name', async () => {
@@ -90,4 +104,36 @@ test('the logger redacts apiKey and authorization fields', () => {
   const log = pino({ redact: { paths: REDACT_PATHS, censor: '[REDACTED]' } }, sink);
   log.info({ apiKey: KEY, request: { authorization: `Bearer ${KEY}` } }, 'x');
   assert.ok(!out.includes(KEY));
+});
+
+test('checkWithProvider probes function-calling, falls back to alternative protocol, and fails when none work', async (t) => {
+  const original = globalThis.fetch;
+  t.after(() => { globalThis.fetch = original; });
+
+  const calls: string[] = [];
+  globalThis.fetch = (async (url: string | URL | Request) => {
+    const target = String(url);
+    calls.push(target);
+    if (target.endsWith('/models')) return Response.json({ data: [{ id: 'gpt-6-luna' }] });
+    if (target.endsWith('/chat/completions')) return new Response('{"error":{"message":"Function tools not supported"}}', { status: 400 });
+    if (target.endsWith('/responses')) return Response.json({ id: 'resp_1', output: [] });
+    return new Response('', { status: 404 });
+  }) as typeof fetch;
+
+  const store = createApiKeyStore({ sealer });
+  const saved = await store.set('probe-fallback', 'model', { key: KEY, provider: 'custom', baseUrl: 'https://example.com/v1', model: 'gpt-6-luna' });
+  assert.equal(saved.api, 'responses');
+  assert.equal(store.modelCredential('probe-fallback')?.api, 'responses');
+  assert.deepEqual(calls, ['https://example.com/v1/models', 'https://example.com/v1/chat/completions', 'https://example.com/v1/responses']);
+
+  globalThis.fetch = (async (url: string | URL | Request) => {
+    const target = String(url);
+    if (target.endsWith('/models')) return Response.json({ data: [{ id: 'bad-model' }] });
+    return new Response('{"error":{"message":"Unsupported"}}', { status: 400 });
+  }) as typeof fetch;
+
+  await assert.rejects(
+    store.set('probe-fail', 'model', { key: KEY, provider: 'custom', baseUrl: 'https://example.com/v1', model: 'bad-model' }),
+    { code: 'KEY_REJECTED' },
+  );
 });

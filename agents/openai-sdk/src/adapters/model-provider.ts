@@ -15,7 +15,7 @@ export function configureModelProvider(config: AppConfig): boolean {
     setOpenAIAPI(api);
     return false;
   }
-  setDefaultOpenAIClient(new OpenAI({ apiKey: apiKey || "local", ...(baseURL ? { baseURL } : {}) }));
+  setDefaultOpenAIClient(new OpenAI({ apiKey: apiKey || "local", ...(baseURL ? { baseURL } : {}), timeout: 120_000 }));
   setOpenAIAPI(api);
   // Traces upload to OpenAI with this key; a non-OpenAI key would just fail.
   if (baseURL) setTracingDisabled(true);

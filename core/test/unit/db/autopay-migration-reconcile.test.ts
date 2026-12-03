@@ -18,9 +18,9 @@ test('a database that ran autopay-v2 before the merge (48 = autopay_vaults) is r
   assert.throws(() => runMigrations(db, APP_MIGRATIONS, logger), { code: 'MIGRATION_NAME_MISMATCH' });
 
   assert.equal(reconcileAutopayMigrationNumber(db), true);
-  assert.deepEqual(runMigrations(db, APP_MIGRATIONS, logger), [48, 50, 51], 'upstream 48 and later migrations run; autopay (49) is not recreated');
+  assert.deepEqual(runMigrations(db, APP_MIGRATIONS, logger), [48, 50, 51, 52], 'upstream 48 and later migrations run; autopay (49) is not recreated');
   assert.deepEqual(db.prepare('SELECT version, name FROM schema_migrations WHERE version >= 48 ORDER BY version').all(),
-    [{ version: 48, name: 'withhold_existing_blocked_chat_inputs' }, { version: 49, name: 'autopay_vaults' }, { version: 50, name: 'agent_telemetry' }, { version: 51, name: 'user_api_keys' }]);
+    [{ version: 48, name: 'withhold_existing_blocked_chat_inputs' }, { version: 49, name: 'autopay_vaults' }, { version: 50, name: 'agent_telemetry' }, { version: 51, name: 'user_api_keys' }, { version: 52, name: 'model_provider_api' }]);
   for (const table of ['autopay_vaults', 'autopay_soft_policies', 'autopay_vault_executions']) {
     assert.ok(db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(table), `${table} kept`);
   }
@@ -32,4 +32,19 @@ test('a normal database is left alone', (t) => {
   t.after(() => db.close());
   runMigrations(db, APP_MIGRATIONS, testLogger(testConfig({})));
   assert.equal(reconcileAutopayMigrationNumber(db), false);
+});
+
+test('saved model keys keep their previous API route after migration', (t) => {
+  const db = new Database(':memory:');
+  t.after(() => db.close());
+  const logger = testLogger(testConfig({}));
+  runMigrations(db, APP_MIGRATIONS.filter((m) => m.version <= 51), logger);
+  const insert = db.prepare("INSERT INTO user_api_keys (user_id, kind, enc_version, kek_id, sealed, hint, base_url, model, created_at, updated_at) VALUES (?, 'model', 1, 'k', 'sealed', 'hint', ?, 'model', 1, 1)");
+  insert.run('openai-user', null);
+  insert.run('custom-user', 'https://example.com/v1');
+  runMigrations(db, APP_MIGRATIONS, logger);
+  assert.deepEqual(db.prepare('SELECT user_id, completion_api FROM user_api_keys ORDER BY user_id').all(), [
+    { user_id: 'custom-user', completion_api: 'chat_completions' },
+    { user_id: 'openai-user', completion_api: 'responses' },
+  ]);
 });

@@ -1,5 +1,5 @@
 import { Agent, user, type MCPServer, type Usage } from '@openai/agents';
-import { modelNameFor, runForHost } from '../adapters/runner-pool.js';
+import { modelNameFor, modelSettingsFor, runForHost } from '../adapters/runner-pool.js';
 import { z } from 'zod';
 import type { ChatHost, ReferenceGate } from '../../../../core/src/chat/agent-runtime.js';
 import type { AttemptSnapshot, IntentReview, ReferenceOrigin } from '../../../../core/src/transactions/intent-review.js';
@@ -198,7 +198,8 @@ export function createIntentReviewer(opts: { model: string; references: Referenc
         return [{ type: 'text', text: JSON.stringify(result) }];
       },
     };
-    const agent = new Agent({ name: 'Intent reviewer', model: modelNameFor(host, opts.model), instructions: INSTRUCTIONS, mcpServers: [calculator] });
+    const modelSettings = modelSettingsFor(host);
+    const agent = new Agent({ name: 'Intent reviewer', model: modelNameFor(host, opts.model), ...(modelSettings ? { modelSettings } : {}), instructions: INSTRUCTIONS, mcpServers: [calculator] });
     let counted = 0;
     let last: Usage | undefined;
     const track = (ctx: { usage: Usage }) => { last = ctx.usage; const total = ctx.usage.totalTokens; opts.accountTokens?.(Math.max(0, total - counted)); counted = total; };

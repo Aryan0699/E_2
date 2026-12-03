@@ -5,6 +5,7 @@
 //   CONTRACT_LLM_BASE_URL  default OPENAI_BASE_URL, else https://api.openai.com/v1
 //   CONTRACT_LLM_API_KEY   default OPENAI_API_KEY
 //   CONTRACT_LLM_MODEL     default OPENAI_MODEL (same model as the agent unless set)
+//   CONTRACT_LLM_API       chat_completions (default) or responses
 
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { ModelCredential } from '../secrets/api-keys.js';
@@ -20,8 +21,8 @@ export class LlmError extends Error {
   }
 }
 
-/** Sampling parameters the provider refused (e.g. a model that only accepts its default temperature). */
-const unsupported = new Set<string>();
+/** Sampling parameters each (baseUrl, model) pair refused (e.g. a model that only accepts its default temperature). */
+const unsupported = new Map<string, Set<string>>();
 
 /**
  * The signed-in user's own model key (Settings → API keys) for calls made inside `withModelCredential`, or from the
@@ -54,21 +55,25 @@ export function llmFromEnv(env: NodeJS.ProcessEnv = process.env): JsonLlm {
       const own = currentCredential();
       const apiKey = own?.apiKey ?? serverKey;
       const baseUrl = own ? (own.baseURL ?? 'https://api.openai.com/v1') : serverBaseUrl;
-      const model = own?.model ?? serverModel;
+      const model = own?.model ?? (own && !own.baseURL ? 'gpt-5-mini' : serverModel);
+      const completionApi = own?.api ?? (env['CONTRACT_LLM_API'] === 'responses' ? 'responses' : 'chat_completions');
       if (!apiKey || !model) throw new LlmError('CONTRACT_LLM_API_KEY/CONTRACT_LLM_MODEL (or OPENAI_*) are not set');
+      const cacheKey = `${baseUrl}|${model}|${completionApi}`;
+      const unsupportedForModel = unsupported.get(cacheKey) ?? new Set<string>();
+      unsupported.set(cacheKey, unsupportedForModel);
       let lastError: unknown;
       for (let attempt = 1; attempt <= 3; attempt += 1) {
         try {
-          const response = await fetch(`${baseUrl}/chat/completions`, {
+          const response = await fetch(`${baseUrl}/${completionApi === 'responses' ? 'responses' : 'chat/completions'}`, {
             method: 'POST',
             headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` },
             signal: AbortSignal.timeout(timeoutMs),
-            body: JSON.stringify({
-              model,
-              // Some models (e.g. reasoning models) only accept their default temperature: omitted once refused.
-              ...(unsupported.has('temperature') ? {} : { temperature: options.temperature ?? 0 }),
-              response_format: { type: 'json_object' },
-              messages: [{ role: 'system', content: system }, { role: 'user', content: user }],
+            body: JSON.stringify({ model,
+              // Some models only accept their default temperature: omitted once refused.
+              ...(unsupportedForModel.has('temperature') ? {} : { temperature: options.temperature ?? 0 }),
+              ...(completionApi === 'responses'
+                ? { instructions: system, input: user, text: { format: { type: 'json_object' } } }
+                : { response_format: { type: 'json_object' }, messages: [{ role: 'system', content: system }, { role: 'user', content: user }] }),
             }),
           });
           if (response.status === 429 || response.status >= 500) throw new LlmError(`LLM HTTP ${response.status}`);
@@ -76,15 +81,17 @@ export function llmFromEnv(env: NodeJS.ProcessEnv = process.env): JsonLlm {
             const detail = await response.json().catch(() => null) as { error?: { message?: string; param?: string } } | null;
             const param = detail?.error?.param;
             // The provider refused an optional sampling parameter: drop it for this process and retry at once.
-            if (response.status === 400 && (param === 'temperature' || param === 'top_p') && !unsupported.has(param)) {
-              unsupported.add(param);
+            if (response.status === 400 && (param === 'temperature' || param === 'top_p') && !unsupportedForModel.has(param)) {
+              unsupportedForModel.add(param);
               attempt -= 1;
               continue;
             }
             throw new LlmError(`LLM HTTP ${response.status}: ${String(detail?.error?.message ?? '').slice(0, 300)}`); // not retried
           }
-          const body = await response.json() as { choices?: { message?: { content?: string } }[] };
-          const text = body.choices?.[0]?.message?.content ?? '';
+          const body = await response.json() as { choices?: { message?: { content?: string } }[]; output?: { content?: { type?: string; text?: string }[] }[] };
+          const text = completionApi === 'responses'
+            ? body.output?.flatMap((item) => item.content ?? []).filter((item) => item.type === 'output_text').map((item) => item.text ?? '').join('') ?? ''
+            : body.choices?.[0]?.message?.content ?? '';
           return JSON.parse(text.replace(/^```(?:json)?\s*|\s*```$/g, '')) as T;
         } catch (error) {
           lastError = error;

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import { KeyRound } from "lucide-react";
 import { Modal } from "../../components/common/UI";
 import { ApiError } from "../../services/apiClient";
-import { apiKeysService, type ApiKeyKind, type ApiKeyStatus, type ApiKeysOverview } from "../../services/apiKeysService";
+import { apiKeysService, type ApiKeyKind, type ApiKeyStatus, type ApiKeysOverview, type ModelApi, type ModelProviderInfo } from "../../services/apiKeysService";
 import { policyService } from "../../services/policyService";
 
 const ROWS: { kind: ApiKeyKind; title: string; uses: string; placeholder: string }[] = [
@@ -10,6 +10,9 @@ const ROWS: { kind: ApiKeyKind; title: string; uses: string; placeholder: string
   { kind: "etherscan", title: "Etherscan key", uses: "Contract ABIs and verified source code.", placeholder: "Etherscan API key" },
   { kind: "coingecko", title: "CoinGecko key", uses: "Live prices and fiat conversions (demo keys start with CG-).", placeholder: "CG-…" },
 ];
+const apiLabel = (api: ModelApi) => api === "responses" ? "Responses" : "Chat Completions";
+const inferProviderId = (baseUrl: string | undefined, providers: readonly ModelProviderInfo[]) =>
+  !baseUrl ? "openai" : (providers.find((p) => p.defaultBaseUrl === baseUrl)?.id ?? "custom");
 
 const ERRORS: Record<string, string> = {
   KEY_REJECTED: "The provider rejected this key.",
@@ -70,7 +73,7 @@ export function ApiKeysSection() {
               <small>{row.uses}</small>
               <small className="api-key-state">
                 {status?.configured
-                  ? <>Your key ••••{status.hint}{status.model ? ` · ${status.model}` : ""}{status.baseUrl ? ` · ${status.baseUrl}` : ""}</>
+                  ? <>Your key ••••{status.hint}{status.api ? ` · ${apiLabel(status.api)}` : ""}{status.model ? ` · ${status.model}` : ""}{status.baseUrl ? ` · ${status.baseUrl}` : ""}</>
                   : row.kind === "model" ? freeText : "Using the server's shared key."}
               </small>
             </div>
@@ -89,6 +92,7 @@ export function ApiKeysSection() {
         <KeyDialog
           row={ROWS.find((r) => r.kind === editing)!}
           current={statusOf(editing)}
+          providers={overview?.providers ?? []}
           onClose={() => setEditing(null)}
           onSave={async (body) => { await withUnlock(() => apiKeysService.set(editing, body)); setEditing(null); await reload(); }}
         />
@@ -117,15 +121,17 @@ function RemoveButton({ onRemove }: { onRemove: () => Promise<void> }) {
   );
 }
 
-function KeyDialog({ row, current, onClose, onSave }: {
+function KeyDialog({ row, current, providers, onClose, onSave }: {
   row: (typeof ROWS)[number];
   current: ApiKeyStatus | undefined;
+  providers: readonly ModelProviderInfo[];
   onClose: () => void;
-  onSave: (body: { key: string; baseUrl?: string; model?: string }) => Promise<void>;
+  onSave: (body: { key: string; baseUrl?: string; model?: string; provider?: string }) => Promise<void>;
 }) {
   const [key, setKey] = useState("");
   const [baseUrl, setBaseUrl] = useState(current?.baseUrl ?? "");
   const [model, setModel] = useState(current?.model ?? "");
+  const [providerId, setProviderId] = useState<string>(() => inferProviderId(current?.baseUrl, providers));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -133,7 +139,7 @@ function KeyDialog({ row, current, onClose, onSave }: {
     event.preventDefault();
     setBusy(true); setError("");
     try {
-      await onSave({ key, ...(baseUrl.trim() ? { baseUrl: baseUrl.trim() } : {}), ...(model.trim() ? { model: model.trim() } : {}) });
+      await onSave({ key, ...(row.kind === "model" ? { provider: providerId } : {}), ...(baseUrl.trim() ? { baseUrl: baseUrl.trim() } : {}), ...(model.trim() ? { model: model.trim() } : {}) });
     } catch (e) {
       setError(message(e));
     } finally {
@@ -151,11 +157,20 @@ function KeyDialog({ row, current, onClose, onSave }: {
         </label>
         {row.kind === "model" && (
           <>
-            <label className="field">Base URL <small className="muted">(optional; OpenAI-compatible, e.g. http://localhost:11434/v1 for Ollama)</small>
-              <input type="url" value={baseUrl} placeholder="https://api.openai.com/v1" onChange={(event) => setBaseUrl(event.target.value)} disabled={busy} />
+            <label className="field">Platform
+              <select value={providerId} onChange={(event) => {
+                const next = providers.find((p) => p.id === event.target.value);
+                setProviderId(event.target.value);
+                setBaseUrl(next?.defaultBaseUrl ?? "");
+              }} disabled={busy}>
+                {providers.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
+              </select>
             </label>
-            <label className="field">Model <small className="muted">(required with a custom Base URL)</small>
-              <input value={model} placeholder="gpt-5-mini" onChange={(event) => setModel(event.target.value)} disabled={busy} />
+            {providerId !== "openai" && <label className="field">Base URL <small className="muted">(OpenAI-compatible endpoint, including /v1)</small>
+              <input type="url" required value={baseUrl} placeholder="https://provider.example/v1" onChange={(event) => setBaseUrl(event.target.value)} disabled={busy} />
+            </label>}
+            <label className="field">Model <small className="muted">{providerId === "openai" ? "(optional)" : "(required)"}</small>
+              <input required={providerId !== "openai"} value={model} placeholder="gpt-5-mini" onChange={(event) => setModel(event.target.value)} disabled={busy} />
             </label>
           </>
         )}
