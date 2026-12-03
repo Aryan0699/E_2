@@ -1,4 +1,5 @@
 // mcp_tools/get_sol_code.ts
+import { userApiKey } from "../user-api-keys.js";
 import { getConfig } from "../../config/env.js";
 import { z } from "zod";
 import { ToolError, cancelled, invalidInput, withTimeout } from "../utils/errors.js";
@@ -124,7 +125,8 @@ function parseSources(raw: string): Record<string, string> {
 
 
 async function fetchSource(address: string, chainId: number, signal?: AbortSignal): Promise<ContractSource> {
-  const apiKey = process.env.ETHERSCAN_API_KEY;
+  // The caller's own Etherscan key (Settings → API keys), else the server's.
+  const apiKey = userApiKey("etherscan") ?? process.env.ETHERSCAN_API_KEY;
   if (!apiKey) {
     // Server misconfiguration: logged in full, model gets the catalog's generic hint
     throw new ToolError("INTERNAL_ERROR", "Source code lookup is not configured on the server.", {

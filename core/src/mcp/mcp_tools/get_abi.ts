@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { extractContractAbi } from "./get_abi_fetch_standalone.js";
 import type { ToolContext } from "../define_tool.js";
+import { userApiKey } from "../user-api-keys.js";
 
 export const GetAbiSchema = z.object({
   contract_address: z
@@ -19,7 +20,9 @@ export const GetAbiSchema = z.object({
 });
 
 export async function getAbi(args: z.infer<typeof GetAbiSchema>, ctx: ToolContext = {}) {
+  const apiKey = userApiKey("etherscan");
   return extractContractAbi(args.contract_address, args.tag, {
+    ...(apiKey ? { apiKey } : {}),
     ...(args.chain_id === undefined ? {} : { chainId: args.chain_id }),
     ...(ctx.signal ? { signal: ctx.signal } : {}),
   });

@@ -1,4 +1,5 @@
-import { Agent, run, user, type AgentInputItem, type Usage } from '@openai/agents';
+import { Agent, user, type AgentInputItem, type Usage } from '@openai/agents';
+import { modelNameFor, runForHost } from '../adapters/runner-pool.js';
 import { z } from 'zod';
 import { randomUUID } from 'node:crypto';
 import { agentDebugInput, agentDebugOutput } from '../flow-log.js';
@@ -119,11 +120,11 @@ export function createPlanner(opts: { model: string; maxSteps: number; maxTokens
   return async (input: WalletInput): Promise<WorkflowPlan> => {
     const controller = new AbortController();
     const signal = AbortSignal.any([controller.signal, input.options.signal]);
-    const agent = new Agent({ name: 'Request planner', model: opts.model, instructions: PLANNER_PROMPT });
+    const agent = new Agent({ name: 'Request planner', model: modelNameFor(input.host, opts.model), instructions: PLANNER_PROMPT });
     let used = 0;
     let last: Usage | undefined;
     agent.on('agent_end', (ctx: { usage: Usage }) => { last = ctx.usage; used = ctx.usage.totalTokens; if (used > Math.min(opts.maxTokens, input.tokenAllowance ?? Infinity)) controller.abort(); });
-    const invoke: Invoke = opts.invoke ?? (async (a, i, o) => run(a, i, o));
+    const invoke: Invoke = opts.invoke ?? (async (a, i, o) => runForHost(a, i, o)); // the user's own model key when saved
     const debugScope = { turnId: input.host.turnId, chatSessionId: input.host.chatSessionId, taskId: input.taskId, invocationId: randomUUID() };
     const emit = input.options.onEvent;
     const { userText, evidence } = splitRequest(input.request);
@@ -138,7 +139,7 @@ export function createPlanner(opts: { model: string; maxSteps: number; maxTokens
       let lastError: unknown;
       for (let attempt = 1; attempt <= 2; attempt++) {
         const result = await invoke(agent, items, { maxTurns: 1, signal, context: input.host });
-        if (last) { tokens += last.totalTokens; emit({ type: 'model_usage', component: 'planner', model: opts.model, inputTokens: last.inputTokens, outputTokens: last.outputTokens, requests: last.requests }); last = undefined; }
+        if (last) { tokens += last.totalTokens; emit({ type: 'model_usage', component: 'planner', model: String(agent.model), inputTokens: last.inputTokens, outputTokens: last.outputTokens, requests: last.requests }); last = undefined; }
         agentDebugOutput('planner', debugScope, result.finalOutput ?? '');
         if (signal.aborted) throw new Error('Planning stopped or exceeded the model token budget.');
         try {

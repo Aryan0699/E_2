@@ -9,7 +9,7 @@ export type { Logger };
  * whole object by mistake. Prompt text, sanitized text, entity originals and
  * key material are all sensitive.
  */
-const REDACT_PATHS = [
+export const REDACT_PATHS = [
   'prompt',
   '*.prompt',
   'sanitized_prompt',
@@ -39,6 +39,11 @@ const REDACT_PATHS = [
   '*.autopaySessionId',
   'sessionToken',
   '*.sessionToken',
+  // Provider keys (Settings → API keys) and HTTP auth headers.
+  'apiKey',
+  '*.apiKey',
+  'authorization',
+  '*.authorization',
 ];
 
 export interface LoggerOptions {

@@ -1,0 +1,93 @@
+import assert from 'node:assert/strict';
+import { after, before, test } from 'node:test';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { randomBytes } from 'node:crypto';
+import { Writable } from 'node:stream';
+import { pino } from 'pino';
+import { closeDatabase, execute, initDatabase, queryOne } from '../../../src/db/index.js';
+import { StaticMasterKey } from '../../../src/autopay/index.js';
+import { ApiKeyError, ApiKeySealer, createApiKeyStore, normaliseBaseUrl, type ProviderCheck } from '../../../src/secrets/api-keys.js';
+import { createFreeTier } from '../../../src/secrets/free-tier.js';
+import { StaticKeyProvider, testConfig, testLogger } from '../../helpers.js';
+import { REDACT_PATHS } from '../../../src/logger/logger.js';
+
+const KEY = 'sk-test-0123456789abcdef';
+let dir: string;
+before(() => {
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'api-keys-'));
+  const config = testConfig({ APP_DB_PATH: path.join(dir, 'app.db') });
+  initDatabase({ config, logger: testLogger(config), keyProvider: new StaticKeyProvider() });
+});
+after(() => { closeDatabase(); fs.rmSync(dir, { recursive: true, force: true }); });
+
+const sealer = new ApiKeySealer(new StaticMasterKey(randomBytes(32)));
+const accept: ProviderCheck = async () => {};
+
+test('a saved key is stored sealed, shown only as a 4-character hint, and opens for its owner', async () => {
+  const store = createApiKeyStore({ sealer, check: accept });
+  const status = await store.set('alice', 'etherscan', { key: KEY });
+  assert.deepEqual({ configured: status.configured, hint: status.hint }, { configured: true, hint: 'cdef' });
+  assert.ok(!JSON.stringify(store.status('alice')).includes(KEY), 'status never contains the key');
+  const row = queryOne<{ sealed: string }>("SELECT sealed FROM user_api_keys WHERE user_id = 'alice' AND kind = 'etherscan'");
+  assert.ok(row && !row.sealed.includes(KEY), 'database holds ciphertext only');
+  assert.equal(store.reveal('alice', 'etherscan'), KEY);
+  assert.equal(store.reveal('bob', 'etherscan'), null);
+});
+
+test('a ciphertext copied to another user or kind does not open', async () => {
+  const store = createApiKeyStore({ sealer, check: accept });
+  await store.set('alice', 'coingecko', { key: KEY });
+  execute(`INSERT INTO user_api_keys (user_id, kind, enc_version, kek_id, sealed, hint, created_at, updated_at)
+           SELECT 'mallory', kind, enc_version, kek_id, sealed, hint, created_at, updated_at FROM user_api_keys
+           WHERE user_id = 'alice' AND kind = 'coingecko'`);
+  assert.throws(() => store.reveal('mallory', 'coingecko'), (e) => e instanceof ApiKeyError && e.code === 'DECRYPT_FAILED');
+});
+
+test('a key the provider refuses is not saved; remove deletes it', async () => {
+  const reject: ProviderCheck = async () => { throw new ApiKeyError('KEY_REJECTED', 'nope'); };
+  await assert.rejects(createApiKeyStore({ sealer, check: reject }).set('carol', 'model', { key: KEY }), { code: 'KEY_REJECTED' });
+  const store = createApiKeyStore({ sealer, check: accept });
+  assert.equal(store.status('carol').find((k) => k.kind === 'model')?.configured, false);
+  await store.set('carol', 'model', { key: KEY, baseUrl: 'http://localhost:11434/v1/', model: 'llama3.1' });
+  assert.deepEqual(store.modelCredential('carol'), { apiKey: KEY, baseURL: 'http://localhost:11434/v1', model: 'llama3.1' });
+  assert.equal(store.remove('carol', 'model'), true);
+  assert.equal(store.modelCredential('carol'), null);
+});
+
+test('model endpoints: https anywhere, plain http only on this machine; a custom endpoint needs a model name', async () => {
+  assert.equal(normaliseBaseUrl('https://api.groq.com/openai/v1/'), 'https://api.groq.com/openai/v1');
+  assert.equal(normaliseBaseUrl('http://127.0.0.1:8000/v1'), 'http://127.0.0.1:8000/v1');
+  for (const bad of ['http://10.0.0.5/v1', 'https://169.254.169.254/', 'file:///etc/passwd', 'https://u:p@host/v1', 'nope']) {
+    assert.throws(() => normaliseBaseUrl(bad), { code: 'INVALID_BASE_URL' }, bad);
+  }
+  await assert.rejects(createApiKeyStore({ sealer, check: accept }).set('dave', 'model', { key: KEY, baseUrl: 'https://api.groq.com/openai/v1' }),
+    { code: 'INVALID_BASE_URL' });
+  await assert.rejects(createApiKeyStore({ sealer, check: accept }).set('dave', 'etherscan', { key: 'has space here' }), { code: 'INVALID_KEY' });
+});
+
+test('free tier: unlimited when unset, counts today\'s model tokens, never applies to users with their own key', () => {
+  const now = Date.UTC(2026, 11, 3, 12);
+  const insert = (userId: string, tokens: number, at: number) => execute(
+    "INSERT INTO agent_telemetry (user_id, chat_session_id, turn_id, type, component, data_json, created_at) VALUES (?, 'c', 't', 'model_usage', 'builder', ?, ?)",
+    [userId, JSON.stringify({ model: 'm', inputTokens: tokens, outputTokens: 0 }), at]);
+  insert('erin', 600, now - 1000);
+  insert('erin', 500, now - 86_400_000); // yesterday: not counted
+  const ownKey = new Set(['frank']);
+  const tier = (daily: number | null) => createFreeTier({ dailyTokens: daily, hasOwnModelKey: (u) => ownKey.has(u), now: () => now });
+  assert.equal(tier(null).exhausted('erin'), false);
+  assert.equal(tier(1000).usedToday('erin'), 600);
+  assert.equal(tier(1000).exhausted('erin'), false);
+  assert.equal(tier(600).exhausted('erin'), true);
+  assert.equal(tier(0).exhausted('erin'), true, '0 = bring your own key');
+  assert.equal(tier(0).exhausted('frank'), false);
+});
+
+test('the logger redacts apiKey and authorization fields', () => {
+  let out = '';
+  const sink = new Writable({ write(chunk, _enc, cb) { out += chunk.toString(); cb(); } });
+  const log = pino({ redact: { paths: REDACT_PATHS, censor: '[REDACTED]' } }, sink);
+  log.info({ apiKey: KEY, request: { authorization: `Bearer ${KEY}` } }, 'x');
+  assert.ok(!out.includes(KEY));
+});

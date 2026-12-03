@@ -6,6 +6,9 @@
 //   CONTRACT_LLM_API_KEY   default OPENAI_API_KEY
 //   CONTRACT_LLM_MODEL     default OPENAI_MODEL (same model as the agent unless set)
 
+import { AsyncLocalStorage } from 'node:async_hooks';
+import type { ModelCredential } from '../secrets/api-keys.js';
+
 export interface JsonLlm {
   json<T = unknown>(system: string, user: string, options?: { temperature?: number }): Promise<T>;
 }
@@ -20,13 +23,38 @@ export class LlmError extends Error {
 /** Sampling parameters the provider refused (e.g. a model that only accepts its default temperature). */
 const unsupported = new Set<string>();
 
+/**
+ * The signed-in user's own model key (Settings → API keys) for calls made inside `withModelCredential`, or from the
+ * process-wide resolver (the tool server reads the caller per call). Null/absent: the server's env key.
+ */
+const credentialScope = new AsyncLocalStorage<ModelCredential | null>();
+let defaultResolver: (() => ModelCredential | null | undefined) | undefined;
+
+export function withModelCredential<T>(credential: ModelCredential | null, fn: () => T): T {
+  return credentialScope.run(credential, fn);
+}
+
+export function setModelCredentialResolver(resolver: (() => ModelCredential | null | undefined) | undefined): void {
+  defaultResolver = resolver;
+}
+
+function currentCredential(): ModelCredential | null {
+  const scoped = credentialScope.getStore();
+  if (scoped !== undefined) return scoped;
+  try { return defaultResolver?.() ?? null; } catch { return null; }
+}
+
 export function llmFromEnv(env: NodeJS.ProcessEnv = process.env): JsonLlm {
-  const baseUrl = (env['CONTRACT_LLM_BASE_URL'] || env['OPENAI_BASE_URL'] || 'https://api.openai.com/v1').replace(/\/$/, '');
-  const apiKey = env['CONTRACT_LLM_API_KEY'] || env['OPENAI_API_KEY'] || '';
-  const model = env['CONTRACT_LLM_MODEL'] || env['OPENAI_MODEL'] || '';
+  const serverBaseUrl = (env['CONTRACT_LLM_BASE_URL'] || env['OPENAI_BASE_URL'] || 'https://api.openai.com/v1').replace(/\/$/, '');
+  const serverKey = env['CONTRACT_LLM_API_KEY'] || env['OPENAI_API_KEY'] || '';
+  const serverModel = env['CONTRACT_LLM_MODEL'] || env['OPENAI_MODEL'] || '';
   const timeoutMs = Number(env['CONTRACT_LLM_TIMEOUT_MS'] || 60_000);
   return {
     async json<T>(system: string, user: string, options: { temperature?: number } = {}): Promise<T> {
+      const own = currentCredential();
+      const apiKey = own?.apiKey ?? serverKey;
+      const baseUrl = own ? (own.baseURL ?? 'https://api.openai.com/v1') : serverBaseUrl;
+      const model = own?.model ?? serverModel;
       if (!apiKey || !model) throw new LlmError('CONTRACT_LLM_API_KEY/CONTRACT_LLM_MODEL (or OPENAI_*) are not set');
       let lastError: unknown;
       for (let attempt = 1; attempt <= 3; attempt += 1) {

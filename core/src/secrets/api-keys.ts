@@ -1,0 +1,262 @@
+// api-keys.ts
+// Per-user API keys for the model provider, Etherscan and CoinGecko, entered in Settings → API keys.
+//
+// Envelope encryption (the same scheme as the Autopay executor key):
+//   master key (KEK)  32 random bytes in the OS credential store (or a 0600 secret file), own keyring entry
+//   row key           HKDF(KEK, "api-keys/v1") → AES-256-GCM per value, fresh IV
+//   AAD               "api-keys|v1|<userId>|<kind>": a ciphertext copied to another user or kind fails to open
+// The database (itself SQLCipher-encrypted) holds only ciphertext plus a 4-character hint. A plaintext key exists
+// only in this process, only while a request to that provider is being made. It is never logged, traced, sent to
+// the model or returned to the browser.
+
+import { createCipheriv, createDecipheriv, createHmac, hkdfSync, randomBytes } from 'node:crypto';
+import { FileMasterKey, OsKeyringMasterKey, type MasterKeyProvider } from '../autopay/autopay.crypto.js';
+import { execute, query, queryOne } from '../db/index.js';
+
+export const API_KEY_KINDS = ['model', 'etherscan', 'coingecko'] as const;
+export type ApiKeyKind = (typeof API_KEY_KINDS)[number];
+
+/** What a user's model key resolves to for one run. */
+export interface ModelCredential {
+  readonly apiKey: string;
+  /** OpenAI-compatible endpoint; absent = api.openai.com. */
+  readonly baseURL?: string;
+  /** Model name; absent = the server's default model. */
+  readonly model?: string;
+}
+
+/** Safe to show the owner: never the key itself. */
+export interface ApiKeyStatus {
+  readonly kind: ApiKeyKind;
+  readonly configured: boolean;
+  /** Last 4 characters of the key. */
+  readonly hint?: string;
+  readonly baseUrl?: string;
+  readonly model?: string;
+  readonly updatedAt?: number;
+}
+
+export class ApiKeyError extends Error {
+  constructor(readonly code: 'INVALID_KEY' | 'KEY_REJECTED' | 'PROVIDER_UNREACHABLE' | 'INVALID_BASE_URL' | 'DECRYPT_FAILED' | 'KEK_UNAVAILABLE', message: string) {
+    super(message);
+    this.name = 'ApiKeyError';
+  }
+}
+
+const VERSION = 1;
+const KEYRING_ACCOUNT = 'api-keys-master-key';
+
+interface Row {
+  user_id: string;
+  kind: ApiKeyKind;
+  enc_version: number;
+  kek_id: string;
+  sealed: string;
+  hint: string;
+  base_url: string | null;
+  model: string | null;
+  updated_at: number;
+}
+
+// ── crypto ──────────────────────────────────────────────────────────────────
+
+const aadFor = (userId: string, kind: ApiKeyKind) => Buffer.from(['api-keys', `v${VERSION}`, userId, kind].join('|'), 'utf8');
+const kekId = (kek: Buffer) => createHmac('sha256', kek).update('api-keys/kek-id/v1').digest('hex').slice(0, 16);
+
+function rowKey(kek: Buffer): Buffer {
+  return Buffer.from(hkdfSync('sha256', kek, Buffer.alloc(0), 'api-keys/v1', 32));
+}
+
+export class ApiKeySealer {
+  constructor(readonly master: MasterKeyProvider) {}
+
+  seal(userId: string, kind: ApiKeyKind, plaintext: string): { kekId: string; sealed: string } {
+    const kek = this.master.getKey();
+    const key = rowKey(kek);
+    try {
+      const iv = randomBytes(12);
+      const cipher = createCipheriv('aes-256-gcm', key, iv, { authTagLength: 16 });
+      cipher.setAAD(aadFor(userId, kind));
+      const ciphertext = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()]);
+      return { kekId: kekId(kek), sealed: [iv, cipher.getAuthTag(), ciphertext].map((b) => b.toString('base64url')).join('.') };
+    } finally {
+      kek.fill(0);
+      key.fill(0);
+    }
+  }
+
+  open(userId: string, kind: ApiKeyKind, row: { kekId: string; sealed: string }): string {
+    const kek = this.master.getKey();
+    const key = rowKey(kek);
+    try {
+      if (kekId(kek) !== row.kekId) throw new ApiKeyError('DECRYPT_FAILED', 'The key was saved under a different master key.');
+      const parts = row.sealed.split('.');
+      if (parts.length !== 3) throw new ApiKeyError('DECRYPT_FAILED', 'Stored key is malformed.');
+      const [iv, tag, ciphertext] = parts.map((p) => Buffer.from(p, 'base64url')) as [Buffer, Buffer, Buffer];
+      const decipher = createDecipheriv('aes-256-gcm', key, iv, { authTagLength: 16 });
+      decipher.setAAD(aadFor(userId, kind));
+      decipher.setAuthTag(tag);
+      return Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString('utf8');
+    } catch (cause) {
+      if (cause instanceof ApiKeyError) throw cause;
+      throw new ApiKeyError('DECRYPT_FAILED', 'Stored key could not be decrypted.');
+    } finally {
+      kek.fill(0);
+      key.fill(0);
+    }
+  }
+}
+
+/** The API-key master key: its own entry in the same credential store (or secret file) Autopay uses. */
+export function apiKeyMasterKey(options: { backend: 'os-keyring' | 'file'; keyringService: string; file?: string | undefined }): MasterKeyProvider {
+  if (options.backend === 'file') {
+    if (!options.file) throw new ApiKeyError('KEK_UNAVAILABLE', 'AUTOPAY_MASTER_KEY_FILE is required for the file backend.');
+    return new FileMasterKey(options.file);
+  }
+  return new OsKeyringMasterKey(options.keyringService, KEYRING_ACCOUNT);
+}
+
+// ── validation ──────────────────────────────────────────────────────────────
+
+const KEY_TEXT = /^[\x21-\x7e]{8,512}$/; // printable ASCII, no spaces
+
+/**
+ * A model endpoint: https anywhere, or plain http only on this machine (a local Ollama / vLLM / llama.cpp server).
+ * Returns the normalised URL without a trailing slash.
+ */
+export function normaliseBaseUrl(raw: string): string {
+  let url: URL;
+  try { url = new URL(raw.trim()); } catch { throw new ApiKeyError('INVALID_BASE_URL', 'Base URL is not a valid URL.'); }
+  if (url.username || url.password) throw new ApiKeyError('INVALID_BASE_URL', 'Base URL must not contain credentials.');
+  const host = url.hostname.replace(/^\[|\]$/g, '').toLowerCase();
+  const loopback = host === 'localhost' || host === '::1' || /^127\./.test(host);
+  if (url.protocol === 'http:' && !loopback) throw new ApiKeyError('INVALID_BASE_URL', 'Use https, or http only for a server on this machine (localhost).');
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') throw new ApiKeyError('INVALID_BASE_URL', 'Base URL must be http(s).');
+  if (/^169\.254\./.test(host) || host.startsWith('fe80:')) throw new ApiKeyError('INVALID_BASE_URL', 'Link-local addresses are not allowed.');
+  url.hash = '';
+  url.search = '';
+  return url.toString().replace(/\/+$/, '');
+}
+
+export type ProviderCheck = (kind: ApiKeyKind, input: { key: string; baseUrl?: string; model?: string }) => Promise<void>;
+
+/** One cheap authenticated request per provider. Never includes the key or the provider's reply in errors. */
+export const checkWithProvider: ProviderCheck = async (kind, input) => {
+  const timeout = AbortSignal.timeout(10_000);
+  let res: Response;
+  try {
+    if (kind === 'model') {
+      res = await fetch(`${input.baseUrl ?? 'https://api.openai.com/v1'}/models`, {
+        headers: { authorization: `Bearer ${input.key}` }, signal: timeout, redirect: 'error',
+      });
+    } else if (kind === 'etherscan') {
+      const url = new URL(process.env['ETHERSCAN_API_URL']?.trim() || 'https://api.etherscan.io/v2/api');
+      url.search = new URLSearchParams({ chainid: '1', module: 'stats', action: 'ethprice', apikey: input.key }).toString();
+      res = await fetch(url, { signal: timeout, redirect: 'error' });
+    } else {
+      const demo = input.key.startsWith('CG-');
+      const base = demo ? 'https://api.coingecko.com/api/v3' : 'https://pro-api.coingecko.com/api/v3';
+      res = await fetch(`${base}/ping`, { headers: { [demo ? 'x-cg-demo-api-key' : 'x-cg-pro-api-key']: input.key }, signal: timeout, redirect: 'error' });
+    }
+  } catch {
+    throw new ApiKeyError('PROVIDER_UNREACHABLE', 'Could not reach the provider to check the key.');
+  }
+  if (res.status === 401 || res.status === 403) throw new ApiKeyError('KEY_REJECTED', 'The provider rejected this key.');
+  if (!res.ok) throw new ApiKeyError('PROVIDER_UNREACHABLE', `The provider answered HTTP ${res.status} while checking the key.`);
+  if (kind === 'etherscan') {
+    const body = (await res.json().catch(() => null)) as { status?: string; message?: string; result?: unknown } | null;
+    if (!body || (body.status === '0' && /invalid api ?key|missing/i.test(`${body.message} ${String(body.result)}`))) {
+      throw new ApiKeyError('KEY_REJECTED', 'Etherscan rejected this key.');
+    }
+  }
+  if (kind === 'model' && input.model) {
+    const body = (await res.json().catch(() => null)) as { data?: { id?: string }[] } | null;
+    const ids = body?.data?.map((m) => m.id).filter(Boolean) ?? [];
+    if (ids.length > 0 && !ids.includes(input.model)) {
+      throw new ApiKeyError('KEY_REJECTED', `This key cannot use the model "${input.model}".`);
+    }
+  } else {
+    await res.body?.cancel().catch(() => undefined);
+  }
+};
+
+// ── store ───────────────────────────────────────────────────────────────────
+
+export interface ApiKeyStore {
+  status(userId: string): ApiKeyStatus[];
+  set(userId: string, kind: ApiKeyKind, input: { key: string; baseUrl?: string | undefined; model?: string | undefined }): Promise<ApiKeyStatus>;
+  remove(userId: string, kind: ApiKeyKind): boolean;
+  /** Server-side use only. Null when the user has not saved this kind. */
+  reveal(userId: string, kind: ApiKeyKind): string | null;
+  /** The user's model credential, or null to use the server's own. */
+  modelCredential(userId: string): ModelCredential | null;
+}
+
+const toStatus = (kind: ApiKeyKind, row?: Row): ApiKeyStatus => row
+  ? { kind, configured: true, hint: row.hint, updatedAt: row.updated_at,
+    ...(row.base_url ? { baseUrl: row.base_url } : {}), ...(row.model ? { model: row.model } : {}) }
+  : { kind, configured: false };
+
+export function createApiKeyStore(deps: { sealer: ApiKeySealer; check?: ProviderCheck; now?: () => number }): ApiKeyStore {
+  const check = deps.check ?? checkWithProvider;
+  const now = deps.now ?? Date.now;
+  const row = (userId: string, kind: ApiKeyKind) =>
+    queryOne<Row>('SELECT * FROM user_api_keys WHERE user_id = ? AND kind = ?', [userId, kind]);
+
+  const store: ApiKeyStore = {
+    status(userId) {
+      const rows = new Map(query<Row>('SELECT * FROM user_api_keys WHERE user_id = ?', [userId]).map((r) => [r.kind, r]));
+      return API_KEY_KINDS.map((kind) => toStatus(kind, rows.get(kind)));
+    },
+
+    async set(userId, kind, input) {
+      const key = input.key.trim();
+      if (!KEY_TEXT.test(key)) throw new ApiKeyError('INVALID_KEY', 'The key must be 8–512 printable characters without spaces.');
+      const baseUrl = kind === 'model' && input.baseUrl?.trim() ? normaliseBaseUrl(input.baseUrl) : undefined;
+      const model = kind === 'model' && input.model?.trim() ? input.model.trim().slice(0, 200) : undefined;
+      // A custom endpoint serves its own models: the server's default model name would not exist there.
+      if (baseUrl && !model) throw new ApiKeyError('INVALID_BASE_URL', 'Enter the model name to use with a custom endpoint.');
+      await check(kind, { key, ...(baseUrl ? { baseUrl } : {}), ...(model ? { model } : {}) });
+      const { kekId: kid, sealed } = deps.sealer.seal(userId, kind, key);
+      const t = now();
+      execute(
+        `INSERT INTO user_api_keys (user_id, kind, enc_version, kek_id, sealed, hint, base_url, model, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(user_id, kind) DO UPDATE SET enc_version = excluded.enc_version, kek_id = excluded.kek_id,
+           sealed = excluded.sealed, hint = excluded.hint, base_url = excluded.base_url, model = excluded.model,
+           updated_at = excluded.updated_at`,
+        [userId, kind, VERSION, kid, sealed, key.slice(-4), baseUrl ?? null, model ?? null, t, t],
+      );
+      return toStatus(kind, row(userId, kind));
+    },
+
+    remove(userId, kind) {
+      return execute('DELETE FROM user_api_keys WHERE user_id = ? AND kind = ?', [userId, kind]).changes > 0;
+    },
+
+    reveal(userId, kind) {
+      const r = row(userId, kind);
+      if (!r) return null;
+      return deps.sealer.open(userId, kind, { kekId: r.kek_id, sealed: r.sealed });
+    },
+
+    modelCredential(userId) {
+      const r = row(userId, 'model');
+      if (!r) return null;
+      const apiKey = deps.sealer.open(userId, 'model', { kekId: r.kek_id, sealed: r.sealed });
+      return { apiKey, ...(r.base_url ? { baseURL: r.base_url } : {}), ...(r.model ? { model: r.model } : {}) };
+    },
+  };
+  return store;
+}
+
+/** Builds the store from core config (server and MCP tool server use the same master key). */
+export function apiKeyStoreFromConfig(config: { autopay: { masterKeyBackend: 'os-keyring' | 'file'; keyringService: string; masterKeyFile: string | undefined } }): ApiKeyStore {
+  return createApiKeyStore({
+    sealer: new ApiKeySealer(apiKeyMasterKey({
+      backend: config.autopay.masterKeyBackend,
+      keyringService: config.autopay.keyringService,
+      file: config.autopay.masterKeyFile,
+    })),
+  });
+}

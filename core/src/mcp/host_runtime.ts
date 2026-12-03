@@ -72,6 +72,8 @@ import { setIntentProbe } from "../simulator/index.js";
 import { configureContractToolRuntime, createContractToolRuntime } from "./mcp_tools/build_contract.js";
 import { createRehydrator } from "../chat/rehydrate.js";
 import { currentCallHost } from "./host_context.js";
+import { userModelCredential } from "./user-api-keys.js";
+import { setModelCredentialResolver } from "../contracts/llm.js";
 
 export const TRANSACTION_TOOLS = [
   'swap_tokens',
@@ -171,6 +173,8 @@ export function configureHostRuntimes(options: HostRuntimeOptions = {}): HostRun
   const env = options.env ?? process.env;
   const fromEnv = readHostIdentity(env);
   const fallback = "missing" in fromEnv ? undefined : fromEnv;
+  // Contract tools' LLM calls use the calling user's own model key (Settings → API keys) when they saved one.
+  setModelCredentialResolver(userModelCredential);
 
   // reference_calculator resolves its placeholders by calling the reference gate itself. The caller comes
   // per call from `_meta` (currentCallHost, read in the tool); MCP_HOST_* is only the fallback for direct

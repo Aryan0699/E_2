@@ -1,4 +1,5 @@
-import { Agent, run, user, type MCPServer, type Usage } from '@openai/agents';
+import { Agent, user, type MCPServer, type Usage } from '@openai/agents';
+import { modelNameFor, runForHost } from '../adapters/runner-pool.js';
 import { z } from 'zod';
 import type { ChatHost, ReferenceGate } from '../../../../core/src/chat/agent-runtime.js';
 import type { AttemptSnapshot, IntentReview, ReferenceOrigin } from '../../../../core/src/transactions/intent-review.js';
@@ -197,13 +198,13 @@ export function createIntentReviewer(opts: { model: string; references: Referenc
         return [{ type: 'text', text: JSON.stringify(result) }];
       },
     };
-    const agent = new Agent({ name: 'Intent reviewer', model: opts.model, instructions: INSTRUCTIONS, mcpServers: [calculator] });
+    const agent = new Agent({ name: 'Intent reviewer', model: modelNameFor(host, opts.model), instructions: INSTRUCTIONS, mcpServers: [calculator] });
     let counted = 0;
     let last: Usage | undefined;
     const track = (ctx: { usage: Usage }) => { last = ctx.usage; const total = ctx.usage.totalTokens; opts.accountTokens?.(Math.max(0, total - counted)); counted = total; };
     agent.on('agent_tool_end', track);
     agent.on('agent_end', track);
-    const invoke: Invoke = opts.invoke ?? (async (a, i, o) => run(a, i, o));
+    const invoke: Invoke = opts.invoke ?? (async (a, i, o) => runForHost(a, i, o)); // the user's own model key when saved
     let result: Awaited<ReturnType<Invoke>>;
     try { result = await invoke(agent, [user(JSON.stringify(packet))], { maxTurns: 6, signal, context: host }); }
     finally { if (last) opts.onUsage?.({ inputTokens: last.inputTokens, outputTokens: last.outputTokens, requests: last.requests }); }

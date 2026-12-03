@@ -7,6 +7,7 @@
 import type { ExecutionEvents } from '../execution/execution-events.js';
 import type { ExecutionService } from '../execution/execution.service.js';
 import type { Logger } from '../logger/logger.js';
+import type { ModelCredential } from '../secrets/api-keys.js';
 
 /** Firewall verdicts that let a prompt reach the agent (BLOCK never does). */
 export type PassedVerdict = 'ALLOW' | 'SUSPICIOUS';
@@ -187,6 +188,11 @@ export interface ChatAgentRuntimeDeps {
    * Records trace rows, telemetry and ticket titles exactly like a live turn; nothing reaches a socket.
    */
   readonly events?: (scope: TurnScope) => (event: ChatEvent) => void;
+  /**
+   * The user's own model key (Settings → API keys), looked up per model call. Null: use the server's key.
+   * The returned key must only be handed to the model client: never logged, traced or put in model input.
+   */
+  readonly credentials?: { readonly model: (userId: string) => ModelCredential | null };
 }
 
 export type CreateChatAgentRuntime = (deps: ChatAgentRuntimeDeps) => Promise<ChatAgentRuntime>;

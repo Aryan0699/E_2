@@ -16,7 +16,8 @@ import {
 } from '../http/services/upload-store.js';
 import { looksLikeSolidity, scannerFromEnv, type LlmGuard, type Scanner } from '../contracts/analyze.js';
 import { flowMessages } from '../contracts/chat_flow_store.js';
-import { llmFromEnv, type JsonLlm } from '../contracts/llm.js';
+import { llmFromEnv, withModelCredential, type JsonLlm } from '../contracts/llm.js';
+import type { ModelCredential } from '../secrets/api-keys.js';
 import type { PipelineDeps } from '../contracts/pipeline.js';
 import { ragClientFromEnv } from '../contracts/rag.js';
 import { artifactIdsByTurn, getArtifactByTurn } from '../contracts/store.js';
@@ -108,6 +109,10 @@ export interface ChatServiceDeps {
   readonly contractChat?: { readonly llm: JsonLlm | null; readonly scanner: Scanner | null; readonly allowOnMainnet: boolean; readonly pipeline?: PipelineDeps | null };
   /** Architecture-neutral turn telemetry (always recorded when present, independent of Advanced mode). */
   readonly telemetry?: typeof agentTelemetry;
+  /** Server-key ("free tier") allowance for users without their own model key. Absent: unlimited. */
+  readonly freeTier?: { exhausted(userId: string): boolean };
+  /** The user's own model key for the in-chat contract flows (the agent gets it through its runtime deps). */
+  readonly modelCredential?: (userId: string) => ModelCredential | null;
 }
 
 export const KNOWN_CHAIN_NAMES: Readonly<Record<number, string>> = {
@@ -252,6 +257,9 @@ export class ChatService {
     if (runs.listActive(userId).length >= limits.maxRunsPerUser) {
       throw new HttpError(429, 'CHAT_TOO_MANY_RUNS', 'Too many replies in progress; wait for one to finish');
     }
+    if (this.#d.freeTier?.exhausted(userId)) {
+      throw new HttpError(402, 'FREE_TIER_EXHAUSTED', 'Free usage for today is used up. Add your own model key in Settings → API keys.');
+    }
     if (!this.#d.firewallReady()) throw new HttpError(503, 'FIREWALL_UNAVAILABLE', 'Input check is starting; try again shortly');
     if (this.#pendingFirewall >= limits.maxPendingFirewall) {
       throw new HttpError(503, 'CHAT_OVERLOADED', 'The server is busy; try again shortly');
@@ -302,7 +310,7 @@ export class ChatService {
       let contractContext: string | undefined;
       let fixedPrompt: string | undefined;
       if (contractMode) {
-        const outcome = await handleContractChat({
+        const outcome = await withModelCredential(this.#d.modelCredential?.(userId) ?? null, () => handleContractChat({
           userId, sessionId: chatSessionId, text, action: contract?.action ?? 'generate',
           ...(contract?.code !== undefined ? { code: contract.code } : {}),
           ...(walletAddress ? { walletAddress } : {}), ...(walletChainId !== undefined ? { walletChainId } : {}),
@@ -310,7 +318,7 @@ export class ChatService {
           ...this.#contractDeps(), guard: this.#chatGuard(userId, chatSessionId, walletAddress),
           // Local only: fills the generator's stand-ins with real values in OUR process (never sent to an LLM).
           restore: this.#rehydrator({ userId, chatSessionId }), signal,
-        });
+        }));
         if (outcome.handled && 'deploy' in outcome) {
           fixedPrompt = DEPLOY_UPLOADED_TEXT; // fixed text, no private data: the agent deploys the stored, hash-pinned plan
         } else if (outcome.handled) {

@@ -22,6 +22,9 @@ import { cancelPromptRoutes } from './routes/cancel_prompt.routes.js';
 import { deleteChatHistoryRoutes } from './routes/delete_chat_history.routes.js';
 import { healthRoutes } from './routes/health.routes.js';
 import { policyRoutes } from './routes/policy.routes.js';
+import { apiKeyRoutes } from './routes/api-keys.routes.js';
+import type { ApiKeyStore } from '../secrets/api-keys.js';
+import type { FreeTier } from '../secrets/free-tier.js';
 import { transactionHistoryRoutes } from './routes/transaction_history.routes.js';
 import { transactionHistoryRepository } from '../repositories/transaction-history.repository.js';
 import { transactionVisualizationRoutes } from './routes/transaction_visualization.routes.js';
@@ -59,6 +62,11 @@ export interface AppDeps {
   /** Execution tickets (review, claim, report a step, reject). Omitted: no /execution routes. */
   readonly execution?: { readonly service: Pick<ExecutionService, 'getTicket' | 'claimStep' | 'authorizeWallet' | 'submitStep' | 'recoverStep' | 'releaseClaim' | 'reject'> };
   readonly autopay?: AutopayService;
+  /** Per-user provider keys (Settings → API keys). Omitted: no /settings/api-keys routes. */
+  readonly apiKeys?: ApiKeyStore;
+  readonly freeTier?: FreeTier;
+  /** The signed-in user's own model key for contract-analysis LLM calls; null = the server's key. */
+  readonly modelCredential?: (userId: string) => import('../secrets/api-keys.js').ModelCredential | null;
 }
 
 const BEARER = /^Bearer ([A-Za-z0-9_-]+)$/;
@@ -109,8 +117,8 @@ export function createApp(deps: AppDeps): Express {
   // JSON bodies are small (login is the largest); chat text goes over the WebSocket.
   // Only parses Content-Type: application/json, so file uploads pass through untouched.
   // User-supplied contract code: its own larger body limit, so it is mounted before the app-wide parser.
-  app.use('/contracts/analyze', contractAnalyzeRoutes(deps.auth, deps.vault ? { firewall: deps.firewall, vault: deps.vault } : undefined));
-  app.use('/contracts/deploy', contractDeployRoutes(deps.auth, deps.vault ? { firewall: deps.firewall, vault: deps.vault } : undefined));
+  app.use('/contracts/analyze', contractAnalyzeRoutes(deps.auth, deps.vault ? { firewall: deps.firewall, vault: deps.vault } : undefined, deps.modelCredential));
+  app.use('/contracts/deploy', contractDeployRoutes(deps.auth, deps.vault ? { firewall: deps.firewall, vault: deps.vault } : undefined, deps.modelCredential));
   app.use(express.json({ limit: '32kb' }));
 
   app.use('/chat/simulations', simulationRoutes(deps.auth));
@@ -137,6 +145,7 @@ export function createApp(deps: AppDeps): Express {
   app.use('/wallet', portfolioRoutes({ auth: deps.auth }));
   app.use('/autopay', autopayRoutes({ auth: deps.auth, ...(deps.autopay ? { autopay: deps.autopay } : {}) }));
   if (deps.policy) app.use('/policy', policyRoutes({ auth: deps.auth, policy: deps.policy }));
+  if (deps.apiKeys) app.use('/settings/api-keys', apiKeyRoutes({ auth: deps.auth, apiKeys: deps.apiKeys, ...(deps.freeTier ? { freeTier: deps.freeTier } : {}) }));
   // Stop a running prompt, and see which are running (for the Stop button).
   app.use('/chat/runs', cancelPromptRoutes({ auth: deps.auth, runs: deps.runs }));
   // Delete a chat's history (and, with ?transactions=true, its transaction records).

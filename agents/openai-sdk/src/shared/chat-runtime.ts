@@ -5,6 +5,7 @@ import { setTracingDisabled } from "@openai/agents";
 import type { ChatAgentRuntime, CreateChatAgentRuntime } from "../../../../core/src/chat/agent-runtime.js";
 import { loadConfig, type AppConfig } from "../config.js";
 import { configureModelProvider } from "../adapters/model-provider.js";
+import { configureRunnerPool } from "../adapters/runner-pool.js";
 import { CoreDbStateStore } from "../adapters/core-db-store.js";
 import { StdioToolProvider } from "../adapters/stdio-tool-provider.js";
 import { createWalletAgent, type WalletAgent } from "../minimal/agent.js";
@@ -49,7 +50,9 @@ export async function createConfiguredRuntime(
   // Host identity always comes from the authenticated chat turn, never CLI fallback env.
   config.mcp.env = {};
   setTracingDisabled(true);
-  configureModelProvider(config);
+  const serverKey = configureModelProvider(config);
+  // Users who saved their own model key (Settings → API keys) run on it; everyone else on the server client above.
+  configureRunnerPool({ ...(deps.credentials ? { lookup: deps.credentials.model } : {}), defaultApi: config.openai.api, serverKey });
   const store = new CoreDbStateStore({ coreRoot: config.store.coreRoot, ownsDatabase: false });
   execute("UPDATE transaction_attempts SET status = 'abandoned', updated_at = ? WHERE root_run_id IS NULL AND status IN ('simulating', 'reviewing', 'approved')", [Date.now()]);
   const tools = new StdioToolProvider(config.mcp);

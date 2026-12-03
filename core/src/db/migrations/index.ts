@@ -1335,4 +1335,27 @@ export const APP_MIGRATIONS: readonly Migration[] = [
       `);
     },
   },
+  {
+    version: 51,
+    name: 'user_api_keys',
+    up(db) {
+      // Per-user provider keys (Settings → API keys). Ciphertext only (AES-256-GCM under the keyring master key,
+      // bound to user and kind); `hint` is the last 4 characters shown back to the owner.
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS user_api_keys (
+          user_id      TEXT    NOT NULL,
+          kind         TEXT    NOT NULL CHECK (kind IN ('model', 'etherscan', 'coingecko')),
+          enc_version  INTEGER NOT NULL,
+          kek_id       TEXT    NOT NULL,
+          sealed       TEXT    NOT NULL,
+          hint         TEXT    NOT NULL CHECK (length(hint) <= 4),
+          base_url     TEXT,
+          model        TEXT,
+          created_at   INTEGER NOT NULL,
+          updated_at   INTEGER NOT NULL,
+          PRIMARY KEY (user_id, kind)
+        );
+      `);
+    },
+  },
 ];

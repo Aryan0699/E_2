@@ -48,6 +48,8 @@ import {
   createMasterKeyProvider,
   withAutopayAccount,
 } from '../autopay/index.js';
+import { apiKeyStoreFromConfig } from '../secrets/api-keys.js';
+import { createFreeTier, dailyTokenAllowance } from '../secrets/free-tier.js';
 
 /** If graceful shutdown hangs (stuck worker, open sockets), exit anyway. */
 const SHUTDOWN_TIMEOUT_MS = 15_000;
@@ -71,12 +73,12 @@ function requireServerConfig(config: AppConfig) {
  * Loads the agent runtime named by CHAT_AGENT_MODULE. A dynamic import keeps agent code out
  * of core's static import graph and build; the shape is checked here because the import is untyped.
  */
-async function loadChatRuntime(modulePath: string, logger: Logger, references: ReferenceGate, execution: NonNullable<import('../chat/agent-runtime.js').ChatAgentRuntimeDeps['execution']>, runTimeoutMs: number, events: NonNullable<import('../chat/agent-runtime.js').ChatAgentRuntimeDeps['events']>): Promise<ChatAgentRuntime> {
+async function loadChatRuntime(modulePath: string, logger: Logger, references: ReferenceGate, execution: NonNullable<import('../chat/agent-runtime.js').ChatAgentRuntimeDeps['execution']>, runTimeoutMs: number, events: NonNullable<import('../chat/agent-runtime.js').ChatAgentRuntimeDeps['events']>, credentials: NonNullable<import('../chat/agent-runtime.js').ChatAgentRuntimeDeps['credentials']>): Promise<ChatAgentRuntime> {
   const mod = (await import(pathToFileURL(modulePath).href)) as { createChatAgentRuntime?: unknown };
   if (typeof mod.createChatAgentRuntime !== 'function') {
     throw new Error(`CHAT_AGENT_MODULE ${modulePath} does not export a createChatAgentRuntime function`);
   }
-  return (mod.createChatAgentRuntime as CreateChatAgentRuntime)({ logger: logger.child({ module: 'agent' }), references, execution, runTimeoutMs, events });
+  return (mod.createChatAgentRuntime as CreateChatAgentRuntime)({ logger: logger.child({ module: 'agent' }), references, execution, runTimeoutMs, events, credentials });
 }
 
 /**
@@ -166,7 +168,17 @@ async function main(): Promise<void> {
   // Background workflow stages report through the same recorder as live turns (trace, telemetry, ticket titles).
   const turnEvents = createTurnEventSink({ trace: chatTrace, telemetry: agentTelemetry, titles: dbTitleStore,
     onError: (err, what) => logger.warn({ err }, `could not record background ${what}`) });
-  const runtime = await loadChatRuntime(config.chat.agentModule, logger, references, execution, config.chat.runTimeoutMs, turnEvents);
+  // Per-user provider keys, sealed under their own keyring entry. Decrypted only for the request that uses them.
+  const apiKeys = apiKeyStoreFromConfig(config);
+  const modelCredential = (userId: string) => {
+    try { return apiKeys.modelCredential(userId); }
+    catch (err) { logger.warn({ userId, code: (err as { code?: string }).code }, 'user model key unavailable; using the server key'); return null; }
+  };
+  const freeTier = createFreeTier({
+    dailyTokens: dailyTokenAllowance(),
+    hasOwnModelKey: (userId) => apiKeys.status(userId).some((k) => k.kind === 'model' && k.configured),
+  });
+  const runtime = await loadChatRuntime(config.chat.agentModule, logger, references, execution, config.chat.runTimeoutMs, turnEvents, { model: modelCredential });
   // Stdout-independent marker of the architecture actually loaded (test harness checks it against its manifest).
   process.stderr.write(`[agent-runtime] loaded name=${runtime.name ?? 'unknown'} module=${config.chat.agentModule}\n`);
   let firewallReady = false;
@@ -185,6 +197,8 @@ async function main(): Promise<void> {
     trace: chatTrace,
     titles: dbTitleStore,
     telemetry: agentTelemetry,
+    freeTier,
+    modelCredential,
   });
   // Execution tickets: the service (review, claim, report a step, reject) and the event bus every change is
   // published on (pushed to clients over the WebSocket). Verification is frontend-driven via ticket.verify_step.
@@ -256,6 +270,9 @@ async function main(): Promise<void> {
     chainIds,
     execution: { service: execution.service },
     ...(autopay ? { autopay: autopay.service } : {}),
+    apiKeys,
+    freeTier,
+    modelCredential,
   });
   const server = createServer(app);
   const ws = attachWebSocket(server, {

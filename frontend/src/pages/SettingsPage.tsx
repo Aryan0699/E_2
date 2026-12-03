@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Code2, KeyRound, Layers, Settings, Zap } from "lucide-react";
+import { Code2, Layers, Settings, Zap } from "lucide-react";
+import { ApiKeysSection } from "../features/settings/ApiKeysSection";
 import { useApp } from "../app/AppContext";
 import { useTheme, type ThemePreference } from "../app/theme";
 import { useChatNav } from "../features/chat/chatNav";
@@ -64,7 +65,7 @@ function GeneralTab() {
   );
 }
 
-/** Developer options: advanced mode now; API keys once their backend exists. */
+/** Developer options: advanced mode and your own provider API keys. */
 function DeveloperTab() {
   const nav = useChatNav();
   const [saving, setSaving] = useState(false);
@@ -95,13 +96,7 @@ function DeveloperTab() {
       </div>
       {!nav.supportsAdvancedMode && <p className="muted settings-note">Sign in to change advanced mode.</p>}
       {error && <p className="notice warn" role="alert">{error}</p>}
-      <div className="settings-subheading">API keys</div>
-      <div className="settings-row settings-row-disabled">
-        <div>
-          <strong><KeyRound size={14} /> Model, Etherscan keys</strong>
-          <small>We will shortly ask you for this, enjoy freebie</small>
-        </div>
-      </div>
+      {nav.supportsAdvancedMode && <ApiKeysSection />}
     </>
   );
 }

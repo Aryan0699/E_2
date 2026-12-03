@@ -5380,3 +5380,8 @@ input::-webkit-scrollbar {
   color: var(--text);
   background: var(--surface-2);
 }
+
+/* Settings → API keys */
+.api-key-row { align-items: flex-start; }
+.api-key-row .api-key-state { margin-top: 4px; font-family: var(--font-mono, ui-monospace, monospace); opacity: 0.85; }
+.api-key-actions { display: flex; gap: 8px; align-items: center; flex-shrink: 0; }

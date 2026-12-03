@@ -4,6 +4,7 @@ import { ToolError, cancelled, withTimeout } from "../utils/errors.js";
 // From HTTP_TIMEOUT_MS (config/env.ts); read per call so tests can override it.
 const timeoutMs = () => getConfig().tools.httpTimeoutMs;
 const COINGECKO_BASE_URL = "https://api.coingecko.com/api/v3";
+const COINGECKO_PRO_BASE_URL = "https://pro-api.coingecko.com/api/v3";
 const configuredFiatFetchUrl = (): string | undefined => {
     const fromConfig = getConfig().tools.fiatFetchUrl;
     if (fromConfig) return fromConfig.replace(/\/+$/, "");
@@ -255,8 +256,9 @@ export async function fetchExchangeRate(
         });
     }
 
-    const cgBaseUrl = customBaseUrl ?? COINGECKO_BASE_URL;
     const isDemo = apiKey.startsWith("CG-");
+    // Paid (non "CG-") keys only work on the pro host.
+    const cgBaseUrl = customBaseUrl ?? (apiKey && !isDemo ? COINGECKO_PRO_BASE_URL : COINGECKO_BASE_URL);
     const headers: Record<string, string> = {
         Accept: "application/json",
         "User-Agent": "Mozilla/5.0",

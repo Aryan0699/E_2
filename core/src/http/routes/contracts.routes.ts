@@ -3,7 +3,15 @@ import { randomUUID } from 'node:crypto';
 import { analyzeContract, MAX_SOURCE_BYTES, scannerFromEnv, type LlmGuard } from '../../contracts/analyze.js';
 import { createRehydrator, type PlaceholderSource } from '../../chat/rehydrate.js';
 import type { FirewallInput, FirewallResult } from '../../firewall/index.js';
-import { llmFromEnv } from '../../contracts/llm.js';
+import { llmFromEnv, withModelCredential } from '../../contracts/llm.js';
+import type { ModelCredential } from '../../secrets/api-keys.js';
+import type { RequestHandler } from 'express';
+
+type ModelCredentialLookup = (userId: string) => ModelCredential | null;
+
+/** The rest of the request (its LLM calls) runs with the signed-in user's own model key, if they saved one. */
+const userModel = (lookup?: ModelCredentialLookup): RequestHandler => (req, _res, next) =>
+  withModelCredential(lookup?.(req.auth!.session.userId) ?? null, () => next());
 import type { Auth } from '../../auth.js';
 import { buildRiskReport, riskSummaryLines } from '../../contracts/risk.js';
 import { getArtifact, getLatestArtifact, type ArtifactRecord } from '../../contracts/store.js';
@@ -90,12 +98,12 @@ function firewallGuard(fw: AnalyzeFirewall | undefined, userId: string, walletAd
   // };
 }
 
-export function contractAnalyzeRoutes(auth: Auth, fw?: AnalyzeFirewall): Router {
+export function contractAnalyzeRoutes(auth: Auth, fw?: AnalyzeFirewall, modelCredential?: ModelCredentialLookup): Router {
   const router = Router();
   const busy = new Set<string>();
   const llm = llmFromEnv();
   const scanner = scannerFromEnv();
-  router.post('/', authenticate(auth, ['user']), express.json({ limit: MAX_SOURCE_BYTES + 4096 }), async (req, res) => {
+  router.post('/', authenticate(auth, ['user']), userModel(modelCredential), express.json({ limit: MAX_SOURCE_BYTES + 4096 }), async (req, res) => {
     const userId = req.auth!.session.userId;
     const body = (req.body ?? {}) as { source?: unknown; contractName?: unknown };
     if (typeof body.source !== 'string' || !body.source.trim()) {
@@ -120,7 +128,7 @@ export function contractAnalyzeRoutes(auth: Auth, fw?: AnalyzeFirewall): Router 
   });
   // POST /contracts/analyze/intent {source, expected, contractName?}: does the contract match what the user expects?
   // The LLM sees only the ABI and the user's description; failed checks are explained without the LLM.
-  router.post('/intent', authenticate(auth, ['user']), express.json({ limit: MAX_SOURCE_BYTES + MAX_EXPECTED_CHARS * 4 + 4096 }), async (req, res) => {
+  router.post('/intent', authenticate(auth, ['user']), userModel(modelCredential), express.json({ limit: MAX_SOURCE_BYTES + MAX_EXPECTED_CHARS * 4 + 4096 }), async (req, res) => {
     const userId = req.auth!.session.userId;
     const body = (req.body ?? {}) as { source?: unknown; contractName?: unknown; expected?: unknown };
     if (typeof body.source !== 'string' || !body.source.trim() || typeof body.expected !== 'string' || !body.expected.trim()) {
@@ -151,12 +159,12 @@ export function contractAnalyzeRoutes(auth: Auth, fw?: AnalyzeFirewall): Router 
  * code and stores it as the chat's deployable contract; the chat then deploys it (simulation + approval). Owner and
  * chain come from the signed-in wallet session, never from the request body.
  */
-export function contractDeployRoutes(auth: Auth, fw?: AnalyzeFirewall): Router {
+export function contractDeployRoutes(auth: Auth, fw?: AnalyzeFirewall, modelCredential?: ModelCredentialLookup): Router {
   const router = Router();
   const busy = new Set<string>();
   const llm = llmFromEnv();
   const scanner = scannerFromEnv();
-  router.post('/prepare', authenticate(auth, ['user']), express.json({ limit: MAX_SOURCE_BYTES + 16 * 1024 }), async (req, res) => {
+  router.post('/prepare', authenticate(auth, ['user']), userModel(modelCredential), express.json({ limit: MAX_SOURCE_BYTES + 16 * 1024 }), async (req, res) => {
     const session = req.auth!.session;
     const body = (req.body ?? {}) as { source?: unknown; contractName?: unknown; sessionId?: unknown; constructorArgs?: unknown };
     if (typeof body.source !== 'string' || !body.source.trim() || typeof body.sessionId !== 'string' || !SESSION_ID.test(body.sessionId)) {

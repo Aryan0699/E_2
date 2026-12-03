@@ -1,4 +1,5 @@
-import { Agent, run, user, assistant, type AgentInputItem, type MCPServer, type Usage } from "@openai/agents";
+import { Agent, user, assistant, type AgentInputItem, type MCPServer, type Usage } from "@openai/agents";
+import { ModelKeyError, modelNameFor, runForHost } from "../adapters/runner-pool.js";
 import { z } from "zod";
 import { randomUUID } from 'node:crypto';
 import type { ChatHost, ChatTurnOptions, ReferenceGate } from "../../../../core/src/chat/agent-runtime.js";
@@ -302,7 +303,7 @@ export function createWalletAgent(opts: {
       let ticketTitle: string | undefined;
       const review = createIntentReviewer({ model: opts.model, references: opts.references, invoke: opts.reviewInvoke,
         accountTokens: (delta) => { reviewTokens += delta; if (usage) track({ usage }); else if (reviewTokens > budget) { overBudget = true; controller.abort(); } },
-        onUsage: (u) => onEvent({ type: 'model_usage', component: 'reviewer', model: opts.model, ...u }),
+        onUsage: (u) => onEvent({ type: 'model_usage', component: 'reviewer', model: modelNameFor(input.host, opts.model), ...u }),
       });
       const server = turnTools({
         ...opts, host: input.host, observations, signal,
@@ -321,7 +322,7 @@ export function createWalletAgent(opts: {
         history: input.history,
       });
       const agent = new Agent({ // stoping the tool call here
-        name: "Wallet", model: opts.model, instructions: input.workflow ? SYSTEM_PROMPT
+        name: "Wallet", model: modelNameFor(input.host, opts.model), instructions: input.workflow ? SYSTEM_PROMPT
           .replace('Complete the original sanitized request', 'Complete the active subtask of the original sanitized request')
           .replace('rebuild the original request using all saved answers', 'rebuild only the active subtask using all saved answers') + WORKFLOW_INSTRUCTIONS : SYSTEM_PROMPT, mcpServers: [server],
         toolUseBehavior: { stopAtToolNames: ["propose_transaction"] }, // specific stop
@@ -343,8 +344,8 @@ export function createWalletAgent(opts: {
           return { role: m.role ?? m.type ?? 'item', content: typeof m.content === 'string' ? m.content : m.content ?? null };
         }) }) } });
       try {
-        flowLog("minimal-wallet", input.host, "model.start", { model: opts.model, history: input.history.length, clarifications: input.clarifications.length, maxTurns });
-        const invoke: Invoke = opts.invoke ?? (async (a, i, o) => run(a, i, o));
+        flowLog("minimal-wallet", input.host, "model.start", { model: String(agent.model), history: input.history.length, clarifications: input.clarifications.length, maxTurns });
+        const invoke: Invoke = opts.invoke ?? (async (a, i, o) => runForHost(a, i, o)); // the user's own model key when saved
         agentDebugInput('executor', debugScope, input);
         const result = await invoke(agent, modelItems, { maxTurns, signal, context: input.host });
         agentDebugOutput('executor', debugScope, result.finalOutput ?? '');
@@ -391,9 +392,10 @@ export function createWalletAgent(opts: {
         if (overBudget) return receiptResult(observations, input.clarifications) ?? budgetResult();
         if (signal.aborted) return { status: "cancelled", text: "Stopped. Check Activity before retrying any transaction." };
         // Never automatically repeat a run after tools might have acted.
+        if (error instanceof ModelKeyError) return receiptResult(observations, input.clarifications) ?? { status: "failed", text: error.message };
         return receiptResult(observations, input.clarifications) ?? { status: "failed", text: "The agent could not finish this request. Check the model configuration and try again." };
       } finally {
-        if (usage) onEvent({ type: 'model_usage', component: 'builder', model: opts.model, inputTokens: usage.inputTokens, outputTokens: usage.outputTokens, requests: usage.requests });
+        if (usage) onEvent({ type: 'model_usage', component: 'builder', model: String(agent.model), inputTokens: usage.inputTokens, outputTokens: usage.outputTokens, requests: usage.requests });
         if (overBudget) onEvent({ type: 'decision', component: 'builder', decision: 'budget_exceeded', detail: JSON.stringify({ limit: budget }) });
         input.onTokensUsed?.((usage?.totalTokens ?? 0) + reviewTokens);
         server.dispose();
