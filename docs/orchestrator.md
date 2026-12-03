@@ -90,8 +90,8 @@ They are built from the fields every step shares, never from the step kind, so n
           deny ──► post_policy_denied {failures}; no handoff, approval or execution
      finally: session.close()  (the fork is destroyed before approval)
                          │
-  prepare() only: a simulation failure or explicit item policy denial is removed, and 2 runs again on the remaining steps:
-     new cumulative hashes, every policy again, a fresh fork. Repeats until every remaining step passes.
+  prepare() only: a simulation failure or explicit item policy denial is removed, and 2 resumes on the same fork:
+     reuses the longest unchanged successful prefix via `session.rewindTo(prefixLength, candidate)` (restoring and recreating the Anvil checkpoint), executes only the remaining suffix, and rechecks final policies. Repeats until every remaining step passes.
      Aggregate amount/spending limits then check that final candidate; a denial stops the whole batch.
   prepare() stops here:
      HANDOFF  hostOnly.handoff = {intentHash: hash(checked intent), chainId, simulatedBlock, account,
