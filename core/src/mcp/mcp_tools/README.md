@@ -14,21 +14,30 @@ that registers these tools.
 Extracted web content is external input, so the `extract` MCP tool sends it to the
 Input Firewall for the prompt-injection check:
 
-- After all pages are collected, their `content` is joined into one string and passed to
+- After the pages are collected they are joined into ONE string, each page under a header line
+  `=== Page1 ===`, `=== Page2 ===` (a digit glued to the word is not masked; "Page 1" or "of 3" would be), and passed once to
   `InputFirewall.run({ userId, sessionId, prompt, source: 'EXTERNAL' })`. `userId` and
   `sessionId` are the current call's signed-in user and chat session.
-- Only the firewall's public `run()` is used; no firewall code is changed. The firewall's
-  verdict is not acted on here: the pages are returned as extracted.
+- The masked text is cut back into pages at those headers. If a header is missing, repeated or
+  forged, `extract` withholds everything rather than fall back to the raw text.
+- `BLOCK`: `extract` throws `CONTENT_BLOCKED` and returns no page text.
+- `ALLOW` or `SUSPICIOUS`: the firewall's masked text (`sanitizedPrompt`) replaces the page
+  `content`, so the LLM never sees the raw page text. A `SUSPICIOUS` verdict marks every page with
+  `firewall: "SUSPICIOUS"`; the agent turns that into a warning trace and a `chat.warning`
+  (`INPUT_SUSPICIOUS`) for the UI, like a suspicious chat message.
 - If the firewall cannot be reached (worker down, invalid config, no caller identity) the
   failure is logged and `extract` still returns its pages.
 - Logging: one JSON line on stderr per failure, in the same shape as `defineTool`'s error
   log: `level`, `tool: "extract"`, `event`, `promptId`, `causes` (full `causeChain`).
-  Events: `firewall_scan_failed`, `firewall_scan_skipped_no_identity`,
+  Events: `firewall_scan_failed`, `firewall_scan_skipped_no_identity`, `firewall_scan_blocked`,
+  `firewall_scan_result` (info: verdict, reason, injection score, flags, placeholder count, sizes, ms),
+  `extract_output` (info: per page number, url, type, title, chars, truncated, firewall OK or
+  SUSPICIOUS; set `EXTRACT_LOG_OUTPUT=1` to add the masked page text),
   `firewall_warmup_ready`, `firewall_warmup_failed`. Level: `error` for firewall
   `INVALID_INPUT` (our bad request) and non-firewall errors, `warn` for worker crash,
   timeout or startup failures and a missing caller identity. Each scan passes its
   `promptId` to `run()`, so the firewall's own log lines (verdict included) carry the same id.
-  Page content is never logged; a successful scan writes no line of its own.
+  Raw page content is never logged.
 - Wiring: `extractContent()` takes an optional `scan` hook (`extract/extract.ts`);
   `configureExtractRuntime()` (`src/mcp/mcp_tools/extract.ts`) builds it, and
   `configureHostRuntimes()` (`src/mcp/host_runtime.ts`) configures it with a firewall built

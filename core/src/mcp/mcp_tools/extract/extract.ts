@@ -9,6 +9,10 @@ export interface ExtractScanResult {
     blocked: boolean;
     blockReason?: string | null;
     reasonCode?: string | null;
+    /** ALLOW or SUSPICIOUS when not blocked. */
+    verdict?: "ALLOW" | "SUSPICIOUS";
+    /** The firewall's masked text. When present it replaces the page content that goes to the LLM. */
+    sanitizedContent?: string;
 }
 
 export interface ExtractOptions {
@@ -16,7 +20,8 @@ export interface ExtractOptions {
     /** Aborting it tears the crawler down (closes the browser) and throws CANCELLED. */
     signal?: AbortSignal;
     /**
-     * Input Firewall hook: receives the concatenated `content` of every extracted page.
+     * Input Firewall hook: called once with every page's content joined into one string (see joinPages), each page headed by a
+     * "=== Page1 ===" line.
      * The MCP wrapper (mcp/mcp_tools/extract.ts, configureExtractRuntime) wires this to
      * InputFirewall.run() with source 'EXTERNAL' for the prompt-injection check.
      */
@@ -178,19 +183,65 @@ export async function extractContent(
 
     const result = pages.slice(0, maxPages);
 
-    // ── Send the extracted content to the Input Firewall (source 'EXTERNAL') ──
+    // ── Send all pages to the Input Firewall once (source 'EXTERNAL') ──
+    // The pages go in as one string, each headed by its page number. A BLOCK withholds every page.
+    // Otherwise the LLM gets the firewall's masked text, and a SUSPICIOUS verdict marks the pages so the
+    // host can warn the user.
     if (options.scan) {
-        const verdict = await options.scan(result.map((p) => p.content).join("\n\n"));
+        const verdict = await options.scan(joinPages(result));
         if (verdict?.blocked) {
-            throw new ToolError(
-                "CONTENT_BLOCKED",
-                "The Input Firewall blocked the content of these pages as unsafe, so nothing was returned.",
-                {
-                    details: [{ field: "pages", issue: verdict.blockReason ?? verdict.reasonCode ?? "blocked by the Input Firewall" }],
-                },
-            );
+            throw blocked(verdict.blockReason ?? verdict.reasonCode ?? "blocked by the Input Firewall");
         }
+        const masked = verdict?.sanitizedContent === undefined ? undefined : splitPages(verdict.sanitizedContent, result.length);
+        if (verdict?.sanitizedContent !== undefined && !masked) {
+            // The masked text cannot be matched back to its pages: never fall back to the raw text.
+            throw blocked("the masked text could not be matched to its pages");
+        }
+        return result.map((page, i) => ({
+            ...page,
+            ...(masked ? { content: masked[i]! } : {}),
+            ...(verdict?.verdict === "SUSPICIOUS" ? { firewall: "SUSPICIOUS" as const } : {}),
+        }));
     }
 
     return result;
+}
+
+function blocked(issue: string): ToolError {
+    return new ToolError(
+        "CONTENT_BLOCKED",
+        "The Input Firewall blocked the content of these pages as unsafe, so nothing was returned.",
+        { details: [{ field: "pages", issue }] },
+    );
+}
+
+// A digit glued to a word ("Page1") is left alone by the firewall; a free-standing number ("Page 1", "of 3")
+// is masked, so the header has no total and no space.
+const PAGE_HEADER = /^=== Page(\d+) ===$/gm;
+
+const pageHeader = (i: number) => `=== Page${i + 1} ===`;
+
+/** All pages as one string: a page header line, then the page text; pages separated by a blank line. */
+export function joinPages(pages: readonly { content: string }[]): string {
+    return pages.map((p, i) => `${pageHeader(i)}\n${p.content}`).join("\n\n");
+}
+
+/**
+ * Cuts the firewall's masked text back into one text per page. Returns undefined unless the headers appear
+ * exactly once each, in order (a page that fakes a header makes the count wrong, so it is rejected).
+ */
+export function splitPages(masked: string, total: number): string[] | undefined {
+    const headers = [...masked.matchAll(PAGE_HEADER)];
+    if (headers.length !== total) return undefined;
+    const out: string[] = [];
+    for (let i = 0; i < total; i++) {
+        const h = headers[i]!;
+        if (h[0] !== pageHeader(i)) return undefined;
+        const start = h.index + h[0].length + 1;
+        const next = headers[i + 1];
+        const end = next ? next.index : masked.length;
+        const text = masked.slice(start, end);
+        out.push(next && text.endsWith("\n\n") ? text.slice(0, -2) : text);
+    }
+    return out;
 }

@@ -23,7 +23,7 @@ export const ExtractSchema = z.object({
 
 // ─── Input Firewall connection ───────────────────────────────────────────────
 // The extracted content is sent to the Input Firewall (prompt-injection check) with
-// source 'EXTERNAL'. BLOCK stops extracted page text from reaching the agent.
+// source 'EXTERNAL'. BLOCK stops extracted page text from reaching the agent; otherwise the masked text is what the agent gets.
 
 export interface ExtractRuntime {
   /** The Input Firewall instance (may be built lazily by the host on first use). */
@@ -77,7 +77,7 @@ export function firewallFailureLevel(error: unknown): FirewallLogLevel {
 }
 
 /**
- * Builds the scan hook: sends the concatenated page content to the Input Firewall as EXTERNAL.
+ * Builds the scan hook: sends one page's content to the Input Firewall as EXTERNAL and returns its masked text.
  * The promptId is passed to run(), so the firewall's own logs (keyed by promptId) match this tool's lines.
  */
 export function createExtractScan(
@@ -110,7 +110,23 @@ export function createExtractScan(
         });
         return { blocked: true, blockReason: result.blockReason, reasonCode: result.reasonCode };
       }
-      return { blocked: false };
+      logExtractFirewallEvent("info", "firewall_scan_result", {
+        promptId,
+        detail: {
+          verdict: result.verdict, reasonCode: result.reasonCode, injectionScore: result.injectionScore,
+          flags: result.flags, placeholders: result.placeholders?.length ?? 0,
+          inputChars: content.length, outputChars: result.sanitizedPrompt?.length ?? null, durationMs: result.durationMs,
+        },
+      });
+      if (result.sanitizedPrompt === null) {
+        // Not blocked but nothing safe to send on: withhold rather than pass the raw text.
+        return { blocked: true, blockReason: null, reasonCode: "NO_SANITIZED_CONTENT" };
+      }
+      return {
+        blocked: false,
+        verdict: result.verdict === "SUSPICIOUS" ? "SUSPICIOUS" : "ALLOW",
+        sanitizedContent: result.sanitizedPrompt,
+      };
     } catch (error) {
       // Firewall unreachable or failed: the pages are still returned.
       logExtractFirewallEvent(firewallFailureLevel(error), "firewall_scan_failed", { promptId, error });
@@ -119,9 +135,20 @@ export function createExtractScan(
 }
 
 export async function extract(args: z.infer<typeof ExtractSchema>, ctx: ToolContext = {}) {
-  return extractContent(args.urls, {
+  const pages = await extractContent(args.urls, {
     ...(args.max_pages === undefined ? {} : { maxPages: args.max_pages }),
     ...(ctx.signal ? { signal: ctx.signal } : {}),
     ...(runtime ? { scan: createExtractScan(runtime) } : {}),
   });
+  // What goes back to the model. Page text is left out unless EXTRACT_LOG_OUTPUT=1 (it is the masked text).
+  const withText = process.env.EXTRACT_LOG_OUTPUT === "1";
+  logExtractFirewallEvent("info", "extract_output", {
+    detail: {
+      pages: pages.map((p, i) => ({
+        page: i + 1, url: p.url, sourceType: p.sourceType, title: p.title, chars: p.content.length,
+        truncated: p.truncated, firewall: p.firewall ?? "OK", ...(withText ? { content: p.content } : {}),
+      })),
+    },
+  });
+  return pages;
 }
