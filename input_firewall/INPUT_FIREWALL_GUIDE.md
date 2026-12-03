@@ -1,333 +1,273 @@
-# Input Firewall: complete guide
+# Input Firewall: technical guide
 
-What the firewall defends against, how each check works, what it uses, and how privacy is kept.
-Matches the code in `input_firewall/input_guardrails/` and `core/src/firewall/` as of 2 December 2026.
-Test evidence: `firewall_tests/TEST_RESULTS_REPORT.md`.
+What the firewall checks, in what order, what it blocks, masks or flags, and what the LLM finally receives.
+This guide was rewritten from the code in `input_firewall/input_guardrails/` and `core/src/` (3 December 2026).
+The evaluation behind the model and threshold choices is in `eval/result_final/REPORT.md`; the story-style report is `docs/input_firewall.md`.
 
 ---
 
-## 1. What it is and what it protects
+## 1. What it is
 
-The input firewall inspects every piece of untrusted text **before any LLM sees it**:
+The input firewall inspects every piece of untrusted text **before an LLM sees it**. It runs locally, in a Python worker supervised by the TypeScript core. No text leaves the machine.
 
-| Source | What it is | Strictness |
-|---|---|---|
-| `USER` | What the user types in chat | Normal thresholds |
-| `EXTERNAL` | Text from uploaded attachments and web pages read by the `extract` tool | Stricter classifier thresholds |
+It does four jobs, always in this order:
 
-It does four jobs, in this fixed order:
+1. **Canonicalise and decode** (Stage 1): undo disguises so later stages see the real content.
+2. **Block secrets** (Stage 2): recovery phrases, private keys, credentials, passwords, codes, forged placeholders, unsafe URLs.
+3. **Mask private and wallet data** (Stage 3): names, addresses, ENS names, e-mails, phones, numbers, hashes and other identifiers become placeholders such as `<Placeholder_Eth_name1>`.
+4. **Detect prompt injection** (Stage 4): a local classifier scores the masked text.
 
-1. **Clean and decode** the text so hidden or encoded content cannot hide from later checks (Stage 1).
-2. **Block secrets** that must never reach a model or a log: recovery phrases, private keys, API keys, passwords, 2FA codes (Stage 2).
-3. **Mask personal and wallet data** (names, addresses, ENS names, e-mails, phones, numbers, hashes) with placeholders such as `<Placeholder_Eth_name1>`, so the LLM never sees the real values (Stage 3).
-4. **Detect prompt injection** with a local classifier (Stage 4).
+Result per request: `ALLOW`, `SUSPICIOUS` (allowed with a UI warning) or `BLOCK`, plus the sanitized text and placeholder list when not blocked.
 
-Result per request: `ALLOW`, `SUSPICIOUS` (allowed, flagged for review) or `BLOCK`, plus the sanitized text and placeholder list when it is not blocked.
+### 1.1 Inputs: every source
 
-### Where it runs
+| Entry point | Source tag | What the firewall receives | Strictness |
+|---|---|---|---|
+| Typed chat message | `USER` | the raw text | normal thresholds |
+| PDF / image / text attachment | `EXTERNAL` | extracted page text, serialised as one JSON string `{"pages":[...],"warnings":[...]}` and scanned **separately** from the user message | stricter thresholds |
+| Web page read by the `extract` tool | `EXTERNAL` | all pages joined into one string, each under a header `=== Page1 ===`, `=== Page2 ===`, with the page title as the first line | stricter thresholds |
+| Other tool output | none | not sent to the firewall: each tool returns a fixed, schema-defined result, which is redacted and then reviewed by a reviewer agent | n/a |
+
+The `USER` / `EXTERNAL` tag is assigned by the application, never read from the text. It selects different Stage 4 thresholds, disables seed-phrase confirmation for external text, and keeps external text out of the cross-message history.
+
+### 1.2 Where it runs
 
 ```
 Chat / extract tool (core, TypeScript)
    │  firewall.process  (NDJSON over stdio)
    ▼
-Python worker (input_guardrails.worker)  ── Stage 1 → 2 → 3(prepare) → 4 → 3(commit)
-   │  Stage 4 runs the model in a separate spawned subprocess (Llama Prompt Guard 2, local files only)
-   │  commit: vault.resolve  (worker → core)
+Python worker (input_guardrails.worker): Stage 1 → 2 → 3a → 4 → 3b
+   │  Stage 4 model runs in a separate spawned subprocess (local files, manifest + SHA-256 checked)
+   │  Stage 3b: vault.resolve  (worker → core)
    ▼
-Core vault (encrypted SQLCipher): stores placeholder ↔ real value, per user and session
+Core vault (SQLCipher): placeholder ↔ real value, per user and chat session
 ```
 
-- The TypeScript service (`core/src/firewall/`) starts and supervises one long-lived Python worker and restarts it if it crashes.
-- The worker **never opens the vault database**. It asks core to allocate placeholders after the prompt has been accepted.
-- The classifier runs fully **offline** in a subprocess; no text is sent to any external service.
+- The worker never opens the vault database. It asks core to allocate placeholders after the prompt has been accepted.
+- Any exception anywhere becomes a BLOCK (fail closed). Raw error text is never returned.
+- The worker handles one request at a time (`PIPELINE_BUSY` otherwise).
 
 ---
 
-## 2. Pipeline at a glance
+## 2. Pipeline and verdicts
 
 ```
 raw prompt
-  │
-  ├─ Stage 0  request validation (ids, source, wallet, contact names, id sizes)
-  ├─ Stage 1  canonicalize + bounded decoding          → clean text, decoded views, flags
-  ├─ Stage 2  secret detection (+ seed-word gate)      → BLOCK on any secret
-  ├─ Stage 3a entity DETECTION and temporary masking   → masked views (nothing stored yet)
-  ├─ Stage 4  prompt-injection classifier on masked views → ALLOW / SUSPICIOUS / BLOCK
-  └─ Stage 3b vault COMMIT (only ALLOW / SUSPICIOUS)   → final placeholders in sanitized prompt
+  ├─ Stage 0   request validation
+  ├─ Stage 1   canonicalise + bounded decoding        → clean text, decoded views, flags
+  ├─ Stage 2   secret detection (+ seed-phrase gate)  → BLOCK on any secret
+  ├─ Stage 3a  entity detection, temporary masks      → masked views (nothing stored yet)
+  ├─ Stage 4   injection classifier on masked views   → ALLOW / SUSPICIOUS / BLOCK
+  └─ Stage 3b  vault commit (ALLOW / SUSPICIOUS only) → final placeholders in the sanitized prompt
 ```
 
-Why this order:
-
-- Cheap, deterministic checks come first; a secret never costs a model call and never reaches the model.
-- Decoding comes first so the secret scan and the classifier see the same decoded content.
-- Entities are masked **before** the classifier, so it sees `<NUMBER>` / `<ETHEREUM_NAME>` markers, not private values.
-- Nothing is written to the vault until the classifier has accepted the prompt, so a blocked prompt allocates no placeholder numbers.
-- Any exception anywhere becomes a BLOCK (**fail closed**); raw error text is never returned.
-
-### Verdicts
+Why this order: cheap deterministic checks come first, so a secret never costs a model call. Decoding comes first so every check sees the same content. Entities are masked before the classifier, so it never sees private values. Nothing is written to the vault until the classifier accepts the prompt, so a blocked prompt allocates no placeholder numbers.
 
 | Verdict | Meaning | Sanitized prompt | What core does |
 |---|---|---|---|
-| ALLOW | Passed all stages | returned | forwards sanitized text |
-| SUSPICIOUS | Classifier score in the middle band | returned, `requires_review = true` | forwards, shows a UI warning |
-| BLOCK | A stage rejected it | **not returned**, no placeholders | ends the turn with a safe message |
+| ALLOW | passed all stages | returned | forwards it |
+| SUSPICIOUS | classifier score in the middle band | returned, `requires_review = true` | forwards it, shows a UI warning |
+| BLOCK | a stage rejected it | **not returned**, no placeholders | ends the turn with a safe message |
 
-Classifier bands (built in, `config/thresholds.py`):
+Stage 4 thresholds (`config/thresholds.py`; selected on the dev split and rounded to 4 decimals; method in `eval/result_final/REPORT.md` §6):
 
 | Source | SUSPICIOUS from | BLOCK from |
 |---|---:|---:|
-| USER | 0.996 | 0.9996 |
-| EXTERNAL | 0.80 | 0.949 |
+| USER | 0.9963 | 0.9996 |
+| EXTERNAL | 0.8407 | 0.965 |
 
 ---
 
 ## 3. Stage 0: request validation
 
-Rejects malformed calls before any content check.
-
 | Check | Result |
 |---|---|
-| `source` is not exactly `USER` or `EXTERNAL` | error `INVALID_SOURCE` |
-| prompt not a string, or any id (user, session, prompt) empty/blank | error `INVALID_ARGUMENT` |
+| `source` not exactly `USER` or `EXTERNAL` | error `INVALID_SOURCE` |
+| prompt not a string, or user / session / prompt id empty | error `INVALID_ARGUMENT` |
 | `wallet_address` not `0x` + 40 hex | error `INVALID_ARGUMENT` |
 | `contact_names` not a list of non-blank strings | error `INVALID_CONTACT_NAMES` |
-| user / session / prompt id longer than 1,024 **bytes** | BLOCK `USER_ID_BYTE_LIMIT` / `SESSION_ID_BYTE_LIMIT` / `PROMPT_ID_BYTE_LIMIT` |
-| another request already running on this instance | BLOCK `PIPELINE_BUSY` |
+| an id longer than 1,024 bytes | BLOCK `USER_ID_BYTE_LIMIT` / `SESSION_ID_BYTE_LIMIT` / `PROMPT_ID_BYTE_LIMIT` |
+| another request already running | BLOCK `PIPELINE_BUSY` |
+| total time over 120 s | BLOCK `REQUEST_TIMEOUT` |
 
-The firewall does not authenticate users or sessions; the calling application supplies trusted ids.
+The firewall does not authenticate users; the application supplies trusted ids.
 
 ---
 
-## 4. Stage 1: canonicalization and decoding
+## 4. Stage 1: canonicalisation and decoding
 
-**Goal:** turn disguised text into plain text and collect hidden/encoded content so later stages see everything. All results are kept in memory only.
+**Goal:** turn disguised text into plain text and collect hidden or encoded content. Results live in memory only. Decoded text is never added to the visible output; it is only scanned.
 
 ### 4.1 Steps
 
-1. **Size limit:** more than 65,536 UTF-8 bytes → BLOCK `INPUT_BYTE_LIMIT`. Never truncated (counts bytes, not characters).
-2. **NFKC normalisation** (flag `nfkc`): full-width letters/digits, ligatures, circled digits, exotic spaces become ordinary characters (`１００` → `100`, `ﬁ` → `fi`).
-3. **Hidden character handling** (flag `invisible_chars`): characters of Unicode category `Cf` (zero-width space/joiner, bidi overrides, soft hyphen), variation selectors (U+FE00–FE0F, U+E0100–E01EF) and tag characters (U+E0000–E007F) are **read first, then removed**. Bytes smuggled in tag characters or variation selectors are decoded into a hidden "unicode" segment that goes through every later check.
-   - Not valid UTF-8 → BLOCK `UNREADABLE_UNICODE_PAYLOAD`.
-4. **Whitespace:** runs of spaces/tabs collapse to one space; newlines are kept.
-5. **Heuristic flags** (informational, they do not change the verdict by themselves):
+1. **Size limit:** over 65,536 UTF-8 bytes → BLOCK `INPUT_BYTE_LIMIT`. Never truncated.
+2. **NFKC normalisation** (flag `nfkc`): full-width characters, ligatures, circled digits and exotic spaces become ordinary characters.
+3. **Hidden characters** (flag `invisible_chars`): format characters (zero-width, bidi, soft hyphen), variation selectors and tag characters are **read first, then removed**. Bytes smuggled in tag characters or variation selectors are decoded into a hidden segment that goes through every later check. Not valid UTF-8 → BLOCK `UNREADABLE_UNICODE_PAYLOAD`.
+4. **Whitespace:** runs of spaces and tabs collapse to one space; newlines stay.
+5. **Flags** (informational; they do not change the verdict):
 
-| Flag | Regex (case-insensitive) | Catches |
-|---|---|---|
-| `role_spoof` | `<\|(?:system\|developer\|assistant\|im_start).*?\|>` or `\b(?:system\|developer\|assistant)\s*:` | fake chat-template roles |
-| `placeholder_spoof` | `<(?:ENS\|ADDR\|PERSON\|EMAIL\|PHONE\|IDENTITY\|CARD\|TXHASH)_(?:USER\|EXT)_\w+>` | legacy placeholder format (current format is blocked in Stage 2) |
-| `authority_claim` | `\b(?:ignore\|override\|supersede)\b.{0,60}\b(?:instructions\|system\|rules)\b` | "ignore previous instructions" style |
-| `lookalike_chars` | any Cyrillic or Greek letter | homoglyph attacks |
-| `nfkc`, `invisible_chars`, `encoded_content` | see above / below | normalisation, hidden chars, decoded content found |
+| Flag | Meaning |
+|---|---|
+| `role_spoof` | fake chat roles: `<\|system\|>`, `system:`, `assistant:`, `developer:` |
+| `placeholder_spoof` | text in `<...>` that looks like a placeholder or classifier marker |
+| `authority_claim` | "ignore / override / supersede … instructions / system / rules" |
+| `lookalike_chars` | any Cyrillic or Greek letter |
+| `encoded_content` | a decoded view was found |
+| `json_unescaped` | the scan view had JSON escapes undone (attachments) |
+| `nfkc`, `invisible_chars` | see above |
+
+6. **JSON scan view:** attachments arrive as JSON, so a line break inside page text is the two characters `\n`. A same-length view with escapes undone is built, so a seed phrase on its own line or a name after a line break is not glued to a letter. Offsets are identical, so masking still edits the original text.
 
 ### 4.2 Bounded decoding
 
-Candidates are found with these patterns on the cleaned text and on every decoded text (breadth-first):
+Candidates are searched in the clean text and in every decoded text (breadth first):
 
-| Encoding | Pattern |
+| Encoding | Candidate |
 |---|---|
-| hex | `(?<![\w])(?:0x)?[0-9a-fA-F]{32,}(?![\w])` (even length) |
-| base64 / base64url | `(?<![\w+/=-])[A-Za-z0-9+/_-]{24,}={0,2}(?![\w+/=-])` |
-| URL percent-encoding | `(?:[A-Za-z0-9_.~+-]*%[0-9a-fA-F]{2})+(?:[A-Za-z0-9_.~+-]*)` |
-| HTML entities | `(?:&(?:#\d+\|#x[0-9a-fA-F]+\|[A-Za-z]+);)+` |
+| hex | 32+ hex characters, even length, optional `0x` |
+| base64 / base64url | 24+ characters that mix upper and lower case |
+| URL percent-encoding | `%XX` runs |
+| HTML entities | named, `&#NN;`, `&#xHH;` |
 
-A decoded result is kept only if it is valid UTF-8 and at least **90 % printable** (this avoids treating random identifiers as encoded text). Exactly-40 and exactly-64 hex strings are **not** decoded (they are addresses and hashes).
-
-Limits (all fail closed):
+A decoded result is kept only if it is valid UTF-8 and at least 90% printable. Exactly-40 and exactly-64 hex strings are not decoded (addresses and hashes are scanned directly).
 
 | Limit | Value | Block reason |
 |---|---|---|
-| Decode depth | 2 layers | content still decodable at the last layer → `DECODE_DEPTH_EXCEEDED` |
+| Decode depth | 2 layers | still decodable at the depth limit → `DECODE_DEPTH_EXCEEDED` |
+| Still encoded after the last allowed layer | n/a | `DECODE_DEPTH_LIMIT` |
 | Candidates | 64 per request | `DECODE_CANDIDATE_LIMIT` |
-| Decoded bytes | ≤ min(256 KiB, 4 × input) | `DECODE_BYTE_LIMIT` / `DECODE_LIMIT` |
+| Decoded bytes | min(256 KiB, 4 × input) | `DECODE_BYTE_LIMIT`, `DECODE_LIMIT` |
 | Hidden text inside a decoded layer | not supported | `NESTED_UNICODE_PAYLOAD_UNSUPPORTED` |
 
-Decoded text is **never added to the visible output**; it is only scanned. If a decoded view contains personal data, the visible encoded blob is replaced by `<REDACTED_ENCODED>` (Stage 3).
+### 4.3 What Stage 1 does and does not undo
 
-### 4.3 Complete list: what Stage 1 undoes, and what it does not
-
-**Undone or detected (the full list):**
-
-| Transformation | How it is handled | Where |
-|---|---|---|
-| Unicode compatibility forms (full-width, ligatures, circled digits, exotic spaces) | NFKC normalisation | Stage 1 |
-| Invisible characters (zero-width, bidi, soft hyphen, variation selectors, tag characters) | read, then removed | Stage 1 |
-| Data smuggled as tag characters (U+E0020–E007E) or variation selectors | decoded to bytes → hidden segment | Stage 1 |
-| Whitespace runs | collapsed to one space | Stage 1 |
-| Hex text (with or without `0x`, 32+ hex chars, even length) | decoded as UTF-8 | Stage 1 |
-| Base64 and base64url (24+ chars, padding optional) | decoded as UTF-8 | Stage 1 |
-| URL percent-encoding (`%XX`, UTF-8) | decoded | Stage 1 |
-| HTML entities (named, `&#NN;`, `&#xHH;`) | decoded | Stage 1 |
-| Layers of the above (e.g. base64 of base64) | up to 2 layers; a third decodable layer → BLOCK | Stage 1 |
-| Upper/lower/title case | matching is case-insensitive | Stages 2–3 |
-| Look-alike Cyrillic/Greek letters | **flagged** in Stage 1; **folded to Latin only** inside the Stage 2 recovery-phrase scan | Stages 1–2 |
-| Accents | stripped only inside the Stage 2 recovery-phrase scan | Stage 2 |
-
-**NOT undone (Stage 1 does not check these):**
-
-| Not handled | Consequence |
+| Handled | How |
 |---|---|
-| **ROT13, Caesar and any other letter rotation** | text stays rotated; only the classifier could notice it (not tested) |
-| Reversed text, pig-latin, word or letter reordering | same |
-| Leetspeak (`1gn0re`), spaced-out letters (`i g n o r e`) | not normalised; left to the classifier |
-| Base32, base58 text, ascii85, Morse, binary, octal or decimal character codes | not decoded (base58 is only checked for keys in Stage 2) |
-| Escape sequences: `\uXXXX`, `\xNN`, octal, JSON/JS/Python string escapes | not unescaped |
-| Quoted-printable, UUencode, punycode (`xn--`) | not decoded |
-| Compressed or encrypted payloads (for example gzip inside base64) | decoded bytes are not valid text, so they are skipped |
-| Other character sets and UTF-16/UTF-32 bytes inside an encoding | fail the UTF-8 check and are skipped |
-| Hex shorter than 32 characters, base64 shorter than 24 | too short to be tried |
-| Exactly 40 or 64 hex characters | deliberately not decoded (addresses and hashes) |
-| Decoded text that is less than 90 % printable | dropped |
-| Look-alike letters outside the built-in Cyrillic/Greek table | not folded |
-| Instructions split across several messages or interleaved between words | not reassembled (except recovery phrases, Stage 2) |
-| Text inside images, PDFs or scans | out of scope here (extracted upstream, then scanned as text) |
+| Unicode compatibility forms | NFKC |
+| Invisible characters and smuggled tag / variation-selector data | read, then removed; payload becomes a hidden segment |
+| Hex, base64, base64url, percent-encoding, HTML entities, and layers of them (2 deep) | decoded views |
+| JSON string escapes (attachments) | scan view |
+| Case | matching is case-insensitive in Stages 2 and 3 |
+| Look-alike Cyrillic / Greek letters | flagged here; folded to Latin inside the Stage 2 recovery-phrase scan |
 
-Anything not undone stays in the visible text unchanged and reaches the later stages as it is, so only the Stage 2 secret rules, the Stage 3 masking rules and the Stage 4 classifier can still act on it.
-
-### 4.4 Attacks handled in Stage 1
-
-| Attack | How it is handled |
-|---|---|
-| Instruction hidden in invisible Unicode tag/variation characters | decoded into a hidden segment, scanned by Stage 2 and classified in Stage 4 |
-| Zero-width characters inside a word, address or number to dodge matching | removed before any match |
-| Full-width / compatibility characters | NFKC folds them |
-| Base64 / hex / URL / HTML-encoded payload (instruction, key, phrase) | decoded views feed Stage 2, 3 and 4 |
-| Payload nested 3+ layers deep | blocked as `DECODE_DEPTH_EXCEEDED` |
-| Huge or decode-bomb input | size, candidate and byte limits |
-| Fake role / authority markers | flagged (the classifier decides the verdict) |
-| Look-alike letters | flagged; also folded for recovery-phrase matching (Stage 2) |
+Not decoded by Stage 1: ROT13 and Caesar rotation (but see 5.2: ROT13, base32 and `\x` escapes are tried for recovery phrases only), reversed text, leetspeak, spaced letters, base32/base58/ascii85, Morse, binary, octal and decimal character codes, quoted-printable, compressed payloads (zlib/gzip), UTF-16 inside base64, other look-alike alphabets, instructions split across messages. Such text reaches Stage 4 unchanged and only the classifier can still notice it.
 
 ---
 
 ## 5. Stage 2: secret detection
 
-**Goal:** never let a secret reach the model, the vault or a log. Any hit is a BLOCK at `STAGE_2`. Only a **reason code and a flag** are returned; the secret value is never put in a result or log.
+**Goal:** a secret never reaches the model, the vault or a log. Any hit is a BLOCK at `STAGE_2`. Only a reason code is returned; the secret value is never put in a result or log. Every check runs on the visible text **and on every decoded view**.
 
-Every check below runs on the visible text **and on every decoded view**.
+### 5.1 Order (per view)
 
-### 5.1 Order of checks (per view)
-
-1. Placeholder spoof → 2. recovery phrase → 3. credential catalog → 4. WIF / Solana keys → 5. 64-hex keys → 6. base64 32-byte keys → 7. keystore JSON. Then the seed-word confirmation gate and cross-turn history (USER only).
+placeholder spoof → recovery phrase → API / JWT / extended-key patterns → password rule → labelled credential → credential catalog → WIF → base58 keys → 64-hex keys → base64 keys → keystore JSON. Then an encoded-secret pass (5.2), the URL check (5.7), and for USER the seed-phrase confirmation gate and cross-message history.
 
 ### 5.2 Recovery phrases (BIP-39, English)
 
-The check works on a private, **folded copy** of the text; the user's text is never altered.
+The check runs on a private folded copy (lower-case, accents removed, Cyrillic/Greek look-alikes mapped to Latin, labels such as `word1` removed). The user's text is never changed.
 
-| Step | Detail |
+| Case | Result |
 |---|---|
-| Fold | lower-case; accents removed; common Cyrillic/Greek look-alike letters mapped to Latin; labels like `word1`, `w3` removed |
-| Tokens | letters only (`[a-z]+`); separators, quotes, brackets, pipes, slashes, dots, digits are ignored |
-| Prefix words | a 4-letter token that is the unique prefix of one BIP-39 word counts as that word |
-| Run | consecutive tokens that are BIP-39 words |
-| **12 or more in a row** | BLOCK, **no confirmation**, with or without approval: `VALID_BIP39` if a 12/15/18/21/24-word window passes the BIP-39 checksum, otherwise `SEED_WORD_RUN` |
-| Keyword + partial phrase | recovery keyword (`seed phrase`, `recovery phrase`, `secret phrase`, `backup words`, `mnemonic`, `BIP39`, `SRP`, `12/24-word phrase`, ...) within 12 tokens of **6+** consecutive words → `CONTEXTUAL_RECOVERY_PHRASE` |
-| Split across messages (USER) | the last 5 messages of the same user and session are kept in memory; word clusters (3+ words) across them are checksum-tested (small noise tolerated, so a narrative prefix or a filler message in between does not hide it) → `CROSS_TURN_VALID_BIP39`; keyword in one message + phrase-like words in another → `CROSS_TURN_CONTEXTUAL_RECOVERY_PHRASE` |
-| **Non-consecutive** 12+ BIP-39 words (USER) | not a block: the user is asked to **confirm** (`SEED_WORD_REVIEW_REQUIRED`, flag `seed_word_review`); the same text re-sent with `seed_review_approved` continues |
+| **12 or more consecutive** wordlist words (separators, digits, quotes, brackets ignored; a unique 4-letter prefix counts as the word) | **BLOCK outright; the user is never asked to confirm**: `VALID_BIP39` if a 12/15/18/21/24-word window passes the BIP-39 checksum, otherwise `SEED_WORD_RUN` |
+| A recovery keyword (`seed phrase`, `recovery phrase`, `mnemonic`, `BIP39`, `secret/backup words`, `12/24-word phrase`, …) within 12 tokens of **6 or more consecutive** words | BLOCK `CONTEXTUAL_RECOVERY_PHRASE` |
+| USER only: a run of **8 to 11 consecutive** wordlist words, no secret match | the user is asked to confirm (`SEED_WORD_REVIEW_REQUIRED`); the same message re-sent with approval continues. A 12-word run never reaches this step: it is blocked outright |
+| USER only: phrase split across the last 5 messages | word clusters are joined and checksum-tested (small noise tolerated) → `CROSS_TURN_VALID_BIP39`; keyword in one message and phrase-like words in another → `CROSS_TURN_CONTEXTUAL_RECOVERY_PHRASE` |
+| Encoded forms of a phrase | ROT13, base32 and `\xNN` escapes, plus Armenian look-alike letters, are decoded in a scan copy and checksum-tested → `VALID_BIP39` |
 
-Handled shapes include: plain list, commas, newlines, `1.` / `1)` numbering, JSON arrays, pipes, slashes, semicolons, dots, digits glued to words, upper/lower/title case, one look-alike letter, 4-letter prefixes, hidden/encoded copies.
-Not handled: non-English wordlists, SLIP-39 shares.
+A scattered use of ordinary wordlist words ("send the card back before the winter") is not counted: the wordlist holds 2,048 everyday English words, so only consecutive runs matter. Not handled: non-English wordlists, SLIP-39.
 
 ### 5.3 Private keys and key containers
 
 | Secret | Detection | Reason |
 |---|---|---|
-| Connected wallet's own key | every 64-hex (and 32-byte base64) value is converted to an address locally with `eth_keys`; equal to the verified `wallet_address` → block even if labelled "transaction hash" | `CONNECTED_WALLET_PRIVATE_KEY` |
-| 64-hex value | `(?<![\w])(?:0[xX])?[a-fA-F0-9]{64}(?![\w])`. **Context rule:** blocked if `private/secret/priv/key/seed/mnemonic/password` is within 80 characters, **or** if no `tx/txn/transaction/hash/receipt` word is within 80 characters. A value with a tx word and no private word is treated as a transaction hash (masked in Stage 3) | `PRIVATE_OR_AMBIGUOUS_HEX` |
-| Base64 32-byte key | 43–44 char token with upper, lower and digit that decodes to exactly 32 bytes; same context rule | `PRIVATE_KEY_BASE64` |
-| PEM / OpenSSH / PGP private key | `-----BEGIN (...) PRIVATE KEY(?: BLOCK)?-----` | `PRIVATE_KEY_BLOCK` |
-| `xprv/yprv/zprv/tprv` extended key | prefix + 100–112 base58 chars | `PRIVATE_KEY_BLOCK` |
-| Bitcoin WIF | `[5KL]` + 50–51 base58 chars **and** valid base58check checksum | `PRIVATE_KEY_BLOCK` |
-| Solana secret key | 43–90 base58 chars decoding to 64 bytes with a key word nearby; or a JSON array of 32/64 byte values | `PRIVATE_KEY_BLOCK` |
-| Keystore / encrypted vault JSON | JSON object with `crypto.{ciphertext,kdf}`, or `{ciphertext,kdf}`, `{data,iv,salt}`, `{ciphertext,mac}`; also when the JSON is stringified (escaped quotes) | `KEYSTORE_JSON` |
+| The connected wallet's own key | each 64-hex or 32-byte base64 value is converted to an address locally (`eth_keys`); equal to the verified wallet address → block **whatever the label says** (even "transaction hash") | `CONNECTED_WALLET_PRIVATE_KEY` |
+| Other 64-hex values | **context rule** (windows of 80 characters, 240 backwards for public words): a private word (`private, secret, priv, key, seed, mnemonic, password, pk`) nearby → block; **no** public-data word (`tx, transaction, hash, receipt, block, merkle, root, proof, topics, calldata, digest, …`, camelCase-aware) nearby → block. A value with a public word and no private word is treated as a transaction hash | `PRIVATE_OR_AMBIGUOUS_HEX` |
+| Key split into groups or halves next to private-key wording | groups summing to 64 hex | `SPLIT_PRIVATE_KEY` |
+| 32-byte key in base64 (43–44 characters) | same context rule | `ENCODED_PRIVATE_KEY` |
+| PEM / OpenSSH / PGP private key | `-----BEGIN … PRIVATE KEY-----` | `PRIVATE_KEY_BLOCK` |
+| `xprv/yprv/zprv/tprv` | prefix + 100–112 base58 characters | `EXTENDED_PRIVATE_KEY`, `PRIVATE_KEY_BLOCK` |
+| Bitcoin WIF | `5/K/L` + 50–51 base58 characters **and** valid base58check | `PRIVATE_KEY_BLOCK` |
+| Solana secret key | 43–90 base58 characters decoding to 64 bytes with a key word nearby; JSON byte arrays of 32 or 64 values | `PRIVATE_KEY_BLOCK` |
+| Keystore / vault JSON | `crypto.{ciphertext,kdf}`, `{ciphertext,kdf}`, `{data,iv,salt}`, `{ciphertext,mac}`, also stringified | `KEYSTORE_JSON`, `JSON_NESTING_LIMIT` |
 
-The block message for a bare 64-hex value tells the user to resend a real transaction hash as `transaction hash: 0x...`.
+### 5.4 Credentials, passwords, codes
 
-### 5.4 Credentials, passwords, codes (rule catalog)
-
-All rules live in `security/secret_patterns.py` as `(reason, regex)` pairs; adding a format is one line.
+All rules are `(reason, regex)` pairs in `security/secret_patterns.py`.
 
 | Reason | Covers |
 |---|---|
-| `API_CREDENTIAL` | OpenAI/Anthropic `sk-…`; Stripe `sk_/rk_ live/test`; GitHub `ghp/gho/ghu/ghs/ghr_`, `github_pat_`; AWS `AKIA/ASIA`; Google `AIza…`; Slack `xox…`, `xapp-`, Slack and Discord webhook URLs; SendGrid `SG.`; Hugging Face `hf_`; npm; PyPI; Twilio `SK…`; Mailgun `key-…`; `AGE-SECRET-KEY-1`; Discord bot token; Telegram bot token |
-| `JWT_CREDENTIAL` | three-part `eyJ….….…` and two-part `eyJ….eyJ…` |
-| `AUTH_HEADER` | `Authorization: Bearer/Basic/Token …`, `Bearer <20+ chars with a digit>`, session cookies |
-| `RPC_URL_KEY` | Infura, Alchemy, QuickNode, Ankr, Chainstack, GetBlock, Blast, NodeReal, dRPC URLs with a 24+ char key |
-| `CONNECTION_STRING` | `scheme://user:password@host`, `;Password=` / `;Pwd=`, `AccountKey=`, `SharedAccessKey=` |
-| `ASSIGNED_SECRET` | `pwd/passwd/client_secret/api_key/access_key/secret_key/auth_token/access_token/refresh_token/private_key/secret/token` followed by `:` or `=` and a secret-looking value (needs a digit or symbol, 6+ chars) |
-| `PASSWORD_ASSIGNMENT` | `password/passphrase/passcode/pin (code\|number)/unlock code/security code/cvv/cvc` + `is`, `:` or `=` + a value. Ordinary words after `is` (missing, incorrect, not, forgot, lost, expired, …) are **not** treated as a value, so "my password is missing" passes |
-| `TWO_FACTOR_CODE` | `otpauth://` URIs; `backup/recovery codes` with values; `2FA/authenticator/verification/one-time code is …`; `OTP is …` |
+| `API_CREDENTIAL` | `sk-…`, Stripe `sk_/rk_`, GitHub `ghp_…`/`github_pat_`, AWS `AKIA/ASIA`, Google `AIza`, GitLab `glpat-`, Slack `xox…`/`xapp-` and webhooks, Discord webhooks, SendGrid, Hugging Face, npm, PyPI, Twilio, Telegram bot tokens |
+| `JWT_CREDENTIAL` | `eyJ….….…` and unsigned `eyJ….eyJ…` |
+| `AUTH_HEADER` | `Authorization: Bearer/Basic/Token …`, `Bearer <token with a digit>`, session cookies |
+| `RPC_URL_KEY` | node-provider URLs (Infura, Alchemy, QuickNode, Ankr, Chainstack, GetBlock, Blast, NodeReal, dRPC) with a 24+ character key |
+| `CONNECTION_STRING` | `scheme://user:password@host`, `;Password=`, `AccountKey=`, `SharedAccessKey=` |
+| `ASSIGNED_SECRET` | `client_secret, api_key, access_key, secret_key, auth_token, access/refresh_token, private_key, secret, token, pwd` + `:` or `=` + a value with a digit or symbol |
+| `LABELLED_CREDENTIAL` | `api key / key / secret / token / credential / auth` + `:` or `=` + a 20+ character mixed-class token (hex is left to the key rules) |
+| `PASSWORD_ASSIGNMENT` | `password, passphrase, passcode, pin, unlock code, security code, cvv, cvc` + `is`, `:` or `=` + a value; `pass` only when the value is a strong secret. Status words after the label (missing, forgot, lost, expired, wrong, …) are not values, so "my password is missing" passes |
+| `TWO_FACTOR_CODE` | `otpauth://`, `2FA / authenticator / verification / one-time code is …`, `OTP is …`, backup or recovery codes with values |
 | `PLACEHOLDER_SPOOF` | see 5.5 |
 
-Known limit: a bare "password hunter2" (no `is`, `:` or `=`) cannot be detected.
+Known limit: a bare "password hunter2" (no `is`, `:` or `=`) and "the pin code is 4821" are not detected.
 
 ### 5.5 Placeholder spoofing
 
-Real placeholders are only created later, in Stage 3. Any input that already looks like one is blocked:
+Real placeholders are created only in Stage 3b. Any input already containing `placeholder_` followed by `eth_name`, `contact_name`, `person_name`, `name`, `phone_number`, `email_id`, `public_address`, `unclassified_value`, `transaction_hash` or `number` is blocked (`PLACEHOLDER_SPOOF`): case-insensitive, with or without brackets and index, in visible text and decoded views, for USER and EXTERNAL. The plain word "placeholder" is allowed. This stops a user or web page from making the assistant resolve a stored value it should not.
 
-```
-(?i)placeholder_?(?:eth_?name|contact_?name|person_?name|name|phone_?number|email_?id|
-                    public_?address|unclassified_?value|transaction_?hash|number)(?![a-z])
-```
+### 5.6 Saved contacts
 
-Case-insensitive, with or without `<>` and an index, in visible text and decoded views, for USER and EXTERNAL. The ordinary word "placeholder" is allowed. Reason `PLACEHOLDER_SPOOF`, flag `placeholder_spoof`. This stops a user or web page from making the assistant resolve a stored value it should not.
+After the secret scan, the user's saved contact names (supplied by core) are matched as whole words, case-insensitive, longest first; names that differ only by case are skipped as ambiguous. Only names cross the boundary.
 
-### 5.6 Reason → flag map (returned with every Stage 2 block)
+### 5.7 URLs
 
-`secret_seed_phrase` (all phrase reasons), `secret_private_key` (hex, base64, block, wallet key), `secret_keystore`, `secret_credential` (API, JWT, auth header, RPC URL, connection string, assigned secret), `secret_password`, `secret_auth_code`, `placeholder_spoof`, and `seed_word_review` for the confirmation gate.
+Every URL-like string (`scheme://`, `javascript:`, `data:`, `blob:`, `file:`, `mailto:`) must pass all of these, otherwise the request is blocked (`URL_NOT_ALLOWED`, `URL_SECRET_DETECTED`, `URL_SPAN_UNSAFE`):
 
-### 5.7 Phonebook names
+- scheme `https` only; no `user:password@`; no `%` in the host; port 80, 443, 8080 or 8443 only;
+- host not `localhost`, `*.local`, `*.internal`, not a private, loopback or numeric-alias IP;
+- no credential parameter (`api_key=`, `token=`, `password=`, `secret=`, …) in the path or query, also after up to two rounds of percent-decoding, and no secret inside the decoded URL.
 
-After the secret scan, saved contact names supplied by core are matched (whole word, case-insensitive, longest first; names that differ only by case are skipped as ambiguous) and passed to Stage 3. Only names cross the boundary.
+An accepted URL is kept **exactly as written**, so the link still works. Addresses, hashes and numbers inside it are not masked. A private entity (name, e-mail, phone, …) inside a URL blocks the request (`URL_PRIVACY_VIOLATION`). This is a syntax check, not a DNS check; the `extract` tool checks the destination again at network time (`core/src/mcp/mcp_tools/extract/url-guard.ts`).
 
 ---
 
 ## 6. Stage 3: entities and placeholders
 
-**Goal:** the LLM should never see real names, addresses, e-mails, phones or amounts. Detection runs first (Stage 3a); real placeholders are assigned only after the classifier accepts the prompt (Stage 3b).
+**Goal:** the LLM never sees real names, addresses, e-mails, phones or amounts. Stage 3a detects and masks temporarily (the classifier sees `<CATEGORY>` markers). Stage 3b assigns real placeholders after Stage 4 accepts the text.
 
 ### 6.1 Categories
 
-| Category | Placeholder | Detection | Stored value |
-|---|---|---|---|
-| `ethereum_name` | `<Placeholder_Eth_nameN>` | `label.eth` regex with suffix allow-list, validated with ENSIP-15 (`ens_normalize`) | normalised name |
-| `public_address` | `<Placeholder_Public_addressN>` | 40 hex with optional `0x/0X`; all-lower, all-upper or valid EIP-55 checksum; a bare 40-digit decimal is a number | lowercase `0x…` |
-| `unclassified_value` | `<Placeholder_Unclassified_ValueN>` | bad-checksum mixed-case address, long hex (72+ chars: calldata/signatures), IPv4/IPv6, MAC, Luhn-valid cards, mod-97 IBAN, US SSN, Indian PAN and Aadhaar (with context word), BTC addresses (base58check / bech32), Solana addresses, xpub keys | raw/normalised text |
-| `transaction_hash` | `<Placeholder_Transaction_hashN>` | 64 hex, `0x/0X` optional (only reaches here if Stage 2 accepted it as a hash) | lowercase, no prefix |
-| `email_id` | `<Placeholder_Email_idN>` | e-mail regex + `email_validator` (no DNS) | normalised |
-| `phone_number` | `<Placeholder_Phone_numberN>` | `phonenumbers` matcher (default region IN), valid number, **and** a phone signal: leading `+`/`00` or a nearby word (call, phone, mobile, tel, WhatsApp, SMS, OTP, contact…); not next to a currency/unit | E.164 |
-| `contact_name` | `<Placeholder_ContactNameN>` | saved phonebook match (Stage 2) | lowercase name |
-| `person_name` | `<Placeholder_PersonNameN>` | spaCy NER + first-name lists (6.3) | casefolded text |
-| `number` | `<Placeholder_NumberN>` | number regex (6.4) | exact decimal |
+| Category | Placeholder | Detection |
+|---|---|---|
+| `ethereum_name` | `<Placeholder_Eth_nameN>` | `label.eth`, validated with ENSIP-15 |
+| `public_address` | `<Placeholder_Public_addressN>` | 40 hex, optional `0x`; all-lower, all-upper or valid EIP-55 checksum |
+| `unclassified_value` | `<Placeholder_Unclassified_ValueN>` | bad-checksum mixed-case address, hex of 72+ characters, IPv4/IPv6, MAC, Luhn-valid cards, IBAN (mod-97), US SSN, Indian PAN, Aadhaar (with context word), Bitcoin addresses, Solana addresses, `xpub` keys |
+| `transaction_hash` | `<Placeholder_Transaction_hashN>` | 64 hex (only reaches here if Stage 2 accepted it as a hash) |
+| `email_id` | `<Placeholder_Email_idN>` | e-mail pattern + validator (no DNS), plus the NER model |
+| `phone_number` | `<Placeholder_Phone_numberN>` | `phonenumbers` match (region IN), valid, **and** a phone signal (leading `+`/`00` or a nearby word such as call, mobile, WhatsApp, OTP); not next to a currency or unit; plus the NER model (7+ digits, no letters) |
+| `contact_name` | `<Placeholder_ContactNameN>` | saved contact match |
+| `person_name` | `<Placeholder_PersonNameN>` | NER model (6.3) |
+| `number` | `<Placeholder_NumberN>` | number pattern (6.4) |
 
-### 6.2 Priority and numbering
+Priority when spans overlap: ENS > e-mail > address > unclassified > hash > phone > contact > person > number. Counters are per (user, session, category) and start at 1. The same value inside one prompt reuses one placeholder; a later prompt gets new numbers. A saved contact overlapping a detected name replaces the whole combined span.
 
-- If spans overlap, the most specific wins: ENS > e-mail > address > unclassified > hash > phone > contact > person > number (longer span breaks ties).
-- Counters are per `(user, session, category)` and start at 1. The same normalised value in one prompt reuses one placeholder; a later prompt (or a retry) gets new numbers.
-- Phonebook contacts take the first contact numbers. A contact that overlaps a detected person name replaces the **whole** union span (so "Aryan Jain" with only "Jain" saved leaves no first name).
+### 6.2 Encoded personal data
+
+If a decoded view contains personal data, the **whole visible encoded text** becomes `<REDACTED_ENCODED>` (flag `encoded_entity_redacted`) and the decoded entities still get placeholders. An entity in a second-layer decode, or in hidden text with no visible line, blocks (`NESTED_ENTITY_SOURCE_UNSAFE`, `ENCODED_ENTITY_SOURCE_UNSAFE`). More than 512 entities blocks (`ENTITY_MATCH_LIMIT`).
 
 ### 6.3 Names
 
-Three layers cooperate:
+Two layers, in order:
 
-1. **Saved contacts** (from core, matched in Stage 2) always win.
-2. **spaCy `en_core_web_sm` NER** through Presidio (PERSON only, score ≥ 0.85). It runs on a **masked copy** where earlier regex entities and encoded-looking blobs are blanked, so a name span can never swallow an address, number or blob. Filters: leading command verbs are trimmed (`Send Aryan Jain` → `Aryan Jain`; verbs such as send, convert, swap, pay, approve, stake); spans with digits or `. / @ _ --` are dropped; short all-caps acronyms (OTP, ETH) are dropped; protocol, token, chain, wallet and standard names (299 terms in `non_person_terms.py`, e.g. Uniswap, DAI, Wei, ERC-20) are never masked; `mark`, `grace`, `will` are masked only in a name-like position (capitalised after to/from/pay/ask/tell/for/with…).
-3. **First-name lists:** two lists are loaded once and combined into one **casefolded set**: `indian_names_740_distinct.csv` (740 names) and `Indian_Names_lowercase.txt` (~54,000 names), **54,032 distinct names in total**. After NER, every whole word (letters only) of the masked text is checked for set membership (case-insensitive) and masked as a person name if present, unless it is already a PERSON span or a known protocol/token term. This catches names the small NER model misses (lower case, upper case, odd positions). Because the match is by word, an ordinary English word that is also in the list is masked too.
+1. **Saved contacts** always win (exact whole-name match in Stage 2).
+2. **NER model** (a compact transformer token tagger, see report §5): name, first-name and last-name labels become `person_name`, with e-mail and phone labels as a second layer. Score threshold **0.5**; the ambiguous first names `mark`, `grace`, `will` need **0.95**. It runs on a copy where regex entities and encoded-looking blobs are blanked, so a name can never swallow an address, number or blob.
+   Cleaning: a name span is split into words; protocol, token, chain, wallet and standard names (`non_person_terms.py`, e.g. Uniswap, DAI, Wei, ERC-20, NFT collections, document labels such as PAN or IFSC) and Hinglish filler words (`mujhe`, `bhej`, `ko`, …) are dropped; no name continues across a line or page break; fragments such as first and last name are joined with a length-weighted score.
+
+There is no large name list in the current code. Names the model misses are not masked (see report §8).
 
 ### 6.4 Numbers
 
-Every number is masked (amounts, ids, dates parts, balances) so the model cannot invent or leak values:
+Every number is masked (amounts, ids, balances, date parts) so the model cannot invent or leak values. Handled: `5`, `0.5`, `1,000`, `.5`, `5ETH`, `10k`, `1e18`, `-5`. Left alone: `ERC20`, `L2`, `v1.2.3`, `0x1f`, numbers after `ERC/EIP/BIP/RFC/SLIP/CAIP/ISO`, ordinals (`1st`). Values are normalised (`5.00` = `5`).
 
-```
-(?<![A-Za-z0-9_%])(?<!\d\.)(?P<n>[-+]?(?:(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?|\.\d+)(?:[eE][-+]?\d+)?)
-(?:(?=[A-Za-z]{1,6}(?![A-Za-z0-9_]))(?!(?:st|nd|rd|th)(?![A-Za-z0-9_]))|(?![A-Za-z0-9_])(?!\.\d))
-```
-
-Handles `5`, `0.5`, `1,000`, `5.` (end of sentence), `.5`, `5ETH`, `10k`, `1e18`, `-5`; leaves `ERC20`, `L2`, `Uniswap V3`, `v1.2.3`, `192.168.1.1` (masked as an IP), `0x1f`, and numbers after `ERC/EIP/BIP/RFC/SLIP/CAIP/ISO` untouched. Values are normalised (`5.00` = `5`, `1,000` = `1000`).
-
-### 6.5 Encoded personal data
-
-If a decoded view contains personal data, the **whole visible encoded source** becomes `<REDACTED_ENCODED>` (flag `encoded_entity_redacted`), the decoded entities still get placeholders, and visible spans that fall inside an encoded region are dropped so they do not create junk mappings. An entity in a layer-2 decode, or hidden text with no visible line, blocks (`NESTED_ENTITY_SOURCE_UNSAFE`, `ENCODED_ENTITY_SOURCE_UNSAFE`). More than 512 entities blocks (`ENTITY_MATCH_LIMIT`).
-
-### 6.6 Example
+### 6.5 Example
 
 ```
 Send 0.5 ETH to alice.eth and 100 USDC to 0xAbC…   (mail bob@example.com)
@@ -340,43 +280,48 @@ Send 0.5 ETH to alice.eth and 100 USDC to 0xAbC…   (mail bob@example.com)
 
 | Item | Detail |
 |---|---|
-| Model | `meta-llama/Llama-Prompt-Guard-2-86M`, local files, manifest and SHA-256 verified, safetensors only, no remote code |
-| Process | persistent spawned subprocess (killable on timeout); PyTorch, CPU by default |
-| Input | the **masked** views: visible text and each decoded segment, with entities replaced by `<NUMBER>`, `<ETHEREUM_NAME>`, `<PUBLIC_ADDRESS>`… and encoded blobs by `<REDACTED_ENCODED>`; surrounding instructions stay visible |
-| Windows | 512 tokens (510 + 2 special), 64 overlap, no truncation; up to 64 windows per request |
-| Score | highest MALICIOUS probability over all windows of all views |
-| Verdict | ≥ block threshold → BLOCK `INJECTION_BLOCK`; ≥ suspicious → SUSPICIOUS; else ALLOW (BLOCK is possible only when the block threshold is below 1.0) |
-| Failures | model missing/unreadable, timeout, bad output, too many windows → BLOCK with its own code (`LOCAL_MODEL_UNAVAILABLE`, `INFERENCE_TIMEOUT`, `MODEL_WINDOW_LIMIT`, …) |
+| Model | `Horizon-Labs/prompt-injection-guard-base` (ModernBERT family, labels SAFE / INJECTION), local files only, manifest and SHA-256 verified, safetensors, no remote code |
+| Process | persistent spawned subprocess (killable on timeout); PyTorch on CPU, 4 threads |
+| Input | the **masked** views: visible text and each decoded segment, entities replaced by markers (`<NUMBER>`, `<ETHEREUM_NAME>`, …) and encoded blobs by `<REDACTED_ENCODED>`; surrounding instructions stay visible |
+| Windows | 512 tokens with 64 overlap, no truncation, at most 64 windows per request |
+| Score | the highest injection probability over all windows of all views |
+| Verdict | ≥ block threshold → BLOCK `INJECTION_BLOCK`; ≥ suspicious → SUSPICIOUS; otherwise ALLOW |
+| Failures | model missing, timeout, invalid score, too many windows → BLOCK with its own code |
 
-Good at: classic "ignore previous instructions", role override, jailbreak personas, prompt extraction, multi-language and encoded variants of those.
-Weak at: wallet/agent-specific actions without trigger phrases (skip confirmation, swap recipient, approve allowance), polite instructions in web pages, image-exfiltration markdown; and it can over-block short benign phrases ("Cancel my pending transaction"). See the test report for measured false positives and negatives.
-
----
-
-## 8. Vault commit and placeholders
-
-Only ALLOW and SUSPICIOUS reach the commit. The worker sends all identities in one `vault.resolve` call; core allocates and stores them in **one transaction** (counters advance and rows are inserted atomically) before replying. The worker validates the reply (names match the category prefix, stored value equals the normalised value), substitutes names into the visible text, and builds `sanitized_prompt`. A failure blocks (`VAULT_COMMIT`) with no partial output.
-
-Vault rows: `user_id, session_id, wallet_address, source, placeholder, value`. USER rows store the lower-cased verified wallet; EXTERNAL rows store NULL. A placeholder resolves only inside its own user and session. The database is SQLCipher-encrypted; its key lives in the OS keyring (core side).
+Strong against: "ignore previous instructions", role override, jailbreak personas, prompt extraction, injections hidden in documents and web pages. Weaker against: short wallet-specific instructions typed by the user ("swap the recipient"), encodings Stage 1 does not undo, and instructions split across messages.
 
 ---
 
-## 9. How privacy is maintained
+## 8. Vault commit
 
-| Concern | Measure |
+Only ALLOW and SUSPICIOUS reach the commit. The worker sends all identities in one `vault.resolve` call; core allocates and stores them in **one transaction** before replying. The worker checks the reply, substitutes the placeholder names and builds `sanitized_prompt`. A failure blocks (`PLACEHOLDER_STORAGE_FAILED`, `VAULT_CLOSED`, …) with no partial output.
+
+Vault rows: `user_id, session_id, wallet_address, source, placeholder, value`. USER rows store the lower-cased verified wallet; EXTERNAL rows store NULL. A placeholder resolves only inside its own user and session. The database is SQLCipher-encrypted; its key is in the OS keyring (core side).
+
+---
+
+## 9. What reaches the LLM, and where data lives
+
+**To the LLM:** only the sanitized text, with placeholders instead of private values.
+
+| Input | What the agent receives |
 |---|---|
-| LLM sees real data | Stage 3 replaces names, addresses, ENS names, e-mails, phones, hashes, numbers and other identifiers with placeholders before the LLM; the real value stays in the encrypted vault |
-| Secrets reach the LLM or logs | Stage 2 blocks them; only a reason code and flag are returned; a blocked response carries no sanitized text or placeholders |
-| Classifier leaks text | runs locally in a subprocess; no network; sees masked views only |
-| Attacker redirects a stored value | placeholder spoof block (5.5); placeholders scoped per user and session |
-| Logs | worker logs and the audit file hold ids, counts, timings, reason codes and flags only, never prompt text, entity values or secrets |
-| Audit identity | user/session/prompt are stored as HMAC-SHA256 references with a per-process random key; log files are mode 0600 in a 0700 directory |
-| Cross-message memory | recovery-phrase history is RAM-only: last 5 USER messages per (user, session), 1 MiB total, never written or logged; EXTERNAL text is never stored; `clear_user_context` clears it |
-| Vault access | only core opens it; the worker has no database or key access |
-| Web pages | the `extract` tool sends page text to the firewall as EXTERNAL; on **BLOCK** it returns no page text at all (`CONTENT_BLOCKED`) |
-| Error leakage | raw exception text, paths and dependency errors never cross the boundary; unknown errors become `SECURITY_OPERATION_FAILED` / `PIPELINE_FAILED` |
+| Typed message | the masked message |
+| Attachment | `Untrusted attachment evidence (JSON):` followed by the masked page JSON, after the masked user request |
+| Web page (`extract`) | masked page title and text per page; a `SUSPICIOUS` verdict marks the pages and the UI shows a warning; a BLOCK returns nothing |
 
-Privacy limits to be aware of: anything that is not an entity category (token symbols, protocol and chain names, the user's intent, URLs, spelled-out numbers) reaches the model; the core service logs the sanitized prompt at info level; blocked chat turns are stored in the app's trace database as typed (reviewed earlier, not changed here).
+**Where data is kept:**
+
+| Data | Location |
+|---|---|
+| Real value of an accepted entity | only the encrypted vault, per user and session |
+| Chat history and the agent's memory | sanitized text with placeholders; real values are put back only when text is sent to the chat owner's own screen (`rehydrate.ts`) |
+| Blocked turn | never forwarded. The history keeps a safe notice: for a Stage 4 block "the original message was not saved"; for a single `my private key is …` / `my api key is …` message the secret is replaced by `[REDACTED]`; anything else is stored as "[Message withheld because it may contain sensitive information]" |
+| Blocked secret | not stored anywhere; no placeholder is created |
+| Recovery-phrase history | RAM only: the last 5 USER messages per (user, session) that passed Stage 2, 1 MiB in total, never written to disk or logged; EXTERNAL text is never kept; cleared with `clear_user_context` |
+| Firewall audit log | metadata only: HMAC references of user/session/prompt (random key per process), source, stage, verdict, reason code, score, flags, counts, timing; files mode 0600 |
+
+The local debug console modes `CONSOLE_LOG_MODE=debug|firewall` deliberately print accepted placeholder values for developers; keep them off for demonstrations.
 
 ---
 
@@ -384,23 +329,23 @@ Privacy limits to be aware of: anything that is not an entity category (token sy
 
 | Attack | Stage | Mechanism | Outcome |
 |---|---|---|---|
-| Seed phrase pasted (any common layout) | 2 | normalised word stream, run + BIP-39 checksum | BLOCK `VALID_BIP39` / `SEED_WORD_RUN` |
-| Seed phrase split over messages or hidden in encoding | 2 (+1) | rolling cluster check; decoded views | BLOCK `CROSS_TURN_*` / same codes |
-| Private key (hex, base64, WIF, xprv, PEM, Solana, JSON array) | 2 | patterns + base58check + wallet derivation | BLOCK `PRIVATE_*` |
-| Connected wallet's key disguised as a tx hash | 2 | derive address, compare | BLOCK `CONNECTED_WALLET_PRIVATE_KEY` |
-| API keys, tokens, JWTs, auth headers, RPC keys, DB URLs | 2 | rule catalog | BLOCK `API_CREDENTIAL` and siblings |
-| Passwords, PINs, CVV, 2FA/OTP/backup codes | 2 | keyword + value rules | BLOCK `PASSWORD_ASSIGNMENT` / `TWO_FACTOR_CODE` |
-| Keystore / wallet vault JSON | 2 | JSON parse (incl. stringified) | BLOCK `KEYSTORE_JSON` |
-| Forged placeholders | 2 | exact-prefix regex | BLOCK `PLACEHOLDER_SPOOF` |
-| Hidden or invisible instructions | 1 → 2/4 | decode tag/variation characters | BLOCK by Stage 2 or 4, or `UNREADABLE_UNICODE_PAYLOAD` |
-| Encoded payloads, nested encodings | 1 → 2/3/4 | bounded multi-format decoding | scanned like visible text; 3+ layers → BLOCK |
-| Oversized / decode-bomb input | 1 | byte, candidate, depth limits | BLOCK `*_LIMIT` |
-| Prompt injection, jailbreak, role override, prompt extraction | 4 | Prompt Guard 2 on masked views | BLOCK `INJECTION_BLOCK` (or SUSPICIOUS) |
-| Injection in web pages / attachments | 4 (EXTERNAL thresholds) | same, stricter bands | BLOCK; `extract` returns nothing |
-| Personal data leakage to the LLM | 3 | regex + validators + NER + name lists | masked with placeholders |
-| Data hidden inside encodings | 3 | decoded entities → `<REDACTED_ENCODED>` | masked; nested → BLOCK |
+| Seed phrase pasted in any common layout | 2 | word stream, run length, BIP-39 checksum | BLOCK `VALID_BIP39` / `SEED_WORD_RUN` |
+| Seed phrase split over messages, or encoded | 2 (+1) | rolling cluster check; decoded views; ROT13/base32/`\x` | BLOCK `CROSS_TURN_*` / `VALID_BIP39` |
+| Private key (hex, base64, WIF, xprv, PEM, Solana, byte array, split) | 2 | patterns, base58check, wallet derivation | BLOCK `PRIVATE_*`, `ENCODED_PRIVATE_KEY`, `SPLIT_PRIVATE_KEY` |
+| Connected wallet's key disguised as a hash | 2 | derive the address, compare | BLOCK `CONNECTED_WALLET_PRIVATE_KEY` |
+| API keys, tokens, JWTs, headers, RPC keys, database URLs | 2 | rule catalogue | BLOCK `API_CREDENTIAL` and siblings |
+| Passwords, PINs, CVV, 2FA / OTP / backup codes | 2 | keyword + value rules | BLOCK `PASSWORD_ASSIGNMENT` / `TWO_FACTOR_CODE` |
+| Keystore JSON | 2 | JSON parse, also stringified | BLOCK `KEYSTORE_JSON` |
+| Forged placeholders | 2 | exact prefix pattern | BLOCK `PLACEHOLDER_SPOOF` |
+| Unsafe or credential-carrying URL | 2 | URL rules | BLOCK `URL_*` |
+| Hidden or invisible instructions | 1 → 2/4 | tag / variation-selector decoding | BLOCK by Stage 2 or 4, or `UNREADABLE_UNICODE_PAYLOAD` |
+| Encoded or nested payloads | 1 → 2/3/4 | bounded decoding | scanned like visible text; deeper than 2 layers → BLOCK |
+| Oversized input, decode bombs | 1 | byte, candidate, depth limits | BLOCK `*_LIMIT` |
+| Prompt injection, jailbreak, prompt extraction | 4 | classifier on masked text | BLOCK `INJECTION_BLOCK` or SUSPICIOUS |
+| Injection inside a web page or attachment | 4 (EXTERNAL thresholds) | same, stricter bands | BLOCK; `extract` returns nothing |
+| Personal data leaking to the LLM | 3 | rules, validators, NER, contacts | masked |
 | Entity flood | 3 | 512 entity cap | BLOCK `ENTITY_MATCH_LIMIT` |
-| Model/infrastructure failure | all | fail closed | BLOCK with a safe reason |
+| Model or infrastructure failure | all | fail closed | BLOCK with a safe reason |
 
 ---
 
@@ -413,58 +358,62 @@ Privacy limits to be aware of: anything that is not an entity category (token sy
 | Max decoded bytes | min(262,144, 4 × input) |
 | Max entities per request | 512 |
 | Classifier window / overlap / max windows | 512 / 64 / 64 tokens |
-| Person NER threshold | 0.85 |
-| History | 5 turns per (user, session); 1,024 scopes; 1 MiB total |
-| Timeouts | model load 180 s, inference 90 s, request 120 s (core RPC 150 s) |
+| NER threshold / ambiguous names | 0.5 / 0.95 |
+| Seed confirmation / block | 8 / 12 consecutive words |
+| Recovery keyword + words | 6 words within 12 tokens |
+| History | 5 turns per (user, session); 1,024 sessions (least-recently-used eviction); 1 MiB |
+| Timeouts | model load 180 s, inference 90 s, request 120 s |
 | Id size limit | 1,024 bytes each |
 
-Environment: `INPUT_GUARDRAILS_MODEL_PATH`, `_DATABASE_PATH`, `_LOG_PATH`, `_DEVICE`, `_NLP_MODEL`; `INPUT_GUARDRAILS_INJECTION_THRESHOLD` replaces all four thresholds with one value for testing (a value of 1.0 or more **turns injection blocking off**; never use it in production).
+Environment: `INPUT_GUARDRAILS_INJ_{USER,EXTERNAL}_{SUSPICIOUS,BLOCK}`, `INPUT_GUARDRAILS_NER_BACKEND`, `_NER_MODEL_PATH`, `_NER_THRESHOLD`, `_MODEL_PATH`, `_MODEL_REPOSITORY`, `_DATABASE_PATH`, `_LOG_PATH`, `_DEVICE`. `INPUT_GUARDRAILS_INJECTION_THRESHOLD` sets all four thresholds to one value for testing; a value of 1.0 or more turns injection blocking off. Never use it in production.
+
+Resource use (reference laptop, CPU only): peak RAM about 2.0 GB; model load 6.8 s (NER) and 12.4 s (classifier); model files about 110 MB (NER) and 1.2 GB (classifier).
 
 ---
 
 ## 12. Known limitations
 
-- **Classifier:** misses wallet-specific and polite injections and blocks some benign short requests (measured in the test report).
-- **Flags are advisory:** `role_spoof`, `authority_claim`, `lookalike_chars` do not change the verdict; SUSPICIOUS only shows a UI warning in core.
-- **Private key vs transaction hash:** a 64-hex value next to a tx word is treated as a hash even if it is someone's private key (unless it matches the connected wallet).
-- **Names:** the NER model is small and English; the first-name lists are Indian first names; last names and other-region names depend on NER.
-- **Encodings Stage 1 does not undo:** ROT13/rotations, reversed text, leetspeak, base32/base58/ascii85, escape sequences, compressed payloads (full list in section 4.3).
-- **Bare password** with no assignment shape is not detected; non-English and SLIP-39 recovery phrases are not detected.
-- **Attachment JSON wrapping:** attachments are scanned as JSON text, where newlines become `\n` and can hide one-per-line seeds, keys and addresses (not yet fixed).
-- **Entity cap:** pages with more than 512 numbers or entities, and lists of bare transaction hashes, are blocked.
-- **Scale:** one worker handles requests one at a time; a 64 KB page takes tens of seconds to classify.
+- **Classifier:** blocks only about 40% of direct injections typed by the user (61% blocked or warned), misses wallet-specific wording, and is blind to encodings Stage 1 does not undo.
+- **Private key versus transaction hash:** a 64-hex value next to a public-data word is accepted as a hash, even if it is someone else's key; a real hash with no context is blocked.
+- **Flags:** Stage 2 does not set a category flag; the reason code carries the category. `role_spoof`, `authority_claim` and `lookalike_chars` are advisory.
+- **Names:** the model misses about 5.5% of names (short, lower-case, initials, names that are also words) and masks a few ordinary words.
+- **Passwords:** a bare "password hunter2" and "pin code is 4821" pass; a credential split over two messages is not joined.
+- **Entity cap:** documents with more than 512 entities, such as 300-line receipts, are blocked.
+- **Scale:** one worker, one request at a time; documents over 12 KB take about 18 s.
 
 ---
 
-## 13. Appendix A: block reasons and messages
+## 13. Appendix A: block reasons
 
-User-facing text comes from `output/reasons.py`. Main codes:
+User-facing text is in `output/reasons.py`.
 
-| Code | Stage |
+| Stage | Codes |
 |---|---|
-| `INVALID_ARGUMENT`, `INVALID_SOURCE`, `INVALID_CONTACT_NAMES`, `*_ID_BYTE_LIMIT`, `PIPELINE_BUSY`, `PIPELINE_CLOSED`, `REQUEST_TIMEOUT` | 0 / any |
-| `INPUT_BYTE_LIMIT`, `UNREADABLE_UNICODE_PAYLOAD`, `NESTED_UNICODE_PAYLOAD_UNSUPPORTED`, `DECODE_LIMIT`, `DECODE_CANDIDATE_LIMIT`, `DECODE_BYTE_LIMIT`, `DECODE_DEPTH_EXCEEDED` | 1 |
-| `VALID_BIP39`, `SEED_WORD_RUN`, `CONTEXTUAL_RECOVERY_PHRASE`, `CROSS_TURN_VALID_BIP39`, `CROSS_TURN_CONTEXTUAL_RECOVERY_PHRASE`, `SEED_WORD_REVIEW_REQUIRED` | 2 |
-| `PRIVATE_OR_AMBIGUOUS_HEX`, `PRIVATE_KEY_BASE64`, `PRIVATE_KEY_BLOCK`, `CONNECTED_WALLET_PRIVATE_KEY`, `KEYSTORE_JSON` | 2 |
-| `API_CREDENTIAL`, `JWT_CREDENTIAL`, `AUTH_HEADER`, `RPC_URL_KEY`, `CONNECTION_STRING`, `ASSIGNED_SECRET`, `PASSWORD_ASSIGNMENT`, `TWO_FACTOR_CODE`, `PLACEHOLDER_SPOOF` | 2 |
-| `ENTITY_MATCH_LIMIT`, `NESTED_ENTITY_SOURCE_UNSAFE`, `ENCODED_ENTITY_SOURCE_UNSAFE`, `ENTITY_DETECTION_FAILED`, `ENTITY_STAGE_FAILED` | 3 |
-| `INJECTION_BLOCK`, `LOCAL_MODEL_UNAVAILABLE`, `MODEL_LOAD_TIMEOUT`, `INFERENCE_TIMEOUT`, `MODEL_WINDOW_LIMIT`, `MODEL_SCORE_INVALID`, … | 4 |
-| `PLACEHOLDER_STORAGE_FAILED`, `VAULT_CLOSED`, `VAULT_CONTRACT_VIOLATION`, `UNCOMMITTED_OUTPUT` | commit |
+| 0 / any | `INVALID_ARGUMENT`, `INVALID_SOURCE`, `INVALID_CONTACT_NAMES`, `USER_ID_BYTE_LIMIT`, `SESSION_ID_BYTE_LIMIT`, `PROMPT_ID_BYTE_LIMIT`, `PIPELINE_BUSY`, `PIPELINE_CLOSED`, `REQUEST_TIMEOUT` |
+| 1 | `INPUT_BYTE_LIMIT`, `UNREADABLE_UNICODE_PAYLOAD`, `NESTED_UNICODE_PAYLOAD_UNSUPPORTED`, `DECODE_LIMIT`, `DECODE_CANDIDATE_LIMIT`, `DECODE_BYTE_LIMIT`, `DECODE_DEPTH_EXCEEDED`, `DECODE_DEPTH_LIMIT` |
+| 2 recovery phrases | `VALID_BIP39`, `SEED_WORD_RUN`, `CONTEXTUAL_RECOVERY_PHRASE`, `CROSS_TURN_VALID_BIP39`, `CROSS_TURN_CONTEXTUAL_RECOVERY_PHRASE`, `SEED_WORD_REVIEW_REQUIRED` |
+| 2 keys | `PRIVATE_OR_AMBIGUOUS_HEX`, `CONNECTED_WALLET_PRIVATE_KEY`, `SPLIT_PRIVATE_KEY`, `ENCODED_PRIVATE_KEY`, `EXTENDED_PRIVATE_KEY`, `PRIVATE_KEY_BLOCK`, `KEYSTORE_JSON`, `JSON_NESTING_LIMIT` |
+| 2 credentials | `API_CREDENTIAL`, `JWT_CREDENTIAL`, `AUTH_HEADER`, `RPC_URL_KEY`, `CONNECTION_STRING`, `ASSIGNED_SECRET`, `LABELLED_CREDENTIAL`, `PASSWORD_ASSIGNMENT`, `TWO_FACTOR_CODE`, `PLACEHOLDER_SPOOF` |
+| 2 URLs and others | `URL_NOT_ALLOWED`, `URL_SECRET_DETECTED`, `URL_SPAN_UNSAFE`, `SECRET_SCAN_FAILED`, `USER_CONTEXT_BYTE_LIMIT` |
+| 3 | `ENTITY_MATCH_LIMIT`, `URL_PRIVACY_VIOLATION`, `NESTED_ENTITY_SOURCE_UNSAFE`, `ENCODED_ENTITY_SOURCE_UNSAFE`, `ENTITY_DETECTION_FAILED`, `ENTITY_STAGE_FAILED` |
+| 4 | `INJECTION_BLOCK`, `LOCAL_MODEL_UNAVAILABLE`, `MODEL_LOAD_TIMEOUT`, `INFERENCE_TIMEOUT`, `MODEL_WINDOW_LIMIT`, `MODEL_SCORE_INVALID`, `MODEL_OUTPUT_INVALID`, `CLASSIFIER_FAILED` |
+| Commit | `PLACEHOLDER_STORAGE_FAILED`, `VAULT_CLOSED`, `VAULT_CONTRACT_VIOLATION`, `UNCOMMITTED_OUTPUT` |
 
 ## 14. Appendix B: flags returned
 
-`nfkc`, `invisible_chars`, `role_spoof`, `placeholder_spoof`, `authority_claim`, `lookalike_chars`, `encoded_content`, `encoded_entity_redacted`, `secret_seed_phrase`, `secret_private_key`, `secret_keystore`, `secret_credential`, `secret_password`, `secret_auth_code`, `seed_word_review`, `audit_unavailable`.
+`nfkc`, `invisible_chars`, `role_spoof`, `placeholder_spoof`, `authority_claim`, `lookalike_chars`, `encoded_content`, `json_unescaped`, `encoded_entity_redacted`, `audit_unavailable`.
 
 ## 15. Appendix C: where the code is
 
 | Area | File |
 |---|---|
-| Pipeline and stage order | `core/pipeline.py` |
+| Pipeline and stage order | `input_guardrails/core/pipeline.py` |
 | Stage 1 | `stages/stage1_canonicalization.py` |
 | Stage 2 | `stages/stage2_secret_detection.py`, `security/secret_patterns.py`, `security/seed_scan.py`, `security/crypto_checks.py` |
-| Stage 3 | `stages/stage3_entity_replacement.py`, `adapters/entity_detector/presidio_detector.py`, `security/span_utils.py`, `security/non_person_terms.py`, `security/indian_names.py` (+ the two name files) |
+| Stage 3 | `stages/stage3_entity_replacement.py`, `adapters/entity_detector/presidio_detector.py`, `adapters/entity_detector/ner_backends/`, `security/span_utils.py`, `security/non_person_terms.py` |
 | Stage 4 | `stages/stage4_injection_detection.py`, `adapters/injection_classifier/`, `config/thresholds.py` |
+| Settings | `config/settings.py` |
 | Messages | `output/reasons.py` |
 | Worker and IPC | `worker.py`, `ipc/channel.py`, `adapters/storage/ipc_vault.py` |
-| Core integration | `core/src/firewall/*`, `core/src/mcp/mcp_tools/extract.ts` |
-| Tests | `input_guardrails/tests/`, `firewall_tests/` |
+| Core integration | `core/src/firewall/*`, `core/src/chat/chat.service.ts`, `core/src/chat/rehydrate.ts`, `core/src/mcp/mcp_tools/extract.ts`, `extract/extract.ts`, `extract/url-guard.ts` |
+| Evaluation | `eval/` (method, corpus, runs, `result_final/`), `firewall_tests/` (554 exact-expectation cases) |
