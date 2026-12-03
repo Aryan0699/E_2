@@ -307,6 +307,7 @@ export function ChatView({ chat, account, simulationPreview, ticketCard, reviewO
             {error && (
               <ErrorState
                 error={error}
+                {...(/Settings → API keys/.test(error) ? { action: { label: "Open API keys", onClick: () => setPage("Settings", "developer") } } : {})}
                 retry={() => {
                   setError("");
                   if (failed?.chatId === current) void send(failed.text, true, failed.files ?? [], failed.contract);

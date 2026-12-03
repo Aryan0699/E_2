@@ -66,6 +66,17 @@ export function toErrorResponse(error: unknown): ErrorResponse {
       issues: error.issues.map((issue) => ({ path: issue.path.join('.'), message: issue.message })),
     };
   }
+  // The agent's model-key errors (agents/openai-sdk runner-pool ModelKeyError): a user action, not a server fault.
+  // Matched by name + code so core does not import the agent package.
+  const keyError = error as { name?: unknown; code?: unknown } | null;
+  if (keyError?.name === 'ModelKeyError' && (keyError.code === 'MODEL_KEY_MISSING' || keyError.code === 'MODEL_KEY_REJECTED')) {
+    return {
+      status: keyError.code === 'MODEL_KEY_MISSING' ? 412 : 401, code: keyError.code,
+      message: keyError.code === 'MODEL_KEY_MISSING'
+        ? 'No model key is set up yet. Add your OpenAI (or compatible) key in Settings → API keys, then send your message again.'
+        : 'Your model key was rejected by the provider. Update it in Settings → API keys.',
+    };
+  }
   // body-parser errors (bad JSON, body too large) carry a safe status and `expose: true`.
   if (isExposedHttpError(error)) {
     return { status: error.status, code: error.type ?? 'BAD_REQUEST', message: error.message };

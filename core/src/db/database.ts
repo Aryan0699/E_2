@@ -14,6 +14,7 @@ import { getConfig, type AppConfig } from '../config/env.js';
 import {
   OsKeyringKeyProvider,
   SqlCipherConnector,
+  keyProviderFor,
   keyringAccountForPath,
   legacyKeyringAccountForPath,
   type KeyProvider,
@@ -27,6 +28,7 @@ import { reconcileLegacyPolicyMigration28 } from './migrations/reconcile-legacy-
 import { reconcileSmartContractMergeFork } from './migrations/reconcile-smart-contract-fork.js';
 import { reconcileBlockedChatFork } from './migrations/reconcile-blocked-chat-fork.js';
 import { reconcileAutopayMigrationNumber } from './migrations/reconcile-autopay-fork.js';
+import { reconcilePineconeKeyMigration } from './migrations/reconcile-pinecone-key.js';
 import { runMigrations, type Migration } from './migrations.js';
 import type { VaultRepository } from '../repositories/vault/index.js';
 
@@ -73,9 +75,7 @@ export function initDatabase(options: InitDatabaseOptions = {}): SqliteDatabase 
   const readonly = options.readonly ?? false;
   const keyProvider =
     options.keyProvider ??
-    new OsKeyringKeyProvider(config.appDb.keyringService, keyringAccountForPath(config.appDb.path), [
-      legacyKeyringAccountForPath(config.appDb.path),
-    ]);
+    keyProviderFor({ ...config.dbKeys, keyringService: config.appDb.keyringService }, config.appDb.path);
 
   const connector = new SqlCipherConnector(
     { path: config.appDb.path, keyProvider, busyTimeoutMs: config.appDb.busyTimeoutMs, name: 'app', readonly },
@@ -92,6 +92,9 @@ export function initDatabase(options: InitDatabaseOptions = {}): SqliteDatabase 
       }
       if (options.migrations === undefined && reconcileBlockedChatFork(db)) {
         logger.warn({ module: 'db.migrations' }, 'reconciled blocked-chat cleanup migration 44 with merged version 48');
+      }
+      if (options.migrations === undefined && reconcilePineconeKeyMigration(db)) {
+        logger.warn({ module: 'db.migrations' }, 'renumbered the dockerise branch migration 52 (user_api_keys_pinecone) to 53');
       }
       if (options.migrations === undefined && reconcileAutopayMigrationNumber(db)) {
         logger.warn({ module: 'db.migrations' }, 'renumbered the autopay-v2 branch migration 48 (autopay_vaults) to 49');

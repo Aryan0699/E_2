@@ -29,6 +29,12 @@ const EnvSchema = z.object({
 
   APP_DB_PATH: absolutePath('./data/app.db'),
   APP_DB_KEYRING_SERVICE: z.string().min(1).default('wallet-agent/app-db/v1'),
+  /**
+   * Where the SQLCipher database keys live. os-keyring (default): the platform credential store. file: one 0600 key
+   * file per database in DB_KEY_DIR (containers and headless servers, which have no credential store).
+   */
+  DB_KEY_BACKEND: z.enum(['os-keyring', 'file']).default('os-keyring'),
+  DB_KEY_DIR: z.string().min(1).optional(),
   APP_DB_BUSY_TIMEOUT_MS: positiveInt.default(5_000),
   APP_DB_STATEMENT_CACHE_SIZE: positiveInt.default(256),
 
@@ -166,6 +172,9 @@ const EnvSchema = z.object({
       message: 'must not be enabled in production: it writes private values to logs',
     });
   }
+  if (env.DB_KEY_BACKEND === 'file' && !env.DB_KEY_DIR) {
+    ctx.addIssue({ code: 'custom', path: ['DB_KEY_DIR'], message: 'is required when DB_KEY_BACKEND=file' });
+  }
   if (env.AUTOPAY_ENABLED && env.AUTOPAY_MASTER_KEY_BACKEND === 'file' && !env.AUTOPAY_MASTER_KEY_FILE) {
     ctx.addIssue({ code: 'custom', path: ['AUTOPAY_MASTER_KEY_FILE'], message: 'is required when AUTOPAY_MASTER_KEY_BACKEND=file' });
   }
@@ -197,6 +206,8 @@ export interface AppConfig {
     readonly busyTimeoutMs: number;
     readonly statementCacheSize: number;
   };
+  /** How SQLCipher keys are stored (see DB_KEY_BACKEND). */
+  readonly dbKeys: { readonly backend: 'os-keyring' | 'file'; readonly keyDir: string | undefined };
   readonly vault: {
     readonly dbPath: string;
     readonly keyringService: string;
@@ -400,6 +411,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       keyringService: e.APP_DB_KEYRING_SERVICE,
       busyTimeoutMs: e.APP_DB_BUSY_TIMEOUT_MS,
       statementCacheSize: e.APP_DB_STATEMENT_CACHE_SIZE,
+    },
+    dbKeys: {
+      backend: e.DB_KEY_BACKEND,
+      keyDir: e.DB_KEY_DIR === undefined ? undefined : path.resolve(CORE_ROOT, e.DB_KEY_DIR),
     },
     vault: {
       dbPath: e.VAULT_DB_PATH,

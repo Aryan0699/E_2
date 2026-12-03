@@ -1,6 +1,8 @@
 export { SqlCipherConnectorError, type SqlCipherErrorCode } from './errors.js';
 export {
   OsKeyringKeyProvider,
+  FileKeyProvider,
+  keyProviderFor,
   keyringAccountForPath,
   legacyKeyringAccountForPath,
   vaultKeyringAccount,

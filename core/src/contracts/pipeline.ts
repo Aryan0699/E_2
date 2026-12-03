@@ -187,7 +187,10 @@ async function startRag(req: BuildRequest, deps: PipelineDeps, mapped: MappedSpe
     // The stand-in -> real map stays here (saved with the job below); the RAG service never needs it.
     const { restore: _localOnly, ...forService } = request;
     await deps.rag.submit(forService);
-  } catch {
+  } catch (error) {
+    if ((error as { code?: string }).code === 'MODEL_KEY_MISSING') {
+      return { status: 'failed', code: 'MODEL_KEY_MISSING', message: (error as Error).message };
+    }
     return { status: 'failed', code: 'CUSTOM_CONTRACTS_UNAVAILABLE', message: 'The custom contract service is not reachable.' };
   }
   saveJob({ id: jobId, userId: req.userId, sessionId: req.sessionId, chainId: req.chainId, status: 'queued', stage: null, failure: null, request, artifactId: null });

@@ -1,0 +1,44 @@
+# Build context for docker/*.Dockerfile (context = repo root). Everything is excluded unless an image needs it,
+# so a change to docs, tests or local data never invalidates a layer.
+**/node_modules
+**/dist
+**/.venv
+**/venv
+**/__pycache__
+**/*.pyc
+**/.pytest_cache
+**/.mypy_cache
+**/.env
+**/.env.*
+!**/.env.example
+**/*.log
+**/tsconfig.tsbuildinfo
+.git
+.github
+.vscode
+.idea
+
+# Local state and secrets: never baked into an image.
+core/data
+core/config/*.local.*
+input_firewall/input_guardrails/data
+input_firewall/input_guardrails/logs
+input_firewall/eval
+input_firewall/firewall_tests
+fsm-scg/rag/data
+fsm-scg/rag/artifacts
+fsm-scg/rag/tools
+fsm-scg/rag/.venv
+
+# Not part of any image.
+docs
+testing
+agents/langgraph
+agents/planner_executor
+agents/conformance
+**/test
+**/tests
+**/*.test.ts
+ARCHITECTURE_DIAGRAMS.html
+SYSTEM_SPECIFICATION.md
+MCP_TOOLS_INDEX.md
