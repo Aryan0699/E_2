@@ -31,7 +31,8 @@ export interface ExtractAbiOptions {
     signal?: AbortSignal;
 }
 
-const ETHERSCAN_URL = "https://api.etherscan.io/v2/api";
+/** Etherscan V2 endpoint; ETHERSCAN_API_URL overrides it (e.g. a local fixture server for test contracts). */
+const etherscanUrl = (): string => process.env.ETHERSCAN_API_URL?.trim() || "https://api.etherscan.io/v2/api";
 const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
 const EIP_1967_SLOT = "0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc";
 const ADDRESS_REGEX = /^0x[0-9a-fA-F]{40}$/;
@@ -110,7 +111,7 @@ export async function resolveProxy(
         apikey: apiKey,
     });
     try {
-        const res = await fetch(`${ETHERSCAN_URL}?${params}`, { signal: withTimeout(signal, timeoutMs()) });
+        const res = await fetch(`${etherscanUrl()}?${params}`, { signal: withTimeout(signal, timeoutMs()) });
         if (res.ok) {
             const raw = (await res.json())?.result;
             if (typeof raw === "string" && raw.length >= 42) {
@@ -216,7 +217,7 @@ export async function extractContractAbi(
 
     let res: Response;
     try {
-        res = await fetch(`${ETHERSCAN_URL}?${params}`, { signal: withTimeout(options.signal, timeoutMs()) });
+        res = await fetch(`${etherscanUrl()}?${params}`, { signal: withTimeout(options.signal, timeoutMs()) });
     } catch (e: any) {
         if (options.signal?.aborted) throw cancelled(e);
         if (e?.name === "TimeoutError") {

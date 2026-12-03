@@ -1,5 +1,6 @@
 import { pino, type Logger } from 'pino';
 import { getConfig, type AppConfig } from '../config/env.js';
+import { focusedConsoleEnabled } from './debug-console.js';
 
 export type { Logger };
 
@@ -49,7 +50,7 @@ export interface LoggerOptions {
 export function createLogger(config: AppConfig['log'], options: LoggerOptions = {}): Logger {
   const { service = 'core', fd = config.fd } = options;
   const base = {
-    level: config.level,
+    level: focusedConsoleEnabled() ? 'silent' : config.level,
     base: { service },
     timestamp: pino.stdTimeFunctions.isoTime,
     redact: { paths: REDACT_PATHS, censor: '[REDACTED]' },

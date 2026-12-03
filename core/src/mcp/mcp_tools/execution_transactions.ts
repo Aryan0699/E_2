@@ -9,7 +9,7 @@ import { safeReasonCode, type HostContext } from "../../orchestrator/index.js";
 import { ToolError, invalidInput } from "../utils/errors.js";
 
 export const ExecutionTransactionsSchema = z.object({
-  ticketId: z.string().trim().min(1).max(128).describe("The ticketId returned by propose_transaction."),
+  ticketId: z.string().trim().min(1).max(128).describe("The ticketId of a published batch (from the simulate_transaction review result or propose_transaction)."),
 }).strict();
 
 export type ExecutionTransactionsInput = z.infer<typeof ExecutionTransactionsSchema>;

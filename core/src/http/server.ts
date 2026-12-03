@@ -1,4 +1,5 @@
 import { StepWatcher } from '../execution/step-watcher.js';
+import { firewallDebug, installFocusedConsole } from '../logger/debug-console.js';
 import { createServer } from 'node:http';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -11,6 +12,8 @@ import { ChatService } from '../chat/chat.service.js';
 import { dbTitleStore } from '../chat/titles.js';
 import { createRehydrator } from '../chat/rehydrate.js';
 import { chatTrace } from '../chat/chat-trace.js';
+import { agentTelemetry } from '../chat/agent-telemetry.js';
+import { createTurnEventSink } from '../chat/turn-events.js';
 import { assertChatOwner, createChatSession, listChatSessions, recoverInterruptedRuns } from '../chat/chat-sessions.js';
 import { initDatabase, queryOne } from '../db/index.js';
 import type { Logger } from '../logger/logger.js';
@@ -68,12 +71,12 @@ function requireServerConfig(config: AppConfig) {
  * Loads the agent runtime named by CHAT_AGENT_MODULE. A dynamic import keeps agent code out
  * of core's static import graph and build; the shape is checked here because the import is untyped.
  */
-async function loadChatRuntime(modulePath: string, logger: Logger, references: ReferenceGate, execution: NonNullable<import('../chat/agent-runtime.js').ChatAgentRuntimeDeps['execution']>, runTimeoutMs: number): Promise<ChatAgentRuntime> {
+async function loadChatRuntime(modulePath: string, logger: Logger, references: ReferenceGate, execution: NonNullable<import('../chat/agent-runtime.js').ChatAgentRuntimeDeps['execution']>, runTimeoutMs: number, events: NonNullable<import('../chat/agent-runtime.js').ChatAgentRuntimeDeps['events']>): Promise<ChatAgentRuntime> {
   const mod = (await import(pathToFileURL(modulePath).href)) as { createChatAgentRuntime?: unknown };
   if (typeof mod.createChatAgentRuntime !== 'function') {
     throw new Error(`CHAT_AGENT_MODULE ${modulePath} does not export a createChatAgentRuntime function`);
   }
-  return (mod.createChatAgentRuntime as CreateChatAgentRuntime)({ logger: logger.child({ module: 'agent' }), references, execution, runTimeoutMs });
+  return (mod.createChatAgentRuntime as CreateChatAgentRuntime)({ logger: logger.child({ module: 'agent' }), references, execution, runTimeoutMs, events });
 }
 
 /**
@@ -160,7 +163,12 @@ async function main(): Promise<void> {
   const execution = { service: executionService, events: executionEvents };
 
   // Starts the agent (and its MCP tool server child) before accepting connections.
-  const runtime = await loadChatRuntime(config.chat.agentModule, logger, references, execution, config.chat.runTimeoutMs);
+  // Background workflow stages report through the same recorder as live turns (trace, telemetry, ticket titles).
+  const turnEvents = createTurnEventSink({ trace: chatTrace, telemetry: agentTelemetry, titles: dbTitleStore,
+    onError: (err, what) => logger.warn({ err }, `could not record background ${what}`) });
+  const runtime = await loadChatRuntime(config.chat.agentModule, logger, references, execution, config.chat.runTimeoutMs, turnEvents);
+  // Stdout-independent marker of the architecture actually loaded (test harness checks it against its manifest).
+  process.stderr.write(`[agent-runtime] loaded name=${runtime.name ?? 'unknown'} module=${config.chat.agentModule}\n`);
   let firewallReady = false;
   const chat = new ChatService({
     runtime,
@@ -176,6 +184,7 @@ async function main(): Promise<void> {
     policy: userPolicyStore,
     trace: chatTrace,
     titles: dbTitleStore,
+    telemetry: agentTelemetry,
   });
   // Execution tickets: the service (review, claim, report a step, reject) and the event bus every change is
   // published on (pushed to clients over the WebSocket). Verification is frontend-driven via ticket.verify_step.
@@ -331,7 +340,10 @@ async function main(): Promise<void> {
   process.on('SIGTERM', (signal) => void shutdown(signal));
 }
 
+installFocusedConsole();
+firewallDebug('console ready', undefined, { mode: process.env.CONSOLE_LOG_MODE, acceptedPlaceholderValuesVisible: true });
 main().catch((err: unknown) => {
+  firewallDebug('startup failed', undefined, { reason: err instanceof ConfigError ? err.message : 'Backend startup failed' });
   // The logger may not exist yet (bad config), so write to stderr directly.
   console.error(err instanceof ConfigError ? err.message : err);
   process.exit(1);

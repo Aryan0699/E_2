@@ -1313,4 +1313,26 @@ export const APP_MIGRATIONS: readonly Migration[] = [
       );
     `),
   },
+  {
+    version: 50,
+    name: 'agent_telemetry',
+    up(db) {
+      // Architecture-neutral turn telemetry (tool calls, model usage, decisions, turn boundaries).
+      // Placeholder/redacted text only; read by the owner-only evaluation route.
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS agent_telemetry (
+          id              INTEGER PRIMARY KEY AUTOINCREMENT,
+          user_id         TEXT    NOT NULL,
+          chat_session_id TEXT    NOT NULL,
+          turn_id         TEXT    NOT NULL,
+          type            TEXT    NOT NULL,
+          component       TEXT,
+          data_json       TEXT    NOT NULL CHECK (json_valid(data_json)),
+          created_at      INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS agent_telemetry_turn ON agent_telemetry(user_id, turn_id, id);
+        CREATE INDEX IF NOT EXISTS agent_telemetry_session ON agent_telemetry(user_id, chat_session_id, id);
+      `);
+    },
+  },
 ];

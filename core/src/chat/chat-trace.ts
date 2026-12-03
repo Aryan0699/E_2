@@ -32,7 +32,7 @@ export const chatTrace = {
   },
   start(userId: string, sessionId: string, turnId: string): boolean {
     if (!this.enabled(userId)) return false;
-    this.append(userId, sessionId, turnId, { kind: 'turn', label: 'Request received', status: 'running' });
+    this.append(userId, sessionId, turnId, { kind: 'turn', label: 'Request received', status: 'success' });
     return true;
   },
   append(userId: string, sessionId: string, turnId: string, details: ChatTraceDetails): ChatTraceEvent {

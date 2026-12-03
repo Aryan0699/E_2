@@ -145,6 +145,25 @@ function callScope(current: ReferenceCalculatorRuntime): ChatScope | undefined {
  * <Placeholder_NumberN>, so the model never sees the value but can pass it to later tools or the calculator.
  * Undefined when there is no chat to save it in (calculator not configured, or no caller scope).
  */
+/**
+ * Like saveNumberReference, for an exact non-negative integer or decimal string (e.g. wei or token base units
+ * read from the chain). Never converted through a JS number, so values above 2^53 keep every digit.
+ */
+/** True when a chat scope exists for saving references (false for CLI/Inspector calls without one). */
+export function hasNumberReferenceScope(): boolean {
+  const current = runtime;
+  return Boolean(current && callScope(current));
+}
+
+export function saveExactNumberReference(value: string, signal?: AbortSignal): string | undefined {
+  const current = runtime;
+  const scope = current && callScope(current);
+  if (!current || !scope || !/^\d{1,78}(?:\.\d{1,78})?$/.test(value)) return undefined;
+  throwIfAborted(signal);
+  try { return current.saveNumberPlaceholder(scope, value.replace(/^0+(?=\d)/, '')); }
+  catch (cause) { throw new ToolError("INTERNAL_ERROR", "Could not save the value read from the chain.", { cause }); }
+}
+
 export function saveNumberReference(value: number, signal?: AbortSignal): string | undefined {
   const current = runtime;
   const scope = current && callScope(current);

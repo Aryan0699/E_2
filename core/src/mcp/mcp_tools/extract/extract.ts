@@ -198,7 +198,9 @@ export async function extractContent(
     // Otherwise the LLM gets the firewall's masked text, and a SUSPICIOUS verdict marks the pages so the
     // host can warn the user.
     if (options.scan) {
-        const verdict = await options.scan(joinPages(result));
+        // The page title is page-controlled text too: it is scanned and masked with its page.
+        const scanned = result.map((p) => ({ content: `${TITLE_PREFIX}${p.title.replace(/\s+/g, " ")}\n${p.content}` }));
+        const verdict = await options.scan(joinPages(scanned));
         if (verdict?.blocked) {
             throw blocked(verdict.blockReason ?? verdict.reasonCode ?? "blocked by the Input Firewall");
         }
@@ -209,12 +211,22 @@ export async function extractContent(
         }
         return result.map((page, i) => ({
             ...page,
-            ...(masked ? { content: masked[i]! } : {}),
+            ...(masked ? splitTitle(masked[i]!, page.url) : {}),
             ...(verdict?.verdict === "SUSPICIOUS" ? { firewall: "SUSPICIOUS" as const } : {}),
         }));
     }
 
     return result;
+}
+
+const TITLE_PREFIX = "Title: ";
+
+/** Splits a masked page back into its masked title (first line) and text. Falls back to the URL as title. */
+function splitTitle(masked: string, url: string): { title: string; content: string } {
+    const nl = masked.indexOf("\n");
+    const first = nl < 0 ? masked : masked.slice(0, nl);
+    if (!first.startsWith(TITLE_PREFIX)) return { title: url, content: masked };
+    return { title: first.slice(TITLE_PREFIX.length).trim() || url, content: nl < 0 ? "" : masked.slice(nl + 1) };
 }
 
 function blocked(issue: string): ToolError {

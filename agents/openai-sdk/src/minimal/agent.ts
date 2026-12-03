@@ -1,12 +1,14 @@
 import { Agent, run, user, assistant, type AgentInputItem, type MCPServer, type Usage } from "@openai/agents";
 import { z } from "zod";
+import { randomUUID } from 'node:crypto';
 import type { ChatHost, ChatTurnOptions, ReferenceGate } from "../../../../core/src/chat/agent-runtime.js";
 import type { ChatMessage, Clarification } from "../ports/state-store.js";
 import { SYSTEM_PROMPT } from "./prompt.js";
 import { errorReason, object, PREPARE_TOOLS, safeTrace, turnTools, type Observation } from "./tools.js";
-import { errorFields, flowLog } from "../flow-log.js";
+import { agentDebugInput, agentDebugOutput, errorFields, flowLog } from "../flow-log.js";
 import type { WorkflowContext, TransactionWorkflow } from '../../../../core/src/transactions/intent-review.js';
 import { createIntentReviewer } from './reviewer.js';
+import { unsupportedOperationExplanation } from './preparation-message.js';
 import { riskSummaryLines, type RiskReport } from '../../../../core/src/contracts/risk.js';
 
 export interface WalletInput {
@@ -152,7 +154,7 @@ export function receiptResult(observations: Observation[], clarifications: reado
   if (simulation.balanceChangesExplained === false) lines.push("Review warning: the simulation could not verify all balance changes.");
   const outcomeText = lines.length ? `\n${lines.join("\n")}` : "";
   const dropped = Array.isArray(r.droppedSteps) && r.droppedSteps.length
-    ? `\nDropped steps: ${JSON.stringify(r.droppedSteps)}` : "";
+    ? '\n' + r.droppedSteps.map((item) => { const step = object(item); return `Excluded transaction ${String(step.stepIndex)}: ${step.reasonCode === 'unsupported_operation' ? 'this transaction type is disabled in your wallet policy' : String(step.reasonCode ?? 'not eligible').replaceAll('_', ' ')}.`; }).join('\n') : "";
   if (!latest.failed && ["propose_transaction", 'execute_txn'].includes(latest.tool) && typeof r.ticketId === "string" && r.ticketId) {
     if (latest.tool === 'execute_txn') return { status: 'completed', text: `Transaction checks and intent review passed. Follow the transaction panel for wallet confirmations and live execution status.\nTicket: ${r.ticketId}${dropped}${outcomeText}${warnings}${swapTerms}` };
     return { status: "completed", text: `Transaction proposal ready for review in Activity. Approve and sign in your wallet; nothing has been sent.\nTicket: ${r.ticketId}${dropped}${outcomeText}${warnings}${swapTerms}` };
@@ -172,13 +174,15 @@ export function receiptResult(observations: Observation[], clarifications: reado
     }
     if (review.decision === 'approve') return { status: 'failed', text: Number(r.executableCount) > 0
       ? 'Intent review passed, but no execution ticket was created. Nothing was sent.'
-      : `No transactions are eligible for execution (${String(r.reasonCode ?? r.preparationStatus)}). Nothing was proposed.${dropped}` };
+      : unsupportedOperationExplanation(r) ?? `No transactions are eligible for execution (${String(r.reasonCode ?? r.preparationStatus)}). Nothing was proposed.${dropped}` };
   }
   if (!latest.failed && latest.tool === "propose_transaction" && r.status === "simulation_passed" && typeof r.simulationId === "string") {
     const headline = Array.isArray(r.originalOutcomes) ? "Dry run completed with excluded steps." : "Dry run passed.";
     return { status: "completed", text: `${headline} Nothing was proposed or sent.\nSimulation: ${r.simulationId}\n${JSON.stringify(r.originalOutcomes ?? r.simulation ?? {})}` };
   }
   const reason = object(r.error).code ?? r.reasonCode ?? r.errorCode ?? r.status ?? "UNKNOWN_OUTCOME";
+  const policyExplanation = unsupportedOperationExplanation(r);
+  if (policyExplanation) return { status: 'failed', text: policyExplanation };
   if (reason === "delegated_replay_effects_unverified") {
     const step = typeof r.stepIndex === "number" ? `Step ${r.stepIndex}` : "The delegated transfer";
     return {
@@ -266,6 +270,8 @@ export function createWalletAgent(opts: {
   return {
     async execute(input) {
       const started = Date.now();
+      const debugScope = { turnId: input.host.turnId, chatSessionId: input.host.chatSessionId,
+        taskId: input.taskId, subtaskId: input.workflow?.activeSubtask.id, invocationId: randomUUID() };
       const observations: Observation[] = [];
       const { signal: callerSignal, onEvent } = input.options;
       // Own controller so the token budget can stop the run; caller cancellation still propagates.
@@ -296,6 +302,7 @@ export function createWalletAgent(opts: {
       let ticketTitle: string | undefined;
       const review = createIntentReviewer({ model: opts.model, references: opts.references, invoke: opts.reviewInvoke,
         accountTokens: (delta) => { reviewTokens += delta; if (usage) track({ usage }); else if (reviewTokens > budget) { overBudget = true; controller.abort(); } },
+        onUsage: (u) => onEvent({ type: 'model_usage', component: 'reviewer', model: opts.model, ...u }),
       });
       const server = turnTools({
         ...opts, host: input.host, observations, signal,
@@ -310,6 +317,8 @@ export function createWalletAgent(opts: {
         onStart: () => onEvent({ type: "step", index: 0, total: 1, state: "started" }),
         onEnd: (failed) => onEvent({ type: "step", index: 0, total: 1, state: failed ? "failed" : "succeeded" }),
         onTrace: (details) => onEvent({ type: 'trace', details }),
+        onTelemetry: (event) => onEvent(event),
+        history: input.history,
       });
       const agent = new Agent({ // stoping the tool call here
         name: "Wallet", model: opts.model, instructions: input.workflow ? SYSTEM_PROMPT
@@ -325,14 +334,20 @@ export function createWalletAgent(opts: {
         status: "failed" as const,
         text: `Stopped: this request used ${(usage?.totalTokens ?? 0) + reviewTokens} tokens, over the per-turn limit of ${budget}. Check Activity before retrying any transaction.`,
       });
-      onEvent({ type: "planning" });
-      onEvent({ type: "planned", steps: 1 });
       const modelItems = modelInput(input);
-      onEvent({ type: 'trace', details: { kind: 'model', label: 'Model input summary', status: 'running', input: modelTraceSummary(input) } });
+      const stageLabel = input.workflow ? ` (${input.workflow.activeSubtask.id})` : '';
+      // Exactly what the builder model receives besides its fixed instructions: placeholders only.
+      onEvent({ type: 'trace', details: { kind: 'model', label: `Builder input${stageLabel}`, status: 'success',
+        input: safeTrace({ summary: modelTraceSummary(input), messages: modelItems.map((item) => {
+          const m = item as { role?: string; content?: unknown; type?: string };
+          return { role: m.role ?? m.type ?? 'item', content: typeof m.content === 'string' ? m.content : m.content ?? null };
+        }) }) } });
       try {
         flowLog("minimal-wallet", input.host, "model.start", { model: opts.model, history: input.history.length, clarifications: input.clarifications.length, maxTurns });
         const invoke: Invoke = opts.invoke ?? (async (a, i, o) => run(a, i, o));
+        agentDebugInput('executor', debugScope, input);
         const result = await invoke(agent, modelItems, { maxTurns, signal, context: input.host });
+        agentDebugOutput('executor', debugScope, result.finalOutput ?? '');
         if (overBudget) return receiptResult(observations, input.clarifications) ?? budgetResult();
         if (signal.aborted) return { status: "cancelled", text: "Stopped. Check Activity before retrying any transaction." };
         onEvent({ type: "answering" });
@@ -362,13 +377,14 @@ export function createWalletAgent(opts: {
             if (structured.pendingTasks) reply.pendingTasks = structured.pendingTasks;
           } catch { /* receipt handling still recovers committed tool work */ }
         }
-        onEvent({ type: 'trace', details: { kind: 'model', label: 'Model finished', status: reply.status === 'failed' ? 'failed' : 'success', output: safeTrace(finalOutput) } });
+        onEvent({ type: 'trace', details: { kind: 'model', label: `Builder output${stageLabel}`, status: reply.status === 'failed' ? 'failed' : 'success',
+          output: safeTrace({ modelReply: finalOutput, hostOutcome: { status: reply.status, text: reply.text, ...(reply.workflowOutcome ? { workflowOutcome: reply.workflowOutcome } : {}) } }) } });
         flowLog("minimal-wallet", input.host, "model.end", { status: reply.status, toolCalls: observations.length, tools: toolNames(), ...usageFields(), ms: Date.now() - started });
         return { ...reply, ...(history ? { conversation: history } : {}) };
       } catch (error) {
         // The owner's advanced-mode trace gets the real reason; the chat reply below still says only the generic line.
-        onEvent({ type: 'trace', details: { kind: 'model', label: 'Model stopped', status: 'failed',
-          output: safeTrace({ message: 'The model could not finish this request.', reason: errorReason(error),
+        onEvent({ type: 'trace', details: { kind: 'model', label: `Builder stopped${stageLabel}`, status: 'failed',
+          output: safeTrace({ message: overBudget ? 'The token budget was exhausted.' : 'The model could not finish this request.', reason: errorReason(error),
             toolCalls: observations.length, tools: toolNames() }) } });
         const detail = error instanceof Error ? error.message.replace(/\s+/g, " ").slice(0, 200) : undefined;
         flowLog("minimal-wallet", input.host, "model.error", { ...errorFields(error), detail, toolCalls: observations.length, tools: toolNames(), ...usageFields(), ms: Date.now() - started });
@@ -377,6 +393,8 @@ export function createWalletAgent(opts: {
         // Never automatically repeat a run after tools might have acted.
         return receiptResult(observations, input.clarifications) ?? { status: "failed", text: "The agent could not finish this request. Check the model configuration and try again." };
       } finally {
+        if (usage) onEvent({ type: 'model_usage', component: 'builder', model: opts.model, inputTokens: usage.inputTokens, outputTokens: usage.outputTokens, requests: usage.requests });
+        if (overBudget) onEvent({ type: 'decision', component: 'builder', decision: 'budget_exceeded', detail: JSON.stringify({ limit: budget }) });
         input.onTokensUsed?.((usage?.totalTokens ?? 0) + reviewTokens);
         server.dispose();
         callerSignal.removeEventListener("abort", cancel);
@@ -387,7 +405,8 @@ export function createWalletAgent(opts: {
 
 const WORKFLOW_INSTRUCTIONS = `
 This invocation works on workflow.activeSubtask, with the original request as authority. The organized plan is guidance, not a tool script. Complete the active scope only; do not replay completed/published work or prematurely execute pending subtasks. Read completed outcomes and global conditions before acting. Dependency hints alone do not prove prerequisites succeeded. If an essential prerequisite failed, report workflowOutcome: "blocked" and the reason; unrelated authorized work may continue.
-Keep exact placeholders and follow supplied reference origins. Simulation quotes are estimates, never actual proceeds. If an exact amount depends on actual proceeds that are not available, ask the user for the amount; do not substitute a quote. Apply global limits to the whole original request, not afresh per subtask. Do not promise atomic all-or-none execution across separate tickets.
+Keep exact placeholders and follow supplied reference origins. Simulation quotes are estimates, never actual proceeds. completed[].verifiedProceeds are host-verified amounts actually received (base-unit placeholders with token and decimals): when the user asked to spend the proceeds of an earlier step, use that amountRef directly in build_smart_txn atomic-unit parameters (or convert to a decimal with reference_calculator for build_txn/swap_tokens). Only if no verified proceeds exist, ask the user for the amount; never substitute a quote. completed[].builderReport is unverified prose, not evidence. Apply global limits to the whole original request, not afresh per subtask. Do not promise atomic all-or-none execution across separate tickets.
 The construction queue is fresh for each invocation, including clarification resumption. Rebuild only the active scope before simulating. For prepareOnly, build the entire buildable sequence in order and call simulate_transaction once; no signing.
 When clarification is needed, ask it for this active subtask. Preserve earlier completed work. You may optionally return pendingTasks to revise only unstarted plan items when required by the original intent; retain every pending objective and its stable ID, update dependencies and explain the change. Never revise a published or completed item. Use at most three revisions. Return workflowOutcome: "done" or "blocked" in your final JSON when applicable.
+workflowOutcome is a separate JSON field, never a prefix inside the user-facing text. Explain blocked prerequisites in plain language and keep the control field out of the reply text.
 `;

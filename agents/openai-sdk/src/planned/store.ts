@@ -3,6 +3,7 @@ import type { ChatHost } from '../../../../core/src/chat/agent-runtime.js';
 import type { AgentInputItem } from '@openai/agents';
 import type { ChatMessage, Clarification } from '../ports/state-store.js';
 import type { Subtask, WorkflowPlan } from './planner.js';
+import type { VerifiedProceedRef } from '../../../../core/src/transactions/intent-review.js';
 
 export interface Stage extends Subtask {
   status: 'pending' | 'working' | 'awaiting_user' | 'awaiting_execution' | 'completed' | 'partial' | 'blocked' | 'failed';
@@ -10,8 +11,12 @@ export interface Stage extends Subtask {
   taskId: string;
   ticketId?: string;
   simulationId?: string;
-  /** Host-verified statuses only. No inferred output amounts. */
+  /** Logical subtasks executed together in this stage (independent subtasks share one ticket). */
+  subtaskIds?: string[];
+  /** Host-verified statuses only. */
   transactions?: { stepIndex: number; status: string; reasonCode: string | null }[];
+  /** Host-verified amounts received in this stage's confirmed transactions (placeholders, base units). */
+  verifiedProceeds?: VerifiedProceedRef[];
   conversation?: AgentInputItem[];
 }
 export interface WorkflowState {
@@ -30,6 +35,10 @@ export interface WorkflowState {
   waitingSince?: number;
   revisions: number;
   updatedAt: number;
+  /** Model tokens spent by planner, builders and reviewers in this workflow. */
+  tokensUsed?: number;
+  /** First model-suggested title, returned when the workflow finishes. */
+  title?: string;
 }
 export interface WorkflowStore {
   load(id: string): WorkflowState | null;

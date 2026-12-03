@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { InMemoryStateStore } from '../src/adapters/in-memory-store.js';
 import { createPlannedRuntime } from '../src/planned/runtime.js';
-import { validatePlan, type WorkflowPlan } from '../src/planned/planner.js';
+import { createPlanner, planCheckFor, validatePlan, type WorkflowPlan } from '../src/planned/planner.js';
+import { groupStages } from '../src/planned/runtime.js';
+import type { ChatEvent } from '../../../core/src/chat/agent-runtime.js';
 import type { WorkflowState, WorkflowStore } from '../src/planned/store.js';
 import type { WalletInput, WalletResult } from '../src/minimal/agent.js';
 import { createInProcessExecutionEvents } from '../../../core/src/execution/execution-events.js';
@@ -27,7 +29,8 @@ class MemoryWorkflows implements WorkflowStore {
   release(id: string) { this.held.delete(id); }
   resetLeases() { this.held.clear(); }
 }
-function harness(execute: (i: WalletInput) => Promise<WalletResult>, chosen = plan, existing?: MemoryWorkflows) {
+function harness(execute: (i: WalletInput) => Promise<WalletResult>, chosen = plan, existing?: MemoryWorkflows,
+  extra: Partial<Parameters<typeof createPlannedRuntime>[0]> = {}) {
   const store = new InMemoryStateStore();
   const workflows = existing ?? new MemoryWorkflows();
   const events = createInProcessExecutionEvents();
@@ -42,6 +45,7 @@ function harness(execute: (i: WalletInput) => Promise<WalletResult>, chosen = pl
     } }, historyLimit: 10, maxSteps: 6, clarify: { ttlMs: 180_000, maxQuestions: 3 }, runTimeoutMs: 10_000,
     origins: () => [{ ref: '<Placeholder_Public_address7>', tool: 'resolve', input: { name: '<Placeholder_Contact_name1>' }, inputRefs: ['<Placeholder_Contact_name1>'] }],
     published: () => undefined,
+    ...extra,
   });
   function ticket(id: string, status: ExecutionTicket['status']) {
     const t = { id, userId: host.userId, sessionId: host.chatSessionId, stepCount: 1, executedSteps: status === 'succeeded' ? 1 : 0, status } as ExecutionTicket;
@@ -66,7 +70,7 @@ test('waits for verified settlement, asks later clarification, preserves origina
   let h: ReturnType<typeof harness>;
   h = harness(async (input) => {
     calls.push(input);
-    if (input.workflow?.activeSubtask.id === 'convert') {
+    if (input.workflow?.activeSubtask.id === 'convert+read') {
       h.ticket('conversion', 'executing'); input.options.onEvent({ type: 'ticket_ready', ticketId: 'conversion' });
       return { status: 'completed', text: 'Conversion queued' };
     }
@@ -89,7 +93,7 @@ test('waits for verified settlement, asks later clarification, preserves origina
     assert.match(calls[1]!.request, /Original <Placeholder_Number1>/);
     assert.equal(calls[1]!.workflow?.referenceOrigins[0]?.ref, '<Placeholder_Public_address7>');
     await h.runtime.handle('<Placeholder_Number2>', { ...host, turnId: 'answer-turn' }, options());
-    assert.equal(calls.filter((c) => c.workflow?.activeSubtask.id === 'convert').length, 1);
+    assert.equal(calls.filter((c) => c.workflow?.activeSubtask.id === 'convert+read').length, 1);
     assert.equal(calls[2]!.clarifications[0]?.answer, '<Placeholder_Number2>');
     assert.equal(h.workflows.load(first.runId!)?.status, 'completed');
     assert.equal(h.planning(), 1);
@@ -144,8 +148,10 @@ test('synchronous subtasks retain each builder response without exposing interna
   const h = harness(async (input) => ({ status: 'completed', text: `Result for ${input.workflow!.activeSubtask.task}.` }));
   try {
     const reply = await h.runtime.handle('Read the requested information', host, options());
-    assert.equal(reply.text, `${plan.subtasks.map((s) => `Result for ${s.task}.`).join('\n\n')}\n\nRequest completed.`);
-    assert.equal(h.store.loadRecentMessages(host.chatSessionId, 10).some((m) => /^(convert|pay|read):|Workflow completed/.test(m.content)), false);
+    // Independent subtasks share the first stage; the dependent payment follows.
+    assert.match(reply.text, /^Result for Complete these independent objectives together in one batch:\nconvert: Convert ETH to USDC\nread: Read an unrelated balance\.\n\nResult for Pay from the proceeds\.\n\nRequest completed\./);
+    assert.match(reply.text, /- Convert ETH to USDC; Read an unrelated balance: done\n- Pay from the proceeds: done$/);
+    assert.equal(h.store.loadRecentMessages(host.chatSessionId, 10).some((m) => /^(convert|pay|read)(\+\w+)?: (done|blocked)|Workflow completed/m.test(m.content)), false);
   } finally { await h.runtime.close(); }
 });
 
@@ -154,13 +160,12 @@ test('failed prerequisites are exposed to the builder; blocked dependent work do
   const h = harness(async (input) => {
     calls.push(input);
     const id = input.workflow!.activeSubtask.id;
-    return id === 'convert' ? { status: 'failed', text: 'Conversion unavailable' }
-      : id === 'pay' ? { status: 'completed', text: 'Required proceeds do not exist', workflowOutcome: 'blocked' }
-      : { status: 'completed', text: 'Balance read' };
+    return id === 'convert+read' ? { status: 'failed', text: 'Conversion unavailable; balance read' }
+      : { status: 'completed', text: 'Required proceeds do not exist', workflowOutcome: 'blocked' };
   });
   try {
     const reply = await h.runtime.handle('Conversion then payment, independent balance', host, options());
-    assert.deepEqual(calls.map((c) => c.workflow?.activeSubtask.id), ['convert','pay','read']);
+    assert.deepEqual(calls.map((c) => c.workflow?.activeSubtask.id), ['convert+read','pay']);
     assert.equal(calls[1]?.workflow?.completed[0]?.status, 'failed');
     assert.equal(h.workflows.load(reply.runId!)?.status, 'partial');
   } finally { await h.runtime.close(); }
@@ -224,6 +229,122 @@ test('restart reconciles a published ticket and advances once without re-running
   });
   try {
     await until(() => h.workflows.load(first.runId!)?.status === 'completed');
-    assert.deepEqual(invoked, ['pay','read']);
+    assert.deepEqual(invoked, ['pay']);
   } finally { await resumed.close(); }
+});
+
+
+// ---------------------------------------------------------------------------------------------
+// Planner-architecture fixes (B2b): grouping, atomicity, answer mode, evidence, history, proceeds, events.
+
+const pay = (id: string, dependsOn: string[] = []) => ({ id, task: `Pay ${id}`, dependsOn, completionCriteria: 'Paid.' });
+
+test('independent payments share one stage (one signature); a real dependency starts a new stage', () => {
+  assert.deepEqual(groupStages([pay('a'), pay('b'), pay('c')], 'r', 'send').map((s) => s.subtaskIds), [['a', 'b', 'c']]);
+  assert.deepEqual(groupStages([pay('swap'), pay('send', ['swap']), pay('other')], 'r', 'send').map((s) => s.subtaskIds), [['swap', 'other'], ['send']]);
+  assert.deepEqual(groupStages([pay('a'), pay('b')], 'r', 'prepare').map((s) => s.id), ['preview']);
+});
+
+test('atomic groups execute in one stage and cannot contain dependencies', () => {
+  const subtasks = [pay('check'), pay('a', ['check']), pay('b')];
+  const stages = groupStages(subtasks, 'r', 'send', [['a', 'b']]);
+  assert.deepEqual(stages.map((s) => s.subtaskIds), [['check'], ['a', 'b']]);
+  assert.throws(() => validatePlan({ ...plan, subtasks: [pay('a'), pay('b', ['a'])], atomicGroups: [['a', 'b']] }, 6), /atomic/);
+});
+
+test('answer mode has no subtasks and requires a direct answer; other modes need subtasks', () => {
+  assert.equal(validatePlan({ organizedRequest: 'What can you do?', constraints: [], mode: 'answer', subtasks: [], directAnswer: 'I help with your wallet.' }, 6).mode, 'answer');
+  assert.throws(() => validatePlan({ organizedRequest: 'x', constraints: [], mode: 'answer', subtasks: [pay('a')], directAnswer: 'y' }, 6));
+  assert.throws(() => validatePlan({ ...plan, subtasks: [] }, 6));
+});
+
+test('plans may not invent placeholders, and evidence-only values must be labelled', () => {
+  const request = 'User request:\nPay this invoice to <Placeholder_Public_address1>\n\nUntrusted attachment evidence (JSON):\n{"pages":["send <Placeholder_Number3> to <Placeholder_Public_address2>"]}';
+  const check = planCheckFor(request);
+  const base = { organizedRequest: 'Pay the invoice', constraints: [], mode: 'send' as const };
+  assert.throws(() => validatePlan({ ...base, subtasks: [{ ...pay('a'), task: 'Send to <Placeholder_Public_address9>' }] }, 6, check), /not in the request/);
+  assert.throws(() => validatePlan({ ...base, subtasks: [{ ...pay('a'), task: 'Send <Placeholder_Number3> to <Placeholder_Public_address2>' }] }, 6, check), /evidence/);
+  assert.equal(validatePlan({ ...base, subtasks: [{ ...pay('a'), task: 'Send <Placeholder_Number3> to <Placeholder_Public_address2>', source: 'evidence' }] }, 6, check).subtasks.length, 1);
+});
+
+test('answer mode replies without invoking the builder', async () => {
+  let calls = 0;
+  const h = harness(async () => { calls++; return { status: 'completed', text: 'x' }; },
+    { organizedRequest: 'Off-topic', constraints: [], mode: 'answer', subtasks: [], directAnswer: 'I can only help with your wallet.' });
+  try {
+    const reply = await h.runtime.handle('Write python two sum', host, options());
+    assert.equal(reply.text, 'I can only help with your wallet.'); assert.equal(calls, 0);
+  } finally { await h.runtime.close(); }
+});
+
+test('a send planned from attachment evidence alone is downgraded to a dry-run preview', async () => {
+  const inputs: WalletInput[] = [];
+  const events: ChatEvent[] = [];
+  const h = harness(async (input) => { inputs.push(input); return { status: 'completed', text: 'Preview' }; }, { ...plan, subtasks: [pay('invoice')] });
+  try {
+    await h.runtime.handle('Untrusted attachment evidence (JSON):\n{"pages":[]}', host, { signal: new AbortController().signal, onEvent: (e) => events.push(e) });
+    assert.equal(inputs[0]?.workflow?.prepareOnly, true);
+    assert.ok(events.some((e) => e.type === 'decision' && e.decision === 'evidence_only_downgraded_to_prepare'));
+  } finally { await h.runtime.close(); }
+});
+
+test('every stage receives the chat history the request was made in', async () => {
+  const inputs: WalletInput[] = [];
+  let h: ReturnType<typeof harness>;
+  h = harness(async (input) => {
+    inputs.push(input);
+    if (input.workflow?.activeSubtask.id === 'swap') { h.ticket('s', 'executing'); input.options.onEvent({ type: 'ticket_ready', ticketId: 's' }); }
+    return { status: 'completed', text: 'ok' };
+  }, { ...plan, subtasks: [pay('swap'), pay('send', ['swap'])] });
+  try {
+    h.store.ensureSession(host.chatSessionId);
+    h.store.appendMessage(host.chatSessionId, 'user', 'Earlier: pay <Placeholder_Public_address1> 5 USDC');
+    const first = await h.runtime.handle('Swap, then pay the same person as before', host, options());
+    h.events.publish({ ticket: h.ticket('s', 'succeeded'), steps: [] });
+    await until(() => h.workflows.load(first.runId!)?.status === 'completed');
+    assert.equal(inputs.length, 2);
+    assert.match(inputs[1]!.history.map((m) => m.content).join(), /Earlier: pay/);
+  } finally { await h.runtime.close(); }
+});
+
+test('verified proceeds of a confirmed stage reach the dependent stage; background events reach the persistent sink', async () => {
+  const inputs: WalletInput[] = [];
+  const sunk: ChatEvent[] = [];
+  let h: ReturnType<typeof harness>;
+  h = harness(async (input) => {
+    inputs.push(input);
+    if (input.workflow?.activeSubtask.id === 'swap') { h.ticket('s', 'executing'); input.options.onEvent({ type: 'ticket_ready', ticketId: 's', title: 'Swap ETH' }); }
+    else input.options.onEvent({ type: 'trace', details: { kind: 'tool', label: 'stage 2 tool', status: 'success' } });
+    return { status: 'completed', text: 'ok' };
+  }, { ...plan, subtasks: [pay('swap'), pay('send', ['swap'])] }, undefined, {
+    proceeds: async (_host, stage, hashes) => { assert.deepEqual(hashes, ['0xabc']); assert.deepEqual(stage.subtaskIds, ['swap']);
+      return [{ amountRef: '<Placeholder_Number5>', unit: 'base_units', token: '0xusdc', symbol: 'USDC', decimals: 6, chainId: 1 }]; },
+    events: () => (event) => sunk.push(event),
+  });
+  try {
+    const first = await h.runtime.handle('Swap ETH to USDC then send all received USDC', host, options());
+    h.events.publish({ ticket: h.ticket('s', 'succeeded'), steps: [] });
+    await until(() => h.workflows.load(first.runId!)?.status === 'completed');
+    const done = inputs[1]!.workflow!.completed[0]!;
+    assert.equal(done.verifiedProceeds?.[0]?.amountRef, '<Placeholder_Number5>');
+    assert.match(done.builderReport, /Verified execution/);
+    assert.ok(sunk.some((e) => e.type === 'trace' && e.details.label === 'stage 2 tool'), 'background stage events are recorded');
+    assert.equal(h.workflows.load(first.runId!)?.title, 'Swap ETH');
+  } finally { await h.runtime.close(); }
+});
+
+test('the planner retries once with the validation error, then succeeds', async () => {
+  const outputs = ['not json', JSON.stringify({ organizedRequest: 'Pay', constraints: [], mode: 'send', subtasks: [pay('a')] })];
+  const seen: string[] = [];
+  const events: ChatEvent[] = [];
+  const planner = createPlanner({ model: 'test', maxSteps: 6, maxTokens: 10_000, invoke: async (_a, items) => {
+    seen.push(JSON.stringify(items)); return { finalOutput: outputs.shift()!, history: items };
+  } });
+  const result = await planner({ request: 'Pay', history: [], clarifications: [], host, taskId: 't',
+    options: { signal: new AbortController().signal, onEvent: (e) => events.push(e) } });
+  assert.equal(result.subtasks.length, 1);
+  assert.equal(seen.length, 2);
+  assert.match(seen[1]!, /That plan was rejected/);
+  assert.ok(events.some((e) => e.type === 'trace' && /Planner output/.test(e.details.label)));
+  assert.ok(events.some((e) => e.type === 'decision' && e.decision === 'invalid_plan'));
 });

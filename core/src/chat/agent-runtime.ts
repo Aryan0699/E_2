@@ -71,7 +71,23 @@ export type ChatEvent =
     }
   }
   /** The previous question timed out; this message was handled as a new request. */
-  | { readonly type: 'previous_question_expired' };
+  | { readonly type: 'previous_question_expired' }
+  // --- Telemetry contract (every architecture emits these; core persists them, never sends them to the client) ---
+  /** One tool invocation. args/result are the model-side (placeholder) forms, already redacted by the runtime. */
+  | { readonly type: 'tool_call'; readonly component: string; readonly tool: string; readonly phase: 'start' | 'end';
+    readonly callId: string; readonly status?: 'success' | 'failed'; readonly code?: string;
+    readonly args?: string; readonly result?: string; readonly ms?: number }
+  /** Model tokens spent by one component call (builder, planner, reviewer, ... ); free-form component names. */
+  | { readonly type: 'model_usage'; readonly component: string; readonly model: string;
+    readonly inputTokens: number; readonly outputTokens: number; readonly requests?: number }
+  /** A gate decision by a component (reviewer approve/rebuild/cannot_proceed, planner mode, budget stop, ...). */
+  | { readonly type: 'decision'; readonly component: string; readonly decision: string; readonly detail?: string };
+
+/** Telemetry event types: persisted for evaluation/audit, never forwarded as chat status. */
+export const TELEMETRY_EVENT_TYPES = new Set<ChatEvent['type']>(['tool_call', 'model_usage', 'decision']);
+
+/** Scope of a turn whose events may arrive after the turn returned (e.g. a workflow stage resumed by a ticket). */
+export interface TurnScope { readonly userId: string; readonly chatSessionId: string; readonly turnId: string }
 
 export interface ChatTurnOptions {
   readonly signal: AbortSignal;
@@ -126,6 +142,11 @@ export interface ReferenceGate {
   ): Promise<{ ok: true; args: Record<string, unknown> | null } | { ok: false; code: string; message: string }>;
   /** Replaces real values this chat knows about with their placeholders. */
   maskOutput(text: string, scope: ChatScope): Promise<string>;
+  /**
+   * Saves a host-verified exact decimal (e.g. confirmed proceeds in base units) as a new
+   * <Placeholder_NumberN> for this chat and returns the placeholder. Absent when the vault is read-only.
+   */
+  saveNumber?(value: string, scope: ChatScope): Promise<string>;
 }
 
 /** Owner-only workflow progress. Sanitized text; no raw transactions or session secrets. */
@@ -142,6 +163,8 @@ export interface WorkflowUpdate {
 }
 
 export interface ChatAgentRuntime {
+  /** Architecture name (e.g. "minimal-wallet", "planned-wallet"); recorded with each turn's telemetry. */
+  readonly name?: string;
   /** One turn. Resolves even on failure or abort (status says which); rejects only on bugs. */
   handle(text: string, host: ChatHost, options: ChatTurnOptions): Promise<ChatTurn>;
   /** Cancel a question the agent is waiting on in this chat. Null if nothing is waiting. */
@@ -159,6 +182,11 @@ export interface ChatAgentRuntimeDeps {
   readonly logger: Logger;
   /** Absent until reference resolution is wired; tools then see placeholders unchanged. */
   readonly references?: ReferenceGate;
+  /**
+   * Persistent event sink for work that continues after `handle()` returned (background workflow stages).
+   * Records trace rows, telemetry and ticket titles exactly like a live turn; nothing reaches a socket.
+   */
+  readonly events?: (scope: TurnScope) => (event: ChatEvent) => void;
 }
 
 export type CreateChatAgentRuntime = (deps: ChatAgentRuntimeDeps) => Promise<ChatAgentRuntime>;

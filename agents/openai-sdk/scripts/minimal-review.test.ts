@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { RunContext, run, setTracingDisabled, Usage, type Model, type ModelResponse, type MCPServer } from '@openai/agents';
 import { createWalletAgent, type Invoke } from '../src/minimal/agent.js';
-import { contentValue, DEFAULT_TOOLS, object } from '../src/minimal/tools.js';
+import { contentValue, DEFAULT_TOOLS, LEGACY_TOOLS, object } from '../src/minimal/tools.js';
+// Legacy direct-proposal coverage: these tests include propose_transaction explicitly.
+const ALL_TOOLS = [...DEFAULT_TOOLS, ...LEGACY_TOOLS] as readonly string[];
 import { createIntentReviewer, exactComparison } from '../src/minimal/reviewer.js';
 import type { ChatHost, ReferenceGate } from '../../../core/src/chat/agent-runtime.js';
 import type { AttemptSnapshot, IntentReview, ReferenceOrigin, TransactionWorkflow } from '../../../core/src/transactions/intent-review.js';
@@ -27,7 +29,7 @@ async function call(server: MCPServer, name: string, args: Record<string, unknow
 }
 function server(): MCPServer {
   return { name: 'review-test', cacheToolsList: false, connect: async () => {}, close: async () => {}, invalidateToolsCache: async () => {},
-    listTools: async () => DEFAULT_TOOLS.map((name) => ({ name, description: name, inputSchema: { type: 'object', properties: {}, required: [], additionalProperties: false } })),
+    listTools: async () => ALL_TOOLS.map((name) => ({ name, description: name, inputSchema: { type: 'object', properties: {}, required: [], additionalProperties: false } })),
     async callTool(name) {
       if (name === 'build_txn') return content({ to: target, value: '0x4563918244f40000' });
       if (name === 'resolve') return content({ status: 'SUCCESS', placeholder: '<Placeholder_Public_address1>' });
@@ -58,6 +60,39 @@ class Workflow implements TransactionWorkflow {
   origins() { return this.originRows; }
 }
 
+test('a policy-blocked swap explains the missing permission to the builder without publishing', async () => {
+  class BlockedWorkflow extends Workflow {
+    override simulated(): OrchestratorRunRecord {
+      return { id: 'sim', intent: { chainId: 1 },
+        result: { status: 'pre_policy_denied', reasonCode: 'unsupported_operation', stepIndex: 1 },
+        final: { droppedSteps: [{ stepIndex: 1, reasonCode: 'unsupported_operation' }] },
+      } as unknown as OrchestratorRunRecord;
+    }
+  }
+  const workflow = new BlockedWorkflow();
+  const raw = server();
+  const agent = createWalletAgent({ model: 'test', maxTurns: 6, allowedTools: ALL_TOOLS, references: gate,
+    workflowFor: () => workflow,
+    server: { ...raw, async callTool(name, args, meta, options) {
+      if (name === 'swap_tokens') return content({ steps: [{ kind: 'contract_call', to: target, value: '0', data: '0x1234' }] });
+      return raw.callTool(name, args, meta, options);
+    } },
+    reviewInvoke: async () => ({ finalOutput: JSON.stringify(approve) }),
+    invoke: async (builder) => {
+      await call(builder.mcpServers[0]!, 'swap_tokens', { tokenIn: 'ETH', tokenOut: 'USDC', amountIn: '<Placeholder_Number1>' });
+      const receipt = object(await call(builder.mcpServers[0]!, 'simulate_transaction'));
+      assert.match(String(receipt.policyExplanation), /contract calls disabled.*before simulation/);
+      assert.match(String(receipt.policyExplanation), /Permissions/);
+      assert.equal(object((receipt.outcomes as unknown[])[0]).kind, 'contract_call');
+      return final('failure', String(receipt.policyExplanation));
+    },
+  });
+  const result = await agent.execute({ request: 'Swap <Placeholder_Number1> ETH to USDC', history: [], clarifications: [], host, options: options() });
+  assert.equal(result.status, 'failed');
+  assert.match(result.text, /Nothing was sent/);
+  assert.equal(workflow.executions, 0);
+});
+
 test('swap builds stay private, carry approval dependencies, and use the same send/dry-run reviewer handoff', async () => {
   for (const mode of ['send', 'dry_run'] as const) {
     const workflow = new Workflow();
@@ -66,7 +101,7 @@ test('swap builds stay private, carry approval dependencies, and use the same se
     let reviewCalls = 0;
     const swapped: ChatHost = { ...host, executionMode: 'autopay', autopaySessionRef: 'ab'.repeat(32) };
     const events: unknown[] = [];
-    const agent = createWalletAgent({ model: 'test', maxTurns: 6, allowedTools: DEFAULT_TOOLS, references: gate,
+    const agent = createWalletAgent({ model: 'test', maxTurns: 6, allowedTools: ALL_TOOLS, references: gate,
       server: { ...raw, async callTool(name, args, meta, options) {
         if (name === 'swap_tokens') return content({ steps: [
           { kind: 'contract_call', to: target, value: '0', data: '0x095ea7b3', call: { function_name: 'approve', input_types: ['address', 'uint256'], parameter_tags: ['spender_address', 'approval_amount'] } },
@@ -154,14 +189,16 @@ test('reviewed send excludes direct proposal, rebuilds an empty batch, and publi
   const reviewer: Invoke = async (_agent, input) => {
     reviewCalls++;
     const packet = JSON.stringify(input);
-    assert.ok(!packet.includes('OLD CHAT HISTORY'));
+    // Chat history reaches the reviewer only as labelled context, never as the request.
+    // The reviewer sees earlier messages only inside builderContext (context, never authorization).
+    assert.match(packet, /builderContext[\s\S]*OLD CHAT HISTORY/);
     assert.ok(!packet.includes(target));
     assert.match(packet, /clarificationAnswers/);
     assert.match(packet, /referenceOrigins/);
     return { finalOutput: JSON.stringify(reviewCalls === 1
       ? { decision: 'rebuild_required', mode: 'send', findings: ['Use <Placeholder_Number1>, not <Placeholder_Number2>.'] } : approve) };
   };
-  const agent = createWalletAgent({ model: 'test', maxTurns: 6, references: gate, server: server(), allowedTools: DEFAULT_TOOLS,
+  const agent = createWalletAgent({ model: 'test', maxTurns: 6, references: gate, server: server(), allowedTools: ALL_TOOLS,
     workflowFor: (input) => { assert.equal(input.taskId, 'logical-task'); return workflow; }, reviewInvoke: reviewer,
     invoke: async (agent) => {
       const tools = agent.mcpServers[0]!;
@@ -201,7 +238,7 @@ test('reviewed send excludes direct proposal, rebuilds an empty batch, and publi
 
 test('review failures do not become builder clarification questions', async () => {
   const workflow = new Workflow();
-  const agent = createWalletAgent({ model: 'test', maxTurns: 6, references: gate, server: server(), allowedTools: DEFAULT_TOOLS,
+  const agent = createWalletAgent({ model: 'test', maxTurns: 6, references: gate, server: server(), allowedTools: ALL_TOOLS,
     workflowFor: () => workflow,
     reviewInvoke: async () => ({ finalOutput: JSON.stringify({ decision: 'cannot_proceed', mode: 'dry_run', findings: ['Amount per person or total?'] }) }),
     invoke: async (agent) => {
@@ -217,7 +254,7 @@ test('review failures do not become builder clarification questions', async () =
 test('a correctly built dry run cannot hand off and an unmet gas condition does not rebuild', async () => {
   for (const review of [{ ...approve, mode: 'dry_run' }, { decision: 'cannot_proceed', mode: 'send', findings: ['Gas exceeds your ceiling.'] }] as IntentReview[]) {
     const workflow = new Workflow();
-    const agent = createWalletAgent({ model: 'test', maxTurns: 6, references: gate, server: server(), allowedTools: DEFAULT_TOOLS,
+    const agent = createWalletAgent({ model: 'test', maxTurns: 6, references: gate, server: server(), allowedTools: ALL_TOOLS,
       workflowFor: () => workflow, reviewInvoke: async () => ({ finalOutput: JSON.stringify(review) }),
       invoke: async (agent) => {
         const tools = agent.mcpServers[0]!;
@@ -235,7 +272,7 @@ test('a correctly built dry run cannot hand off and an unmet gas condition does 
 
 test('at most three construction rebuilds are allowed, and malformed review output never publishes', async () => {
   const workflow = new Workflow();
-  const agent = createWalletAgent({ model: 'test', maxTurns: 6, references: gate, server: server(), allowedTools: DEFAULT_TOOLS,
+  const agent = createWalletAgent({ model: 'test', maxTurns: 6, references: gate, server: server(), allowedTools: ALL_TOOLS,
     workflowFor: () => workflow,
     reviewInvoke: async () => ({ finalOutput: JSON.stringify({ decision: 'rebuild_required', mode: 'send', findings: ['Wrong reference'] }) }),
     invoke: async (agent) => {
@@ -271,12 +308,12 @@ test('the actual SDK loop completes build -> fresh reviewer -> automatic host ha
     async getResponse(request): Promise<ModelResponse> {
       reviewerCalls++;
       assert.equal((request.input as unknown[]).length, 1);
-      assert.ok(!JSON.stringify(request.input).includes('OLD CHAT HISTORY'));
+      assert.match(JSON.stringify(request.input), /builderContext/);
       return { usage: new Usage(), output: [{ type: 'message', role: 'assistant', status: 'completed', content: [{ type: 'output_text', text: JSON.stringify(approve) }] }] };
     },
     async *getStreamedResponse() { throw new Error('No streaming'); },
   };
-  const agent = createWalletAgent({ model: 'test', maxTurns: 6, references: gate, server: server(), allowedTools: DEFAULT_TOOLS,
+  const agent = createWalletAgent({ model: 'test', maxTurns: 6, references: gate, server: server(), allowedTools: ALL_TOOLS,
     workflowFor: () => workflow, invoke: async (a, i, o) => { a.model = builder; return run(a, i, o); },
     reviewInvoke: async (a, i, o) => { a.model = reviewer; return run(a, i, o); },
   });
@@ -293,7 +330,7 @@ test('the actual SDK loop completes build -> fresh reviewer -> automatic host ha
 test('advisory gas findings publish a matching send without a rebuild or clarification', async () => {
   const workflow = new Workflow();
   const warning = 'Item 1 exceeds the gas ceiling; you may reject it in your wallet.';
-  const agent = createWalletAgent({ model: 'test', maxTurns: 6, references: gate, server: server(), allowedTools: DEFAULT_TOOLS,
+  const agent = createWalletAgent({ model: 'test', maxTurns: 6, references: gate, server: server(), allowedTools: ALL_TOOLS,
     workflowFor: () => workflow,
     reviewInvoke: async () => ({ finalOutput: JSON.stringify({ ...approve, warnings: [warning] }) }),
     invoke: async (agent) => {
@@ -315,7 +352,7 @@ test('advisory gas findings publish a matching send without a rebuild or clarifi
 test('prepare-only emits a reviewed simulation receipt and never publishes a ticket', async () => {
   const workflow = new Workflow();
   const events: string[] = [];
-  const agent = createWalletAgent({ model: 'test', maxTurns: 6, references: gate, server: server(), allowedTools: DEFAULT_TOOLS,
+  const agent = createWalletAgent({ model: 'test', maxTurns: 6, references: gate, server: server(), allowedTools: ALL_TOOLS,
     workflowFor: () => workflow, reviewInvoke: async () => ({ finalOutput: JSON.stringify({ ...approve, mode: 'dry_run' }) }),
     invoke: async (agent) => {
       await call(agent.mcpServers[0]!, 'build_txn', { to: '<Placeholder_Public_address1>', value: '<Placeholder_Number1>' });
@@ -344,6 +381,10 @@ test('failed comparisons preserve reference-only reason evidence instead of sile
   const reviewer = createIntentReviewer({ model: 'test', references: gate, invoke: async (agent) => {
     const failed = contentValue(await agent.mcpServers[0]!.callTool('reference_calculator', { expression: 'undefined / 10^18 < 1' }));
     assert.equal(object(object(failed).error).reasonCode, 'UNSUPPORTED_COMPARISON_EXPRESSION');
+    // Only gas conditions are advisory: an unverifiable balance/price/amount condition must stop the review.
+    const message = String(object(object(failed).error).message);
+    assert.match(message, /gas condition[^.]*advisory warning/);
+    assert.match(message, /any other condition[^.]*cannot_proceed/);
     return { finalOutput: JSON.stringify({ ...approve, warnings: ['Gas could not be checked.'] }) };
   } });
   const result = await reviewer({}, host, new AbortController().signal);
@@ -359,7 +400,7 @@ test('trusted autopay account selection binds the review workflow and the simula
   let simulatedAccount: unknown;
   let reviews = 0;
   const bases: unknown[] = [];
-  const agent = createWalletAgent({ model: 'test', maxTurns: 6, allowedTools: DEFAULT_TOOLS,
+  const agent = createWalletAgent({ model: 'test', maxTurns: 6, allowedTools: ALL_TOOLS,
     references: { ...gate, async resolveArgs(args, scope) {
       assert.equal(scope.executionMode, 'autopay');
       assert.equal(scope.autopaySessionRef, autopayHost.autopaySessionRef);
@@ -397,7 +438,7 @@ test('trusted autopay account selection binds the review workflow and the simula
 test('a combined workflow preview passes scoped context to review and cannot publish even if reviewer returns send', async () => {
   const workflow = new Workflow();
   let packet: Record<string, unknown> | undefined;
-  const agent = createWalletAgent({ model: 'test', maxTurns: 6, server: server(), references: gate, allowedTools: DEFAULT_TOOLS,
+  const agent = createWalletAgent({ model: 'test', maxTurns: 6, server: server(), references: gate, allowedTools: ALL_TOOLS,
     workflowFor: () => workflow,
     reviewInvoke: async (_agent, items) => { const body = object(items[0]).content; packet = JSON.parse(typeof body === 'string' ? body : (body as unknown[]).map((part) => object(part).text ?? '').join('')); return { finalOutput: JSON.stringify(approve) }; },
     invoke: async (agent) => {
@@ -431,7 +472,7 @@ test('exact conversion preserves source references, reaches reviewer, and queues
   const references: ReferenceGate = { async resolveArgs(args) {
     return {ok:true,args:JSON.parse(JSON.stringify(args).replaceAll('<Placeholder_Public_address1>',target).replaceAll('<Placeholder_Number9>','9007199254740993000001'))};
   }, maskOutput: gate.maskOutput };
-  const agent = createWalletAgent({model:'test',maxTurns:6,references,server:adapter,allowedTools:DEFAULT_TOOLS,workflowFor:()=>workflow,
+  const agent = createWalletAgent({model:'test',maxTurns:6,references,server:adapter,allowedTools:ALL_TOOLS,workflowFor:()=>workflow,
     reviewInvoke:async (_reviewer,input)=>{
       const serialized=JSON.stringify(input); assert.match(serialized,/to_base_units/); assert.match(serialized,/base_units/); assert.ok(!serialized.includes('9007199254740993000001')); sawReview=true;
       return {finalOutput:JSON.stringify({...approve,mode:'dry_run'})};

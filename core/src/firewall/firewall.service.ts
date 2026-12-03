@@ -9,6 +9,7 @@ import { GuardrailResponse, HealthResult } from './protocol.js';
 import { PythonWorker } from './pythonWorker.js';
 import type { FirewallHealth, FirewallInput, FirewallResult, FirewallStageEvent } from './types.js';
 import { registerVaultBridge } from './vaultBridge.js';
+import { firewallDebug, focusedConsoleEnabled } from '../logger/debug-console.js';
 
 const InputSchema = z.object({
   userId: z.string().trim().min(1),
@@ -35,6 +36,7 @@ const INHERITED_ENV = [
   'PATH', 'HOME', 'LANG', 'LC_ALL', 'TMPDIR', 'TZ',
   // Network settings for the one-time model download.
   'HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY', 'http_proxy', 'https_proxy', 'no_proxy',
+  'CONSOLE_LOG_MODE',
 ];
 
 export interface InputFirewallDeps {
@@ -58,6 +60,7 @@ export class InputFirewall {
   readonly #worker: PythonWorker;
   readonly #env: Readonly<Record<string, string>>;
   readonly #getContactNames: (userId: string) => readonly string[];
+  readonly #vault: VaultRepository;
   /** The Python pipeline accepts one active request; serialize here. */
   #queue: Promise<unknown> = Promise.resolve();
   #starting: Promise<unknown> | null = null;
@@ -68,6 +71,7 @@ export class InputFirewall {
     this.#rootLogger = deps.logger;
     this.#logger = deps.logger.child({ module: 'firewall.service' });
     this.#getContactNames = deps.getContactNames ?? (() => []);
+    this.#vault = deps.vault;
     this.#env = buildWorkerEnv(deps.config, deps.logLevel);
     this.#worker = new PythonWorker(
       {
@@ -139,6 +143,7 @@ export class InputFirewall {
     onStage?: (event: FirewallStageEvent) => void, options?: { seedReviewApproved?: boolean }): Promise<FirewallResult> {
     const log = this.#logger.child({ promptId: request.promptId });
     const started = performance.now();
+    firewallDebug('request', request.promptId, { source: request.source, sessionId: request.sessionId, promptBytes: Buffer.byteLength(request.prompt) });
     const contactNames = this.#getContactNames(request.userId);
     // Full firewall input (raw, before any masking). NOTE: this can contain secrets the firewall is
     // about to block (private keys, seed phrases), so these log lines are sensitive.
@@ -174,14 +179,32 @@ export class InputFirewall {
         },
         GuardrailResponse,
         this.#config.requestTimeoutMs,
-        onStage,
+        (event) => {
+          firewallDebug(event.stage, request.promptId, { status: event.status, ...event.summary });
+          onStage?.(event);
+        },
       );
     } catch (error) {
+      firewallDebug('failed', request.promptId, { code: error instanceof FirewallError ? error.code : 'FIREWALL_FAILED' });
       log.error({ err: error, durationMs: Math.round(performance.now() - started) }, 'firewall run failed');
       throw error;
     }
 
     const result = toResult(response, Math.round(performance.now() - started));
+    if (focusedConsoleEnabled()) {
+      let mappings: unknown[] = [];
+      let mappingError: string | undefined;
+      if (!result.blocked && result.placeholders.length) {
+        try {
+          mappings = this.#vault.findMappingsByName({ userId: request.userId, sessionId: request.sessionId, source: request.source },
+            result.placeholders.map((item) => item.placeholder)).map((row) => ({ placeholder: row.placeholder_name, category: row.tag, value: row.placeholder_value }));
+        } catch { mappingError = 'Mapping values could not be read'; }
+      }
+      firewallDebug('result', request.promptId, { source: result.source, verdict: result.verdict, risk: result.risk,
+        reason: result.reasonCode, blockingStage: result.blockingStage, injectionScore: result.injectionScore,
+        flags: result.flags, sanitizedPrompt: result.sanitizedPrompt, placeholderCount: result.placeholders.length,
+        mappings, mappingError, durationMs: result.durationMs });
+    }
     const summary = {
       firewallOutput: result,
       placeholderCount: result.placeholders.length,
@@ -202,6 +225,11 @@ export class InputFirewall {
     }
     this.#starting ??= this.#provisionModel()
       .then(() => this.#worker.start())
+      .then((ready) => { firewallDebug('worker ready', undefined, { components: ready.components }); })
+      .catch((error: unknown) => {
+        firewallDebug('worker startup failed', undefined, { code: error instanceof FirewallError ? error.code : 'FIREWALL_STARTUP_FAILED' });
+        throw error;
+      })
       .finally(() => {
         this.#starting = null;
       });

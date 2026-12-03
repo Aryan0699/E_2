@@ -690,10 +690,10 @@ function LiveStatus({ text }: { text: string }) {
   );
 }
 
+/** The newest trace step while it is still running; otherwise the live status label (e.g. "Planning") wins. */
 function latestStep(events?: TraceEvent[]) {
-  if (!events?.length) return "";
-  const running = [...events].reverse().find((event) => event.status === "running");
-  return (running ?? events[events.length - 1]).label;
+  const latest = events?.at(-1);
+  return latest?.status === "running" ? latest.label : "";
 }
 
 function ModeMenu({ autopay, autopayAvailable, disabled, onChange, onSetUpAutopay, contractMode, onToggleContractMode }: {

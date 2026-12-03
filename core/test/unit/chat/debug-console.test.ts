@@ -1,0 +1,34 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { debugBlock, firewallDebug, installFocusedConsole } from '../../../src/logger/debug-console.js';
+import { createLogger } from '../../../src/logger/logger.js';
+
+test('debug view combines firewall and concise agent blocks; firewall-only and normal modes remain selectable', (t) => {
+  const previous = process.env.CONSOLE_LOG_MODE;
+  t.after(() => { if (previous === undefined) delete process.env.CONSOLE_LOG_MODE; else process.env.CONSOLE_LOG_MODE = previous; });
+  const output: string[] = [];
+  t.mock.method(process.stderr, 'write', (chunk: string) => { output.push(String(chunk)); return true; });
+  const ordinary: unknown[][] = [];
+  const target = Object.fromEntries(['log', 'info', 'debug', 'warn', 'error', 'dir', 'table', 'trace', 'assert'].map((method) => [method, (...args: unknown[]) => ordinary.push(args)])) as unknown as Console;
+  installFocusedConsole(target);
+  process.env.CONSOLE_LOG_MODE = 'debug';
+  target.log('SDK dump'); target.error('ordinary tool log');
+  assert.equal(createLogger({ level: 'info', pretty: false, fd: 2 }).isLevelEnabled('fatal'), false);
+  firewallDebug('result', 'p1', { injectionScore: .12, mappings: [{ placeholder: '<Placeholder_Number1>', value: '0.01' }] });
+  debugBlock('executor', 'input', { turnId: 'p1', subtaskId: 'swap' }, ['Request: swap <Placeholder_Number1> ETH', 'Answer: <Placeholder_Number2>']);
+  assert.equal(ordinary.length, 0);
+  assert.match(output[0]!, /FIREWALL result/);
+  assert.match(output[0]!, /"value": "0.01"/);
+  assert.match(output[1]!, /EXECUTOR input/);
+  assert.match(output[1]!, /Answer: <Placeholder_Number2>/);
+  process.env.CONSOLE_LOG_MODE = 'firewall';
+  debugBlock('planner', 'input', {}, ['do not print']);
+  assert.equal(output.length, 2);
+  firewallDebug('stage', 'p1', { status: 'success' });
+  assert.equal(output.length, 3);
+  process.env.CONSOLE_LOG_MODE = 'all';
+  firewallDebug('stage', 'p1', { status: 'success' });
+  target.log('normal logging');
+  assert.equal(output.length, 3);
+  assert.deepEqual(ordinary, [['normal logging']]);
+});

@@ -9,13 +9,16 @@ import { withHostMeta, withReferenceGate } from "../adapters/resolving-mcp-serve
 import { errorFields, flowLog, toolResultFields } from "../flow-log.js";
 import { ReviewWorkflowError, referencesIn, type IntentReview, type QueuedItem, type ReferenceOrigin, type TransactionWorkflow } from '../../../../core/src/transactions/intent-review.js';
 import { reviewPacket } from './reviewer.js';
+import { unsupportedOperationExplanation } from './preparation-message.js';
 
 // Existing registry names; the agent adapter supplies its own queue-facing contract.
 export const DEFAULT_TOOLS = [
   "read_chain", "lookup_token", "get_abi", "get_sol_code", "fiat_fetch",
   "build_txn", "build_smart_txn", "build_standard_contract", "build_custom_contract", "swap_tokens", "to_base_units", "reference_calculator", "resolve", "extract",
-  "propose_transaction", "simulate_transaction", "simulation_result", "execution_status", "execution_transactions",
+  "simulate_transaction", "simulation_result", "execution_status", "execution_transactions",
 ] as const;
+/** Legacy direct-proposal tool: still registered for MCP/CLI clients, never offered in reviewed chat workflows. */
+export const LEGACY_TOOLS = ["propose_transaction"] as const;
 /**
  * The input recorded for a queued contract. A poll call ({chainId, jobId}) must not replace the spec from the call that
  * started the build: the reviewer compares this input (name, symbol, features, values) with the user's request, and a bare
@@ -69,7 +72,10 @@ export function walletReferences(base: ReferenceGate, host: ChatHost): Reference
     ),
     async maskOutput(text, scope) {
       const masked = await base.maskOutput(text, scope);
-      return host.walletAddress ? masked.replace(new RegExp(host.walletAddress, "gi"), "<ConnectedWallet>") : masked;
+      if (!host.walletAddress) return masked;
+      // Also the bare 40-hex form, as it appears zero-padded in event topics and calldata words.
+      const bare = host.walletAddress.replace(/^0x/i, "");
+      return masked.replace(new RegExp(`0x${bare}`, "gi"), "<ConnectedWallet>").replace(new RegExp(bare, "gi"), "<ConnectedWallet>");
     },
   };
 }
@@ -128,10 +134,47 @@ export function errorReason(error: unknown): string {
   return `${name}: ${clean}`.slice(0, 500);
 }
 
+const HIDDEN_KEYS = /secret|password|private.?key|api.?key|authorization|access.?token|refresh.?token|signature|mnemonic|seed.?phrase/i;
+/** 32-byte hex is a key only outside public identifiers (hashes, ids, topics, slots, roots, codeHash). */
+const PUBLIC_HEX_KEY = /hash|id$|ids$|topic|slot|root|block|codehash|selector/i;
+const MAX_TRACE = 16_000;
+const MAX_TRACE_FIELD = 3_000;
+/**
+ * User-facing trace text: secrets redacted by key, unexplained 32-byte hex redacted, long strings shortened per field
+ * so the result stays valid JSON (the timeline can still format it).
+ */
 export const safeTrace = (value: unknown): string => {
-  const hiddenKeys = /secret|password|private.?key|api.?key|authorization|access.?token|refresh.?token|signature|mnemonic|seed.?phrase/i;
-  const cleaned = JSON.stringify(value, (key, item) => hiddenKeys.test(key) ? '[redacted]' : item);
-  return (cleaned ?? String(value)).replace(/\b0x[0-9a-fA-F]{64}\b/g, '[redacted]').slice(0, 16_000);
+  const clean = (key: string, item: unknown): unknown => {
+    if (HIDDEN_KEYS.test(key)) return '[redacted]';
+    if (typeof item === 'bigint') return item.toString();
+    if (typeof item !== 'string') return item;
+    const text = PUBLIC_HEX_KEY.test(key) ? item : item.replace(/\b0x[0-9a-fA-F]{64}\b/g, '[redacted 32-byte value]');
+    return text.length > MAX_TRACE_FIELD ? `${text.slice(0, MAX_TRACE_FIELD)}… [${text.length - MAX_TRACE_FIELD} more chars]` : text;
+  };
+  const cleaned = JSON.stringify(value, clean) ?? String(value);
+  return cleaned.length > MAX_TRACE ? `${cleaned.slice(0, MAX_TRACE)}… [truncated]` : cleaned;
+};
+
+/** Which outside party each tool contacts and what it learns (shown in the trace; Ethereum Foundation L52/L61). */
+export const EXTERNAL_SERVICES: Readonly<Record<string, string>> = {
+  read_chain: 'Chain RPC node: the queried addresses, hashes or contract calls',
+  get_abi: 'Etherscan API: the contract address only',
+  get_sol_code: 'Etherscan API: the contract address only',
+  fiat_fetch: 'Exchange-rate API: the two asset symbols only',
+  extract: 'The requested web pages: their URLs (no wallet data)',
+  swap_tokens: 'Chain RPC node (Uniswap quoter): token pair and amount',
+  resolve: 'Local phonebook; ENS names via the chain RPC node',
+  lookup_token: 'None (built-in token registry)',
+  to_base_units: 'None, or the chain RPC node for on-chain token decimals',
+  reference_calculator: 'None (local)',
+  build_txn: 'None (local construction)',
+  build_smart_txn: 'None (local construction)',
+  build_standard_contract: 'Contract build pipeline on this server: the contract spec (type, features, names)',
+  build_custom_contract: 'Contract build pipeline on this server: the sanitized contract description',
+  simulate_transaction: 'Local simulator fork of the chain RPC node: the unsigned batch',
+  simulation_result: 'None (local records)',
+  execution_status: 'None (local records)',
+  execution_transactions: 'None (local records)',
 };
 
 /** Per invocation, never shared between users or carried into a clarification turn. */
@@ -149,7 +192,14 @@ export function turnTools(opts: {
   onTicket?(ticketId: string, mode: 'wallet' | 'autopay', title?: string): void;
   onSimulation?(simulationId: string): void;
   onTrace?(details: Extract<ChatEvent, { type: 'trace' }>['details']): void;
+  /** Telemetry sink (tool_call / decision events); architecture-neutral, persisted by core. */
+  onTelemetry?(event: Extract<ChatEvent, { type: 'tool_call' | 'decision' }>): void;
+  /** Component name used in telemetry (builder for every current architecture). */
+  component?: string;
+  /** Recent sanitized chat, given to the reviewer as context (never authorization). */
+  history?: readonly { role: string; content: string }[];
 }): TurnTools {
+  const component = opts.component ?? 'builder';
   const { server, observations } = opts;
   let host = { ...opts.host };
   let workflow = opts.workflow ?? opts.workflowFor?.(host);
@@ -353,7 +403,8 @@ export function turnTools(opts: {
         frozen = true;
         if (workflow && name === 'simulate_transaction') {
           const origins = workflow.origins(referencesIn({ request: opts.request, clarifications: opts.clarifications, inputs: items.map((item) => item.input) }));
-          attemptId = workflow.begin({ request: opts.request ?? '', workflow: opts.workflowContext, clarifications: opts.clarifications ?? [], items: structuredClone(items), origins });
+          attemptId = workflow.begin({ request: opts.request ?? '', workflow: opts.workflowContext, clarifications: opts.clarifications ?? [], items: structuredClone(items), origins,
+            ...(opts.history?.length ? { recentConversation: opts.history.map(({ role, content }) => ({ role, content })) } : {}) });
           review = undefined;
         }
         // Set before awaiting so even simultaneous model calls cannot duplicate a proposal.
@@ -375,12 +426,20 @@ export function turnTools(opts: {
             return content;
           }
           const snapshot = { request: opts.request ?? '', workflow: opts.workflowContext, clarifications: opts.clarifications ?? [], items: structuredClone(items),
-            origins: workflow.origins(referencesIn({ request: opts.request, clarifications: opts.clarifications, inputs: items.map((item) => item.input) })) };
+            origins: workflow.origins(referencesIn({ request: opts.request, clarifications: opts.clarifications, inputs: items.map((item) => item.input), workflow: opts.workflowContext })) };
           const packet = { ...await reviewPacket(snapshot, record, (text) => walletReferences(opts.references, host).maskOutput(text, { userId: host.userId, chatSessionId: host.chatSessionId })),
             // Everything the builder saw: earlier messages plus this turn's tool calls and (masked) results.
             builderContext: { ...(opts.builderContext ?? { history: [], conversation: [] }),
               toolCalls: observations.filter((o) => o.tool !== 'execute_txn').map((o) => ({ tool: o.tool, args: o.args, result: o.result, failed: o.failed })) } };
+          // Exactly what the independent reviewer model receives (placeholders only).
+          opts.onTrace?.({ kind: 'review', label: `Intent review input (attempt ${rebuilds + 1})`, status: 'success', input: safeTrace(packet) });
           review = await opts.review!(packet);
+          opts.onTrace?.({ kind: 'review', label: `Intent review decision: ${review.decision.replaceAll('_', ' ')}`,
+            status: review.decision === 'approve' ? 'success' : review.decision === 'rebuild_required' ? 'warning' : 'failed',
+            output: safeTrace({ decision: review.decision, mode: review.mode, findings: review.findings, warnings: review.warnings ?? [],
+              comparisons: review.comparisons ?? [], comparisonErrors: review.comparisonErrors ?? [] }) });
+          opts.onTelemetry?.({ type: 'decision', component: 'reviewer', decision: review.decision,
+            detail: JSON.stringify({ mode: review.mode, findings: review.findings.slice(0, 4), attempt: rebuilds + 1, items: items.length }) });
           // Legacy reviewers remain supported, but cannot request clarification or authorize unclear sends.
           if (review.decision === 'needs_builder' || review.decision === 'stop') review = { ...review, decision: 'cannot_proceed' };
           if (opts.workflowContext?.prepareOnly) review = { ...review, mode: 'dry_run' };
@@ -405,6 +464,15 @@ export function turnTools(opts: {
                 execution = { ...result };
                 opts.observations.push({ tool: 'execute_txn', result: { ...result, review, swapSlippageBps: [...new Set(items.flatMap((item) => item.quote ? [item.quote.slippageBps] : []))] }, failed: false });
                 clear();
+                // Proposed (builder inputs) vs authorized (reviewed request) vs what will be signed (kept steps), placeholders only.
+                opts.onTrace?.({ kind: 'authorization', label: 'Proposed, reviewed and handed to the wallet', status: 'success', output: safeTrace({
+                  userRequest: opts.request, clarificationAnswers: opts.clarifications ?? [],
+                  modelProposed: items.map(({ position, tool, input }) => ({ position, builder: tool, input })),
+                  reviewer: { decision: review.decision, mode: review.mode, warnings: review.warnings ?? [] },
+                  toSign: { signer: host.executionMode === 'autopay' ? 'Autopay session wallet (within its limits)' : 'Your connected wallet (you approve each transaction)',
+                    transactions: packet.items.filter((item) => item.outcome.status === 'eligible').map(({ position, observed }) => ({ position, ...observed })),
+                    excluded: result.droppedSteps },
+                }) });
                 opts.onTrace?.({ kind: 'ticket', label: host.executionMode === 'autopay' ? 'Reviewed transactions ready for Autopay' : 'Reviewed transactions ready for wallet confirmation', status: 'running', ticketId: result.ticketId });
                 opts.onTicket?.(result.ticketId, host.executionMode ?? 'wallet', transactionTitle);
               } catch (error) {
@@ -414,9 +482,11 @@ export function turnTools(opts: {
               }
             }
           }
+          const outcomes = packet.items.map(({ position, observed, outcome }) => ({ position, kind: observed.kind, ...outcome }));
+          const policyExplanation = unsupportedOperationExplanation({ outcomes });
           return resultContent({ ...execution, status: 'review_complete', simulationId: r.simulationId, preparationStatus: packet.preparationStatus,
             executableCount: packet.executableCount, review, ...(review.decision === 'cannot_proceed' ? { error: { code: 'INTENT_REVIEW_CANNOT_PROCEED' }, message: review.findings.join(' ') } : {}), droppedSteps: record.final.droppedSteps?.map((item) => ({ stepIndex: item.stepIndex, reasonCode: item.reasonCode })) ?? r.droppedSteps ?? [], simulation: r.simulation ?? {},
-            outcomes: packet.items.map(({ position, outcome }) => ({ position, ...outcome })),
+            outcomes, ...(policyExplanation ? { policyExplanation } : {}),
             ...('reasonCode' in record.result ? { reasonCode: record.result.reasonCode } : {}),
             maximumGasCostWei: packet.maximumGasCostWei, swapSlippageBps: [...new Set(items.flatMap((item) => item.quote ? [item.quote.slippageBps] : []))] });
         }
@@ -442,7 +512,9 @@ export function turnTools(opts: {
       const started = Date.now();
       // Args as the model wrote them, before host placeholder resolution (placeholders, not raw values).
       flowLog("minimal-wallet", host, "tool.start", { tool: name, args: JSON.stringify(args ?? {}) });
-      opts.onTrace?.({ kind: 'tool', label: `${name} called`, status: 'running', input: safeTrace(args ?? {}) });
+      const callId = randomUUID();
+      opts.onTrace?.({ kind: 'tool', label: `${name} called`, status: 'running', input: safeTrace({ arguments: args ?? {}, externalService: EXTERNAL_SERVICES[name] ?? 'Unknown' }) });
+      opts.onTelemetry?.({ type: 'tool_call', component, tool: name, phase: 'start', callId, args: safeTrace(args ?? {}) });
       opts.onStart();
       // The title is a label for the user, not a transaction input: take it before placeholder resolution.
       if (name === 'simulate_transaction' && args && 'title' in args) {
@@ -489,7 +561,11 @@ export function turnTools(opts: {
           const generated = name === 'resolve' && r.status === 'SUCCESS' ? [r.placeholder]
             : name === 'reference_calculator' || name === 'to_base_units' ? [r.reference]
             : name === 'read_chain' && r.operation === 'account_read' ? [object(data.balance).raw]
-            : name === 'read_chain' && r.operation === 'transaction_read' ? [object(data.transaction).value] : [];
+            : name === 'read_chain' && r.operation === 'transaction_read' ? [object(data.transaction).value,
+              ...(Array.isArray(object(data.receipt).tokenTransfers) ? (object(data.receipt).tokenTransfers as unknown[]).map((t) => object(t).amount) : [])]
+            : name === 'read_chain' && r.operation === 'contract_read' ? referencesIn(data.result)
+            : name === 'read_chain' && r.operation === 'event_logs' && Array.isArray(data.logs) ? (data.logs as unknown[]).map((l) => object(l).amount)
+            : name === 'read_chain' && r.operation === 'storage_read' ? [data.raw_value, object(data.proof).balance] : [];
           workflow.recordOrigins(generated.filter((ref): ref is string => typeof ref === 'string'
             && /^<Placeholder_(?:Number|Public_address)[1-9]\d*>$/.test(ref) && !inputRefs.includes(ref)).map((ref) => ({
             ref, tool: name, input: structuredClone(args ?? {}), inputRefs,
@@ -508,6 +584,9 @@ export function turnTools(opts: {
             output: 'Parts of the web pages look like instructions to the assistant. They were masked and passed on as data.' });
         }
         opts.onTrace?.({ kind: 'tool', label: traceLabel(name, failed, r), status: failed ? 'failed' : 'success', output: safeTrace(result) });
+        const code = object(r.error).code ?? r.reasonCode ?? (failed ? r.status : undefined);
+        opts.onTelemetry?.({ type: 'tool_call', component, tool: name, phase: 'end', callId, status: failed ? 'failed' : 'success',
+          ...(typeof code === 'string' ? { code } : {}), result: safeTrace(result), ms: Date.now() - started });
         flowLog("minimal-wallet", host, failed ? "tool.failed" : "tool.end", { tool: name, ...toolResultFields(result), ms: Date.now() - started });
         opts.onEnd(failed);
         return content;
@@ -522,6 +601,8 @@ export function turnTools(opts: {
           if (attemptId) workflow?.abandon(attemptId);
         }
         flowLog("minimal-wallet", host, "tool.error", { tool: name, ...errorFields(error), ms: Date.now() - started });
+        opts.onTelemetry?.({ type: 'tool_call', component, tool: name, phase: 'end', callId, status: 'failed',
+          code: error instanceof ReviewWorkflowError ? error.code : 'TOOL_TRANSPORT_FAILED', ms: Date.now() - started });
         // Do not expose transport exceptions (potentially URLs/credentials) to the model or chat transcript.
         const result = error instanceof ReviewWorkflowError ? { error: { code: error.code, message: error.message } }
           : { error: { code: 'TOOL_TRANSPORT_FAILED' } };

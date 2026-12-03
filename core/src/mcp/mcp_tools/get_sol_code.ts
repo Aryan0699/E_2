@@ -5,7 +5,8 @@ import { ToolError, cancelled, invalidInput, withTimeout } from "../utils/errors
 import type { ToolContext } from "../define_tool.js";
 import { getContractAddress } from "./contract_reference.js";
 
-const ETHERSCAN_URL = "https://api.etherscan.io/v2/api";
+/** Etherscan V2 endpoint; ETHERSCAN_API_URL overrides it (e.g. a local fixture server for test contracts). */
+const etherscanUrl = (): string => process.env.ETHERSCAN_API_URL?.trim() || "https://api.etherscan.io/v2/api";
 // From HTTP_TIMEOUT_MS (config/env.ts); read per call so tests can override it.
 const timeoutMs = () => getConfig().tools.httpTimeoutMs;
 
@@ -131,7 +132,7 @@ async function fetchSource(address: string, chainId: number, signal?: AbortSigna
     });
   }
 
-  const url = new URL(ETHERSCAN_URL);
+  const url = new URL(etherscanUrl());
   url.search = new URLSearchParams({
     chainid: String(chainId),
     module: "contract",

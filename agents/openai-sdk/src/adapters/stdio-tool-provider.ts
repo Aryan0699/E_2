@@ -30,7 +30,7 @@ export class StdioToolProvider implements ToolProvider {
     const toolFilter = createMCPToolStaticFilter({ allowed: opts.allowedTools });
     // The MCP child needs the same Linux session bus to open the encrypted app database.
     const keyringEnv: Record<string, string> = {};
-    for (const name of ["DBUS_SESSION_BUS_ADDRESS", "XDG_RUNTIME_DIR"] as const) {
+    for (const name of ["DBUS_SESSION_BUS_ADDRESS", "XDG_RUNTIME_DIR", "CONSOLE_LOG_MODE"] as const) {
       const value = process.env[name];
       if (value) keyringEnv[name] = value;
     }

@@ -3,6 +3,9 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { tools } from "./registry.js";
 import { configureHostRuntimes, TRANSACTION_TOOLS } from "./host_runtime.js";
+import { installFocusedConsole } from '../logger/debug-console.js';
+
+installFocusedConsole();
 
 const server = new McpServer({ name: "wallet-tools", version: "1.0.0" });
 

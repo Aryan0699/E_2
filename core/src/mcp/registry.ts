@@ -47,7 +47,7 @@ export const tools: ToolDef[] = [
       "First call get_abi for the exact function name and types, then pass them here " +
       "with the argument values. 'to' is a 0x address or a registered reference. " +
       "Pass parameter_tags aligned with parameters: recipient_address, amount_transferred, maximum_amount_transferred, asset_address, spender_address, approval_amount, other. " +
-      "Returns JSON with 'to', 'data', 'value', and 'call'. Copy call unchanged into the proposal/simulation step. Quote integers inside JSON arrays/tuples. Do NOT use for plain ETH transfers. " +
+      "Returns JSON with 'to', 'data', 'value', and 'call'. Quote integers inside JSON arrays/tuples. Do NOT use for plain ETH transfers. " +
       "Does not sign or broadcast.",
     inputSchema: BuildSmartTxnSchema.shape,
     handler: buildSmartTxn,
@@ -173,7 +173,7 @@ export const tools: ToolDef[] = [
     description:
       "Shows how far a proposed transaction has got after the user's review: status (awaiting_approval, " +
       "approved, executing, succeeded, failed, rejected, expired), stepCount, executedSteps and reasonCode. " +
-      "Pass the ticketId from propose_transaction. Read-only; you cannot approve or send through it.",
+      "Pass the ticketId returned when a reviewed batch is published (simulate_transaction result in chat, or propose_transaction for direct MCP clients). Read-only; you cannot approve or send through it.",
     inputSchema: ExecutionStatusSchema.shape,
     handler: executionStatus,
   }),
@@ -181,7 +181,7 @@ export const tools: ToolDef[] = [
     name: "simulation_result",
     description:
       "Looks up a stored simulation for this user: pass a simulationId from simulate_transaction or a ticketId " +
-      "from propose_transaction. kind is dry_run (no ticket yet) or proposal (has a ticket: follow it with " +
+      "from a published batch. kind is dry_run (no ticket yet) or proposal (has a ticket: follow it with " +
       "execution_status). Omit simulationId to list the user's most recent simulations (limit, default 5). " +
       "Statuses and codes only. Read-only.",
     inputSchema: SimulationResultSchema.shape,
@@ -191,8 +191,8 @@ export const tools: ToolDef[] = [
     name: "execution_transactions",
     description:
       "Shows each transaction of a proposed execution, in order: stepIndex, status (not_sent, submitted, " +
-      "confirmed, reverted, mismatch) and reasonCode, plus the overall status like execution_status. Pass the " +
-      "ticketId from propose_transaction. Use when the user asks which steps went through or which one failed. " +
+      "confirmed, reverted, mismatch) and reasonCode, plus the overall status like execution_status. Pass " +
+      "the ticketId returned when a reviewed batch is published (simulate_transaction result in chat, or propose_transaction for direct MCP clients). Use when the user asks which steps went through or which one failed. " +
       "Read-only; you cannot approve or send through it.",
     inputSchema: ExecutionTransactionsSchema.shape,
     handler: executionTransactions,

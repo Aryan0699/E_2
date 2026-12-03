@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { FirewallError } from "../../firewall/errors.js";
 import type { InputFirewall } from "../../firewall/index.js";
-import { causeChain } from "../utils/errors.js";
+import { causeChain, ToolError } from "../utils/errors.js";
 import { extractContent, type ExtractScanResult } from "./extract/extract.js";
 import type { ToolContext } from "../define_tool.js";
 
@@ -90,9 +90,9 @@ export function createExtractScan(
     try {
       scope = current.getScope();
     } catch (error) {
-      // No caller identity: the firewall cannot be called; the pages are still returned.
+      // No caller identity: the firewall cannot be called, so the unscanned pages are withheld.
       logExtractFirewallEvent("warn", "firewall_scan_skipped_no_identity", { promptId, error });
-      return;
+      throw new ToolError("EXTERNAL_SCAN_UNAVAILABLE", "The fetched content could not be safety-checked and was withheld.", { cause: error });
     }
 
     try {
@@ -128,8 +128,9 @@ export function createExtractScan(
         sanitizedContent: result.sanitizedPrompt,
       };
     } catch (error) {
-      // Firewall unreachable or failed: the pages are still returned.
+      // Firewall unreachable or failed: unscanned external content never reaches the model.
       logExtractFirewallEvent(firewallFailureLevel(error), "firewall_scan_failed", { promptId, error });
+      throw new ToolError("EXTERNAL_SCAN_UNAVAILABLE", "The fetched content could not be safety-checked and was withheld.", { cause: error });
     }
   };
 }

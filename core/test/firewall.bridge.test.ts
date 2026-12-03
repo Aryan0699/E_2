@@ -84,3 +84,20 @@ test('missing interpreter is reported with a clear startup error', async (t) => 
   t.after(() => container.close());
   await assert.rejects(container.firewall.start(), (e: unknown) => e instanceof FirewallError && e.code === 'PYTHON_NOT_FOUND');
 });
+
+test('combined debug view shows current accepted placeholder values without changing the sanitized result', async (t) => {
+  const previous = process.env.CONSOLE_LOG_MODE;
+  process.env.CONSOLE_LOG_MODE = 'debug';
+  t.after(() => { if (previous === undefined) delete process.env.CONSOLE_LOG_MODE; else process.env.CONSOLE_LOG_MODE = previous; });
+  const output: string[] = [];
+  t.mock.method(process.stderr, 'write', (chunk: string) => { output.push(String(chunk)); return true; });
+  const { firewall } = setup(t);
+  await firewall.start();
+  const result = await firewall.run({ userId: 'u-debug', sessionId: 's-debug', promptId: 'p-debug', prompt: 'Send 5 ETH to alice.eth' });
+  assert.equal(result.sanitizedPrompt, 'Send <Placeholder_Number1> ETH to <Placeholder_Eth_name1>');
+  const text = output.join('');
+  assert.match(text, /FIREWALL result/);
+  assert.match(text, /injectionScore: 0/);
+  assert.match(text, /"value": "alice.eth"/);
+  assert.match(text, /"value": "5"/);
+});

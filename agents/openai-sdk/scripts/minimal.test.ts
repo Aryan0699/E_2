@@ -8,9 +8,11 @@ import type { ChatHost, ReferenceGate } from "../../../core/src/chat/agent-runti
 import { InMemoryStateStore } from "../src/adapters/in-memory-store.js";
 import { LocalSqliteStore } from "../src/adapters/local-sqlite-store.js";
 import { createWalletAgent, interpretReply, modelInput, modelTraceSummary, type WalletAgent, type WalletInput } from "../src/minimal/agent.js";
-import { contentValue, contractBuildInput, DEFAULT_TOOLS, object, turnTools, type Observation } from "../src/minimal/tools.js";
+import { contentValue, contractBuildInput, DEFAULT_TOOLS, LEGACY_TOOLS, object, turnTools, type Observation } from "../src/minimal/tools.js";
+// Legacy direct-proposal coverage: these tests include propose_transaction explicitly.
+const ALL_TOOLS = [...DEFAULT_TOOLS, ...LEGACY_TOOLS] as readonly string[];
 import { createMinimalRuntime } from "../src/minimal/runtime.js";
-import { errorFields, toolResultFields } from "../src/flow-log.js";
+import { agentDebugInput, agentDebugOutput, errorFields, toolResultFields } from "../src/flow-log.js";
 
 setTracingDisabled(true);
 const host: ChatHost = {
@@ -33,12 +35,53 @@ test("flow diagnostics identify invalid tools without logging provider payloads 
   assert.deepEqual(toolResultFields([{ type: "text", text: JSON.stringify({ status: "pre_policy_denied", reasonCode: "LIMIT", privateValue: "secret" }) }]),
     { status: "pre_policy_denied", code: "LIMIT" });
 });
+
+test('focused agent logs show redacted questions/answers and readable plan/reply summaries', (t) => {
+  const previous = process.env.CONSOLE_LOG_MODE;
+  process.env.CONSOLE_LOG_MODE = 'debug';
+  t.after(() => { if (previous === undefined) delete process.env.CONSOLE_LOG_MODE; else process.env.CONSOLE_LOG_MODE = previous; });
+  const output: string[] = [];
+  t.mock.method(process.stderr, 'write', (chunk: string) => { output.push(String(chunk)); return true; });
+  agentDebugInput('executor', { turnId: 'turn', subtaskId: 'pay' }, { request: 'Send <Placeholder_Number1> USDC', history: [],
+    clarifications: [{ question: 'Which recipient?', answer: '<Placeholder_Public_address1>' }],
+    workflow: { organizedRequest: 'Swap then pay', constraints: ['Do not repeat swap'], activeSubtask: { id: 'pay', task: 'Send USDC' }, completed: [{ id: 'swap', status: 'completed' }], remaining: [] } });
+  agentDebugOutput('planner', {}, JSON.stringify({ mode: 'send', organizedRequest: 'Swap then pay', constraints: [], subtasks: [{ id: 'swap', task: 'Swap ETH', dependsOn: [] }, { id: 'pay', task: 'Send USDC', dependsOn: ['swap'] }] }));
+  agentDebugOutput('executor', {}, JSON.stringify({ kind: 'failure', text: 'Contract calls are disabled.', workflowOutcome: 'blocked' }));
+  const logs = output.join('');
+  assert.match(logs, /Clarification: Which recipient\?\n\s+Answer: <Placeholder_Public_address1>/);
+  assert.match(logs, /Completed: swap \(completed\)/);
+  assert.match(logs, /pay: Send USDC\n\s+Depends on: swap/);
+  assert.match(logs, /Reply: Contract calls are disabled/);
+  assert.ok(!logs.includes('Clarification answers: 1'));
+  assert.ok(!logs.includes(host.walletAddress!));
+  process.env.CONSOLE_LOG_MODE = 'firewall';
+  const count = output.length;
+  agentDebugOutput('executor', {}, '{}');
+  assert.equal(output.length, count);
+});
+
+test('unsupported operations explain the missing permission instead of printing dropped-step JSON', () => {
+  for (const [kind, description] of [['contract_call', 'contract calls'], ['native_transfer', 'native ETH transfers'], ['erc20_transfer', 'ERC-20 transfers']] as const) {
+    const result = interpretReply('invalid final JSON', [{ tool: 'simulate_transaction', failed: false, result: {
+      status: 'review_complete', review: { decision: 'approve', mode: 'send' }, executableCount: 0,
+      reasonCode: 'unsupported_operation', outcomes: [{ position: 1, kind, status: 'excluded', reasonCode: 'unsupported_operation' }],
+      droppedSteps: [{ stepIndex: 1, reasonCode: 'unsupported_operation' }],
+    } }]);
+    assert.equal(result.status, 'failed');
+    assert.ok(result.text.includes(description));
+    assert.match(result.text, /Permissions/);
+    assert.match(result.text, /Nothing was sent/);
+    assert.ok(!result.text.includes('unsupported_operation'));
+    assert.ok(!result.text.includes('Dropped steps'));
+    assert.ok(!result.text.includes('workflowOutcome'));
+  }
+});
 const reply = (kind: string, text: string, evidence: string[] = []) => JSON.stringify({ kind, text, evidence });
 function fakeServer(handler: MCPServer["callTool"]): MCPServer {
   return {
     name: "wallet-test", cacheToolsList: false,
     connect: async () => {}, close: async () => {}, invalidateToolsCache: async () => {},
-    listTools: async () => DEFAULT_TOOLS.map((name) => ({
+    listTools: async () => ALL_TOOLS.map((name) => ({
       name, description: name,
       inputSchema: { type: "object" as const, properties: { address: { type: "string" } }, required: ["address"], additionalProperties: false },
     })),
@@ -51,7 +94,7 @@ async function call(server: MCPServer, name: string, args: Record<string, unknow
   return server.callTool(name, args, meta);
 }
 function wrapped(server: MCPServer, observations: Observation[] = [], caller = host, gate = references) {
-  return turnTools({ server, references: gate, host: caller, allowedTools: DEFAULT_TOOLS, observations, onStart() {}, onEnd() {} });
+  return turnTools({ server, references: gate, host: caller, allowedTools: ALL_TOOLS, observations, onStart() {}, onEnd() {} });
 }
 
 test('proposal validates injected steps at the MCP server but hides them from the model', async () => {
@@ -173,7 +216,7 @@ test("model input trace shows a readable summary without attachment payload or r
 test("every default name exists in the real registry; real native builder and proposal handler compose", async () => {
   const { tools } = await import("../../../core/src/mcp/registry.js");
   const { configureProposeTransactionRuntime, resetProposeTransactionRuntimeForTests } = await import("../../../core/src/mcp/mcp_tools/propose_transaction.js");
-  assert.deepEqual([...DEFAULT_TOOLS].sort(), tools.map((t) => t.name).sort());
+  assert.deepEqual([...ALL_TOOLS].sort(), tools.map((t) => t.name).sort());
   let observedValue: string | undefined;
   configureProposeTransactionRuntime({
     getContext: () => ({ userId: host.userId, sessionId: host.chatSessionId, walletId: host.walletAddress!, source: "USER" }),
@@ -219,10 +262,11 @@ test("tool boundary preserves schemas/names, sends trusted identity, resolves re
   assert.equal(object(meta?.["wallet-agent/host"]).userId, host.userId);
   assert.equal(object(output).address, "<ConnectedWallet>");
   assert.ok(!JSON.stringify(observations).includes(host.walletAddress!));
-  // Smart Contract Mode off (default): contract tools are hidden; on: every default tool is listed.
+  // Smart Contract Mode off (default): contract tools are hidden; on: every tool this test allows is listed
+  // (the wrapper here allows ALL_TOOLS, i.e. the defaults plus the legacy propose_transaction).
   const contractTools = ["build_standard_contract", "build_custom_contract"];
-  assert.deepEqual((await server.listTools()).map((t) => t.name), DEFAULT_TOOLS.filter((t) => !contractTools.includes(t)));
-  assert.deepEqual((await wrapped(raw, [], { ...host, contractMode: true }).listTools()).map((t) => t.name), [...DEFAULT_TOOLS]);
+  assert.deepEqual((await server.listTools()).map((t) => t.name), ALL_TOOLS.filter((t) => !contractTools.includes(t)));
+  assert.deepEqual((await wrapped(raw, [], { ...host, contractMode: true }).listTools()).map((t) => t.name), [...ALL_TOOLS]);
   assert.equal(object(object(contentValue(await call(server, "build_standard_contract", { chainId: 11155111 }))).error).code, "TOOL_NOT_ALLOWED");
   const blocked = object(contentValue(await call(server, "not_an_existing_tool")));
   assert.equal(object(blocked.error).code, "TOOL_NOT_ALLOWED");
@@ -373,7 +417,7 @@ test("the real SDK stops after propose_transaction and renders the backend resul
       async *getStreamedResponse() { throw new Error("Streaming not used"); },
     };
     const agent = createWalletAgent({
-      model: "test-model", maxTurns: 4, references, allowedTools: DEFAULT_TOOLS,
+      model: "test-model", maxTurns: 4, references, allowedTools: ALL_TOOLS,
       server: fakeServer(async (name) => name === "build_txn"
         ? content({ kind: "native_transfer", to: host.walletAddress, value: "1", data: "0x" })
         : content(failed
@@ -428,7 +472,7 @@ test("a repair turn that stays unformatted still fails closed, and a tool turn i
 
 test("a post-proposal model error returns the existing ticket and does not retry", async () => {
   let attempts = 0;
-  const agent = createWalletAgent({ model: "test", maxTurns: 4, references, allowedTools: DEFAULT_TOOLS,
+  const agent = createWalletAgent({ model: "test", maxTurns: 4, references, allowedTools: ALL_TOOLS,
     server: fakeServer(async (name) => name === "build_txn"
       ? content({ kind: "native_transfer", to: host.walletAddress, value: "1", data: "0x" })
       : content({ status: "awaiting_signature", ticketId: "saved-before-error" })),

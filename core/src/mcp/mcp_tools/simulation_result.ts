@@ -13,7 +13,7 @@ const MAX_LIST = 10;
 
 export const SimulationResultSchema = z.object({
   simulationId: z.string().trim().min(1).max(128).optional()
-    .describe("A simulationId from simulate_transaction or a ticketId from propose_transaction. Omit to list recent ones."),
+    .describe("A simulationId from simulate_transaction or a ticketId of a published batch. Omit to list recent ones."),
   limit: z.number().int().min(1).max(MAX_LIST).optional()
     .describe(`How many recent simulations to list when simulationId is omitted (default 5, max ${MAX_LIST}).`),
 }).strict();

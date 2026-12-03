@@ -2,7 +2,7 @@
 //
 // extract joins its pages (each under a "=== Page1 ===" header) into one string, sends it to
 // InputFirewall.run() once with source 'EXTERNAL' and returns the masked text split back into pages.
-// A BLOCK verdict withholds page text; SUSPICIOUS marks the page; a firewall infrastructure failure still lets extract continue.
+// A BLOCK verdict withholds page text; SUSPICIOUS marks the page; a firewall failure or missing identity fails closed.
 // No network, no browser, no Python: `fetch` returns plain text (handled without Chromium) and the
 // firewall is a mock exposing only run().
 
@@ -79,7 +79,7 @@ test("extract sends all pages to the firewall once, as one string with page head
   assert.deepEqual(rest, {
     userId: "user-1",
     sessionId: "session-1",
-    prompt: "=== Page1 ===\ntext of https://a.example/x.txt\n\n=== Page2 ===\ntext of https://b.example/y.txt",
+    prompt: "=== Page1 ===\nTitle: https://a.example/x.txt\ntext of https://a.example/x.txt\n\n=== Page2 ===\nTitle: https://b.example/y.txt\ntext of https://b.example/y.txt",
     source: "EXTERNAL",
   });
   // A fresh correlation id per scan, matching the firewall's own logs
@@ -114,7 +114,16 @@ test("extract withholds page text when the firewall answers BLOCK", async (t) =>
   assert.equal(calls.length, 1);
 });
 
-test("a failing firewall does not fail extract", async (t) => {
+test("a firewall BLOCK verdict withholds the pages (CONTENT_BLOCKED)", async (t) => {
+  stubTextFetch(t);
+  const { calls, firewall } = mockFirewall("BLOCK");
+  configureExtractRuntime({ getFirewall: () => firewall, getScope: () => SCOPE });
+  t.mock.method(console, "error", () => {});
+  await assert.rejects(extract({ urls: ["https://a.example/x.txt"] }), { code: "CONTENT_BLOCKED" });
+  assert.equal(calls.length, 1);
+});
+
+test("a failing firewall fails extract closed (EXTERNAL_SCAN_UNAVAILABLE)", async (t) => {
   stubTextFetch(t);
   configureExtractRuntime({
     getFirewall: () => ({
@@ -124,12 +133,23 @@ test("a failing firewall does not fail extract", async (t) => {
     }),
     getScope: () => SCOPE,
   });
-
-  const pages = await extract({ urls: ["https://a.example/x.txt"] });
-  assert.equal(pages.length, 1);
+  t.mock.method(console, "error", () => {});
+  await assert.rejects(extract({ urls: ["https://a.example/x.txt"] }), { code: "EXTERNAL_SCAN_UNAVAILABLE" });
 });
 
-test("a firewall that cannot be built does not fail extract", async (t) => {
+test("extract withholds page text when the firewall answers BLOCK", async (t) => {
+  stubTextFetch(t);
+  const { calls, firewall } = mockFirewall("BLOCK");
+  configureExtractRuntime({ getFirewall: () => firewall, getScope: () => SCOPE });
+
+  await assert.rejects(
+    () => extract({ urls: ["https://a.example/x.txt"] }),
+    { code: "CONTENT_BLOCKED" },
+  );
+  assert.equal(calls.length, 1);
+});
+
+test("a firewall that cannot be built fails extract closed", async (t) => {
   stubTextFetch(t);
   configureExtractRuntime({
     getFirewall: () => {
@@ -137,12 +157,11 @@ test("a firewall that cannot be built does not fail extract", async (t) => {
     },
     getScope: () => SCOPE,
   });
-
-  const pages = await extract({ urls: ["https://a.example/x.txt"] });
-  assert.equal(pages.length, 1);
+  t.mock.method(console, "error", () => {});
+  await assert.rejects(extract({ urls: ["https://a.example/x.txt"] }), { code: "EXTERNAL_SCAN_UNAVAILABLE" });
 });
 
-test("no caller identity: the firewall is not called and extract still returns", async (t) => {
+test("no caller identity: the firewall cannot be called, so extract fails closed", async (t) => {
   stubTextFetch(t);
   const { calls, firewall } = mockFirewall();
   configureExtractRuntime({
@@ -151,9 +170,8 @@ test("no caller identity: the firewall is not called and extract still returns",
       throw new Error("no signed-in user");
     },
   });
-
-  const pages = await extract({ urls: ["https://a.example/x.txt"] });
-  assert.equal(pages.length, 1);
+  t.mock.method(console, "error", () => {});
+  await assert.rejects(extract({ urls: ["https://a.example/x.txt"] }), { code: "EXTERNAL_SCAN_UNAVAILABLE" });
   assert.equal(calls.length, 0);
 });
 
@@ -171,7 +189,8 @@ test("extractContent calls scan once with the numbered, joined pages", async (t)
       seen.push(content);
     },
   });
-  assert.deepEqual(seen, [joinPages(pages)]);
+  // Each page is scanned with its (page-controlled) title as the first line.
+  assert.deepEqual(seen, [joinPages(pages.map((p) => ({ content: `Title: ${p.title}\n${p.content}` })))]);
 });
 
 test("masked text is split back into pages; a missing or faked page header withholds everything", async (t) => {
@@ -225,7 +244,7 @@ async function scanWithFailingFirewall(t: TestContext, error: unknown) {
     }),
     getScope: () => SCOPE,
   });
-  await scan("page text");
+  await assert.rejects(scan("page text"), { code: "EXTERNAL_SCAN_UNAVAILABLE" });
   return { logs, calls };
 }
 
@@ -265,15 +284,15 @@ test("log: a non-firewall error is logged at error with its whole cause chain", 
   );
 });
 
-test("log: no caller identity is logged at warn as skipped, and the firewall is not called", async (t) => {
+test("log: no caller identity is logged at warn as skipped, the firewall is not called and the scan fails closed", async (t) => {
   const logs = captureLogs(t);
   const { calls, firewall } = mockFirewall();
-  await createExtractScan({
+  await assert.rejects(createExtractScan({
     getFirewall: () => firewall,
     getScope: () => {
       throw new Error("no signed-in user");
     },
-  })("page text");
+  })("page text"), { code: "EXTERNAL_SCAN_UNAVAILABLE" });
 
   assert.equal(calls.length, 0);
   assert.equal(logs.length, 1);
@@ -328,7 +347,7 @@ test("log: page content never appears in a log line", async (t) => {
       },
     }),
     getScope: () => SCOPE,
-  })(secret);
+  })(secret).catch(() => undefined);
   assert.equal(logs.length, 1);
   assert.ok(!JSON.stringify(logs).includes(secret));
 });

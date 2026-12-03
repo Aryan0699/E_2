@@ -1,4 +1,5 @@
 import { simulationRoutes } from './routes/simulation.routes.js';
+import { telemetryRoutes } from './routes/telemetry.routes.js';
 import { portfolioRoutes } from './routes/portfolio.routes.js';
 import { chatTrace } from '../chat/chat-trace.js';
 import { contractAnalyzeRoutes, contractDeployRoutes, contractsRoutes } from './routes/contracts.routes.js';
@@ -115,6 +116,8 @@ export function createApp(deps: AppDeps): Express {
   app.use('/chat/simulations', simulationRoutes(deps.auth));
   // Generated smart contract source (from contract_artifacts), for the chat's "Contract code" button.
   app.use('/contracts', contractsRoutes(deps.auth));
+  // Evaluation only: per-turn telemetry written by core for any agent architecture.
+  if (process.env['TEST_TELEMETRY'] === '1') app.use('/chat/telemetry', telemetryRoutes(deps.auth));
   app.use('/health', healthRoutes({ firewall: deps.firewall }));
   app.use(
     '/auth',

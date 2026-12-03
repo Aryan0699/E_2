@@ -38,7 +38,8 @@ const EnvSchema = z.object({
   MCP_COMMAND: z.string().min(1).default("node"),
   MCP_ARGS: jsonStringArray.default(["--env-file-if-exists=.env", "--import", "tsx", "src/mcp/server.ts"]),
   MCP_CWD: z.string().default("../../core"),
-  MCP_ALLOWED_TOOLS: csv.default(["build_txn", "build_smart_txn", "swap_tokens", "get_sol_code", "resolve", "fiat_fetch", "lookup_token", "to_base_units", "reference_calculator", "get_abi", "read_chain", "extract", "propose_transaction", "execution_status", "simulation_result", "execution_transactions"]),
+  // Unset = the runtime's DEFAULT_TOOLS (minimal/tools.ts). Set only to narrow the list.
+  MCP_ALLOWED_TOOLS: csv.default(["build_txn", "build_smart_txn", "swap_tokens", "get_sol_code", "resolve", "fiat_fetch", "lookup_token", "to_base_units", "reference_calculator", "get_abi", "read_chain", "extract", "simulate_transaction", "execution_status", "simulation_result", "execution_transactions"]),
 
   // Trusted identity for the transaction tools (propose/simulate_transaction, simulation_result, execution_status,
   // execution_transactions). Forwarded to the MCP server's environment, never shown to the model. Without a user id
@@ -61,6 +62,9 @@ const EnvSchema = z.object({
   // Hard cap on model tokens (input + output) spent by one chat turn; the run is aborted once exceeded.
   MODEL_MAX_TOKENS_PER_TURN: z.coerce.number().int().min(1000).default(100_000),
   PLANNER_MAX_STEPS: z.coerce.number().int().min(1).max(20).default(6),
+  // Planned runtime: the planner call's own token cap, and the whole workflow's cap (planner + every stage + reviews).
+  PLANNER_MAX_TOKENS: z.coerce.number().int().min(1000).default(20_000),
+  WORKFLOW_MAX_TOKENS: z.coerce.number().int().min(1000).default(300_000),
 
   // A run waiting for the user's answer expires after this long (checked on the next message).
   CLARIFY_TTL_MS: z.coerce.number().int().min(10_000).default(300_000),
@@ -74,7 +78,7 @@ export interface AppConfig {
   mcp: { command: string; args: string[]; cwd: string; allowedTools: string[]; env: Record<string, string> };
   store: { kind: "memory" | "sqlite" | "core-db"; sqlitePath: string; coreRoot: string; historyLimit: number };
   executor: { maxTurns: number; maxTokensPerTurn: number };
-  planner: { maxSteps: number };
+  planner: { maxSteps: number; maxTokens: number; workflowMaxTokens: number };
   clarify: { ttlMs: number; maxQuestions: number };
 }
 
@@ -102,7 +106,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     },
     store: { kind: e.STORE, sqlitePath: path.resolve(PACKAGE_ROOT, e.SQLITE_PATH), coreRoot: path.resolve(PACKAGE_ROOT, e.CORE_ROOT), historyLimit: e.HISTORY_LIMIT },
     executor: { maxTurns: e.EXECUTOR_MAX_TURNS, maxTokensPerTurn: e.MODEL_MAX_TOKENS_PER_TURN },
-    planner: { maxSteps: e.PLANNER_MAX_STEPS },
+    planner: { maxSteps: e.PLANNER_MAX_STEPS, maxTokens: e.PLANNER_MAX_TOKENS, workflowMaxTokens: e.WORKFLOW_MAX_TOKENS },
     clarify: { ttlMs: e.CLARIFY_TTL_MS, maxQuestions: e.CLARIFY_MAX_QUESTIONS },
   };
 }

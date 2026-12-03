@@ -35,6 +35,8 @@ export interface AttemptSnapshot {
   readonly clarifications: readonly { question: string; answer: string }[];
   readonly items: readonly QueuedItem[];
   readonly origins: readonly ReferenceOrigin[];
+  /** Recent sanitized chat turns: context for references such as "the same as before", never authorization. */
+  readonly recentConversation?: readonly { role: string; content: string }[];
 }
 
 export interface IntentReview {
@@ -69,14 +71,29 @@ export function referencesIn(value: unknown): string[] {
   return [...new Set(JSON.stringify(value)?.match(/<(?:Placeholder(?:_[A-Za-z_]+|ContactName|Name)|Resolved)[1-9]\d*>/g) ?? [])];
 }
 
+/** A confirmed amount received by the execution wallet, saved as a placeholder with a recorded origin. */
+export interface VerifiedProceedRef {
+  readonly amountRef: string;
+  readonly unit: 'base_units';
+  readonly token: string;
+  readonly symbol?: string;
+  readonly decimals: number;
+  readonly chainId: number;
+}
+
 /** Sanitized context shared by builder and fresh reviewer. Planner output remains guidance. */
 export interface WorkflowContext {
   readonly rootId: string;
   readonly organizedRequest: string;
   readonly constraints: readonly string[];
   readonly activeSubtask: { readonly id: string; readonly task: string; readonly dependsOn: readonly string[] };
-  readonly completed: readonly { readonly id: string; readonly task: string; readonly status: string; readonly summary: string;
-    readonly transactions?: readonly { readonly stepIndex: number; readonly status: string; readonly reasonCode: string | null }[] }[];
+  readonly completed: readonly { readonly id: string; readonly task: string; readonly status: string;
+    /** The builder model's own account of the stage. Unverified prose: never evidence that something happened. */
+    readonly builderReport: string;
+    /** Host-verified per-transaction statuses from the execution ticket. */
+    readonly transactions?: readonly { readonly stepIndex: number; readonly status: string; readonly reasonCode: string | null }[];
+    /** Host-verified token amounts received by the execution wallet in this stage's confirmed transactions (placeholders, base units). */
+    readonly verifiedProceeds?: readonly VerifiedProceedRef[] }[];
   readonly remaining: readonly { readonly id: string; readonly task: string }[];
   readonly referenceOrigins: readonly ReferenceOrigin[];
   readonly prepareOnly: boolean;

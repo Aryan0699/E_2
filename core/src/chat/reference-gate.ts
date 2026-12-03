@@ -13,6 +13,8 @@ import type { ChatScope, ReferenceGate } from './agent-runtime.js';
 export interface ReferenceVault {
   findMappingsByName(scope: ResolutionScope, names: readonly string[]): readonly MappingRow[];
   listMappings(filter: MappingFilter): MappingRow[];
+  /** Present on the writable vault (VaultRepository). */
+  saveNumberPlaceholder?(scope: ResolutionScope, value: string): string;
 }
 
 const TOKEN = /<([A-Za-z_]+?)([1-9]\d{0,8})>/g;
@@ -84,6 +86,12 @@ export function createReferenceGate(deps: {
   const { vault } = deps;
 
   return {
+    ...(vault.saveNumberPlaceholder ? {
+      async saveNumber(value: string, scope: { userId: string; chatSessionId: string }) {
+        if (!/^\d{1,78}(?:\.\d{1,78})?$/.test(value)) throw new Error('INVALID_NUMBER');
+        return vault.saveNumberPlaceholder!({ userId: scope.userId, sessionId: scope.chatSessionId, source: 'USER' }, value);
+      },
+    } : {}),
     async resolveArgs(rawArgs: Record<string, unknown> | null, scope: ChatScope, toolName?: string) {
       if (!rawArgs) return { ok: true, args: rawArgs };
       let args: Record<string, unknown> = rawArgs;

@@ -6,11 +6,21 @@ type Status = TraceEvent["status"];
 interface Row { key: string; label: string; status: Status; event: TraceEvent; startedAt: number }
 interface Section { key: string; title: string; header?: Row; rows: Row[]; status: Status; at: number }
 
+/** One section per component, so every hand-off (what each model saw and decided) is visible on its own. */
 const SECTION_OF: Record<string, { key: string; title: string }> = {
+  attachment: { key: "firewall", title: "Input firewall" },
   firewall: { key: "firewall", title: "Input firewall" },
   firewall_stage: { key: "firewall", title: "Input firewall" },
-  model: { key: "agent", title: "Agent" },
-  tool: { key: "agent", title: "Agent" },
+  planner: { key: "planner", title: "Planner" },
+  workflow: { key: "planner", title: "Planner" },
+  model: { key: "agent", title: "Builder agent" },
+  tool: { key: "agent", title: "Builder agent" },
+  simulation: { key: "checks", title: "Simulation and policy checks" },
+  orchestrator: { key: "checks", title: "Simulation and policy checks" },
+  orchestrator_stage: { key: "checks", title: "Simulation and policy checks" },
+  integrity: { key: "checks", title: "Simulation and policy checks" },
+  review: { key: "review", title: "Intent reviewer" },
+  authorization: { key: "transaction", title: "Transaction" },
   ticket: { key: "transaction", title: "Transaction" },
   execution: { key: "transaction", title: "Transaction" },
 };

@@ -32,6 +32,8 @@ import { createRehydrator, type PlaceholderSource, type RehydrateScope } from '.
 import { cleanTitle, type TitleStore } from './titles.js';
 import type { ChatSummaryRow } from './chat-sessions.js';
 import { chatTrace } from './chat-trace.js';
+import type { agentTelemetry } from './agent-telemetry.js';
+import { recordTurnEvent } from './turn-events.js';
 
 /** What a turn reports, in order. The WebSocket handler adds `replyTo` and sends each one. */
 export type ChatOutbound =
@@ -104,6 +106,8 @@ export interface ChatServiceDeps {
   readonly titles?: TitleStore;
   /** In-chat Analyze/Deploy: compiler-side helpers (defaults from the environment). */
   readonly contractChat?: { readonly llm: JsonLlm | null; readonly scanner: Scanner | null; readonly allowOnMainnet: boolean; readonly pipeline?: PipelineDeps | null };
+  /** Architecture-neutral turn telemetry (always recorded when present, independent of Advanced mode). */
+  readonly telemetry?: typeof agentTelemetry;
 }
 
 export const KNOWN_CHAIN_NAMES: Readonly<Record<number, string>> = {
@@ -271,6 +275,19 @@ export class ChatService {
       try { trace?.append(userId, chatSessionId, turnId, { kind: 'reply', label: 'Request blocked', status: 'failed', input: historyText, output: message }); }
       catch (error) { this.#log.warn({ err: error, turnId }, 'blocked chat history unavailable'); }
     };
+    const scope = { userId, chatSessionId, turnId };
+    const telemetry = (type: string, component: string | null, data: Record<string, unknown> = {}) => {
+      try { this.#d.telemetry?.record(scope, type, component, data); }
+      catch (error) { this.#log.warn({ err: error, turnId }, 'turn telemetry unavailable'); }
+    };
+    const firewallTelemetry = (result: FirewallResult) => telemetry('firewall', 'firewall', {
+      source: result.source, verdict: result.verdict, blocked: result.blocked, reasonCode: result.reasonCode,
+      blockingStage: result.blockingStage, injectionScore: result.injectionScore, flags: result.flags.join(','),
+      seedWordCount: result.seedWordCount, placeholders: result.placeholders.length, ms: result.durationMs,
+    });
+    // Turn outcome as seen by core (runtime-independent), written in finally.
+    let outcome: { kind: string; reasonCode?: string } = { kind: 'error' };
+    telemetry('turn_start', null, { runtime: this.#d.runtime.name ?? 'unknown', textChars: text.length, attachments: uploadIds.length });
 
     const timeout = AbortSignal.timeout(limits.runTimeoutMs);
     const signal = AbortSignal.any([stopSignal, timeout]);
@@ -399,10 +416,9 @@ export class ChatService {
         this.#pendingFirewall += 1;
         try { check = await this.#d.firewall.run(firewallInput, onFirewallStage); }
         finally { this.#pendingFirewall -= 1; }
-        log.info({
-          verdict: check.verdict, traceId: check.traceId, reasonCode: check.reasonCode,
-          seedWordCount: check.seedWordCount, ms: check.durationMs
-        }, 'firewall verdict');
+        log.info({ verdict: check.verdict, traceId: check.traceId, reasonCode: check.reasonCode,
+          seedWordCount: check.seedWordCount, ms: check.durationMs }, 'firewall verdict');
+        firewallTelemetry(check);
       }
       if (check?.reasonCode === 'SEED_WORD_REVIEW_REQUIRED') {
         record({
@@ -425,12 +441,14 @@ export class ChatService {
             message: denial, historyText: WITHHELD_MESSAGE
           });
           recordBlocked(denial, WITHHELD_MESSAGE);
+          outcome = { kind: 'blocked', reasonCode: 'SEED_WORD_REVIEW_DENIED' };
           final = 'completed';
           return;
         }
         this.#pendingFirewall += 1;
         try { check = await this.#d.firewall.run(firewallInput, onFirewallStage, { seedReviewApproved: true }); }
         finally { this.#pendingFirewall -= 1; }
+        firewallTelemetry(check);
       }
       if (check) record({
         kind: 'firewall', label: 'Input firewall', status: check.blocked ? 'failed' : check.verdict === 'SUSPICIOUS' ? 'warning' : 'success',
@@ -447,6 +465,7 @@ export class ChatService {
         const historyText = blockedHistoryText(text, check.blockingStage);
         emit({ type: 'chat.blocked', turnId, reasonCode: check.reasonCode, message: BLOCKED_MESSAGE, historyText });
         recordBlocked(BLOCKED_MESSAGE, historyText);
+        outcome = { kind: 'blocked', reasonCode: check.reasonCode };
         final = 'completed';
         return;
       }
@@ -460,10 +479,9 @@ export class ChatService {
         this.#pendingFirewall += 1;
         try { attachmentCheck = await this.#d.firewall.run(attachmentInput); }
         finally { this.#pendingFirewall -= 1; }
-        log.info({
-          verdict: attachmentCheck.verdict, traceId: attachmentCheck.traceId,
-          reasonCode: attachmentCheck.reasonCode, source: attachmentCheck.source, ms: attachmentCheck.durationMs
-        }, 'attachment firewall verdict');
+        log.info({ verdict: attachmentCheck.verdict, traceId: attachmentCheck.traceId,
+          reasonCode: attachmentCheck.reasonCode, source: attachmentCheck.source, ms: attachmentCheck.durationMs }, 'attachment firewall verdict');
+        firewallTelemetry(attachmentCheck);
         const attachmentStage = attachmentCheck.blocked && attachmentCheck.blockingStage
           ? attachmentCheck.blockingStage.replaceAll('_', ' ').toLowerCase()
           : 'stage 4 prompt injection';
@@ -478,6 +496,7 @@ export class ChatService {
             ? EXTERNAL_INJECTION_MESSAGE : WITHHELD_MESSAGE;
           emit({ type: 'chat.blocked', turnId, reasonCode: attachmentCheck.reasonCode, message: BLOCKED_MESSAGE, historyText });
           recordBlocked(BLOCKED_MESSAGE, historyText);
+          outcome = { kind: 'blocked', reasonCode: attachmentCheck.reasonCode };
           final = 'completed';
           return;
         }
@@ -518,6 +537,9 @@ export class ChatService {
         });
       }
 
+      // Exactly what the agent receives (placeholders only): the trust boundary made visible.
+      record({ kind: 'firewall', label: 'Sanitized request sent to the agent', status: 'success', input: sanitizedPrompt });
+      telemetry('agent_input', null, { verdict, chars: sanitizedPrompt.length, attachmentEvidence: attachmentEvidence !== undefined });
       const turn = await this.#d.runtime.handle(
         sanitizedPrompt,
         {
@@ -533,30 +555,24 @@ export class ChatService {
           contractMode,
           ...(contractContext ? { contractContext } : {}),
         },
-        {
-          signal, onEvent: (event) => {
-            if (event.type === 'trace') {
-              record(event.details);
-              if (event.details.kind === 'external_firewall' && event.details.status === 'warning') {
-                emit({ type: 'chat.warning', turnId, code: 'INPUT_SUSPICIOUS', message: EXTERNAL_SUSPICIOUS_MESSAGE });
-              }
-              return;
-            }
-            if (event.type === 'ticket_ready') {
-              const title = cleanTitle(event.title);
-              if (title) {
-                try { this.#d.titles?.saveTicketTitle(userId, event.ticketId, title); }
-                catch (err) { log.warn({ err }, 'could not save the ticket title'); }
-              }
-              const { title: _title, ...withoutTitle } = event;
-              emit({ type: 'chat.status', turnId, event: withoutTitle });
-              return;
-            }
-            emit({ type: 'chat.status', turnId, event });
-          },
-        },
+        { signal, onEvent: (event) => {
+          // Telemetry, trace rows and ticket titles are recorded the same way for live and background work.
+          recordTurnEvent({ trace: this.#d.trace, telemetry: this.#d.telemetry, titles: this.#d.titles,
+            onError: (err, what) => log.warn({ err }, `could not record ${what}`) }, scope, event, tracing);
+          if (event.type === 'trace' && event.details.kind === 'external_firewall' && event.details.status === 'warning') {
+            emit({ type: 'chat.warning', turnId, code: 'INPUT_SUSPICIOUS', message: EXTERNAL_SUSPICIOUS_MESSAGE });
+          }
+          if (event.type === 'trace' || event.type === 'tool_call' || event.type === 'model_usage' || event.type === 'decision') return;
+          if (event.type === 'ticket_ready') {
+            const { title: _title, ...withoutTitle } = event;
+            emit({ type: 'chat.status', turnId, event: withoutTitle });
+            return;
+          }
+          emit({ type: 'chat.status', turnId, event });
+        } },
       );
 
+      outcome = { kind: turn.status };
       if (turn.status === 'cancelled') {
         final = this.#emitAborted(emit, turnId, turn.runId, timeout.aborted);
         return;
@@ -601,9 +617,12 @@ export class ChatService {
       const res = toErrorResponse(err);
       if (res.status >= 500) log.error({ err }, 'chat turn failed');
       emit({ type: 'chat.error', turnId, code: res.code, message: res.message });
+      outcome = { kind: 'error', reasonCode: res.code };
       record({ kind: 'error', label: 'Request stopped', status: 'failed', output: `${res.code}: ${res.message}` });
       final = 'failed';
     } finally {
+      if (signal.aborted && outcome.kind === 'error') outcome = { kind: 'cancelled', reasonCode: timeout.aborted ? 'TIMEOUT' : 'STOPPED' };
+      telemetry('turn_end', null, { status: final, outcome: outcome.kind, reasonCode: outcome.reasonCode, ms: Date.now() - started });
       runs.finish(turnId, final);
       log.info({ status: final, ms: Date.now() - started }, 'chat turn finished');
     }
