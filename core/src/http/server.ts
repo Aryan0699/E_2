@@ -1,5 +1,5 @@
 import { StepWatcher } from '../execution/step-watcher.js';
-import { firewallDebug, installFocusedConsole } from '../logger/debug-console.js';
+import { firewallDebug, focusedConsoleEnabled, installFocusedConsole } from '../logger/debug-console.js';
 import { createServer } from 'node:http';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -360,8 +360,14 @@ async function main(): Promise<void> {
 installFocusedConsole();
 firewallDebug('console ready', undefined, { mode: process.env.CONSOLE_LOG_MODE, acceptedPlaceholderValuesVisible: true });
 main().catch((err: unknown) => {
-  firewallDebug('startup failed', undefined, { reason: err instanceof ConfigError ? err.message : 'Backend startup failed' });
-  // The logger may not exist yet (bad config), so write to stderr directly.
-  console.error(err instanceof ConfigError ? err.message : err);
+  const reason = err instanceof Error ? err.message : 'Backend startup failed';
+  firewallDebug('startup failed', undefined, { reason });
+  // Focused console mode suppresses console.error; stderr must still report the cause.
+  if (focusedConsoleEnabled()) {
+    const cause = err instanceof Error && err.cause instanceof Error ? `; cause: ${err.cause.message}` : '';
+    process.stderr.write(`${reason}${cause}\n`);
+  } else {
+    console.error(err instanceof ConfigError ? err.message : err);
+  }
   process.exit(1);
 });
