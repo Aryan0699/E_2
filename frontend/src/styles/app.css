@@ -5189,3 +5189,194 @@ input::-webkit-scrollbar {
     color: #7dd3fc;
   }
 }
+/* ---------- Composer: Modes menu (approval modes + setting rows), placeholder ---------- */
+/* A one-line composer: a long placeholder ends in "…" instead of wrapping into a clipped second line. */
+.composer-bar textarea::placeholder {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mode-chip-extra {
+  color: var(--text-muted);
+  font-weight: 400;
+}
+
+.mode-popover {
+  width: 340px;
+  padding: 8px;
+  gap: 2px;
+}
+
+.mode-menu-title {
+  padding: 4px 10px 8px;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.mode-popover>button[role="menuitemradio"] {
+  align-items: center;
+  padding: 8px 10px;
+}
+
+.mode-popover>button[role="menuitemradio"]>svg:first-child {
+  margin-top: 0;
+  flex: none;
+}
+
+.mode-popover>button[role="menuitemradio"].selected {
+  background: var(--surface-2);
+}
+
+.mode-popover>button[role="menuitemradio"]>svg:last-child {
+  flex: none;
+  color: var(--text);
+}
+
+/* One-line setting rows under the divider: icon, label, control on the right. */
+.mode-setting {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font-size: 14px;
+  text-align: left;
+}
+
+.mode-popover>button.mode-setting {
+  align-items: center;
+}
+
+.mode-popover>button.mode-setting>svg:first-child {
+  margin-top: 0;
+  flex: none;
+  color: var(--text-muted);
+}
+
+.mode-setting.active {
+  background: var(--surface-2);
+}
+
+.mode-setting-label {
+  flex: 1;
+}
+
+.mode-setting-static {
+  cursor: default;
+  padding-left: 38px;
+}
+
+.mode-switch {
+  flex: none;
+  position: relative;
+  width: 34px;
+  height: 20px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.mode-switch>span {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--text-muted);
+  transition: transform 0.15s ease, background 0.15s ease;
+}
+
+.mode-switch.on {
+  background: var(--primary-fill);
+  border-color: var(--primary-fill);
+}
+
+.mode-switch.on>span {
+  transform: translateX(14px);
+  background: var(--on-primary);
+}
+
+.mode-segments {
+  display: inline-flex;
+  padding: 2px;
+  gap: 2px;
+  border-radius: 999px;
+  background: var(--surface-2);
+}
+
+.mode-segments>button {
+  height: 26px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.mode-segments>button:hover:not(.on) {
+  color: var(--text);
+  box-shadow: none;
+}
+
+.mode-segments>button.on {
+  background: var(--bg);
+  color: var(--text);
+}
+
+.contract-card.selected {
+  border-color: color-mix(in srgb, var(--primary) 60%, var(--border));
+  background: color-mix(in srgb, var(--primary) 8%, var(--surface));
+}
+
+@media (max-width: 560px) {
+  .mode-chip-extra {
+    display: none;
+  }
+
+  .mode-popover {
+    width: min(340px, calc(100vw - 32px));
+  }
+}
+
+/* Active modes, top right of the chat header. */
+.chat-header {
+  display: flex;
+  align-items: center;
+}
+
+.chat-header-right {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+
+.chat-header-right .mode-pill {
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.chat-header-right .mode-pill.autopay {
+  color: var(--primary-text);
+  border-color: color-mix(in srgb, var(--primary) 40%, var(--border));
+  background: color-mix(in srgb, var(--primary) 12%, transparent);
+}
+
+.chat-header-right .mode-pill.contract {
+  color: var(--text);
+  background: var(--surface-2);
+}

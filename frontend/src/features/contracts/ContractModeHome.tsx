@@ -9,13 +9,14 @@ const OPTIONS: { id: ContractAction; title: string; text: string; Icon: typeof R
 ];
 
 /** Smart Contract Mode's start screen: "What do you want to do today?" */
-export function ContractModeHome({ onPick }: { onPick: (action: ContractAction) => void }) {
+export function ContractModeHome({ selected, onPick }: { selected?: ContractAction; onPick: (action: ContractAction) => void }) {
   return (
     <div className="empty-chat-state contract-home">
       <h2>What do you want to do today?</h2>
       <div className="contract-home-grid">
         {OPTIONS.map(({ id, title, text, Icon }) => (
-          <button key={id} type="button" className="contract-card" onClick={() => onPick(id)}>
+          <button key={id} type="button" className={`contract-card${selected === id ? " selected" : ""}`}
+            aria-pressed={selected === id} onClick={() => onPick(id)}>
             <span className="contract-card-icon" aria-hidden><Icon size={18} /></span>
             <strong>{title}</strong>
             <span className="muted">{text}</span>

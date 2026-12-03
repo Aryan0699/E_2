@@ -23,9 +23,9 @@ const looksLikeSolidity = (t: string) => SOLIDITY.test(t) && /\bfunction\b|\bcon
 const CODE_BUBBLE = "📄 Contract code submitted (kept private: it is never sent to the AI).";
 const ACTION_LABEL: Record<ContractAction, string> = { generate: "Generate", analyze: "Analyze", deploy: "Deploy" };
 const PLACEHOLDER: Record<ContractAction, string> = {
-  generate: "Describe the smart contract you want…",
-  analyze: "Paste Solidity code to analyze, ask about the results, or say \"fix it\"…",
-  deploy: "Paste your Solidity code to deploy, or answer the question above…",
+  generate: "Describe the contract you want…",
+  analyze: "Paste Solidity code to analyze…",
+  deploy: "Paste Solidity code to deploy…",
 };
 
 const CONTRACT_MODE_KEY = "chat.smartContractMode";
@@ -215,9 +215,22 @@ export function ChatView({ chat, account, simulationPreview, ticketCard, reviewO
         <div className="chat-header-left">
           <div className="chat-title">
             Wallet Agent
-            {autopay && <span className="mode-pill autopay"><Zap size={12} /> Autopay</span>}
           </div>
           {account}
+        </div>
+        {/* The modes in effect for this chat, always visible: how transactions are approved, and contract mode. */}
+        <div className="chat-header-right" aria-label="Active modes">
+          <span className={`mode-pill${autopay ? " autopay" : ""}`} title={autopay
+            ? "Autopay: plain transfers run from your vault within its on-chain limits"
+            : "Manual approval: you review and sign every transaction in your wallet"}>
+            {autopay ? <Zap size={12} /> : <ShieldCheck size={12} />}
+            {autopay ? "Autopay" : "Manual approval"}
+          </span>
+          {contractMode && (
+            <span className="mode-pill contract" title="Smart Contract Mode is on: generate, analyze and deploy contracts">
+              <FileCode2 size={12} /> Contract mode
+            </span>
+          )}
         </div>
       </header>
       <div className="chat-scroll">
@@ -230,7 +243,7 @@ export function ChatView({ chat, account, simulationPreview, ticketCard, reviewO
         ) : (
           <div className="messages">
             {empty && contractMode ? (
-              <ContractModeHome onPick={pickContractAction} />
+              <ContractModeHome selected={contractAction} onPick={pickContractAction} />
             ) : empty ? (
               <div className="empty-chat-state">
                 <EthMark className="empty-chat-mark" />
@@ -313,22 +326,6 @@ export function ChatView({ chat, account, simulationPreview, ticketCard, reviewO
             <span className="pulse-dot" /> Agent working · {latestStep(traceEvents[activeTurnId ?? ""]) || progress || "Thinking"}
           </div>
         )}
-        {contractMode && !busy && !pending && (
-          <div className="contract-actions" role="radiogroup" aria-label="Smart contract action">
-            {(["generate", "analyze", "deploy"] as const).map((a) => (
-              <button
-                key={a}
-                type="button"
-                role="radio"
-                aria-checked={contractAction === a}
-                className={`contract-action${contractAction === a ? " active" : ""}`}
-                onClick={() => pickContractAction(a)}
-              >
-                {ACTION_LABEL[a]}
-              </button>
-            ))}
-          </div>
-        )}
         <form
           className={`composer ${multiline || selectedFiles.length > 0 ? "multiline" : ""}${draggingFiles && canAttach ? " composer-drop-active" : ""}`}
           onSubmit={(e) => {
@@ -407,6 +404,8 @@ export function ChatView({ chat, account, simulationPreview, ticketCard, reviewO
               <ModeMenu
                 contractMode={contractMode}
                 onToggleContractMode={toggleContractMode}
+                contractAction={contractAction}
+                onPickContractAction={(a) => { setContractAction(a); composer.current?.focus(); }}
                 autopay={autopay}
                 autopayAvailable={autopayAvailable}
                 disabled={busy}
@@ -696,7 +695,7 @@ function latestStep(events?: TraceEvent[]) {
   return latest?.status === "running" ? latest.label : "";
 }
 
-function ModeMenu({ autopay, autopayAvailable, disabled, onChange, onSetUpAutopay, contractMode, onToggleContractMode }: {
+function ModeMenu({ autopay, autopayAvailable, disabled, onChange, onSetUpAutopay, contractMode, onToggleContractMode, contractAction, onPickContractAction }: {
   autopay: boolean;
   autopayAvailable: boolean;
   disabled: boolean;
@@ -704,10 +703,12 @@ function ModeMenu({ autopay, autopayAvailable, disabled, onChange, onSetUpAutopa
   onSetUpAutopay: () => void;
   contractMode: boolean;
   onToggleContractMode: () => void;
+  contractAction: ContractAction;
+  onPickContractAction: (action: ContractAction) => void;
 }) {
   const [open, setOpen] = useState(false);
   const options = [
-    { autopay: false, icon: ShieldCheck, title: "Standard", text: "You review and sign every transaction in your wallet" },
+    { autopay: false, icon: ShieldCheck, title: "Manual approval", text: "You review and sign every transaction in your wallet" },
     { autopay: true, icon: Zap, title: "Autopay", text: "Plain transfers from your vault, within its on-chain limits" },
   ];
   return (
@@ -721,12 +722,12 @@ function ModeMenu({ autopay, autopayAvailable, disabled, onChange, onSetUpAutopa
         onClick={() => setOpen((value) => !value)}
       >
         {autopay ? <Zap size={14} /> : <ShieldCheck size={14} />}
-        {autopay ? "Autopay" : "Standard"}
-        {contractMode && <FileCode2 size={14} aria-label="Smart Contract Mode is on" />}
+        {autopay ? "Autopay" : "Manual approval"}
         <ChevronDown size={14} />
       </button>
       {open && (
         <div className="popover-menu mode-popover" role="menu">
+          <div className="mode-menu-title">Modes</div>
           {options.map((option) => {
             const unavailable = option.autopay && !autopayAvailable;
             const selected = option.autopay === autopay;
@@ -737,12 +738,13 @@ function ModeMenu({ autopay, autopayAvailable, disabled, onChange, onSetUpAutopa
                 role="menuitemradio"
                 aria-checked={selected}
                 disabled={unavailable}
+                className={selected ? "selected" : ""}
                 onClick={() => {
                   onChange(option.autopay);
                   setOpen(false);
                 }}
               >
-                <option.icon size={16} />
+                <option.icon size={18} />
                 <span className="mode-option-text">
                   <strong>{option.title}</strong>
                   <small>{unavailable ? "Set up, resume or top up Autopay in Settings → Autopay" : option.text}</small>
@@ -757,19 +759,31 @@ function ModeMenu({ autopay, autopayAvailable, disabled, onChange, onSetUpAutopa
             </button>
           )}
           <div className="mode-divider" role="separator" />
+          {/* Settings rows (not modes): a switch, and the menu stays open while they change. */}
           <button
             type="button"
             role="menuitemcheckbox"
             aria-checked={contractMode}
-            onClick={() => { onToggleContractMode(); setOpen(false); }}
+            className={`mode-setting${contractMode ? " active" : ""}`}
+            onClick={onToggleContractMode}
           >
-            <FileCode2 size={16} />
-            <span className="mode-option-text">
-              <strong>Smart Contract Mode</strong>
-              <small>Generate, analyze and deploy smart contracts from this chat</small>
-            </span>
-            {contractMode && <Check size={16} />}
+            <FileCode2 size={18} />
+            <span className="mode-setting-label">Smart Contract Mode</span>
+            <span className={`mode-switch${contractMode ? " on" : ""}`} aria-hidden><span /></span>
           </button>
+          {contractMode && (
+            <div className="mode-setting mode-setting-static">
+              <span className="mode-setting-label">Action</span>
+              <span className="mode-segments" role="radiogroup" aria-label="Smart contract action">
+                {(["generate", "analyze", "deploy"] as const).map((a) => (
+                  <button key={a} type="button" role="radio" aria-checked={contractAction === a}
+                    className={contractAction === a ? "on" : ""} onClick={() => onPickContractAction(a)}>
+                    {ACTION_LABEL[a]}
+                  </button>
+                ))}
+              </span>
+            </div>
+          )}
         </div>
       )}
     </div>
