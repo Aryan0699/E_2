@@ -16,7 +16,7 @@ export function setAutopayReady(chainId: number, value: boolean): void {
 }
 
 export function autopayReadyFrom(status: AutopayStatus | undefined): boolean {
-  return !!status && status.available && status.state === "active" && !!status.vault && !status.vault.paused;
+  return !!status && status.available && status.ready;
 }
 
 /** True when the signed-in user can send a message with the Autopay option on the connected chain. */

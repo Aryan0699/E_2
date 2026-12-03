@@ -247,6 +247,51 @@ describe('AutopayVault', { skip: !RUN_SIMULATOR_E2E && 'set RUN_SIMULATOR_E2E=1 
     await reverts(pay('executor', vault, token, acct.bob.address, 1n), 'PeriodLimitExceeded');
   });
 
+  const update = (over: Partial<{
+    setLimits: { token: Address; maxPerTx: bigint; periodLimit: bigint; periodDuration: bigint }[];
+    disableTokens: Address[]; addRecipients: Address[]; removeRecipients: Address[];
+    expiry: bigint; changeMinInterval: boolean; minInterval: bigint; executor: Address; active: number;
+  }> = {}) => ({
+    setLimits: [], disableTokens: [], addRecipients: [], removeRecipients: [], expiry: 0n,
+    changeMinInterval: false, minInterval: 0n, executor: zeroAddress, active: 0, ...over,
+  });
+
+  it('updatePolicy: limits, recipients, expiry, cooldown and an ETH deposit change in ONE owner transaction', async () => {
+    const vault = await deployVault({ value: parseEther('0.1') });
+    await call('owner', vault, 'updatePolicy', [update({
+      setLimits: [{ token: zeroAddress, maxPerTx: parseEther('0.5'), periodLimit: parseEther('1'), periodDuration: DAY }],
+      addRecipients: [acct.mallory.address], removeRecipients: [acct.bob.address],
+      expiry: (await now()) + 30n * DAY, changeMinInterval: true, minInterval: 0n,
+    })], parseEther('0.4'));
+    const p = (await pub.readContract({ address: vault, abi, functionName: 'policy' })) as {
+      recipients: readonly Address[]; minInterval: bigint; tokens: readonly { maxPerTx: bigint; balance: bigint }[];
+    };
+    assert.deepEqual([...p.recipients].sort(), [acct.alice.address, acct.mallory.address].sort());
+    assert.equal(p.minInterval, 0n);
+    assert.equal(p.tokens[0]!.maxPerTx, parseEther('0.5'));
+    assert.equal(p.tokens[0]!.balance, parseEther('0.5'), 'deposit in the same tx');
+    await pay('executor', vault, zeroAddress, acct.mallory.address, parseEther('0.5'));
+    await reverts(call('executor', vault, 'updatePolicy', [update({ active: 1 })]), 'NotOwner');
+    await reverts(call('mallory', vault, 'updatePolicy', [update({ addRecipients: [acct.mallory.address] })]), 'NotOwner');
+  });
+
+  it('the executor can never be made a recipient (it would pay itself)', async () => {
+    await reverts(deployVault({ recipients: [acct.executor.address] }), 'InvalidAddress');
+    const vault = await deployVault();
+    await reverts(call('owner', vault, 'addRecipients', [[acct.executor.address]]), 'InvalidAddress');
+    await reverts(call('owner', vault, 'setExecutor', [acct.alice.address]), 'InvalidAddress');
+  });
+
+  it('a revoked vault can be restarted by its owner with a new executor in one transaction', async () => {
+    const vault = await deployVault();
+    await call('owner', vault, 'revoke');
+    await reverts(pay('executor', vault, zeroAddress, acct.alice.address, 1n), 'NotExecutor');
+    // New executor (here: bob is no longer a recipient so it can be one), activate, in one tx.
+    await call('owner', vault, 'updatePolicy', [update({ removeRecipients: [acct.bob.address], executor: acct.bob.address, active: 1 })]);
+    await pay('bob', vault, zeroAddress, acct.alice.address, 1n);
+    await reverts(pay('executor', vault, zeroAddress, acct.alice.address, 1n), 'NotExecutor', );
+  });
+
   it('ATTACK: a fully compromised executor key cannot move funds outside the hard policy', async () => {
     const vault = await deployVault({
       value: parseEther('1'),

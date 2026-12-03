@@ -1,18 +1,19 @@
 import { useState } from "react";
-import { Code2, KeyRound, Layers, Settings } from "lucide-react";
+import { Code2, KeyRound, Layers, Settings, Zap } from "lucide-react";
 import { useApp } from "../app/AppContext";
 import { useTheme, type ThemePreference } from "../app/theme";
 import { useChatNav } from "../features/chat/chatNav";
 import type { SettingsTab } from "../types";
-import { PermissionsPage } from "./PermissionsPage";
+import { AutopayPage, PermissionsPage } from "./PermissionsPage";
 
 const TABS: { key: SettingsTab; name: string; icon: typeof Settings }[] = [
   { key: "general", name: "General", icon: Settings },
   { key: "developer", name: "Developer", icon: Code2 },
   { key: "permissions", name: "Permissions", icon: Layers },
+  { key: "autopay", name: "Autopay", icon: Zap },
 ];
 
-/** Settings as a full page: tabs on the left (on top on phones), the chosen section on the right. */
+/** Settings as a full page: horizontal tabs on top, the chosen section centered below. */
 export function SettingsPage() {
   const { route, setPage } = useApp();
   const tab: SettingsTab = route.view === "page" && route.page === "Settings" ? route.tab : "general";
@@ -21,7 +22,7 @@ export function SettingsPage() {
       <div className="page-heading">
         <div>
           <h1>Settings</h1>
-          <p>Appearance, developer options, and the limits the assistant must stay within.</p>
+          <p>Appearance, developer options, the limits the assistant must stay within, and Autopay.</p>
         </div>
       </div>
       <div className="settings-layout">
@@ -40,7 +41,7 @@ export function SettingsPage() {
           ))}
         </div>
         <div className="settings-panel" role="tabpanel">
-          {tab === "general" ? <GeneralTab /> : tab === "developer" ? <DeveloperTab /> : <PermissionsPage />}
+          {tab === "general" ? <GeneralTab /> : tab === "developer" ? <DeveloperTab /> : tab === "autopay" ? <AutopayPage /> : <PermissionsPage />}
         </div>
       </div>
     </div>

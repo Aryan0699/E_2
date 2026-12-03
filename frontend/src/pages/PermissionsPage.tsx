@@ -51,14 +51,18 @@ export function PermissionsPage() {
     <RequireSession page="Permissions" embedded>
       <Permissions />
       <section className="perm-group">
-        <h2 className="section-label">Autopay</h2>
-        <p className="perm-lead">Pay allowlisted recipients without a wallet prompt each time, from a vault contract your own wallet deploys and owns. The contract enforces your limits; this app only holds a gas-only key it lets make those payments.</p>
-        <AutopayPanel />
-      </section>
-      <section className="perm-group">
         <h2 className="section-label">Token approvals</h2>
         <TokenApprovals />
       </section>
+    </RequireSession>
+  );
+}
+
+/** Autopay has its own Settings tab (it is not a policy limit: it is a vault contract the user owns). */
+export function AutopayPage() {
+  return (
+    <RequireSession page="Autopay" embedded>
+      <AutopayPanel />
     </RequireSession>
   );
 }

@@ -72,6 +72,7 @@ const REASONS: Record<string, string> = {
   autopay_not_set_up: 'Autopay is not set up for this network.',
   autopay_paused: 'Autopay is paused.',
   autopay_not_a_transfer: 'Autopay only pays plain ETH or token transfers; swaps, approvals and other contract calls always need your wallet.',
+  autopay_executor_no_gas: 'The executor has no ETH left for network fees. Top it up on the Autopay page.',
   autopay_executor_changed: 'The vault no longer lists this device as its executor.',
   autopay_chain_unavailable: 'The network could not be reached to check your vault.',
   autopay_soft_expired: 'Your local Autopay rules have expired.',

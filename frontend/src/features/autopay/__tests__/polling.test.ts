@@ -2,7 +2,8 @@ import { afterEach, expect, test, vi } from 'vitest';
 import { AutopayApiError, type AutopayStatus } from '../api';
 import { pollAutopay } from '../polling';
 
-const status: AutopayStatus = { available: true, chainId: 1, hasRpc: true, state: 'none', vault: null, hard: null, soft: null, chainError: null };
+const status: AutopayStatus = { available: true, chainId: 1, hasRpc: true, state: 'none', vault: null, hard: null, soft: null,
+  ready: false, notReady: 'autopay_not_set_up', previousVaults: [], chainError: null };
 afterEach(() => vi.useRealTimers());
 
 test('an unavailable server is queried once and no results requests or polling follow', async () => {

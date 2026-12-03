@@ -61,6 +61,8 @@ export async function checkEligibility(
     ({ hard, soft } = await syncSoftPolicy(deps, vault));
     if (hard.executor !== vault.executorAddress) return { ok: false, code: 'autopay_executor_changed' };
     nowSec = await deps.chain.nowSec(vault.chainId);
+    const [gas, need] = await Promise.all([deps.chain.balance(vault.chainId, vault.executorAddress), deps.chain.minExecutorGas(vault.chainId)]);
+    if (gas < need) return { ok: false, code: 'autopay_executor_no_gas' };
     lastPaid = await deps.chain.lastPaid(vault.chainId, vault.vaultAddress, transfers.map((t) => t.to));
   } catch (error) {
     deps.logger?.warn({ err: error, vaultId: vault.id }, 'autopay eligibility: chain read failed');

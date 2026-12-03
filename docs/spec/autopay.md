@@ -83,6 +83,11 @@ This app (self-run)                         │
   `Executed(token, to, amount, ticketRef)`.
 * **Owner-only:** `deposit`, `withdraw`, `setTokenLimits`, `disableToken`, `add/removeRecipients`, `setExpiry`,
   `setMinInterval`, `setExecutor`, `setActive`, `revoke` (cannot fail), and `revokeAndWithdraw(tokens)`.
+* **`updatePolicy(PolicyUpdate)` (payable):** every owner change at once, so **one wallet prompt** covers limits
+  (set, raise, lower or add a token), disabling tokens, adding and removing recipients, expiry, cooldown, a new executor,
+  and on/off. `msg.value` is deposited in the same transaction. The UI's "Change on chain" tab is a single draft that
+  compiles to this one call.
+* **The executor can never be a recipient** (enforced on chain in both directions), so it can never pay itself.
 * It has no upgradeability, no `delegatecall` and no arbitrary call, so **the executor can only move funds as a transfer
   to an allowlisted recipient.**
 * **Setup is one transaction:** the payable constructor takes the executor, expiry, cooldown, recipients and per-token
@@ -96,7 +101,12 @@ This app (self-run)                         │
 ### 3.2 Chain and deployment
 
 * **One vault per (user, chain)**, deployed by the user's own wallet during **first-time setup** for that chain (the
-  wizard's final step). Turning Autopay off and on again, local edits and on-chain updates **never redeploy**. A redeploy
+  wizard's final step).
+* **Restart instead of redeploy.** A contract cannot be deleted. After a revoke, or when the vault is empty and the
+  user stops using it, this device drops its local record (automatically when it detects a revoke). The setup screen
+  then offers to **restart** the vault: `POST /autopay/reuse` creates a new local executor, the owner signs one
+  `updatePolicy({executor, active: 1})`, and `confirm` verifies it. "Revoke and withdraw" is offered only when the vault
+  holds funds; an empty vault gets a free "Stop using this vault". Turning Autopay off and on again, local edits and on-chain updates **never redeploy**. A redeploy
   is only needed if the contract code itself changes.
 * The setup wizard has a **network selector, defaulting to the connected chain**. Choosing another chain asks the
   wallet to switch first. The executor needs gas on that chain.
@@ -135,9 +145,12 @@ audited as `soft_policy / clamped_to_hard`. Raising the hard policy never raises
 * **Local update (no gas):** tighten caps, shorten expiry, lengthen the cooldown, pause, uncheck recipients or tokens.
   Re-enabling or relaxing **up to** the on-chain values is allowed. Anything above them is refused with "use On-chain
   update".
-* **On-chain update (wallet):** set or raise token limits or add a token, add or remove recipients, set expiry, set the
-  cooldown, deposit, withdraw, top up executor gas, and revoke-and-withdraw. After each receipt the page calls
-  `POST /autopay/sync`.
+* **Change on chain (wallet, ONE transaction):** edit token limits (or add or remove tokens), recipients, expiry and
+  cooldown, optionally add ETH, review the list of changes, and sign once (`updatePolicy`). Deposits, withdrawals and gas
+  top-ups are in the Funds tab. After each receipt the page calls `POST /autopay/sync`.
+* **Readiness:** status reports `ready` and a `notReady` reason (`autopay_paused`, `autopay_executor_no_gas`,
+  `vault_expired`, `vault_revoked`, …). An executor without enough ETH for one payment at today's gas price is shown as
+  "Needs gas", not "On". Chat refuses Autopay for that reason too, before anything is built.
 
 ### 3.5 Flow of a payment
 

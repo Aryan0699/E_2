@@ -29,6 +29,7 @@ export type AutopayErrorCode =
   | 'not_set_up'
   | 'not_pending'
   | 'vault_not_recognized'
+  | 'vault_outdated'
   | 'deploy_not_found'
   | 'soft_policy_too_loose'
   | 'chain_unavailable'
@@ -69,12 +70,20 @@ export interface AutopayStatus {
     readonly ownerAddress: string;
     readonly executorAddress: string;
     readonly executorBalanceWei: string | null;
+    /** ETH the executor needs for one payment at the current gas price. */
+    readonly executorMinGasWei: string | null;
     readonly paused: boolean;
     readonly deployTxHash: string | null;
   } | null;
   /** Read from the contract; null when not active or the chain could not be read. */
   readonly hard: SerializedHardPolicy | null;
   readonly soft: SoftPolicy | null;
+  /** Ready to pay now: active, not paused, not revoked or expired on chain, executor has gas. */
+  readonly ready: boolean;
+  /** Why not ready (a reason code), or null. */
+  readonly notReady: string | null;
+  /** Vaults the user owns on this chain that were removed from this device: can be restarted instead of redeployed. */
+  readonly previousVaults: readonly string[];
   readonly chainError: string | null;
 }
 
@@ -117,22 +126,64 @@ export class AutopayService {
     this.#allowed(chainId);
     const vault = this.#repo.liveVault(actor.userId, chainId);
     const hasRpc = this.#chain.hasRpc(chainId);
-    if (!vault) return { available: true, chainId, hasRpc, state: 'none', vault: null, hard: null, soft: null, chainError: null };
+    const previousVaults = await this.#restartable(actor, chainId);
+    const empty = { available: true as const, chainId, hasRpc, hard: null, soft: null, ready: false, previousVaults, chainError: null };
+    if (!vault) return { ...empty, state: 'none', vault: null, notReady: 'autopay_not_set_up' };
     let executorBalanceWei: string | null = null;
+    let executorMinGasWei: string | null = null;
     let hard: SerializedHardPolicy | null = null;
     let soft: SoftPolicy | null = this.#repo.getSoftPolicy(vault.id) ?? null;
     let chainError: string | null = null;
+    let notReady: string | null = vault.status === 'active' ? null : 'autopay_not_set_up';
     try {
-      executorBalanceWei = (await this.#chain.balance(chainId, vault.executorAddress)).toString();
+      const [balance, need] = await Promise.all([this.#chain.balance(chainId, vault.executorAddress), this.#chain.minExecutorGas(chainId)]);
+      executorBalanceWei = balance.toString();
+      executorMinGasWei = need.toString();
       if (vault.status === 'active') {
         const synced = await syncSoftPolicy(this.#eligibility, vault);
-        hard = serialize(synced.hard, await this.#chain.nowSec(chainId));
+        const nowSec = await this.#chain.nowSec(chainId);
+        hard = serialize(synced.hard, nowSec);
         soft = synced.soft;
+        notReady = synced.hard.executor !== vault.executorAddress || !synced.hard.active ? 'vault_revoked'
+          : nowSec >= synced.hard.expiry ? 'vault_expired'
+            : vault.paused ? 'autopay_paused'
+              : balance < need ? 'autopay_executor_no_gas'
+                : null;
       }
     } catch {
       chainError = 'chain_unavailable';
+      notReady ??= 'autopay_chain_unavailable';
     }
-    return { available: true, chainId, hasRpc, state: vault.status === 'active' ? 'active' : 'pending', vault: publicVault(vault, executorBalanceWei), hard, soft, chainError };
+    return {
+      ...empty, state: vault.status === 'active' ? 'active' : 'pending',
+      vault: publicVault(vault, executorBalanceWei, executorMinGasWei), hard, soft, ready: notReady === null, notReady, chainError,
+    };
+  }
+
+  /**
+   * Restart (or adopt) a vault the user already owns on this chain instead of deploying a new one: a fresh local
+   * executor is created; the user's wallet then sets it on the vault (updatePolicy: executor + active, one
+   * transaction) and `confirm({ vaultAddress })` verifies it. Any current record for this chain is removed first.
+   */
+  async prepareReuse(actor: AutopayActor, chainId: number, vaultAddress: Address): Promise<{ recordId: string; executorAddress: string }> {
+    this.#allowed(chainId);
+    if (!isAddress(vaultAddress)) throw new AutopayError('invalid_input', ['vault_address']);
+    const recognized = await this.#chain.recognize(chainId, vaultAddress, actor.address);
+    if (!recognized.ok && recognized.reason === 'not_autopay_vault') throw new AutopayError('vault_outdated');
+    if (!recognized.ok) throw new AutopayError('vault_not_recognized', [recognized.reason]);
+    const current = this.#repo.liveVault(actor.userId, chainId);
+    if (current) {
+      this.#repo.archiveVault(current.id, this.#now());
+      this.#audit(actor.userId, current.id, 'setup', 'replaced_for_restart', current.vaultAddress ?? undefined);
+    }
+    const recordId = randomBytes(32).toString('hex');
+    const executor = this.#keystore.createExecutor({ recordId, userId: actor.userId, chainId });
+    if (recognized.policy.recipients.includes(executor.address)) throw new AutopayError('invalid_input', ['recipient_is_executor']);
+    this.#repo.insertPendingVault({
+      id: recordId, userId: actor.userId, chainId, ownerAddress: actor.address, executorAddress: executor.address, key: executor.key, now: this.#now(),
+    });
+    this.#audit(actor.userId, recordId, 'setup', 'executor_created_for_restart', vaultAddress.toLowerCase());
+    return { recordId, executorAddress: executor.address };
   }
 
   /**
@@ -280,6 +331,15 @@ export class AutopayService {
     return vaultArtifact().abi;
   }
 
+  /** Earlier vaults that can still be restarted: owned by this wallet and running the CURRENT vault code. */
+  async #restartable(actor: AutopayActor, chainId: number): Promise<string[]> {
+    const live = this.#repo.liveVault(actor.userId, chainId)?.vaultAddress;
+    const candidates = this.#repo.previousVaultAddresses(actor.userId, chainId).filter((v) => v !== live);
+    if (candidates.length === 0 || !this.#chain.hasRpc(chainId)) return [];
+    const checks = await Promise.all(candidates.map((v) => this.#chain.recognize(chainId, v as Address, actor.address)));
+    return candidates.filter((_, i) => checks[i]!.ok);
+  }
+
   #allowed(chainId: number): void {
     if (!this.#chainIds.includes(chainId)) throw new AutopayError('chain_not_allowed');
   }
@@ -296,10 +356,10 @@ export class AutopayService {
   }
 }
 
-function publicVault(vault: AutopayVaultRow, executorBalanceWei: string | null): NonNullable<AutopayStatus['vault']> {
+function publicVault(vault: AutopayVaultRow, executorBalanceWei: string | null, executorMinGasWei: string | null): NonNullable<AutopayStatus['vault']> {
   return {
     id: vault.id, vaultAddress: vault.vaultAddress, ownerAddress: vault.ownerAddress, executorAddress: vault.executorAddress,
-    executorBalanceWei, paused: vault.paused, deployTxHash: vault.deployTxHash,
+    executorBalanceWei, executorMinGasWei, paused: vault.paused, deployTxHash: vault.deployTxHash,
   };
 }
 

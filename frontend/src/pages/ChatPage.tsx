@@ -411,7 +411,7 @@ export function ChatView({ chat, account, simulationPreview, ticketCard, reviewO
                 autopayAvailable={autopayAvailable}
                 disabled={busy}
                 onChange={(next) => chat.setAutopayEnabled(next)}
-                onSetUpAutopay={() => setPage("Settings", "permissions")}
+                onSetUpAutopay={() => setPage("Settings", "autopay")}
               />
             )}
             {pending ? (
@@ -745,7 +745,7 @@ function ModeMenu({ autopay, autopayAvailable, disabled, onChange, onSetUpAutopa
                 <option.icon size={16} />
                 <span className="mode-option-text">
                   <strong>{option.title}</strong>
-                  <small>{unavailable ? "Set up (or resume) Autopay for this network in Settings → Permissions" : option.text}</small>
+                  <small>{unavailable ? "Set up, resume or top up Autopay in Settings → Autopay" : option.text}</small>
                 </span>
                 {selected && <Check size={16} />}
               </button>

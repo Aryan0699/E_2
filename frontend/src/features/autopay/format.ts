@@ -90,6 +90,7 @@ export function describe(error: unknown): string {
       NOT_OWNER: "Connect the wallet that owns this Autopay vault.",
       NOT_SET_UP: "Set up Autopay for this network first.",
       NOT_PENDING: "There is no setup waiting to be confirmed.",
+      VAULT_OUTDATED: "This vault uses an older version of the contract and can't be restarted; create a new one.",
       VAULT_NOT_RECOGNIZED: "That address is not a genuine Autopay vault owned by your wallet with this device as executor",
       DEPLOY_NOT_FOUND: "The deploy transaction was not found or failed.",
       SOFT_POLICY_TOO_LOOSE: "That is above the on-chain limit. Raise it with an on-chain update (signed in your wallet) first",
@@ -105,4 +106,27 @@ export function describe(error: unknown): string {
   const text = (error as { shortMessage?: string })?.shortMessage ?? (error instanceof Error ? error.message : "");
   if (/user rejected|denied/i.test(text)) return "You declined the request in your wallet.";
   return text || "Something went wrong.";
+}
+
+/** The vault's `updatePolicy` argument: every owner change in ONE transaction. Defaults leave everything unchanged. */
+export interface PolicyUpdate {
+  setLimits: { token: string; maxPerTx: bigint; periodLimit: bigint; periodDuration: bigint }[];
+  disableTokens: string[];
+  addRecipients: string[];
+  removeRecipients: string[];
+  /** Unix seconds; 0n = unchanged. */
+  expiry: bigint;
+  changeMinInterval: boolean;
+  minInterval: bigint;
+  /** address(0) = unchanged. */
+  executor: string;
+  /** 0 unchanged, 1 activate, 2 deactivate. */
+  active: number;
+}
+
+export function policyUpdate(over: Partial<PolicyUpdate> = {}): PolicyUpdate {
+  return {
+    setLimits: [], disableTokens: [], addRecipients: [], removeRecipients: [], expiry: 0n,
+    changeMinInterval: false, minInterval: 0n, executor: NATIVE, active: 0, ...over,
+  };
 }

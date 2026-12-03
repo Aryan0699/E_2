@@ -1,5 +1,5 @@
 export type Page = "Chat" | "Activity" | "Settings" | "Phonebook";
-export type SettingsTab = "general" | "developer" | "permissions";
+export type SettingsTab = "general" | "developer" | "permissions" | "autopay";
 export interface Contact {
   id: string;
   name: string;

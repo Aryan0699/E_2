@@ -7,7 +7,7 @@ import type { HardPolicy } from '../autopay.policy.js';
 import { vaultArtifact } from './vault.artifact.js';
 import { encodeExecute, vaultRevertCode, type VaultTransfer } from './vault.calls.js';
 
-export type VaultChainClient = Pick<PublicClient, 'getCode' | 'readContract' | 'call' | 'getBlock' | 'getBalance' | 'getChainId' | 'getTransactionReceipt' | 'getContractEvents'>;
+export type VaultChainClient = Pick<PublicClient, 'getCode' | 'readContract' | 'call' | 'getBlock' | 'getBalance' | 'getChainId' | 'getTransactionReceipt' | 'getContractEvents' | 'getGasPrice'>;
 
 export type Recognition =
   | { readonly ok: true; readonly policy: HardPolicy }
@@ -110,6 +110,11 @@ export class VaultChain {
     } catch (error) {
       return vaultRevertCode(error) ?? 'vault_check_unavailable';
     }
+  }
+
+  /** ETH the executor needs to send one payment now (current gas price × a generous gas limit for executeAutopay). */
+  async minExecutorGas(chainId: number): Promise<bigint> {
+    return (await this.#clientFor(chainId).getGasPrice()) * 200_000n;
   }
 
   async balance(chainId: number, address: Address): Promise<bigint> {

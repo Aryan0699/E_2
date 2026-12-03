@@ -45,11 +45,19 @@ export interface AutopayStatus {
     readonly ownerAddress: `0x${string}`;
     readonly executorAddress: `0x${string}`;
     readonly executorBalanceWei: string | null;
+    /** ETH the executor needs for one payment at the current gas price. */
+    readonly executorMinGasWei: string | null;
     readonly paused: boolean;
     readonly deployTxHash: string | null;
   } | null;
   readonly hard: HardPolicy | null;
   readonly soft: SoftPolicy | null;
+  /** Can pay right now (active, not paused, not revoked or expired, executor has gas). */
+  readonly ready: boolean;
+  /** Why not: autopay_not_set_up | autopay_paused | autopay_executor_no_gas | vault_revoked | vault_expired | … */
+  readonly notReady: string | null;
+  /** Vaults you own on this chain that this device stopped using: restart instead of redeploying. */
+  readonly previousVaults: string[];
   readonly chainError: string | null;
 }
 
@@ -154,6 +162,8 @@ export function createAutopayApi(token: string) {
     prepare: (input: SetupInput) =>
       call<{ recordId: string; executorAddress: `0x${string}`; deploy: { data: `0x${string}`; value: string } }>("POST", "/prepare", input),
     confirm: (input: { chainId: number; txHash?: string; vaultAddress?: string }) => call<AutopayStatus>("POST", "/confirm", input),
+    reuse: (chainId: number, vaultAddress: string) =>
+      call<{ recordId: string; executorAddress: `0x${string}` }>("POST", "/reuse", { chainId, vaultAddress }),
     sync: (chainId: number) => call<AutopayStatus>("POST", "/sync", { chainId }),
     updateSoft: (chainId: number, policy: SoftPolicy) => call<AutopayStatus>("POST", "/soft", { chainId, policy }),
     pause: (chainId: number, paused: boolean) => call<AutopayStatus>("POST", "/pause", { chainId, paused }),

@@ -48,6 +48,20 @@ contract AutopayVault is ReentrancyGuard {
         uint256 balance;
     }
 
+    /// @notice Everything an owner may change, applied in ONE transaction (one wallet prompt). Empty arrays and the
+    ///         "unchanged" sentinels leave that part as it is.
+    struct PolicyUpdate {
+        TokenLimit[] setLimits;
+        address[] disableTokens;
+        address[] addRecipients;
+        address[] removeRecipients;
+        uint64 expiry; // 0 = unchanged
+        bool changeMinInterval;
+        uint64 minInterval;
+        address executor; // address(0) = unchanged (use revoke() to remove it)
+        uint8 active; // 0 = unchanged, 1 = activate, 2 = deactivate
+    }
+
     struct PolicyView {
         address owner;
         address executor;
@@ -206,6 +220,24 @@ contract AutopayVault is ReentrancyGuard {
         }
     }
 
+    /// @notice Applies a whole policy change at once; `msg.value` (if any) is deposited as ETH in the same transaction.
+    function updatePolicy(PolicyUpdate calldata u) external payable onlyOwner nonReentrant {
+        for (uint256 i = 0; i < u.removeRecipients.length; i++) _removeRecipient(u.removeRecipients[i]);
+        for (uint256 i = 0; i < u.addRecipients.length; i++) _addRecipient(u.addRecipients[i]);
+        for (uint256 i = 0; i < u.disableTokens.length; i++) _disableToken(u.disableTokens[i]);
+        for (uint256 i = 0; i < u.setLimits.length; i++) _setTokenLimit(u.setLimits[i]);
+        if (u.expiry != 0) _setExpiry(u.expiry);
+        if (u.changeMinInterval) _setMinInterval(u.minInterval);
+        if (u.executor != address(0)) _setExecutor(u.executor);
+        if (u.active == 1 || u.active == 2) {
+            active = u.active == 1;
+            emit ActiveSet(active);
+        } else if (u.active != 0) {
+            revert InvalidLimits();
+        }
+        if (msg.value > 0) emit Deposited(NATIVE, msg.sender, msg.value);
+    }
+
     function setExecutor(address executor_) external onlyOwner {
         _setExecutor(executor_);
     }
@@ -236,15 +268,7 @@ contract AutopayVault is ReentrancyGuard {
     }
 
     function disableToken(address token) external onlyOwner {
-        uint256 idx = _tokenIndex[token];
-        if (idx == 0) return;
-        delete _tokens[token];
-        address last = _tokenList[_tokenList.length - 1];
-        _tokenList[idx - 1] = last;
-        _tokenIndex[last] = idx;
-        _tokenList.pop();
-        delete _tokenIndex[token];
-        emit TokenDisabled(token);
+        _disableToken(token);
     }
 
     // ---------------------------------------------------------------- views
@@ -309,7 +333,7 @@ contract AutopayVault is ReentrancyGuard {
     }
 
     function _setExecutor(address executor_) internal {
-        if (executor_ == owner || executor_ == address(this)) revert InvalidAddress();
+        if (executor_ == owner || executor_ == address(this) || allowedRecipient[executor_]) revert InvalidAddress();
         executor = executor_;
         emit ExecutorSet(executor_);
     }
@@ -320,6 +344,18 @@ contract AutopayVault is ReentrancyGuard {
         emit ExpirySet(expiry_);
     }
 
+    function _disableToken(address token) internal {
+        uint256 idx = _tokenIndex[token];
+        if (idx == 0) return;
+        delete _tokens[token];
+        address last = _tokenList[_tokenList.length - 1];
+        _tokenList[idx - 1] = last;
+        _tokenIndex[last] = idx;
+        _tokenList.pop();
+        delete _tokenIndex[token];
+        emit TokenDisabled(token);
+    }
+
     function _setMinInterval(uint64 minInterval_) internal {
         if (minInterval_ > MAX_MIN_INTERVAL) revert InvalidLimits();
         minInterval = minInterval_;
@@ -327,7 +363,7 @@ contract AutopayVault is ReentrancyGuard {
     }
 
     function _addRecipient(address r) internal {
-        if (r == address(0) || r == address(this)) revert InvalidAddress();
+        if (r == address(0) || r == address(this) || r == executor) revert InvalidAddress();
         if (_recipientIndex[r] != 0) return;
         allowedRecipient[r] = true;
         _recipientList.push(r);

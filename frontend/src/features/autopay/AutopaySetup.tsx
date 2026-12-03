@@ -4,7 +4,8 @@ import type { Abi, Address } from "viem";
 import { appConfig } from "../../config/env";
 import type { AutopayApi } from "./api";
 import {
-  COOLDOWNS, NATIVE, PERIODS, VALIDITY, amount, chainName, describe, nativeMeta, parseAddresses, toBase, type TokenMeta,
+  COOLDOWNS, NATIVE, PERIODS, VALIDITY, amount, chainName, describe, nativeMeta, parseAddresses, policyUpdate, short, toBase,
+  type TokenMeta,
 } from "./format";
 import { useVaultWallet } from "./useVaultWallet";
 
@@ -15,7 +16,7 @@ interface Row {
   deposit: string;
 }
 
-type Phase = "form" | "review" | "running";
+type Phase = "choose" | "form" | "review" | "running";
 
 /**
  * First-time setup for one network. Everything that grants authority happens in the user's own wallet:
@@ -24,11 +25,14 @@ type Phase = "form" | "review" | "running";
  *   3. a little ETH for the local executor's gas (it never holds the user's funds).
  * The server only creates the executor key and then verifies the deployed contract.
  */
-export function AutopaySetup({ api, abi, defaultChainId, onDone }: {
+export function AutopaySetup({ api, abi, defaultChainId, previousVaults, onDone, onCancel }: {
   api: AutopayApi;
   abi: Abi | undefined;
   defaultChainId: number;
+  /** Vaults the user owns here that this device stopped using: offered for a one-transaction restart. */
+  previousVaults: readonly string[];
   onDone: (chainId: number) => void;
+  onCancel: () => void;
 }) {
   const [chainId, setChainId] = useState(defaultChainId);
   const wallet = useVaultWallet(chainId);
@@ -39,7 +43,7 @@ export function AutopaySetup({ api, abi, defaultChainId, onDone }: {
   const [cooldown, setCooldown] = useState<number>(3_600);
   const [validity, setValidity] = useState<number>(7 * 86_400);
   const [gas, setGas] = useState("0.005");
-  const [phase, setPhase] = useState<Phase>("form");
+  const [phase, setPhase] = useState<Phase>(previousVaults.length ? "choose" : "form");
   const [progress, setProgress] = useState<string[]>([]);
   const [error, setError] = useState("");
 
@@ -116,8 +120,13 @@ export function AutopaySetup({ api, abi, defaultChainId, onDone }: {
         await wallet.deposit(vault, abi, t.row.meta.address, t.deposit);
       }
       if (p.gasWei > 0n) {
-        log(`Send ${amount(p.gasWei, nativeMeta(chainId))} to the executor for gas.`);
-        await wallet.sendTx({ to: prepared.executorAddress, value: p.gasWei });
+        log(`Send ${amount(p.gasWei, nativeMeta(chainId))} to the executor for network fees (second prompt).`);
+        try {
+          await wallet.sendTx({ to: prepared.executorAddress, value: p.gasWei });
+        } catch (e) {
+          // The vault exists and is verified; without gas it simply shows "Needs gas" with a top-up button.
+          log(`Gas top-up skipped (${describe(e)}) You can top it up from the Autopay page.`);
+        }
       }
       await api.sync(chainId);
       log("Done. Autopay is on for this network.");
@@ -128,9 +137,57 @@ export function AutopaySetup({ api, abi, defaultChainId, onDone }: {
     }
   }
 
+  /** Restart an existing vault: new local executor, set on the vault (+ activate) in one owner transaction. */
+  async function restart(vault: string) {
+    setError("");
+    setProgress([]);
+    setPhase("running");
+    try {
+      if (!abi) throw new Error("The vault ABI is not loaded yet. Try again.");
+      const gasWei = gas.trim() ? toBase(gas, 18, "Executor gas", true) : 0n;
+      log("Creating this device's new executor key…");
+      const { executorAddress } = await api.reuse(chainId, vault);
+      log("Turn the vault back on with the new executor: confirm in your wallet (one transaction).");
+      await wallet.call(vault as Address, abi, "updatePolicy", [policyUpdate({ executor: executorAddress, active: 1 })]);
+      if (gasWei > 0n) {
+        log(`Send ${amount(gasWei, nativeMeta(chainId))} to the executor for network fees.`);
+        await wallet.sendTx({ to: executorAddress, value: gasWei });
+      }
+      log("Checking the vault on chain…");
+      await api.confirm({ chainId, vaultAddress: vault });
+      onDone(chainId);
+    } catch (e) {
+      setError(describe(e));
+      setPhase("choose");
+    }
+  }
+
   const disabled = phase === "running" || wallet.busy;
   return (
-    <div className="autopay-setup">
+    <div className="autopay-card autopay-setup">
+      <div className="autopay-card-head">
+        <h3>{phase === "choose" ? "Turn Autopay on" : "Set up Autopay"}</h3>
+        {phase !== "running" && <button type="button" className="text-button" onClick={onCancel}>Cancel</button>}
+      </div>
+      {phase === "choose" && (
+        <>
+          <p>You already own {previousVaults.length === 1 ? "a vault" : "vaults"} on {chainName(chainId)}. Restarting keeps its address and rules and takes one transaction; a new vault starts fresh.</p>
+          {previousVaults.map((v) => (
+            <div className="autopay-option" key={v}>
+              <div><strong>Restart vault {short(v)}</strong><small>Sets a new executor for this device and turns it back on.</small></div>
+              <button type="button" className="primary" disabled={disabled} onClick={() => void restart(v)}>Restart</button>
+            </div>
+          ))}
+          <label className="autopay-field">
+            ETH for the executor's network fees ({nativeMeta(chainId).symbol})
+            <input inputMode="decimal" value={gas} onChange={(e) => setGas(e.target.value)} />
+          </label>
+          <div className="autopay-option">
+            <div><strong>Create a new vault</strong><small>Choose recipients and limits from scratch.</small></div>
+            <button type="button" disabled={disabled} onClick={() => setPhase("form")}>New vault</button>
+          </div>
+        </>
+      )}
       {phase === "form" && (
         <>
           <p>
@@ -195,7 +252,7 @@ export function AutopaySetup({ api, abi, defaultChainId, onDone }: {
         </>
       )}
 
-      {phase !== "form" && (() => {
+      {(phase === "review" || phase === "running") && (() => {
         let p: ReturnType<typeof plan> | undefined;
         try { p = plan(); } catch { p = undefined; }
         return p && (

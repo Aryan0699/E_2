@@ -11,8 +11,9 @@ import { AGENT_TOKEN, bearer, fakeAuth, jsonHeaders, serve, silentLogger, type S
 
 let disabled: Served;
 let enabled: Served;
-const status = { available: true, chainId: 1, hasRpc: true, state: 'none', vault: null, hard: null, soft: null, chainError: null };
-const unavailable = { ...status, available: false, hasRpc: false };
+const status = { available: true, chainId: 1, hasRpc: true, state: 'none', vault: null, hard: null, soft: null, ready: false,
+  notReady: 'autopay_not_set_up', previousVaults: [], chainError: null };
+const unavailable = { ...status, available: false, hasRpc: false, notReady: 'autopay_disabled' };
 const requests: unknown[] = [];
 
 function app(autopay?: AutopayService) {

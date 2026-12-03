@@ -21,7 +21,7 @@ import {
 } from '../../../src/autopay/index.js';
 import { compile } from '../../../src/contracts/compile.js';
 import { vaultArtifact } from '../../../src/autopay/vault/vault.artifact.js';
-import { closeDatabase, initDatabase } from '../../../src/db/index.js';
+import { closeDatabase, execute, initDatabase } from '../../../src/db/index.js';
 import type { ChatScope, ReferenceGate } from '../../../src/chat/agent-runtime.js';
 import type { ExecutionTicket } from '../../../src/domain/execution-ticket.js';
 import { createViemExecutionVerifier } from '../../../src/execution/viem-verifier.js';
@@ -259,6 +259,19 @@ describe('Autopay v2 backend flow', { skip: !RUN_SIMULATOR_E2E && 'set RUN_SIMUL
     assert.equal(v.kind, 'not_for_ticket');
   });
 
+  it('status says why it is not ready: an executor without gas is refused, never shown as ready', async () => {
+    const record = autopayRepository.liveVault(actor.userId, CHAIN)!;
+    assert.equal((await service.status(actor, CHAIN)).ready, true);
+    const saved = await pub.getBalance({ address: record.executorAddress });
+    await test.setBalance({ address: record.executorAddress, value: 0n });
+    const status = await service.status(actor, CHAIN);
+    assert.equal(status.ready, false);
+    assert.equal(status.notReady, 'autopay_executor_no_gas');
+    const r = await gate().resolveArgs({ chainId: CHAIN, steps: [tokenTransfer(BOB, 1n)] }, scope());
+    assert.match((r as { message: string }).message, /no ETH left for network fees/);
+    await test.setBalance({ address: record.executorAddress, value: saved });
+  });
+
   it('pause (0 gas) stops routing at once; resume restores it; on-chain revoke stops it for good', async () => {
     await service.setPaused(actor, CHAIN, true);
     const paused = await gate().resolveArgs({ chainId: CHAIN, steps: [tokenTransfer(BOB, 1n)] }, scope());
@@ -269,5 +282,36 @@ describe('Autopay v2 backend flow', { skip: !RUN_SIMULATOR_E2E && 'set RUN_SIMUL
     const revoked = await gate().resolveArgs({ chainId: CHAIN, steps: [tokenTransfer(BOB, 1n)] }, scope());
     assert.equal((revoked as { code: string }).code, 'AUTOPAY_NOT_ELIGIBLE');
     assert.ok(service.audit(actor, CHAIN, 100).some((a) => a.action === 'toggle' && a.outcome === 'paused'));
+  });
+
+  it('a revoked vault is reported as revoked, and can be restarted with a new executor instead of redeploying', async () => {
+    assert.equal((await service.status(actor, CHAIN)).notReady, 'vault_revoked');
+    await service.forget(actor, CHAIN);
+    const none = await service.status(actor, CHAIN);
+    assert.equal(none.state, 'none');
+    assert.deepEqual(none.previousVaults, [vault], 'the old vault is offered for restart');
+    await assert.rejects(service.prepareReuse({ ...actor, address: stranger.address.toLowerCase() as Address }, CHAIN, vault),
+      (e: unknown) => e instanceof AutopayError && e.code === 'vault_not_recognized', 'only its owner can restart it');
+    const reuse = await service.prepareReuse(actor, CHAIN, vault);
+    await ownerCall('updatePolicy', [{ setLimits: [], disableTokens: [], addRecipients: [], removeRecipients: [], expiry: 0n,
+      changeMinInterval: false, minInterval: 0n, executor: reuse.executorAddress, active: 1 }], vault);
+    await send(KEYS.owner, { to: reuse.executorAddress as Address, value: parseEther('0.01') });
+    const status = await service.confirm(actor, { chainId: CHAIN, vaultAddress: vault });
+    assert.equal(status.state, 'active');
+    assert.equal(status.ready, true, JSON.stringify(status.notReady));
+    assert.equal((await gate().resolveArgs({ chainId: CHAIN, steps: [tokenTransfer(BOB, 1n)] }, scope())).ok, true);
+  });
+
+  it('only vaults running the current contract code are offered for restart; an outdated one gets a clear error', async () => {
+    // The active vault is never offered; a look-alike (here: the token contract) is filtered out and refused clearly.
+    const record = autopayRepository.liveVault(actor.userId, CHAIN)!;
+    execute(`INSERT INTO autopay_vaults (id, user_id, chain_id, owner_address, vault_address, executor_address, enc_version, kek_id,
+        wrap_salt, wrapped_dek, key_ciphertext, status, paused, created_at, updated_at)
+      SELECT ?, user_id, chain_id, owner_address, ?, ?, enc_version, kek_id, wrap_salt, wrapped_dek, key_ciphertext, 'archived', 0, 1, 1
+      FROM autopay_vaults WHERE id = ?`, ['ee'.repeat(32), token, '0x000000000000000000000000000000000000beef', record.id]);
+    const status = await service.status(actor, CHAIN);
+    assert.deepEqual(status.previousVaults, [], 'neither the active vault nor a non-vault address is offered');
+    await assert.rejects(service.prepareReuse(actor, CHAIN, token),
+      (e: unknown) => e instanceof AutopayError && e.code === 'vault_outdated');
   });
 });

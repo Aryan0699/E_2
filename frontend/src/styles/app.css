@@ -2189,15 +2189,52 @@
   gap: 8px;
 }
 
-/* ---------- Settings page and sidebar wallet switcher ---------- */
+/* ---------- Settings page: horizontal tabs, content centered ---------- */
+.settings-page {
+  width: 100%;
+  max-width: 880px;
+  margin: 0 auto;
+}
+
 .settings-page .settings-layout {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
   min-height: 0;
 }
 
 .settings-page .settings-tabs {
   position: sticky;
-  top: 16px;
-  align-self: start;
+  top: 0;
+  z-index: 2;
+  flex-direction: row;
+  gap: 4px;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg);
+  padding-bottom: 0;
+}
+
+.settings-page .settings-tabs button {
+  flex: 0 0 auto;
+  border-radius: 0;
+  border-bottom: 2px solid transparent;
+  padding: 10px 14px;
+  color: var(--text-muted);
+}
+
+.settings-page .settings-tabs button.active {
+  background: transparent;
+  color: var(--text);
+  border-bottom-color: var(--primary);
+}
+
+.settings-page .settings-tabs button:hover:not(:disabled):not(.active) {
+  background: var(--surface-2);
+}
+
+.settings-page .settings-tabs button.active svg {
+  color: var(--primary-text);
 }
 
 .settings-section-heading h2 {
@@ -3399,34 +3436,371 @@ textarea:focus-visible {
   }
 }
 
-/* ---------- Autopay v2: setup wizard and vault management ---------- */
-.autopay-setup,
-.autopay-manage,
-.autopay-update,
-.autopay-activity {
+/* ---------- Autopay v2 ---------- */
+.autopay-page {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 16px;
 }
 
-.autopay-field {
+.autopay-intro {
   display: flex;
-  flex-direction: column;
-  gap: 6px;
-  font-size: 13px;
-  font-weight: 500;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.autopay-intro h2 {
+  margin: 0 0 4px;
+  font-size: 20px;
+  line-height: 28px;
+}
+
+.autopay-intro p {
+  margin: 0;
+  max-width: 560px;
+  color: var(--text-muted);
+  font-size: 14px;
+}
+
+.autopay-intro select {
+  padding: 8px 10px;
+  background: var(--bg);
   color: var(--text);
 }
 
+.autopay-card {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.autopay-card h3 {
+  margin: 0;
+  font-size: 16px;
+}
+
+.autopay-card p {
+  margin: 0;
+  font-size: 14px;
+  color: var(--text-muted);
+}
+
+.autopay-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.autopay-empty {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+
+.autopay-empty > div {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.autopay-manage,
+.autopay-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.autopay-form h4 {
+  margin: 4px 0 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.autopay-status {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  border-left: 4px solid var(--status-success);
+}
+
+.autopay-status.amber {
+  border-left-color: var(--status-warning);
+}
+
+.autopay-status.red {
+  border-left-color: var(--status-danger, #ef4444);
+}
+
+.autopay-status-main {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.autopay-status-main > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.autopay-status-main strong {
+  font-size: 15px;
+  color: var(--text);
+}
+
+.autopay-status-main small {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.autopay-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.autopay-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.autopay-stat {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.autopay-stat small {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.autopay-stat strong {
+  font-size: 15px;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.autopay-stat.warn {
+  border-color: var(--status-warning);
+}
+
+.autopay-tabs {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--border);
+}
+
+.autopay-tabs button {
+  border: none;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  padding: 8px 12px;
+  color: var(--text-muted);
+}
+
+.autopay-tabs button.active {
+  color: var(--text);
+  border-bottom-color: var(--primary);
+}
+
+.autopay-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.autopay-row {
+  display: grid;
+  grid-template-columns: 90px repeat(3, minmax(0, 1fr)) auto;
+  gap: 10px;
+  align-items: end;
+}
+
+.autopay-row.removed {
+  opacity: 0.5;
+}
+
+.autopay-row label,
+.autopay-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.autopay-row label small {
+  font-weight: 400;
+}
+
+.autopay-row input,
+.autopay-row select,
 .autopay-field input,
 .autopay-field select,
-.autopay-field textarea {
+.autopay-field textarea,
+.autopay-inline input,
+.autopay-inline select {
   width: 100%;
-  padding: 10px 12px;
+  padding: 8px 10px;
   font-size: 14px;
   background: var(--bg);
   color: var(--text);
   font-family: inherit;
+}
+
+.autopay-check,
+.autopay-token {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+  padding-bottom: 8px;
+}
+
+.autopay-inline {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.autopay-inline input {
+  flex: 1;
+  min-width: 0;
+}
+
+.autopay-inline select {
+  width: auto;
+}
+
+.autopay-inline button {
+  flex-shrink: 0;
+}
+
+.autopay-grid2 {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 12px;
+}
+
+.autopay-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.autopay-label {
+  width: 100%;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.autopay-chip {
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 12px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  background: var(--bg);
+  color: var(--text-muted);
+  text-decoration: line-through;
+}
+
+.autopay-chip.on {
+  text-decoration: none;
+  color: var(--text);
+  border-color: color-mix(in srgb, var(--primary) 45%, var(--border));
+  background: color-mix(in srgb, var(--primary) 10%, var(--bg));
+}
+
+.autopay-chip.added {
+  border-style: dashed;
+}
+
+.autopay-actions {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+
+.autopay-review {
+  border: 1px dashed var(--border);
+  border-radius: 10px;
+  padding: 10px 14px;
+  font-size: 14px;
+  color: var(--text);
+}
+
+.autopay-review ul,
+.autopay-list,
+.autopay-progress {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 14px;
+  color: var(--text);
+}
+
+.autopay-list small {
+  color: var(--text-muted);
+}
+
+.autopay-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px 14px;
+  background: var(--bg);
+}
+
+.autopay-option > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.autopay-option small {
+  color: var(--text-muted);
+}
+
+.autopay-danger {
+  border-top: 1px solid var(--border);
+  padding-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: flex-start;
 }
 
 .autopay-table {
@@ -3440,7 +3814,6 @@ textarea:focus-visible {
   text-align: left;
   padding: 6px 8px;
   border-bottom: 1px solid var(--border);
-  vertical-align: middle;
 }
 
 .autopay-table th {
@@ -3456,105 +3829,34 @@ textarea:focus-visible {
   color: var(--text);
 }
 
-.autopay-facts {
-  display: grid;
-  grid-template-columns: max-content 1fr;
-  gap: 6px 14px;
-  margin: 0;
-  font-size: 14px;
-}
-
-.autopay-facts dt {
-  color: var(--text-muted);
-}
-
-.autopay-facts dd {
-  margin: 0;
-  color: var(--text);
-}
-
-.autopay-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 14px;
-  color: var(--text);
-}
-
-.autopay-toggle small {
-  color: var(--text-muted);
-}
-
-.autopay-tabs {
-  display: flex;
-  gap: 6px;
-  flex-wrap: wrap;
-  border-bottom: 1px solid var(--border);
-}
-
-.autopay-tabs button {
-  border: none;
-  border-bottom: 2px solid transparent;
-  border-radius: 0;
-  background: none;
-  padding: 8px 10px;
-  color: var(--text-muted);
-}
-
-.autopay-tabs button.active {
-  color: var(--primary-text);
-  border-bottom-color: var(--primary);
-}
-
-.autopay-update h4,
-.autopay-activity h4,
-.autopay-review h3 {
-  margin: 6px 0 0;
-  font-size: 14px;
-  color: var(--text);
-}
-
-.autopay-recipients {
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 8px 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  font-size: 13px;
-}
-
-.autopay-panel code {
+.autopay-page code {
   font-size: 12px;
-  margin-right: 6px;
   word-break: break-all;
 }
 
-.autopay-panel code.muted {
-  opacity: 0.5;
-  text-decoration: line-through;
-}
-
-.autopay-review ul,
-.autopay-activity ul,
-.autopay-progress {
-  margin: 0;
-  padding-left: 18px;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  font-size: 14px;
-  color: var(--text);
-}
-
 @media (max-width: 760px) {
+  .autopay-intro,
+  .autopay-status,
+  .autopay-empty {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .autopay-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .autopay-row {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .autopay-inline {
+    flex-wrap: wrap;
+  }
+
   .autopay-table {
     display: block;
     overflow-x: auto;
-  }
-
-  .autopay-facts {
-    grid-template-columns: 1fr;
   }
 }
 

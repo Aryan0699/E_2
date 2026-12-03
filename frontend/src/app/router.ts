@@ -1,6 +1,6 @@
 import type { Page, SettingsTab } from "../types";
 
-const SETTINGS_TABS: readonly SettingsTab[] = ["general", "developer", "permissions"];
+const SETTINGS_TABS: readonly SettingsTab[] = ["general", "developer", "permissions", "autopay"];
 
 export type AppRoute =
   | { view: "ticket"; ticketId: string; fromChatId?: string }

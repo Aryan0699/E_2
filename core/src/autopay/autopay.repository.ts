@@ -100,6 +100,15 @@ export const autopayRepository = {
     return query<VaultDbRow>(`SELECT * FROM autopay_vaults WHERE user_id = ? AND status <> 'archived' ORDER BY chain_id`, [userId]).map(toVault);
   },
 
+  /** Vaults this user set up earlier on this chain and later removed from this device (newest first). */
+  previousVaultAddresses(userId: string, chainId: number): string[] {
+    return query<{ vault_address: string }>(
+      `SELECT vault_address FROM autopay_vaults WHERE user_id = ? AND chain_id = ? AND status = 'archived' AND vault_address IS NOT NULL
+       GROUP BY vault_address ORDER BY MAX(updated_at) DESC LIMIT 5`,
+      [userId, chainId],
+    ).map((r) => r.vault_address);
+  },
+
   vaultById(id: string): AutopayVaultRow | undefined {
     const row = queryOne<VaultDbRow>(`SELECT * FROM autopay_vaults WHERE id = ?`, [id]);
     return row ? toVault(row) : undefined;
