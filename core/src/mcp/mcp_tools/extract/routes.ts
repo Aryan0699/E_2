@@ -7,6 +7,8 @@ export interface ExtractedPage {
     title: string;
     content: string;
     truncated: boolean;
+    /** Set by the Input Firewall scan when the page looked like instructions to the assistant. */
+    firewall?: "SUSPICIOUS";
 }
 
 export function toPage(

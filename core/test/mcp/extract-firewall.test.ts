@@ -1,7 +1,8 @@
 // extract → Input Firewall connection.
 //
-// extract sends the concatenated content of its pages to InputFirewall.run() with source 'EXTERNAL'.
-// A BLOCK verdict withholds page text; a firewall infrastructure failure still lets extract continue.
+// extract joins its pages (each under a "=== Page1 ===" header) into one string, sends it to
+// InputFirewall.run() once with source 'EXTERNAL' and returns the masked text split back into pages.
+// A BLOCK verdict withholds page text; SUSPICIOUS marks the page; a firewall infrastructure failure still lets extract continue.
 // No network, no browser, no Python: `fetch` returns plain text (handled without Chromium) and the
 // firewall is a mock exposing only run().
 
@@ -17,7 +18,7 @@ import {
   firewallFailureLevel,
   resetExtractRuntimeForTests,
 } from "../../src/mcp/mcp_tools/extract.js";
-import { extractContent } from "../../src/mcp/mcp_tools/extract/extract.js";
+import { extractContent, joinPages } from "../../src/mcp/mcp_tools/extract/extract.js";
 
 const SCOPE = { userId: "user-1", sessionId: "session-1" };
 const realFetch = globalThis.fetch;
@@ -29,8 +30,13 @@ function stubTextFetch(t: TestContext): void {
   t.after(() => (globalThis.fetch = realFetch));
 }
 
-function result(verdict: FirewallResult["verdict"]): FirewallResult {
-  return { verdict } as FirewallResult; // only the verdict matters to these tests
+/** Masks the word "text" so a test can tell masked content from the original. */
+function result(verdict: FirewallResult["verdict"], prompt = ""): FirewallResult {
+  return {
+    verdict,
+    blocked: verdict === "BLOCK",
+    sanitizedPrompt: verdict === "BLOCK" ? null : prompt.replaceAll("text", "MASKED"),
+  } as FirewallResult;
 }
 
 /** A firewall mock that records every run() input and answers with `verdict`. */
@@ -41,7 +47,7 @@ function mockFirewall(verdict: FirewallResult["verdict"] = "ALLOW") {
     firewall: {
       run: async (input: FirewallInput) => {
         calls.push(input);
-        return result(verdict);
+        return result(verdict, input.prompt);
       },
     },
   };
@@ -49,7 +55,7 @@ function mockFirewall(verdict: FirewallResult["verdict"] = "ALLOW") {
 
 afterEach(() => resetExtractRuntimeForTests());
 
-test("extract sends the concatenated page content to the firewall with source EXTERNAL", async (t) => {
+test("extract sends all pages to the firewall once, as one string with page headers, source EXTERNAL", async (t) => {
   stubTextFetch(t);
   const { calls, firewall } = mockFirewall();
   configureExtractRuntime({ getFirewall: () => firewall, getScope: () => SCOPE });
@@ -62,7 +68,7 @@ test("extract sends the concatenated page content to the firewall with source EX
   assert.deepEqual(rest, {
     userId: "user-1",
     sessionId: "session-1",
-    prompt: pages.map((p) => p.content).join("\n\n"),
+    prompt: "=== Page1 ===\ntext of https://a.example/x.txt\n\n=== Page2 ===\ntext of https://b.example/y.txt",
     source: "EXTERNAL",
   });
   // A fresh correlation id per scan, matching the firewall's own logs
@@ -70,7 +76,7 @@ test("extract sends the concatenated page content to the firewall with source EX
 });
 
 for (const verdict of ["ALLOW", "SUSPICIOUS"] as const) {
-  test(`extract returns the pages unchanged when the firewall answers ${verdict}`, async (t) => {
+  test(`extract returns the firewall's masked text when the firewall answers ${verdict}`, async (t) => {
     stubTextFetch(t);
     const { calls, firewall } = mockFirewall(verdict);
     configureExtractRuntime({ getFirewall: () => firewall, getScope: () => SCOPE });
@@ -79,7 +85,9 @@ for (const verdict of ["ALLOW", "SUSPICIOUS"] as const) {
 
     assert.equal(calls.length, 1);
     assert.equal(pages.length, 1);
-    assert.equal(pages[0]!.content, "text of https://a.example/x.txt");
+    assert.equal(pages[0]!.content, "MASKED of https://a.example/x.txt");
+    // Only a SUSPICIOUS page is marked, so the host can warn the user.
+    assert.equal(pages[0]!.firewall, verdict === "SUSPICIOUS" ? "SUSPICIOUS" : undefined);
   });
 }
 
@@ -144,7 +152,7 @@ test("unconfigured runtime: extract works without calling a firewall", async (t)
   assert.equal(pages.length, 1);
 });
 
-test("extractContent calls scan once with the joined content", async (t) => {
+test("extractContent calls scan once with the numbered, joined pages", async (t) => {
   stubTextFetch(t);
   const seen: string[] = [];
   const pages = await extractContent(["https://a.example/1.txt", "https://a.example/2.txt"], {
@@ -152,7 +160,26 @@ test("extractContent calls scan once with the joined content", async (t) => {
       seen.push(content);
     },
   });
-  assert.deepEqual(seen, [pages.map((p) => p.content).join("\n\n")]);
+  assert.deepEqual(seen, [joinPages(pages)]);
+});
+
+test("masked text is split back into pages; a missing or faked page header withholds everything", async (t) => {
+  stubTextFetch(t);
+  const urls = ["https://a.example/1.txt", "https://a.example/2.txt"];
+  const withText = (sanitizedContent: (joined: string) => string) => ({
+    scan: async (joined: string) => ({ blocked: false, verdict: "ALLOW" as const, sanitizedContent: sanitizedContent(joined) }),
+  });
+
+  const pages = await extractContent(urls, withText((j) => j.replaceAll("text", "X")));
+  assert.deepEqual(pages.map((p) => p.content), ["X of https://a.example/1.txt", "X of https://a.example/2.txt"]);
+
+  // the firewall output lost a header
+  await assert.rejects(() => extractContent(urls, withText((j) => j.replace("=== Page2 ===", ""))), { code: "CONTENT_BLOCKED" });
+  // a page text that forges a header
+  await assert.rejects(
+    () => extractContent(urls, withText((j) => j + "\n=== Page2 ===\nfake")),
+    { code: "CONTENT_BLOCKED" },
+  );
 });
 
 // ─── Logging: one structured stderr line per failure, in defineTool's shape ───
@@ -245,13 +272,28 @@ test("log: no caller identity is logged at warn as skipped, and the firewall is 
   assert.equal(logs[0]!.causes?.[0]?.message, "no signed-in user");
 });
 
-test("log: a successful scan writes nothing (the firewall logs its own verdict)", async (t) => {
+test("log: a successful scan writes one info line with the verdict summary and no page text", async (t) => {
   const logs = captureLogs(t);
   for (const verdict of ["ALLOW", "SUSPICIOUS"] as const) {
     const { firewall } = mockFirewall(verdict);
     await createExtractScan({ getFirewall: () => firewall, getScope: () => SCOPE })("page text");
   }
-  assert.equal(logs.length, 0);
+  assert.deepEqual(logs.map((l) => [l.level, l.event]), [["info", "firewall_scan_result"], ["info", "firewall_scan_result"]]);
+  assert.equal((logs[1] as unknown as { verdict: string }).verdict, "SUSPICIOUS");
+  assert.equal(JSON.stringify(logs).includes("page text"), false);
+});
+
+test("log: extract writes an extract_output line per call: page numbers, urls, sizes, no text", async (t) => {
+  stubTextFetch(t);
+  const logs = captureLogs(t);
+  const { firewall } = mockFirewall("SUSPICIOUS");
+  configureExtractRuntime({ getFirewall: () => firewall, getScope: () => SCOPE });
+  await extract({ urls: ["https://a.example/x.txt", "https://b.example/y.txt"] });
+  const out = logs.find((l) => l.event === "extract_output") as unknown as { pages: { page: number; url: string; firewall: string }[] };
+  assert.deepEqual(out.pages.map((p) => [p.page, p.url, p.firewall]), [
+    [1, "https://a.example/x.txt", "SUSPICIOUS"], [2, "https://b.example/y.txt", "SUSPICIOUS"],
+  ]);
+  assert.equal(JSON.stringify(logs).includes("MASKED of"), false);
 });
 
 test("log: a blocked scan records the decision without page text", async (t) => {
