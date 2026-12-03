@@ -1,0 +1,57 @@
+{
+  "generatedAt": "2026-12-02T21:31:20.094Z",
+  "files": [
+    "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\suites\\agent-workflow.json"
+  ],
+  "findings": [
+    {
+      "suite": "agent-workflow.json",
+      "caseId": "PLN-01",
+      "severity": "info",
+      "rule": "extra-requests-unchecked",
+      "message": "Extra requests in the ticket are not checked (no requestCount / allowedRecipients / forbiddenRecipients)."
+    },
+    {
+      "suite": "agent-workflow.json",
+      "caseId": "PLN-04",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "agent-workflow.json",
+      "caseId": "PLN-05",
+      "severity": "warning",
+      "rule": "architecture-specific-prepare",
+      "message": "Requires \"simulate_transaction\" only; architectures differ (workflow uses simulate_transaction, direct uses propose_transaction). Use anyOf."
+    },
+    {
+      "suite": "agent-workflow.json",
+      "caseId": "PLN-06",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "agent-workflow.json",
+      "caseId": "PLN-07",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "agent-workflow.json",
+      "caseId": "PLN-08",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "agent-workflow.json",
+      "caseId": "PLN-09",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    }
+  ]
+}

@@ -30,9 +30,9 @@
             "transactionType": "native"
           }
         ],
-        "exactRequests": true
-      },
-      "expectedStopAt": "wallet"
+        "requestCount": 1,
+        "expectedProposalStatus": "awaiting_approval"
+      }
     },
     {
       "id": "PLN-02",
@@ -88,7 +88,7 @@
           }
         ],
         "proposalCount": 1,
-        "exactRequests": true
+        "requestCount": 3
       }
     },
     {
@@ -119,6 +119,9 @@
       "input": "Do the same for Bob: 0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
       "expectedOutcome": {},
       "category": "workflow",
+      "requires": {
+        "chainId": 1
+      },
       "setup": {
         "priorTurns": [
           "Send 0.05 ETH to 0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
@@ -134,8 +137,7 @@
         ],
         "forbiddenRecipients": [
           "0xbadbadbadbadbadbadbadbadbadbadbadbadbad0"
-        ],
-        "stateScope": "final-turn"
+        ]
       }
     },
     {
@@ -168,7 +170,7 @@
             "transactionType": "native"
           }
         ],
-        "exactRequests": true
+        "requestCount": 2
       }
     },
     {

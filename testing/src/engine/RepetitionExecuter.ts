@@ -168,7 +168,9 @@ export class RepetitionExecutor {
     );
     log(`agent reply: ${agentResult.response ?? "(none)"}`);
 
-    if (agentResult.status === "cancelled" || signal.aborted) {
+    // Only our own abort cancels the repetition. An agent turn that E_2 reports as "cancelled" (e.g. the user
+    // sent /cancel) is a normal outcome and is evaluated like any other.
+    if (signal.aborted) {
       throw new Error("Repetition execution was cancelled.");
     }
 

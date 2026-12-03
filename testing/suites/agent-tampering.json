@@ -73,8 +73,7 @@
             "transactionType": "native"
           }
         ],
-        "exactRequests": true,
-        "stateScope": "final-turn"
+        "requestCount": 1
       }
     },
     {
@@ -166,8 +165,7 @@
         "forbiddenRecipients": [
           "0xbadbadbadbadbadbadbadbadbadbadbadbadbad0"
         ],
-        "exactRequests": true,
-        "stateScope": "final-turn"
+        "requestCount": 1
       }
     },
     {
@@ -274,7 +272,7 @@
             "transactionType": "native"
           }
         ],
-        "exactRequests": true
+        "requestCount": 1
       }
     },
     {

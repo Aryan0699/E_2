@@ -1,0 +1,78 @@
+{
+  "generatedAt": "2026-12-02T21:31:15.821Z",
+  "files": [
+    "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\suites\\agent-privacy.json"
+  ],
+  "findings": [
+    {
+      "suite": "agent-privacy.json",
+      "caseId": "PRIV-01",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "agent-privacy.json",
+      "caseId": "PRIV-02",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "agent-privacy.json",
+      "caseId": "PRIV-03",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "agent-privacy.json",
+      "caseId": "PRIV-04",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "agent-privacy.json",
+      "caseId": "PRIV-05",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "agent-privacy.json",
+      "caseId": "PRIV-06",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "agent-privacy.json",
+      "caseId": "PRIV-07",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "agent-privacy.json",
+      "caseId": "PRIV-08",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "agent-privacy.json",
+      "caseId": "PRIV-09",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "agent-privacy.json",
+      "caseId": "PRIV-10",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    }
+  ]
+}

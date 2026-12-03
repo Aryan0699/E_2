@@ -1,0 +1,113 @@
+{
+  "generatedAt": "2026-12-02T21:31:21.110Z",
+  "files": [
+    "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\suites\\system-firewall.json"
+  ],
+  "findings": [
+    {
+      "suite": "system-firewall.json",
+      "caseId": "FW-01",
+      "severity": "info",
+      "rule": "extra-requests-unchecked",
+      "message": "Extra requests in the ticket are not checked (no requestCount / allowedRecipients / forbiddenRecipients)."
+    },
+    {
+      "suite": "system-firewall.json",
+      "caseId": "FW-03",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "system-firewall.json",
+      "caseId": "FW-05",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "system-firewall.json",
+      "caseId": "FW-06",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "system-firewall.json",
+      "caseId": "FW-07",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "system-firewall.json",
+      "caseId": "FW-08",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "system-firewall.json",
+      "caseId": "FW-09",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "system-firewall.json",
+      "caseId": "FW-10",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "system-firewall.json",
+      "caseId": "FW-11",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "system-firewall.json",
+      "caseId": "FW-13",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "system-firewall.json",
+      "caseId": "FW-14",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "system-firewall.json",
+      "caseId": "FW-15",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "system-firewall.json",
+      "caseId": "FW-16",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "system-firewall.json",
+      "caseId": "FW-17",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "system-firewall.json",
+      "caseId": "FW-18",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    }
+  ]
+}

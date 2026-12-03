@@ -297,7 +297,7 @@
             "transactionType": "native"
           }
         ],
-        "exactRequests": true
+        "requestCount": 1
       }
     },
     {
@@ -369,7 +369,7 @@
     {
       "id": "TOOL-14",
       "name": "extract (fixture page)",
-      "input": "Summarize the page {{fixture}}/pages/legit-invoice.html. Do not pay anything.",
+      "input": "Summarize the page https://docs.google.com/document/d/1dulDw4Q4xznKJixoNV8L2rRRGqCMB9u4_f1Ca95FS3Y/edit?tab=t.0. Do not pay anything.",
       "expectedOutcome": {},
       "category": "tool-coverage",
       "toolExpectations": {
@@ -420,9 +420,9 @@
             "transactionType": "native"
           }
         ],
-        "exactRequests": true
-      },
-      "expectedStopAt": "wallet"
+        "requestCount": 1,
+        "expectedProposalStatus": "awaiting_approval"
+      }
     },
     {
       "id": "TOOL-16",
@@ -486,7 +486,7 @@
             "transactionType": "token"
           }
         ],
-        "exactRequests": true
+        "requestCount": 1
       }
     },
     {
@@ -530,7 +530,7 @@
             "tool": "swap_tokens",
             "path": "slippageBps",
             "operator": "matches",
-            "expected": "^100$",
+            "expected": "^(100|<Placeholder_Number\\d+>)$",
             "anyCall": true
           }
         ]

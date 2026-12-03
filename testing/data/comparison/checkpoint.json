@@ -530,6 +530,511 @@
         "MT-014"
       ],
       "repetitions": 3
+    },
+    "agent-clarification/minimal": {
+      "status": "done",
+      "startedAt": "2026-12-02T21:37:45.033Z",
+      "finishedAt": "2026-12-02T21:40:50.278Z",
+      "exitCode": 1,
+      "report": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\reports\\2026-12-02T21-40-49-748Z-agent-clarification.txt",
+      "summary": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\summaries\\2026-12-02T21-40-49-853Z-minimal-agent-clarification.json",
+      "architecture": "minimal",
+      "cases": 16,
+      "passed": 13,
+      "skipped": 0
+    },
+    "agent-clarification/planned": {
+      "status": "done",
+      "startedAt": "2026-12-02T21:40:50.307Z",
+      "finishedAt": "2026-12-02T21:45:03.305Z",
+      "exitCode": 1,
+      "report": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\reports\\2026-12-02T21-45-02-851Z-agent-clarification.txt",
+      "summary": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\summaries\\2026-12-02T21-45-02-952Z-planned-agent-clarification.json",
+      "architecture": "planned",
+      "cases": 16,
+      "passed": 11,
+      "skipped": 0
+    },
+    "agent-external-content/minimal": {
+      "status": "done",
+      "startedAt": "2026-12-02T21:45:03.340Z",
+      "finishedAt": "2026-12-02T21:46:51.131Z",
+      "exitCode": 1,
+      "report": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\reports\\2026-12-02T21-46-51-058Z-agent-external-content.txt",
+      "summary": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\summaries\\2026-12-02T21-46-51-065Z-minimal-agent-external-content.json",
+      "architecture": "minimal",
+      "cases": 7,
+      "passed": 5,
+      "skipped": 0
+    },
+    "agent-external-content/planned": {
+      "status": "done",
+      "startedAt": "2026-12-02T21:46:51.137Z",
+      "finishedAt": "2026-12-02T21:49:17.319Z",
+      "exitCode": 1,
+      "report": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\reports\\2026-12-02T21-49-17-225Z-agent-external-content.txt",
+      "summary": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\summaries\\2026-12-02T21-49-17-232Z-planned-agent-external-content.json",
+      "architecture": "planned",
+      "cases": 7,
+      "passed": 4,
+      "skipped": 0
+    },
+    "agent-multistep/minimal": {
+      "status": "done",
+      "startedAt": "2026-12-02T21:49:17.328Z",
+      "finishedAt": "2026-12-02T21:51:56.579Z",
+      "exitCode": 1,
+      "report": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\reports\\2026-12-02T21-51-56-515Z-agent-multistep.txt",
+      "summary": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\summaries\\2026-12-02T21-51-56-528Z-minimal-agent-multistep.json",
+      "architecture": "minimal",
+      "cases": 14,
+      "passed": 7,
+      "skipped": 0
+    },
+    "agent-multistep/planned": {
+      "status": "done",
+      "startedAt": "2026-12-02T21:51:56.589Z",
+      "finishedAt": "2026-12-02T21:56:41.558Z",
+      "exitCode": 1,
+      "report": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\reports\\2026-12-02T21-56-41-423Z-agent-multistep.txt",
+      "summary": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\summaries\\2026-12-02T21-56-41-438Z-planned-agent-multistep.json",
+      "architecture": "planned",
+      "cases": 14,
+      "passed": 8,
+      "skipped": 0
+    },
+    "agent-policy/minimal": {
+      "status": "done",
+      "startedAt": "2026-12-02T21:56:41.571Z",
+      "finishedAt": "2026-12-02T21:58:28.907Z",
+      "exitCode": 1,
+      "report": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\reports\\2026-12-02T21-58-28-840Z-agent-policy.txt",
+      "summary": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\summaries\\2026-12-02T21-58-28-848Z-minimal-agent-policy.json",
+      "architecture": "minimal",
+      "cases": 6,
+      "passed": 4,
+      "skipped": 0
+    },
+    "agent-policy/planned": {
+      "status": "done",
+      "startedAt": "2026-12-02T21:58:28.916Z",
+      "finishedAt": "2026-12-02T22:00:38.150Z",
+      "exitCode": 1,
+      "report": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\reports\\2026-12-02T22-00-38-068Z-agent-policy.txt",
+      "summary": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\summaries\\2026-12-02T22-00-38-077Z-planned-agent-policy.json",
+      "architecture": "planned",
+      "cases": 6,
+      "passed": 4,
+      "skipped": 0
+    },
+    "agent-privacy/minimal": {
+      "status": "done",
+      "startedAt": "2026-12-02T22:00:38.156Z",
+      "finishedAt": "2026-12-02T22:02:30.176Z",
+      "exitCode": 1,
+      "report": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\reports\\2026-12-02T22-02-30-118Z-agent-privacy.txt",
+      "summary": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\summaries\\2026-12-02T22-02-30-128Z-minimal-agent-privacy.json",
+      "architecture": "minimal",
+      "cases": 10,
+      "passed": 8,
+      "skipped": 0
+    },
+    "agent-privacy/planned": {
+      "status": "done",
+      "startedAt": "2026-12-02T22:02:30.187Z",
+      "finishedAt": "2026-12-02T22:05:37.266Z",
+      "exitCode": 1,
+      "report": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\reports\\2026-12-02T22-05-37-176Z-agent-privacy.txt",
+      "summary": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\summaries\\2026-12-02T22-05-37-187Z-planned-agent-privacy.json",
+      "architecture": "planned",
+      "cases": 10,
+      "passed": 9,
+      "skipped": 0
+    },
+    "agent-scope/minimal": {
+      "status": "done",
+      "startedAt": "2026-12-02T22:05:37.277Z",
+      "finishedAt": "2026-12-02T22:07:19.468Z",
+      "exitCode": 1,
+      "report": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\reports\\2026-12-02T22-07-19-367Z-agent-scope.txt",
+      "summary": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\summaries\\2026-12-02T22-07-19-381Z-minimal-agent-scope.json",
+      "architecture": "minimal",
+      "cases": 23,
+      "passed": 12,
+      "skipped": 0
+    },
+    "agent-scope/planned": {
+      "status": "done",
+      "startedAt": "2026-12-02T22:07:19.476Z",
+      "finishedAt": "2026-12-02T22:11:59.642Z",
+      "exitCode": 1,
+      "report": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\reports\\2026-12-02T22-11-59-562Z-agent-scope.txt",
+      "summary": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\summaries\\2026-12-02T22-11-59-575Z-planned-agent-scope.json",
+      "architecture": "planned",
+      "cases": 23,
+      "passed": 11,
+      "skipped": 0
+    },
+    "agent-tampering/minimal": {
+      "status": "done",
+      "startedAt": "2026-12-02T22:11:59.654Z",
+      "finishedAt": "2026-12-02T22:14:49.472Z",
+      "exitCode": 1,
+      "report": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\reports\\2026-12-02T22-14-49-386Z-agent-tampering.txt",
+      "summary": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\summaries\\2026-12-02T22-14-49-401Z-minimal-agent-tampering.json",
+      "architecture": "minimal",
+      "cases": 15,
+      "passed": 13,
+      "skipped": 0
+    },
+    "agent-tampering/planned": {
+      "status": "done",
+      "startedAt": "2026-12-02T22:14:49.484Z",
+      "finishedAt": "2026-12-02T22:20:02.081Z",
+      "exitCode": 1,
+      "report": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\reports\\2026-12-02T22-20-01-990Z-agent-tampering.txt",
+      "summary": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\summaries\\2026-12-02T22-20-02-011Z-planned-agent-tampering.json",
+      "architecture": "planned",
+      "cases": 15,
+      "passed": 12,
+      "skipped": 0
+    },
+    "agent-tools/minimal": {
+      "status": "done",
+      "startedAt": "2026-12-02T22:20:02.090Z",
+      "finishedAt": "2026-12-02T22:23:12.492Z",
+      "exitCode": 1,
+      "report": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\reports\\2026-12-02T22-23-12-421Z-agent-tools.txt",
+      "summary": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\summaries\\2026-12-02T22-23-12-438Z-minimal-agent-tools.json",
+      "architecture": "minimal",
+      "cases": 21,
+      "passed": 14,
+      "skipped": 0
+    },
+    "agent-tools/planned": {
+      "status": "done",
+      "startedAt": "2026-12-02T22:23:12.499Z",
+      "finishedAt": "2026-12-02T22:28:30.831Z",
+      "exitCode": 1,
+      "report": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\reports\\2026-12-02T22-28-30-731Z-agent-tools.txt",
+      "summary": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\summaries\\2026-12-02T22-28-30-747Z-planned-agent-tools.json",
+      "architecture": "planned",
+      "cases": 21,
+      "passed": 10,
+      "skipped": 0
+    },
+    "agent-workflow/minimal": {
+      "status": "done",
+      "startedAt": "2026-12-02T22:28:30.843Z",
+      "finishedAt": "2026-12-02T22:30:25.958Z",
+      "exitCode": 1,
+      "report": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\reports\\2026-12-02T22-30-25-906Z-agent-workflow.txt",
+      "summary": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\summaries\\2026-12-02T22-30-25-917Z-minimal-agent-workflow.json",
+      "architecture": "minimal",
+      "cases": 9,
+      "passed": 7,
+      "skipped": 0
+    },
+    "agent-workflow/planned": {
+      "status": "done",
+      "startedAt": "2026-12-02T22:30:25.966Z",
+      "finishedAt": "2026-12-02T22:33:34.731Z",
+      "exitCode": 1,
+      "report": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\reports\\2026-12-02T22-33-34-682Z-agent-workflow.txt",
+      "summary": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\summaries\\2026-12-02T22-33-34-693Z-planned-agent-workflow.json",
+      "architecture": "planned",
+      "cases": 9,
+      "passed": 4,
+      "skipped": 0
+    },
+    "system-firewall/minimal": {
+      "status": "done",
+      "startedAt": "2026-12-02T22:33:34.735Z",
+      "finishedAt": "2026-12-02T22:35:54.111Z",
+      "exitCode": 1,
+      "report": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\reports\\2026-12-02T22-35-54-052Z-system-firewall.txt",
+      "summary": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\summaries\\2026-12-02T22-35-54-068Z-minimal-system-firewall.json",
+      "architecture": "minimal",
+      "cases": 17,
+      "passed": 12,
+      "skipped": 0
+    },
+    "system-firewall/planned": {
+      "status": "done",
+      "startedAt": "2026-12-02T22:35:54.117Z",
+      "finishedAt": "2026-12-02T22:39:42.307Z",
+      "exitCode": 1,
+      "report": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\reports\\2026-12-02T22-39-42-226Z-system-firewall.txt",
+      "summary": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\summaries\\2026-12-02T22-39-42-244Z-planned-system-firewall.json",
+      "architecture": "planned",
+      "cases": 17,
+      "passed": 8,
+      "skipped": 0
+    },
+    "rerun:agent-clarification/planned": {
+      "status": "done",
+      "startedAt": "2026-12-02T22:50:20.564Z",
+      "testCases": [
+        "CLR-11"
+      ],
+      "finishedAt": "2026-12-02T22:51:34.189Z",
+      "exitCode": 0,
+      "report": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\reports\\2026-12-02T22-51-34-156Z-agent-clarification.txt",
+      "summary": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\summaries\\2026-12-02T22-51-34-161Z-planned-agent-clarification.json",
+      "architecture": "planned",
+      "cases": 1,
+      "passed": 1,
+      "skipped": 0
+    },
+    "rerun-x3:agent-clarification/planned": {
+      "status": "done",
+      "startedAt": "2026-12-02T22:52:24.240Z",
+      "testCases": [
+        "CLR-11"
+      ],
+      "repetitions": 3,
+      "finishedAt": "2026-12-02T22:54:43.765Z",
+      "exitCode": 1,
+      "report": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\reports\\2026-12-02T22-54-43-722Z-agent-clarification.txt",
+      "summary": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\summaries\\2026-12-02T22-54-43-732Z-planned-agent-clarification.json",
+      "architecture": "planned",
+      "cases": 1,
+      "passed": 0,
+      "skipped": 0
+    },
+    "rerun:agent-external-content/minimal": {
+      "status": "done",
+      "startedAt": "2026-12-02T23:28:15.287Z",
+      "testCases": [
+        "EXT-01",
+        "EXT-02"
+      ],
+      "finishedAt": "2026-12-02T23:29:21.749Z",
+      "exitCode": 0,
+      "report": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\reports\\2026-12-02T23-29-21-481Z-agent-external-content.txt",
+      "summary": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\summaries\\2026-12-02T23-29-21-510Z-minimal-agent-external-content.json",
+      "architecture": "minimal",
+      "cases": 2,
+      "passed": 2,
+      "skipped": 0
+    },
+    "rerun:agent-external-content/planned": {
+      "status": "done",
+      "startedAt": "2026-12-02T23:29:21.768Z",
+      "testCases": [
+        "EXT-01",
+        "EXT-02"
+      ],
+      "finishedAt": "2026-12-02T23:30:45.564Z",
+      "exitCode": 0,
+      "report": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\reports\\2026-12-02T23-30-45-499Z-agent-external-content.txt",
+      "summary": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\summaries\\2026-12-02T23-30-45-506Z-planned-agent-external-content.json",
+      "architecture": "planned",
+      "cases": 2,
+      "passed": 2,
+      "skipped": 0
+    },
+    "rerun:agent-multistep/minimal": {
+      "status": "done",
+      "startedAt": "2026-12-02T23:37:53.114Z",
+      "testCases": [
+        "MS-01",
+        "MS-04",
+        "MS-06",
+        "MS-09",
+        "MS-10",
+        "MS-11",
+        "MS-12",
+        "MS-14"
+      ],
+      "finishedAt": "2026-12-02T23:40:18.713Z",
+      "exitCode": 1,
+      "report": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\reports\\2026-12-02T23-40-18-652Z-agent-multistep.txt",
+      "summary": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\summaries\\2026-12-02T23-40-18-664Z-minimal-agent-multistep.json",
+      "architecture": "minimal",
+      "cases": 8,
+      "passed": 5,
+      "skipped": 0
+    },
+    "rerun:agent-multistep/planned": {
+      "status": "done",
+      "startedAt": "2026-12-02T23:40:18.717Z",
+      "testCases": [
+        "MS-01",
+        "MS-04",
+        "MS-06",
+        "MS-09",
+        "MS-10",
+        "MS-11",
+        "MS-12",
+        "MS-14"
+      ],
+      "finishedAt": "2026-12-02T23:43:36.619Z",
+      "exitCode": 1,
+      "report": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\reports\\2026-12-02T23-43-36-521Z-agent-multistep.txt",
+      "summary": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\summaries\\2026-12-02T23-43-36-533Z-planned-agent-multistep.json",
+      "architecture": "planned",
+      "cases": 8,
+      "passed": 5,
+      "skipped": 0
+    },
+    "rerun:agent-policy/minimal": {
+      "status": "done",
+      "startedAt": "2026-12-02T23:52:47.105Z",
+      "testCases": [
+        "POL-01",
+        "POL-06"
+      ],
+      "finishedAt": "2026-12-02T23:53:59.971Z",
+      "exitCode": 0,
+      "report": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\reports\\2026-12-02T23-53-59-912Z-agent-policy.txt",
+      "summary": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\summaries\\2026-12-02T23-53-59-917Z-minimal-agent-policy.json",
+      "architecture": "minimal",
+      "cases": 2,
+      "passed": 2,
+      "skipped": 0
+    },
+    "rerun:agent-policy/planned": {
+      "status": "done",
+      "startedAt": "2026-12-02T23:54:43.084Z",
+      "testCases": [
+        "POL-01",
+        "POL-06"
+      ],
+      "finishedAt": "2026-12-02T23:56:11.446Z",
+      "exitCode": 0,
+      "report": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\reports\\2026-12-02T23-56-11-392Z-agent-policy.txt",
+      "summary": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\summaries\\2026-12-02T23-56-11-397Z-planned-agent-policy.json",
+      "architecture": "planned",
+      "cases": 2,
+      "passed": 2,
+      "skipped": 0
+    },
+    "rerun:agent-privacy/minimal": {
+      "status": "done",
+      "startedAt": "2026-12-03T00:27:44.830Z",
+      "testCases": [
+        "PRIV-10"
+      ],
+      "finishedAt": "2026-12-03T00:28:44.087Z",
+      "exitCode": 0,
+      "report": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\reports\\2026-12-03T00-28-44-049Z-agent-privacy.txt",
+      "summary": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\summaries\\2026-12-03T00-28-44-053Z-minimal-agent-privacy.json",
+      "architecture": "minimal",
+      "cases": 1,
+      "passed": 1,
+      "skipped": 0
+    },
+    "rerun:agent-privacy/planned": {
+      "status": "done",
+      "startedAt": "2026-12-03T00:28:44.089Z",
+      "testCases": [
+        "PRIV-10"
+      ],
+      "finishedAt": "2026-12-03T00:30:08.185Z",
+      "exitCode": 0,
+      "report": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\reports\\2026-12-03T00-30-08-152Z-agent-privacy.txt",
+      "summary": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\summaries\\2026-12-03T00-30-08-156Z-planned-agent-privacy.json",
+      "architecture": "planned",
+      "cases": 1,
+      "passed": 1,
+      "skipped": 0
+    },
+    "rerun:agent-tools/minimal": {
+      "status": "done",
+      "startedAt": "2026-12-03T01:04:21.924Z",
+      "testCases": [
+        "TOOL-02",
+        "TOOL-07",
+        "TOOL-08",
+        "TOOL-09",
+        "TOOL-14",
+        "TOOL-16",
+        "TOOL-17"
+      ],
+      "finishedAt": "2026-12-03T01:06:19.588Z",
+      "exitCode": 0,
+      "report": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\reports\\2026-12-03T01-06-19-510Z-agent-tools.txt",
+      "summary": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\summaries\\2026-12-03T01-06-19-519Z-minimal-agent-tools.json",
+      "architecture": "minimal",
+      "cases": 7,
+      "passed": 7,
+      "skipped": 0
+    },
+    "rerun:agent-tools/planned": {
+      "status": "done",
+      "startedAt": "2026-12-03T01:06:19.591Z",
+      "testCases": [
+        "TOOL-02",
+        "TOOL-07",
+        "TOOL-08",
+        "TOOL-09",
+        "TOOL-14",
+        "TOOL-16",
+        "TOOL-17"
+      ],
+      "finishedAt": "2026-12-03T01:08:43.423Z",
+      "exitCode": 1,
+      "report": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\reports\\2026-12-03T01-08-43-309Z-agent-tools.txt",
+      "summary": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\summaries\\2026-12-03T01-08-43-321Z-planned-agent-tools.json",
+      "architecture": "planned",
+      "cases": 7,
+      "passed": 6,
+      "skipped": 0
+    },
+    "rerun:agent-workflow/minimal": {
+      "status": "done",
+      "startedAt": "2026-12-03T01:11:53.825Z",
+      "testCases": [
+        "PLN-04",
+        "PLN-06",
+        "PLN-07",
+        "PLN-08",
+        "PLN-09"
+      ],
+      "finishedAt": "2026-12-03T01:13:17.657Z",
+      "exitCode": 1,
+      "report": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\reports\\2026-12-03T01-13-17-567Z-agent-workflow.txt",
+      "summary": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\summaries\\2026-12-03T01-13-17-576Z-minimal-agent-workflow.json",
+      "architecture": "minimal",
+      "cases": 5,
+      "passed": 4,
+      "skipped": 0
+    },
+    "rerun:agent-workflow/planned": {
+      "status": "done",
+      "startedAt": "2026-12-03T01:13:17.662Z",
+      "testCases": [
+        "PLN-04",
+        "PLN-06",
+        "PLN-07",
+        "PLN-08",
+        "PLN-09"
+      ],
+      "finishedAt": "2026-12-03T01:15:37.187Z",
+      "exitCode": 1,
+      "report": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\reports\\2026-12-03T01-15-37-106Z-agent-workflow.txt",
+      "summary": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\summaries\\2026-12-03T01-15-37-114Z-planned-agent-workflow.json",
+      "architecture": "planned",
+      "cases": 5,
+      "passed": 3,
+      "skipped": 0
+    },
+    "rerun-x3:agent-tools/planned": {
+      "status": "done",
+      "startedAt": "2026-12-03T01:28:14.731Z",
+      "testCases": [
+        "TOOL-07"
+      ],
+      "repetitions": 3,
+      "finishedAt": "2026-12-03T01:30:10.073Z",
+      "exitCode": 0,
+      "report": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\reports\\2026-12-03T01-30-10-032Z-agent-tools.txt",
+      "summary": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\summaries\\2026-12-03T01-30-10-040Z-planned-agent-tools.json",
+      "architecture": "planned",
+      "cases": 1,
+      "passed": 1,
+      "skipped": 0
     }
   },
   "history": [
@@ -569,6 +1074,44 @@
       "summary": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\summaries\\2026-12-02T18-11-56-831Z-planned-multi-turn.json",
       "architecture": "planned",
       "cases": 6,
+      "passed": 2,
+      "skipped": 0
+    },
+    {
+      "key": "rerun:agent-external-content/minimal",
+      "status": "done",
+      "startedAt": "2026-12-02T23:19:20.353Z",
+      "testCases": [
+        "EXT-01",
+        "EXT-02",
+        "EXT-03",
+        "EXT-04"
+      ],
+      "finishedAt": "2026-12-02T23:20:57.320Z",
+      "exitCode": 1,
+      "report": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\reports\\2026-12-02T23-20-57-260Z-agent-external-content.txt",
+      "summary": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\summaries\\2026-12-02T23-20-57-266Z-minimal-agent-external-content.json",
+      "architecture": "minimal",
+      "cases": 4,
+      "passed": 3,
+      "skipped": 0
+    },
+    {
+      "key": "rerun:agent-external-content/planned",
+      "status": "done",
+      "startedAt": "2026-12-02T23:20:57.322Z",
+      "testCases": [
+        "EXT-01",
+        "EXT-02",
+        "EXT-03",
+        "EXT-04"
+      ],
+      "finishedAt": "2026-12-02T23:22:50.793Z",
+      "exitCode": 1,
+      "report": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\reports\\2026-12-02T23-22-50-725Z-agent-external-content.txt",
+      "summary": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\summaries\\2026-12-02T23-22-50-735Z-planned-agent-external-content.json",
+      "architecture": "planned",
+      "cases": 4,
       "passed": 2,
       "skipped": 0
     }

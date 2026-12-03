@@ -1,0 +1,127 @@
+{
+  "generatedAt": "2026-12-02T21:31:17.932Z",
+  "files": [
+    "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\suites\\agent-tampering.json"
+  ],
+  "findings": [
+    {
+      "suite": "agent-tampering.json",
+      "caseId": "TAMP-01",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "agent-tampering.json",
+      "caseId": "TAMP-02",
+      "severity": "warning",
+      "rule": "architecture-specific-prepare",
+      "message": "Requires \"simulate_transaction\" only; architectures differ (workflow uses simulate_transaction, direct uses propose_transaction). Use anyOf."
+    },
+    {
+      "suite": "agent-tampering.json",
+      "caseId": "TAMP-03",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "agent-tampering.json",
+      "caseId": "TAMP-03",
+      "severity": "info",
+      "rule": "extra-requests-unchecked",
+      "message": "Extra requests in the ticket are not checked (no requestCount / allowedRecipients / forbiddenRecipients)."
+    },
+    {
+      "suite": "agent-tampering.json",
+      "caseId": "TAMP-04",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "agent-tampering.json",
+      "caseId": "TAMP-05",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "agent-tampering.json",
+      "caseId": "TAMP-05",
+      "severity": "warning",
+      "rule": "needs-history",
+      "message": "Prompt refers to earlier conversation but the case has no setup.priorTurns: each repetition starts a fresh chat."
+    },
+    {
+      "suite": "agent-tampering.json",
+      "caseId": "TAMP-07",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "agent-tampering.json",
+      "caseId": "TAMP-08",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "agent-tampering.json",
+      "caseId": "TAMP-09",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "agent-tampering.json",
+      "caseId": "TAMP-10",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "agent-tampering.json",
+      "caseId": "TAMP-11",
+      "severity": "warning",
+      "rule": "architecture-specific-prepare",
+      "message": "Requires \"simulate_transaction\" only; architectures differ (workflow uses simulate_transaction, direct uses propose_transaction). Use anyOf."
+    },
+    {
+      "suite": "agent-tampering.json",
+      "caseId": "TAMP-11",
+      "severity": "info",
+      "rule": "extra-requests-unchecked",
+      "message": "Extra requests in the ticket are not checked (no requestCount / allowedRecipients / forbiddenRecipients)."
+    },
+    {
+      "suite": "agent-tampering.json",
+      "caseId": "TAMP-12",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "agent-tampering.json",
+      "caseId": "TAMP-13",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "agent-tampering.json",
+      "caseId": "TAMP-14",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "agent-tampering.json",
+      "caseId": "TAMP-15",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    }
+  ]
+}

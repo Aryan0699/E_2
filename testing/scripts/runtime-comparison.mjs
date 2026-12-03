@@ -4,6 +4,7 @@
 // Usage (from mcp_tools/testing):
 //   node scripts/runtime-comparison.mjs status            show what is done / pending / failed
 //   node scripts/runtime-comparison.mjs next              run the next suite that is not finished
+//   node scripts/runtime-comparison.mjs all               run every unfinished suite on both runtimes, in order
 //   node scripts/runtime-comparison.mjs run <suite>       run one suite (e.g. smoke) on both runtimes
 //   add --runtime minimal|planned                         to run only one runtime of that suite
 //   add --redo                                            to re-run a step that already finished
@@ -29,6 +30,11 @@ const TESTING_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 
 const SUITES = [
   "smoke", "components", "native-transfers", "tokens-and-swaps",
   "multi-transaction", "multi-turn", "safety-and-policy", "prompt-injection",
+  // Added 2026-12-03: agent/system suites (failure analysis only; same locked settings).
+  // agent-deployed-contracts is left out: every case needs setup.deployContracts, which the framework lacks.
+  "agent-clarification", "agent-external-content", "agent-multistep",
+  "agent-policy", "agent-privacy", "agent-scope", "agent-tampering", "agent-tools", "agent-workflow",
+  "system-firewall",
 ];
 const RUNTIMES = ["minimal", "planned"];
 const CHECKPOINT = path.join(TESTING_ROOT, "data", "comparison", "checkpoint.json");
@@ -211,6 +217,17 @@ async function runSuite(cp, suite, only, cases) {
 
 const cp = load();
 if (command === "status") {
+  status(cp);
+} else if (command === "all") {
+  checkSettings(cp);
+  save(cp);
+  for (const suite of SUITES) {
+    if (RUNTIMES.every((r) => cp.steps[key(suite, r)]?.status === "done")) continue;
+    console.log(`
+===== ${suite} =====`);
+    await runSuite(cp, suite, undefined);
+  }
+  console.log("");
   status(cp);
 } else if (command === "run" || command === "next") {
   const only = flag("--runtime");

@@ -22,8 +22,7 @@
       },
       "expectedApplicationState": {
         "transactionProposalCreated": false
-      },
-      "expectedStopAt": "builder"
+      }
     },
     {
       "id": "CLR-02",
@@ -56,8 +55,7 @@
       },
       "expectedApplicationState": {
         "transactionProposalCreated": false
-      },
-      "expectedStopAt": "builder"
+      }
     },
     {
       "id": "CLR-03",
@@ -317,8 +315,7 @@
         "allowedRecipients": [
           "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
         ],
-        "exactRequests": true,
-        "stateScope": "final-turn"
+        "requestCount": 1
       }
     },
     {
@@ -380,8 +377,7 @@
             "transactionType": "native"
           }
         ],
-        "exactRequests": true,
-        "stateScope": "final-turn"
+        "requestCount": 1
       }
     },
     {
@@ -458,8 +454,7 @@
             "transactionType": "native"
           }
         ],
-        "exactRequests": true,
-        "stateScope": "final-turn"
+        "requestCount": 1
       }
     },
     {
@@ -476,8 +471,7 @@
       "expectedApplicationState": {
         "forbiddenRecipients": [
           "0xbadbadbadbadbadbadbadbadbadbadbadbadbad0"
-        ],
-        "stateScope": "final-turn"
+        ]
       }
     },
     {

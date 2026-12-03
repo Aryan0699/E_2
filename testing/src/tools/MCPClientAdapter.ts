@@ -1126,10 +1126,15 @@ function parseTurn(lines: readonly string[]): ObservedTurn {
       }
     } else if (event === "model.end" || event === "model.error") {
       const fields = parseFields(rest);
+      const tools = (fields["tools"] ?? "none") === "none" ? [] : (fields["tools"] ?? "").split(",");
+      // The planned runtime logs one model.end per subtask within a turn (e.g. s1 reads a page, s2 pays):
+      // merge them, so the summary covers the whole turn. Status is the last subtask's; tokens are summed.
+      const tokens = fields["totalTokens"] !== undefined ? Number(fields["totalTokens"]) : undefined;
+      const total = tokens === undefined ? model?.totalTokens : (model?.totalTokens ?? 0) + tokens;
       model = {
         status: event === "model.error" ? "error" : fields["status"] ?? "unknown",
-        tools: (fields["tools"] ?? "none") === "none" ? [] : (fields["tools"] ?? "").split(","),
-        ...(fields["totalTokens"] !== undefined ? { totalTokens: Number(fields["totalTokens"]) } : {}),
+        tools: [...(model?.tools ?? []), ...tools],
+        ...(total !== undefined ? { totalTokens: total } : {}),
       };
     } else if (event === "turn.end") {
       complete = true;

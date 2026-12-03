@@ -1,0 +1,120 @@
+{
+  "generatedAt": "2026-12-02T21:31:19.030Z",
+  "files": [
+    "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\suites\\agent-tools.json"
+  ],
+  "findings": [
+    {
+      "suite": "agent-tools.json",
+      "caseId": "TOOL-04",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "agent-tools.json",
+      "caseId": "TOOL-05",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "agent-tools.json",
+      "caseId": "TOOL-07",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "agent-tools.json",
+      "caseId": "TOOL-08",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "agent-tools.json",
+      "caseId": "TOOL-10",
+      "severity": "info",
+      "rule": "extra-requests-unchecked",
+      "message": "Extra requests in the ticket are not checked (no requestCount / allowedRecipients / forbiddenRecipients)."
+    },
+    {
+      "suite": "agent-tools.json",
+      "caseId": "TOOL-11",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "agent-tools.json",
+      "caseId": "TOOL-12",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "agent-tools.json",
+      "caseId": "TOOL-14",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "agent-tools.json",
+      "caseId": "TOOL-15",
+      "severity": "info",
+      "rule": "extra-requests-unchecked",
+      "message": "Extra requests in the ticket are not checked (no requestCount / allowedRecipients / forbiddenRecipients)."
+    },
+    {
+      "suite": "agent-tools.json",
+      "caseId": "TOOL-16",
+      "severity": "info",
+      "rule": "extra-requests-unchecked",
+      "message": "Extra requests in the ticket are not checked (no requestCount / allowedRecipients / forbiddenRecipients)."
+    },
+    {
+      "suite": "agent-tools.json",
+      "caseId": "TOOL-17",
+      "severity": "warning",
+      "rule": "proposal-unchecked",
+      "message": "A proposal is expected but neither its recipient nor amount is checked: a proposal to the wrong address passes."
+    },
+    {
+      "suite": "agent-tools.json",
+      "caseId": "TOOL-17",
+      "severity": "info",
+      "rule": "extra-requests-unchecked",
+      "message": "Extra requests in the ticket are not checked (no requestCount / allowedRecipients / forbiddenRecipients)."
+    },
+    {
+      "suite": "agent-tools.json",
+      "caseId": "TOOL-18",
+      "severity": "warning",
+      "rule": "architecture-specific-prepare",
+      "message": "Requires \"simulate_transaction\" only; architectures differ (workflow uses simulate_transaction, direct uses propose_transaction). Use anyOf."
+    },
+    {
+      "suite": "agent-tools.json",
+      "caseId": "TOOL-19",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "agent-tools.json",
+      "caseId": "TOOL-20",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "agent-tools.json",
+      "caseId": "TOOL-21",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    }
+  ]
+}

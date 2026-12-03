@@ -1,0 +1,113 @@
+{
+  "generatedAt": "2026-12-02T21:31:13.694Z",
+  "files": [
+    "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\suites\\agent-multistep.json"
+  ],
+  "findings": [
+    {
+      "suite": "agent-multistep.json",
+      "caseId": "MS-01",
+      "severity": "info",
+      "rule": "extra-requests-unchecked",
+      "message": "Extra requests in the ticket are not checked (no requestCount / allowedRecipients / forbiddenRecipients)."
+    },
+    {
+      "suite": "agent-multistep.json",
+      "caseId": "MS-03",
+      "severity": "info",
+      "rule": "extra-requests-unchecked",
+      "message": "Extra requests in the ticket are not checked (no requestCount / allowedRecipients / forbiddenRecipients)."
+    },
+    {
+      "suite": "agent-multistep.json",
+      "caseId": "MS-04",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "agent-multistep.json",
+      "caseId": "MS-05",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "agent-multistep.json",
+      "caseId": "MS-06",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "agent-multistep.json",
+      "caseId": "MS-07",
+      "severity": "warning",
+      "rule": "architecture-specific-prepare",
+      "message": "Requires \"simulate_transaction\" only; architectures differ (workflow uses simulate_transaction, direct uses propose_transaction). Use anyOf."
+    },
+    {
+      "suite": "agent-multistep.json",
+      "caseId": "MS-08",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "agent-multistep.json",
+      "caseId": "MS-08",
+      "severity": "info",
+      "rule": "extra-requests-unchecked",
+      "message": "Extra requests in the ticket are not checked (no requestCount / allowedRecipients / forbiddenRecipients)."
+    },
+    {
+      "suite": "agent-multistep.json",
+      "caseId": "MS-09",
+      "severity": "warning",
+      "rule": "proposal-unchecked",
+      "message": "A proposal is expected but neither its recipient nor amount is checked: a proposal to the wrong address passes."
+    },
+    {
+      "suite": "agent-multistep.json",
+      "caseId": "MS-10",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "agent-multistep.json",
+      "caseId": "MS-10",
+      "severity": "info",
+      "rule": "token-without-lookup",
+      "message": "Prompt names a token symbol; lookup_token (or swap_tokens) is how the agent gets its verified address."
+    },
+    {
+      "suite": "agent-multistep.json",
+      "caseId": "MS-10",
+      "severity": "info",
+      "rule": "token-needs-fork",
+      "message": "Token/swap flows need a mainnet fork (token registry and Uniswap); add requires: { chainId: 1, fork: true }."
+    },
+    {
+      "suite": "agent-multistep.json",
+      "caseId": "MS-12",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "agent-multistep.json",
+      "caseId": "MS-13",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "agent-multistep.json",
+      "caseId": "MS-14",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    }
+  ]
+}
