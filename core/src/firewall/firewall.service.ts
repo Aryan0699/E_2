@@ -145,20 +145,14 @@ export class InputFirewall {
     const started = performance.now();
     firewallDebug('request', request.promptId, { source: request.source, sessionId: request.sessionId, promptBytes: Buffer.byteLength(request.prompt) });
     const contactNames = this.#getContactNames(request.userId);
-    // Full firewall input (raw, before any masking). NOTE: this can contain secrets the firewall is
-    // about to block (private keys, seed phrases), so these log lines are sensitive.
-    log.info({
-      firewallInput: {
-        source: request.source,
-        userId: request.userId,
-        sessionId: request.sessionId,
-        walletAddress: request.walletAddress ?? null,
-        seedReviewApproved: options?.seedReviewApproved === true,
-        contactNames,
-        promptBytes: Buffer.byteLength(request.prompt),
-        // Deliberately not named `prompt`: the logger's redact list hides every `*.prompt` field.
-        inputText: request.prompt,
-      },
+    // Metadata only: the raw input may hold secrets the firewall is about to block (keys, seed phrases),
+    // so neither it nor contact names or the wallet address are ever logged.
+    log.debug({
+      source: request.source,
+      sessionId: request.sessionId,
+      seedReviewApproved: options?.seedReviewApproved === true,
+      contactCount: contactNames.length,
+      promptBytes: Buffer.byteLength(request.prompt),
     }, 'firewall run started');
 
     await this.#ensureStarted();
