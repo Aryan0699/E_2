@@ -2,6 +2,7 @@ import type { AppConfig } from './config/env.js';
 import {
   OsKeyringKeyProvider,
   SqlCipherConnector,
+  keyProviderFor,
   keyringAccountForPath,
   legacyKeyringAccountForPath,
   type KeyProvider,
@@ -39,9 +40,7 @@ export function createVaultContainer(config: AppConfig, logger: Logger, options:
   const readonly = options.readonly ?? false;
   const keyProvider =
     options.keyProvider ??
-    new OsKeyringKeyProvider(config.vault.keyringService, keyringAccountForPath(config.vault.dbPath), [
-      legacyKeyringAccountForPath(config.vault.dbPath),
-    ]);
+    keyProviderFor({ ...config.dbKeys, keyringService: config.vault.keyringService }, config.vault.dbPath);
   const connector = new SqlCipherConnector(
     { path: config.vault.dbPath, keyProvider, busyTimeoutMs: config.vault.busyTimeoutMs, name: 'vault', readonly },
     logger,

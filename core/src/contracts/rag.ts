@@ -8,6 +8,7 @@
 
 const normalize = (text: string): string =>
   text.toLowerCase().replace(/[“”"'`]/g, '').replace(/\s+/g, ' ').trim();
+import { currentCredential } from './llm.js';
 import type { JsonLlm } from './llm.js';
 
 export interface DeploymentParam {
@@ -268,6 +269,15 @@ export interface RagClient {
   status(jobId: string): Promise<RagJobStatus>;
 }
 
+/** A custom-contract job needs the user's model key; the RAG service has none of its own. */
+export class RagKeyError extends Error {
+  readonly code = 'MODEL_KEY_MISSING';
+  constructor() {
+    super('No model key is set up yet. Add your OpenAI (or compatible) key in Settings → API keys.');
+    this.name = 'RagKeyError';
+  }
+}
+
 export function ragClientFromEnv(env: NodeJS.ProcessEnv = process.env): RagClient | null {
   const token = env['RAG_SERVICE_TOKEN'];
   if (!token) return null;
@@ -281,7 +291,54 @@ export function ragClientFromEnv(env: NodeJS.ProcessEnv = process.env): RagClien
     return res.json() as Promise<unknown>;
   };
   return {
-    async submit(job) { await request('/jobs', { method: 'POST', body: JSON.stringify(job) }); },
+    async submit(job) {
+      // The user's own keys travel as headers for this one job: the RAG service keeps them in memory only and never
+      // writes them into the job folder. No model key = no job (the service has no key of its own).
+      const own = currentCredential();
+      const apiKey = own?.apiKey || env['CONTRACT_LLM_API_KEY'] || '';
+      if (!apiKey) throw new RagKeyError();
+      const headers: Record<string, string> = { 'x-model-key': apiKey };
+      const baseUrl = own ? own.baseURL : env['CONTRACT_LLM_BASE_URL'];
+      const model = own ? own.model : env['CONTRACT_LLM_MODEL'];
+      if (baseUrl) headers['x-model-base-url'] = baseUrl;
+      if (model) headers['x-model-name'] = model;
+      const pinecone = own?.pineconeKey || env['PINECONE_API_KEY'];
+      if (pinecone) headers['x-pinecone-key'] = pinecone;
+      await request('/jobs', { method: 'POST', body: JSON.stringify(job), headers });
+    },
     async status(jobId) { return await request(`/jobs/${encodeURIComponent(jobId)}`) as RagJobStatus; },
+  };
+}
+
+/** The RAG service's retrieval index, built in the user's own Pinecone account (Settings → API keys → Pinecone). */
+export interface RagIndexStatus {
+  readonly corpus: 'ready' | 'missing';
+  readonly index: 'missing' | 'building' | 'ready' | 'failed';
+  /** False when the index was built with a different Pinecone key than the user's. */
+  readonly owner_matches?: boolean;
+  readonly error?: string;
+}
+
+export interface RagIndexClient {
+  /** Starts building (asynchronous on the service). */
+  build(pineconeKey: string): Promise<{ status: string }>;
+  status(pineconeKey?: string): Promise<RagIndexStatus>;
+}
+
+export function ragIndexClientFromEnv(env: NodeJS.ProcessEnv = process.env): RagIndexClient | null {
+  const token = env['RAG_SERVICE_TOKEN'];
+  if (!token) return null;
+  const base = (env['RAG_SERVICE_URL'] || 'http://127.0.0.1:8765').replace(/\/$/, '');
+  const call = async (path: string, method: 'GET' | 'POST', pineconeKey?: string) => {
+    const res = await fetch(`${base}${path}`, {
+      method, signal: AbortSignal.timeout(15_000),
+      headers: { 'x-rag-token': token, ...(pineconeKey ? { 'x-pinecone-key': pineconeKey } : {}) },
+    });
+    if (!res.ok) throw new Error(`RAG service HTTP ${res.status}`);
+    return res.json() as Promise<unknown>;
+  };
+  return {
+    async build(pineconeKey) { return await call('/index/build', 'POST', pineconeKey) as { status: string }; },
+    async status(pineconeKey) { return await call('/index/status', 'GET', pineconeKey) as RagIndexStatus; },
   };
 }

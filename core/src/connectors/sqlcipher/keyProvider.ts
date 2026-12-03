@@ -1,4 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import { Entry } from '@napi-rs/keyring';
 import { SqlCipherConnectorError } from './errors.js';
 
@@ -87,4 +89,65 @@ export class OsKeyringKeyProvider implements KeyProvider {
     if (!/^[0-9a-f]{64}$/i.test(stored)) throw new SqlCipherConnectorError('INVALID_VAULT_KEY');
     return Buffer.from(stored, 'hex');
   }
+}
+
+/**
+ * A directory of key files, for containers and headless servers with no OS credential store (Docker secrets
+ * volume, systemd credentials). One file per database: `<dir>/<account>.key` with 64 hex characters, where
+ * `<account>` is `keyringAccountForPath` (the same name the keyring uses, so the Python side can derive it too).
+ * The directory must not be readable by group or others (checked on POSIX). Selected by DB_KEY_BACKEND=file.
+ */
+export class FileKeyProvider implements KeyProvider {
+  readonly #file: string;
+  readonly #dir: string;
+
+  constructor(directory: string, account: string) {
+    if (!/^[0-9a-f]{64}$/.test(account)) throw new SqlCipherConnectorError('INVALID_VAULT_KEY');
+    this.#dir = directory;
+    this.#file = path.join(directory, `${account}.key`);
+  }
+
+  getOrCreateKey({ allowCreate }: { allowCreate: boolean }): Buffer {
+    let stored: string | undefined;
+    try {
+      fs.mkdirSync(this.#dir, { recursive: true, mode: 0o700 });
+      if (process.platform !== 'win32' && (fs.statSync(this.#dir).mode & 0o077) !== 0) {
+        throw new SqlCipherConnectorError('KEYRING_ACCESS_FAILED');
+      }
+      stored = fs.existsSync(this.#file) ? fs.readFileSync(this.#file, 'utf8').trim() : undefined;
+      if (stored === undefined) {
+        if (!allowCreate) throw new SqlCipherConnectorError('VAULT_KEY_MISSING');
+        const created = randomBytes(VAULT_KEY_BYTES).toString('hex');
+        // 'wx': never overwrite a key another process created in the meantime.
+        try {
+          fs.writeFileSync(this.#file, `${created}\n`, { mode: 0o600, flag: 'wx' });
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+        }
+        stored = fs.readFileSync(this.#file, 'utf8').trim();
+      }
+      if (process.platform !== 'win32' && (fs.statSync(this.#file).mode & 0o077) !== 0) {
+        throw new SqlCipherConnectorError('KEYRING_ACCESS_FAILED');
+      }
+    } catch (cause) {
+      if (cause instanceof SqlCipherConnectorError) throw cause;
+      throw new SqlCipherConnectorError('KEYRING_ACCESS_FAILED', { cause });
+    }
+    if (!/^[0-9a-f]{64}$/i.test(stored)) throw new SqlCipherConnectorError('INVALID_VAULT_KEY');
+    return Buffer.from(stored, 'hex');
+  }
+}
+
+/** The configured key provider for one database file (OS keyring by default, key files with DB_KEY_BACKEND=file). */
+export function keyProviderFor(
+  options: { backend: 'os-keyring' | 'file'; keyringService: string; keyDir: string | undefined },
+  absoluteDbPath: string,
+): KeyProvider {
+  if (options.backend === 'file') {
+    if (!options.keyDir) throw new SqlCipherConnectorError('KEYRING_ACCESS_FAILED');
+    return new FileKeyProvider(options.keyDir, keyringAccountForPath(absoluteDbPath));
+  }
+  return new OsKeyringKeyProvider(options.keyringService, keyringAccountForPath(absoluteDbPath), [
+    legacyKeyringAccountForPath(absoluteDbPath),
+  ]);
 }

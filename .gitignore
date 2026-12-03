@@ -38,3 +38,7 @@ output/
 fsm-srg/rag/data/raw/
 
 
+
+# Docker: local overrides and an optional Hugging Face token (never committed)
+docker/local.env
+docker/hf_token

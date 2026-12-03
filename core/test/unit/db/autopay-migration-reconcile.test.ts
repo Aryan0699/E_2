@@ -18,9 +18,9 @@ test('a database that ran autopay-v2 before the merge (48 = autopay_vaults) is r
   assert.throws(() => runMigrations(db, APP_MIGRATIONS, logger), { code: 'MIGRATION_NAME_MISMATCH' });
 
   assert.equal(reconcileAutopayMigrationNumber(db), true);
-  assert.deepEqual(runMigrations(db, APP_MIGRATIONS, logger), [48, 50, 51], 'upstream 48 and later migrations run; autopay (49) is not recreated');
+  assert.deepEqual(runMigrations(db, APP_MIGRATIONS, logger), APP_MIGRATIONS.filter((m) => m.version >= 48 && m.version !== 49).map((m) => m.version), 'upstream 48 and later migrations run; autopay (49) is not recreated');
   assert.deepEqual(db.prepare('SELECT version, name FROM schema_migrations WHERE version >= 48 ORDER BY version').all(),
-    [{ version: 48, name: 'withhold_existing_blocked_chat_inputs' }, { version: 49, name: 'autopay_vaults' }, { version: 50, name: 'agent_telemetry' }, { version: 51, name: 'user_api_keys' }]);
+    APP_MIGRATIONS.filter((m) => m.version >= 48).map((m) => ({ version: m.version, name: m.name })));
   for (const table of ['autopay_vaults', 'autopay_soft_policies', 'autopay_vault_executions']) {
     assert.ok(db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(table), `${table} kept`);
   }

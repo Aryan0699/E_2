@@ -111,10 +111,12 @@ Return one JSON object only (no Markdown fences) with exactly these fields: stat
 
 
 def _client(generation_config: dict[str, Any]) -> OpenAI:
-    key = os.getenv("CONTRACT_LLM_API_KEY")
+    # The user's own key for this job (sent by core per request), else the environment's.
+    key = generation_config.get("api_key") or os.getenv("CONTRACT_LLM_API_KEY")
     if not key:
-        raise RuntimeError("CONTRACT_LLM_API_KEY is required and must be supplied through the environment.")
-    base_url = os.getenv("CONTRACT_LLM_BASE_URL") or generation_config.get("base_url") or "https://api.openai.com/v1"
+        raise RuntimeError("No model key: add one in Settings → API keys.")
+    base_url = (generation_config.get("user_base_url") or os.getenv("CONTRACT_LLM_BASE_URL")
+                or generation_config.get("base_url") or "https://api.openai.com/v1")
     return OpenAI(api_key=key, base_url=base_url)
 
 

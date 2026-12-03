@@ -2,14 +2,20 @@
 
     uv run python service.py            (or n)
 
-Env: RAG_SERVICE_TOKEN (required), RAG_SERVICE_HOST (loopback only, default 127.0.0.1), RAG_SERVICE_PORT (8765),
-OZ_NODE_MODULES (default ../../core/node_modules). Groq/Pinecone keys come from .env as for the experiments.
+Env: RAG_SERVICE_TOKEN (required), RAG_SERVICE_HOST (loopback only, default 127.0.0.1; any address only with
+RAG_SERVICE_ALLOW_NETWORK=1, e.g. inside a private Docker network), RAG_SERVICE_PORT (8765),
+OZ_NODE_MODULES (default ../../core/node_modules).
+Keys: the user's own, sent by core per request as headers (X-Model-Key, X-Model-Base-Url, X-Model-Name,
+X-Pinecone-Key). Held in memory for that one job or index build, never written to disk or logged. The env keys
+(CONTRACT_LLM_*, PINECONE_API_KEY) remain a fallback for local experiments.
 API (header X-RAG-Token on every request):
     POST /jobs          {job_id, chain_id, evm_version, request_text, spec, extracted}  -> 202 {job_id, status}
     GET  /jobs/<id>     {job_id, status, stage, failure, result}
     POST /scan          {source}  -> 200 {static: [{rule, detail}], slither: [{check, impact, description}] | null}
                         Deterministic security scan of user-supplied code (no LLM; nothing is generated or stored).
-    GET  /health        {ok: true}
+    GET  /health        {ok: true, corpus, index}
+    POST /index/build   (X-Pinecone-Key)  -> 202 {status}  embeds the chunked corpus into the user's Pinecone index
+    GET  /index/status  {corpus: ready|missing, index: missing|building|ready|failed, owner_matches?}
 """
 import hmac
 import json
@@ -43,11 +49,13 @@ class Jobs:
         self.queue: "queue.Queue[str]" = queue.Queue()
         threading.Thread(target=self._work, daemon=True).start()
 
-    def submit(self, job: dict) -> bool:
+    def submit(self, job: dict, keys: dict | None = None) -> bool:
         with self.lock:
             if job["job_id"] in self.jobs:
                 return False
-            self.jobs[job["job_id"]] = {"job_id": job["job_id"], "status": "queued", "stage": None, "failure": None, "result": None, "_job": job}
+            # `_keys` stays in memory: _update() writes only the public fields, and it is dropped once the job ends.
+            self.jobs[job["job_id"]] = {"job_id": job["job_id"], "status": "queued", "stage": None, "failure": None, "result": None,
+                                        "_job": job, "_keys": keys or {}}
         self.queue.put(job["job_id"])
         return True
 
@@ -68,9 +76,10 @@ class Jobs:
         while True:
             job_id = self.queue.get()
             job = self.jobs[job_id]["_job"]
+            keys = self.jobs[job_id].pop("_keys", {})
             self._update(job_id, status="running")
             try:
-                result = self.runner(job, JOBS_DIR / job_id, lambda stage: self._update(job_id, stage=stage))
+                result = self._run(job, keys, JOBS_DIR / job_id, lambda stage: self._update(job_id, stage=stage))
                 self._update(job_id, status="succeeded", stage="done", result=result)
             except Exception as error:  # StageFailed or a bug: either way the job failed closed
                 stage = getattr(error, "stage", self.jobs[job_id]["stage"] or "internal")
@@ -80,6 +89,124 @@ class Jobs:
                     (JOBS_DIR / job_id).mkdir(parents=True, exist_ok=True)
                     (JOBS_DIR / job_id / "error.txt").write_text(traceback.format_exc(), encoding="utf-8")
                 self._update(job_id, status="failed", failure=failure, report=getattr(error, "report", None))
+
+
+    def _run(self, job: dict, keys: dict, workdir: Path, on_stage):
+        # Runners that take no keys (tests, experiments) are called the old way.
+        import inspect
+        try:
+            takes_keys = len(inspect.signature(self.runner).parameters) >= 4 or any(
+                p.kind is p.VAR_POSITIONAL for p in inspect.signature(self.runner).parameters.values())
+        except (TypeError, ValueError):
+            takes_keys = False
+        return self.runner(job, workdir, on_stage, keys) if takes_keys else self.runner(job, workdir, on_stage)
+
+
+INDEX_STATE: dict[str, Any] = {"status": None, "error": None}
+INDEX_LOCK = threading.Lock()
+
+
+def _key_fingerprint(key: str) -> str:
+    import hashlib
+    return hashlib.sha256(("pinecone-owner/v1|" + key).encode()).hexdigest()[:16]
+
+
+def _owner_file() -> Path:
+    return ROOT / "data" / "manifests" / "pinecone_owner.json"
+
+
+def corpus_ready() -> bool:
+    return (ROOT / "data" / "processed" / "chunks.jsonl").exists()
+
+
+def index_status(pinecone_key: str | None = None) -> dict:
+    with INDEX_LOCK:
+        building = INDEX_STATE["status"] == "building"
+        failed = INDEX_STATE["status"] == "failed"
+        error = INDEX_STATE["error"]
+    manifest = ROOT / "data" / "manifests" / "index_manifest.json"
+    owner = json.loads(_owner_file().read_text()) if _owner_file().exists() else None
+    state = "building" if building else "failed" if failed else "ready" if manifest.exists() and owner else "missing"
+    out: dict[str, Any] = {"corpus": "ready" if corpus_ready() else "missing", "index": state}
+    if error and failed:
+        out["error"] = error
+    if pinecone_key and owner:
+        out["owner_matches"] = owner.get("key") == _key_fingerprint(pinecone_key)
+    return out
+
+
+def start_index_build(pinecone_key: str) -> str:
+    """Embeds the chunked corpus into the caller's Pinecone account in the background. One build at a time."""
+    if not corpus_ready():
+        return "corpus_missing"
+    with INDEX_LOCK:
+        if INDEX_STATE["status"] == "building":
+            return "building"
+        INDEX_STATE.update(status="building", error=None)
+
+    def work():
+        from scripts.build_index import build_index
+        from solidity_rag.vector_store import PINECONE_KEY
+        PINECONE_KEY.set(pinecone_key)
+        try:
+            build_index(config_path=str(ROOT / "configs" / "retrieval.yaml"), rebuild=True)
+            _owner_file().parent.mkdir(parents=True, exist_ok=True)
+            _owner_file().write_text(json.dumps({"key": _key_fingerprint(pinecone_key)}))
+            RETRIEVERS.clear()
+            with INDEX_LOCK:
+                INDEX_STATE.update(status=None, error=None)
+            print("[rag] index ready", flush=True)
+        except Exception as error:  # never echo the key
+            print(f"[rag] index build failed: {type(error).__name__}", flush=True)
+            traceback.print_exc()
+            with INDEX_LOCK:
+                INDEX_STATE.update(status="failed", error=type(error).__name__)
+
+    threading.Thread(target=work, daemon=True).start()
+    return "building"
+
+
+RETRIEVERS: dict[str, Any] = {}
+
+
+def retriever_for(pinecone_key: str | None):
+    """A retriever bound to this Pinecone key, or None (the job then runs without retrieval context)."""
+    if not pinecone_key:
+        return None
+    status = index_status(pinecone_key)
+    if status["index"] != "ready" or not status.get("owner_matches"):
+        return None
+    fp = _key_fingerprint(pinecone_key)
+    if fp not in RETRIEVERS:
+        from solidity_rag.retrieval import Retriever
+        from solidity_rag.vector_store import PINECONE_KEY
+        token = PINECONE_KEY.set(pinecone_key)
+        try:
+            RETRIEVERS[fp] = Retriever(ROOT / "configs" / "retrieval.yaml")
+        except Exception:
+            traceback.print_exc()
+            return None
+        finally:
+            PINECONE_KEY.reset(token)
+    return _KeyedRetriever(RETRIEVERS[fp], pinecone_key)
+
+
+class _KeyedRetriever:
+    """Runs each query with the job's key, and never lets a retrieval failure fail the job."""
+
+    def __init__(self, inner, key: str):
+        self.inner, self.key = inner, key
+
+    def retrieve(self, *args, **kwargs):
+        from solidity_rag.vector_store import PINECONE_KEY
+        token = PINECONE_KEY.set(self.key)
+        try:
+            return self.inner.retrieve(*args, **kwargs)
+        except Exception:
+            traceback.print_exc()
+            return {"chunks": []}
+        finally:
+            PINECONE_KEY.reset(token)
 
 
 def validate(body: Any) -> str | None:
@@ -128,7 +255,9 @@ def make_handler(jobs: Jobs, token: str, scanner=scan_source):
             if not self._authorized():
                 return
             if self.path == "/health":
-                return self._send(200, {"ok": True})
+                return self._send(200, {"ok": True, **index_status()})
+            if self.path == "/index/status":
+                return self._send(200, index_status(self.headers.get("x-pinecone-key") or None))
             match = re.fullmatch(r"/jobs/(job-[0-9a-f-]{36})", self.path)
             state = jobs.get(match.group(1)) if match else None
             return self._send(200, state) if state else self._send(404, {"error": "not found"})
@@ -136,6 +265,11 @@ def make_handler(jobs: Jobs, token: str, scanner=scan_source):
         def do_POST(self):  # noqa: N802
             if not self._authorized():
                 return
+            if self.path == "/index/build":
+                key = (self.headers.get("x-pinecone-key") or "").strip()
+                if not key:
+                    return self._send(400, {"error": "X-Pinecone-Key is required"})
+                return self._send(202, {"status": start_index_build(key)})
             if self.path not in ("/jobs", "/scan"):
                 return self._send(404, {"error": "not found"})
             length = int(self.headers.get("content-length") or 0)
@@ -163,7 +297,9 @@ def make_handler(jobs: Jobs, token: str, scanner=scan_source):
             problem = validate(body)
             if problem:
                 return self._send(400, {"error": problem})
-            if not jobs.submit(body):
+            keys = {name: (self.headers.get(f"x-{name}") or "").strip()
+                    for name in ("model-key", "model-base-url", "model-name", "pinecone-key")}
+            if not jobs.submit(body, {k: v for k, v in keys.items() if v}):
                 return self._send(409, {"error": "duplicate job_id"})
             return self._send(202, {"job_id": body["job_id"], "status": "queued"})
 
@@ -176,11 +312,22 @@ def make_handler(jobs: Jobs, token: str, scanner=scan_source):
 def default_runner():
     from solidity_rag.contract_job import generator_config, run_job
     from solidity_rag.retrieval import Retriever
-    retriever = Retriever(ROOT / "configs" / "retrieval.yaml")
-    generator = generator_config()
+    base = generator_config()
     if os.environ.get("CONTRACT_LLM_MODEL"):
-        generator = {**generator, "model": os.environ["CONTRACT_LLM_MODEL"]}
-    return lambda job, workdir, on_stage: run_job(job, retriever, generator, workdir, on_stage)
+        base = {**base, "model": os.environ["CONTRACT_LLM_MODEL"]}
+
+    def run(job, workdir, on_stage, keys=None):
+        keys = keys or {}
+        generator = dict(base)
+        if keys.get("model-key"):
+            # The user's own provider: their endpoint (default OpenAI, not the experiments' Groq) and model.
+            generator.update(api_key=keys["model-key"],
+                             user_base_url=keys.get("model-base-url") or "https://api.openai.com/v1",
+                             model=keys.get("model-name") or os.environ.get("OPENAI_MODEL") or "gpt-5-mini")
+        retriever = retriever_for(keys.get("pinecone-key") or os.environ.get("PINECONE_API_KEY"))
+        return run_job(job, retriever, generator, workdir, on_stage)
+
+    return run
 
 
 def serve(runner=None, host: str | None = None, port: int | None = None, token: str | None = None, scanner=None) -> ThreadingHTTPServer:
@@ -188,8 +335,8 @@ def serve(runner=None, host: str | None = None, port: int | None = None, token: 
     if len(token) < 16:
         raise SystemExit("RAG_SERVICE_TOKEN must be set (at least 16 characters)")
     host = host or os.environ.get("RAG_SERVICE_HOST", "127.0.0.1")
-    if host not in ("127.0.0.1", "localhost", "::1"):
-        raise SystemExit("The contract service only binds to loopback")
+    if host not in ("127.0.0.1", "localhost", "::1") and os.environ.get("RAG_SERVICE_ALLOW_NETWORK") != "1":
+        raise SystemExit("The contract service only binds to loopback (set RAG_SERVICE_ALLOW_NETWORK=1 inside a private network)")
     port = port if port is not None else int(os.environ.get("RAG_SERVICE_PORT", "8765"))
     return ThreadingHTTPServer((host, port), make_handler(Jobs(runner or default_runner()), token, scanner or scan_source))
 

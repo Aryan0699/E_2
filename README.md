@@ -262,6 +262,45 @@ Only redacted, placeholder text is shown.
 
 ## Setup and Run Instructions
 
+### Quick start with Docker (recommended)
+
+```bash
+./start.sh
+```
+
+That is the only step. Open **http://localhost:8080**, connect your wallet on Sepolia, sign in, and add your own
+API keys in **Settings → Developer → API keys**:
+- OpenAI or a compatible model key (required to chat);
+- optional: Pinecone, Etherscan, CoinGecko.
+
+The app ships **no** keys.
+
+| | |
+|---|---|
+| Needs | Docker with Compose v2 and about 12 GB free for the first build. No GPU, no Hugging Face account. |
+| Models | Prompt-injection, PII/NER and RAG embedding models are **baked into the images** at build time. |
+| First start | Generates the database keys, master key and RAG token in a private volume, and builds the Solidity corpus. |
+| Later starts | Reuse everything, with no downloads. |
+| Chain | Sepolia through a public, keyless RPC. Override any setting in `docker/local.env`. |
+| Commands | `./start.sh` · `./start.sh logs` · `./start.sh status` · `./start.sh down` · `./start.sh reset` (deletes all data) |
+
+**Containers.** Processes that talk over **stdio** (the MCP tool server, the Python input-firewall worker) or that
+core spawns (anvil forks, `forge`, `tesseract`, headless Chromium) live in the **core** container with their parent.
+Only HTTP services are separate:
+
+| Service | Contents | Port |
+|---|---|---|
+| `web` | nginx with the built UI; proxies `/api` and `/api/ws` to core | **8080** (only public port) |
+| `core` | HTTP/WS server, chat agent, MCP server, firewall worker, simulator, Autopay executor | internal |
+| `rag` | Custom-contract generation, corpus, retrieval (index built in the user's own Pinecone account) | internal |
+
+Each service has its own Dockerfile: `docker/core.Dockerfile`, `docker/rag.Dockerfile` and `docker/web.Dockerfile`.
+They are all multi-stage, and the versions they share (Node, Python, torch, solc) are set once in
+`docker-compose.yml`. The builds use CPU-only torch, production-only Node dependencies, and the headless Chromium
+shell. The models are in their own layer, so a code change rebuilds only the source layer.
+
+### Manual setup (development)
+
 ### 1. Prerequisites
 
 - Node.js **≥ 22.9** and Python **3.11 to 3.14**

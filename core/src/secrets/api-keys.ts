@@ -1,5 +1,5 @@
 // api-keys.ts
-// Per-user API keys for the model provider, Etherscan and CoinGecko, entered in Settings → API keys.
+// Per-user API keys for the model provider, Etherscan, CoinGecko and Pinecone, entered in Settings → API keys.
 //
 // Envelope encryption (the same scheme as the Autopay executor key):
 //   master key (KEK)  32 random bytes in the OS credential store (or a 0600 secret file), own keyring entry
@@ -13,7 +13,7 @@ import { createCipheriv, createDecipheriv, createHmac, hkdfSync, randomBytes } f
 import { FileMasterKey, OsKeyringMasterKey, type MasterKeyProvider } from '../autopay/autopay.crypto.js';
 import { execute, query, queryOne } from '../db/index.js';
 
-export const API_KEY_KINDS = ['model', 'etherscan', 'coingecko'] as const;
+export const API_KEY_KINDS = ['model', 'etherscan', 'coingecko', 'pinecone'] as const;
 export type ApiKeyKind = (typeof API_KEY_KINDS)[number];
 
 /** What a user's model key resolves to for one run. */
@@ -23,6 +23,8 @@ export interface ModelCredential {
   readonly baseURL?: string;
   /** Model name; absent = the server's default model. */
   readonly model?: string;
+  /** The user's Pinecone key, when saved: lets custom-contract generation use the retrieval index. */
+  readonly pineconeKey?: string;
 }
 
 /** Safe to show the owner: never the key itself. */
@@ -153,6 +155,10 @@ export const checkWithProvider: ProviderCheck = async (kind, input) => {
       const url = new URL(process.env['ETHERSCAN_API_URL']?.trim() || 'https://api.etherscan.io/v2/api');
       url.search = new URLSearchParams({ chainid: '1', module: 'stats', action: 'ethprice', apikey: input.key }).toString();
       res = await fetch(url, { signal: timeout, redirect: 'error' });
+    } else if (kind === 'pinecone') {
+      res = await fetch('https://api.pinecone.io/indexes', {
+        headers: { 'Api-Key': input.key, 'X-Pinecone-API-Version': '2025-04' }, signal: timeout, redirect: 'error',
+      });
     } else {
       const demo = input.key.startsWith('CG-');
       const base = demo ? 'https://api.coingecko.com/api/v3' : 'https://pro-api.coingecko.com/api/v3';
@@ -244,7 +250,12 @@ export function createApiKeyStore(deps: { sealer: ApiKeySealer; check?: Provider
       const r = row(userId, 'model');
       if (!r) return null;
       const apiKey = deps.sealer.open(userId, 'model', { kekId: r.kek_id, sealed: r.sealed });
-      return { apiKey, ...(r.base_url ? { baseURL: r.base_url } : {}), ...(r.model ? { model: r.model } : {}) };
+      let pineconeKey: string | undefined;
+      try { pineconeKey = store.reveal(userId, 'pinecone') ?? undefined; } catch { pineconeKey = undefined; }
+      return {
+        apiKey, ...(r.base_url ? { baseURL: r.base_url } : {}), ...(r.model ? { model: r.model } : {}),
+        ...(pineconeKey ? { pineconeKey } : {}),
+      };
     },
   };
   return store;

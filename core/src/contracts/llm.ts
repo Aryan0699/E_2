@@ -38,11 +38,15 @@ export function setModelCredentialResolver(resolver: (() => ModelCredential | nu
   defaultResolver = resolver;
 }
 
-function currentCredential(): ModelCredential | null {
+/** The model credential in effect for the current call (the user's own, else null = server env). */
+export function currentCredential(): ModelCredential | null {
   const scoped = credentialScope.getStore();
   if (scoped !== undefined) return scoped;
   try { return defaultResolver?.() ?? null; } catch { return null; }
 }
+
+/** Same default the chat agent uses (agents/openai-sdk OPENAI_MODEL). */
+const DEFAULT_USER_MODEL = process.env['OPENAI_MODEL'] || 'gpt-5-mini';
 
 export function llmFromEnv(env: NodeJS.ProcessEnv = process.env): JsonLlm {
   const serverBaseUrl = (env['CONTRACT_LLM_BASE_URL'] || env['OPENAI_BASE_URL'] || 'https://api.openai.com/v1').replace(/\/$/, '');
@@ -54,8 +58,9 @@ export function llmFromEnv(env: NodeJS.ProcessEnv = process.env): JsonLlm {
       const own = currentCredential();
       const apiKey = own?.apiKey ?? serverKey;
       const baseUrl = own ? (own.baseURL ?? 'https://api.openai.com/v1') : serverBaseUrl;
-      const model = own?.model ?? serverModel;
-      if (!apiKey || !model) throw new LlmError('CONTRACT_LLM_API_KEY/CONTRACT_LLM_MODEL (or OPENAI_*) are not set');
+      // A user key without a model name uses OpenAI's default model (a custom endpoint always has one saved).
+      const model = own ? (own.model ?? DEFAULT_USER_MODEL) : serverModel;
+      if (!apiKey || !model) throw new LlmError('No model key is set up yet. Add your OpenAI (or compatible) key in Settings → API keys.');
       let lastError: unknown;
       for (let attempt = 1; attempt <= 3; attempt += 1) {
         try {

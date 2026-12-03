@@ -9,7 +9,16 @@ const ROWS: { kind: ApiKeyKind; title: string; uses: string; placeholder: string
   { kind: "model", title: "Model key", uses: "Runs the assistant (planner, builder, reviewer) and contract checks on your own model account.", placeholder: "sk-…" },
   { kind: "etherscan", title: "Etherscan key", uses: "Contract ABIs and verified source code.", placeholder: "Etherscan API key" },
   { kind: "coingecko", title: "CoinGecko key", uses: "Live prices and fiat conversions (demo keys start with CG-).", placeholder: "CG-…" },
+  { kind: "pinecone", title: "Pinecone key", uses: "Retrieval index for custom smart contracts (built once in your own Pinecone account).", placeholder: "pcsk_…" },
 ];
+
+/** What is limited while a key is missing (this app ships no keys of its own). */
+const MISSING: Record<ApiKeyKind, string> = {
+  model: "",
+  etherscan: "Not set: contract ABIs and verified source can't be fetched.",
+  coingecko: "Not set: prices use the public rate-limited API.",
+  pinecone: "Not set: custom contracts are generated without retrieval context.",
+};
 
 const ERRORS: Record<string, string> = {
   KEY_REJECTED: "The provider rejected this key.",
@@ -19,6 +28,45 @@ const ERRORS: Record<string, string> = {
   ACCOUNT_LOCKED: "Too many incorrect passwords. Try again later.",
   KEK_UNAVAILABLE: "The server cannot reach its credential store right now.",
 };
+
+/** Progress of the retrieval index after a Pinecone key is saved (built in the background, minutes). */
+function PineconeIndex() {
+  const [state, setState] = useState<Awaited<ReturnType<typeof apiKeysService.pineconeIndex>>>();
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const tick = async () => {
+      try {
+        const next = await apiKeysService.pineconeIndex();
+        if (!alive) return;
+        setState(next);
+        if (next.index === "building" || next.corpus === "missing") timer = setTimeout(() => void tick(), 5000);
+      } catch { /* leave the last state */ }
+    };
+    void tick();
+    return () => { alive = false; clearTimeout(timer); };
+  }, [busy]);
+  if (!state) return null;
+  const text = !state.available ? "Contract service not running."
+    : state.corpus === "missing" ? "Preparing the contract corpus…"
+      : state.index === "building" ? "Building the index in your Pinecone account…"
+        : state.index === "ready" && state.owner_matches ? "Index ready."
+          : state.index === "failed" ? "Index build failed."
+            : "Index not built for this key.";
+  const canBuild = state.available && state.corpus === "ready" && state.index !== "building" && !(state.index === "ready" && state.owner_matches);
+  return (
+    <small className="api-key-state">
+      {text}{" "}
+      {canBuild && (
+        <button type="button" className="text-button" disabled={busy}
+          onClick={async () => { setBusy(true); try { await apiKeysService.rebuildPineconeIndex(); } finally { setBusy(false); } }}>
+          Build index
+        </button>
+      )}
+    </small>
+  );
+}
 
 const message = (error: unknown) =>
   error instanceof ApiError ? (error.code && ERRORS[error.code]) || error.message : error instanceof Error ? error.message : "Something went wrong.";
@@ -71,8 +119,9 @@ export function ApiKeysSection() {
               <small className="api-key-state">
                 {status?.configured
                   ? <>Your key ••••{status.hint}{status.model ? ` · ${status.model}` : ""}{status.baseUrl ? ` · ${status.baseUrl}` : ""}</>
-                  : row.kind === "model" ? freeText : "Using the server's shared key."}
+                  : row.kind === "model" ? freeText : MISSING[row.kind]}
               </small>
+              {row.kind === "pinecone" && status?.configured && <PineconeIndex />}
             </div>
             <div className="api-key-actions">
               <button type="button" onClick={() => setEditing(row.kind)} disabled={!overview}>{status?.configured ? "Replace" : "Add"}</button>
