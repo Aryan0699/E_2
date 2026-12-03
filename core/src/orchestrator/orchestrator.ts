@@ -792,7 +792,9 @@ function originalNumbering(result: OrchestratorResult, positions: readonly numbe
 
 function sameExecutableStep(a: ExecutionStep, b: ExecutionStep): boolean {
   if (a.kind !== b.kind || a.to.toLowerCase() !== b.to.toLowerCase() || a.value !== b.value || a.data !== b.data) return false;
-  if (a.nonce !== b.nonce || a.gas !== b.gas || a.maxFeePerGas !== b.maxFeePerGas || a.maxPriorityFeePerGas !== b.maxPriorityFeePerGas) return false;
+  if (a.nonce !== b.nonce || a.gas !== b.gas
+    || a.fees?.maxFeePerGas !== b.fees?.maxFeePerGas
+    || a.fees?.maxPriorityFeePerGas !== b.fees?.maxPriorityFeePerGas) return false;
   const depsA = a.dependsOn ?? [];
   const depsB = b.dependsOn ?? [];
   return depsA.length === depsB.length && depsA.every((dep, idx) => dep === depsB[idx]);

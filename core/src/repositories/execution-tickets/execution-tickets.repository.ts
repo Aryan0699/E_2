@@ -12,7 +12,11 @@ import {
 } from '../../domain/execution-ticket.js';
 import type { TransactionRequest } from '../../domain/transaction-request.js';
 import type { SimulationSummary } from '../../orchestrator/simulation-summary.js';
-import type { ExecutionTicketStore } from '../../execution/execution.types.js';
+import type {
+  BlockingWalletClaim,
+  ExecutionTicketStore,
+  ReleaseAttemptResult,
+} from '../../execution/execution.types.js';
 import type { HostContext, OrchestratorRun } from '../../orchestrator/index.js';
 import { safeReasonCode } from '../../orchestrator/index.js';
 import { fromJsonString, toJsonString } from '../orchestrator-runs/run-json.js';
@@ -559,13 +563,115 @@ export const executionTicketStore: ExecutionTicketStore = {
         AND status = 'claiming' AND attempt_id = ?`,
     [ticketId, stepIndex, attemptId],
   ).changes === 1,
-  releaseAttempt: (ticketId, stepIndex, attemptId, authorized) => transaction(() => {
-    const changes = execute(`UPDATE trxn_status SET status = 'prepared', attempt_id = NULL
+  releaseAttempt: (ticketId, stepIndex, attemptId, _authorized, now = Date.now()) => transaction(() => {
+    const changes = execute(`UPDATE trxn_status SET status = 'prepared', attempt_id = NULL, updated_at = ?
       WHERE id = (SELECT trxn_id FROM execution_trxn_reference WHERE execution_id = ? AND step_index = ?)
-        AND status = ? AND attempt_id = ?`, [ticketId, stepIndex, authorized ? 'signing' : 'claiming', attemptId]).changes;
+        AND status IN ('claiming', 'signing') AND attempt_id = ? AND tx_hash IS NULL`, [now, ticketId, stepIndex, attemptId]).changes;
     if (changes === 1) execute('DELETE FROM execution_wallet_claims WHERE execution_id = ? AND step_index = ? AND claim_id = ?', [ticketId, stepIndex, attemptId]);
     return changes === 1;
   }),
+  releaseAttemptIdempotent: (ticketId, stepIndex, attemptId, walletRejected = false, now = Date.now()): ReleaseAttemptResult => transaction(() => {
+    const existing = queryOne<{ status: string; attempt_id: string | null; tx_hash: string | null; reason_code: string | null }>(
+      `SELECT s.status, s.attempt_id, s.tx_hash, s.reason_code
+         FROM execution_trxn_reference ref
+         JOIN trxn_status s ON s.id = ref.trxn_id
+        WHERE ref.execution_id = ? AND ref.step_index = ?`,
+      [ticketId, stepIndex],
+    );
+    if (!existing || existing.tx_hash !== null) return 'invalid_state';
+    if ((existing.status === 'claiming' || existing.status === 'signing') && existing.attempt_id === attemptId) {
+      const changes = execute(
+        `UPDATE trxn_status SET status = 'prepared', attempt_id = NULL, updated_at = ?
+          WHERE id = (SELECT trxn_id FROM execution_trxn_reference WHERE execution_id = ? AND step_index = ?)
+            AND status IN ('claiming', 'signing') AND attempt_id = ? AND tx_hash IS NULL`,
+        [now, ticketId, stepIndex, attemptId],
+      ).changes;
+      if (changes === 1) {
+        execute('DELETE FROM execution_wallet_claims WHERE execution_id = ? AND step_index = ? AND claim_id = ?', [ticketId, stepIndex, attemptId]);
+        return 'released';
+      }
+      return 'invalid_state';
+    }
+    if (existing.attempt_id === null) {
+      if (walletRejected && existing.status === 'skipped' && existing.reason_code === 'wallet_rejected') {
+        return 'already_released';
+      }
+      if (!walletRejected && existing.status === 'prepared') {
+        return 'already_released';
+      }
+    }
+    return 'invalid_state';
+  }),
+  getActiveWalletClaim: (chainId, walletAddress, userId): BlockingWalletClaim | undefined => {
+    const normalized = walletAddress.toLowerCase();
+    const claimRow = queryOne<{
+      execution_id: string;
+      step_index: number;
+      claim_id: string;
+      status: string;
+      chain_id: number;
+      wallet_address: string;
+      created_at: number;
+      user_id: string;
+    }>(
+      `SELECT c.execution_id, c.step_index, c.claim_id, s.status, c.chain_id, c.wallet_address, c.created_at, ref.user_id
+         FROM execution_wallet_claims c
+         JOIN execution_trxn_reference ref ON ref.execution_id = c.execution_id AND ref.step_index = c.step_index
+         JOIN trxn_status s ON s.id = ref.trxn_id
+        WHERE c.chain_id = ? AND c.wallet_address = ?
+        LIMIT 1`,
+      [chainId, normalized],
+    );
+    if (claimRow) {
+      if (userId !== undefined && claimRow.user_id !== userId) return undefined;
+      if (claimRow.status === 'claiming' || claimRow.status === 'signing') {
+        return {
+          ticketId: claimRow.execution_id,
+          stepIndex: claimRow.step_index,
+          attemptId: claimRow.claim_id,
+          status: claimRow.status,
+          chainId: claimRow.chain_id,
+          walletAddress: claimRow.wallet_address,
+          createdAt: claimRow.created_at,
+        };
+      }
+    }
+    const signingRow = queryOne<{
+      execution_id: string;
+      step_index: number;
+      attempt_id: string | null;
+      chain_id: number;
+      created_at: number;
+      user_id: string;
+    }>(
+      `SELECT ref.execution_id, ref.step_index, s.attempt_id, s.chain_id, s.updated_at AS created_at, ref.user_id
+         FROM execution_trxn_reference ref
+         JOIN trxn_status s ON s.id = ref.trxn_id
+         JOIN simulation_results sim ON sim.id = ref.execution_id
+        WHERE s.status = 'signing' AND s.chain_id = ?
+          AND lower(json_extract(sim.final_json, '$.handoff.account.address')) = ?
+        LIMIT 1`,
+      [chainId, normalized],
+    );
+    if (!signingRow || !signingRow.attempt_id) return undefined;
+    if (userId !== undefined && signingRow.user_id !== userId) return undefined;
+    return {
+      ticketId: signingRow.execution_id,
+      stepIndex: signingRow.step_index,
+      attemptId: signingRow.attempt_id,
+      status: 'signing',
+      chainId: signingRow.chain_id,
+      walletAddress: normalized,
+      createdAt: signingRow.created_at,
+    };
+  },
+  listUnresolvedSigningSteps: () => query<{ ticketId: string; stepIndex: number }>(
+    `SELECT ref.execution_id AS ticketId, ref.step_index AS stepIndex
+       FROM execution_trxn_reference ref
+       JOIN trxn_status step ON step.id = ref.trxn_id
+      WHERE ref.execution_status = 'executing'
+        AND step.status = 'signing' AND step.tx_hash IS NULL`,
+  ),
   listPendingSteps: () => query<StepRow>(`SELECT ref.execution_id AS ticket_id, ref.step_index, s.* FROM execution_trxn_reference ref JOIN trxn_status s ON s.id = ref.trxn_id WHERE s.status = 'submitted' AND s.tx_hash IS NOT NULL`).map(toStep),
   skipPrepared: (ticketId, reasonCode, now, stepIndex) => {
     execute(`UPDATE trxn_status SET status = 'skipped', reason_code = ?, updated_at = ? WHERE id IN (SELECT trxn_id FROM execution_trxn_reference WHERE execution_id = ? AND (? IS NULL OR step_index = ?)) AND status = 'prepared'`, [reasonCode, now, ticketId, stepIndex ?? null, stepIndex ?? null]);

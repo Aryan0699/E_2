@@ -48,3 +48,20 @@ test('verifier exposes receipt spending only for a matching successful transacti
   value = 1n;
   assert.equal('tokenSpending' in await verifier.verify(input), false);
 });
+
+test('reconciliation does not attach an identical transaction without a pinned nonce', async () => {
+  const txHash = `0x${'b'.repeat(64)}` as const;
+  const client = {
+    getChainId: async () => 1,
+    getBlockNumber: async () => 101n,
+    getTransactionCount: async () => 1,
+    getBlock: async () => ({ transactions: [{ hash: txHash, chainId: 1, from: wallet, to: router, value: 0n, input: '0x', nonce: 0 }] }),
+    getTransactionReceipt: async () => ({ transactionHash: txHash, blockNumber: 101n, status: 'success', logs: [] }),
+  } as unknown as VerifierChainClient;
+  const verifier = createViemExecutionVerifier({ clientFor: () => client, confirmations: 1, receiptTimeoutMs: 100 });
+  const request = { stepIndex: 1, chainId: 1, from: wallet, to: router, value: '0', data: '0x' };
+  assert.deepEqual(await verifier.reconcile!({ request, afterBlock: 100n }), {
+    kind: 'possible_match', txHash, blockNumber: '101',
+  });
+  assert.equal((await verifier.reconcile!({ request: { ...request, nonce: '0' }, afterBlock: 100n })).kind, 'found');
+});

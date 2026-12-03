@@ -407,7 +407,11 @@ test('an older notice about another hash does not end a new attempt', async () =
 
 test('rejecting the middle transaction still opens the last one without waiting for receipts', async () => {
   const ticket = baseTicket();
-  const requests = ticket.transactionRequests.map(({ nonce: _nonce, ...request }) => request);
+  const requests = ticket.transactionRequests.map((request) => {
+    const withoutNonce = { ...request };
+    delete withoutNonce.nonce;
+    return withoutNonce;
+  });
   const backend = new FakeBackend({ ...ticket, stepCount: 3, transactionRequests: [...requests, { ...requests[0]!, stepIndex: 3 }] });
   const wallet = new FakeWallet();
   const send = wallet.sendTransaction;
@@ -422,4 +426,60 @@ test('rejecting the middle transaction still opens the last one without waiting 
   assert.equal(outcome.outcome, 'submitted');
   assert.equal(prompts, 3);
   assert.deepEqual(backend.steps.map((step) => [step.stepIndex, step.status]), [[1,'submitted'],[2,'skipped'],[3,'submitted']]);
+});
+
+test('confirmed wallet invocation failure releases the signing claim back to prepared instead of locking the wallet', async () => {
+  const backend = new FakeBackend(baseTicket());
+  const wallet = new FakeWallet();
+  let sendAttempts = 0;
+  wallet.sendTransaction = async () => {
+    sendAttempts += 1;
+    if (sendAttempts === 1) throw Object.assign(new Error('Wallet disconnected'), { name: 'ConnectorNotConnectedError' });
+    return `0x${'ab'.repeat(32)}`;
+  };
+  const first = await runTicket(backend.update, deps(backend, wallet));
+  assert.equal(first.outcome, 'wallet_invocation_failed');
+  assert.equal(backend.steps.find((s) => s.stepIndex === 1), undefined);
+
+  // Subsequent run succeeds cleanly because the claim was released.
+  const second = await runTicket(backend.update, deps(backend, wallet));
+  assert.equal(second.outcome, 'succeeded');
+});
+
+test('a failed release is reported as a locked request, not as a released wallet invocation', async () => {
+  const backend = new FakeBackend(baseTicket());
+  const wallet = new FakeWallet();
+  wallet.sendTransaction = async () => { throw Object.assign(new Error('Wallet disconnected'), { name: 'ConnectorNotConnectedError' }); };
+  const baseDeps = deps(backend, wallet);
+  const outcome = await runTicket(backend.update, {
+    ...baseDeps,
+    api: { ...baseDeps.api, releaseClaim: async () => ({ ok: false, code: 'conflict', retryable: true }) },
+  });
+  assert.deepEqual(outcome, { outcome: 'refused', code: 'conflict' });
+  assert.equal(backend.steps.find((step) => step.stepIndex === 1)?.status, 'signing');
+});
+
+test('wallet_request_pending propagates blockingClaim to the runner outcome for UI recovery', async () => {
+  const backend = new FakeBackend(baseTicket());
+  const blockingClaim = {
+    ticketId: 'other-ticket',
+    stepIndex: 1,
+    attemptId: 'attempt-old',
+    status: 'signing' as const,
+    chainId: 1,
+    walletAddress: '0x1111111111111111111111111111111111111111',
+    createdAt: 1_700_000_000_000,
+  };
+  const wallet = new FakeWallet();
+  const baseDeps = deps(backend, wallet);
+  const api = {
+    ...baseDeps.api,
+    claimStep: async () => ({ ok: false as const, code: 'wallet_request_pending', retryable: false, blockingClaim }),
+  };
+  const outcome = await runTicket(backend.update, { ...baseDeps, api });
+  assert.equal(outcome.outcome, 'refused');
+  if (outcome.outcome === 'refused') {
+    assert.equal(outcome.code, 'wallet_request_pending');
+    assert.deepEqual(outcome.blockingClaim, blockingClaim);
+  }
 });

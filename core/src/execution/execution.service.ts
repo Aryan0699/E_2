@@ -4,7 +4,13 @@ import { getLogger, type Logger } from '../logger/logger.js';
 import { safeReasonCode } from '../orchestrator/orchestrator.result.js';
 import type { HostContext } from '../orchestrator/orchestrator.types.js';
 import type { ExecutionEvents, TicketUpdate } from './execution-events.js';
-import type { ExecutionTicketStore, ExecutionVerifier, Verification } from './execution.types.js';
+import type {
+  BlockingWalletClaim,
+  ExecutionTicketStore,
+  ExecutionVerifier,
+  ReconcileEvidence,
+  Verification,
+} from './execution.types.js';
 
 const TX_HASH = /^0x[0-9a-fA-F]{64}$/;
 
@@ -41,8 +47,24 @@ export type VerifyStepResult =
   | { readonly outcome: 'waiting'; readonly code: 'tx_pending' | 'verifier_unavailable' }
   | { readonly outcome: 'skipped' };
 
+export type ReconcileOutcome =
+  | 'recovered_on_chain'
+  | 'released_unstarted'
+  | 'already_settled'
+  | 'possible_match'
+  | 'pending_mempool'
+  | 'not_found_on_chain';
+
 export type ExecutionResponse =
-  | { readonly ok: true; readonly ticket: ExecutionTicket; readonly steps: readonly ExecutionStepRecord[] }
+  | {
+    readonly ok: true;
+    readonly ticket: ExecutionTicket;
+    readonly steps: readonly ExecutionStepRecord[];
+    readonly reconcile?: {
+      readonly outcome: ReconcileOutcome;
+      readonly evidence?: Extract<ReconcileEvidence, { kind: 'possible_match' | 'pending_mempool' | 'not_found' }>;
+    };
+  }
   | {
     readonly ok: false;
     readonly code: ExecutionErrorCode;
@@ -50,6 +72,8 @@ export type ExecutionResponse =
     readonly retryable: boolean;
     /** The ticket as it is now, when the caller owns it. */
     readonly ticket?: ExecutionTicket;
+    /** Present on `wallet_request_pending` when the blocking claim belongs to the same user. */
+    readonly blockingClaim?: BlockingWalletClaim;
   };
 
 /**
@@ -199,7 +223,10 @@ export class ExecutionService {
       ticketId: ticket.id, stepIndex, attemptId, now: this.#now(),
       ...(typeof input.replaces === 'string' ? { replaces: input.replaces } : {}),
     });
-    if (claim === 'wallet_busy') return this.#fail('claim', ticketId, 'wallet_request_pending', ticket, stepIndex);
+    if (claim === 'wallet_busy') {
+      const blockingClaim = this.#store.getActiveWalletClaim?.(ticket.chainId, ticket.account.address, context.userId);
+      return this.#fail('claim', ticketId, 'wallet_request_pending', ticket, stepIndex, blockingClaim);
+    }
     if (claim === 'step_taken') return this.#fail('claim', ticketId, 'step_already_submitted', ticket, stepIndex);
 
     this.#log?.info({ ticketId: ticket.id, action: 'claim', stepIndex, status: ticket.status }, 'execution step claimed');
@@ -250,15 +277,23 @@ export class ExecutionService {
     if (!Number.isSafeInteger(stepIndex)) return this.#fail('release', ticketId, 'invalid_input', ticket);
     try {
       const response = this.#store.atomic(() => {
-        if (!input.attemptId || !this.#store.releaseAttempt(ticket.id, stepIndex, input.attemptId, input.walletRejected === true)) {
+        if (!input.attemptId) return this.#fail('release', ticketId, 'invalid_state', ticket, stepIndex);
+        const walletRejected = input.walletRejected === true;
+        const outcome = this.#store.releaseAttemptIdempotent
+          ? this.#store.releaseAttemptIdempotent(ticket.id, stepIndex, input.attemptId, walletRejected, this.#now())
+          : (this.#store.releaseAttempt(ticket.id, stepIndex, input.attemptId, walletRejected, this.#now()) ? 'released' : 'invalid_state');
+        if (outcome === 'invalid_state') {
           return this.#fail('release', ticketId, 'invalid_state', ticket, stepIndex);
+        }
+        if (outcome === 'already_released') {
+          return this.#ok(this.#refreshTicket(ticketId));
         }
         const integrity = this.#store.listSteps(ticketId).find((step) => step.status === 'mismatch');
         if (integrity) {
           this.#store.skipPrepared(ticketId, integrity.reasonCode ?? 'tx_mismatch', this.#now());
           return this.#ok(this.#refreshTicket(ticketId));
         }
-        if (!input.walletRejected) return this.#ok(this.#store.get(ticket.id, this.#now()) ?? ticket);
+        if (!walletRejected) return this.#ok(this.#store.get(ticket.id, this.#now()) ?? ticket);
         this.#store.skipPrepared(ticketId, 'wallet_rejected', this.#now(), stepIndex);
         return this.#ok(this.#refreshTicket(ticketId));
       });
@@ -390,12 +425,18 @@ export class ExecutionService {
     const hash = txHash.toLowerCase() as `0x${string}`;
     const request = ticket.transactionRequests[stepIndex - 1];
     const step = this.#store.listSteps(ticketId).find((record) => record.stepIndex === stepIndex);
+    if (step?.txHash === hash) return this.#ok(ticket);
     if (ticket.status !== 'executing' || this.#nextIndex(ticket) !== stepIndex || !request ||
         ticket.simulatedBlock === null || step?.status !== 'signing' || step.attemptId !== attemptId) {
       return this.#fail('recover', ticketId, 'invalid_state', ticket, stepIndex);
     }
-    const verification = await this.#verifier.verify({ request, txHash: hash, afterBlock: BigInt(ticket.simulatedBlock) })
-      .catch(() => ({ kind: 'unavailable' as const }));
+    const verification = await this.#verifier.verify({
+      request,
+      txHash: hash,
+      afterBlock: BigInt(ticket.simulatedBlock),
+      ticketId: ticket.id,
+      executionMode: ticket.executionMode ?? 'wallet',
+    }).catch(() => ({ kind: 'unavailable' as const }));
     if (verification.kind === 'pending') return this.#fail('recover', ticketId, 'tx_pending', ticket, stepIndex);
     if (verification.kind === 'unavailable') return this.#fail('recover', ticketId, 'verifier_unavailable', ticket, stepIndex);
     if ((verification.kind !== 'confirmed' && verification.kind !== 'reverted') || verification.txHash.toLowerCase() !== hash) {
@@ -404,7 +445,10 @@ export class ExecutionService {
     try {
       const result = this.#store.atomic(() => {
         const current = this.#owned(ticketId, context);
-        if (!current || current.status !== 'executing' || this.#nextIndex(current) !== stepIndex) {
+        if (!current) return this.#fail('recover', ticketId, 'conflict', current, stepIndex);
+        const currentStep = this.#store.listSteps(ticketId).find((record) => record.stepIndex === stepIndex);
+        if (currentStep?.txHash === hash) return this.#ok(current);
+        if (current.status !== 'executing' || this.#nextIndex(current) !== stepIndex || currentStep?.attemptId !== attemptId) {
           return this.#fail('recover', ticketId, 'conflict', current, stepIndex);
         }
         const peers = this.#store.listSteps(ticketId).filter((record) => record.stepIndex !== stepIndex && record.nonce !== null);
@@ -412,7 +456,7 @@ export class ExecutionService {
           return this.#fail('recover', ticketId, 'tx_not_for_ticket', current, stepIndex);
         }
         const claim = this.#store.claimStep({ ticketId, stepIndex, attemptId, txHash: hash, now: this.#now() });
-        if (claim !== 'claimed') return this.#fail('recover', ticketId, claim === 'hash_used' ? 'tx_hash_reused' : 'conflict', current, stepIndex);
+        if (claim !== 'claimed' && claim !== 'same') return this.#fail('recover', ticketId, claim === 'hash_used' ? 'tx_hash_reused' : 'conflict', current, stepIndex);
         return this.#ok(this.#settle(current, stepIndex, hash, verification));
       });
       this.#publish(result);
@@ -420,6 +464,120 @@ export class ExecutionService {
     } catch {
       return this.#fail('recover', ticketId, 'conflict', ticket, stepIndex);
     }
+  }
+
+  /**
+   * Reconciles an unresolved claiming/signing attempt using an optional hash or on-chain evidence.
+   * Never releases a `signing` attempt based solely on an unchanged nonce.
+   */
+  async reconcileAttempt(
+    ticketId: string,
+    input: { readonly stepIndex: number; readonly attemptId: string; readonly txHash?: string },
+    context: HostContext,
+  ): Promise<ExecutionResponse> {
+    if (typeof input?.txHash === 'string' && input.txHash.trim().length > 0) {
+      return this.recoverStep(ticketId, {
+        stepIndex: input.stepIndex,
+        attemptId: input.attemptId,
+        txHash: input.txHash.trim(),
+      }, context);
+    }
+    const ticket = this.#owned(ticketId, context);
+    if (!ticket) return this.#fail('reconcile', ticketId, 'ticket_not_found');
+    const { stepIndex, attemptId } = input ?? {};
+    if (!Number.isSafeInteger(stepIndex) || typeof attemptId !== 'string' || !attemptId) {
+      return this.#fail('reconcile', ticketId, 'invalid_input', ticket);
+    }
+    const step = this.#store.listSteps(ticketId).find((record) => record.stepIndex === stepIndex);
+    if (step && (step.status === 'submitted' || step.status === 'confirmed' || step.status === 'reverted')) {
+      return { ...this.#ok(ticket), reconcile: { outcome: 'already_settled' } };
+    }
+    if (!step || step.attemptId !== attemptId || (step.status !== 'claiming' && step.status !== 'signing')) {
+      return this.#fail('reconcile', ticketId, 'invalid_state', ticket, stepIndex);
+    }
+    if (step.status === 'claiming') {
+      const released = this.#store.atomic(() => {
+        const current = this.#owned(ticketId, context);
+        if (!current) return this.#fail('reconcile', ticketId, 'ticket_not_found');
+        const currentStep = this.#store.listSteps(ticketId).find((record) => record.stepIndex === stepIndex);
+        if (currentStep?.status !== 'claiming' || currentStep.attemptId !== attemptId) {
+          return this.#fail('reconcile', ticketId, 'conflict', current, stepIndex);
+        }
+        const outcome = this.#store.releaseAttemptIdempotent
+          ? this.#store.releaseAttemptIdempotent(ticketId, stepIndex, attemptId, false, this.#now())
+          : (this.#store.releaseAttempt(ticketId, stepIndex, attemptId, false, this.#now()) ? 'released' : 'invalid_state');
+        if (outcome === 'invalid_state') return this.#fail('reconcile', ticketId, 'conflict', current, stepIndex);
+        return { ...this.#ok(this.#refreshTicket(ticketId)), reconcile: { outcome: 'released_unstarted' as const } };
+      });
+      this.#publish(released);
+      return released;
+    }
+
+    const request = ticket.transactionRequests[stepIndex - 1];
+    if (ticket.status !== 'executing' || this.#nextIndex(ticket) !== stepIndex || !request || ticket.simulatedBlock === null) {
+      return this.#fail('reconcile', ticketId, 'invalid_state', ticket, stepIndex);
+    }
+    if (!this.#verifier.reconcile) {
+      return this.#fail('reconcile', ticketId, 'verifier_unavailable', ticket, stepIndex);
+    }
+    const evidence = await this.#verifier.reconcile({
+      request,
+      afterBlock: BigInt(ticket.simulatedBlock),
+      ticketId: ticket.id,
+      executionMode: ticket.executionMode ?? 'wallet',
+    }).catch(() => ({ kind: 'unavailable' as const, reason: 'rpc_error' as const }));
+
+    if (evidence.kind === 'unavailable') {
+      return this.#fail('reconcile', ticketId, 'verifier_unavailable', ticket, stepIndex);
+    }
+    if (evidence.kind === 'pending_mempool') {
+      return { ...this.#ok(ticket), reconcile: { outcome: 'pending_mempool', evidence } };
+    }
+    if (evidence.kind === 'possible_match') {
+      return { ...this.#ok(ticket), reconcile: { outcome: 'possible_match', evidence } };
+    }
+    if (evidence.kind === 'not_found') {
+      return { ...this.#ok(ticket), reconcile: { outcome: 'not_found_on_chain', evidence } };
+    }
+
+    const foundHash = evidence.verification.txHash.toLowerCase() as `0x${string}`;
+    try {
+      const result = this.#store.atomic(() => {
+        const current = this.#owned(ticketId, context);
+        if (!current) return this.#fail('reconcile', ticketId, 'conflict', current, stepIndex);
+        const currentStep = this.#store.listSteps(ticketId).find((record) => record.stepIndex === stepIndex);
+        if (currentStep?.txHash === foundHash) return { ...this.#ok(current), reconcile: { outcome: 'already_settled' as const } };
+        if (current.status !== 'executing' || this.#nextIndex(current) !== stepIndex || currentStep?.attemptId !== attemptId) {
+          return this.#fail('reconcile', ticketId, 'conflict', current, stepIndex);
+        }
+        const peers = this.#store.listSteps(ticketId).filter((record) => record.stepIndex !== stepIndex && record.nonce !== null);
+        if (peers.some((peer) => peer.stepIndex < stepIndex ? evidence.verification.nonce <= peer.nonce! : evidence.verification.nonce >= peer.nonce!)) {
+          return this.#fail('reconcile', ticketId, 'tx_not_for_ticket', current, stepIndex);
+        }
+        const claim = this.#store.claimStep({ ticketId, stepIndex, attemptId, txHash: foundHash, now: this.#now() });
+        if (claim !== 'claimed' && claim !== 'same') {
+          return this.#fail('reconcile', ticketId, claim === 'hash_used' ? 'tx_hash_reused' : 'conflict', current, stepIndex);
+        }
+        return { ...this.#ok(this.#settle(current, stepIndex, foundHash, evidence.verification)), reconcile: { outcome: 'recovered_on_chain' as const } };
+      });
+      this.#publish(result);
+      return result;
+    } catch {
+      return this.#fail('reconcile', ticketId, 'conflict', ticket, stepIndex);
+    }
+  }
+
+  /** Best-effort startup reconciliation for `signing` steps left unresolved across an app restart. */
+  async reconcileSigningStepOnStartup(ref: { readonly ticketId: string; readonly stepIndex: number }): Promise<void> {
+    if (!this.#verifier.reconcile) return;
+    const ticket = this.#store.get(ref.ticketId, this.#now());
+    const step = ticket ? this.#store.listSteps(ref.ticketId).find((record) => record.stepIndex === ref.stepIndex) : undefined;
+    if (!ticket || !step?.attemptId || step.status !== 'signing') return;
+    await this.reconcileAttempt(
+      ref.ticketId,
+      { stepIndex: ref.stepIndex, attemptId: step.attemptId },
+      { userId: ticket.userId, walletId: ticket.account.address, sessionId: ticket.sessionId, source: 'api' },
+    );
   }
 
   /** Called within the transaction that owns the step transition. */
@@ -505,7 +663,7 @@ export class ExecutionService {
     return response;
   }
 
-  #ok(ticket: ExecutionTicket): ExecutionResponse {
+  #ok(ticket: ExecutionTicket): Extract<ExecutionResponse, { ok: true }> {
     const steps = this.#store.listSteps(ticket.id);
     const count = (...statuses: string[]) => steps.filter((step) => statuses.includes(step.status)).length;
     return { ok: true, ticket: { ...ticket, progress: {
@@ -520,6 +678,7 @@ export class ExecutionService {
     code: ExecutionErrorCode,
     ticket?: ExecutionTicket,
     stepIndex?: number,
+    blockingClaim?: BlockingWalletClaim,
   ): ExecutionResponse {
     this.#log?.info({
       ticketId: typeof ticketId === 'string' ? ticketId.slice(0, 128) : 'invalid',
@@ -527,7 +686,13 @@ export class ExecutionService {
       code,
       ...(stepIndex === undefined || !Number.isSafeInteger(stepIndex) ? {} : { stepIndex }),
     }, 'execution action refused');
-    return { ok: false, code, retryable: RETRYABLE.has(code), ...(ticket ? { ticket } : {}) };
+    return {
+      ok: false,
+      code,
+      retryable: RETRYABLE.has(code),
+      ...(ticket ? { ticket } : {}),
+      ...(blockingClaim ? { blockingClaim } : {}),
+    };
   }
 }
 

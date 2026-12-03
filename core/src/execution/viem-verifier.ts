@@ -12,14 +12,19 @@ import {
 
 import type { TransactionRequest } from '../domain/transaction-request.js';
 import { getLogger, type Logger } from '../logger/logger.js';
-import type { ExecutionVerifier, MismatchField, Verification, VerifyInput } from './execution.types.js';
+import type { ExecutionVerifier, MismatchField, ReconcileEvidence, ReconcileInput, Verification, VerifyInput } from './execution.types.js';
 import { receiptTokenSpending } from './token-spending.js';
 
 /** The read calls the verifier makes. A viem PublicClient fits this shape; tests can pass a fake. */
 export type VerifierChainClient = Pick<
   PublicClient,
   'getChainId' | 'getTransaction' | 'waitForTransactionReceipt'
->;
+> & Partial<Pick<
+  PublicClient,
+  'getBlockNumber' | 'getBlock' | 'getTransactionCount' | 'getTransactionReceipt'
+>>;
+
+const MAX_RECONCILE_BLOCKS = 64n;
 
 export interface ViemVerifierOptions {
   /** The client for a chain, or undefined when this host has no RPC for it. */
@@ -112,6 +117,74 @@ export function createViemExecutionVerifier(options: ViemVerifierOptions): Execu
       if (field) return { kind: 'mismatch', field, ...mined };
       if (receipt.status !== 'success') return { kind: 'reverted', ...mined };
       return { kind: 'confirmed', ...mined, tokenSpending: receiptTokenSpending(receipt, owner) };
+    },
+
+    async reconcile(input: ReconcileInput): Promise<ReconcileEvidence> {
+      const owner = input.request.from as `0x${string}`;
+      let request: TransactionRequest;
+      try {
+        request = options.expected?.(input as VerifyInput) ?? input.request;
+      } catch (err) {
+        log.warn({ reason: 'expected_unavailable', err }, 'reconciliation could not map the request');
+        return { kind: 'unavailable', reason: 'rpc_error' };
+      }
+      const client = options.clientFor(request.chainId);
+      if (!client) return { kind: 'unavailable', reason: 'no_rpc_for_chain' };
+      if (!client.getBlockNumber || !client.getBlock || !client.getTransactionCount || !client.getTransactionReceipt) {
+        return { kind: 'unavailable', reason: 'rpc_error' };
+      }
+      try {
+        if (await client.getChainId() !== request.chainId) return { kind: 'unavailable', reason: 'rpc_wrong_chain' };
+        const [latestBlock, latestNonce, pendingNonce] = await Promise.all([
+          client.getBlockNumber(),
+          client.getTransactionCount({ address: owner, blockTag: 'latest' }),
+          client.getTransactionCount({ address: owner, blockTag: 'pending' }),
+        ]);
+
+        const minBlock = input.afterBlock + 1n;
+        const boundedStart = latestBlock >= MAX_RECONCILE_BLOCKS ? latestBlock - (MAX_RECONCILE_BLOCKS - 1n) : 0n;
+        const fromBlock = minBlock > boundedStart ? minBlock : boundedStart;
+
+        for (let blockNum = latestBlock; blockNum >= fromBlock; blockNum -= 1n) {
+          const block = await client.getBlock({ blockNumber: blockNum, includeTransactions: true });
+          for (const tx of block.transactions) {
+            if (typeof tx === 'string') continue;
+            if (!isAddressEqual(tx.from, owner)) continue;
+            if (firstMismatch(tx, request) !== undefined) continue;
+            const receipt = await client.getTransactionReceipt({ hash: tx.hash });
+            if (latestBlock - receipt.blockNumber + 1n < BigInt(options.confirmations)) {
+              return { kind: 'pending_mempool', latestNonce, pendingNonce, latestBlock: latestBlock.toString() };
+            }
+            // Equal calldata, recipient and value are not a unique attempt identifier. Without a pinned nonce,
+            // an unrelated identical transfer could be mistaken for the wallet request being reconciled.
+            if (request.nonce === undefined) {
+              return { kind: 'possible_match', txHash: tx.hash, blockNumber: receipt.blockNumber.toString() };
+            }
+            const mined = { txHash: tx.hash, blockNumber: receipt.blockNumber.toString(), nonce: tx.nonce };
+            return {
+              kind: 'found',
+              verification: receipt.status === 'success'
+                ? { kind: 'confirmed', ...mined, tokenSpending: receiptTokenSpending(receipt, owner) }
+                : { kind: 'reverted', ...mined },
+            };
+          }
+          if (blockNum === 0n) break;
+        }
+
+        if (pendingNonce > latestNonce || (request.nonce !== undefined && pendingNonce > Number(request.nonce))) {
+          return { kind: 'pending_mempool', latestNonce, pendingNonce, latestBlock: latestBlock.toString() };
+        }
+        return {
+          kind: 'not_found',
+          latestNonce,
+          pendingNonce,
+          scannedFromBlock: (fromBlock <= latestBlock ? fromBlock : latestBlock).toString(),
+          scannedToBlock: latestBlock.toString(),
+        };
+      } catch (err) {
+        log.warn({ reason: 'rpc_error', err }, 'reconciliation failed');
+        return { kind: 'unavailable', reason: 'rpc_error' };
+      }
     },
   };
 }

@@ -19,11 +19,26 @@ export interface SubmittedStepRef {
   readonly stepIndex: number;
 }
 
+export interface BlockingWalletClaim {
+  readonly ticketId: string;
+  readonly stepIndex: number;
+  readonly attemptId: string;
+  readonly status: 'claiming' | 'signing';
+  readonly chainId: number;
+  readonly walletAddress: string;
+  readonly createdAt: number;
+}
+
+export type ReleaseAttemptResult = 'released' | 'already_released' | 'invalid_state';
+
 export interface ExecutionTicketStore {
   listSubmittedSteps(userId: string): readonly SubmittedStepRef[];
   atomic<T>(operation: () => T): T;
   authorizeWallet(ticketId: string, stepIndex: number, attemptId: string): boolean;
-  releaseAttempt(ticketId: string, stepIndex: number, attemptId: string, authorized: boolean): boolean;
+  releaseAttempt(ticketId: string, stepIndex: number, attemptId: string, authorized: boolean, now?: number): boolean;
+  releaseAttemptIdempotent?(ticketId: string, stepIndex: number, attemptId: string, walletRejected?: boolean, now?: number): ReleaseAttemptResult;
+  getActiveWalletClaim?(chainId: number, walletAddress: string, userId?: string): BlockingWalletClaim | undefined;
+  listUnresolvedSigningSteps?(): readonly SubmittedStepRef[];
   /** Reads a ticket, applying expiry first. */
   get(id: string, now: number): ExecutionTicket | undefined;
   /** Compare-and-set move; undefined when the ticket is no longer in `from`. Throws on a forbidden move. */
@@ -117,10 +132,44 @@ export type Verification =
   | { readonly kind: 'pending' }
   | { readonly kind: 'unavailable'; readonly reason: 'no_rpc_for_chain' | 'rpc_wrong_chain' | 'rpc_error' };
 
+export interface ReconcileInput {
+  readonly request: TransactionRequest;
+  readonly afterBlock: bigint;
+  readonly ticketId?: string;
+  readonly executionMode?: 'wallet' | 'autopay';
+}
+
+export type ReconcileEvidence =
+  | {
+    readonly kind: 'found';
+    readonly verification: Extract<Verification, { kind: 'confirmed' | 'reverted' }>;
+  }
+  | {
+    /** Fields match, but no pinned nonce or reported hash ties this transaction to the attempt. */
+    readonly kind: 'possible_match';
+    readonly txHash: `0x${string}`;
+    readonly blockNumber: string;
+  }
+  | {
+    readonly kind: 'pending_mempool';
+    readonly latestNonce: number;
+    readonly pendingNonce: number;
+    readonly latestBlock: string;
+  }
+  | {
+    readonly kind: 'not_found';
+    readonly latestNonce: number;
+    readonly pendingNonce: number;
+    readonly scannedFromBlock: string;
+    readonly scannedToBlock: string;
+  }
+  | { readonly kind: 'unavailable'; readonly reason: 'no_rpc_for_chain' | 'rpc_wrong_chain' | 'rpc_error' };
+
 /**
  * Checks a transaction the user's wallet reported as sent. Read-only: never signs or sends. One implementation per
  * kind of account (an EOA sends plain transactions; a smart account would be checked through its own path).
  */
 export interface ExecutionVerifier {
   verify(input: VerifyInput): Promise<Verification>;
+  reconcile?(input: ReconcileInput): Promise<ReconcileEvidence>;
 }

@@ -86,6 +86,11 @@ export function ExecutionPanel({
   const progress = shared.progress;
   const outcome = localOutcome ?? shared.outcome;
   const [recoveryHash, setRecoveryHash] = useState('');
+  const [blockingHash, setBlockingHash] = useState('');
+  const [reconcileMessage, setReconcileMessage] = useState<string>();
+  const [releaseConfirmation, setReleaseConfirmation] = useState<{
+    ticketId: string; stepIndex: number; attemptId: string; walletRejected: boolean; isBlockingClaim: boolean;
+  }>();
   const now = useNow(1_000);
   const isFinal = !!update && FINAL_STATUSES.has(update.ticket.status);
   useEffect(() => { if (isFinal) onFinal?.(); }, [isFinal, onFinal]);
@@ -185,6 +190,7 @@ export function ExecutionPanel({
   async function run(start: TicketUpdate) {
     if (busy) return;
     setOutcome(undefined);
+    setReconcileMessage(undefined);
     await executionController.run(start, { api, wallet, pending: pendingStore });
   }
 
@@ -202,6 +208,7 @@ export function ExecutionPanel({
     if (busy || !signingStep?.attemptId || !validRecoveryHash) return;
     setBusy(true);
     setOutcome(undefined);
+    setReconcileMessage(undefined);
     try {
       const result = await api.recoverStep(ticket.id, signingStep.stepIndex, signingStep.attemptId, recoveryHash.trim() as Hex);
       if (!result.ok) {
@@ -215,6 +222,115 @@ export function ExecutionPanel({
       }
     } catch {
       setOutcome({ outcome: 'refused', code: 'verifier_unavailable' });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function reconcileAttemptFor(targetTicketId: string, stepIndex: number, attemptId: string, isBlockingClaim: boolean) {
+    if (busy) return;
+    setBusy(true);
+    setReconcileMessage(undefined);
+    try {
+      const kept = pendingStore.get(pendingKey(targetTicketId, stepIndex));
+      if (kept) {
+        const sep = kept.indexOf(':');
+        const keptAttempt = sep < 0 ? undefined : kept.slice(0, sep);
+        const keptTxHash = (sep < 0 ? kept : kept.slice(sep + 1)) as Hex;
+        if (!keptAttempt || keptAttempt === attemptId) {
+          const submitted = await api.submitStep(targetTicketId, stepIndex, keptTxHash, attemptId);
+          if (submitted.ok) {
+            pendingStore.remove(pendingKey(targetTicketId, stepIndex));
+            if (isBlockingClaim) setOutcome(undefined);
+            setReconcileMessage('Found saved transaction hash in browser storage and submitted it. You can retry now.');
+            return;
+          }
+        }
+      }
+      if (!api.reconcileStep) {
+        setReconcileMessage('Automatic reconciliation is unavailable. Paste the transaction hash or release the stale claim.');
+        return;
+      }
+      const result = await api.reconcileStep(targetTicketId, stepIndex, attemptId);
+      if (!result.ok) {
+        setReconcileMessage(reasonText(result.code));
+        return;
+      }
+      const rec = result.reconcile;
+      if (rec?.outcome === 'recovered_on_chain' || rec?.outcome === 'released_unstarted' || rec?.outcome === 'already_settled') {
+        pendingStore.remove(pendingKey(targetTicketId, stepIndex));
+        if (isBlockingClaim) setOutcome(undefined);
+        setReconcileMessage(
+          rec.outcome === 'released_unstarted'
+            ? 'The previous request never reached the wallet and was released. You can continue now.'
+            : 'The previous transaction was found on-chain and settled. You can continue now.',
+        );
+      } else if (rec?.outcome === 'pending_mempool') {
+        setReconcileMessage('A transaction from this wallet is pending in the mempool. Wait for confirmation or paste its hash.');
+      } else if (rec?.outcome === 'possible_match') {
+        setReconcileMessage(`A matching transaction was found, but it cannot be tied to this wallet attempt. Compare this hash with wallet activity before reporting it: ${rec.evidence?.txHash ?? 'hash unavailable'}`);
+      } else if (rec?.outcome === 'not_found_on_chain') {
+        const range = rec.evidence?.scannedFromBlock && rec.evidence?.scannedToBlock
+          ? ` (checked blocks ${rec.evidence.scannedFromBlock}–${rec.evidence.scannedToBlock})`
+          : '';
+        setReconcileMessage(`No matching transaction found on-chain${range}. If MetaMask did not send it, you can release the stale request.`);
+      }
+    } catch {
+      setReconcileMessage(reasonText('verifier_unavailable'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function releaseAttemptFor(targetTicketId: string, stepIndex: number, attemptId: string, walletRejected: boolean, isBlockingClaim: boolean) {
+    if (busy) return;
+    setBusy(true);
+    setReconcileMessage(undefined);
+    try {
+      const result = await api.releaseClaim(targetTicketId, stepIndex, attemptId, walletRejected);
+      if (!result.ok) {
+        setReconcileMessage(reasonText(result.code));
+        return;
+      }
+      if (isBlockingClaim) setOutcome(undefined);
+      setReleaseConfirmation(undefined);
+      setReconcileMessage(walletRejected ? 'Step cancelled and wallet lock released.' : 'Stale wallet claim released. You can try sending again.');
+    } catch {
+      setReconcileMessage(reasonText('conflict'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function requestReleaseFor(targetTicketId: string, stepIndex: number, attemptId: string, walletRejected: boolean, isBlockingClaim: boolean, status: 'claiming' | 'signing') {
+    if (pendingStore.get(pendingKey(targetTicketId, stepIndex))) {
+      setReconcileMessage('A transaction hash is saved for this step. Report or check that transaction before releasing its wallet claim.');
+      return;
+    }
+    if (status === 'claiming') {
+      void releaseAttemptFor(targetTicketId, stepIndex, attemptId, walletRejected, isBlockingClaim);
+      return;
+    }
+    setReleaseConfirmation({ ticketId: targetTicketId, stepIndex, attemptId, walletRejected, isBlockingClaim });
+  }
+
+  async function recoverBlockingHash(targetTicketId: string, stepIndex: number, attemptId: string) {
+    const trimmed = blockingHash.trim();
+    if (busy || !/^0x[0-9a-fA-F]{64}$/.test(trimmed)) return;
+    setBusy(true);
+    setReconcileMessage(undefined);
+    try {
+      const result = await api.recoverStep(targetTicketId, stepIndex, attemptId, trimmed as Hex);
+      if (!result.ok) {
+        setReconcileMessage(reasonText(result.code));
+        return;
+      }
+      pendingStore.remove(pendingKey(targetTicketId, stepIndex));
+      setBlockingHash('');
+      setOutcome(undefined);
+      setReconcileMessage('Blocking transaction verified and settled. You can continue now.');
+    } catch {
+      setReconcileMessage(reasonText('verifier_unavailable'));
     } finally {
       setBusy(false);
     }
@@ -319,14 +435,69 @@ export function ExecutionPanel({
       {update.notice && <Notice tone="warn">{reasonText(update.notice.code)}</Notice>}
       {canAct && progress && <Notice>{progressText(progress)}</Notice>}
       {canAct && outcome && <OutcomeNotice outcome={outcome} />}
+      {reconcileMessage && <Notice>{reconcileMessage}</Notice>}
+      {releaseConfirmation && (
+        <div className="card" role="alert">
+          <p>Check wallet activity for step {releaseConfirmation.stepIndex} before releasing it. A transaction may still confirm after the lock is released, so sending again could duplicate the payment.</p>
+          <div className="row">
+            <button type="button" disabled={busy} onClick={() => setReleaseConfirmation(undefined)}>Keep request locked</button>
+            <button type="button" disabled={busy} onClick={() => void releaseAttemptFor(
+              releaseConfirmation.ticketId, releaseConfirmation.stepIndex, releaseConfirmation.attemptId,
+              releaseConfirmation.walletRejected, releaseConfirmation.isBlockingClaim,
+            )}>I checked wallet activity; release</button>
+          </div>
+        </div>
+      )}
+
+      {canAct && outcome?.outcome === 'refused' && outcome.code === 'wallet_request_pending' && outcome.blockingClaim && (() => {
+        const claim = outcome.blockingClaim;
+        const validBlockingHash = /^0x[0-9a-fA-F]{64}$/.test(blockingHash.trim());
+        return (
+          <div className="card">
+            <p>
+              Blocked by step {claim.stepIndex} of request <code>{shortAddress(claim.ticketId)}</code> ({claim.status}).
+            </p>
+            <div className="tx-actions">
+              <button type="button" disabled={busy} onClick={() => void reconcileAttemptFor(claim.ticketId, claim.stepIndex, claim.attemptId, true)}>
+                Check wallet &amp; chain
+              </button>
+              <button type="button" disabled={busy} onClick={() => requestReleaseFor(claim.ticketId, claim.stepIndex, claim.attemptId, false, true, claim.status)}>
+                Release stale request
+              </button>
+              <button type="button" className="text-button" onClick={() => navigateToTicket(claim.ticketId, parseCurrentRoute().view === 'chat' ? (parseCurrentRoute() as { chatId?: string }).chatId : undefined)}>
+                Open blocking request
+              </button>
+            </div>
+            <form onSubmit={(event) => { event.preventDefault(); void recoverBlockingHash(claim.ticketId, claim.stepIndex, claim.attemptId); }}>
+              <label htmlFor="blocking-recovery-hash">Or paste transaction hash from wallet activity</label>
+              <input id="blocking-recovery-hash" value={blockingHash} onChange={(event) => setBlockingHash(event.target.value)}
+                placeholder="0x…" autoComplete="off" spellCheck={false} disabled={busy} />
+              <button type="submit" disabled={busy || !validBlockingHash}>Report blocking hash</button>
+            </form>
+          </div>
+        );
+      })()}
 
       {canWalletSign && signingStep?.attemptId && progress?.phase !== 'waiting_for_wallet' && (
-        <form className="card" onSubmit={(event) => { event.preventDefault(); void recover(); }}>
-          <label htmlFor="recovery-hash">Transaction hash from wallet activity</label>
-          <input id="recovery-hash" value={recoveryHash} onChange={(event) => setRecoveryHash(event.target.value)}
-            placeholder="0x…" autoComplete="off" spellCheck={false} disabled={busy} />
-          <button type="submit" disabled={busy || !validRecoveryHash}>Report transaction hash</button>
-        </form>
+        <div className="card">
+          <div className="tx-actions">
+            <button type="button" disabled={busy} onClick={() => void reconcileAttemptFor(ticket.id, signingStep.stepIndex, signingStep.attemptId!, false)}>
+              Check on-chain
+            </button>
+            <button type="button" disabled={busy} onClick={() => requestReleaseFor(ticket.id, signingStep.stepIndex, signingStep.attemptId!, false, false, 'signing')}>
+              Release &amp; retry
+            </button>
+            <button type="button" disabled={busy} onClick={() => requestReleaseFor(ticket.id, signingStep.stepIndex, signingStep.attemptId!, true, false, 'signing')}>
+              Cancel step
+            </button>
+          </div>
+          <form onSubmit={(event) => { event.preventDefault(); void recover(); }}>
+            <label htmlFor="recovery-hash">Transaction hash from wallet activity</label>
+            <input id="recovery-hash" value={recoveryHash} onChange={(event) => setRecoveryHash(event.target.value)}
+              placeholder="0x…" autoComplete="off" spellCheck={false} disabled={busy} />
+            <button type="submit" disabled={busy || !validRecoveryHash}>Report transaction hash</button>
+          </form>
+        </div>
       )}
 
       {canWalletSign && canAct && (
@@ -405,6 +576,8 @@ function OutcomeNotice({ outcome }: { readonly outcome: RunnerOutcome }) {
       return <Notice tone="warn">Switch your wallet to {shortAddress(outcome.expected)} and try again.</Notice>;
     case 'preflight_failed':
       return <Notice tone="warn">Live network preflight failed before step {outcome.stepIndex}. Nothing was sent; check your balance and try again.</Notice>;
+    case 'wallet_invocation_failed':
+      return <Notice tone="warn">Wallet request could not be sent for step {outcome.stepIndex}. The reservation was released; check your wallet connection or network and try again.</Notice>;
     case 'uncertain_broadcast':
       return <Notice tone="warn">The wallet response for step {outcome.stepIndex} was interrupted. If the transaction appears in your wallet activity, report its confirmed hash below.</Notice>;
     case 'report_failed':

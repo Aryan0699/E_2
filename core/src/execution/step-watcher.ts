@@ -15,8 +15,11 @@ export interface StepRef {
 }
 
 export interface StepWatcherDependencies {
-  readonly service: { verifyStep(ref: StepRef): Promise<VerifyStepResult> };
-  readonly store: Pick<ExecutionTicketStore, 'listPendingSteps'>;
+  readonly service: {
+    verifyStep(ref: StepRef): Promise<VerifyStepResult>;
+    reconcileSigningStepOnStartup?(ref: StepRef): Promise<void>;
+  };
+  readonly store: Pick<ExecutionTicketStore, 'listPendingSteps' | 'listUnresolvedSigningSteps'>;
   /** Pause before checking a still-waiting step again (attempt starts at 1). Default: 1s doubling to 30s. */
   readonly retryDelayMs?: (attempt: number) => number;
   /** Defaults to the shared logger; `null` disables logging. Ids, steps and codes only. */
@@ -55,8 +58,13 @@ export class StepWatcher {
     this.#running = true;
     this.#abort = new AbortController();
     const pending = this.#deps.store.listPendingSteps();
-    this.#log?.info({ resumed: pending.length }, 'step watcher started');
+    const signing = this.#deps.store.listUnresolvedSigningSteps?.() ?? [];
+    this.#log?.info({ resumed: pending.length, signing: signing.length }, 'step watcher started');
     for (const step of pending) this.track({ ticketId: step.ticketId, stepIndex: step.stepIndex });
+    for (const step of signing) {
+      void this.#deps.service.reconcileSigningStepOnStartup?.({ ticketId: step.ticketId, stepIndex: step.stepIndex })
+        .catch(() => undefined);
+    }
   }
 
   /** Watches one step until it is settled. Ignored when already watched or when the watcher is stopped. */

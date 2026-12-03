@@ -1,6 +1,6 @@
 import { ExecutionApiNetworkError, type ExecutionApi } from './api.js';
 import { toSendParameters, type SendParameters } from './transaction.js';
-import { FINAL_STATUSES, type Hex, type Ticket, type TicketUpdate } from './types.js';
+import { FINAL_STATUSES, type BlockingWalletClaim, type Hex, type Ticket, type TicketUpdate } from './types.js';
 
 /** The user's wallet, as the runner needs it. The app builds it from Wagmi; tests and scripts from viem. */
 export interface WalletPort {
@@ -55,11 +55,13 @@ export type RunnerOutcome =
   /** The user declined in the wallet; the ticket was rejected so nothing else can be sent. */
   | { readonly outcome: 'rejected_in_wallet'; readonly ticket?: Ticket }
   /** The backend refused an action (code from docs/execution.md). */
-  | { readonly outcome: 'refused'; readonly code: string; readonly ticket?: Ticket }
+  | { readonly outcome: 'refused'; readonly code: string; readonly ticket?: Ticket; readonly blockingClaim?: BlockingWalletClaim }
   /** The connected account is not the one that must sign. Nothing was sent. */
   | { readonly outcome: 'wrong_account'; readonly expected: string }
   /** Live network preflight failed before claiming or sending. Nothing was sent. */
   | { readonly outcome: 'preflight_failed'; readonly stepIndex: number; readonly error: unknown }
+  /** Wallet invocation failed before broadcast (disconnected, wrong chain, invalid params); claim released. */
+  | { readonly outcome: 'wallet_invocation_failed'; readonly stepIndex: number; readonly error?: unknown }
   /** Wallet broadcast outcome is uncertain (interrupted/ambiguous error); never auto-resend. */
   | { readonly outcome: 'uncertain_broadcast'; readonly stepIndex: number; readonly error?: unknown }
   /** Sent, but the backend could not be told. The hash is kept; running again reports it, never re-sends. */
@@ -153,7 +155,14 @@ export async function runTicket(start: TicketUpdate, deps: RunnerDependencies): 
         const params = toSendParameters(request);
         progress({ phase: 'claiming', stepIndex });
         const claimResult = await api.claimStep(ticketId, stepIndex, claiming?.attemptId ?? undefined);
-        if (!claimResult.ok) return { outcome: 'refused', code: claimResult.code };
+        if (!claimResult.ok) {
+          return {
+            outcome: 'refused',
+            code: claimResult.code,
+            ...(claimResult.ticket ? { ticket: claimResult.ticket } : {}),
+            ...(claimResult.blockingClaim ? { blockingClaim: claimResult.blockingClaim } : {}),
+          };
+        }
         attemptId = claimResult.steps.find((step) => step.stepIndex === stepIndex)?.attemptId ?? undefined;
         if (!attemptId) return { outcome: 'refused', code: 'invalid_state' };
         if (wallet.preflight) {
@@ -161,18 +170,21 @@ export async function runTicket(start: TicketUpdate, deps: RunnerDependencies): 
           try {
             await wallet.preflight(params);
           } catch (error) {
-            await api.releaseClaim(ticketId, stepIndex, attemptId).catch(() => undefined);
+            const released = await api.releaseClaim(ticketId, stepIndex, attemptId).catch(() => undefined);
+            if (!released?.ok) return { outcome: 'refused', code: released && !released.ok ? released.code : 'release_failed' };
             return { outcome: 'preflight_failed', stepIndex, error };
           }
         }
         if (deps.reviewSignal?.aborted) {
-          await api.releaseClaim(ticketId, stepIndex, attemptId).catch(() => undefined);
+          const released = await api.releaseClaim(ticketId, stepIndex, attemptId).catch(() => undefined);
+          if (!released?.ok) return { outcome: 'refused', code: released && !released.ok ? released.code : 'release_failed' };
           return { outcome: 'paused' };
         }
         const authorization = await api.authorizeWallet(ticketId, stepIndex, attemptId).catch(() => undefined);
         if (!authorization) return { outcome: 'uncertain_broadcast', stepIndex };
         if (!authorization.ok) {
-          await api.releaseClaim(ticketId, stepIndex, attemptId).catch(() => undefined);
+          const released = await api.releaseClaim(ticketId, stepIndex, attemptId).catch(() => undefined);
+          if (!released?.ok) return { outcome: 'refused', code: released && !released.ok ? released.code : 'release_failed' };
           return { outcome: 'refused', code: authorization.code };
         }
         progress({ phase: 'waiting_for_wallet', stepIndex });
@@ -184,6 +196,11 @@ export async function runTicket(start: TicketUpdate, deps: RunnerDependencies): 
             if (!rejected?.ok) return { outcome: 'refused', code: rejected && !rejected.ok ? rejected.code : 'release_failed' };
             current = rejected;
             continue;
+          }
+          if (isConfirmedInvocationFailure(error)) {
+            const released = await api.releaseClaim(ticketId, stepIndex, attemptId, false).catch(() => undefined);
+            if (!released?.ok) return { outcome: 'refused', code: released && !released.ok ? released.code : 'release_failed' };
+            return { outcome: 'wallet_invocation_failed', stepIndex, error };
           }
           // Ambiguous/interrupted error after claim: do NOT release or auto-resend.
           return { outcome: 'uncertain_broadcast', stepIndex, error };
@@ -230,6 +247,35 @@ export function isUserRejection(error: unknown): boolean {
   for (let current: unknown = error, depth = 0; current && depth < 8; depth += 1) {
     const candidate = current as { name?: unknown; code?: unknown; cause?: unknown };
     if (candidate.name === 'UserRejectedRequestError' || candidate.code === 4001) return true;
+    current = candidate.cause;
+  }
+  return false;
+}
+
+const CONFIRMED_INVOCATION_ERROR_NAMES = new Set([
+  'ConnectorNotConnectedError',
+  'ProviderNotFoundError',
+  'ChainMismatchError',
+  'SwitchChainError',
+  'UnauthorizedProviderError',
+  'UnsupportedProviderMethodError',
+  'ChainDisconnectedError',
+  'DisconnectedProviderError',
+  'MethodNotFoundRpcError',
+  'InvalidParamsRpcError',
+  'EstimateGasExecutionError',
+  'InsufficientFundsError',
+]);
+
+const CONFIRMED_INVOCATION_ERROR_CODES = new Set([4100, 4200, 4900, 4901, 4902, -32601, -32602]);
+
+/** Confirmed pre-broadcast wallet invocation failures where no transaction could have been sent. */
+export function isConfirmedInvocationFailure(error: unknown): boolean {
+  for (let current: unknown = error, depth = 0; current && depth < 8; depth += 1) {
+    const candidate = current as { name?: unknown; code?: unknown; message?: unknown; cause?: unknown };
+    if (typeof candidate.name === 'string' && CONFIRMED_INVOCATION_ERROR_NAMES.has(candidate.name)) return true;
+    if (typeof candidate.code === 'number' && CONFIRMED_INVOCATION_ERROR_CODES.has(candidate.code)) return true;
+    if (candidate.message === 'Wallet unavailable') return true;
     current = candidate.cause;
   }
   return false;
