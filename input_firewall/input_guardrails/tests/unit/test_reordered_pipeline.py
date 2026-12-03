@@ -128,6 +128,70 @@ class CaptureLogs(logging.Handler):
 
 
 class ReorderedPipelineTests(unittest.TestCase):
+    def test_https_urls_survive_masking_while_outside_entities_are_replaced(self):
+        class EveryNumberDetector(RecordingDetector):
+            def detect(self, text, *, user_id):
+                self.calls.append((text, user_id))
+                spans = [EntitySpan(match.start(), match.end(), Category.NUMBER, match.group())
+                         for match in re.finditer(r'(?<!\w)\d+(?!\w)', text)]
+                spans.extend(EntitySpan(match.start(), match.end(), Category.PUBLIC_ADDRESS,
+                                        match.group().lower())
+                             for match in re.finditer(r'0x[0-9a-fA-F]{40}', text))
+                return spans
+
+        pipeline, classifier, _, vault, _ = self.pipeline(.10)
+        pipeline.stage2 = SecretDetectionStage(Settings())
+        pipeline.stage3.detector = EveryNumberDetector()
+        first = 'https://example.com/tx/12345?block=42#part7'
+        second = 'https://example.org/0x' + 'ab' * 20 + '?n=9'
+        prompt = f'See [{first}]({second}), then send 5 ETH.'
+        result = pipeline.process('url1', 's1', prompt, 'USER', 'u1').to_dict()
+        self.assertEqual(result['verdict'], 'ALLOW')
+        self.assertIn(first, result['sanitized_prompt'])
+        self.assertIn(second, result['sanitized_prompt'])
+        self.assertIn('send <Placeholder_Number1> ETH', result['sanitized_prompt'])
+        self.assertEqual(len(vault.rows), 1)
+        self.assertIn(first, classifier.views[0][0])
+
+    def test_person_name_inside_url_is_not_sent_to_model(self):
+        class NameDetector(RecordingDetector):
+            def detect(self, text, *, user_id):
+                start = text.find('Priya')
+                return ([EntitySpan(start, start + 5, Category.PERSON_NAME, 'priya')]
+                        if start >= 0 else [])
+
+        pipeline, classifier, _, vault, _ = self.pipeline(.10)
+        pipeline.stage2 = SecretDetectionStage(Settings())
+        pipeline.stage3.detector = NameDetector()
+        result = pipeline.process('private-url', 's1', 'See https://example.com/Priya',
+                                  'USER', 'u1').to_dict()
+        self.assertEqual(result['reason_code'], 'URL_PRIVACY_VIOLATION')
+        self.assertEqual(classifier.views, [])
+        self.assertEqual(vault.rows, {})
+
+    def test_unsafe_urls_block_before_model_and_vault(self):
+        pipeline, classifier, _, vault, _ = self.pipeline(.10)
+        pipeline.stage2 = SecretDetectionStage(Settings())
+        bad = (
+            'https://example.com/?api_key=abc',
+            'https://example.com/path/password/abc',
+            'https://example.com/#token=abc',
+            'https://example.com/?%61pi_key%3Dabc',
+            'https://user:password@example.com/',
+            'http://example.com/',
+            'https://127.0.0.1/',
+            'https://localhost/',
+            'https://',
+        )
+        for index, url in enumerate(bad):
+            with self.subTest(url=url):
+                result = pipeline.process(f'bad-url-{index}', 's1', f'Open {url}',
+                                          'USER', 'u1').to_dict()
+                self.assertEqual(result['verdict'], 'BLOCK')
+                self.assertEqual(result['blocking_stage'], 'STAGE_2')
+        self.assertEqual(classifier.views, [])
+        self.assertEqual(vault.rows, {})
+
     def test_connected_wallet_key_is_blocked_even_when_called_a_transaction_hash(self):
         pipeline, classifier, _, vault, _ = self.pipeline(.10)
         pipeline.stage2 = SecretDetectionStage(Settings())

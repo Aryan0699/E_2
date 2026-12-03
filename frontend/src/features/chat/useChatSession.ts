@@ -7,6 +7,7 @@ import { resolveAttachmentMimeType } from "./attachments";
 import type { ChatBackend } from "./backend";
 import type { ContractAction } from "../contracts/ContractModeHome";
 import { ApiError } from "../../services/apiClient";
+import { validateMessageUrls } from "./urlValidation";
 
 // A draft stays out of history until the first prompt needs a server chat ID.
 const draft: Conversation = { id: "", title: "New conversation", messages: [] };
@@ -276,6 +277,8 @@ export function useChatSession(backend: ChatBackend, visible: boolean, onPromptS
     const fileList = Array.isArray(files) ? files : files ? [files] : [];
     const trimmed = text.trim() || (fileList.length > 0 ? "Summarize this attachment." : "");
     if (!trimmed || active.current.has(current) || deleteInFlight.current || !canSend) return;
+    const urlError = validateMessageUrls(trimmed);
+    if (urlError) { updateChat(current, { error: urlError }); return false; }
     const controller = new AbortController();
     const run: ActiveSend = { controller };
     active.current.set(current, run);

@@ -4,6 +4,8 @@ import binascii
 import codecs
 import json
 import re
+import ipaddress
+from urllib.parse import unquote, unquote_plus, urlsplit
 from dataclasses import replace
 from collections import OrderedDict, deque
 from threading import RLock
@@ -31,6 +33,20 @@ BASE32_TEXT = re.compile(r'(?<![A-Za-z0-9])[A-Z2-7]{24,}={0,6}(?![A-Za-z0-9=])')
 HEX_ESCAPES = re.compile(r'(?:\\x[0-9a-fA-F]{2}){8,}')
 # These characters are visually confusable with Latin letters in recovery words.
 ARMENIAN_CONFUSABLES = str.maketrans({'օ': 'o', 'ո': 'n', 'ս': 's', 'տ': 'u'})
+URL_CANDIDATE = re.compile(r"(?i)(?<![\w])(?:[a-z][a-z0-9+.-]*://|javascript:|data:|blob:|file:|mailto:)[^\s<>\"']*")
+URL_CREDENTIAL = re.compile(
+    r'(?i)(?:^|[/;?#&])(?:api[_-]?key|access[_-]?key|secret|token|password|passwd|pwd|credential|auth|authorization|private[_-]?key)(?:=|/)[^/?#&;]+'
+)
+BAD_PERCENT_ESCAPE = re.compile(r'%(?![0-9a-fA-F]{2})')
+
+
+def _url_end(value: str) -> int:
+    end = len(value)
+    while end and (value[end - 1] in '.,;!?' or
+                   (value[end - 1] == ')' and value[:end].count(')') > value[:end].count('(')) or
+                   (value[end - 1] == ']' and value[:end].count(']') > value[:end].count('['))):
+        end -= 1
+    return end
 
 
 def blocked(code: str, category: str = 'security_failure') -> SecretResult:
@@ -270,14 +286,70 @@ class SecretDetectionStage:
                      for match in matcher.finditer(text))
 
     def _contact_result(self, count: int, normalized: Canonicalized,
-                        names: tuple[str, ...]) -> SecretResult:
+                        names: tuple[str, ...], urls: tuple[tuple[int, int], ...]) -> SecretResult:
         matcher = self._contact_matcher(names)
         return SecretResult(
             seed_word_count=count,
             clean_contacts=self._contacts(normalized.scan_text, matcher),
             decoded_contacts=tuple(self._contacts(segment.text, matcher)
                                    for segment in normalized.decoded_segments),
+            url_spans=urls,
         )
+
+    def _url_spans(self, request: Request, normalized: Canonicalized) -> tuple[tuple[int, int], ...]:
+        spans = []
+        raw_urls = tuple(match.group()[:_url_end(match.group())]
+                         for match in URL_CANDIDATE.finditer(request.prompt))
+        clean_urls = tuple(match.group()[:_url_end(match.group())]
+                           for match in URL_CANDIDATE.finditer(normalized.clean_text))
+        if not raw_urls and not clean_urls:
+            return ()
+        if raw_urls != clean_urls or normalized.scan_text != normalized.clean_text:
+            raise GuardrailError('URL_SPAN_UNSAFE')
+        for match in URL_CANDIDATE.finditer(normalized.clean_text):
+            end = match.start() + _url_end(match.group())
+            value = normalized.clean_text[match.start():end]
+            try:
+                parsed = urlsplit(value)
+                host = parsed.hostname
+                port = parsed.port
+            except ValueError:
+                raise GuardrailError('URL_NOT_ALLOWED') from None
+            if (parsed.scheme.lower() != 'https' or not host or not parsed.netloc
+                    or parsed.username is not None or parsed.password is not None
+                    or '%' in parsed.netloc or port not in (None, 80, 443, 8080, 8443)
+                    or BAD_PERCENT_ESCAPE.search(value)):
+                raise GuardrailError('URL_NOT_ALLOWED')
+            host = host.rstrip('.').lower()
+            if host == 'localhost' or host.endswith(('.localhost', '.local', '.internal')):
+                raise GuardrailError('URL_NOT_ALLOWED')
+            try:
+                address = ipaddress.ip_address(host)
+            except ValueError:
+                # Numeric/hex host aliases can resolve to loopback even when they
+                # are not canonical IP literals. Leave them to no model or network.
+                if re.fullmatch(r'(?i)[0-9a-fx.]+', host):
+                    raise GuardrailError('URL_NOT_ALLOWED') from None
+            else:
+                if not address.is_global:
+                    raise GuardrailError('URL_NOT_ALLOWED')
+            # Inspect URL components as a whole: Stage 1's bounded decoded segments
+            # remain available too, but can split a credential across components.
+            views = {value}
+            decoded = value
+            for _ in range(2):
+                try:
+                    decoded = unquote(decoded, errors='strict')
+                except UnicodeDecodeError:
+                    raise GuardrailError('URL_NOT_ALLOWED') from None
+                views.add(decoded)
+                views.add(unquote_plus(decoded))
+            for view in views:
+                if URL_CREDENTIAL.search(view) or (view != value and self._scan(
+                        view, wallet_address=request.wallet_address).stop):
+                    raise GuardrailError('URL_SECRET_DETECTED')
+            spans.append((match.start(), end))
+        return tuple(spans)
 
     def run(self, request: Request, normalized: Canonicalized, *, seed_review_approved=False,
             contact_names: tuple[str, ...] = ()) -> SecretResult:
@@ -310,6 +382,7 @@ class SecretDetectionStage:
             encoded = self._encoded_secrets(view, request.wallet_address)
             if encoded is not None:
                 return replace(encoded, seed_word_count=seed_word_count)
+        urls = self._url_spans(request, normalized)
         # Dispersed wordlist words are ordinary English; only a run of consecutive
         # BIP-39 words (shorter than the blocked 12) asks the user to confirm.
         seed_word_run = max((self._seed.longest_run(view) for view in views), default=0)
@@ -317,7 +390,7 @@ class SecretDetectionStage:
                 and not seed_review_approved):
             return SecretResult(seed_word_count=seed_word_count, seed_review=True)
         if request.source == Source.EXTERNAL:
-            return self._contact_result(seed_word_count, normalized, contact_names)
+            return self._contact_result(seed_word_count, normalized, contact_names, urls)
         if len(request.user_id.encode('utf-8')) > self.settings.max_user_id_bytes:
             return blocked('USER_ID_BYTE_LIMIT')
         history_key = (request.user_id, request.session_id)
@@ -362,7 +435,7 @@ class SecretDetectionStage:
             self._bytes -= sum(len(x.encode('utf-8')) for x in evicted)
         self._history[history_key] = updated
         self._bytes += new_size - old_size
-        return self._contact_result(seed_word_count, normalized, contact_names)
+        return self._contact_result(seed_word_count, normalized, contact_names, urls)
 
     def clear_user_context(self, user_id: str, session_id: str | None = None) -> None:
         with self._lock:

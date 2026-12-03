@@ -60,8 +60,14 @@ class EntityReplacementStage:
     def prepare(self, request: Request, canonical: Canonicalized,
                 secret: SecretResult | None = None) -> EntityPlan:
         total = 0
+        urls = secret.url_spans if secret else ()
+        public_in_url = {Category.PUBLIC_ADDRESS, Category.TRANSACTION_HASH, Category.NUMBER}
 
-        def detect(text: str, contacts: tuple[ContactMatch, ...]) -> list[EntitySpan]:
+        def overlaps(start: int, end: int, regions: tuple[tuple[int, int], ...]) -> bool:
+            return any(start < right and left < end for left, right in regions)
+
+        def detect(text: str, contacts: tuple[ContactMatch, ...],
+                   protected: tuple[tuple[int, int], ...] = ()) -> list[EntitySpan]:
             nonlocal total
             matches = self.detector.detect(text, user_id=request.user_id)
             trusted = [EntitySpan(match.start, match.end, Category.CONTACT_NAME, match.name)
@@ -77,6 +83,12 @@ class EntityReplacementStage:
                     trusted.append(EntitySpan(start, end, Category.CONTACT_NAME, hits[0].normalized_value))
             matches = [span for span in matches if span.category != Category.PERSON_NAME
                        or not any(span.start < item.end and item.start < span.end for item in trusted)]
+            if protected:
+                for span in [*trusted, *matches]:
+                    if overlaps(span.start, span.end, protected) and span.category not in public_in_url:
+                        raise GuardrailError('URL_PRIVACY_VIOLATION')
+                trusted = [span for span in trusted if not overlaps(span.start, span.end, protected)]
+                matches = [span for span in matches if not overlaps(span.start, span.end, protected)]
             total += len(matches) + len(trusted)
             if total > self.settings.max_entity_matches:
                 raise LimitExceeded('ENTITY_MATCH_LIMIT')
@@ -94,7 +106,7 @@ class EntityReplacementStage:
             )
 
         try:
-            clean_spans = detect(canonical.scan_text, secret.clean_contacts if secret else ())
+            clean_spans = detect(canonical.scan_text, secret.clean_contacts if secret else (), urls)
             decoded_spans: list[tuple[DecodedSegment, list[EntitySpan]]] = []
             source_regions: list[tuple[int, int]] = []
             ordered_identities: list[MappingIdentity] = []
@@ -111,7 +123,12 @@ class EntityReplacementStage:
 
             for segment_index, segment in enumerate(canonical.decoded_segments):
                 contacts = secret.decoded_contacts[segment_index] if secret else ()
-                spans = detect(segment.text, contacts)
+                inside_url = overlaps(segment.source_start, segment.source_end, urls)
+                if inside_url and not any(left <= segment.source_start and segment.source_end <= right
+                                          for left, right in urls):
+                    raise GuardrailError('URL_SPAN_UNSAFE')
+                protected = ((0, len(segment.text)),) if inside_url else ()
+                spans = detect(segment.text, contacts, protected)
                 decoded_spans.append((segment, spans))
                 if spans:
                     if segment.depth > 1:

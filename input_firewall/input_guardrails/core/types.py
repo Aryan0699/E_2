@@ -62,6 +62,8 @@ class SecretResult:
     seed_review: bool = False
     clean_contacts: tuple[ContactMatch, ...] = ()
     decoded_contacts: tuple[tuple[ContactMatch, ...], ...] = ()
+    # Offsets into canonical.clean_text. Stage 3 still checks entity privacy before preserving these.
+    url_spans: tuple[tuple[int, int], ...] = ()
 
 @dataclass(frozen=True, repr=False)
 class MappingIdentity:
