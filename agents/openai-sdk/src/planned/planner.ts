@@ -19,6 +19,7 @@ export type Subtask = z.infer<typeof SubtaskSchema>;
 
 export const PLANNER_PROMPT = `Organize a sanitized wallet request for a builder. You have no tools and cannot execute or resolve references.
 Preserve every objective, condition, quantity reference, order constraint and external-evidence trust label. Copy placeholder IDs exactly; never invent or renumber them. The full original remains authoritative and accompanies every subtask.
+Group unrelated objectives in one information subtask. Keep supported objectives separate. Preserve unsupported conditions with dependent actions; never omit constraints or authorization. Builder acts only on activeSubtask.
 Write a clean organizedRequest, global constraints, and a small sequence of logical subtasks with completion criteria and backward dependency hints. Group by meaning, not words or number of transactions. Resolution, approvals, arithmetic and simulation are internal builder work, not separate subtasks. The builder chooses tools, asks missing questions and can adapt the plan.
 mode: send requires explicit execution authorization, prepare means preview/simulation only, information means read-only. This is guidance; the reviewer checks original authorization independently. For prepare requests preserve the logical plan; the host combines all buildable subtasks for one dry-run sequence. Missing information is left to the builder, not guessed.
 Examples (illustrative, not fixed splitting rules):

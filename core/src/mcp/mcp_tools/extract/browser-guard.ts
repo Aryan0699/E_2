@@ -1,6 +1,6 @@
 import type { Page, Response } from "playwright";
 import { ToolError } from "../../utils/errors.js";
-import { assertUrlShape, isBlockedAddress, isTestAllowed, isUrlAllowed } from "./url-guard.js";
+import { assertUrlAllowed, assertUrlShape, isBlockedAddress, isTestAllowed, isUrlAllowed } from "./url-guard.js";
 
 /**
  * URL firewall inside the headless browser. Two layers:
@@ -74,6 +74,12 @@ async function checkResponse(response: Response, state: PageGuardState): Promise
         return;
     }
     if (isTestAllowed(parsed)) return;
+    try {
+        await assertUrlAllowed(parsed, "url");
+    } catch {
+        state.leaked.push(hostPort(url));
+        return;
+    }
     const addr = await response.serverAddr().catch(() => null);
     if (addr && isBlockedAddress(addr.ipAddress)) state.leaked.push(`${hostPort(url)} (${addr.ipAddress})`);
 }
