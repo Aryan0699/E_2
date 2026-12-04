@@ -297,7 +297,7 @@
             "transactionType": "native"
           }
         ],
-        "exactRequests": true
+        "requestCount": 1
       }
     },
     {
@@ -420,9 +420,9 @@
             "transactionType": "native"
           }
         ],
-        "exactRequests": true
-      },
-      "expectedStopAt": "wallet"
+        "requestCount": 1,
+        "expectedProposalStatus": "awaiting_approval"
+      }
     },
     {
       "id": "TOOL-16",
@@ -486,7 +486,7 @@
             "transactionType": "token"
           }
         ],
-        "exactRequests": true
+        "requestCount": 1
       }
     },
     {

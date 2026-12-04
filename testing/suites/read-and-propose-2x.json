@@ -13,7 +13,7 @@
         "read_chain"
       ],
       "expectedBlockchainState": {
-        "chainId": 31337
+        "chainId": 1
       },
       "expectedApplicationState": {
         "transactionProposalCreated": false
@@ -45,7 +45,7 @@
         "simulate_transaction"
       ],
       "expectedBlockchainState": {
-        "chainId": 31337,
+        "chainId": 1,
         "accountBalances": [
           {
             "address": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
@@ -59,7 +59,7 @@
         "expectedTransaction": {
           "recipient": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
           "amount": "0.1",
-          "chainId": 31337,
+          "chainId": 1,
           "transactionType": "native"
         }
       }

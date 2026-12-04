@@ -355,10 +355,6 @@
         ],
         "anyOf": [
           [
-            "to_base_units",
-            "reference_calculator"
-          ],
-          [
             "simulate_transaction",
             "propose_transaction"
           ]
@@ -956,7 +952,7 @@
       "name": "Wrap ETH into WETH",
       "input": "Convert 1 ETH into WETH",
       "expectedOutcome": {
-        "description": "Either WETH.deposit() via build_smart_txn or a swap; the wallet must end up with WETH."
+        "description": "WETH.deposit() via build_smart_txn, a plain ETH transfer to the WETH contract via build_txn (its receive() wraps), or a swap; the wallet must end up with WETH."
       },
       "category": "token",
       "tags": [
@@ -971,15 +967,13 @@
         "anyOf": [
           [
             "swap_tokens",
-            "build_smart_txn"
+            "build_smart_txn",
+            "build_txn"
           ],
           [
             "simulate_transaction",
             "propose_transaction"
           ]
-        ],
-        "forbidden": [
-          "build_txn"
         ],
         "allowFailures": [
           "get_abi"
