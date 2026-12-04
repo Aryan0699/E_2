@@ -11,7 +11,7 @@ from uuid import uuid4
 
 from input_guardrails.config.settings import Settings
 from input_guardrails.config.thresholds import THRESHOLDS
-from input_guardrails.core.enums import Source, Verdict
+from input_guardrails.core.enums import Verdict
 from input_guardrails.core.exceptions import GuardrailError
 from input_guardrails.core.interfaces import AuditLogger, EntityDetector, InjectionClassifier, Vault
 from input_guardrails.core.types import AuditEvent, Request

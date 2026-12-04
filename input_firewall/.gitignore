@@ -46,3 +46,6 @@ input_guardrails/logs/*
 tmp/
 temp/
 smoke_reports/reproduction_*/
+
+# Alternate core-configured runtime state/log location.
+/data/

@@ -1,6 +1,6 @@
 """Real initialization checks. No fabricated prompts, entity data, or model scores.
 
-Creates the configured runtime encrypted database and OS credential if available.
+Creates the configured runtime encrypted database using the selected key backend.
 """
 import json
 import sqlite3

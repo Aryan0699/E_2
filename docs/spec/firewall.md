@@ -32,7 +32,7 @@ The detailed code audit was performed on 1 December 2026 (branch `single_agent_a
 | [input_firewall/.env.example](../../input_firewall/.env.example) | 9 | Example `INPUT_GUARDRAILS_*` vars |
 | [input_guardrails/\_\_init\_\_.py](../../input_firewall/input_guardrails/__init__.py) | 4 | Re-exports `create_guardrail`, `Settings` |
 | [input_guardrails/main.py](../../input_firewall/input_guardrails/main.py) | 25 | `create_guardrail` (standalone composition with `SQLiteVault`) |
-| [input_guardrails/bootstrap.py](../../input_firewall/input_guardrails/bootstrap.py) | 21 | `open_vault`, `create_entity_stage` |
+| [input_guardrails/bootstrap.py](../../input_firewall/input_guardrails/bootstrap.py) | 21 | `open_vault` |
 | [input_guardrails/worker.py](../../input_firewall/input_guardrails/worker.py) | 370 | Worker process entry point (stdio protocol, component startup, request loop) |
 | [input_guardrails/ipc/\_\_init\_\_.py](../../input_firewall/input_guardrails/ipc/__init__.py) | 4 | Re-exports channel symbols |
 | [input_guardrails/ipc/channel.py](../../input_firewall/input_guardrails/ipc/channel.py) | 138 | `StdioChannel`: NDJSON RPC with a reader thread |
@@ -57,16 +57,12 @@ The detailed code audit was performed on 1 December 2026 (branch `single_agent_a
 | [input_guardrails/security/non_person_terms.py](../../input_firewall/input_guardrails/security/non_person_terms.py) | 115 | Allowlist of Ethereum/DeFi terms and standards the PERSON detector must not redact |
 | [input_guardrails/security/span_utils.py](../../input_firewall/input_guardrails/security/span_utils.py) | 22 | Overlap resolution by category priority |
 | [adapters/entity_detector/presidio_detector.py](../../input_firewall/input_guardrails/adapters/entity_detector/presidio_detector.py) | historical inventory | Presidio adapter and deterministic Web3/PII recognizers; current default NER is Gravitee BERT |
-| [adapters/entity_detector/base.py](../../input_firewall/input_guardrails/adapters/entity_detector/base.py) | 2 | Re-export |
 | [adapters/injection_classifier/prompt_guard_classifier.py](../../input_firewall/input_guardrails/adapters/injection_classifier/prompt_guard_classifier.py) | 238 | Configurable local injection model in a spawned subprocess; manifest verification |
 | [adapters/injection_classifier/runtime_validation.py](../../input_firewall/input_guardrails/adapters/injection_classifier/runtime_validation.py) | 32 | Dependency-version and supported model-config checks |
-| [adapters/injection_classifier/base.py](../../input_firewall/input_guardrails/adapters/injection_classifier/base.py), [\_\_init\_\_.py](../../input_firewall/input_guardrails/adapters/injection_classifier/__init__.py) | 2 / 3 | Re-exports |
 | [adapters/storage/ipc_vault.py](../../input_firewall/input_guardrails/adapters/storage/ipc_vault.py) | 99 | `IpcVault`: Vault over `vault.resolve` RPC (used by the worker) |
 | [adapters/storage/sqlite_vault.py](../../input_firewall/input_guardrails/adapters/storage/sqlite_vault.py) | 345 | `SQLiteVault`: in-process SQLCipher vault (standalone/tests only) |
 | [adapters/storage/encryption.py](../../input_firewall/input_guardrails/adapters/storage/encryption.py) | 34 | SQLCipher connection factory |
-| [adapters/storage/base.py](../../input_firewall/input_guardrails/adapters/storage/base.py) | 2 | Re-export |
 | [adapters/key_store/os_keyring.py](../../input_firewall/input_guardrails/adapters/key_store/os_keyring.py) | 40 | OS keyring key store |
-| [adapters/key_store/base.py](../../input_firewall/input_guardrails/adapters/key_store/base.py) | 4 | `KeyStore` protocol (duplicate) |
 | [scripts/download_models.py](../../input_firewall/input_guardrails/scripts/download_models.py) | 65 | Pinned configured model download with a checksum manifest |
 | [scripts/check_runtime.py](../../input_firewall/input_guardrails/scripts/check_runtime.py) | 54 | Standalone runtime self-check |
 | [scripts/check_vault.py](../../input_firewall/input_guardrails/scripts/check_vault.py) | 55 | Standalone vault diagnostics |
@@ -408,7 +404,7 @@ Constants: `MANIFEST_FILE='guardrails-model.json'`, `OUTPUT_LINE_LIMIT=64 KiB`. 
 
 - `create_guardrail(settings=None) -> GuardrailPipeline` uses `Settings.from_env()` by default and builds `PromptGuardClassifier` (lazy), `PresidioDetector`, `open_vault(settings)` (a real `SQLiteVault`), and `AuditLogger`. On error it closes whatever was built and re-raises. **Not used by the core worker.**
 - `open_vault(settings) -> SQLiteVault` sets the keyring account to `sha256(str(database_path.absolute()).lower())`. The service is `settings.keyring_service`.
-- `create_entity_stage(settings) -> (EntityReplacementStage, SQLiteVault)` has no caller in the repo.
+- Vault composition is provided by `open_vault`; the unused `create_entity_stage` helper was removed.
 - `__init__` imports `main`, so `import input_guardrails.<anything>` (including the worker) transitively imports `core.pipeline` and with it `config.thresholds` (see §9).
 
 ### 4.3 Python — core types & config
@@ -815,7 +811,7 @@ Detector behaviour and classifier scores were exercised with short throwaway scr
 1. `Settings.contact_aliases` cannot be set from the environment, `max_concurrent_inference` is never read, `phone_region` is fixed to `IN`, `mnemonic_language` is fixed to `english`; only `INPUT_GUARDRAILS_MODEL_PATH`, `_DATABASE_PATH`, `_LOG_PATH`, `_DEVICE`, `_NLP_MODEL` are read by `Settings.from_env` ([settings.py:81-90](../../input_firewall/input_guardrails/config/settings.py)). `model_repository` is not configurable, so a manifest from another repository fails `MODEL_MANIFEST_INVALID`.
 2. `input_guardrails/data/models/horizon/` (about 1.2 GB, `Horizon-Labs/prompt-injection-guard-base`) is a leftover artifact of the earlier classifier: nothing in the code loads it. Only `llama-prompt-guard-2-86m/` is used. The data directory is git-ignored.
 3. The provisioner now checks the manifest only when `INPUT_GUARDRAILS_MODEL_PATH` is set; without it every first start spawns the download script, which re-hashes an existing model. `core/.env.example` sets the path. The download timeout sends SIGTERM only.
-4. `scan_text` is always identical to `clean_text` (kept for compatibility). `Tag` aliases `Source`. `create_entity_stage` has no caller.
+4. `scan_text` is always identical to `clean_text` (kept for compatibility). `Tag` aliases `Source`.
 5. `InputFirewall.close()` does not latch; a later `run()` respawns the worker. Any `FirewallError` (including client-side `INVALID_INPUT`) maps to HTTP 503 `FIREWALL_UNAVAILABLE`.
 6. In Python `_send`, an oversize message raises `ValueError`, not `ChannelClosed`; if `channel.respond` raises it in the worker loop it escapes `main()` and the worker exits unexpectedly (core sees `WORKER_EXITED`).
 7. The worker silently drops requests whose `id` is not a string.

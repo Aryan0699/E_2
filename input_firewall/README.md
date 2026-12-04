@@ -23,6 +23,17 @@ Documentation:
 - [`ARCHITECTURE_TECH_STACK_AND_STORAGE.md`](ARCHITECTURE_TECH_STACK_AND_STORAGE.md) —
   short architecture, technology, and storage reference.
 
+## Repository contents
+
+- `input_guardrails/`: runtime pipeline, adapters, model setup and automated tests.
+- `.venv/`: the local Python environment used by core.
+- `eval/`: reproducible threshold/model evaluation and historical evidence.
+- `firewall_tests/`: conformance cases, runners and historical results.
+- `data/` and `input_guardrails/data/`: local logs/state and downloaded models; never commit them.
+
+Runtime logs are local files, not test fixtures. Evaluation artifacts are retained
+separately so threshold choices and published security findings remain reproducible.
+
 ## Installation
 
 ```bash
@@ -47,8 +58,10 @@ The configured Horizon injection checkpoint and Gravitee BERT entity checkpoint
 are stored under `input_guardrails/data/models/`. The application uses the model
 paths and NER backend configured in its environment; see `.env.example`.
 
-The vault requires an approved, unlocked OS credential backend: Linux Secret Service,
-macOS Keychain, or Windows Credential Vault. There is no plaintext key fallback.
+The standalone vault uses the OS keyring by default: Linux Secret Service, macOS
+Keychain, or Windows Credential Vault. `DB_KEY_BACKEND=file` explicitly selects
+restricted key files in `DB_KEY_DIR` for headless hosts and containers. The core-managed
+worker uses IPC to core for vault storage; it never opens its own database.
 
 ### Windows setup notes
 

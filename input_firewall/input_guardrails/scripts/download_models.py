@@ -1,4 +1,4 @@
-"""One-time pinned download of the local Llama Prompt Guard 2 artifacts."""
+"""One-time pinned download of the configured local injection-classifier artifacts."""
 import argparse
 import hashlib
 import json

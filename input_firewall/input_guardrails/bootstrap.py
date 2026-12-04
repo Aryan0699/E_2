@@ -1,12 +1,10 @@
-"""Composition helpers for implemented adapters, not a complete processing API."""
+"""Compose the standalone encrypted vault using the configured key backend."""
 import hashlib
 import os
-from input_guardrails.adapters.entity_detector.presidio_detector import PresidioDetector
 from input_guardrails.adapters.key_store.file_key_store import FileKeyStore
 from input_guardrails.adapters.key_store.os_keyring import OSKeyring
 from input_guardrails.adapters.storage.sqlite_vault import SQLiteVault
 from input_guardrails.config.settings import Settings
-from input_guardrails.stages.stage3_entity_replacement import EntityReplacementStage
 
 
 def open_vault(settings: Settings) -> SQLiteVault:
@@ -21,9 +19,3 @@ def open_vault(settings: Settings) -> SQLiteVault:
             raise ValueError('DB_KEY_DIR is required when DB_KEY_BACKEND=file')
         return SQLiteVault(settings.database_path, FileKeyStore(key_dir, account))
     return SQLiteVault(settings.database_path, OSKeyring(settings.keyring_service, account))
-
-
-def create_entity_stage(settings: Settings) -> tuple[EntityReplacementStage, SQLiteVault]:
-    detector = PresidioDetector(settings)
-    vault = open_vault(settings)
-    return EntityReplacementStage(settings, detector, vault), vault

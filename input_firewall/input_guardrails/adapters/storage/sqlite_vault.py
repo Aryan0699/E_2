@@ -1,13 +1,12 @@
 """Encrypted vault with atomic session-scoped placeholder allocation."""
 import os
-import re
 import stat
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from threading import RLock
 
-from input_guardrails.adapters.key_store.base import KeyStore
+from input_guardrails.core.interfaces import KeyStore
 from input_guardrails.adapters.storage.encryption import Encryption, SQLCipherEncryption
 from input_guardrails.core.enums import Category, PLACEHOLDER_PREFIX
 from input_guardrails.core.exceptions import GuardrailError

@@ -1,4 +1,4 @@
-"""Pinned runtime for the local Llama Prompt Guard 2 classifier."""
+"""Pinned runtime for the local injection classifier."""
 from types import MappingProxyType
 
 MODEL_RUNTIME_VERSIONS = MappingProxyType({

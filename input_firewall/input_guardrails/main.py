@@ -14,7 +14,7 @@ def create_guardrail(settings: Settings | None = None) -> GuardrailPipeline:
         detector = PresidioDetector(settings)
         vault = open_vault(settings)
         audit = AuditLogger(settings)
-        # Lazy classifier load: a missing/unavailable model yields Stage-3 BLOCK.
+        # Lazy classifier load: a missing/unavailable model yields Stage-4 BLOCK.
         return GuardrailPipeline(settings, classifier=classifier, entity_detector=detector, vault=vault, audit=audit)
     except Exception:
         classifier.close()
