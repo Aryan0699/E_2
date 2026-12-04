@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowUp, Check, ChevronDown, Copy, Download, FileCode2, FileText, LoaderCircle, Paperclip, ShieldCheck, Square, X, Zap } from "lucide-react";
 import { appConfig } from "../config/env";
 import { useApp } from "../app/AppContext";
-import { EthMark, ErrorState, Loading } from "../components/common/UI";
+import { ErrorState, Loading, SanctumLogo } from "../components/common/UI";
 import { StructuredMessage } from "../components/chat/StructuredMessage";
 import type { ContractSend, useChatSession } from "../features/chat/useChatSession";
 import { ContractModeHome, type ContractAction } from "../features/contracts/ContractModeHome";
@@ -229,7 +229,7 @@ export function ChatView({ chat, account, simulationPreview, ticketCard, reviewO
       <header className="chat-header">
         <div className="chat-header-left">
           <div className="chat-title">
-            Wallet Agent
+            Sanctum
           </div>
           {account}
         </div>
@@ -261,7 +261,7 @@ export function ChatView({ chat, account, simulationPreview, ticketCard, reviewO
               <ContractModeHome selected={contractAction} onPick={pickContractAction} />
             ) : empty ? (
               <div className="empty-chat-state">
-                <EthMark className="empty-chat-mark" />
+                <SanctumLogo className="empty-chat-mark" />
                 <h2>How can I help you today?</h2>
               </div>
             ) : (
@@ -286,7 +286,7 @@ export function ChatView({ chat, account, simulationPreview, ticketCard, reviewO
             )}
             {pending?.chatId === current && (
               <div className="message-row assistant">
-                <div className="assistant-avatar working"><EthMark /></div>
+                <div className="assistant-avatar working"><SanctumLogo /></div>
                 <div className="message-content">
                   <LiveStatus
                     text={latestStep(traceEvents[activeTurnId ?? ""]) || progress || "Thinking"}
@@ -306,7 +306,7 @@ export function ChatView({ chat, account, simulationPreview, ticketCard, reviewO
             )}
             {seedReview?.chatId === current && (
               <div className="message-row assistant">
-                <div className="assistant-avatar"><EthMark /></div>
+                <div className="assistant-avatar"><SanctumLogo /></div>
                 <div className="message-content">
                   <div className="seed-review-box" role="alertdialog" aria-label="Seed word confirmation">
                     <strong>Possible recovery words detected</strong>
@@ -520,7 +520,7 @@ function MessageRow({ message, previous, onReply, token, children }: { message: 
   }
   return (
     <div className="message-row assistant">
-      <div className="assistant-avatar"><EthMark /></div>
+      <div className="assistant-avatar"><SanctumLogo /></div>
       <div className="message-content">
         {message.content.map((part, i) => <StructuredMessage key={`${message.id}-${i}`} content={part} onReply={onReply} />)}
         {text && (

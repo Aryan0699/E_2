@@ -356,8 +356,9 @@
 }
 
 .empty-chat-state .empty-chat-mark {
-  width: 22px;
-  height: 34px;
+  width: 44px;
+  height: 44px;
+  object-fit: contain;
   margin-bottom: 16px;
 }
 
@@ -421,12 +422,15 @@
   margin-top: 0;
 }
 
-.assistant-avatar .eth-mark {
-  width: 11px;
-  height: 17px;
+.assistant-avatar .eth-mark,
+.assistant-avatar .sanctum-logo {
+  width: 16px;
+  height: 16px;
+  object-fit: contain;
 }
 
-.assistant-avatar.working .eth-mark {
+.assistant-avatar.working .eth-mark,
+.assistant-avatar.working .sanctum-logo {
   animation: eth-pulse 1.4s ease-in-out infinite;
 }
 
@@ -1604,9 +1608,11 @@
   box-shadow: 0 0 28px color-mix(in srgb, #627eea 28%, transparent), 0 8px 20px rgb(0 0 0 / 0.4);
 }
 
-.onboarding-mark .eth-mark {
-  width: 20px;
-  height: 31px;
+.onboarding-mark .eth-mark,
+.onboarding-mark .sanctum-logo {
+  width: 34px;
+  height: 34px;
+  object-fit: contain;
 }
 
 .onboarding-card h1 {
@@ -2483,9 +2489,11 @@ textarea:focus-visible {
   padding: 6px;
 }
 
-.sidebar-brand .eth-mark {
-  width: 15px;
+.sidebar-brand .eth-mark,
+.sidebar-brand .sanctum-logo {
+  width: 24px;
   height: 24px;
+  object-fit: contain;
 }
 
 .sidebar-top-actions {
@@ -2506,6 +2514,29 @@ textarea:focus-visible {
 
 .mobile-only {
   display: none !important;
+}
+
+.sidebar-group-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 18px 6px 6px 10px;
+}
+
+.sidebar-group-header .sidebar-group {
+  padding: 0;
+  margin: 0;
+}
+
+.sidebar-group-action {
+  padding: 4px;
+  border-radius: 6px;
+  color: var(--text-muted);
+}
+
+.sidebar-group-action:hover:not(:disabled) {
+  color: var(--text);
+  background: var(--surface-2);
 }
 
 .sidebar-group {

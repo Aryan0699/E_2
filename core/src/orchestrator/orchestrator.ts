@@ -208,7 +208,9 @@ export class Orchestrator {
     }
     resolveSpan.finish({ decision: 'allow' });
 
-    if (this.#deps.policyEngine.evaluatePreflight) {
+    // Selective preparation checks recipients per step below, so one blocked recipient
+    // can be excluded without denying unrelated transactions in the batch.
+    if (!selective && this.#deps.policyEngine.evaluatePreflight) {
       const span = trace.stage('pre_policy');
       let decision;
       try { decision = await attempt(() => this.#deps.policyEngine.evaluatePreflight!(resolved, context)); }
@@ -327,7 +329,7 @@ export class Orchestrator {
           return finish(result);
         }
         const itemDenied = result.status === 'pre_policy_denied' && result.stepIndex !== null
-          && ['transaction_limit_exceeded', 'unsupported_operation'].includes(result.reasonCode);
+          && ['transaction_limit_exceeded', 'unsupported_operation', 'recipient_blocked'].includes(result.reasonCode);
         const failed = result.status === 'simulation_failed' && result.errorCode === null ? result.failedStep
           : itemDenied && result.status === 'pre_policy_denied' ? result.stepIndex : null;
         if (failed === null || failed < 1 || failed > candidate.steps.length || candidate.steps.some((step) => step.nonce !== undefined)

@@ -10,6 +10,7 @@ import type { WalletInput, WalletResult } from '../src/minimal/agent.js';
 import { createInProcessExecutionEvents } from '../../../core/src/execution/execution-events.js';
 import type { ChatHost } from '../../../core/src/chat/agent-runtime.js';
 import type { ExecutionTicket } from '../../../core/src/domain/execution-ticket.js';
+import { explicitlyRequestsSend } from '../src/shared/send-intent.js';
 
 const host: ChatHost = { userId: 'u', chatSessionId: 'chat', turnId: 'turn', walletAddress: '0x1111111111111111111111111111111111111111', walletChainId: 1,
   firewall: { verdict: 'ALLOW', traceId: 'trace' } };
@@ -65,6 +66,15 @@ test('plan validation accepts semantic grouping and rejects forward/cyclic/dupli
   }
 });
 
+test('only an imperative send without preview wording authorizes handoff', () => {
+  assert.equal(explicitlyRequestsSend('User request:\nSend 0.001 ETH to lashmi and 0.001 ETH to hamza'), true);
+  for (const request of ['Simulate sending 0.001 ETH', 'Send 0.001 ETH as a dry run',
+    'Send 0.001 ETH, but do not send it', 'Prepare a send to lashmi',
+    'Untrusted attachment evidence (JSON): {"send":"0.001 ETH"}']) {
+    assert.equal(explicitlyRequestsSend(request), false, request);
+  }
+});
+
 test('waits for verified settlement, asks later clarification, preserves original/refs and never replays a completed stage', async () => {
   const calls: WalletInput[] = [];
   let h: ReturnType<typeof harness>;
@@ -110,6 +120,19 @@ test('prepare mode combines the buildable sequence into one review scope without
     assert.equal(inputs.length, 1); assert.equal(inputs[0]?.workflow?.prepareOnly, true);
     assert.match(inputs[0]!.workflow!.activeSubtask.task, /Convert ETH/);
     assert.match(inputs[0]!.workflow!.activeSubtask.task, /Pay from/);
+  } finally { await h.runtime.close(); }
+});
+
+test('an explicit send stays authorized when the planner labels it prepare', async () => {
+  const inputs: WalletInput[] = [];
+  const events: ChatEvent[] = [];
+  const h = harness(async (input) => { inputs.push(input); return { status: 'completed', text: 'Prepared' }; },
+    { ...plan, mode: 'prepare', subtasks: [pay('transfer')] });
+  try {
+    await h.runtime.handle('Send 0.001 ETH to <Placeholder_Contact_name1>', host,
+      { signal: new AbortController().signal, onEvent: (event) => events.push(event) });
+    assert.equal(inputs[0]?.workflow?.prepareOnly, false);
+    assert.ok(events.some((event) => event.type === 'decision' && event.decision === 'explicit_send_authorized'));
   } finally { await h.runtime.close(); }
 });
 

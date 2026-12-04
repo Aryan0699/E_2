@@ -1,8 +1,8 @@
-# Sanctum AI — Setup, Dependencies and Resource Usage
+# Sanctum — Setup, Dependencies and Resource Usage
 
 > Team 0000 — Access Layer for AI and Ethereum Wallets (end-term submission).
 >
-> Sanctum AI is a **self-hosted access layer** between an existing AI model and the user's Ethereum wallet. The model
+> Sanctum is a **self-hosted access layer** between an existing AI model and the user's Ethereum wallet. The model
 > understands requests and proposes transactions; deterministic code on the user's machine screens inputs, hides
 > private data, enforces permissions, simulates every transaction, and hands it to the **user's own wallet** to sign.
 > No component is operated by the team.

@@ -60,6 +60,101 @@ class Workflow implements TransactionWorkflow {
   origins() { return this.originRows; }
 }
 
+test('partial simulation keeps eligible steps without rebuilding the batch', async () => {
+  class PartialWorkflow extends Workflow {
+    override simulated(): OrchestratorRunRecord {
+      const items = this.snapshots.at(-1)!.items;
+      return { id: 'sim', result: { status: 'awaiting_signature' }, intent: { chainId: 1 },
+        final: { droppedSteps: [{ stepIndex: 2, reasonCode: 'step_failed' }],
+          handoff: { plan: { keptSteps: [1] }, transactionRequests: [items[0]] },
+          simulation: { steps: [{ gasCost: '21000', maxGasCost: '25000' }], total: { gasCost: '21000', maxGasCost: '25000' } } },
+      } as unknown as OrchestratorRunRecord;
+    }
+  }
+  for (const decision of ['approve', 'rebuild_required'] as const) {
+    const workflow = new PartialWorkflow();
+    let packet: Record<string, unknown> | undefined;
+    const agent = createWalletAgent({ model: 'test', maxTurns: 6, references: gate, server: server(), allowedTools: ALL_TOOLS,
+      workflowFor: () => workflow,
+      reviewInvoke: async (_agent, input) => {
+        const body = object(input[0]).content;
+        packet = JSON.parse(typeof body === 'string' ? body : (body as unknown[]).map((part) => object(part).text ?? '').join(''));
+        return { finalOutput: JSON.stringify({ ...approve, decision, findings: decision === 'rebuild_required' ? ['Wrong amount in step 1'] : [] }) };
+      },
+      invoke: async (builder) => {
+        const tools = builder.mcpServers[0]!;
+        await call(tools, 'build_txn', { to: '<Placeholder_Public_address1>', value: '1' });
+        await call(tools, 'build_txn', { to: '<Placeholder_Public_address1>', value: '2' });
+        const receipt = object(await call(tools, 'simulate_transaction'));
+        assert.equal(object(receipt.review).decision, decision === 'approve' ? 'approve' : 'cannot_proceed');
+        assert.equal(object(object(await call(tools, 'build_txn', { to: '<Placeholder_Public_address1>', value: '3' })).error).code, 'QUEUE_FROZEN');
+        return final(decision === 'approve' ? 'proposal' : 'failure', 'Partial result');
+      },
+    });
+    const result = await agent.execute({ request: 'Send 1 and 2 ETH independently', history: [], clarifications: [], host, options: options() });
+    assert.equal(workflow.snapshots.length, 1);
+    assert.equal(workflow.executions, decision === 'approve' ? 1 : 0);
+    assert.equal(result.status, decision === 'approve' ? 'completed' : 'failed');
+    assert.equal(object(packet).executableCount, 1);
+    assert.deepEqual((object(packet).items as Record<string, unknown>[]).map((item) => object(item.outcome).status), ['eligible', 'excluded']);
+  }
+});
+
+test('blocked contact resolution is visible to review while independent payments are handed off', async () => {
+  const workflow = new Workflow();
+  const raw = server();
+  const agent = createWalletAgent({ model: 'test', maxTurns: 6, references: gate, allowedTools: ALL_TOOLS,
+    server: { ...raw, async callTool(name, args, meta, options) {
+      if (name === 'resolve' && args?.name === '<PlaceholderContactName4>') return content({ status: 'BLOCKED', message: 'This destination is blocked in your Phonebook. No address was queued.' });
+      return raw.callTool(name, args, meta, options);
+    } },
+    workflowFor: () => workflow,
+    reviewInvoke: async (_reviewer, input) => {
+      const packet = JSON.stringify(input);
+      assert.match(packet, /PlaceholderContactName4/);
+      assert.match(packet, /BLOCKED/);
+      const body = object(input[0]).content;
+      const reviewPacket = JSON.parse(typeof body === 'string' ? body : (body as unknown[]).map((part) => object(part).text ?? '').join(''));
+      assert.equal(object(reviewPacket).executableCount, 3);
+      return { finalOutput: JSON.stringify(approve) };
+    },
+    invoke: async (builder) => {
+      const tools = builder.mcpServers[0]!;
+      const blocked = object(await call(tools, 'resolve', { name: '<PlaceholderContactName4>' }));
+      assert.equal(blocked.status, 'BLOCKED');
+      for (let n = 1; n <= 3; n++) await call(tools, 'build_txn', { to: '<Placeholder_Public_address1>', value: String(n) });
+      await call(tools, 'simulate_transaction');
+      return final('proposal', 'Three payments ready; blocked contact excluded.');
+    },
+  });
+  const result = await agent.execute({ request: 'Send ETH independently to four contacts including <PlaceholderContactName4>',
+    history: [], clarifications: [], host, options: options() });
+  assert.equal(result.status, 'completed');
+  assert.equal(workflow.executions, 1);
+  assert.equal(workflow.snapshots.length, 1);
+  assert.equal(workflow.snapshots[0]?.items.length, 3);
+});
+
+test('an approved explicit send is handed off even if review labels it a dry run', async () => {
+  const workflow = new Workflow();
+  const agent = createWalletAgent({ model: 'test', maxTurns: 6, references: gate, server: server(), allowedTools: ALL_TOOLS,
+    workflowFor: () => workflow,
+    reviewInvoke: async () => ({ finalOutput: JSON.stringify({ ...approve, mode: 'dry_run' }) }),
+    invoke: async (builder) => {
+      const tools = builder.mcpServers[0]!;
+      await call(tools, 'build_txn', { to: '<Placeholder_Public_address1>', value: '0.001' });
+      const receipt = object(await call(tools, 'simulate_transaction'));
+      assert.equal(object(receipt.review).mode, 'send');
+      assert.equal(typeof receipt.ticketId, 'string');
+      return final('proposal', 'Ready for wallet confirmation');
+    },
+  });
+  const result = await agent.execute({ request: 'Send 0.001 ETH to <Placeholder_Public_address1>',
+    history: [], clarifications: [], host, options: options() });
+  assert.equal(result.status, 'completed');
+  assert.equal(workflow.executions, 1);
+});
+
 test('a policy-blocked swap explains the missing permission to the builder without publishing', async () => {
   class BlockedWorkflow extends Workflow {
     override simulated(): OrchestratorRunRecord {

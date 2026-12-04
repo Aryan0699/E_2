@@ -15,7 +15,7 @@ import { executionController } from '../execution/controller';
 import { SimulationPreview } from '../execution/SimulationPreview';
 import { ExecutionPanel } from '../execution/ExecutionPanel';
 import { appConfig } from "../../config/env";
-import { EthMark, Loading } from "../../components/common/UI";
+import { EthMark, Loading, SanctumLogo } from "../../components/common/UI";
 import { ChatView } from "../../pages/ChatPage";
 import { sessionStore, SignInError } from "../auth/session";
 import { wagmiConfig } from "../wallet/wagmi";
@@ -577,7 +577,7 @@ function AccountStep({ notice, onDone }: { notice?: string; onDone: (login: Acco
   }
 
   return (
-    <Gate step={1} title={forgotPassword ? "Reset your password" : "Your Ethereum AI Wallet Assistant"}
+    <Gate step={1} title={forgotPassword ? "Reset your password" : "Sanctum"}
       subtitle={forgotPassword
         ? "Verify ownership with a wallet already linked to your account."
         : "Send, swap and check your wallet by chatting. Sign in to your account first, then link a wallet."}>
@@ -879,7 +879,7 @@ function Gate({ title, subtitle, step, onBack, children }: {
             )}
           </div>
         )}
-        <div className="onboarding-mark"><EthMark /></div>
+        <div className="onboarding-mark"><SanctumLogo /></div>
         <h1>{title}</h1>
         {subtitle && <p className="onboarding-subtitle">{subtitle}</p>}
         {children}

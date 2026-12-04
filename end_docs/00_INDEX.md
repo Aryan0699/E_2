@@ -1,6 +1,6 @@
 # End-Term Report — Index
 
-> Team 0000 — Access Layer for AI and Ethereum Wallets ("Sanctum AI").
+> Team 0000 — Access Layer for AI and Ethereum Wallets ("Sanctum").
 > All documents in this folder were written for the end-term submission. Markers `["INFO MISSING"]` flag facts that
 > could not be established from the repository or the team's records.
 

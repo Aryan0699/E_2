@@ -1,4 +1,4 @@
-# Ethereum AI Wallet Agent — frontend
+# Sanctum — frontend
 
 A React + TypeScript + Vite frontend for the wallet agent. The interface preserves the reference’s grey-white and pale blue gradients. Tailwind v4 is configured alongside shared CSS tokens and reusable components.
 

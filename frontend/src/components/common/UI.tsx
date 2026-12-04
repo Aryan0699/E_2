@@ -1,6 +1,15 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { Check, Copy, LoaderCircle, X, AlertCircle } from "lucide-react";
+export function SanctumLogo({ className = "" }: { className?: string }) {
+  return (
+    <img
+      src="/sanctum-logo.png"
+      alt="Sanctum"
+      className={`sanctum-logo ${className}`}
+    />
+  );
+}
 export function EthMark({ className = "" }: { className?: string }) {
   return (
     <svg

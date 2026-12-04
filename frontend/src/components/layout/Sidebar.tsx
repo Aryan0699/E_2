@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { Activity, BookUser, Ellipsis, LoaderCircle, PanelLeftClose, Plus, Search, Settings, SquarePen, Trash2, X } from "lucide-react";
 import type { Page } from "../../types";
 import type { Conversation } from "../../types";
-import { EthMark, Modal } from "../common/UI";
+import { Modal, SanctumLogo } from "../common/UI";
 import { useApp } from "../../app/AppContext";
 import { useChatNav } from "../../features/chat/chatNav";
 import { ProfileMenu } from "./ProfileMenu";
@@ -99,8 +99,9 @@ export function Sidebar({ open, onClose, onCollapse }: { open: boolean; onClose:
       <button className={`nav-scrim ${open ? "visible" : ""}`} onClick={onClose} aria-label="Close navigation" />
       <aside className={`sidebar ${open ? "mobile-open" : ""}`}>
         <div className="sidebar-top">
-          <button className="sidebar-brand" onClick={() => go("Chat")} aria-label="Wallet Agent home" title="Wallet Agent">
-            <EthMark />
+          <button className="sidebar-brand" onClick={() => go("Chat")} aria-label="Sanctum home" title="Sanctum">
+            <SanctumLogo />
+            <span>Sanctum</span>
           </button>
           <div className="sidebar-top-actions">
             <button className="icon-button mobile-only" aria-label="Close navigation" onClick={onClose}>
@@ -166,7 +167,20 @@ export function Sidebar({ open, onClose, onCollapse }: { open: boolean; onClose:
           {nav.ready && query && filtered.length === 0 && <p className="sidebar-empty">No chats match “{query}”.</p>}
           {groups.map((group) => (
             <section key={group.label}>
-              <h3 className="sidebar-group">{group.label}</h3>
+              <div className="sidebar-group-header">
+                <h3 className="sidebar-group">{group.label}</h3>
+                {group.label === "Today" && (
+                  <button
+                    className="icon-button sidebar-group-action"
+                    aria-label="New chat"
+                    title="New chat"
+                    disabled={nav.newChatDisabled}
+                    onClick={startChat}
+                  >
+                    <SquarePen size={14} />
+                  </button>
+                )}
+              </div>
               {group.chats.map((c) => {
                 const active = onChat && nav.current === c.id;
                 const running = nav.runningChatIds.includes(c.id);

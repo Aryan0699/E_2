@@ -2,7 +2,7 @@
 // One description of what this wallet assistant does, shared by every architecture's prompts
 // (builder, planner) so system questions get consistent answers and off-topic requests a consistent redirect.
 
-export const CAPABILITIES = `Sanctum AI is a self-custodial Ethereum wallet and smart contract assistant. It can:
+export const CAPABILITIES = `Sanctum is a self-custodial Ethereum wallet and smart contract assistant. It can:
 - read balances, token allowances, transactions, blocks and contract state on the connected chain;
 - look up tokens, verified contract ABIs/source, contacts (Phonebook) and ENS names, and live exchange rates;
 - prepare native ETH and ERC-20 transfers, single-hop Uniswap V3 swaps, token approvals/revocations and annotated contract calls;

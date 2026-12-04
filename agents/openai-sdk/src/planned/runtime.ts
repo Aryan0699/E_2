@@ -6,6 +6,7 @@ import { planCheckFor, splitRequest, validatePlan, type Subtask, type WorkflowPl
 import type { Stage, WorkflowState, WorkflowStore } from './store.js';
 import type { ReferenceOrigin, VerifiedProceedRef } from '../../../../core/src/transactions/intent-review.js';
 import { flowLog } from '../flow-log.js';
+import { explicitlyRequestsSend } from '../shared/send-intent.js';
 
 const unfinished = (state: WorkflowState) => ['running', 'awaiting_user', 'awaiting_execution'].includes(state.status);
 const sameHost = (a: ChatHost, b: ChatHost) => a.userId === b.userId && a.walletAddress?.toLowerCase() === b.walletAddress?.toLowerCase()
@@ -353,6 +354,10 @@ export function createPlannedRuntime(opts: {
       if (plan.mode === 'send' && !splitRequest(text).userText) {
         plan = { ...plan, mode: 'prepare' };
         options.onEvent({ type: 'decision', component: 'workflow', decision: 'evidence_only_downgraded_to_prepare' });
+      }
+      if (plan.mode !== 'send' && plan.mode !== 'answer' && explicitlyRequestsSend(text)) {
+        plan = { ...plan, mode: 'send' };
+        options.onEvent({ type: 'decision', component: 'workflow', decision: 'explicit_send_authorized' });
       }
       if (plan.mode === 'answer') {
         // Questions about the assistant and out-of-scope requests: no builder, no tools.

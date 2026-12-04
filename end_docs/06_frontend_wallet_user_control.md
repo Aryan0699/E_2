@@ -1,34 +1,22 @@
 # 06 — Frontend, Wallet Integration, User Control and Autopay
 
-> **Component scope.** The React web client (`frontend/src/`), the authentication and session layer
-> (`core/src/http/`, `core/src/auth/`), the browser-wallet signing runner (`frontend/src/features/execution/`,
-> `frontend/src/features/wallet/`), user-facing settings (permissions, phonebook, model provider keys, advanced mode),
-> and Autopay v2 (`core/src/autopay/`, `core/src/autopay/vault/AutopayVault.sol`). The Android client is out of scope
-> for this report.
->
-> **Rubric areas served:** Eligibility gate (who holds signing authority), User control & independence, User intent &
-> signing permissions ("explain vs prepare vs sign"; ongoing permissions), Privacy (what the UI and logs reveal).
-
----
-
 ## 1. Motivation and Challenges
 
-The PS asks that "users retain control over their Ethereum wallet and assets" and that the system "distinguishes
-between explaining, preparing and signing an action". The user interface is where those promises become visible:
+### 1.1 User Control over Transaction Execution
 
-- the user must **see** what the model proposed, what will be signed and what was simulated;
-- **only the user's wallet** may sign, and only after an explicit action in that wallet;
-- a stuck, rejected or replaced transaction must never be silently retried;
-- some users want recurring or small payments without a wallet popup each time — an *ongoing permission* — without
-  giving our server their key.
+The transaction preparation pipeline does not itself authorize the movement of user assets. The frontend provides the interface through which the user supplies missing information, examines the prepared transaction and decides whether to proceed.
 
-| Challenge | Why it is hard |
+Two execution paths are supported: explicit wallet authorization for individual transactions and opt-in Autopay for transfers governed by previously configured vault permissions. Neither path requires the application to import the private key of the user's connected wallet.
+
+### 1.2 Engineering Challenges
+
+|Challenge|Requirement|
 |---|---|
-| Identity | One person may own several wallets; a wallet address alone is not a login; a stolen session must not reach another account |
-| Signing UX vs safety | Each wallet popup is friction; removing it usually means a server-held key (eligibility failure) |
-| Honest status | Broadcast may succeed while the RPC times out; a wallet may replace (speed up) a transaction |
-| Explaining to non-experts | Raw calldata and wei are meaningless to most users |
-| Ongoing permissions | Recurring payments need a signer that is not the user, yet must not be able to exceed the user's limits |
+|Account identity|Authenticate the user and establish control of the connected wallet while supporting multiple wallets per account.|
+|Transaction presentation|Present decoded operations, simulation effects and execution notices without requiring the user to interpret raw calldata or atomic units.|
+|Authorization|Distinguish transaction preparation from permission to sign and broadcast.|
+|Uncertain execution|Handle wallet rejection, missing transaction hashes and replacement transactions without automatically resending payments.|
+|Ongoing permissions|Permit bounded payments without a wallet confirmation for each transfer or access to the user's wallet key.|
 
 ---
 
@@ -36,205 +24,303 @@ between explaining, preparing and signing an action". The user interface is wher
 
 ### 2.1 The three levels of action
 
-| Level | What happens | Who can do it | Signing authority used |
-|---|---|---|---|
-| **Explain** | Answer questions, read balances, quote prices, analyse a contract | Agent via read-only MCP tools | None |
-| **Prepare** | Build steps in the host queue → policy → simulation → reviewer → *ticket* with an approval card | Agent proposes; host code decides | None |
-| **Sign** | The user's own wallet signs each step after the user clicks *Sign* in the card **and** confirms in the wallet popup | User only | User's wallet (keys never leave it) |
-
-The model can never move from "prepare" to "sign": there is no MCP tool that signs or broadcasts, and the core's
-server-side signing adapters refuse in production (`core/src/mcp/host_runtime.ts:504-505`). The single exception is
-Autopay (§3.6), where the signer is a gas-only executor key whose only possible call is bounded by the user's own
-on-chain contract.
-
-### 2.2 Wallet connection: injected wallets only
-
-`wagmi 3.7.11` with the `injected()` connector only (MetaMask, Rabby, any EIP-1193 extension). WalletConnect was not
-added: it would route session metadata through a relay operated by a third party and adds a project-id dependency.
-Hardware wallets work through extensions that expose them. Trade-off: no mobile-wallet QR flow.
-
-### 2.3 Two-factor login: password + Sign-In with Ethereum (SIWE)
-
-| Option | Problem |
-|---|---|
-| Wallet signature only | Anyone with the unlocked browser wallet controls the account, including policy edits |
-| Password only | Does not prove wallet ownership; policy and transactions must be bound to a wallet |
-| **Password (scrypt) + SIWE (EIP-4361)** | Proves both "knows the account secret" and "controls this wallet" |
-
-Details: password check returns a login token valid 5 min; SIWE nonce valid 5 min, single use; 3 failed attempts lock
-for 15 min; session is an opaque bearer token (default lifetime 12 h) bound to (user, wallet, chain). Policy changes
-need a **fresh password re-check** (`POST /policy/unlock`, valid 5 min) even inside a valid session — so a hijacked
-chat session cannot loosen limits.
-
-### 2.4 One account, many wallets
-
-`user_wallets` links several wallets to one account (a wallet can belong to only one account → `WALLET_TAKEN`).
-Policies are per wallet plus account-wide across-wallet limits (report 05). Chat history is per user.
-
-### 2.5 Ongoing permissions: why Autopay v2 is a user-owned vault
-
-| Version | Design | Verdict |
+|Action|Behaviour|Authority|
 |---|---|---|
-| v1 | Server generated and stored a key that signed recurring payments from funds the user moved to it | **Rejected:** "the team holds a key with authority over user funds" — fails the eligibility gate |
-| Considered | ERC-4337 session keys / ERC-7579 modules | Requires a smart account; most users have EOAs; more moving parts |
-| Considered | ERC-20 `approve` to a spender contract | Covers tokens only; an unbounded or long-lived allowance is a classic drain vector |
-| **v2 (current)** | **`AutopayVault` contract owned by the user's wallet.** The user deposits only what they want to auto-spend and sets *hard* on-chain limits. A local *executor* key (gas only) can call exactly one function, `executeAutopay`, which the contract bounds | **Chosen:** the worst case for a compromised executor is spending within the user's own on-chain limits to the user's own allowlist |
+|Explain|Answer questions, retrieve balances, quote prices and analyse contracts using read-only tools.|Agent; no signing required.|
+|Prepare|Construct transaction steps and submit them to the preparation pipeline described in Report 05.|Agent proposes; host evaluates and creates the ticket.|
+|Sign|Request wallet confirmation for a prepared transaction step.|Connected wallet, following user interaction.|
+
+The agent has no MCP tool for signing or broadcasting transactions.
+
+Autopay is a separate host-managed execution path governed by the user's vault permissions, not a signing capability granted to the agent.
+
+### 2.2 Wallet Connectivity and Integration
+
+Wallet connectivity establishes a communication channel between the application and the user's Ethereum wallet, allowing the application to retrieve the connected account, identify the active network and request message or transaction signatures without accessing the wallet's private key.
+
+Two approaches to wallet integration are relevant to this design.
+
+#### Injected Wallet Provider
+
+Browser wallets such as MetaMask and Rabby expose an EIP-1193 provider within the browser environment. The frontend communicates with this provider to retrieve account information, request network changes and initiate transaction signing.
+
+The communication occurs through the browser's wallet interface without requiring a separate wallet-connectivity relay.
+
+#### WalletConnect Protocol
+
+WalletConnect is a communication protocol that enables decentralized applications to interact with compatible wallets across separate devices or application environments.
+
+A connection is initiated through a QR code or deep link, followed by user approval of the requested session permissions. Subsequent signing requests and responses are exchanged through an encrypted relay channel. Private keys remain within the connected wallet.
+
+#### Architectural Selection
+
+|Property|Injected provider|WalletConnect|
+|---|---|---|
+|Communication|Browser wallet interface|Encrypted relay communication|
+|Connection establishment|Browser wallet approval|QR code or deep link|
+|Cross-device connectivity|Limited|Supported|
+|External relay dependency|Not required|Required by standard integration|
+|Private key ownership|User wallet|User wallet|
+|Transaction authorization|Wallet confirmation|Wallet confirmation|
+
+The current implementation uses wagmi 3.7.11 with its `injected()` connector to integrate EIP-1193-compatible wallets.
+
+WalletConnect was not included to avoid introducing an additional relay infrastructure dependency and project-ID configuration. This decision is consistent with the local-first deployment model, although it limits connectivity with standalone mobile wallets.
+
+The distinction concerns the communication architecture rather than ownership of the user's private key.
+
+### 2.3 Two-Step login: password + Sign-In with Ethereum (SIWE)
+
+Authentication combines account-password verification with Sign-In with Ethereum (SIWE, EIP-4361). Password verification authenticates the application account, while the wallet signature establishes control of the connected address.
+
+|Approach|Limitation|
+|---|---|
+|Wallet signature only|Access to an unlocked wallet could also provide access to application settings.|
+|Password only|Does not establish control of the wallet used for transactions.|
+|Password and SIWE|Requires both account authentication and wallet ownership during the normal login flow.|
+
+The application separates account identity from wallet identity, allowing multiple linked wallets under one account.
+
+### 2.4 Ongoing Permissions through a User-Owned Vault
+
+The initial Autopay design used an application-generated signing key that held funds transferred by the user. The design was rejected because the key directly controlled those funds without contract-enforced spending restrictions.
+
+|Approach|Design consideration|
+|---|---|
+|Application-held payment account (v1)|Direct signing authority over the funds held in that account.|
+|ERC-4337 session keys / ERC-7579 modules|Requires compatible smart-account infrastructure.|
+|ERC-20 allowance to a spender contract|Token-specific authorization; an insufficiently restricted allowance can expose user funds.|
+|User-owned AutopayVault (v2)|Separates vault ownership, deposited assets and delegated payment execution through contract-enforced limits.|
+
+In the current design, the user deposits assets into a vault owned by their wallet. A separate local executor account submits payment transactions. Its authority over the vault is restricted by the contract's payment function, recipient allowlist and spending limits. The owner retains the ability to modify or revoke that permission on-chain.
 
 ---
 
 ## 3. Architecture and Implementation
 
-### 3.1 Pages and features (`frontend/src/`)
+### 3.1 Frontend Components and Communication
 
-| Page / feature | Purpose |
+|Component|Responsibility|
 |---|---|
-| `ChatPage` | Conversation, attachments, clarification questions, approval cards, execution panel, Autopay toggle |
-| `PermissionsPage` | Per-wallet and across-wallet limits, chains, operations (password unlock) |
-| `PhonebookPage` | Contacts (resolved by the host, never shown to the model) and the blocklist |
-| `SettingsPage` | Model provider presets and API keys (incl. local Ollama/vLLM), advanced mode |
-| `ActivityPage` | History of tickets, steps, hashes and statuses |
-| `features/autopay` | Vault setup, deposit/withdraw, hard and soft policy, pause/revoke, event log |
-| `features/contracts` | Smart Contract Mode (report 07) |
+|Chat|Conversation, clarification, transaction review and execution-mode selection.|
+|Permissions|Wallet-specific and aggregate spending restrictions.|
+|Phonebook|Contact management, address resolution and recipient blocklist.|
+|Settings|Model providers, API keys, local endpoints and advanced mode.|
+|Activity|Execution tickets, transaction hashes and statuses.|
+|Autopay|Vault management, payment restrictions and revocation.|
+|Smart Contract Mode|Contract interaction workflows described in Report 07.|
 
-Realtime updates use a WebSocket; the session token is sent in the first message (not in the URL); rate limit
-30 messages / 10 s.
+Real-time communication uses a WebSocket connection authenticated through a session token in its initial message. The connection enforces a rate limit of 30 messages per 10 seconds.
 
-### 3.2 Clarification
+### 3.2 Authentication and Session Management
 
-When required information is missing or conflicting (unknown recipient, ambiguous token, unknown amount) the agent
-calls the host clarification path instead of guessing; the UI renders it as a question card and the user's answer is
-re-screened by the firewall before it reaches the model (reports 02/03). Contacts that cannot be resolved produce
-`CONTACT_NEEDS_RESOLUTION` / `NAME_NEEDS_INPUT` rather than a guessed address (report 04).
+During normal login, the core verifies the account password using scrypt, issues a short-lived login token and completes a SIWE challenge. The resulting opaque bearer session is associated with the user, wallet address and chain.
 
-### 3.3 The approval card — "what will be signed"
+|Parameter|Configuration|
+|---|---|
+|Login token validity|5 minutes|
+|SIWE nonce validity|5 minutes; single use|
+|Account lockout|15 minutes after 3 failed attempts|
+|Session lifetime|12 hours by default|
+|Policy unlock|5 minutes after password re-verification|
 
-For every ticket the card shows:
+Policy modification requires a fresh password check even within an authenticated session. The session-resume limitation is described in §5.2.
 
-- a **decoded "hero" line** ("Send 0.05 ETH to Alice (0x12…ab)", "Swap 10 USDC for ≥ 0.0031 WETH"), computed by host code
-  from the transaction request, not from model text;
-- `from`, `to`, value, chain, expiry of the ticket (15 min TTL);
-- **simulation totals**: balance changes per asset and gas;
-- **notices** from the simulator (e.g. `recipient_receives_less`, `unexpected_token_change`, `recipient_is_contract`);
-- **excluded steps** with the reason (e.g. blocked recipient dropped by selective execution);
-- the **intent hash** that binds the card to the simulated steps.
+### 3.3 Clarification and Transaction Review
 
-Advanced mode (per-user flag) additionally shows the trace: tool calls, the reviewer's verdict, policy and simulator
-records. The reviewer verdict is not shown in normal mode.
+Missing or conflicting transaction information is handled through clarification cards. User responses pass through the input firewall before further model processing.
 
-### 3.4 The signing runner
+The transaction approval card is constructed from host-generated execution ticket data rather than the model's textual description.
 
-Per step (`claim → preflight → authorize → sendTransaction → submit hash`):
+|Displayed information|Content|
+|---|---|
+|Decoded operation|Human-readable transaction description.|
+|Transaction parameters|Sender, recipient, value, chain and expiry.|
+|Simulation results|Asset balance changes and gas information.|
+|Execution notices|Unexpected effects identified during simulation.|
+|Excluded operations|Removed steps and their recovery reasons.|
+|Intent hash|Identifier binding the reviewed intent to simulation evidence.|
 
-1. **Claim** the step on the server (one active wallet request per chain+account).
-2. **Preflight**: the connected wallet and chain must equal the ticket's `from` and `chainId`; otherwise the user is
-   told to switch, nothing is sent.
-3. **Authorize** → the server returns the exact `TransactionRequest`.
-4. `sendTransaction` through wagmi → the wallet popup shows the real transaction; the user confirms or rejects.
-5. The hash is reported; it is also kept in `localStorage` so a page reload can still report it.
-6. The server verifies the mined transaction field by field (report 05 §3.7) and updates the card.
+Advanced mode additionally exposes tool calls, reviewer verdicts, policy decisions and simulation records.
 
-- Wallet rejection (EIP-1193 error 4001) → the step and its dependants are skipped; nothing is retried.
-- If the wallet may have broadcast but no hash came back → `uncertain_broadcast`; **never auto-resent** (a resend could
-  double-pay). The UI (commit `ded9dcc`) offers *Check wallet & chain*, *Release stale request* and *Report hash*.
-- Speed-up/replacement in the wallet is followed by the verifier.
+### 3.4 Wallet Integration and Execution
 
-### 3.5 Post-transaction verification shown to the user
+The browser-wallet signing runner implements the authorization protocol defined in Report 05.
 
-Final statuses `succeeded`, `partially_succeeded` (some steps confirmed, a later one failed/rejected), `failed`
-(including `mismatch`: the wallet signed something different from what was approved), `rejected`, `expired`. The
-Activity page keeps the hashes for independent checking on any block explorer.
+**Claim → Wallet preflight → Authorize → Wallet confirmation → Hash submission**
 
-### 3.6 Autopay v2
+The frontend checks the connected account and chain against the execution ticket before requesting the authorized transaction. Transaction signing and broadcasting occur through the connected wallet using wagmi.
 
-```
-User wallet (owner) ──deploy/configure/deposit/withdraw/revoke──► AutopayVault (on chain, user-owned)
-                                                                    ▲  hard policy enforced on every payment
-Core (user's machine): request ─► firewall ─► agent ─► host queue ─► policy ─► simulation ─► reviewer ─► ticket
-                       ticket (executionMode=autopay) ─► eligibility re-check (soft policy + eth_call on vault)
-                       ─► executor key signs vault.executeAutopay(token, to, amount, ticketRef) ─► verify on chain
-```
+The returned transaction hash is submitted to the host and retained in local storage to support reporting after a page reload.
 
-**Opt-in.** Autopay is off by default (`AUTOPAY_ENABLED=false`; the Docker compose turns it on). Per request the user
-chooses the Autopay toggle in the chat; the core refuses if no active vault exists for the chain, if it is paused, or
-if the connected wallet is not the vault owner (`chat.handlers.ts:92-102`). Autopay requests go through **the same**
-firewall, queue, policy, simulation and reviewer pipeline as wallet requests; the only difference is who sends the final
-transaction.
+|Execution condition|Frontend behaviour|
+|---|---|
+|Account or chain mismatch|Requires the user to switch before proceeding.|
+|Wallet rejection|Skips the rejected step and its dependants.|
+|Uncertain broadcast|Provides reconciliation actions without automatic resubmission.|
+|Transaction replacement|Reflects replacement tracking performed by the verifier.|
+|Partial execution|Displays individual confirmed, failed and skipped steps.|
 
-**Hard policy (on chain, `AutopayVault.sol:151-183`).** `executeAutopay` reverts unless: caller is the executor; vault
-active; not expired; recipient on the owner's allowlist; amount > 0; token enabled; amount ≤ `maxPerTx`; per-recipient
-cooldown (`minInterval`) elapsed; amount ≤ remaining `periodLimit` for the current period; sufficient vault balance.
-Only plain ETH/ERC-20 transfers exist — no arbitrary call. Every admin function (`updatePolicy`, `setExecutor`,
-`setActive`, `setExpiry`, `addRecipients`, `removeRecipients`, `setTokenLimits`, `disableToken`, `withdraw`,
-`revoke`, `revokeAndWithdraw`) is `onlyOwner`, i.e. requires the user's wallet. Reentrancy is guarded.
+The execution panel reflects host-verified outcomes. Transaction hashes and statuses remain accessible through the Activity page for independent inspection.
 
-**Soft policy (local, free to change).** Stored in the local DB; must be a **subset** of the hard policy (caps ≤ hard
-caps, expiry ≤ hard expiry, cooldown ≥ hard cooldown, recipients ⊆ hard allowlist; `autopay.policy.ts`). If the owner
-lowers the hard policy on chain, the soft policy is automatically clamped and the change audited. It lets the user
-tighten or pause instantly without gas; it can never loosen.
+### 3.5 Autopay v2: Delegated Payment Execution
 
-**Executor key.** Generated locally, encrypted at rest with a master key from the OS keyring (or a file backend in
-Docker), held only by the core HTTP process — the agent, LLM and MCP server never import the keystore
-(`autopay.keystore.ts:1-7`). It holds only gas money. Before each step the eligibility is re-checked (the owner may
-have changed rules) including an `eth_call` simulation of `executeAutopay` from the executor. The verifier maps the
-ticket's request (vault → recipient) to the executor transaction so any difference is a `mismatch`.
+Autopay implements the delegated payment design introduced in §2.4.
 
-**Revocation.** `revoke()` (deactivate + clear executor) or `revokeAndWithdraw(tokens)` from the owner wallet, at any
-time, independent of our software.
+Autopay uses the standard preparation pipeline described in Report 05, followed by additional eligibility checks and a separate signing mechanism.
+
+**Preparation → Autopay ticket → Eligibility recheck → eth_call → Executor signing → Vault execution → Verification**
+
+Execution requires an active vault on the selected chain, ownership by the connected wallet and explicit request-level Autopay selection.
+
+Autopay is disabled by default in the application configuration but enabled in the supplied Docker Compose configuration.
+
+#### On-Chain and Local Policy
+
+The vault supports native ETH and ERC-20 payments through `executeAutopay`. Arbitrary contract execution is not supported.
+
+|Hard policy (on-chain)|Soft policy (local)|
+|---|---|
+|Authorized executor|Additional application-level restrictions|
+|Active state and expiry|Equal or earlier expiry|
+|Recipient allowlist|Equal or narrower allowlist|
+|Per-transaction and period limits|Equal or lower spending limits|
+|Minimum payment interval|Equal or longer interval|
+|Enabled assets and sufficient balance|Local payment pause|
+
+The local policy must remain a subset of the on-chain permissions. When on-chain restrictions are reduced, the application adjusts the corresponding local policy and records the change.
+
+Hard policy is enforced by the vault contract for every payment. Soft policy applies only to application-managed execution; the implications of executor compromise are described in §4.5.
+
+#### Executor Key Management
+
+The executor key is generated locally and encrypted at rest using a master key backed by the OS keyring or the configured Docker file backend. The keystore is managed by the core HTTP process and is not imported by the agent or MCP server.
+
+The executor account is intended to hold gas funds, while payment assets remain in the vault.
+
+Before each payment, the application rechecks eligibility and evaluates the vault operation using `eth_call` from the executor address. The execution verifier subsequently compares the submitted executor-to-vault transaction with the prepared payment.
+
+#### Ownership and Revocation
+
+Vault configuration, executor replacement, withdrawals and permission changes require the owner wallet through `onlyOwner` access control.
+
+The owner can revoke delegated payment authority using `revoke()` or revoke and withdraw specified assets using `revokeAndWithdraw(tokens)` independently of the application.
+
+Local pausing restricts application-managed payments, while on-chain revocation removes the executor's contract permission once the revocation transaction takes effect.
 
 ---
 
-## 4. Information Access and Authority
+## 4. User Interaction, Information Management and Trust Boundaries
 
-| Party | Can see | Can sign / authorise |
+Report 05 describes the host-side preparation and verification architecture. This section describes its interaction with the user, the scope of maintained information and the additional boundaries introduced by wallet connectivity and Autopay.
+
+### 4.1 User Interaction Flow
+
+|Stage|User interaction|Application behaviour|
 |---|---|---|
-| User's wallet extension | The exact transaction to sign | **All** wallet transactions (the only signer of user funds) |
-| Frontend (user's browser) | Real addresses/amounts of the user's own data, decoded cards | Nothing on its own; asks the wallet |
-| Core HTTP server (user's machine) | All user data (it is the trusted host) | Creates tickets only after policy+simulation; cannot sign wallet txs; holds the Autopay executor key |
-| Autopay executor key | — | Only `executeAutopay` on the user's own vault, within hard limits |
-| LLM / agent | Placeholders, safe summaries | Nothing; cannot change policy, contacts, blocklist or Autopay settings |
-| Our team | Nothing — no hosted service is required | Nothing |
+|Connection and authentication|Connect a wallet, enter the account password and sign the SIWE challenge during normal login.|Establish the authenticated identity and wallet context.|
+|Configuration|Configure model providers, permissions and contacts as needed.|Maintain settings for subsequent requests.|
+|Conversation|Create or resume a chat and submit a request or attachment. Select Autopay before submission if delegated payment execution is intended.|Associate the request with the active conversation and execution mode.|
+|Clarification|Answer questions when information is missing or ambiguous.|Continue preparation using the screened response.|
+|Review|Inspect the prepared operations, simulation results and notices.|Present the execution ticket and applicable progress information.|
+|Execution|Confirm ordinary transactions in the wallet; for Autopay, eligible payments proceed under previously configured vault permissions.|Follow the selected execution path described in §3.4 or §3.5.|
+|Monitoring|Inspect progress, final status and activity history.|Present host-verified outcomes and transaction references.|
 
----
+Read-only requests return information in chat without requiring transaction authorization. Simulation-only requests do not initiate signing. Configuration is not required to be repeated for every request. For Autopay, the request-level selection is made before preparation, rather than as a separate per-payment approval after review.
 
-## 5. Security Guarantees
+### 4.2 User Information and State Management
 
-**Eligibility gate.** No component holds the user's wallet key. Signing happens in the user's wallet extension after
-an explicit confirmation. The software is self-hosted (Docker or manual), so the user runs all signing and permission
-checks without a service operated by the team. The only server-side key (Autopay executor) has no authority beyond a
-contract the user owns and configured; it is opt-in and revocable on chain.
+|Information domain|Maintained information|Scope|
+|---|---|---|
+|Account|User identity and linked wallet addresses.|Application user|
+|Authentication|Session token, authenticated wallet and chain.|Authentication session|
+|Wallet connectivity|Currently connected address and active chain.|Browser wallet connection|
+|Conversation|Message history, clarification responses and active request state.|Conversation session|
+|Configuration|Model provider, model selection, API credentials and contacts.|Application user|
+|Financial policy|Allowed chains, operations, spending limits and recipient restrictions.|User and applicable wallet|
+|Execution records|Tickets, simulation summaries, step statuses and transaction hashes.|Execution request|
+|Autopay|Vault configuration, executor information and local payment restrictions.|Owner wallet and chain|
 
-**Deterministic properties.**
-- The wallet is asked to sign only host-built requests bound by intent hash to the simulated steps.
-- The mined transaction is compared with the approved one; differences are flagged and stop the ticket.
-- Policy edits require password re-entry; no MCP tool can edit policy, phonebook, blocklist or Autopay.
-- An Autopay payment cannot exceed the vault's on-chain limits, even if the core host is compromised.
+Multiple wallets can be linked to one application account, but an address already associated with another account is rejected (`WALLET_TAKEN`). Conversation history belongs to the application user; transaction preparation and execution are associated with the relevant wallet and chain.
 
-**Depends on user judgement.** Reading the card and the wallet popup; choosing limits and Autopay allowlists.
+The core maintains persistent application records, while the frontend maintains the active interaction state and receives updates over the authenticated WebSocket. The live wallet connection is distinct from the authenticated session; the signing runner checks the connected account and chain against the ticket before wallet interaction.
 
----
+### 4.3 Information Access
 
-## 6. Evaluation and Limitations
-
-### 6.1 Evidence
-
-| Evidence | Result |
+|Component|Accessible information|
 |---|---|
-| Autopay vault contract + flow integration tests (local Anvil) | 13 + 10 + 1 pass (part of 55/55, report 05) |
-| Autopay unit tests | 11 pass |
-| Frontend unit tests (`frontend/src/**/__tests__`) | ["INFO MISSING"] — not run for this report |
-| Usability study with real users | ["INFO MISSING"] — none performed |
+|Browser frontend|User-facing account data, conversation history, settings, review cards and session state.|
+|Core HTTP process|Local user records, transaction parameters, policies, execution evidence and executor keystore.|
+|Input firewall|Submitted input and sensitive information requiring screening.|
+|AI agent|Filtered model context, permitted tool results and restricted execution summaries.|
+|Connected wallet|Authentication challenges and transaction signing requests.|
+|External model provider|Model-bound context and tool information supplied through the configured API.|
+|RPC provider|Blockchain queries and associated network metadata, as described in Report 05.|
+|AutopayVault|Public on-chain assets, owner, executor, hard policy and payment transactions.|
 
-### 6.2 Limitations
+This table describes component-level information visibility. Filtering and disclosure mechanisms are covered in the preceding reports; it is not an exhaustive access-control audit.
 
-| # | Limitation | Impact | Possible fix |
-|---|---|---|---|
-| U1 | Injected wallets only; no WalletConnect/mobile wallets | Desktop-browser users only | Add WalletConnect (accepting a relay) or a self-hosted relay |
-| U2 | The frontend never calls logout; sessions live 12 h | Shared computer risk | Logout button + shorter idle timeout |
-| U3 | `POST /auth/resume` (undocumented) restores a session without a new SIWE if the wallet is linked | Convenience over strictness | Require SIWE on resume, document it |
-| U4 | No rate limit on auth routes beyond the 3-tries lockout per account | Credential stuffing across accounts | Global per-IP limiter |
-| U5 | No CSP/HSTS/helmet headers; HTTP binds 127.0.0.1 behind nginx | Relies on local deployment | Add headers for any non-local deployment |
-| U6 | Reviewer verdict and notices are only as useful as the user's attention | User judgement | Highlight risky notices, require extra click |
-| U7 | Autopay supports only ETH/ERC-20 transfers, one vault per chain | No recurring contract calls | Extend vault with typed actions |
-| U8 | Autopay executor needs gas funds and the core to be running | Payments stop when the machine is off | Accept, or use a user-run relayer |
-| U9 | No user-facing redaction toggle for what is shown to the model | Less granular privacy control | Per-category sharing settings |
-| U10 | Autopay tickets run without a per-payment click once the user chose Autopay for that request | Intended (ongoing permission); bounded by hard limits | — |
+### 4.4 Deployment and User Independence
+
+|Deployment boundary|Components|
+|---|---|
+|Browser|React frontend and injected wallet interface.|
+|User-controlled application environment|Core HTTP/WebSocket server, agent runtime, MCP tools, input firewall, policy engine and local databases.|
+|Local simulation environment|Request-scoped Anvil subprocesses.|
+|External services|Configured model APIs, RPC endpoints and additional information services.|
+|Blockchain|Broadcast transactions and deployed AutopayVault contracts.|
+
+The application supports Docker-based and manual deployment on the user's machine. A team-operated backend is not required for wallet authorization or local Autopay execution. Local deployment does not imply offline operation or complete information confidentiality: external services receive data required by their interfaces, and on-chain vault configuration and transactions are publicly observable.
+
+### 4.5 Authorization and Trust Boundaries
+
+|Component|Authority|
+|---|---|
+|AI agent|Propose operations through available tools; no direct signing, broadcasting or settings-management tools.|
+|Browser frontend|Request host operations and initiate wallet interaction; no independent signing authority.|
+|Policy engine and simulator|Evaluate proposed operations and execute against temporary local state, respectively; see Report 05.|
+|Core HTTP process|Manage sessions and tickets, coordinate verification and submit eligible Autopay payments using the executor key.|
+|Connected wallet|Sign authentication messages and ordinary transactions; authorize vault administration.|
+|Autopay executor|Sign transactions from its own address and exercise contract-defined payment permissions.|
+|AutopayVault|Enforce on-chain payment and administrative access conditions.|
+
+The application does not store the user's connected wallet key. The Autopay executor is a separate signing key with actual authority over deposited vault assets through the contract. Its signing capability is not inherently restricted to a particular function.
+
+A compromised executor can bypass preparation, review and local soft restrictions by submitting direct transactions, but remains subject to the vault's hard policy, assuming the contract behaves as specified. Payments within those permissions may still be unwanted. Deposited balances, recipient selection, spending caps and expiry determine the user's exposure; on-chain revocation is described in §3.5.
+
+For ordinary transactions, the review card presents the prepared request and the wallet authorizes the transaction. Post-submission verification can detect discrepancies and stop subsequent operations, but cannot reverse a transaction already broadcast (Report 05 §3.7).
+
+---
+
+## 5. Evaluation and Limitations
+
+### 5.1 Experimental Evidence
+
+|Evaluation|Reported result|
+|---|---|
+|Autopay vault contract and execution-flow integration tests (local Anvil)|13 + 10 + 1 passing tests reported in the component breakdown.|
+|Autopay integration suite (Report 05 §5.1)|25/25 passed.|
+|Autopay unit tests|11 passed.|
+|Frontend unit tests|Not run for this report.|
+|User usability study|Not performed.|
+
+The detailed Autopay breakdown accounts for 24 passing tests, whereas the aggregate evaluation in Report 05 lists 25. The supplied records do not identify the additional test, so the two figures are retained separately rather than combined or treated as separate test runs.
+
+The reported integration results provide evidence for the tested vault and execution flows. They do not establish comprehensive frontend correctness, contract security or usability with real users.
+
+### 5.2 Current Limitations and Future Work
+
+|Area|Current limitation|Potential improvement|
+|---|---|---|
+|Wallet connectivity|Injected connectors only; no WalletConnect QR flow.|Add mobile wallet integration with an explicit relay trust model.|
+|Session termination|The frontend does not invoke logout; default session lifetime is 12 hours.|Add logout and idle-session expiry.|
+|Session resume|`POST /auth/resume` can restore a session for a linked wallet without a fresh SIWE challenge.|Require renewed wallet authentication and document the resume contract.|
+|Authentication rate limits|Account lockout exists, but no additional auth-route rate limit is reported.|Add rate limits addressing attempts across multiple accounts.|
+|HTTP security|No CSP, HSTS or Helmet headers are reported; deployment relies on loopback binding and nginx.|Configure appropriate browser and transport security headers for the deployment environment.|
+|Review usability|Notices and transaction descriptions depend on user interpretation.|Improve risk presentation and evaluate it with users.|
+|Autopay scope|ETH/ERC-20 transfers only; one vault per chain.|Evaluate narrowly scoped typed actions if additional operations are required.|
+|Autopay availability|The core must be running and the executor must have sufficient gas funds.|Consider a user-operated relayer if continuous availability is required.|
+|Privacy configuration|No user-facing per-category redaction controls.|Introduce configurable sharing restrictions.|
+|Delegated authority|Executor compromise exposes the remaining permissions described in §4.5.|Configure conservative vault permissions and retain independent on-chain revocation.|
+
+Autopay currently describes request-selected delegated payment execution. A standalone recurring-payment scheduler is not established by the supplied implementation documentation.

@@ -10,6 +10,7 @@ import { errorFields, flowLog, toolResultFields } from "../flow-log.js";
 import { ReviewWorkflowError, referencesIn, type IntentReview, type QueuedItem, type ReferenceOrigin, type TransactionWorkflow } from '../../../../core/src/transactions/intent-review.js';
 import { reviewPacket } from './reviewer.js';
 import { unsupportedOperationExplanation } from './preparation-message.js';
+import { explicitlyRequestsSend } from '../shared/send-intent.js';
 
 // Existing registry names; the agent adapter supplies its own queue-facing contract.
 export const DEFAULT_TOOLS = [
@@ -428,9 +429,18 @@ export function turnTools(opts: {
           const snapshot = { request: opts.request ?? '', workflow: opts.workflowContext, clarifications: opts.clarifications ?? [], items: structuredClone(items),
             origins: workflow.origins(referencesIn({ request: opts.request, clarifications: opts.clarifications, inputs: items.map((item) => item.input), workflow: opts.workflowContext })) };
           const packet = { ...await reviewPacket(snapshot, record, (text) => walletReferences(opts.references, host).maskOutput(text, { userId: host.userId, chatSessionId: host.chatSessionId })),
-            // Everything the builder saw: earlier messages plus this turn's tool calls and (masked) results.
+            // Earlier messages and tool observations, with prior simulation logs summarized.
             builderContext: { ...(opts.builderContext ?? { history: [], conversation: [] }),
-              toolCalls: observations.filter((o) => o.tool !== 'execute_txn').map((o) => ({ tool: o.tool, args: o.args, result: o.result, failed: o.failed })) } };
+              toolCalls: observations.filter((o) => o.tool !== 'execute_txn').map((o) => {
+                // The item outcomes above are authoritative. Repeating the full simulation log here
+                // can bury the surviving steps and make a single exclusion look like a failed build.
+                if (o.tool !== 'simulate_transaction') return { tool: o.tool, args: o.args, result: o.result, failed: o.failed };
+                const result = object(o.result);
+                return { tool: o.tool, args: o.args, result: {
+                  status: result.status, simulationId: result.simulationId,
+                  originalOutcomes: result.originalOutcomes, droppedSteps: result.droppedSteps,
+                }, failed: o.failed };
+              }) } };
           // Exactly what the independent reviewer model receives (placeholders only).
           opts.onTrace?.({ kind: 'review', label: `Intent review input (attempt ${rebuilds + 1})`, status: 'success', input: safeTrace(packet) });
           review = await opts.review!(packet);
@@ -442,8 +452,22 @@ export function turnTools(opts: {
             detail: JSON.stringify({ mode: review.mode, findings: review.findings.slice(0, 4), attempt: rebuilds + 1, items: items.length }) });
           // Legacy reviewers remain supported, but cannot request clarification or authorize unclear sends.
           if (review.decision === 'needs_builder' || review.decision === 'stop') review = { ...review, decision: 'cannot_proceed' };
+          if (review.decision === 'rebuild_required' && packet.executableCount > 0 && record.final.droppedSteps?.length) {
+            // A partial simulation is not grounds to rebuild the entire batch. Do not publish
+            // either: a genuine construction mismatch in a surviving item still needs correction.
+            review = { ...review, decision: 'cannot_proceed', findings: [
+              'A construction correction was requested after some steps remained eligible. Nothing was proposed; correct the stated mismatch in a new request.',
+              ...review.findings,
+            ] };
+          }
           if (opts.workflowContext?.prepareOnly) review = { ...review, mode: 'dry_run' };
           if (review.mode === 'unclear') review = { ...review, mode: 'dry_run' };
+          if (!opts.workflowContext?.prepareOnly && review.decision === 'approve' && review.mode === 'dry_run'
+            && explicitlyRequestsSend(opts.request ?? '')) {
+            review = { ...review, mode: 'send' };
+            opts.onTelemetry?.({ type: 'decision', component: 'workflow', decision: 'explicit_send_authorized',
+              detail: JSON.stringify({ source: 'original_request', simulationId: r.simulationId }) });
+          }
           if (disposed) return toolError('CANCELLED', 'Review stopped; no execution ticket was created.');
           workflow.reviewed(attemptId, review);
           if (review.decision === 'rebuild_required') {

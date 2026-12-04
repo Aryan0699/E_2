@@ -1,7 +1,9 @@
 <!-- Top banner -->
 <div align="center">
 
-<h1>🛡️ Sanctum AI: Secure AI Access Layer for Ethereum Wallets</h1>
+<img src="docs/assets/sanctum-logo.png" alt="Sanctum Logo" width="120" />
+
+<h1>Sanctum: Secure AI Access Layer for Ethereum Wallets</h1>
 
 <p>
 A local, defence-in-depth layer between an <b>AI model</b> and your <b>Ethereum wallet</b>: an
@@ -35,7 +37,7 @@ an <b>independent intent reviewer</b>, and <b>self-custodial signing</b>. The mo
 
 ## System Overview
 
-Sanctum AI lets a user manage an Ethereum wallet in plain language: check balances, send ETH and tokens, swap on
+Sanctum lets a user manage an Ethereum wallet in plain language: check balances, send ETH and tokens, swap on
 Uniswap V3, manage approvals, call contracts, and generate, analyze and deploy smart contracts. It never hands the AI
 model the keys, the secrets or the final say.
 

@@ -113,16 +113,22 @@ test('an aggregate denial still blocks the surviving candidate after individual 
   assert.equal(result.hostOnly.handoff, undefined);
 });
 
-test('a blocked recipient stops the whole request without offering the other steps', async () => {
+test('a blocked recipient is excluded while independent transfers remain eligible', async () => {
   const harness = new Harness();
+  const steps = [1, 2, 3].map((n) => ({ ...RESOLVED.steps[0]!, value: String(n * 111) }));
+  harness.resolve = () => ({ ...RESOLVED, steps });
+  harness.pre = ({ resolvedIntent, stepIndex }) => resolvedIntent.steps[stepIndex - 1]?.value === '222'
+    ? { allowed: false, reasonCode: 'recipient_blocked' }
+    : { allowed: true, intentHash: hashExecutionIntent(resolvedIntent) };
   const deps = harness.dependencies();
   const result = await createOrchestrator({ ...deps, policyEngine: { ...deps.policyEngine,
     evaluatePreflight: async () => ({ allowed: false, reasonCode: 'recipient_blocked', stepIndex: 2 }),
   } }).prepare(UNRESOLVED, CONTEXT);
-  assert.equal(result.result.status, 'pre_policy_denied');
-  assert.equal('stepIndex' in result.result && result.result.stepIndex, 2);
-  assert.equal(result.hostOnly.handoff, undefined);
-  assert.equal(harness.openedWith.length, 0);
+  assert.equal(result.result.status, 'awaiting_signature');
+  assert.deepEqual(result.hostOnly.handoff?.plan.keptSteps, [1, 3]);
+  assert.deepEqual(result.hostOnly.handoff?.plan.droppedSteps.map(({ stepIndex, reasonCode }) => ({ stepIndex, reasonCode })),
+    [{ stepIndex: 2, reasonCode: 'recipient_blocked' }]);
+  assert.deepEqual(result.hostOnly.handoff?.transactionRequests.map((request) => request.value), ['111', '333']);
 });
 
 

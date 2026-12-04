@@ -1,6 +1,6 @@
 # Components — Consolidated Report (Laptop Client)
 
-> Team 0000 — Access Layer for AI and Ethereum Wallets ("Sanctum AI").
+> Team 0000 — Access Layer for AI and Ethereum Wallets ("Sanctum").
 >
 > This document consolidates the end-term reports in `end_docs/` (`00_INDEX.md`, `01`–`10`, `components.md`,
 > `failure_analysis.md`, `README.md`) into one structure. Where the reports were silent, the repository was checked

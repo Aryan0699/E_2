@@ -314,7 +314,7 @@ test('parity & instrumentation: incremental snapshot execution matches full repl
   assert.equal(incRun.hostOnly.executableReports?.at(-1)?.intentHash, finalCandidateHash);
 });
 
-test('blocked recipient triggers plan-wide denial without selective recovery', async () => {
+test('blocked recipient is excluded while independent transfers retain their original positions', async () => {
   const intent = makeIntent([
     { kind: 'native_transfer', to: GOOD_A, value: '1000000000000000' },
     { kind: 'native_transfer', to: BLOCKED_ADDR, value: '2000000000000000' },
@@ -322,11 +322,14 @@ test('blocked recipient triggers plan-wide denial without selective recovery', a
   ]);
   const { orchestrator, metrics, pool } = createStatefulHarness({ enableRewind: true });
   const run = await orchestrator.prepare(intent, CONTEXT);
-  assert.equal(run.result.status, 'pre_policy_denied');
-  if (run.result.status === 'pre_policy_denied') {
-    assert.equal(run.result.reasonCode, 'recipient_blocked');
-  }
-  assert.equal(metrics.restorations, 0);
+  assert.equal(run.result.status, 'awaiting_signature');
+  if (run.result.status !== 'awaiting_signature') return;
+  assert.equal(run.result.stepCount, 2);
+  assert.deepEqual(run.hostOnly.handoff?.plan.keptSteps, [1, 3]);
+  assert.deepEqual(run.hostOnly.handoff?.plan.droppedSteps.map(({ stepIndex, reasonCode }) => ({ stepIndex, reasonCode })),
+    [{ stepIndex: 2, reasonCode: 'recipient_blocked' }]);
+  assert.deepEqual(run.hostOnly.handoff?.transactionRequests.map((request) => request.to), [GOOD_A, GOOD_B]);
+  assert.equal(metrics.restorations, 1);
   assert.equal(pool.status().activeSessions, 0);
 });
 
