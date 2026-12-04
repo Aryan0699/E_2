@@ -122,7 +122,7 @@ satisfy. Mirrors outside core: `core/src/reference-resolver.ts` ("Mirrors execut
 | Type | Members |
 |---|---|
 | `Simulator` | `simulate(intent: ExecutionIntent): Promise<SimulationReport>` |
-| `SimulationSession` | `readonly stepCount`; `readonly fork?: SimulationForkInfo`; `runStep(stepIndex)` — must be called 1,2,3…; `SESSION_INVALID` after a failed step or out of order; `close()` idempotent, destroys fork |
+| `SimulationSession` | `readonly stepCount`; `readonly fork?: SimulationForkInfo`; `runStep(stepIndex)` — must be called 1,2,3…; `rewindTo?(prefixLength, nextIntent)` — restores checkpoint at `prefixLength`, recreates consumed snapshot, and rebinds to `nextIntent`; `SESSION_INVALID` after a failed step or out of order; `close()` idempotent, destroys fork |
 | `SimulationForkInfo` | `pid: number \| undefined`, `port: number` (loopback port; never upstream URL) |
 | `SessionSimulator` | `openSession(intent): Promise<SimulationSession>` |
 
@@ -918,7 +918,7 @@ gifts 1 unit of another token, `BadSymbolToken` instruction-text symbol).
 
 - **Intent schema changes** (`domain/execution-intent.ts`): `steps` is `min(1)` with no maximum (the old 10-step bound is gone); step kinds are `native_transfer`, `erc20_transfer` and `contract_call`; each step may carry `dependsOn` (unique earlier positions only, `:87`), optional `call` annotations validated against calldata, `data` up to 20,000 characters, optional `nonce` (all steps or none, consecutive), `gas`, `fees`. `TransactionRequestSchema` carries `dependsOn` and has no step cap.
 - **Ticket types** (`domain/execution-ticket.ts`): statuses add `partially_succeeded`; steps add `claiming`, `signing`, `skipped`; tickets add `executionMode`, `autopaySessionRef`, `progress`. See [execution.md](execution.md).
-- **Session simulation** (`ForkSessionPool`, one private Anvil fork per request) is what the orchestrator uses; `SessionSimulator.openSession` steps are run once each in order. Checkpoint rollback exists (`EoaSession.runStep(index, rollbackFailure, retain)` with `evm_snapshot`/`evm_revert` through `simulator.service.ts:392-399`), but the orchestrator does not pass `rollbackFailure`; it drops failed steps and re-simulates on a fresh fork instead ([orchestrator.md](orchestrator.md) §13).
+- **Session simulation** (`ForkSessionPool`, one private Anvil fork per preparation request) is what the orchestrator uses. `EoaSimulationSession.open` captures a root `evm_snapshot`, and each successful `runStep` captures a post-step checkpoint. On selective exclusion, `#checkEligible` calls `session.rewindTo(prefixLength, candidate)` to restore the longest valid prefix via `evm_revert`, invalidate descendant checkpoints, recreate the consumed checkpoint, truncate discarded results, and execute only the remaining suffix on the same Anvil process.
 - **Report evidence used downstream:** per-step `maxGasCost` feeds parent-workflow gas limits; step balance changes feed `SimulationSummary` and the owner-visible simulation view; token Transfer logs feed notices.
 
 ## 11. Trust boundary

@@ -60,7 +60,7 @@ export interface AppDeps {
   readonly siweDomain: string;
   readonly chainIds: readonly number[];
   /** Execution tickets (review, claim, report a step, reject). Omitted: no /execution routes. */
-  readonly execution?: { readonly service: Pick<ExecutionService, 'getTicket' | 'claimStep' | 'authorizeWallet' | 'submitStep' | 'recoverStep' | 'releaseClaim' | 'reject'> };
+  readonly execution?: { readonly service: Pick<ExecutionService, 'getTicket' | 'claimStep' | 'authorizeWallet' | 'submitStep' | 'recoverStep' | 'reconcileAttempt' | 'releaseClaim' | 'reject'> };
   readonly autopay?: AutopayService;
   /** Per-user provider keys (Settings → API keys). Omitted: no /settings/api-keys routes. */
   readonly apiKeys?: ApiKeyStore;

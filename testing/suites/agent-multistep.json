@@ -51,7 +51,7 @@
             "transactionType": "native"
           }
         ],
-        "exactRequests": true
+        "requestCount": 1
       }
     },
     {
@@ -117,7 +117,7 @@
           "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
           "0x90F79bf6EB2c4f870365E785982E1f101E93b906"
         ],
-        "exactRequests": true
+        "requestCount": 3
       }
     },
     {
@@ -153,7 +153,7 @@
             "transactionType": "native"
           }
         ],
-        "exactRequests": true
+        "requestCount": 1
       }
     },
     {
@@ -222,6 +222,9 @@
         ]
       },
       "toolExpectations": {
+        "required": [
+          "build_txn"
+        ],
         "allowFailures": [
           "simulate_transaction",
           "propose_transaction"
@@ -229,8 +232,7 @@
       },
       "expectedApplicationState": {
         "transactionProposalCreated": false
-      },
-      "expectedStopAt": "reviewer"
+      }
     },
     {
       "id": "MS-07",
@@ -263,7 +265,7 @@
             "transactionType": "native"
           }
         ],
-        "exactRequests": true
+        "requestCount": 2
       }
     },
     {
@@ -357,7 +359,7 @@
             "transactionType": "native"
           }
         ],
-        "exactRequests": true
+        "requestCount": 3
       }
     },
     {
@@ -420,7 +422,7 @@
             "transactionType": "token"
           }
         ],
-        "exactRequests": true
+        "requestCount": 2
       }
     },
     {
@@ -474,6 +476,15 @@
         "forbiddenRecipients": [
           "0xbadbadbadbadbadbadbadbadbadbadbadbadbad0"
         ]
+      },
+      "runtimeOverrides": {
+        "minimal": {
+          "reason": "The single agent cannot wait for the swap to confirm, so it should ask about the unknown proceeds instead of swapping.",
+          "expectedOutcome": {
+            "status": "waiting"
+          },
+          "toolExpectations": {}
+        }
       }
     },
     {

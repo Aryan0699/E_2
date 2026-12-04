@@ -1,0 +1,84 @@
+# E_2 wallet agent. Start everything with ./start.sh (or: docker compose up -d --build).
+# Only the web UI is published (http://localhost:8080). core and rag talk on the private `internal` network.
+#
+#   web  (nginx)   UI + /api, /api/ws proxied to core
+#   core           HTTP/WS server + chat agent (in-process) + MCP tool server (stdio) + firewall worker (stdio)
+#                  + anvil simulation forks + forge + tesseract + headless Chromium. Stdio children must share
+#                  their parent's container, so these are one service.
+#   rag            custom-contract generation, corpus, retrieval (Pinecone, with the user's own key)
+
+name: e2-wallet-agent
+
+# Versions shared by several images: set once here, passed to each Dockerfile as build args.
+x-versions: &versions
+  NODE_VERSION: "24.14.1"
+  PYTHON_VERSION: "3.12"
+  TORCH_VERSION: "2.15.0"
+  SOLC_VERSION: "0.8.28"
+
+services:
+  core:
+    build:
+      context: .
+      dockerfile: docker/core.Dockerfile
+      args: { <<: *versions, FOUNDRY_VERSION: v1.10.1 }
+      secrets: [hf_token]
+    image: e2/core:latest
+    env_file:
+      - path: docker/core.env
+      - path: docker/local.env
+        required: false
+    environment:
+      HTTP_ALLOWED_ORIGINS: ${PUBLIC_ORIGIN:-http://localhost:8080}
+      AUTH_SIWE_DOMAIN: ${PUBLIC_HOST:-localhost:8080}
+    volumes:
+      - data:/data
+      - secrets:/run/e2-secrets
+      - foundry-cache:/home/app/.svm
+    networks: [internal]
+    shm_size: 512mb # headless Chromium
+    restart: unless-stopped
+    stop_grace_period: 30s
+
+  rag:
+    build:
+      context: .
+      dockerfile: docker/rag.Dockerfile
+      args: { <<: *versions, OZ_VERSION: "5.7.0" }
+      secrets: [hf_token]
+    image: e2/rag:latest
+    env_file:
+      - path: docker/local.env
+        required: false
+    volumes:
+      - rag-data:/app/fsm-scg/rag/data
+      - secrets:/run/e2-secrets
+    networks: [internal]
+    restart: unless-stopped
+
+  web:
+    build:
+      context: .
+      dockerfile: docker/web.Dockerfile
+      args: { NODE_VERSION: "24.14.1" }
+    image: e2/web:latest
+    ports:
+      - "${WEB_PORT:-8080}:8080"
+    depends_on:
+      core: { condition: service_healthy }
+    networks: [internal]
+    restart: unless-stopped
+
+networks:
+  internal: {}
+
+volumes:
+  data: {}
+  secrets: {}
+  rag-data: {}
+  foundry-cache: {}
+
+secrets:
+  hf_token:
+    # Optional: only if a Hugging Face model ever becomes gated. Empty file = anonymous download.
+    file: ${HF_TOKEN_FILE:-./docker/hf_token.empty}

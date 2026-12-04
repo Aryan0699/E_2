@@ -5,6 +5,8 @@ Credentials are read only from the environment (optionally populated from a
 """
 from __future__ import annotations
 
+import contextvars
+
 import json
 import logging
 import os
@@ -34,7 +36,15 @@ class VectorStoreError(RuntimeError):
     pass
 
 
+# A key for the current job or index build only (the user's own, sent by core per request). Takes precedence over
+# the environment and is never written anywhere.
+PINECONE_KEY: "contextvars.ContextVar[str | None]" = contextvars.ContextVar("pinecone_key", default=None)
+
+
 def load_api_key() -> str:
+    override = PINECONE_KEY.get()
+    if override:
+        return override
     try:
         from dotenv import load_dotenv
         load_dotenv(ROOT / ".env", override=False)

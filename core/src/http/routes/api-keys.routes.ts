@@ -1,3 +1,4 @@
+import { ragIndexClientFromEnv, type RagIndexClient } from '../../contracts/rag.js';
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import { z } from 'zod';
 import type { Auth } from '../../auth.js';
@@ -54,7 +55,12 @@ const handle = (fn: (req: Request, res: Response) => Promise<void> | void) =>
     }
   };
 
-export function apiKeyRoutes(deps: { readonly auth: Auth; readonly apiKeys: ApiKeyStore; readonly freeTier?: FreeTier }): Router {
+export function apiKeyRoutes(deps: {
+  readonly auth: Auth; readonly apiKeys: ApiKeyStore; readonly freeTier?: FreeTier;
+  /** The contract service's retrieval index; built in the user's own Pinecone account when they save that key. */
+  readonly ragIndex?: RagIndexClient | null;
+}): Router {
+  const ragIndex = deps.ragIndex === undefined ? ragIndexClientFromEnv() : deps.ragIndex;
   const router = Router();
   const user = authenticate(deps.auth, ['user']);
   const unlocked = requirePolicyUnlock(deps.auth);
@@ -66,7 +72,28 @@ export function apiKeyRoutes(deps: { readonly auth: Auth; readonly apiKeys: ApiK
   }));
   router.put('/:kind', user, unlocked, validateBody(SetBody), handle(async (req, res) => {
     const body = req.body as z.infer<typeof SetBody>;
-    res.json(await deps.apiKeys.set(req.auth!.session.userId, kindOf(req), body));
+    const kind = kindOf(req);
+    const userId = req.auth!.session.userId;
+    const status = await deps.apiKeys.set(userId, kind, body);
+    // A new Pinecone key: (re)build the retrieval index in that account. Runs on the service in the background;
+    // the page polls GET /pinecone/index. A failure here never fails saving the key.
+    if (kind === 'pinecone' && ragIndex) {
+      try { await ragIndex.build(deps.apiKeys.reveal(userId, 'pinecone') ?? ''); } catch { /* status shows it */ }
+    }
+    res.json(status);
+  }));
+  router.get('/pinecone/index', user, handle(async (req, res) => {
+    if (!ragIndex) { res.json({ available: false }); return; }
+    let key: string | null = null;
+    try { key = deps.apiKeys.reveal(req.auth!.session.userId, 'pinecone'); } catch { key = null; }
+    try { res.json({ available: true, configured: !!key, ...(await ragIndex.status(key ?? undefined)) }); }
+    catch { res.json({ available: false, configured: !!key }); }
+  }));
+  router.post('/pinecone/index', user, handle(async (req, res) => {
+    const key = deps.apiKeys.reveal(req.auth!.session.userId, 'pinecone');
+    if (!key) throw new HttpError(409, 'PINECONE_KEY_MISSING', 'Add a Pinecone key first.');
+    if (!ragIndex) throw new HttpError(503, 'RAG_UNAVAILABLE', 'The contract service is not running.');
+    res.status(202).json(await ragIndex.build(key));
   }));
   router.delete('/:kind', user, unlocked, handle((req, res) => {
     deps.apiKeys.remove(req.auth!.session.userId, kindOf(req));

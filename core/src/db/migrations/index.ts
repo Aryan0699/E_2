@@ -1370,4 +1370,33 @@ export const APP_MIGRATIONS: readonly Migration[] = [
       `);
     },
   },
+  {
+    // Settings → API keys gains 'pinecone' (custom-contract retrieval index). SQLite cannot alter a CHECK, so the
+    // table is rebuilt with the same rows and columns (including 52's completion_api).
+    version: 53,
+    name: 'user_api_keys_pinecone',
+    up(db) {
+      db.exec(`
+        CREATE TABLE user_api_keys_next (
+          user_id         TEXT    NOT NULL,
+          kind            TEXT    NOT NULL CHECK (kind IN ('model', 'etherscan', 'coingecko', 'pinecone')),
+          enc_version     INTEGER NOT NULL,
+          kek_id          TEXT    NOT NULL,
+          sealed          TEXT    NOT NULL,
+          hint            TEXT    NOT NULL CHECK (length(hint) <= 4),
+          base_url        TEXT,
+          model           TEXT,
+          created_at      INTEGER NOT NULL,
+          updated_at      INTEGER NOT NULL,
+          completion_api  TEXT,
+          PRIMARY KEY (user_id, kind)
+        );
+        INSERT INTO user_api_keys_next (user_id, kind, enc_version, kek_id, sealed, hint, base_url, model, created_at, updated_at, completion_api)
+          SELECT user_id, kind, enc_version, kek_id, sealed, hint, base_url, model, created_at, updated_at, completion_api
+          FROM user_api_keys;
+        DROP TABLE user_api_keys;
+        ALTER TABLE user_api_keys_next RENAME TO user_api_keys;
+      `);
+    },
+  },
 ];

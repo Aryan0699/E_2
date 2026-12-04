@@ -117,7 +117,7 @@ export function TraceTimeline({ events, live }: { events: TraceEvent[]; live?: b
           const open = choice[section.key] ?? (section.status === "running" || section.status === "failed");
           const head = section.header ?? section.rows[0];
           return (
-            <li key={section.key} className={`trace-section ${section.status}`}>
+            <li key={section.key} className={`trace-section ${section.status}${section.key === "firewall" && section.rows.some((row) => row.event.kind === "attachment") ? " has-ocr" : ""}`}>
               <button
                 type="button"
                 className="trace-section-head"
@@ -139,7 +139,7 @@ export function TraceTimeline({ events, live }: { events: TraceEvent[]; live?: b
                   {section.rows.map((row) => {
                     const hasDetail = !!(row.event.input || row.event.output);
                     return (
-                      <li key={row.key} className={`trace-row ${row.status}`}>
+                      <li key={row.key} className={`trace-row ${row.status}${row.event.kind === "attachment" ? " ocr-step" : ""}`}>
                         <button type="button" className="trace-row-head" disabled={!hasDetail}
                           aria-expanded={hasDetail ? detail === row.key : undefined}
                           onClick={() => setDetail(detail === row.key ? undefined : row.key)}>

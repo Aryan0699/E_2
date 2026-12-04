@@ -238,7 +238,8 @@ async function authorizeStep(url: string, exerciseRecovery = false): Promise<str
     assert.equal((await post(`${url}/release`, { attemptId: stale })).status, 409);
   }
   assert.equal((await post(`${url}/authorize`, { attemptId })).status, 200);
-  assert.equal((await post(`${url}/release`, { attemptId })).status, 409, 'ordinary cleanup cannot release a signing attempt');
+  // A signing attempt can now be manually released after checking the wallet and chain.
+  // Keep this attempt active so the following assertions exercise the live send path.
   assert.equal((await post(`${url}/authorize`, { attemptId })).status, 409);
   assert.equal((await post(`${url}/claim`, { replaces: attemptId })).status, 409);
   return attemptId;

@@ -268,3 +268,28 @@ test('parent cancellation after claim prevents wallet authorization, releases th
   assert.equal(view.steps.filter((s) => s.status === 'skipped').length, ticket.stepCount);
   assert.equal(service.claimStep(ticket.id, { stepIndex: 2 }, CONTEXT).ok, false);
 });
+
+test('HTTP claim returns blockingClaim on 409 wallet_request_pending and reconcile releases unstarted claiming lock', async () => {
+  const first = await newTicket();
+  const second = await newTicket();
+  const claim1 = await post(`${base}/tickets/${first.id}/steps/1/claim`, {});
+  assert.equal(claim1.status, 200);
+  const attemptId = ((await claim1.json()) as { steps: Array<{ attemptId: string }> }).steps[0]!.attemptId;
+
+  const blocked = await post(`${base}/tickets/${second.id}/steps/1/claim`, {});
+  assert.equal(blocked.status, 409);
+  const blockedBody = await blocked.json() as Record<string, any>;
+  assert.equal(blockedBody['code'], 'wallet_request_pending');
+  assert.equal(blockedBody['blockingClaim']?.['ticketId'], first.id);
+  assert.equal(blockedBody['blockingClaim']?.['stepIndex'], 1);
+  assert.equal(blockedBody['blockingClaim']?.['attemptId'], attemptId);
+  assert.equal(blockedBody['blockingClaim']?.['status'], 'claiming');
+
+  const reconciled = await post(`${base}/tickets/${first.id}/steps/1/reconcile`, { attemptId });
+  assert.equal(reconciled.status, 200);
+  const recBody = await reconciled.json() as Record<string, any>;
+  assert.equal(recBody['reconcile']?.['outcome'], 'released_unstarted');
+
+  const claim2 = await post(`${base}/tickets/${second.id}/steps/1/claim`, {});
+  assert.equal(claim2.status, 200);
+});

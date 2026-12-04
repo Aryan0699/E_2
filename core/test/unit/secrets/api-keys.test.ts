@@ -137,3 +137,15 @@ test('checkWithProvider probes function-calling, falls back to alternative proto
     { code: 'KEY_REJECTED' },
   );
 });
+
+test('a Pinecone key is a kind of its own and rides along with the model credential (for contract jobs)', async () => {
+  const store = createApiKeyStore({ sealer, check: accept });
+  const user = 'pinecone-user';
+  await store.set(user, 'pinecone', { key: 'pcsk_abcdefgh1234' });
+  assert.equal(store.status(user).find((k) => k.kind === 'pinecone')?.configured, true);
+  assert.equal(store.modelCredential(user), null, 'no model key: no credential (the job could not run anyway)');
+  await store.set(user, 'model', { key: 'sk-test-12345678' });
+  assert.equal(store.modelCredential(user)?.pineconeKey, 'pcsk_abcdefgh1234');
+  store.remove(user, 'pinecone');
+  assert.equal(store.modelCredential(user)?.pineconeKey, undefined);
+});

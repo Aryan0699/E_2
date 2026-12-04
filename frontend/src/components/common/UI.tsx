@@ -59,14 +59,22 @@ export function Loading() {
 export function ErrorState({
   error,
   retry,
+  action,
 }: {
   error: string;
   retry?: () => void;
+  /** A fix the user can jump to, e.g. "Open API keys" when no model key is set up. */
+  action?: { label: string; onClick: () => void };
 }) {
   return (
     <div className="error-state" role="alert">
       <AlertCircle size={18} />
       <span>{error}</span>
+      {action && (
+        <button className="text-button" onClick={action.onClick}>
+          {action.label}
+        </button>
+      )}
       {retry && (
         <button className="text-button" onClick={retry}>
           Retry

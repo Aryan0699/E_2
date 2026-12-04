@@ -22,6 +22,7 @@ export interface ExecutionApi {
   claimStep(ticketId: string, stepIndex: number, replaces?: string): Promise<ApiResult>;
   authorizeWallet(ticketId: string, stepIndex: number, attemptId: string): Promise<ApiResult>;
   recoverStep(ticketId: string, stepIndex: number, attemptId: string, txHash: Hex): Promise<ApiResult>; // frontend method to post 
+  reconcileStep?(ticketId: string, stepIndex: number, attemptId: string, txHash?: Hex): Promise<ApiResult>;
   /** Releases a preflight claim or terminates an attempt after definitive wallet rejection. */
   releaseClaim(ticketId: string, stepIndex: number, attemptId: string, walletRejected?: boolean): Promise<ApiResult>;
   /** Reports the hash of step `stepIndex`. Answers at once (202); the result arrives as a ticket update. */
@@ -68,6 +69,8 @@ export function createExecutionApi(options: ExecutionApiOptions): ExecutionApi {
     authorizeWallet: (ticketId, stepIndex, attemptId) => call('POST', `${ticketPath(ticketId)}/steps/${stepIndex}/authorize`, { attemptId }),
     recoverStep: (ticketId, stepIndex, attemptId, txHash) =>
       call('POST', `${ticketPath(ticketId)}/steps/${stepIndex}/recover`, { attemptId, txHash }),
+    reconcileStep: (ticketId, stepIndex, attemptId, txHash) =>
+      call('POST', `${ticketPath(ticketId)}/steps/${stepIndex}/reconcile`, txHash ? { attemptId, txHash } : { attemptId }),
     releaseClaim: (ticketId, stepIndex, attemptId, walletRejected) => call('POST', `${ticketPath(ticketId)}/steps/${stepIndex}/release`, { attemptId, walletRejected }),
     submitStep: (ticketId, stepIndex, txHash, attemptId) => call('POST', `${ticketPath(ticketId)}/steps/${stepIndex}`, { txHash, attemptId }),
     reject: (ticketId, reasonCode) =>

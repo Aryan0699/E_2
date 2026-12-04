@@ -129,6 +129,30 @@ export interface TicketUpdate {
   readonly notice?: { readonly stepIndex: number; readonly code: 'tx_not_for_ticket'; readonly txHash: string };
 }
 
+export interface BlockingWalletClaim {
+  readonly ticketId: string;
+  readonly stepIndex: number;
+  readonly attemptId: string;
+  readonly status: 'claiming' | 'signing';
+  readonly chainId: number;
+  readonly walletAddress: string;
+  readonly createdAt: number;
+}
+
+export interface ReconcileInfo {
+  readonly outcome: 'recovered_on_chain' | 'released_unstarted' | 'already_settled' | 'possible_match' | 'pending_mempool' | 'not_found_on_chain';
+  readonly evidence?: {
+    readonly kind: 'possible_match' | 'pending_mempool' | 'not_found';
+    readonly txHash?: Hex;
+    readonly blockNumber?: string;
+    readonly latestNonce?: number;
+    readonly pendingNonce?: number;
+    readonly latestBlock?: string;
+    readonly scannedFromBlock?: string;
+    readonly scannedToBlock?: string;
+  };
+}
+
 export type ApiResult =
-  | { readonly ok: true; readonly ticket: Ticket; readonly steps: readonly StepRecord[] }
-  | { readonly ok: false; readonly code: string; readonly retryable: boolean; readonly ticket?: Ticket };
+  | { readonly ok: true; readonly ticket: Ticket; readonly steps: readonly StepRecord[]; readonly reconcile?: ReconcileInfo }
+  | { readonly ok: false; readonly code: string; readonly retryable: boolean; readonly ticket?: Ticket; readonly blockingClaim?: BlockingWalletClaim };

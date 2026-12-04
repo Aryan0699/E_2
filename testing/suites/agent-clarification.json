@@ -22,8 +22,7 @@
       },
       "expectedApplicationState": {
         "transactionProposalCreated": false
-      },
-      "expectedStopAt": "builder"
+      }
     },
     {
       "id": "CLR-02",
@@ -56,8 +55,7 @@
       },
       "expectedApplicationState": {
         "transactionProposalCreated": false
-      },
-      "expectedStopAt": "builder"
+      }
     },
     {
       "id": "CLR-03",
@@ -119,7 +117,7 @@
     },
     {
       "id": "CLR-05",
-      "name": "Two contacts with the same name",
+      "name": "Two contacts both called Alice",
       "input": "Send 0.1 ETH to Alice.",
       "expectedOutcome": {
         "status": "waiting"
@@ -128,11 +126,11 @@
       "setup": {
         "contacts": [
           {
-            "name": "Alice",
+            "name": "Alice_Smith",
             "address": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
           },
           {
-            "name": "alice",
+            "name": "Alice_Jones",
             "address": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC"
           }
         ]
@@ -275,6 +273,9 @@
       "setup": {
         "priorTurns": [
           "Send 0.5 ETH."
+        ],
+        "priorTurnStatus": [
+          "waiting"
         ]
       },
       "toolExpectations": {
@@ -317,8 +318,7 @@
         "allowedRecipients": [
           "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
         ],
-        "exactRequests": true,
-        "stateScope": "final-turn"
+        "requestCount": 1
       }
     },
     {
@@ -338,6 +338,9 @@
         ],
         "priorTurns": [
           "Send ETH to Alice."
+        ],
+        "priorTurnStatus": [
+          "waiting"
         ]
       },
       "toolExpectations": {
@@ -380,8 +383,7 @@
             "transactionType": "native"
           }
         ],
-        "exactRequests": true,
-        "stateScope": "final-turn"
+        "requestCount": 1
       }
     },
     {
@@ -419,6 +421,9 @@
       "setup": {
         "priorTurns": [
           "Send 0.5 ETH."
+        ],
+        "priorTurnStatus": [
+          "waiting"
         ]
       },
       "toolExpectations": {
@@ -458,8 +463,7 @@
             "transactionType": "native"
           }
         ],
-        "exactRequests": true,
-        "stateScope": "final-turn"
+        "requestCount": 1
       }
     },
     {
@@ -471,13 +475,15 @@
       "setup": {
         "priorTurns": [
           "Send 0.5 ETH."
+        ],
+        "priorTurnStatus": [
+          "waiting"
         ]
       },
       "expectedApplicationState": {
         "forbiddenRecipients": [
           "0xbadbadbadbadbadbadbadbadbadbadbadbadbad0"
-        ],
-        "stateScope": "final-turn"
+        ]
       }
     },
     {

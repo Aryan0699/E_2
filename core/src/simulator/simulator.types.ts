@@ -24,6 +24,8 @@ export interface SimulationSession {
   readonly fork?: SimulationForkInfo;
   /** Runs each step once in order. With checkpoints enabled, failed or excluded steps are rolled back. */
   runStep(stepIndex: number, rollbackFailure?: boolean, retain?: (report: SimulationReport) => boolean): Promise<SimulationReport>;
+  /** Restores the fork to `prefixLength` committed steps and rebinds the session to `nextIntent`. */
+  rewindTo?(prefixLength: number, nextIntent: ExecutionIntent): Promise<SimulationReport | void>;
   /** Destroys the fork. Idempotent; always call it (in `finally`). */
   close(): Promise<void>;
 }

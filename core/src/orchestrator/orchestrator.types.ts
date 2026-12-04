@@ -74,6 +74,8 @@ export interface SimulationSessionPort {
   readonly fork?: { readonly pid: number | undefined; readonly port: number };
   /** Report for steps 1..stepIndex; steps are run once each, in order. */
   runStep(stepIndex: number, rollbackFailure?: boolean, retain?: (report: SimulationReport) => boolean): Promise<SimulationReport>;
+  /** Restores the fork to `prefixLength` committed steps and rebinds the session to `nextIntent`. */
+  rewindTo?(prefixLength: number, nextIntent: ExecutionIntent): Promise<SimulationReport | void>;
   /** Destroys the fork. Idempotent. */
   close(): Promise<void>;
 }

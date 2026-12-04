@@ -21,7 +21,7 @@ import type { ExecutionErrorCode, ExecutionResponse, ExecutionService } from '..
  * POST bodies must be JSON (`content-type: application/json`), which a plain HTML form cannot send cross-site.
  */
 export interface ExecutionHttpOptions {
-  readonly service: Pick<ExecutionService, 'getTicket' | 'claimStep' | 'authorizeWallet' | 'submitStep' | 'recoverStep' | 'releaseClaim' | 'reject'>;
+  readonly service: Pick<ExecutionService, 'getTicket' | 'claimStep' | 'authorizeWallet' | 'submitStep' | 'recoverStep' | 'reconcileAttempt' | 'releaseClaim' | 'reject'>;
   /** The caller's trusted context from the host's session (cookie, bearer token…), or undefined to refuse. */
   readonly authenticate: (request: IncomingMessage) => Promise<HostContext | undefined> | HostContext | undefined;
   /** Path prefix, e.g. "/api/execution". Default "". */
@@ -56,7 +56,7 @@ export const STATUS_BY_CODE: Readonly<Record<ExecutionErrorCode, number>> = {
   wallet_request_pending: 409,
 };
 
-const ROUTE = /^\/tickets\/([A-Za-z0-9._:-]{1,128})(?:\/(reject|steps\/([1-9][0-9]*)(?:\/(claim|authorize|release|recover))?))?$/;
+const ROUTE = /^\/tickets\/([A-Za-z0-9._:-]{1,128})(?:\/(reject|steps\/([1-9][0-9]*)(?:\/(claim|authorize|release|recover|reconcile))?))?$/;
 
 class HttpError extends Error {
   constructor(readonly status: number, readonly code: string) {
@@ -132,6 +132,12 @@ export function createExecutionRequestHandler(options: ExecutionHttpOptions): Ex
         return reply(response, await options.service.recoverStep(ticketId, {
           stepIndex: Number(step), attemptId: body['attemptId'] as string, txHash: body['txHash'] as string,
         }, context), 200);
+      case 'reconcile':
+        return reply(response, await options.service.reconcileAttempt(ticketId, {
+          stepIndex: Number(step),
+          attemptId: body['attemptId'] as string,
+          ...(typeof body['txHash'] === 'string' ? { txHash: body['txHash'] } : {}),
+        }, context), 200);
       case 'release':
         return reply(response, options.service.releaseClaim(ticketId, {
           stepIndex: Number(step), attemptId: body['attemptId'] as string, walletRejected: body['walletRejected'] === true,
@@ -156,7 +162,12 @@ export function createExecutionRequestHandler(options: ExecutionHttpOptions): Ex
 
   function reply(response: ServerResponse, result: ExecutionResponse, okStatus: number): void {
     if (result.ok) {
-      sendJson(response, okStatus, { ok: true, ticket: result.ticket, steps: result.steps });
+      sendJson(response, okStatus, {
+        ok: true,
+        ticket: result.ticket,
+        steps: result.steps,
+        ...(result.reconcile ? { reconcile: result.reconcile } : {}),
+      });
       return;
     }
     sendJson(response, STATUS_BY_CODE[result.code] ?? 400, {
@@ -164,6 +175,7 @@ export function createExecutionRequestHandler(options: ExecutionHttpOptions): Ex
       code: result.code,
       retryable: result.retryable,
       ...(result.ticket ? { ticket: result.ticket } : {}),
+      ...(result.blockingClaim ? { blockingClaim: result.blockingClaim } : {}),
     });
   }
 

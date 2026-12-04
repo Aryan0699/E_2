@@ -47,8 +47,8 @@ type SessionState = 'open' | 'stopped' | 'broken' | 'closed';
  * roll back excluded steps after capturing their facts, before the next step starts.
  */
 export class EoaSimulationSession {
-  readonly #intent: ExecutionIntent;
-  readonly #intentHash: IntentHash;
+  #intent: ExecutionIntent;
+  #intentHash: IntentHash;
   readonly #sessionId: string;
   readonly #dependencies: EoaSessionDependencies;
   readonly #initial: ObservedAccountState;
@@ -56,6 +56,7 @@ export class EoaSimulationSession {
   readonly #simulationIdFactory: () => string;
   readonly #now: () => number;
   readonly #results: EoaStepExecution[] = [];
+  readonly #checkpoints: `0x${string}`[] = [];
   readonly #rolledBackSteps = new Set<number>();
   #state: SessionState = 'open';
   #running = false;
@@ -65,6 +66,7 @@ export class EoaSimulationSession {
     dependencies: EoaSessionDependencies,
     initial: ObservedAccountState,
     baseFeePerGas: bigint,
+    rootCheckpoint: `0x${string}` | undefined,
     options: EoaSessionOptions,
   ) {
     this.#intent = intent;
@@ -73,6 +75,7 @@ export class EoaSimulationSession {
     this.#dependencies = dependencies;
     this.#initial = initial;
     this.#baseFeePerGas = baseFeePerGas;
+    if (rootCheckpoint !== undefined) this.#checkpoints[0] = rootCheckpoint;
     this.#simulationIdFactory = options.simulationIdFactory ?? (() => `sim-${randomUUID()}`);
     this.#now = options.now ?? (() => performance.now());
   }
@@ -94,7 +97,8 @@ export class EoaSimulationSession {
     await validateRpcChain(dependencies.chainClient, intent.chainId);
     const initial = await dependencies.stateReader.read(intent, { stage: 'before_state' });
     const baseFeePerGas = await readBaseFee(dependencies.chainClient, initial.blockNumber);
-    return new EoaSimulationSession(intent, dependencies, initial, baseFeePerGas, options);
+    const rootCheckpoint = await dependencies.checkpoint?.snapshot();
+    return new EoaSimulationSession(intent, dependencies, initial, baseFeePerGas, rootCheckpoint, options);
   }
 
   get stepCount(): number {
@@ -165,12 +169,104 @@ export class EoaSimulationSession {
       if (snapshot && checkpoint && (failed || retain?.(report) === false)) {
         await checkpoint.revert(snapshot);
         this.#rolledBackSteps.add(stepIndex);
-      } else if (failed && this.#state === 'open') this.#state = 'stopped';
+      } else if (failed && this.#state === 'open') {
+        this.#state = 'stopped';
+      } else if (!failed && !snapshot && this.#dependencies.checkpoint) {
+        this.#checkpoints[stepIndex] = await this.#dependencies.checkpoint.snapshot();
+      }
       return report;
     } catch (error) {
       // The fork may hold a half-run step; nothing more can be trusted on it.
       if (this.#state === 'open' || this.#state === 'stopped') this.#state = 'broken';
       throw error;
+    } finally {
+      this.#running = false;
+    }
+  }
+
+  /**
+   * Restores the fork to `prefixLength` committed steps, invalidates descendant checkpoints,
+   * recreates the consumed checkpoint at `prefixLength`, and rebinds the session to `nextIntent`.
+   * When `prefixLength === nextIntent.steps.length`, returns the rebuilt report for the final prefix.
+   */
+  async rewindTo(prefixLength: number, nextIntent: ExecutionIntent): Promise<SimulationReport | void> {
+    if (this.#running) {
+      throw new SimulatorError('SESSION_INVALID', 'validation', 'A step is already running in this session.');
+    }
+    if (this.#state === 'closed') {
+      throw new SimulatorError('SESSION_INVALID', 'validation', 'The simulation session is closed.');
+    }
+    if (this.#state === 'broken') {
+      throw new SimulatorError('SESSION_INVALID', 'validation', 'The simulation session failed and cannot continue.');
+    }
+    if (!Number.isInteger(prefixLength) || prefixLength < 0 || prefixLength > this.#results.length) {
+      throw new SimulatorError('SESSION_INVALID', 'validation', 'Invalid prefix length for session rewind.');
+    }
+    const parsedNext = parseIntentForSimulation(nextIntent);
+    if (
+      parsedNext.requestId !== this.#intent.requestId
+      || parsedNext.chainId !== this.#intent.chainId
+      || parsedNext.account.type !== this.#intent.account.type
+      || parsedNext.account.address.toLowerCase() !== this.#intent.account.address.toLowerCase()
+      || prefixLength > parsedNext.steps.length
+    ) {
+      throw new SimulatorError('INVALID_INTENT', 'validation', 'The revised intent does not match the open simulation session.');
+    }
+    const checkpoint = this.#dependencies.checkpoint;
+    const targetSnapshot = this.#checkpoints[prefixLength];
+    if (!checkpoint || !targetSnapshot) {
+      this.#state = 'broken';
+      throw new SimulatorError('RESTORE_FAILED', 'restore', 'No valid checkpoint exists for the requested prefix.');
+    }
+
+    this.#running = true;
+    const started = this.#now();
+    try {
+      await checkpoint.revert(targetSnapshot);
+      this.#checkpoints.length = prefixLength;
+      this.#checkpoints[prefixLength] = await checkpoint.snapshot();
+      this.#results.length = prefixLength;
+      for (const idx of this.#rolledBackSteps) {
+        if (idx > prefixLength) this.#rolledBackSteps.delete(idx);
+      }
+      this.#intent = parsedNext;
+      this.#intentHash = hashExecutionIntent(parsedNext);
+      this.#state = 'open';
+
+      if (prefixLength === parsedNext.steps.length && prefixLength > 0) {
+        const execution = { steps: [...this.#results] };
+        const extraTokens = discoverUnnamedTokens(parsedNext, execution);
+        const tokenOptions = extraTokens.length === 0 ? {} : { extraTokens };
+        const before = await this.#dependencies.stateReader.read(parsedNext, {
+          blockNumber: this.#initial.blockNumber,
+          stage: 'before_state',
+          ...tokenOptions,
+        });
+        const after = await this.#dependencies.stateReader.read(parsedNext, {
+          stage: 'after_state',
+          ...tokenOptions,
+        });
+        const intentChecks = await this.#dependencies.intentProbe?.(parsedNext);
+        return buildEoaSimulationReport({
+          simulationId: this.#simulationIdFactory(),
+          sessionId: this.#sessionId,
+          intent: parsedNext,
+          intentHash: this.#intentHash,
+          baseFeePerGas: this.#baseFeePerGas,
+          before,
+          after,
+          execution,
+          rolledBackSteps: this.#rolledBackSteps,
+          stateRestored: true,
+          durationMs: Math.max(0, Math.round(this.#now() - started)),
+          ...(intentChecks ? { intentChecks } : {}),
+        });
+      }
+      return undefined;
+    } catch (error) {
+      this.#state = 'broken';
+      if (error instanceof SimulatorError) throw error;
+      throw new SimulatorError('RESTORE_FAILED', 'restore', 'Could not restore the simulation checkpoint.', { cause: error });
     } finally {
       this.#running = false;
     }
