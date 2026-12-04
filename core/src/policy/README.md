@@ -55,6 +55,15 @@ single check caused the result.
 | Rolling 30-day spending across all user wallets | `25` |
 | Monthly ≥ daily configuration for one wallet | `26` |
 | Monthly ≥ daily configuration across all wallets | `27` |
+| Monthly ≥ wallet prompt configuration | `28` |
+| Monthly ≥ wallet transaction configuration | `29` |
+| Monthly across wallets ≥ wallet daily configuration | `30` |
+| Monthly across wallets ≥ wallet prompt configuration | `31` |
+| Monthly across wallets ≥ wallet transaction configuration | `32` |
+| Daily across wallets ≥ wallet daily configuration | `33` |
+| Daily across wallets ≥ wallet prompt configuration | `34` |
+| Daily across wallets ≥ wallet transaction configuration | `35` |
+| Monthly across wallets ≥ wallet monthly configuration | `36` |
 
 Unavailable history uses the corresponding spending policy ID. IDs `18`–`20`
 cover batch evaluation failure, invalid configuration format, and the disabled
@@ -284,8 +293,13 @@ returns `{ success: false, reason: 'CODE: explanation' }` on the first violation
    and its per-transaction limit (policy ID `29`) when matching limits are configured.
 7. The across-wallet monthly limit must be at least each wallet's matching daily
    (policy ID `30`), per-prompt (policy ID `31`), and per-transaction limit
-   (policy ID `32`). Both policy PUT routes check these relationships against all
-   saved wallets for the authenticated user before committing an update.
+   (policy ID `32`).
+8. The across-wallet daily limit must be at least each wallet's matching daily
+   (policy ID `33`), per-prompt (policy ID `34`), and per-transaction limit
+   (policy ID `35`).
+9. The across-wallet monthly limit must be at least each wallet's matching
+   monthly limit (policy ID `36`). Both policy PUT routes check these relationships
+   against all saved wallets for the authenticated user before committing an update.
 
 Equal caps pass. A missing cap is not treated as zero. Token addresses match
 case-insensitively. The HTTP policy service calls these validators on the merged
