@@ -60,7 +60,7 @@ const EnvSchema = z.object({
 
   EXECUTOR_MAX_TURNS: z.coerce.number().int().min(1).max(50).default(6),
   // Hard cap on model tokens (input + output) spent by one chat turn; the run is aborted once exceeded.
-  MODEL_MAX_TOKENS_PER_TURN: z.coerce.number().int().min(1000).default(100_000),
+  MODEL_MAX_TOKENS_PER_TURN: z.coerce.number().int().min(1000).default(100_0000),
   PLANNER_MAX_STEPS: z.coerce.number().int().min(1).max(20).default(6),
   // Planned runtime: the planner call's own token cap, and the whole workflow's cap (planner + every stage + reviews).
   PLANNER_MAX_TOKENS: z.coerce.number().int().min(1000).default(20_000),

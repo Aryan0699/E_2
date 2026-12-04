@@ -320,6 +320,17 @@ cd E_2
 
 Each package has its own `.env.example`. Copy it to `.env` and fill it in, and never commit `.env` files.
 
+Keep host development and Docker configuration separate:
+
+| Run mode | Configuration | Storage |
+|---|---|---|
+| Local (`core/npm run http:planned` or `http:minimal`) | `core/.env`; frontend uses `frontend/.env` | Local `core/data/` databases and OS keyring by default |
+| Docker (`docker compose up -d --build`) | `docker/core.env`, with optional overrides in `docker/local.env` | Docker data and secrets volumes |
+
+Docker excludes package `.env` files from its images. Do not copy `docker/core.env` over `core/.env`: container paths such as `/run/e2-secrets`, `/app/input_firewall`, and the hostname `rag` are specific to Docker. Local development uses `DB_KEY_BACKEND=os-keyring`, `AUTOPAY_MASTER_KEY_BACKEND=os-keyring`, a local firewall Python executable, and `RAG_SERVICE_URL=http://127.0.0.1:8765`. On Linux the firewall executable is `input_firewall/.venv/bin/python`; set `SIMULATOR_ANVIL_BIN` to the absolute path of your installed Foundry Anvil.
+
+Keep existing encrypted databases with their original keys and keyring service names. Switching run modes does not migrate databases or saved API keys. The two frontends use different origins: local Vite uses `http://localhost:5173`, while Docker uses `http://localhost:8080` by default.
+
 ```bash
 cp agents/openai-sdk/.env.example agents/openai-sdk/.env
 cp core/.env.example core/.env
