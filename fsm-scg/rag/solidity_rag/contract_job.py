@@ -179,14 +179,10 @@ def run_job(job: dict, retriever, generator: dict, workdir: Path, on_stage: Call
 
     def llm_json(messages: list[dict]) -> dict:
         calls["n"] += 1
-        raw, error = _chat_json(messages, generator)
+        raw, _error = _chat_json(messages, generator)
         if raw is None:
-            # Keep the provider's reason in the service log and the job folder; the client only gets the generic message.
-            print(f"[contract_job] provider_error model={generator.get('model')!r}: {error}", flush=True)
-            try:
-                (workdir / "provider_error.txt").write_text(f"model={generator.get('model')}\n{error}\n", encoding="utf-8")
-            except OSError:
-                pass
+            # Provider messages and model names may contain private data.
+            print("[contract_job] provider_error", flush=True)
             raise StageFailed("generate", "provider_error", "The generator LLM is unavailable.")
         return _parse_json(raw)
 

@@ -12,13 +12,17 @@ A contract that compiles but lost declarations or checks is never counted as a s
 import re
 import subprocess
 import tempfile
-import os
+import sys
 from pathlib import Path
 from typing import Any, Callable
 
-from .util import ROOT
+from .util import ROOT, tool_path
 
-SOLC = Path(os.environ["RAG_SOLC_BIN"]) if os.environ.get("RAG_SOLC_BIN") else ROOT / "tools" / "solc-0.8.28" / "solc.exe"
+_EXE = ".exe" if sys.platform == "win32" else ""
+SOLC = tool_path("RAG_SOLC_BIN", "solc", (
+    ROOT / "tools" / "solc-0.8.28" / f"solc{_EXE}",
+    ROOT / "tools" / f"solc{_EXE}",
+))
 PRAGMA = re.compile(r"pragma\s+solidity\s+[^;]*;")
 _DECL = re.compile(r"\b(contract|interface|library|function|modifier|event|error|struct|enum)\s+([A-Za-z_]\w*)")
 _CHECK = re.compile(r"\brequire\s*\(|\brevert\b|\bassert\s*\(")
@@ -187,7 +191,11 @@ def compile_and_repair(source: str, requirements: list[str], repair: Callable[[s
             "autofixed": fixed != source, "log": log}
 
 
-SLITHER = Path(os.environ["RAG_SLITHER_BIN"]) if os.environ.get("RAG_SLITHER_BIN") else ROOT / "tools" / "slither-env" / "Scripts" / "slither.exe"
+_BIN = "Scripts" if sys.platform == "win32" else "bin"
+SLITHER = tool_path("RAG_SLITHER_BIN", "slither", (
+    ROOT / "tools" / "slither-env" / _BIN / f"slither{_EXE}",
+    Path(sys.executable).parent / f"slither{_EXE}",
+))
 
 
 def high_findings(source: str, slither: Path = SLITHER, solc: Path = SOLC) -> list[dict[str, str]] | None:

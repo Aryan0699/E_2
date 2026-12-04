@@ -1,6 +1,6 @@
 """Local custom-contract job service for core (standard library HTTP only).
 
-    uv run python service.py            (or n)
+    uv run python service.py
 
 Env: RAG_SERVICE_TOKEN (required), RAG_SERVICE_HOST (loopback only, default 127.0.0.1; any address only with
 RAG_SERVICE_ALLOW_NETWORK=1, e.g. inside a private Docker network), RAG_SERVICE_PORT (8765),
@@ -24,7 +24,6 @@ import queue
 import re
 import threading
 import tempfile
-import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -170,7 +169,6 @@ def start_index_build(pinecone_key: str) -> str:
             print("[rag] index ready", flush=True)
         except Exception as error:  # never echo the key
             print(f"[rag] index build failed: {type(error).__name__}", flush=True)
-            traceback.print_exc()
             with INDEX_LOCK:
                 INDEX_STATE.update(status="failed", error=type(error).__name__)
 
@@ -196,7 +194,7 @@ def retriever_for(pinecone_key: str | None):
         try:
             RETRIEVERS[fp] = Retriever(ROOT / "configs" / "retrieval.yaml")
         except Exception:
-            traceback.print_exc()
+            print("[rag] retrieval initialization failed", flush=True)
             return None
         finally:
             PINECONE_KEY.reset(token)
@@ -215,7 +213,7 @@ class _KeyedRetriever:
         try:
             return self.inner.retrieve(*args, **kwargs)
         except Exception:
-            traceback.print_exc()
+            print("[rag] retrieval query failed", flush=True)
             return {"chunks": []}
         finally:
             PINECONE_KEY.reset(token)

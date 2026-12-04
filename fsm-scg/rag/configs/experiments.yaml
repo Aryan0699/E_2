@@ -21,9 +21,3 @@ generator:
   original_request_token_budget: 800
   approved_spec_token_budget: 7000
   evidence_token_budget: 6000
-experiments:
-  E1: {mode: dense, top_k: 5}
-  E2: {mode: hybrid, top_k: 5}
-  # Phase 1: same hybrid retrieval, k=8 (silver R@8 0.44 vs R@5 0.30; P@8 0.57 vs 0.61) on the cleaned + extended corpus.
-  # hybrid_multi (per-section queries) measured worse (nDCG@8 0.44 vs 0.54) and is kept available but unused.
-  E3: {mode: hybrid, top_k: 8}

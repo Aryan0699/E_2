@@ -1,5 +1,7 @@
 import hashlib
 import json
+import os
+import shutil
 from pathlib import Path
 from typing import Any
 
@@ -27,8 +29,12 @@ def write_json(path: str | Path, value: Any) -> None:
     path.write_text(json.dumps(value, indent=2, ensure_ascii=False, default=str), encoding="utf-8")
 
 
-def load_env() -> None:
-    from dotenv import load_dotenv
-
-    load_dotenv(ROOT / ".env", override=False)
-    load_dotenv(ROOT.parent.parent / "core" / ".env", override=False)
+def tool_path(env_name: str, command: str, candidates: tuple[Path, ...]) -> Path:
+    """Prefer an explicit override, then a bundled executable, then PATH."""
+    override = os.environ.get(env_name, "").strip()
+    if override:
+        return Path(shutil.which(override) or override).expanduser()
+    for candidate in candidates:
+        if candidate.is_file() and os.access(candidate, os.X_OK):
+            return candidate
+    return Path(shutil.which(command) or candidates[0])

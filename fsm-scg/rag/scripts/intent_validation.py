@@ -2,7 +2,7 @@
 
 For every intent query in the CSV, the run's final contracts (one per case) are ranked by how well
 they match the query; the test passes when the expected case's contract ranks first.
-Only the project's embedding model (Qwen3-Embedding) and BM25 are used -- no LLM, no API calls.
+Only the configured embedding model and BM25 are used; no generation LLM calls.
 
 Final code = result.contracts[*].source_code in raw_model_outputs.jsonl, which run_experiment /
 reprocess_run overwrite with the post-autofix / compile-repair / Slither-repair version. It is

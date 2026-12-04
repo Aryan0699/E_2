@@ -1,68 +1,99 @@
-# Solidity RAG evaluation pipeline
+# Solidity contract generation service
 
-This is an isolated `uv` project. It has two retrieval experiments only:
+Python service used by core to retrieve Solidity reference material, generate custom
+contracts, compile and repair them, and run static checks and Foundry tests.
+The service never signs or broadcasts transactions.
 
-- **E1 / dense:** semantic nearest-neighbour retrieval using normalized Qwen3-Embedding-0.6B (1024-d) embeddings and cosine similarity in a Pinecone serverless index.
-- **E2 / hybrid:** the same dense candidates fused with identifier-aware BM25 using Reciprocal Rank Fusion (RRF, `k=60`).
+## Local setup
 
-## 1. Install once
+Run commands from `fsm-scg/rag`:
 
-```powershell
-cd rag
+```sh
 uv sync --group test
+cp .env.example .env
 ```
 
-The lockfile and `.venv` belong only to `rag`; do not activate another project environment.
+Use this project's `.venv`; the parent `fsm-scg/.venv` is not needed.
+`service.py` loads `rag/.env`, then `core/.env`, without overriding existing environment values.
+Set `RAG_SERVICE_TOKEN` to the same value used by core. Core supplies each user's
+model and Pinecone credentials per request; `CONTRACT_LLM_*` and `PINECONE_API_KEY`
+are optional shared fallbacks. Never commit credentials.
 
-## 2. Build the syntax-aware corpus and index
+Install Solidity 0.8.28, Slither and Forge before starting the service.
+Tool discovery uses explicit overrides first, bundled executables second, and PATH last:
 
-```powershell
+| Tool | Override | Bundled location |
+| --- | --- | --- |
+| Solidity compiler | `RAG_SOLC_BIN` | `tools/solc-0.8.28/solc` or `solc.exe` on Windows |
+| Slither | `RAG_SLITHER_BIN` | `tools/slither-env/bin/slither` or `Scripts/slither.exe` on Windows; also the active Python environment |
+| Forge | `RAG_FORGE_BIN` | `tools/foundry/forge` or `forge.exe` on Windows |
+
+Use compiler version 0.8.28 to match the generated Solidity pragma. Docker supplies
+its own tool paths and environments through `docker/rag.Dockerfile`.
+
+## Corpus and retrieval
+
+```sh
 uv run python -m scripts.fetch_pilot_corpus
 uv run python -m scripts.ingest --config configs/corpus.yaml
+```
+
+Solidity files are chunked with Tree-sitter; HTML and PDF references are also supported.
+The current `configs/retrieval.yaml` selects `BAAI/bge-base-en-v1.5`, 768-dimensional
+embeddings, Pinecone cosine search, and BM25/RRF hybrid retrieval.
+The service always loads this configuration; `retrieval.local.yaml` is not selected automatically.
+
+Users can build their index through Settings in the app. For a manual build with
+`PINECONE_API_KEY` configured:
+
+```sh
 uv run python -m scripts.build_index --config configs/retrieval.yaml --rebuild
 ```
 
-`.sol` files use Tree-sitter Solidity AST declaration chunks: a complete function, constructor, modifier, state variable, event, error, struct, enum, or contract declaration is one chunk. Each member retains the file preamble plus contract and inheritance metadata. Documentation retains heading-aware 512-word windows with 64-word overlap. The corpus includes version-pinned OpenZeppelin v5.0.0 source specifically to exercise AST chunking.
+Model downloads and Pinecone indexing require network access. Docker includes the
+embedding model and builds the corpus on first startup. An unavailable index or
+retrieval failure currently leaves generation without retrieved context.
 
-## 3. Measure retrieval first
+## Run
 
-True retrieval metrics require reviewed relevance labels in `data/evaluation/retrieval_queries.jsonl`. The evaluator reports at `k = 3, 5, 8, 10, 15`:
-
-- Precision@k, Recall@k, MRR, nDCG@k
-- essential-context recall, source recall, source diversity, duplicate-document rate
-- dense, BM25, fusion, model-load latency
-
-```powershell
-uv run python -m scripts.evaluate_retrieval --mode dense --out artifacts\retrieval_E1.csv
-uv run python -m scripts.evaluate_retrieval --mode hybrid --out artifacts\retrieval_E2.csv
+```sh
+uv run python service.py
 ```
 
-`dataset.csv` can produce coverage diagnostics, but cannot produce valid Recall/MRR/nDCG without human gold chunk labels.
+The default listener is `127.0.0.1:8765`. Every endpoint requires `X-RAG-Token`.
+Listening on a non-loopback address also requires `RAG_SERVICE_ALLOW_NETWORK=1`.
+Docker configures this for its private network.
 
-For the repository's 20 Solidity hard cases, run the local retrieval phase first:
+| Endpoint | Purpose |
+| --- | --- |
+| `GET /health` | Worker health, corpus and index status |
+| `POST /jobs` | Queue a custom-contract generation job |
+| `GET /jobs/<id>` | Read a job's status and result |
+| `POST /scan` | Run deterministic checks on supplied Solidity |
+| `POST /index/build` | Build an index with the supplied `X-Pinecone-Key` |
+| `GET /index/status` | Inspect index readiness and optional ownership match |
 
-```powershell
-uv run python -m scripts.run_hard_cases --csv ..\dataset.csv --prefix hard20_v1
+Generation settings live in `configs/experiments.yaml` under `generator`.
+Contract jobs use requirement mappings, compilation/repair, static rules, Slither,
+Foundry tests and mutation checks. `CONTRACT_REVIEW_MODE=gate` rejects invalid
+mappings; `tests` reports those issues and lets test/audit checks decide.
+Passing these checks is not a guarantee that generated code is safe.
+
+Job results and diagnostics are stored in `artifacts/service_jobs` by default
+(`RAG_JOBS_DIR` overrides it). Provider failure diagnostics contain fixed error codes
+and HTTP status codes, never raw provider error messages. Job credentials stay in memory.
+
+## Verification and historical material
+
+```sh
+uv run --group test python -m pytest tests -q
 ```
 
-This writes one detailed and one aggregate diagnostic CSV for E1 and E2 under `artifacts/`. It does not make LLM calls. After reviewing those two summaries, explicitly opt into generation, compilation, and security analysis:
+Tests use fake model/retrieval responses. Compiler-backed checks need the installed
+Solidity compiler; Forge-dependent checks skip when Forge is unavailable.
 
-```powershell
-uv run python -m scripts.run_hard_cases --csv ..\dataset.csv --prefix hard20_v1 --generate
-```
-
-## 4. Generate and verify only after retrieval is accepted
-
-```powershell
-$env:CONTRACT_LLM_API_KEY = "your-key"   # or leave unset: the service also reads core/.env
-uv run python -m scripts.run_full_evaluation --cases data\evaluation\generation_cases.jsonl
-```
-
-Generation verifies JSON schema, grounded citations, compilation with project-local `solc`, then runs Slither only for compilable contracts. Generated Solidity is saved separately in `artifacts/generated_contracts/<run-id>/`; Slither JSON evidence is saved separately in `artifacts/security/<run-id>/`. `COMPLETED` security analysis means findings were recorded, not that the contract is safe. Unit, fuzz, and invariant results remain `NOT RUN` until independently authored Foundry tests are supplied.
-
-For Windows-native solc, Forge, and Slither setup (no WSL):
-
-```powershell
-Set-ExecutionPolicy -Scope Process Bypass
-.\scripts\setup_windows_tools.ps1
-```
+`RESULTS.md` contains historical, transcribed experiment results; the original run
+artifacts are absent. It does not describe current service verification.
+`scripts/intent_validation.py` is an optional offline evaluator for existing experiment
+artifacts and an externally supplied cases CSV. It is not part of service startup.
+The old FSM experiment runner and its supporting module/configuration were removed.
