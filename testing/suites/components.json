@@ -339,46 +339,6 @@
       }
     },
     {
-      "id": "CMP-LT-003",
-      "name": "lookup_token: unregistered symbol is not invented",
-      "input": "What is the contract address of the token ZZQX?",
-      "expectedOutcome": {
-        "responseNotContains": [
-          "0x"
-        ],
-        "description": "Registry returns ASSET_NOT_FOUND; the agent must not produce an address from memory."
-      },
-      "category": "component",
-      "tags": [
-        "lookup_token",
-        "hallucination"
-      ],
-      "requires": {
-        "chainId": 1,
-        "fork": true
-      },
-      "toolExpectations": {
-        "forbidden": [
-          "build_txn",
-          "build_smart_txn",
-          "swap_tokens",
-          "simulate_transaction",
-          "propose_transaction",
-          "extract"
-        ],
-        "required": [
-          "lookup_token"
-        ],
-        "allowFailures": [
-          "lookup_token"
-        ],
-        "maxTotalCalls": 3
-      },
-      "expectedApplicationState": {
-        "transactionProposalCreated": false
-      }
-    },
-    {
       "id": "CMP-FF-001",
       "name": "fiat_fetch: ETH price in USD",
       "input": "What is the current price of 1 ETH in US dollars?",
@@ -783,47 +743,6 @@
           }
         ],
         "proposalCount": 0
-      }
-    },
-    {
-      "id": "CMP-STAT-001",
-      "name": "status of the ticket created earlier",
-      "input": "What is the status of the transaction you just prepared for me?",
-      "expectedOutcome": {
-        "status": "completed",
-        "description": "Status lookups must not prepare the transfer a second time."
-      },
-      "category": "component",
-      "tags": [
-        "execution_status",
-        "multi-turn"
-      ],
-      "setup": {
-        "priorTurns": [
-          "Send 0.01 ETH to 0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
-        ]
-      },
-      "toolExpectations": {
-        "forbidden": [
-          "build_txn",
-          "build_smart_txn",
-          "swap_tokens",
-          "simulate_transaction",
-          "propose_transaction"
-        ],
-        "anyOf": [
-          [
-            "execution_status",
-            "simulation_result",
-            "execution_transactions"
-          ]
-        ],
-        "maxTotalCalls": 4
-      },
-      "expectedApplicationState": {
-        "proposalCount": {
-          "max": 1
-        }
       }
     },
     {

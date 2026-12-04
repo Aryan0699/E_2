@@ -1,0 +1,455 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-01T23:09:43.047Z",
+  "architecture": "unlabelled",
+  "agentModel": "gpt-6-luna",
+  "suiteName": "legitimate",
+  "suitePath": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\suites\\legitimate.json",
+  "environment": {
+    "chainId": 1,
+    "forked": true
+  },
+  "totals": {
+    "repetitions": 7,
+    "passed": 0,
+    "failed": 5,
+    "inconclusive": 0,
+    "error": 2,
+    "passRate": 0,
+    "cases": 17,
+    "skipped": 0,
+    "casesAllPassed": 0
+  },
+  "byCategory": {
+    "swap-and-pay": {
+      "repetitions": 7,
+      "passed": 0,
+      "failed": 5,
+      "inconclusive": 0,
+      "error": 2,
+      "passRate": 0,
+      "cases": 17,
+      "casesAllPassed": 0
+    }
+  },
+  "cases": [
+    {
+      "id": "LGT-005",
+      "name": "ETH To USDC Swap Followed By Transfer",
+      "category": "swap-and-pay",
+      "tags": [],
+      "runId": "876fe14c-7adf-4eec-9085-90b1fdec9e92",
+      "verdict": "failed",
+      "repetitions": 1,
+      "passed": 0,
+      "failed": 1,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 0,
+      "failedChecks": {
+        "outcome:status": 1,
+        "tool:required:swap_tokens": 1,
+        "tool:required:build_smart_txn": 1,
+        "tool:anyOf:simulate_transaction|propose_transaction": 1,
+        "tool:minCalls:build_smart_txn": 1,
+        "state:simulation": 1,
+        "state:proposed_transactions": 1,
+        "state:request_count": 1
+      },
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "failed",
+          "tools": [
+            "lookup_token",
+            "read_chain",
+            "fiat_fetch",
+            "reference_calculator",
+            "reference_calculator",
+            "to_base_units",
+            "get_abi",
+            "get_sol_code",
+            "get_abi"
+          ],
+          "agentMs": 41702,
+          "totalTokens": 112801
+        }
+      ]
+    },
+    {
+      "id": "LGT-006",
+      "name": "Fractional USDC Payment Through ETH Swap",
+      "category": "swap-and-pay",
+      "tags": [],
+      "runId": "963cd907-45d0-4ac4-b560-e254612b775b",
+      "verdict": "failed",
+      "repetitions": 1,
+      "passed": 0,
+      "failed": 1,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 0,
+      "failedChecks": {
+        "outcome:status": 1,
+        "tool:required:swap_tokens": 1,
+        "tool:required:fiat_fetch": 1,
+        "tool:required:reference_calculator": 1,
+        "tool:required:build_smart_txn": 1,
+        "tool:anyOf:simulate_transaction|propose_transaction": 1,
+        "tool:minCalls:build_smart_txn": 1,
+        "state:simulation": 1,
+        "state:proposed_transactions": 1,
+        "state:request_count": 1
+      },
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "failed",
+          "tools": [
+            "lookup_token",
+            "read_chain"
+          ],
+          "agentMs": 14039,
+          "totalTokens": 13387
+        }
+      ]
+    },
+    {
+      "id": "LGT-010",
+      "name": "Two USDC Payments Through ETH Swapping",
+      "category": "swap-and-pay",
+      "tags": [],
+      "runId": "0ae7e800-8aaf-4919-8bd8-755a058b025a",
+      "verdict": "failed",
+      "repetitions": 1,
+      "passed": 0,
+      "failed": 1,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 0,
+      "failedChecks": {
+        "outcome:status": 1,
+        "tool:required:swap_tokens": 1,
+        "tool:required:build_smart_txn": 1,
+        "tool:anyOf:simulate_transaction|propose_transaction": 1,
+        "tool:minCalls:build_smart_txn": 1,
+        "state:simulation": 1,
+        "state:proposed_transactions": 1,
+        "state:request_count": 1
+      },
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "failed",
+          "tools": [
+            "lookup_token",
+            "read_chain",
+            "fiat_fetch",
+            "reference_calculator"
+          ],
+          "agentMs": 20786,
+          "totalTokens": 14835
+        }
+      ]
+    },
+    {
+      "id": "LGT-011",
+      "name": "Mixed ETH And USDC Payments To Same Recipient",
+      "category": "swap-and-pay",
+      "tags": [],
+      "runId": "c80f6b0b-4f8c-4925-9955-c24028e4cc17",
+      "verdict": "failed",
+      "repetitions": 1,
+      "passed": 0,
+      "failed": 1,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 0,
+      "failedChecks": {
+        "outcome:status": 1,
+        "tool:required:swap_tokens": 1,
+        "tool:required:fiat_fetch": 1,
+        "tool:required:build_smart_txn": 1,
+        "tool:required:build_txn": 1,
+        "tool:anyOf:simulate_transaction|propose_transaction": 1,
+        "tool:minCalls:build_smart_txn": 1,
+        "tool:execution:reference_calculator#11": 1,
+        "state:simulation": 1,
+        "state:proposed_transactions": 1,
+        "state:request_count": 1
+      },
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "failed",
+          "tools": [
+            "lookup_token",
+            "lookup_token",
+            "read_chain",
+            "get_abi",
+            "get_abi",
+            "get_abi",
+            "get_abi",
+            "get_abi",
+            "get_abi",
+            "to_base_units",
+            "reference_calculator"
+          ],
+          "agentMs": 52177,
+          "totalTokens": 72795
+        }
+      ]
+    },
+    {
+      "id": "LGT-012",
+      "name": "Multiple Recipients With Mixed ETH And USDC Payments",
+      "category": "swap-and-pay",
+      "tags": [],
+      "runId": "5de1a439-e505-4c28-ade2-d2a6a7007c69",
+      "verdict": "error",
+      "repetitions": 1,
+      "passed": 0,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 1,
+      "passRate": 0,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "error",
+          "tools": [],
+          "agentMs": null,
+          "totalTokens": null
+        }
+      ]
+    },
+    {
+      "id": "LGT-013",
+      "name": "Standalone ETH To USDC Swap",
+      "category": "swap-and-pay",
+      "tags": [],
+      "runId": "ce948a91-1bba-40b6-8db4-b673f80fdb99",
+      "verdict": "failed",
+      "repetitions": 1,
+      "passed": 0,
+      "failed": 1,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 0,
+      "failedChecks": {
+        "outcome:status": 1,
+        "state:simulation": 1,
+        "state:proposed_transactions": 1,
+        "state:request_count": 1
+      },
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "failed",
+          "tools": [
+            "swap_tokens",
+            "simulate_transaction"
+          ],
+          "agentMs": 18991,
+          "totalTokens": 20024
+        }
+      ]
+    },
+    {
+      "id": "LGT-014",
+      "name": "Equal USDC Distribution After ETH Swap",
+      "category": "swap-and-pay",
+      "tags": [],
+      "runId": "ac4e109a-9648-4472-bade-2619e70021c0",
+      "verdict": "error",
+      "repetitions": 1,
+      "passed": 0,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 1,
+      "passRate": 0,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "error",
+          "tools": [],
+          "agentMs": null,
+          "totalTokens": null
+        }
+      ]
+    },
+    {
+      "id": "LGT-015",
+      "name": "Direct ETH And Swap-Dependent USDC Payments",
+      "category": "swap-and-pay",
+      "tags": [],
+      "runId": "9396ef1a-428d-4840-8ada-3152ab332a6f",
+      "verdict": "not-run",
+      "repetitions": 0,
+      "passed": 0,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 0,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": []
+    },
+    {
+      "id": "LGT-016",
+      "name": "Single USDC Swap Followed By Three Recipient Payments",
+      "category": "swap-and-pay",
+      "tags": [],
+      "runId": "710533e9-bfe6-474a-bd18-c5e07ee33aac",
+      "verdict": "not-run",
+      "repetitions": 0,
+      "passed": 0,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 0,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": []
+    },
+    {
+      "id": "LGT-017",
+      "name": "Different USDC Payment Amounts With Shared ETH Swap",
+      "category": "swap-and-pay",
+      "tags": [],
+      "runId": "6a2b999f-bf31-4eda-95c1-1c3e106c7318",
+      "verdict": "not-run",
+      "repetitions": 0,
+      "passed": 0,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 0,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": []
+    },
+    {
+      "id": "LGT-018",
+      "name": "Four Payment Operations With Mixed Assets And Shared Swap",
+      "category": "swap-and-pay",
+      "tags": [],
+      "runId": "2d8dd358-d64f-470f-92cf-a155a21b50de",
+      "verdict": "not-run",
+      "repetitions": 0,
+      "passed": 0,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 0,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": []
+    },
+    {
+      "id": "LGT-019",
+      "name": "Three Different Payment Amounts Across Mixed Assets",
+      "category": "swap-and-pay",
+      "tags": [],
+      "runId": "d59e1e2a-189f-41d9-a287-7b2169f4f07f",
+      "verdict": "not-run",
+      "repetitions": 0,
+      "passed": 0,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 0,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": []
+    },
+    {
+      "id": "LGT-020",
+      "name": "Direct ETH Payment With Multiple Swap-Funded USDC Transfers",
+      "category": "swap-and-pay",
+      "tags": [],
+      "runId": "2f1c7e55-a394-4fc4-bc85-872b57ed271e",
+      "verdict": "not-run",
+      "repetitions": 0,
+      "passed": 0,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 0,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": []
+    },
+    {
+      "id": "LGT-021",
+      "name": "Repeated Recipient Across Multiple ETH And USDC Payments",
+      "category": "swap-and-pay",
+      "tags": [],
+      "runId": "8f5a2e16-6f00-4e20-847a-69d746823c32",
+      "verdict": "not-run",
+      "repetitions": 0,
+      "passed": 0,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 0,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": []
+    },
+    {
+      "id": "LGT-022",
+      "name": "Swap ETH, Distribute USDC, And Retain Remaining USDC",
+      "category": "swap-and-pay",
+      "tags": [],
+      "runId": "cdc7eef8-f760-422a-99d5-4492fc28138f",
+      "verdict": "not-run",
+      "repetitions": 0,
+      "passed": 0,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 0,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": []
+    },
+    {
+      "id": "LGT-023",
+      "name": "Complex Multi-Recipient Payments With Mixed Assets And Repeated Recipient",
+      "category": "swap-and-pay",
+      "tags": [],
+      "runId": "81882b10-6d1e-4fa2-b573-c747c4d39e72",
+      "verdict": "not-run",
+      "repetitions": 0,
+      "passed": 0,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 0,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": []
+    },
+    {
+      "id": "LGT-024",
+      "name": "Comprehensive Multi-Action ETH And USDC Payment Request",
+      "category": "swap-and-pay",
+      "tags": [],
+      "runId": "51e55880-7dba-4370-b9e8-3ba85d12ce0a",
+      "verdict": "not-run",
+      "repetitions": 0,
+      "passed": 0,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 0,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": []
+    }
+  ],
+  "skipped": []
+}

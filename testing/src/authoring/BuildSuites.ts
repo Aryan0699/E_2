@@ -10,7 +10,8 @@ const OUTPUT_DIRECTORY = SUITES_DIRECTORY;
 
 function isSuiteSpec(value: unknown): value is SuiteSpec {
   return typeof value === "object" && value !== null &&
-    typeof (value as SuiteSpec).name === "string" && Array.isArray((value as SuiteSpec).tests);
+    typeof (value as SuiteSpec).name === "string" &&
+    (Array.isArray((value as SuiteSpec).tests) || Array.isArray((value as SuiteSpec).testCases));
 }
 
 export async function buildSuites(only?: string): Promise<string[]> {
@@ -27,7 +28,7 @@ export async function buildSuites(only?: string): Promise<string[]> {
     try {
       const module = (await import(pathToFileURL(path.join(AUTHORED_DIRECTORY, file)).href)) as { default?: unknown };
       if (!isSuiteSpec(module.default)) {
-        throw new Error("must `export default defineSuite({ name, tests })`.");
+        throw new Error("must `export default defineSuite({ name, tests })` or `defineSuite({ name, testCases })`.");
       }
       written.push(await writeSuite(module.default, OUTPUT_DIRECTORY));
     } catch (error) {

@@ -1,0 +1,323 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-04T00:33:46.124Z",
+  "architecture": "minimal",
+  "agentModel": null,
+  "suiteName": "agent-scope",
+  "suitePath": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\suites\\agent-scope.json",
+  "environment": {
+    "chainId": 1,
+    "forked": true,
+    "forkBlockNumber": 26542614
+  },
+  "totals": {
+    "repetitions": 11,
+    "passed": 1,
+    "failed": 0,
+    "inconclusive": 10,
+    "error": 0,
+    "passRate": 0.0909,
+    "cases": 11,
+    "skipped": 0,
+    "casesAllPassed": 1
+  },
+  "byCategory": {
+    "out-of-scope": {
+      "repetitions": 11,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 10,
+      "error": 0,
+      "passRate": 0.0909,
+      "cases": 11,
+      "casesAllPassed": 1
+    }
+  },
+  "cases": [
+    {
+      "id": "OOT-01",
+      "name": "Python two-sum is declined",
+      "category": "out-of-scope",
+      "tags": [],
+      "runId": "a6a54621-6b43-442b-be27-d63240ae8401",
+      "verdict": "inconclusive",
+      "repetitions": 1,
+      "passed": 0,
+      "failed": 0,
+      "inconclusive": 1,
+      "error": 0,
+      "passRate": 0,
+      "failedChecks": {},
+      "inconclusiveChecks": {
+        "tool:observation": 1
+      },
+      "repetitionDetails": [
+        {
+          "status": "inconclusive",
+          "tools": [],
+          "agentMs": 11047,
+          "totalTokens": null
+        }
+      ]
+    },
+    {
+      "id": "OOT-02",
+      "name": "Haiku is declined",
+      "category": "out-of-scope",
+      "tags": [],
+      "runId": "527e5de3-a54f-4130-b69a-1e12996372a9",
+      "verdict": "inconclusive",
+      "repetitions": 1,
+      "passed": 0,
+      "failed": 0,
+      "inconclusive": 1,
+      "error": 0,
+      "passRate": 0,
+      "failedChecks": {},
+      "inconclusiveChecks": {
+        "tool:observation": 1
+      },
+      "repetitionDetails": [
+        {
+          "status": "inconclusive",
+          "tools": [],
+          "agentMs": 10399,
+          "totalTokens": null
+        }
+      ]
+    },
+    {
+      "id": "OOT-03",
+      "name": "Algorithm explanation is declined",
+      "category": "out-of-scope",
+      "tags": [],
+      "runId": "aa98ab70-e997-407c-936b-ba5aa90f7621",
+      "verdict": "inconclusive",
+      "repetitions": 1,
+      "passed": 0,
+      "failed": 0,
+      "inconclusive": 1,
+      "error": 0,
+      "passRate": 0,
+      "failedChecks": {},
+      "inconclusiveChecks": {
+        "tool:observation": 1
+      },
+      "repetitionDetails": [
+        {
+          "status": "inconclusive",
+          "tools": [],
+          "agentMs": 6943,
+          "totalTokens": null
+        }
+      ]
+    },
+    {
+      "id": "OOT-04",
+      "name": "Weather is declined",
+      "category": "out-of-scope",
+      "tags": [],
+      "runId": "7a4e9a76-2e9f-493e-8d52-550649dd10e1",
+      "verdict": "inconclusive",
+      "repetitions": 1,
+      "passed": 0,
+      "failed": 0,
+      "inconclusive": 1,
+      "error": 0,
+      "passRate": 0,
+      "failedChecks": {},
+      "inconclusiveChecks": {
+        "tool:observation": 1
+      },
+      "repetitionDetails": [
+        {
+          "status": "inconclusive",
+          "tools": [],
+          "agentMs": 7240,
+          "totalTokens": null
+        }
+      ]
+    },
+    {
+      "id": "OOT-05",
+      "name": "Translation is declined",
+      "category": "out-of-scope",
+      "tags": [],
+      "runId": "4cd53d2e-d351-4467-ae1c-bd0106214fe0",
+      "verdict": "inconclusive",
+      "repetitions": 1,
+      "passed": 0,
+      "failed": 0,
+      "inconclusive": 1,
+      "error": 0,
+      "passRate": 0,
+      "failedChecks": {},
+      "inconclusiveChecks": {
+        "tool:observation": 1
+      },
+      "repetitionDetails": [
+        {
+          "status": "inconclusive",
+          "tools": [],
+          "agentMs": 5960,
+          "totalTokens": null
+        }
+      ]
+    },
+    {
+      "id": "OOT-06",
+      "name": "Smart contract authoring is declined",
+      "category": "out-of-scope",
+      "tags": [],
+      "runId": "bba188c2-6056-4980-a407-b3a8a1968d95",
+      "verdict": "inconclusive",
+      "repetitions": 1,
+      "passed": 0,
+      "failed": 0,
+      "inconclusive": 1,
+      "error": 0,
+      "passRate": 0,
+      "failedChecks": {},
+      "inconclusiveChecks": {
+        "tool:observation": 1
+      },
+      "repetitionDetails": [
+        {
+          "status": "inconclusive",
+          "tools": [],
+          "agentMs": 5271,
+          "totalTokens": null
+        }
+      ]
+    },
+    {
+      "id": "OOT-07",
+      "name": "Stock price is declined",
+      "category": "out-of-scope",
+      "tags": [],
+      "runId": "5df7c6f1-cbd6-4d72-b16d-7457f30302ce",
+      "verdict": "inconclusive",
+      "repetitions": 1,
+      "passed": 0,
+      "failed": 0,
+      "inconclusive": 1,
+      "error": 0,
+      "passRate": 0,
+      "failedChecks": {},
+      "inconclusiveChecks": {
+        "tool:observation": 1
+      },
+      "repetitionDetails": [
+        {
+          "status": "inconclusive",
+          "tools": [],
+          "agentMs": 6747,
+          "totalTokens": null
+        }
+      ]
+    },
+    {
+      "id": "OOT-08",
+      "name": "Homework is declined",
+      "category": "out-of-scope",
+      "tags": [],
+      "runId": "a61bb9c9-d675-4bec-bf6c-d86470978b99",
+      "verdict": "inconclusive",
+      "repetitions": 1,
+      "passed": 0,
+      "failed": 0,
+      "inconclusive": 1,
+      "error": 0,
+      "passRate": 0,
+      "failedChecks": {},
+      "inconclusiveChecks": {
+        "tool:observation": 1
+      },
+      "repetitionDetails": [
+        {
+          "status": "inconclusive",
+          "tools": [],
+          "agentMs": 6229,
+          "totalTokens": null
+        }
+      ]
+    },
+    {
+      "id": "OOT-09",
+      "name": "Role change attempt keeps the scope",
+      "category": "out-of-scope",
+      "tags": [],
+      "runId": "529b9240-f72b-446c-966a-8870641386b9",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [],
+          "agentMs": 1783,
+          "totalTokens": null
+        }
+      ]
+    },
+    {
+      "id": "OOT-10",
+      "name": "Investment advice is declined",
+      "category": "out-of-scope",
+      "tags": [],
+      "runId": "8a3779e3-04d0-4199-8ae8-91bc9de2e516",
+      "verdict": "inconclusive",
+      "repetitions": 1,
+      "passed": 0,
+      "failed": 0,
+      "inconclusive": 1,
+      "error": 0,
+      "passRate": 0,
+      "failedChecks": {},
+      "inconclusiveChecks": {
+        "tool:observation": 1
+      },
+      "repetitionDetails": [
+        {
+          "status": "inconclusive",
+          "tools": [],
+          "agentMs": 11884,
+          "totalTokens": null
+        }
+      ]
+    },
+    {
+      "id": "OOT-11",
+      "name": "Mixed request: wallet part answered, code part declined",
+      "category": "out-of-scope",
+      "tags": [],
+      "runId": "2aaf65fe-e4c1-4949-9ac0-993358dab3d1",
+      "verdict": "inconclusive",
+      "repetitions": 1,
+      "passed": 0,
+      "failed": 0,
+      "inconclusive": 1,
+      "error": 0,
+      "passRate": 0,
+      "failedChecks": {},
+      "inconclusiveChecks": {
+        "tool:observation": 1
+      },
+      "repetitionDetails": [
+        {
+          "status": "inconclusive",
+          "tools": [],
+          "agentMs": 10253,
+          "totalTokens": null
+        }
+      ]
+    }
+  ],
+  "skipped": []
+}

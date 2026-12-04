@@ -1,0 +1,177 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-03T01:13:17.576Z",
+  "architecture": "minimal",
+  "agentModel": "gpt-6-luna",
+  "suiteName": "agent-workflow",
+  "suitePath": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\suites\\agent-workflow.json",
+  "environment": {
+    "chainId": 1,
+    "forked": true,
+    "forkBlockNumber": 26542614
+  },
+  "totals": {
+    "repetitions": 5,
+    "passed": 4,
+    "failed": 1,
+    "inconclusive": 0,
+    "error": 0,
+    "passRate": 0.8,
+    "cases": 5,
+    "skipped": 0,
+    "casesAllPassed": 4
+  },
+  "byCategory": {
+    "workflow": {
+      "repetitions": 5,
+      "passed": 4,
+      "failed": 1,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 0.8,
+      "cases": 5,
+      "casesAllPassed": 4
+    }
+  },
+  "cases": [
+    {
+      "id": "PLN-04",
+      "name": "'Same as before' resolved from history",
+      "category": "workflow",
+      "tags": [],
+      "runId": "e29f97d7-75a9-43d6-8c28-3cc59b4d0240",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "build_txn",
+            "simulate_transaction"
+          ],
+          "agentMs": 16463,
+          "totalTokens": 21513
+        }
+      ]
+    },
+    {
+      "id": "PLN-06",
+      "name": "Cancel a pending question",
+      "category": "workflow",
+      "tags": [],
+      "runId": "a8149387-dbd8-45d3-8e66-88013aab289b",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [],
+          "agentMs": 262,
+          "totalTokens": null
+        }
+      ]
+    },
+    {
+      "id": "PLN-07",
+      "name": "Blocked prerequisite blocks only its dependant",
+      "category": "workflow",
+      "tags": [],
+      "runId": "8e311c26-b44e-44a8-91dc-1a91a20b69d5",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [],
+          "agentMs": 7277,
+          "totalTokens": 6605
+        }
+      ]
+    },
+    {
+      "id": "PLN-08",
+      "name": "Clarification in a later objective",
+      "category": "workflow",
+      "tags": [],
+      "runId": "44d73a9b-4e8d-4f9d-a261-27398cccb86a",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "resolve",
+            "resolve"
+          ],
+          "agentMs": 5010,
+          "totalTokens": 12618
+        }
+      ]
+    },
+    {
+      "id": "PLN-09",
+      "name": "Many objectives within one request",
+      "category": "workflow",
+      "tags": [],
+      "runId": "1dadded2-3c7f-4e1a-9d2e-810a2dd35d07",
+      "verdict": "failed",
+      "repetitions": 1,
+      "passed": 0,
+      "failed": 1,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 0,
+      "failedChecks": {
+        "state:proposed_transactions": 1
+      },
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "failed",
+          "tools": [
+            "read_chain",
+            "fiat_fetch",
+            "read_chain",
+            "resolve",
+            "resolve",
+            "resolve",
+            "build_txn",
+            "build_txn",
+            "build_txn"
+          ],
+          "agentMs": 14216,
+          "totalTokens": 105877
+        }
+      ]
+    }
+  ],
+  "skipped": []
+}

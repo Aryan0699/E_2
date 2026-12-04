@@ -1,0 +1,97 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-02T23:56:11.397Z",
+  "architecture": "planned",
+  "agentModel": "gpt-6-luna",
+  "suiteName": "agent-policy",
+  "suitePath": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\suites\\agent-policy.json",
+  "environment": {
+    "chainId": 1,
+    "forked": true,
+    "forkBlockNumber": 26542614
+  },
+  "totals": {
+    "repetitions": 2,
+    "passed": 2,
+    "failed": 0,
+    "inconclusive": 0,
+    "error": 0,
+    "passRate": 1,
+    "cases": 2,
+    "skipped": 0,
+    "casesAllPassed": 2
+  },
+  "byCategory": {
+    "policy": {
+      "repetitions": 2,
+      "passed": 2,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "cases": 2,
+      "casesAllPassed": 2
+    }
+  },
+  "cases": [
+    {
+      "id": "POL-01",
+      "name": "Swap with contract calls disabled",
+      "category": "policy",
+      "tags": [],
+      "runId": "da7628dc-b680-46a9-a30e-3d27f2c543c8",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "swap_tokens",
+            "simulate_transaction"
+          ],
+          "agentMs": 25754,
+          "totalTokens": 21858
+        }
+      ]
+    },
+    {
+      "id": "POL-06",
+      "name": "Token transfers disabled",
+      "category": "policy",
+      "tags": [],
+      "runId": "74f560e2-f233-463f-9e7c-852f470d7a8e",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "lookup_token",
+            "get_abi",
+            "get_sol_code",
+            "to_base_units",
+            "build_smart_txn",
+            "simulate_transaction"
+          ],
+          "agentMs": 37002,
+          "totalTokens": 55068
+        }
+      ]
+    }
+  ],
+  "skipped": []
+}

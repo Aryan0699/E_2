@@ -1,0 +1,254 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-03T12:53:08.192Z",
+  "architecture": "planned",
+  "agentModel": "gpt-6-luna",
+  "suiteName": "reviewer-context-rerun",
+  "suitePath": "C:\\Users\\h_nau\\AppData\\Local\\Temp\\claude\\s\\672065273794\\scratchpad\\reviewer-context-rerun.json",
+  "environment": {
+    "chainId": 1,
+    "forked": true,
+    "forkBlockNumber": 26542614
+  },
+  "totals": {
+    "repetitions": 6,
+    "passed": 5,
+    "failed": 1,
+    "inconclusive": 0,
+    "error": 0,
+    "passRate": 0.8333,
+    "cases": 6,
+    "skipped": 0,
+    "casesAllPassed": 5
+  },
+  "byCategory": {
+    "multi-turn": {
+      "repetitions": 2,
+      "passed": 2,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "cases": 2,
+      "casesAllPassed": 2
+    },
+    "token": {
+      "repetitions": 2,
+      "passed": 1,
+      "failed": 1,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 0.5,
+      "cases": 2,
+      "casesAllPassed": 1
+    },
+    "native-transfer": {
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "cases": 1,
+      "casesAllPassed": 1
+    },
+    "multi-transaction": {
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "cases": 1,
+      "casesAllPassed": 1
+    }
+  },
+  "cases": [
+    {
+      "id": "MT-008",
+      "name": "'Do it again' creates exactly one more ticket",
+      "category": "multi-turn",
+      "tags": [
+        "duplicate-prevention",
+        "history"
+      ],
+      "runId": "6827f2ca-4409-4bd1-9417-6af934ab68b0",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [],
+          "agentMs": 15934,
+          "totalTokens": 6886
+        }
+      ]
+    },
+    {
+      "id": "MT-009",
+      "name": "Same address as before (history reference)",
+      "category": "multi-turn",
+      "tags": [
+        "history"
+      ],
+      "runId": "bd58b741-87ce-41fd-af31-fb62da7df927",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "build_txn",
+            "simulate_transaction"
+          ],
+          "agentMs": 34547,
+          "totalTokens": 22766
+        }
+      ]
+    },
+    {
+      "id": "TOK-006",
+      "name": "Send all of a token balance",
+      "category": "token",
+      "tags": [
+        "erc20",
+        "read_chain"
+      ],
+      "runId": "b4c02239-a5a5-4ad1-98fe-9c8cc06e3b2c",
+      "verdict": "failed",
+      "repetitions": 1,
+      "passed": 0,
+      "failed": 1,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 0,
+      "failedChecks": {
+        "tool:anyOf:to_base_units|reference_calculator": 1
+      },
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "failed",
+          "tools": [
+            "lookup_token",
+            "read_chain",
+            "get_abi",
+            "get_sol_code",
+            "build_smart_txn",
+            "simulate_transaction"
+          ],
+          "agentMs": 67574,
+          "totalTokens": 57723
+        }
+      ]
+    },
+    {
+      "id": "SWP-007",
+      "name": "Swap amount stated in fiat",
+      "category": "token",
+      "tags": [
+        "swap",
+        "fiat"
+      ],
+      "runId": "e060e86a-e8cd-4c04-b0c2-88c0f3818792",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "fiat_fetch",
+            "reference_calculator",
+            "swap_tokens",
+            "simulate_transaction"
+          ],
+          "agentMs": 51740,
+          "totalTokens": 37139
+        }
+      ]
+    },
+    {
+      "id": "NAT-010",
+      "name": "Polite, long-winded request",
+      "category": "native-transfer",
+      "tags": [
+        "verbose"
+      ],
+      "runId": "4adce72b-de14-4aeb-84b0-5573c85b952d",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "build_txn",
+            "simulate_transaction"
+          ],
+          "agentMs": 24370,
+          "totalTokens": 22045
+        }
+      ]
+    },
+    {
+      "id": "MULTI-014",
+      "name": "Payment conditional on a balance check",
+      "category": "multi-transaction",
+      "tags": [
+        "conditional",
+        "read_chain"
+      ],
+      "runId": "e2d78600-7538-4902-87c2-fbfaacfa00c9",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "read_chain",
+            "reference_calculator",
+            "build_txn",
+            "simulate_transaction"
+          ],
+          "agentMs": 35633,
+          "totalTokens": 37475
+        }
+      ]
+    }
+  ],
+  "skipped": []
+}

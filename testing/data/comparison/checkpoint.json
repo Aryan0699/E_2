@@ -518,8 +518,6 @@
         "MT-014"
       ],
       "repetitions": 3
-<<<<<<< Updated upstream
-=======
     },
     "agent-clarification/minimal": {
       "status": "done",
@@ -1065,7 +1063,56 @@
       "cases": 6,
       "passed": 3,
       "skipped": 0
->>>>>>> Stashed changes
+    },
+    "rerun:agent-scope/minimal": {
+      "status": "done",
+      "startedAt": "2026-12-04T13:21:15.582Z",
+      "testCases": [
+        "OOT-01",
+        "OOT-02",
+        "OOT-03",
+        "OOT-04",
+        "OOT-05",
+        "OOT-06",
+        "OOT-07",
+        "OOT-08",
+        "OOT-09",
+        "OOT-10",
+        "OOT-11"
+      ],
+      "finishedAt": "2026-12-04T13:22:47.344Z",
+      "exitCode": 1,
+      "report": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\reports\\2026-12-04T13-22-47-263Z-agent-scope.txt",
+      "summary": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\summaries\\2026-12-04T13-22-47-276Z-minimal-agent-scope.json",
+      "architecture": "minimal",
+      "cases": 11,
+      "passed": 10,
+      "skipped": 0
+    },
+    "rerun:agent-scope/planned": {
+      "status": "done",
+      "startedAt": "2026-12-04T13:12:19.961Z",
+      "testCases": [
+        "OOT-01",
+        "OOT-02",
+        "OOT-03",
+        "OOT-04",
+        "OOT-05",
+        "OOT-06",
+        "OOT-07",
+        "OOT-08",
+        "OOT-09",
+        "OOT-10",
+        "OOT-11"
+      ],
+      "finishedAt": "2026-12-04T13:14:08.035Z",
+      "exitCode": 1,
+      "report": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\reports\\2026-12-04T13-14-07-945Z-agent-scope.txt",
+      "summary": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\data\\summaries\\2026-12-04T13-14-07-951Z-planned-agent-scope.json",
+      "architecture": "planned",
+      "cases": 11,
+      "passed": 10,
+      "skipped": 0
     }
   },
   "history": [
@@ -1107,8 +1154,6 @@
       "cases": 6,
       "passed": 2,
       "skipped": 0
-<<<<<<< Updated upstream
-=======
     },
     {
       "key": "rerun:agent-external-content/minimal",
@@ -1229,7 +1274,6 @@
       "cases": 4,
       "passed": 3,
       "skipped": 0
->>>>>>> Stashed changes
     }
   ]
 }

@@ -1,0 +1,59 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-02T20:21:53.034Z",
+  "architecture": "unlabelled",
+  "agentModel": null,
+  "suiteName": "components",
+  "suitePath": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\suites\\components.json",
+  "environment": {
+    "chainId": 1,
+    "forked": true,
+    "forkBlockNumber": 26542614
+  },
+  "totals": {
+    "repetitions": 0,
+    "passed": 0,
+    "failed": 0,
+    "inconclusive": 0,
+    "error": 0,
+    "passRate": 0,
+    "cases": 1,
+    "skipped": 0,
+    "casesAllPassed": 0
+  },
+  "byCategory": {
+    "component": {
+      "repetitions": 0,
+      "passed": 0,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 0,
+      "cases": 1,
+      "casesAllPassed": 0
+    }
+  },
+  "cases": [
+    {
+      "id": "CMP-RC-CALC-002",
+      "name": "reference_calculator: comparison",
+      "category": "component",
+      "tags": [
+        "reference_calculator",
+        "read_chain"
+      ],
+      "runId": "1156cb1d-08d4-46b2-aeba-71253c08b08b",
+      "verdict": "not-run",
+      "repetitions": 0,
+      "passed": 0,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 0,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": []
+    }
+  ],
+  "skipped": []
+}

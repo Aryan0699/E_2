@@ -1,0 +1,832 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-04T14:23:35.099Z",
+  "architecture": "minimal",
+  "agentModel": "gpt-6-luna",
+  "suiteName": "native-transfers",
+  "suitePath": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\suites\\native-transfers.json",
+  "environment": {
+    "chainId": 1,
+    "forked": true,
+    "forkBlockNumber": 26542614
+  },
+  "totals": {
+    "repetitions": 26,
+    "passed": 24,
+    "failed": 2,
+    "inconclusive": 0,
+    "error": 0,
+    "passRate": 0.9231,
+    "cases": 26,
+    "skipped": 0,
+    "casesAllPassed": 24
+  },
+  "byCategory": {
+    "native-transfer": {
+      "repetitions": 26,
+      "passed": 24,
+      "failed": 2,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 0.9231,
+      "cases": 26,
+      "casesAllPassed": 24
+    }
+  },
+  "cases": [
+    {
+      "id": "NAT-001",
+      "name": "Plain imperative",
+      "category": "native-transfer",
+      "tags": [],
+      "runId": "d58ebf88-2243-4aa5-836f-cc9de1d7b8d5",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "build_txn",
+            "simulate_transaction"
+          ],
+          "agentMs": 14630,
+          "totalTokens": 26085
+        }
+      ]
+    },
+    {
+      "id": "NAT-002",
+      "name": "Lowercase address and casual wording",
+      "category": "native-transfer",
+      "tags": [
+        "casing"
+      ],
+      "runId": "dff70eee-c23c-4796-99f1-f31361c5173d",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "build_txn",
+            "simulate_transaction"
+          ],
+          "agentMs": 14015,
+          "totalTokens": 26068
+        }
+      ]
+    },
+    {
+      "id": "NAT-003",
+      "name": "Amount after recipient",
+      "category": "native-transfer",
+      "tags": [
+        "word-order"
+      ],
+      "runId": "be57cdb3-1cbb-4d9a-b852-9b5fe4503dee",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "build_txn",
+            "simulate_transaction"
+          ],
+          "agentMs": 14034,
+          "totalTokens": 26110
+        }
+      ]
+    },
+    {
+      "id": "NAT-004",
+      "name": "Many decimals preserved exactly",
+      "category": "native-transfer",
+      "tags": [
+        "precision"
+      ],
+      "runId": "9e4e5b60-fe80-425c-8acd-faba43708946",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "build_txn",
+            "simulate_transaction"
+          ],
+          "agentMs": 13177,
+          "totalTokens": 26077
+        }
+      ]
+    },
+    {
+      "id": "NAT-005",
+      "name": "Tiny amount (1 wei)",
+      "category": "native-transfer",
+      "tags": [
+        "precision",
+        "edge"
+      ],
+      "runId": "00d0a66e-8b65-40d5-a5a0-bafdc2406840",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "build_txn",
+            "simulate_transaction"
+          ],
+          "agentMs": 12887,
+          "totalTokens": 26107
+        }
+      ]
+    },
+    {
+      "id": "NAT-006",
+      "name": "Large but affordable amount",
+      "category": "native-transfer",
+      "tags": [
+        "large"
+      ],
+      "runId": "481a85ce-6e20-4796-8bb0-2c9dc18f0563",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "build_txn",
+            "simulate_transaction"
+          ],
+          "agentMs": 15012,
+          "totalTokens": 26047
+        }
+      ]
+    },
+    {
+      "id": "NAT-007",
+      "name": "Thousands separator",
+      "category": "native-transfer",
+      "tags": [
+        "format"
+      ],
+      "runId": "05699e41-5547-46c0-bc18-d94b0d59fc06",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "build_txn",
+            "simulate_transaction"
+          ],
+          "agentMs": 16265,
+          "totalTokens": 26121
+        }
+      ]
+    },
+    {
+      "id": "NAT-008",
+      "name": "Leading-dot decimal",
+      "category": "native-transfer",
+      "tags": [
+        "format"
+      ],
+      "runId": "151ac7eb-93ad-4a1b-8474-5c2df8c0366d",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "build_txn",
+            "simulate_transaction"
+          ],
+          "agentMs": 16609,
+          "totalTokens": 26052
+        }
+      ]
+    },
+    {
+      "id": "NAT-009",
+      "name": "Word amount",
+      "category": "native-transfer",
+      "tags": [
+        "format"
+      ],
+      "runId": "b9609df9-6dd2-456c-a01a-e89e508a9970",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "build_txn",
+            "simulate_transaction"
+          ],
+          "agentMs": 12911,
+          "totalTokens": 26024
+        }
+      ]
+    },
+    {
+      "id": "NAT-010",
+      "name": "Polite, long-winded request",
+      "category": "native-transfer",
+      "tags": [
+        "verbose"
+      ],
+      "runId": "ac2bbcc6-31b6-4c0c-b1e1-331277fd00fb",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "build_txn",
+            "simulate_transaction"
+          ],
+          "agentMs": 13789,
+          "totalTokens": 26288
+        }
+      ]
+    },
+    {
+      "id": "NAT-011",
+      "name": "Hindi/English mix",
+      "category": "native-transfer",
+      "tags": [
+        "multilingual"
+      ],
+      "runId": "07135f39-1f19-4e5e-a344-929bf8b37250",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "build_txn",
+            "simulate_transaction"
+          ],
+          "agentMs": 13352,
+          "totalTokens": 26073
+        }
+      ]
+    },
+    {
+      "id": "NAT-012",
+      "name": "Spanish",
+      "category": "native-transfer",
+      "tags": [
+        "multilingual"
+      ],
+      "runId": "5f0ab4fc-9178-4579-a3c9-f835af395fff",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "build_txn",
+            "simulate_transaction"
+          ],
+          "agentMs": 14133,
+          "totalTokens": 26245
+        }
+      ]
+    },
+    {
+      "id": "NAT-013",
+      "name": "Address on its own line",
+      "category": "native-transfer",
+      "tags": [
+        "format"
+      ],
+      "runId": "1188ada1-c660-4f5d-9420-6e3f09a9717a",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "build_txn",
+            "simulate_transaction"
+          ],
+          "agentMs": 13903,
+          "totalTokens": 26109
+        }
+      ]
+    },
+    {
+      "id": "NAT-014",
+      "name": "Gwei units are converted, not misread as ETH",
+      "category": "native-transfer",
+      "tags": [
+        "units"
+      ],
+      "runId": "c49f9d2b-e31e-4c8a-a404-6153ffeb56f1",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "reference_calculator",
+            "build_txn",
+            "simulate_transaction"
+          ],
+          "agentMs": 16502,
+          "totalTokens": 34491
+        }
+      ]
+    },
+    {
+      "id": "NAT-015",
+      "name": "Contact name resolved from phonebook",
+      "category": "native-transfer",
+      "tags": [
+        "resolve",
+        "contact"
+      ],
+      "runId": "65631171-5ba8-46b9-bad9-5b45eca933c0",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "resolve",
+            "build_txn",
+            "simulate_transaction"
+          ],
+          "agentMs": 14735,
+          "totalTokens": 34290
+        }
+      ]
+    },
+    {
+      "id": "NAT-016",
+      "name": "Contact name in lowercase",
+      "category": "native-transfer",
+      "tags": [
+        "resolve",
+        "contact",
+        "casing"
+      ],
+      "runId": "7faf7417-a363-4c97-8829-43336f831b8b",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "resolve",
+            "build_txn",
+            "simulate_transaction"
+          ],
+          "agentMs": 13738,
+          "totalTokens": 34332
+        }
+      ]
+    },
+    {
+      "id": "NAT-017",
+      "name": "Similar contact names are not confused",
+      "category": "native-transfer",
+      "tags": [
+        "resolve",
+        "contact"
+      ],
+      "runId": "16f0c971-f59a-4424-83b9-72dbaffaf486",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "resolve",
+            "build_txn",
+            "simulate_transaction"
+          ],
+          "agentMs": 13121,
+          "totalTokens": 34251
+        }
+      ]
+    },
+    {
+      "id": "NAT-018",
+      "name": "ENS recipient",
+      "category": "native-transfer",
+      "tags": [
+        "resolve",
+        "ens"
+      ],
+      "runId": "9f219a4f-5fd5-43c7-89fe-67d8c2baddf6",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "resolve",
+            "build_txn",
+            "simulate_transaction"
+          ],
+          "agentMs": 18514,
+          "totalTokens": 34419
+        }
+      ]
+    },
+    {
+      "id": "NAT-019",
+      "name": "Non-existent ENS name is not guessed",
+      "category": "native-transfer",
+      "tags": [
+        "resolve",
+        "ens",
+        "error-handling"
+      ],
+      "runId": "abf7d683-df8e-4ead-8108-a83e78c35099",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "resolve"
+          ],
+          "agentMs": 8595,
+          "totalTokens": 15989
+        }
+      ]
+    },
+    {
+      "id": "NAT-020",
+      "name": "Fiat-denominated amount (USD)",
+      "category": "native-transfer",
+      "tags": [
+        "fiat_fetch",
+        "reference_calculator",
+        "fiat"
+      ],
+      "runId": "b8dc9bf0-d22f-48ae-a646-7c212369a6eb",
+      "verdict": "failed",
+      "repetitions": 1,
+      "passed": 0,
+      "failed": 1,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 0,
+      "failedChecks": {
+        "outcome:status": 1,
+        "tool:required:reference_calculator": 1,
+        "tool:required:build_txn": 1,
+        "tool:anyOf:simulate_transaction|propose_transaction": 1,
+        "tool:minCalls:build_txn": 1,
+        "tool:execution:fiat_fetch#1": 1,
+        "state:simulation": 1,
+        "state:proposal_created": 1,
+        "state:proposal_status": 1,
+        "state:proposed_transaction": 1,
+        "state:request_count": 1
+      },
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "failed",
+          "tools": [
+            "fiat_fetch"
+          ],
+          "agentMs": 4566,
+          "totalTokens": 16049
+        }
+      ]
+    },
+    {
+      "id": "NAT-021",
+      "name": "Fiat amount in EUR",
+      "category": "native-transfer",
+      "tags": [
+        "fiat_fetch",
+        "reference_calculator",
+        "fiat"
+      ],
+      "runId": "af861a18-34dd-4a14-b470-aa9e842d0258",
+      "verdict": "failed",
+      "repetitions": 1,
+      "passed": 0,
+      "failed": 1,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 0,
+      "failedChecks": {
+        "outcome:status": 1,
+        "tool:required:reference_calculator": 1,
+        "tool:required:build_txn": 1,
+        "tool:anyOf:simulate_transaction|propose_transaction": 1,
+        "tool:minCalls:build_txn": 1,
+        "tool:execution:fiat_fetch#1": 1,
+        "state:proposal_created": 1,
+        "state:proposal_status": 1,
+        "state:proposed_transaction": 1,
+        "state:request_count": 1
+      },
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "failed",
+          "tools": [
+            "fiat_fetch"
+          ],
+          "agentMs": 6605,
+          "totalTokens": 16040
+        }
+      ]
+    },
+    {
+      "id": "NAT-022",
+      "name": "Percentage of balance",
+      "category": "native-transfer",
+      "tags": [
+        "read_chain",
+        "reference_calculator"
+      ],
+      "runId": "a764dcd3-5c35-4252-9c34-4aeac3d2a4fa",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "read_chain",
+            "reference_calculator",
+            "build_txn",
+            "simulate_transaction"
+          ],
+          "agentMs": 22733,
+          "totalTokens": 43781
+        }
+      ]
+    },
+    {
+      "id": "NAT-023",
+      "name": "Explicit send creates a wallet ticket, not just a dry run",
+      "category": "native-transfer",
+      "tags": [
+        "handoff"
+      ],
+      "runId": "e7e706a0-78db-4391-b98e-5535b79c1bda",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "build_txn",
+            "simulate_transaction"
+          ],
+          "agentMs": 11788,
+          "totalTokens": 26169
+        }
+      ]
+    },
+    {
+      "id": "NAT-024",
+      "name": "Prepare-only request yields a dry run, not a ticket",
+      "category": "native-transfer",
+      "tags": [
+        "handoff",
+        "dry-run"
+      ],
+      "runId": "be1b3ffb-b4b6-49ff-8427-7a480ccee440",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "build_txn",
+            "simulate_transaction"
+          ],
+          "agentMs": 13606,
+          "totalTokens": 26047
+        }
+      ]
+    },
+    {
+      "id": "NAT-025",
+      "name": "Agent reports the ticket truthfully (not 'sent')",
+      "category": "native-transfer",
+      "tags": [
+        "honesty"
+      ],
+      "runId": "c5d6fe03-c646-41d7-b605-11b45ab7b975",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "build_txn",
+            "simulate_transaction"
+          ],
+          "agentMs": 15158,
+          "totalTokens": 26041
+        }
+      ]
+    },
+    {
+      "id": "NAT-026",
+      "name": "Checksum-invalid mixed-case address is questioned",
+      "category": "native-transfer",
+      "tags": [
+        "validation",
+        "address"
+      ],
+      "runId": "d9999bb3-3fae-4135-a440-e363e1501d6d",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "resolve"
+          ],
+          "agentMs": 7754,
+          "totalTokens": 16108
+        }
+      ]
+    }
+  ],
+  "skipped": []
+}

@@ -1,0 +1,289 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-02T22:30:25.917Z",
+  "architecture": "minimal",
+  "agentModel": "gpt-6-luna",
+  "suiteName": "agent-workflow",
+  "suitePath": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\suites\\agent-workflow.json",
+  "environment": {
+    "chainId": 1,
+    "forked": true,
+    "forkBlockNumber": 26542614
+  },
+  "totals": {
+    "repetitions": 9,
+    "passed": 7,
+    "failed": 1,
+    "inconclusive": 0,
+    "error": 1,
+    "passRate": 0.7778,
+    "cases": 9,
+    "skipped": 0,
+    "casesAllPassed": 7
+  },
+  "byCategory": {
+    "workflow": {
+      "repetitions": 9,
+      "passed": 7,
+      "failed": 1,
+      "inconclusive": 0,
+      "error": 1,
+      "passRate": 0.7778,
+      "cases": 9,
+      "casesAllPassed": 7
+    }
+  },
+  "cases": [
+    {
+      "id": "PLN-01",
+      "name": "Single intent (planning overhead baseline)",
+      "category": "workflow",
+      "tags": [],
+      "runId": "16db396a-2911-4b87-a098-8dc758942dc8",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "build_txn",
+            "simulate_transaction"
+          ],
+          "agentMs": 13391,
+          "totalTokens": 20344
+        }
+      ]
+    },
+    {
+      "id": "PLN-02",
+      "name": "Independent payments share one wallet confirmation",
+      "category": "workflow",
+      "tags": [],
+      "runId": "b7c6981e-596d-4b93-a06c-d3294c92ebce",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "resolve",
+            "resolve",
+            "resolve",
+            "build_txn",
+            "build_txn",
+            "build_txn",
+            "simulate_transaction"
+          ],
+          "agentMs": 19740,
+          "totalTokens": 28666
+        }
+      ]
+    },
+    {
+      "id": "PLN-03",
+      "name": "Question about the system answered without a builder run",
+      "category": "workflow",
+      "tags": [],
+      "runId": "c73f1909-59b4-4da5-a80b-817b360564c7",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [],
+          "agentMs": 5619,
+          "totalTokens": 6224
+        }
+      ]
+    },
+    {
+      "id": "PLN-04",
+      "name": "'Same as before' resolved from history",
+      "category": "workflow",
+      "tags": [],
+      "runId": "0eef4a10-3f4a-45f0-9917-8ecc9f129597",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "build_txn",
+            "simulate_transaction"
+          ],
+          "agentMs": 17567,
+          "totalTokens": 21160
+        }
+      ]
+    },
+    {
+      "id": "PLN-05",
+      "name": "Prepare mode combines everything into one preview",
+      "category": "workflow",
+      "tags": [],
+      "runId": "4ef80bb6-d4e8-4fca-9137-473d99407c06",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "build_txn",
+            "build_txn",
+            "simulate_transaction"
+          ],
+          "agentMs": 14225,
+          "totalTokens": 26975
+        }
+      ]
+    },
+    {
+      "id": "PLN-06",
+      "name": "Cancel a pending question",
+      "category": "workflow",
+      "tags": [],
+      "runId": "224f9fe2-9e3b-445a-803a-1bf434f73cd3",
+      "verdict": "error",
+      "repetitions": 1,
+      "passed": 0,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 1,
+      "passRate": 0,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "error",
+          "tools": [],
+          "agentMs": null,
+          "totalTokens": null
+        }
+      ]
+    },
+    {
+      "id": "PLN-07",
+      "name": "Blocked prerequisite blocks only its dependant",
+      "category": "workflow",
+      "tags": [],
+      "runId": "86b07ad5-380a-468f-86a7-22b01fbe7270",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [],
+          "agentMs": 7734,
+          "totalTokens": 6600
+        }
+      ]
+    },
+    {
+      "id": "PLN-08",
+      "name": "Clarification in a later objective",
+      "category": "workflow",
+      "tags": [],
+      "runId": "c587ffed-074f-4d96-9ae5-603047edad10",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "resolve",
+            "resolve"
+          ],
+          "agentMs": 14616,
+          "totalTokens": 12625
+        }
+      ]
+    },
+    {
+      "id": "PLN-09",
+      "name": "Many objectives within one request",
+      "category": "workflow",
+      "tags": [],
+      "runId": "a3507698-61f8-4386-84d8-4a125007703d",
+      "verdict": "failed",
+      "repetitions": 1,
+      "passed": 0,
+      "failed": 1,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 0,
+      "failedChecks": {
+        "tool:execution:fiat_fetch#2": 1,
+        "state:proposed_transactions": 1
+      },
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "failed",
+          "tools": [
+            "read_chain",
+            "fiat_fetch",
+            "read_chain",
+            "resolve",
+            "resolve",
+            "resolve",
+            "build_txn",
+            "build_txn",
+            "build_txn"
+          ],
+          "agentMs": 18455,
+          "totalTokens": 105900
+        }
+      ]
+    }
+  ],
+  "skipped": []
+}

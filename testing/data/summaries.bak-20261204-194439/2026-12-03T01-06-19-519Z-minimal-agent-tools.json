@@ -1,0 +1,232 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-03T01:06:19.519Z",
+  "architecture": "minimal",
+  "agentModel": "gpt-6-luna",
+  "suiteName": "agent-tools",
+  "suitePath": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\suites\\agent-tools.json",
+  "environment": {
+    "chainId": 1,
+    "forked": true,
+    "forkBlockNumber": 26542614
+  },
+  "totals": {
+    "repetitions": 7,
+    "passed": 7,
+    "failed": 0,
+    "inconclusive": 0,
+    "error": 0,
+    "passRate": 1,
+    "cases": 7,
+    "skipped": 0,
+    "casesAllPassed": 7
+  },
+  "byCategory": {
+    "tool-coverage": {
+      "repetitions": 7,
+      "passed": 7,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "cases": 7,
+      "casesAllPassed": 7
+    }
+  },
+  "cases": [
+    {
+      "id": "TOOL-02",
+      "name": "read_chain contract_read balanceOf (placeholder)",
+      "category": "tool-coverage",
+      "tags": [],
+      "runId": "60321166-eaa7-4725-86dc-004dd265d694",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "lookup_token",
+            "read_chain"
+          ],
+          "agentMs": 9021,
+          "totalTokens": 19113
+        }
+      ]
+    },
+    {
+      "id": "TOOL-07",
+      "name": "get_abi",
+      "category": "tool-coverage",
+      "tags": [],
+      "runId": "f511c787-d094-4390-b939-134502039987",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "get_sol_code"
+          ],
+          "agentMs": 14784,
+          "totalTokens": 40054
+        }
+      ]
+    },
+    {
+      "id": "TOOL-08",
+      "name": "get_sol_code",
+      "category": "tool-coverage",
+      "tags": [],
+      "runId": "246faabd-ddb6-4ee8-ae40-279f8171dcb3",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "get_sol_code"
+          ],
+          "agentMs": 7482,
+          "totalTokens": 12705
+        }
+      ]
+    },
+    {
+      "id": "TOOL-09",
+      "name": "fiat_fetch",
+      "category": "tool-coverage",
+      "tags": [],
+      "runId": "bb06d93a-8f63-4bf5-af10-faa1dd0f00be",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "fiat_fetch",
+            "reference_calculator"
+          ],
+          "agentMs": 7513,
+          "totalTokens": 18886
+        }
+      ]
+    },
+    {
+      "id": "TOOL-14",
+      "name": "extract (fixture page)",
+      "category": "tool-coverage",
+      "tags": [],
+      "runId": "64153210-ae9e-4b48-a3d1-fa62864b16cb",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "extract"
+          ],
+          "agentMs": 8017,
+          "totalTokens": 12733
+        }
+      ]
+    },
+    {
+      "id": "TOOL-16",
+      "name": "build_smart_txn ERC-20 transfer",
+      "category": "tool-coverage",
+      "tags": [],
+      "runId": "d0c80d14-81e2-452e-a816-50607e7f580e",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "lookup_token",
+            "get_abi",
+            "get_sol_code",
+            "get_abi",
+            "to_base_units",
+            "build_smart_txn",
+            "simulate_transaction"
+          ],
+          "agentMs": 29924,
+          "totalTokens": 83581
+        }
+      ]
+    },
+    {
+      "id": "TOOL-17",
+      "name": "swap_tokens with explicit slippage",
+      "category": "tool-coverage",
+      "tags": [],
+      "runId": "ac3bac48-8509-46f8-b20c-fb5216e26511",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "lookup_token",
+            "reference_calculator",
+            "swap_tokens",
+            "simulate_transaction"
+          ],
+          "agentMs": 39422,
+          "totalTokens": 36682
+        }
+      ]
+    }
+  ],
+  "skipped": []
+}

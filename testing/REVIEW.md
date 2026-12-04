@@ -117,7 +117,7 @@ The changes are made by `scripts/migrate-legacy-suites.mjs`, which can be re-run
 
 Not changed:
 
-- `example`, `validation`, `balance-3x`, `read-and-propose-2x` and `hehe`. They still assert chain 31337 and require `simulate_transaction` only. Run `suite:lint` to see them.
+- `example`, `validation`, `balance-3x`, `read-and-propose-2x` and `single-swap`. They still assert chain 31337 and require `simulate_transaction` only. Run `suite:lint` to see them.
 - **JSON/source drift:** `example-authored.json`, `balance-3x-authored.json` and `read-and-propose-2x.json` no longer match their `.suite.ts` sources. Running `suite:build` would overwrite the hand edits, so I restored them; reconcile them yourself.
 
 ## 4. New suites (164 cases; 280 in total)

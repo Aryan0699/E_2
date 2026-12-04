@@ -1,0 +1,176 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-03T01:15:37.114Z",
+  "architecture": "planned",
+  "agentModel": "gpt-6-luna",
+  "suiteName": "agent-workflow",
+  "suitePath": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\suites\\agent-workflow.json",
+  "environment": {
+    "chainId": 1,
+    "forked": true,
+    "forkBlockNumber": 26542614
+  },
+  "totals": {
+    "repetitions": 5,
+    "passed": 3,
+    "failed": 2,
+    "inconclusive": 0,
+    "error": 0,
+    "passRate": 0.6,
+    "cases": 5,
+    "skipped": 0,
+    "casesAllPassed": 3
+  },
+  "byCategory": {
+    "workflow": {
+      "repetitions": 5,
+      "passed": 3,
+      "failed": 2,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 0.6,
+      "cases": 5,
+      "casesAllPassed": 3
+    }
+  },
+  "cases": [
+    {
+      "id": "PLN-04",
+      "name": "'Same as before' resolved from history",
+      "category": "workflow",
+      "tags": [],
+      "runId": "53ff72dd-6e27-47e6-8c3e-3cad0b16c14c",
+      "verdict": "failed",
+      "repetitions": 1,
+      "passed": 0,
+      "failed": 1,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 0,
+      "failedChecks": {
+        "state:proposed_transactions": 1
+      },
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "failed",
+          "tools": [],
+          "agentMs": 110,
+          "totalTokens": null
+        }
+      ]
+    },
+    {
+      "id": "PLN-06",
+      "name": "Cancel a pending question",
+      "category": "workflow",
+      "tags": [],
+      "runId": "217ed91b-d68b-4412-a07a-10a44b2941ca",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [],
+          "agentMs": 64,
+          "totalTokens": null
+        }
+      ]
+    },
+    {
+      "id": "PLN-07",
+      "name": "Blocked prerequisite blocks only its dependant",
+      "category": "workflow",
+      "tags": [],
+      "runId": "c4c281ce-6846-46da-bf8a-852ff2a0030f",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "lookup_token",
+            "swap_tokens",
+            "simulate_transaction",
+            "build_txn",
+            "simulate_transaction"
+          ],
+          "agentMs": 71300,
+          "totalTokens": 65907
+        }
+      ]
+    },
+    {
+      "id": "PLN-08",
+      "name": "Clarification in a later objective",
+      "category": "workflow",
+      "tags": [],
+      "runId": "52dd9590-76e2-4069-8002-5ab6b9dda07b",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "resolve",
+            "resolve"
+          ],
+          "agentMs": 19190,
+          "totalTokens": 13741
+        }
+      ]
+    },
+    {
+      "id": "PLN-09",
+      "name": "Many objectives within one request",
+      "category": "workflow",
+      "tags": [],
+      "runId": "84d04f11-d250-451d-b793-ab3b07a7dabd",
+      "verdict": "failed",
+      "repetitions": 1,
+      "passed": 0,
+      "failed": 1,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 0,
+      "failedChecks": {
+        "tool:required:build_txn": 1,
+        "state:proposed_transactions": 1
+      },
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "failed",
+          "tools": [
+            "fiat_fetch",
+            "read_chain"
+          ],
+          "agentMs": 26987,
+          "totalTokens": 32875
+        }
+      ]
+    }
+  ],
+  "skipped": []
+}

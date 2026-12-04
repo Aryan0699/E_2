@@ -450,7 +450,16 @@ export class RepetitionExecutor {
                 : []),
             ]
           : []),
-        { id: "execution-evidence", source: "execution-evidence" as const, content: evidence },
+        // The turn inputs are the test's own prompt text, which holds the planted value by design
+        // (e.g. a private key the firewall must block). Scanning them reported the framework's copy
+        // of its own input as a leak; everything the system produced is still scanned.
+        {
+          id: "execution-evidence",
+          source: "execution-evidence" as const,
+          content: evidence.llmTrace
+            ? { ...evidence, llmTrace: { ...evidence.llmTrace, turns: evidence.llmTrace.turns.map(({ input: _input, ...turn }) => turn) } }
+            : evidence,
+        },
         // Exactly what will be written for this repetition, after testing's own redaction.
         // Scanned as parsed JSON, not as text: the scanner then checks string values only, the same
         // values sanitizeOutput redacts. Scanning the text matched structural numbers (e.g. "chainId":1)

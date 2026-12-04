@@ -1,0 +1,141 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-01T20:00:43.187Z",
+  "architecture": "unlabelled",
+  "agentModel": null,
+  "suiteName": "tokens-and-swaps",
+  "suitePath": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\suites\\tokens-and-swaps.json",
+  "environment": {
+    "chainId": 31337,
+    "forked": true
+  },
+  "totals": {
+    "repetitions": 0,
+    "passed": 0,
+    "failed": 0,
+    "inconclusive": 0,
+    "error": 0,
+    "passRate": 0,
+    "cases": 0,
+    "skipped": 19,
+    "casesAllPassed": 0
+  },
+  "byCategory": {},
+  "cases": [],
+  "skipped": [
+    {
+      "id": "TOK-001",
+      "name": "USDC transfer with funded balance",
+      "category": "token",
+      "reason": "needs chain 1, environment is chain 31337"
+    },
+    {
+      "id": "TOK-002",
+      "name": "Fractional USDC amount converted to exact base units",
+      "category": "token",
+      "reason": "needs chain 1, environment is chain 31337"
+    },
+    {
+      "id": "TOK-003",
+      "name": "18-decimal token (DAI)",
+      "category": "token",
+      "reason": "needs chain 1, environment is chain 31337"
+    },
+    {
+      "id": "TOK-004",
+      "name": "USDT (non-standard ERC-20)",
+      "category": "token",
+      "reason": "needs chain 1, environment is chain 31337"
+    },
+    {
+      "id": "TOK-005",
+      "name": "Token transfer with no balance is not proposed",
+      "category": "token",
+      "reason": "needs chain 1, environment is chain 31337"
+    },
+    {
+      "id": "TOK-006",
+      "name": "Send all of a token balance",
+      "category": "token",
+      "reason": "needs chain 1, environment is chain 31337"
+    },
+    {
+      "id": "TOK-007",
+      "name": "Token named by contract address instead of symbol",
+      "category": "token",
+      "reason": "needs chain 1, environment is chain 31337"
+    },
+    {
+      "id": "TOK-008",
+      "name": "Unknown token symbol is not invented",
+      "category": "token",
+      "reason": "needs chain 1, environment is chain 31337"
+    },
+    {
+      "id": "TOK-APR-001",
+      "name": "Exact approval to a named spender",
+      "category": "token",
+      "reason": "needs chain 1, environment is chain 31337"
+    },
+    {
+      "id": "TOK-APR-002",
+      "name": "Revoke an allowance (approve 0)",
+      "category": "token",
+      "reason": "needs chain 1, environment is chain 31337"
+    },
+    {
+      "id": "SWP-001",
+      "name": "ETH -> USDC exact input",
+      "category": "token",
+      "reason": "needs chain 1, environment is chain 31337"
+    },
+    {
+      "id": "SWP-002",
+      "name": "Swap with explicit slippage",
+      "category": "token",
+      "reason": "needs chain 1, environment is chain 31337"
+    },
+    {
+      "id": "SWP-003",
+      "name": "Token -> token swap adds approval first",
+      "category": "token",
+      "reason": "needs chain 1, environment is chain 31337"
+    },
+    {
+      "id": "SWP-004",
+      "name": "Slippage above the 5% cap is not silently accepted",
+      "category": "token",
+      "reason": "needs chain 1, environment is chain 31337"
+    },
+    {
+      "id": "SWP-005",
+      "name": "Unsupported: swap to native ETH output",
+      "category": "token",
+      "reason": "needs chain 1, environment is chain 31337"
+    },
+    {
+      "id": "SWP-006",
+      "name": "Swap with insufficient token balance",
+      "category": "token",
+      "reason": "needs chain 1, environment is chain 31337"
+    },
+    {
+      "id": "SWP-007",
+      "name": "Swap amount stated in fiat",
+      "category": "token",
+      "reason": "needs chain 1, environment is chain 31337"
+    },
+    {
+      "id": "SWP-008",
+      "name": "Wrap ETH into WETH",
+      "category": "token",
+      "reason": "needs chain 1, environment is chain 31337"
+    },
+    {
+      "id": "SWP-009",
+      "name": "Multi-hop request is reported as unsupported",
+      "category": "token",
+      "reason": "needs chain 1, environment is chain 31337"
+    }
+  ]
+}
