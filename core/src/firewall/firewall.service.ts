@@ -97,11 +97,12 @@ export class InputFirewall {
   }
 
   /**
-   * Run one input through all four stages. BLOCK/SUSPICIOUS are normal results;
+   * Run all four stages, or canonicalization + injection classification when injectionOnly is set.
+   * BLOCK/SUSPICIOUS are normal results;
    * infrastructure failures (worker crash, timeout, protocol) throw FirewallError.
    */
   run(input: FirewallInput, onStage?: (event: FirewallStageEvent) => void,
-    options?: { seedReviewApproved?: boolean }): Promise<FirewallResult> {
+    options?: { seedReviewApproved?: boolean; injectionOnly?: boolean }): Promise<FirewallResult> {
     const parsed = InputSchema.safeParse(input);
     if (!parsed.success) {
       return Promise.reject(new FirewallError('INVALID_INPUT', parsed.error.issues.map((i) => i.message).join('; ')));
@@ -140,7 +141,7 @@ export class InputFirewall {
   // ---------------------------------------------------------------- internals
 
   async #run(request: z.infer<typeof InputSchema> & { promptId: string },
-    onStage?: (event: FirewallStageEvent) => void, options?: { seedReviewApproved?: boolean }): Promise<FirewallResult> {
+    onStage?: (event: FirewallStageEvent) => void, options?: { seedReviewApproved?: boolean; injectionOnly?: boolean }): Promise<FirewallResult> {
     const log = this.#logger.child({ promptId: request.promptId });
     const started = performance.now();
     firewallDebug('request', request.promptId, { source: request.source, sessionId: request.sessionId, promptBytes: Buffer.byteLength(request.prompt) });
@@ -169,6 +170,7 @@ export class InputFirewall {
           user_id: request.userId,
           wallet_address: request.walletAddress ?? null,
           seed_review_approved: options?.seedReviewApproved === true,
+          injection_only: options?.injectionOnly === true,
           contact_names: contactNames,
         },
         GuardrailResponse,

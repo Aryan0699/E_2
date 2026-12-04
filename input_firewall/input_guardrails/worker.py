@@ -279,6 +279,7 @@ def _handle(pipeline, components: dict, message: dict) -> tuple[dict | None, str
                 user_id=params.get('user_id'),
                 wallet_address=params.get('wallet_address'),
                 seed_review_approved=params.get('seed_review_approved') is True,
+                injection_only=params.get('injection_only') is True,
                 contact_names=params.get('contact_names', []),
             )
         finally:

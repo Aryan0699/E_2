@@ -9,6 +9,7 @@ import { errorReason, object, PREPARE_TOOLS, safeTrace, turnTools, type Observat
 import { agentDebugInput, agentDebugOutput, errorFields, flowLog } from "../flow-log.js";
 import type { WorkflowContext, TransactionWorkflow } from '../../../../core/src/transactions/intent-review.js';
 import { createIntentReviewer } from './reviewer.js';
+import { DEPLOY_QUESTION } from './deploy-answer.js';
 import { unsupportedOperationExplanation } from './preparation-message.js';
 import { riskSummaryLines, type RiskReport } from '../../../../core/src/contracts/risk.js';
 
@@ -37,7 +38,7 @@ export interface WalletResult {
   deployQuestion?: boolean;
 }
 /** Shown to the user as the question; also how a resumed run recognises that the deploy question was already asked. */
-export const DEPLOY_QUESTION = "Do you want to deploy this contract now? Reply yes to send it for your approval in Activity, or no to stop here.";
+export { DEPLOY_QUESTION } from './deploy-answer.js';
 
 const CONTRACT_BUILDERS = ["build_standard_contract", "build_custom_contract", "deploy_built_contract"];
 
@@ -49,7 +50,10 @@ export function dryRunHeadline(observations: Observation[]): string {
   const built = observations.filter((o) => !o.failed && CONTRACT_BUILDERS.includes(o.tool) && object(o.result).status === "queued").at(-1);
   const risk = object(object(built?.result).risk);
   const problems = (Array.isArray(risk.failedTests) && risk.failedTests.length > 0) || (Array.isArray(risk.securityFindings) && risk.securityFindings.length > 0);
-  return "The deployment simulation succeeded and the reviewer confirmed it creates the contract type and features you asked for (checked by name only; behaviour is checked by the tests below)." +
+  const pipelineValidated = observations.some((o) => o.tool === 'simulate_transaction' && object(o.result).reviewSource === 'contract_pipeline');
+  return (pipelineValidated
+    ? "The deployment simulation succeeded. The contract pipeline's build and validation report is shown below."
+    : "The deployment simulation succeeded and the reviewer confirmed it creates the contract type and features you asked for (checked by name only; behaviour is checked by the tests below).") +
     (problems ? " The automated tests or checks below found problems: read them before deciding." : "");
 }
 
@@ -132,6 +136,7 @@ export function receiptResult(observations: Observation[], clarifications: reado
   const proposal = prepared.find((o) => ["propose_transaction", 'execute_txn'].includes(o.tool) && object(o.result).status === "awaiting_signature");
   const latest = proposal ?? prepared.at(-1)!;
   const r = object(latest.result);
+  const pipelineValidated = observations.some((o) => o.tool === 'simulate_transaction' && object(o.result).reviewSource === 'contract_pipeline');
   const swapTerms = Array.isArray(r.swapSlippageBps) && r.swapSlippageBps.length ? `\nSwap slippage limit: ${r.swapSlippageBps.map((bps) => `${Number(bps) / 100}% (${bps} bps)`).join(', ')}. The quoted minimum output is enforced on-chain.` : '';
   const warnings = Array.isArray(object(r.review).warnings) ? '\n' + (object(r.review).warnings as string[]).join('\n') : '';
   const simulation = object(r.simulation);
@@ -157,7 +162,7 @@ export function receiptResult(observations: Observation[], clarifications: reado
   const dropped = Array.isArray(r.droppedSteps) && r.droppedSteps.length
     ? '\n' + r.droppedSteps.map((item) => { const step = object(item); return `Excluded transaction ${String(step.stepIndex)}: ${step.reasonCode === 'unsupported_operation' ? 'this transaction type is disabled in your wallet policy' : String(step.reasonCode ?? 'not eligible').replaceAll('_', ' ')}.`; }).join('\n') : "";
   if (!latest.failed && ["propose_transaction", 'execute_txn'].includes(latest.tool) && typeof r.ticketId === "string" && r.ticketId) {
-    if (latest.tool === 'execute_txn') return { status: 'completed', text: `Transaction checks and intent review passed. Follow the transaction panel for wallet confirmations and live execution status.\nTicket: ${r.ticketId}${dropped}${outcomeText}${warnings}${swapTerms}` };
+    if (latest.tool === 'execute_txn') return { status: 'completed', text: `${pipelineValidated ? 'Contract pipeline checks and deployment simulation passed.' : 'Transaction checks and intent review passed.'} Follow the transaction panel for wallet confirmations and live execution status.\nTicket: ${r.ticketId}${dropped}${outcomeText}${warnings}${swapTerms}` };
     return { status: "completed", text: `Transaction proposal ready for review in Activity. Approve and sign in your wallet; nothing has been sent.\nTicket: ${r.ticketId}${dropped}${outcomeText}${warnings}${swapTerms}` };
   }
   if (r.status === 'review_complete') {

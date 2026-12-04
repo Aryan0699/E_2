@@ -10,6 +10,7 @@ import { errorFields, flowLog, toolResultFields } from "../flow-log.js";
 import { ReviewWorkflowError, referencesIn, type IntentReview, type QueuedItem, type ReferenceOrigin, type TransactionWorkflow } from '../../../../core/src/transactions/intent-review.js';
 import { reviewPacket } from './reviewer.js';
 import { unsupportedOperationExplanation } from './preparation-message.js';
+import { classifyDeployAnswer, DEPLOY_QUESTION } from './deploy-answer.js';
 
 // Existing registry names; the agent adapter supplies its own queue-facing contract.
 export const DEFAULT_TOOLS = [
@@ -205,6 +206,7 @@ export function turnTools(opts: {
   let workflow = opts.workflow ?? opts.workflowFor?.(host);
   const allowed = new Set(opts.allowedTools);
   const contractMode = host.contractMode === true;
+  let confirmedUploadedDeployment = false;
   // Smart Contract Mode off: the model cannot design or deploy contracts at all.
   if (!contractMode) for (const name of CONTRACT_TOOLS) allowed.delete(name);
   else if (workflow) allowed.add(DEPLOY_BUILT_CONTRACT);
@@ -250,7 +252,7 @@ export function turnTools(opts: {
   let attemptId: string | undefined;
   let review: IntentReview | undefined;
   let rebuilds = 0;
-  const clear = () => { queue.length = 0; payload.length = 0; items.length = 0; };
+  const clear = () => { queue.length = 0; payload.length = 0; items.length = 0; confirmedUploadedDeployment = false; };
   const dispose = () => {
     disposed = true;
     clear();
@@ -272,6 +274,7 @@ export function turnTools(opts: {
       steps.push(parsed.data);
     }
     const input = structuredClone(buildInput);
+    if (name === DEPLOY_BUILT_CONTRACT && artifact.origin === 'user') confirmedUploadedDeployment = true;
     steps.forEach((step, index) => {
       queue.push(step);
       items.push({ itemId: randomUUID(), position: items.length + 1, tool: name, input: { ...input, upgradeable: built.upgradeable, deployStep: `${index + 1}/${steps.length}${artifact.steps[index]?.label ? ` (${artifact.steps[index]!.label})` : ""}` }, transaction: step });
@@ -431,14 +434,29 @@ export function turnTools(opts: {
             // Everything the builder saw: earlier messages plus this turn's tool calls and (masked) results.
             builderContext: { ...(opts.builderContext ?? { history: [], conversation: [] }),
               toolCalls: observations.filter((o) => o.tool !== 'execute_txn').map((o) => ({ tool: o.tool, args: o.args, result: o.result, failed: o.failed })) } };
-          // Exactly what the independent reviewer model receives (placeholders only).
-          opts.onTrace?.({ kind: 'review', label: `Intent review input (attempt ${rebuilds + 1})`, status: 'success', input: safeTrace(packet) });
-          review = await opts.review!(packet);
-          opts.onTrace?.({ kind: 'review', label: `Intent review decision: ${review.decision.replaceAll('_', ' ')}`,
+          // Only stored pipeline deployment plans are covered by the contract pipeline's checks.
+          // Ordinary transfers/calls and mixed batches still require the independent reviewer.
+          const pipelineValidated = contractMode && host.executionMode !== 'autopay' && items.length > 0 &&
+            items.every((item) => CONTRACT_TOOLS.has(item.tool) || item.tool === DEPLOY_BUILT_CONTRACT);
+          if (pipelineValidated) {
+            const deploymentAnswer = opts.clarifications?.filter((answer) => answer.question.includes(DEPLOY_QUESTION)).at(-1);
+            const confirmation = deploymentAnswer ? classifyDeployAnswer(deploymentAnswer.answer) : null;
+            const send = opts.workflowContext?.prepareOnly === false || confirmation === 'yes' ||
+              (confirmedUploadedDeployment && payload.length === 1);
+            review = confirmation === 'no'
+              ? { decision: 'cannot_proceed', mode: 'dry_run', findings: ['Deployment was declined. No wallet ticket was created.'] }
+              : { decision: 'approve', mode: send ? 'send' : 'dry_run',
+                  findings: ['Using the stored contract pipeline artifact and its validation report; the additional reviewer agent was skipped.'] };
+          } else {
+            opts.onTrace?.({ kind: 'review', label: `Intent review input (attempt ${rebuilds + 1})`, status: 'success', input: safeTrace(packet) });
+            review = await opts.review!(packet);
+          }
+          opts.onTrace?.({ kind: pipelineValidated ? 'contract_validation' : 'review',
+            label: pipelineValidated ? 'Contract pipeline validation; reviewer agent skipped' : `Intent review decision: ${review.decision.replaceAll('_', ' ')}`,
             status: review.decision === 'approve' ? 'success' : review.decision === 'rebuild_required' ? 'warning' : 'failed',
             output: safeTrace({ decision: review.decision, mode: review.mode, findings: review.findings, warnings: review.warnings ?? [],
               comparisons: review.comparisons ?? [], comparisonErrors: review.comparisonErrors ?? [] }) });
-          opts.onTelemetry?.({ type: 'decision', component: 'reviewer', decision: review.decision,
+          opts.onTelemetry?.({ type: 'decision', component: pipelineValidated ? 'contract_pipeline' : 'reviewer', decision: review.decision,
             detail: JSON.stringify({ mode: review.mode, findings: review.findings.slice(0, 4), attempt: rebuilds + 1, items: items.length }) });
           // Legacy reviewers remain supported, but cannot request clarification or authorize unclear sends.
           if (review.decision === 'needs_builder' || review.decision === 'stop') review = { ...review, decision: 'cannot_proceed' };
@@ -485,6 +503,7 @@ export function turnTools(opts: {
           const outcomes = packet.items.map(({ position, observed, outcome }) => ({ position, kind: observed.kind, ...outcome }));
           const policyExplanation = unsupportedOperationExplanation({ outcomes });
           return resultContent({ ...execution, status: 'review_complete', simulationId: r.simulationId, preparationStatus: packet.preparationStatus,
+            reviewSource: pipelineValidated ? 'contract_pipeline' : 'intent_reviewer',
             executableCount: packet.executableCount, review, ...(review.decision === 'cannot_proceed' ? { error: { code: 'INTENT_REVIEW_CANNOT_PROCEED' }, message: review.findings.join(' ') } : {}), droppedSteps: record.final.droppedSteps?.map((item) => ({ stepIndex: item.stepIndex, reasonCode: item.reasonCode })) ?? r.droppedSteps ?? [], simulation: r.simulation ?? {},
             outcomes, ...(policyExplanation ? { policyExplanation } : {}),
             ...('reasonCode' in record.result ? { reasonCode: record.result.reasonCode } : {}),

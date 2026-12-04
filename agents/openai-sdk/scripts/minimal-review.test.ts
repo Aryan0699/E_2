@@ -60,6 +60,62 @@ class Workflow implements TransactionWorkflow {
   origins() { return this.originRows; }
 }
 
+test('pipeline contract deployments skip the reviewer, preserve confirmation, and review mixed batches', async (t) => {
+  const { initDatabase, closeDatabase } = await import('../../../core/src/db/index.js');
+  const { saveArtifact } = await import('../../../core/src/contracts/store.js');
+  const { buildWizardArtifact } = await import('../../../core/src/contracts/build.js');
+  const { ContractSpecSchema, mapSpec } = await import('../../../core/src/contracts/spec.js');
+  const { StaticKeyProvider, tempDir, testConfig, testLogger } = await import('../../../core/test/helpers.js');
+  const { join } = await import('node:path');
+  const { DEPLOY_QUESTION } = await import('../src/minimal/deploy-answer.js');
+  const config = testConfig({ APP_DB_PATH: join(tempDir(t), 'app.db') });
+  initDatabase({ config, logger: testLogger(config), keyProvider: new StaticKeyProvider() });
+  t.after(() => closeDatabase());
+  const spec = ContractSpecSchema.parse({ contract_type: 'erc20', name: 'Review Test', symbol: 'RVT',
+    description: 'A mintable token', features: [{ id: 'mintable', quote: 'mintable' }] });
+  const artifact = buildWizardArtifact({ mapped: mapSpec(spec), chainId: 1,
+    owner: host.walletAddress as `0x${string}`, artifactId: 'review-test-artifact' });
+  saveArtifact({ ...artifact, id: 'review-test-artifact', userId: host.userId, sessionId: host.chatSessionId,
+    chainId: 1, ownerAddress: host.walletAddress!, origin: 'openzeppelin', contractType: 'erc20',
+    spec, reports: {}, createdAt: Date.now() });
+
+  for (const scenario of ['preview', 'confirmed', 'planned-send', 'declined', 'mixed'] as const) {
+    const workflow = new Workflow();
+    const contractHost = { ...host, contractMode: true };
+    let reviewCalls = 0;
+    let simulation: Record<string, unknown> = {};
+    const raw = server();
+    const agent = createWalletAgent({ model: 'test', maxTurns: 6, allowedTools: ALL_TOOLS, references: gate,
+      workflowFor: () => workflow,
+      server: { ...raw, async callTool(name, args, meta, opts) {
+        if (name === 'build_standard_contract') return content({ status: 'built', artifactId: 'review-test-artifact',
+          origin: 'openzeppelin', contractType: 'erc20', features: ['mintable'], upgradeable: 'none' });
+        return raw.callTool(name, args, meta, opts);
+      } },
+      reviewInvoke: async () => { reviewCalls++; return { finalOutput: JSON.stringify({ ...approve, mode: 'dry_run' }) }; },
+      invoke: async (builder) => {
+        const tools = builder.mcpServers[0]!;
+        if (scenario === 'mixed') await call(tools, 'build_txn', { to: target, value: '0.1' }, contractHost);
+        await call(tools, 'build_standard_contract', { chainId: 1, spec }, contractHost);
+        simulation = object(await call(tools, 'simulate_transaction', {}, contractHost));
+        return final('simulation', 'Prepared');
+      },
+    });
+    await agent.execute({ request: 'Prepare the mintable token', history: [],
+      clarifications: scenario === 'confirmed' || scenario === 'declined'
+        ? [{ kind: 'executor_question', stepId: null, question: DEPLOY_QUESTION, answer: scenario === 'confirmed' ? 'Yes, deploy.' : 'No' }] : [],
+      ...(scenario === 'planned-send' || scenario === 'declined' ? { workflow: { rootId: 'root', organizedRequest: 'Deploy the token', constraints: [],
+        activeSubtask: { id: 's1', task: 'Deploy the token', dependsOn: [] }, completed: [], remaining: [],
+        referenceOrigins: [], prepareOnly: false } } : {}),
+      host: contractHost, options: options() });
+    assert.equal(reviewCalls, scenario === 'mixed' ? 1 : 0, scenario);
+    assert.equal(simulation.reviewSource, scenario === 'mixed' ? 'intent_reviewer' : 'contract_pipeline', scenario);
+    assert.equal(workflow.executions, ['confirmed', 'planned-send'].includes(scenario) ? 1 : 0, scenario);
+    assert.equal(workflow.reviews.at(-1)?.mode, ['confirmed', 'planned-send'].includes(scenario) ? 'send' : 'dry_run', scenario);
+    assert.equal(workflow.reviews.at(-1)?.decision, scenario === 'declined' ? 'cannot_proceed' : 'approve', scenario);
+  }
+});
+
 test('a policy-blocked swap explains the missing permission to the builder without publishing', async () => {
   class BlockedWorkflow extends Workflow {
     override simulated(): OrchestratorRunRecord {

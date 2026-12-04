@@ -39,7 +39,7 @@ Sanctum AI lets a user manage an Ethereum wallet in plain language: check balanc
 Uniswap V3, manage approvals, call contracts, and generate, analyze and deploy smart contracts. It never hands the AI
 model the keys, the secrets or the final say.
 
-Every message passes through a **local input firewall** before any model sees it. The firewall blocks secrets and
+Ordinary chat messages pass through a **local input firewall** before any model sees them. The firewall blocks secrets and
 replaces addresses, names, amounts and other personal data with **placeholders** such as `<Placeholder_Public_address1>`.
 The agent works only with these placeholders. Tools resolve them on the host and mask their outputs again, so real
 values never travel back to the model. Every transaction the agent builds is checked by a **deterministic policy
@@ -220,6 +220,15 @@ calls and deployments always go to the user's wallet ([docs/spec/autopay.md](doc
 ### 📜 Smart Contract Mode
 
 Smart Contract Mode is switched on from the composer's Modes menu. It has three actions:
+
+Messages and extracted attachment text in this mode pass through the prompt-injection check and reach the
+planner/builder with their original names, addresses and amounts when allowed. Entity masking is skipped;
+ordinary chat continues to use the full firewall. This behavior is separate
+from `CONTRACT_LLM_REDACTION`, which controls additional stand-ins inside the contract-generation pipeline.
+
+Contract-only deployment batches use the contract pipeline's validation report and skip the additional intent
+reviewer agent. Simulation, policy checks, deployment confirmation and wallet approval still apply. Batches containing
+ordinary transfers or calls alongside a contract deployment retain the independent reviewer.
 
 - **Generate.** The request is mapped to the OpenZeppelin Wizard catalog, or to the custom RAG path.
 - **Analyze.** Pasted code goes through a security check; the code is never sent to the AI.

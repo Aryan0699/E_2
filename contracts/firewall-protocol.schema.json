@@ -70,7 +70,8 @@
         "source": { "$ref": "#/$defs/source" },
         "user_id": { "type": "string" },
         "wallet_address": { "type": ["string", "null"] },
-        "seed_review_approved": { "type": "boolean", "description": "Trusted host confirmation for this turn; other secret checks remain active." }
+        "seed_review_approved": { "type": "boolean", "description": "Trusted host confirmation for this turn; other secret checks remain active." },
+        "injection_only": { "type": "boolean", "description": "Trusted host Smart Contract Mode: canonicalize and classify injection without secret scanning, entity masking or vault writes." }
       }
     },
     "vault.resolve.params": {
