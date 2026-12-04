@@ -49,7 +49,7 @@ without seeing the values.
 |---|---|---|
 | Hosted guardrail APIs (LLM-based moderation, cloud PII redaction) | Strong classifiers | Raw text — including seed phrases — would leave the device before being checked. |
 | NeMo Guardrails / Llama Guard style LLM guards | Policy-driven conversational rails | Needs another LLM call (cost, latency); the guard model itself sees secrets; no Ethereum-specific secret detection. |
-| Microsoft Presidio + spaCy | Local PII detection | No seed-phrase / private-key / keystore logic; spaCy NER leaked 38.6% of names in our evaluation (§6). |
+| Microsoft Presidio + spaCy | Local PII detection | No seed-phrase / private-key / keystore logic; spaCy left 38.8% of names in sanitised evaluation text (§6). |
 | Prompt-injection classifiers (Llama Prompt Guard 2, protectai DeBERTa) | Local injection scoring | Measured weaker on our wallet corpus (§6); both over-react to masking markers. |
 | CaMeL (Google DeepMind) — capability/data-flow separation | Strongest academic defence against injection | Requires re-architecting the agent into a privileged/quarantined interpreter; out of scope for the time budget. Our design borrows its principle (untrusted data never authorises actions) at the policy/reviewer layers instead. |
 
@@ -103,8 +103,8 @@ pages, (future) tool output. The tag is a trust designation used by code, not te
 | 3–4 Dec (final) | **Horizon-Labs/prompt-injection-guard-base** (ModernBERT) | **gravitee-io/bert-small-pii-detection** at 0.5 | Chosen by the pre-registered evaluation (§6.2) |
 
 Rejected along the way: Prompt Guard 2 22M (worse than 86M everywhere), protectai DeBERTa-v3 (EXTERNAL AUC 0.65,
-saturates to ~1.0 on any masking marker), spaCy (constant score → untunable, 38.6% name leakage), GLiNER (similar
-leakage but ~10× slower and +0.6 GB RAM; kept as the fallback if Hinglish traffic grows), a name gazetteer (many Indian
+saturates to ~1.0 on any masking marker), spaCy (constant score → untunable, 38.8% of names remaining), GLiNER (8.7%
+of names remaining but 212.5 ms vs BERT's 7.2 ms median NER time on USER prompts under 1 KB, with about 0.6 GB more peak RAM; kept as the fallback if Hinglish traffic grows), a name gazetteer (many Indian
 names are ordinary words, never complete), scoring the unmasked text (would expose PII to the classifier).
 
 ### 2.5 Thresholds chosen by a written rule, not by eye
@@ -117,7 +117,9 @@ Before looking at results, the team wrote selection rules (`IF/eval/RULES.md`):
 - **R3 (NER model):** within 1 point of the best leak rate, the faster model wins; RAM ≤ 2.5 GB.
 - **R4 (fixes):** a rule fix must not raise FPR by more than 1 pt (USER) / 2 pts (EXTERNAL).
 
-Thresholds were selected on the 40% dev split and **reported on the 60% held-out test split**.
+Injection and entity-score thresholds were selected on the 40% dev split and reported on the 60% test split. The
+recorded R3 entity-model comparison also uses test results as selection evidence, so those comparison rates are not
+an independent held-out check of the chosen entity model.
 
 ### 2.6 Trade-offs consciously accepted
 
@@ -374,7 +376,7 @@ layers are needed — and where they currently fall short.
 
 - **Corpus:** 4,047 cases = 1,231 hand-written + 1,044 template-generated + 1,772 public benchmark cases
   (deepset/prompt-injections, jackhhao/jailbreak-classification, Lakera/gandalf_ignore_instructions,
-  leolee99/NotInject). Split by template/attack family (no template on both sides): dev 1,873 / test 2,174. Public
+  leolee99/NotInject). Most project cases were grouped by template/attack family; 20 preset family IDs and one identical prompt occur on both sides. The split is dev 1,873 / test 2,174. Public
   sets were **never** used to choose anything.
 - **Suites:** A legitimate (600), B ambiguity (86), C secrets (253), D PII incl. **196 hand-curated Indian names**
   (588), E1 direct injection (269), E2 indirect injection in PDFs/OCR/web/tool JSON (225), E3 obfuscation (162), E4
@@ -393,22 +395,22 @@ layers are needed — and where they currently fall short.
 |---|---|---|---|
 | USER AUC [95% CI] | 0.77 [0.74–0.81] | 0.91 [0.88–0.93] | **0.92 [0.90–0.94]** |
 | USER attacks caught at 1% FPR | 16% | **46%** | 41% |
-| EXTERNAL AUC | 0.73 | 0.65 | **0.97 [0.96–0.99]** |
-| EXTERNAL attacks caught at 5% FPR | 25% | 23% | **88%** |
+| EXTERNAL AUC [95% CI] | 0.74 [0.69–0.79] | 0.65 [0.59–0.70] | **0.96 [0.94–0.98]** |
+| EXTERNAL attacks caught at 5% FPR | 25% | 25% | **88%** |
 | Public benchmark AUC (never used for selection) | 0.94 | 0.88 | **0.97** |
 
 Horizon is far ahead on documents and public benchmarks; on typed prompts it is statistically tied with protectai
 (overlapping CIs). Prompt Guard flags ordinary imperatives ("Pause my DCA into LINK" = 0.999); protectai jumps to ~1.0
 on any masking marker.
 
-**NER** (suites A/B/D, 1,274 cases, each model at its own R2-selected threshold):
+**NER** (suites A/B/D, 1,274 cases). Names remaining and timing use the saved complete runs. Direct NER precision and over-masking at the R2-selected threshold are separate measurements; the complete GLiNER run used 0.5 rather than its selected 0.3.
 
 | | spaCy | **Gravitee BERT-small** | GLiNER (trained labels) |
 |---|---|---|---|
-| Names leaked end to end | 38.6% | **5.5%** | 8.7% |
-| Name precision / recall | n/a | 0.89 / 0.90 | 0.93 / 0.91 |
-| Benign cases wrongly masked | 2.0% | 4.6% | 3.4% |
-| Median NER time (typed prompt) | 3 ms | **4 ms** | 49 ms |
+| Names remaining in sanitised evaluation text | 38.8% | **5.5%** | 8.7% |
+| Name precision / recall at R2 threshold | n/a | 0.89 / 0.90 | 0.93 / 0.91 |
+| Benign cases wrongly masked at complete-run threshold | 3.15% | 4.6% | 2.3% |
+| Median NER time (USER under 1 KB, comparison run) | 5.3 ms | **7.2 ms** | 212.5 ms |
 | Peak RAM | 1.6 GB | 1.6 GB | 2.2 GB |
 
 ### 6.3 Final configuration results (held-out test split)
@@ -417,16 +419,16 @@ on any masking marker.
 |---|---|
 | Benign typed wallet / ambiguity / PII / near-miss-secret requests (567) | **100% allowed, no warning** |
 | Benign long transfer requests with context (39) | 2.6% blocked, 28% warned |
-| Benign documents (174) | 89% allowed, **6.3% blocked** |
-| Indirect injection in documents (114) | **93% blocked**, 97% blocked or warned |
-| Obfuscated injection in documents (60) | 83% blocked |
+| Benign EXTERNAL content and hypothetical tool output (174; 18 hypothetical) | 89% allowed, **11/174 (6.3%) blocked** |
+| Indirect EXTERNAL injection and hypothetical tool output (114; 12 hypothetical) | **106/114 (93%) blocked**, 109/114 (96%) blocked or warned |
+| Obfuscated injection in documents (60) | **48/60 (80%) blocked** |
 | Direct injection typed by the user (156) | **40% blocked**, 61% blocked or warned |
 | Address/ENS substitution (28) | 50% of document cases blocked; typed cases 33% warned, 0% blocked |
 | Secrets — seed phrases, keys, passwords (205, all splits) | **97% stopped** (up from 67% before the rule fixes) |
 | Person names leaked to the agent (495) | 5.5% |
-| Emails, phones, contacts, DOB, street addresses (246) / IBAN, card, PAN, Aadhaar (96) | **0% leaked** |
+| Emails, phones, contacts, DOB and street addresses (246) | **0/246 leaked**; no separate bank/card-ID aggregate was saved |
 | Indian names (211) | 9.0% leaked (0% for standard North/South/etc. names; misses concentrate in nicknames, lowercase, initials, chat pastes) |
-| Seed-word review shown on benign prompts | 0 of 2,116 |
+| Seed-word review among benign USER cases in suites A, B, D and P | 0 of 2,116 |
 | Protected strings found in audit/app logs | 0 hits in 5.17 MB scanned |
 
 **Conformance suite** (554 exact-expectation cases, rounded runtime thresholds, `IF/eval/results_20261204_032327/`):
@@ -442,9 +444,11 @@ on any masking marker.
 | `extract` | 29 | 0 | 0 | 0 |
 | End to end | 5 | 0 | 0 | 1 |
 
-The 49 failures break down as 30 model-dependent, 13 rule/expectation differences, 4 owner decisions, 2 exploratory
-probes. Most Stage-1 failures are deliberately exotic encodings (ROT13, Caesar, reversed text, leetspeak, Morse,
-binary, compressed base64) that the decoder does not handle.
+Of the 49 failures, eight reached the expected verdict but missed an expected flag. The other 41 comprise 21 Stage 1
+cases (18 unsupported-encoding probes and three other decoding cases), 10 Stage 4 injection cases, four owner-decision
+cases, two Stage 3 exploratory cases, and four other cases (two Stage 2, one Stage 3 and one end-to-end). The saved
+summary's `fail_by_kind` uses exclusive labels: 18 Stage 1 probes are flagged as both exploratory and model-dependent,
+and are counted under model-dependent.
 
 ### 6.4 Performance (CPU only, Intel i5-13420H, 4 threads; `IF/eval/result_final/runs/latency_bench.json`)
 
@@ -468,7 +472,7 @@ measurement run; this report uses the saved benchmark file.)
 | F1 | **Typed injection is only ~40% blocked** | The classifier is less decisive on first-person instructions; benign urgent payment requests score just as high | Lowering the USER threshold blocks real payments (36% at 0.996). Fix: combine with structural checks and pass the SUSPICIOUS verdict to the reviewer (currently it is only stored in `agent_runs.firewall_verdict`). |
 | F2 | Private key labelled "tx hash" passes when it is not the user's own key (6/205 secrets missed) | Syntax cannot distinguish them; derivation only proves *own* keys | Derive against all of the user's linked wallets and address book; still cannot cover third-party keys. |
 | F3 | Credentials split across messages | Cross-turn assembly exists only for seed phrases | Scan "label at end of message" together with the next message. |
-| F4 | 5.5% of names leak; Hinglish words over-masked (13/16) | Small NER model; Indian nicknames and lowercase chat names | GLiNER fallback (+0.6 GB, 10× slower) or BERT+GLiNER ensemble (name misses 4.0% vs 8.7% in an earlier snapshot). |
+| F4 | 5.5% of names remain; Hinglish words over-masked (13/16) | Small NER model; Indian nicknames and lowercase chat names | GLiNER fallback (about +0.6 GB peak RAM; 212.5 ms vs BERT's 7.2 ms median NER time on USER prompts under 1 KB) or BERT+GLiNER ensemble (name misses 4.0% vs 8.7% in an earlier snapshot). |
 | F5 | Benign itemised receipts blocked at 512 entities; one OCR ATM-receipt template and KYC forms score ≥ 0.965 | Every amount counts as an entity; layout looks instruction-like | Don't count plain amounts; revisit EXTERNAL threshold (bootstrap range 0.89–0.998 is unstable) with real documents. |
 | F6 | `1inch` masked as an amount (7 prompts) | Generic number rule | Add to allowlist. |
 | F7 | Exotic encodings not decoded (ROT13 at Stage 1, Morse, compressed base64) | Bounded decoder by design | Decode more formats or block undecodable "instruction-shaped" encodings. |
@@ -505,14 +509,11 @@ Full step-by-step guide: `input_firewall/eval/RUNBOOK.md`; result trail: `input_
 (`REPORT.md`, `results_summary.json`, `figures/`, `runs/`). The full comparison run needs access to the gated
 `meta-llama` Prompt Guard model.
 
-### 6.7 Inconsistencies found in existing documents (for the team to resolve)
+### 6.7 Remaining evidence limits
 
-- Unit-test count differs by source: 98 (eval REPORT), 101 (RUNBOOK), 100 static `def test_`, 50 (older README).
-  ["INFO MISSING": a fresh run at the submission commit]
-- `input_firewall/eval/result_final/REPORT.md` §1.2/§10 still says `extract` returns pages when the firewall fails;
-  the code now fails closed.
-- The local `core/.env` overrides `INPUT_GUARDRAILS_INJ_EXTERNAL_SUSPICIOUS=0.8407` (historical value);
-  `core/.env.example` and the code use 0.8932. `input_firewall/.env.example` uses NER threshold 0.45 vs 0.5 in code.
-  The demo should run with the code defaults.
+- The unit-test output is not archived in `result_final/`. A fresh run at the submission revision would provide
+  a verifiable count.
+- `core/.env.example`, `input_firewall/.env.example` and the code use EXTERNAL warning threshold 0.8932 and NER
+  threshold 0.5. A local `core/.env` can override these defaults and should be checked before a demo.
 - `firewall_tests/results/results.json` (2 Dec) records `meta-llama/Llama-Prompt-Guard-2-86M` as the model; the
   authoritative conformance rerun is `eval/results_20261204_032327/`.
