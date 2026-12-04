@@ -23,6 +23,7 @@ import os
 import queue
 import re
 import threading
+import tempfile
 import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -38,7 +39,7 @@ load_dotenv(ROOT.parent.parent / "core" / ".env", override=False)
 
 MAX_BODY = 256 * 1024
 JOB_ID = re.compile(r"^job-[0-9a-f-]{36}$")
-JOBS_DIR = ROOT / "artifacts" / "service_jobs"
+JOBS_DIR = Path(os.environ.get("RAG_JOBS_DIR") or ROOT / "artifacts" / "service_jobs")
 
 
 class Jobs:
@@ -47,7 +48,8 @@ class Jobs:
         self.lock = threading.Lock()
         self.jobs: dict[str, dict[str, Any]] = {}
         self.queue: "queue.Queue[str]" = queue.Queue()
-        threading.Thread(target=self._work, daemon=True).start()
+        self.worker = threading.Thread(target=self._work, daemon=True)
+        self.worker.start()
 
     def submit(self, job: dict, keys: dict | None = None) -> bool:
         with self.lock:
@@ -75,20 +77,30 @@ class Jobs:
     def _work(self) -> None:
         while True:
             job_id = self.queue.get()
-            job = self.jobs[job_id]["_job"]
-            keys = self.jobs[job_id].pop("_keys", {})
-            self._update(job_id, status="running")
+            keys = {}
             try:
+                job = self.jobs[job_id]["_job"]
+                keys = self.jobs[job_id].pop("_keys", {})
+                self._update(job_id, status="running")
                 result = self._run(job, keys, JOBS_DIR / job_id, lambda stage: self._update(job_id, stage=stage))
                 self._update(job_id, status="succeeded", stage="done", result=result)
             except Exception as error:  # StageFailed or a bug: either way the job failed closed
                 stage = getattr(error, "stage", self.jobs[job_id]["stage"] or "internal")
-                failure = {"stage": stage, "code": getattr(error, "code", "internal_error"),
+                failure = {"stage": stage, "code": getattr(error, "code", "job_storage_unavailable" if isinstance(error, OSError) else "internal_error"),
                            "message": getattr(error, "message", "Internal error in the contract service.")}
-                if not hasattr(error, "stage"):
-                    (JOBS_DIR / job_id).mkdir(parents=True, exist_ok=True)
-                    (JOBS_DIR / job_id / "error.txt").write_text(traceback.format_exc(), encoding="utf-8")
-                self._update(job_id, status="failed", failure=failure, report=getattr(error, "report", None))
+                # Publish a terminal state in memory even if persisting that state also fails.
+                try:
+                    self._update(job_id, status="failed", failure=failure, result=None, report=getattr(error, "report", None))
+                except Exception:
+                    with self.lock:
+                        self.jobs[job_id].update(status="failed", failure=failure, result=None)
+                print(f"[rag] job failed: {failure['code']} ({type(error).__name__})", flush=True)
+            finally:
+                keys.clear()
+                with self.lock:
+                    self.jobs[job_id].pop("_keys", None)
+                    self.jobs[job_id].pop("_job", None)
+                self.queue.task_done()
 
 
     def _run(self, job: dict, keys: dict, workdir: Path, on_stage):
@@ -255,7 +267,8 @@ def make_handler(jobs: Jobs, token: str, scanner=scan_source):
             if not self._authorized():
                 return
             if self.path == "/health":
-                return self._send(200, {"ok": True, **index_status()})
+                alive = jobs.worker.is_alive()
+                return self._send(200 if alive else 503, {"ok": alive, "workerAlive": alive, **index_status()})
             if self.path == "/index/status":
                 return self._send(200, index_status(self.headers.get("x-pinecone-key") or None))
             match = re.fullmatch(r"/jobs/(job-[0-9a-f-]{36})", self.path)
@@ -297,6 +310,8 @@ def make_handler(jobs: Jobs, token: str, scanner=scan_source):
             problem = validate(body)
             if problem:
                 return self._send(400, {"error": problem})
+            if not jobs.worker.is_alive():
+                return self._send(503, {"error": "job worker unavailable"})
             keys = {name: (self.headers.get(f"x-{name}") or "").strip()
                     for name in ("model-key", "model-base-url", "model-name", "pinecone-key")}
             if not jobs.submit(body, {k: v for k, v in keys.items() if v}):
@@ -338,6 +353,16 @@ def serve(runner=None, host: str | None = None, port: int | None = None, token: 
     if host not in ("127.0.0.1", "localhost", "::1") and os.environ.get("RAG_SERVICE_ALLOW_NETWORK") != "1":
         raise SystemExit("The contract service only binds to loopback (set RAG_SERVICE_ALLOW_NETWORK=1 inside a private network)")
     port = port if port is not None else int(os.environ.get("RAG_SERVICE_PORT", "8765"))
+    # Fail startup clearly instead of accepting jobs that cannot write their working files.
+    JOBS_DIR.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryFile(dir=JOBS_DIR):
+        pass
+    if runner is None:
+        from solidity_rag.repair import SOLC, SLITHER
+        from solidity_rag.spec_tests import FORGE
+        for name, executable in (("solc", SOLC), ("slither", SLITHER), ("forge", FORGE)):
+            if not executable.is_file() or not os.access(executable, os.X_OK):
+                raise SystemExit(f"Contract service requires executable {name}: {executable}")
     return ThreadingHTTPServer((host, port), make_handler(Jobs(runner or default_runner()), token, scanner or scan_source))
 
 

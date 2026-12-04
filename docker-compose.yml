@@ -52,6 +52,7 @@ services:
         required: false
     volumes:
       - rag-data:/app/fsm-scg/rag/data
+      - rag-artifacts:/app/fsm-scg/rag/artifacts
       - secrets:/run/e2-secrets
     networks: [internal]
     restart: unless-stopped
@@ -76,6 +77,7 @@ volumes:
   data: {}
   secrets: {}
   rag-data: {}
+  rag-artifacts: {}
   foundry-cache: {}
 
 secrets:

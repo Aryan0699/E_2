@@ -10,6 +10,7 @@
    marks the requirements mapped to that function as untested.
 """
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -20,7 +21,8 @@ from .oz import OZ_NODE_MODULES
 from .repair import SOLC, strip_comments_and_strings
 from .util import ROOT
 
-FORGE = ROOT / "tools" / "foundry" / "forge.exe"
+FORGE = Path(os.environ["RAG_FORGE_BIN"]) if os.environ.get("RAG_FORGE_BIN") else Path(
+    shutil.which("forge") or ROOT / "tools" / "foundry" / "forge.exe")
 FORGE_STD = Path(__file__).resolve().parent / "foundry"  # our own self-contained Test.sol
 ROLE_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_]{0,30}$")
 
