@@ -50,7 +50,7 @@ test('a key the provider refuses is not saved; remove deletes it', async () => {
   await assert.rejects(createApiKeyStore({ sealer, check: reject }).set('carol', 'model', { key: KEY }), { code: 'KEY_REJECTED' });
   const store = createApiKeyStore({ sealer, check: accept });
   assert.equal(store.status('carol').find((k) => k.kind === 'model')?.configured, false);
-  await store.set('carol', 'model', { key: KEY, baseUrl: 'http://localhost:11434/v1/', model: 'llama3.1' });
+  await store.set('carol', 'model', { key: KEY, provider: 'ollama', baseUrl: 'http://localhost:11434/v1/', model: 'llama3.1' });
   assert.deepEqual(store.modelCredential('carol'), { apiKey: KEY, baseURL: 'http://localhost:11434/v1', model: 'llama3.1', api: 'chat_completions' });
   assert.equal(store.remove('carol', 'model'), true);
   assert.equal(store.modelCredential('carol'), null);
@@ -124,6 +124,11 @@ test('checkWithProvider probes function-calling, falls back to alternative proto
   const saved = await store.set('probe-fallback', 'model', { key: KEY, provider: 'custom', baseUrl: 'https://example.com/v1', model: 'gpt-6-luna' });
   assert.equal(saved.api, 'responses');
   assert.equal(store.modelCredential('probe-fallback')?.api, 'responses');
+  assert.deepEqual(calls, ['https://example.com/v1/models', 'https://example.com/v1/responses']);
+
+  // An explicitly requested protocol still takes precedence over automatic ordering.
+  calls.length = 0;
+  await store.set('probe-explicit', 'model', { key: KEY, provider: 'custom', baseUrl: 'https://example.com/v1', model: 'gpt-6-luna', api: 'chat_completions' });
   assert.deepEqual(calls, ['https://example.com/v1/models', 'https://example.com/v1/chat/completions', 'https://example.com/v1/responses']);
 
   globalThis.fetch = (async (url: string | URL | Request) => {
@@ -136,6 +141,60 @@ test('checkWithProvider probes function-calling, falls back to alternative proto
     store.set('probe-fail', 'model', { key: KEY, provider: 'custom', baseUrl: 'https://example.com/v1', model: 'bad-model' }),
     { code: 'KEY_REJECTED' },
   );
+});
+
+test('automatic protocol selection prefers Responses only when supported and appropriate', async (t) => {
+  const original = globalThis.fetch;
+  t.after(() => { globalThis.fetch = original; });
+  const calls: string[] = [];
+  globalThis.fetch = (async (url: string | URL | Request) => {
+    const target = String(url);
+    calls.push(target);
+    return target.endsWith('/models') ? Response.json({ data: [] }) : Response.json({});
+  }) as typeof fetch;
+
+  const store = createApiKeyStore({ sealer });
+  const cases = [
+    { provider: 'openai', model: 'gpt-5-mini', api: 'responses' },
+    { provider: 'xai', model: 'gpt-10', api: 'responses' },
+    { provider: 'xai', model: 'o3-mini', api: 'responses' },
+    { provider: 'xai', model: 'grok-4', api: 'chat_completions' },
+    { provider: 'custom', baseUrl: 'https://example.com/v1', model: 'llama3.1', api: 'responses' },
+    { provider: 'xai', baseUrl: 'https://demo.openai.azure.com/openai/v1', model: 'deployment', api: 'responses' },
+    { provider: 'xai', baseUrl: 'https://demo.services.ai.azure.com/openai/v1', model: 'deployment', api: 'responses' },
+    { provider: 'groq', model: 'gpt-5-mini', api: 'chat_completions' },
+    { provider: 'ollama', model: 'llama3.1', api: 'chat_completions' },
+  ] as const;
+  for (const [index, { api, ...input }] of cases.entries()) {
+    calls.length = 0;
+    const user = `automatic-protocol-${index}`;
+    const status = await store.set(user, 'model', { key: KEY, ...input });
+    assert.equal(status.api, api, JSON.stringify(input));
+    assert.equal(store.modelCredential(user)?.api, api);
+    assert.equal(calls.length, 2);
+    assert.ok(calls[1]?.endsWith(api === 'responses' ? '/responses' : '/chat/completions'));
+  }
+});
+
+test('Responses-first custom endpoints fall back to Chat Completions and persist the working API', async (t) => {
+  const original = globalThis.fetch;
+  t.after(() => { globalThis.fetch = original; });
+  const store = createApiKeyStore({ sealer });
+  for (const status of [400, 404, 405, 422]) {
+    const calls: string[] = [];
+    globalThis.fetch = (async (url: string | URL | Request) => {
+      const target = String(url);
+      calls.push(target);
+      if (target.endsWith('/models')) return Response.json({ data: [] });
+      if (target.endsWith('/responses')) return new Response('', { status });
+      return Response.json({});
+    }) as typeof fetch;
+    const user = `responses-fallback-${status}`;
+    const saved = await store.set(user, 'model', { key: KEY, baseUrl: 'https://example.com/v1', model: 'llama3.1' });
+    assert.equal(saved.api, 'chat_completions');
+    assert.equal(store.modelCredential(user)?.api, 'chat_completions');
+    assert.deepEqual(calls, ['https://example.com/v1/models', 'https://example.com/v1/responses', 'https://example.com/v1/chat/completions']);
+  }
 });
 
 test('a Pinecone key is a kind of its own and rides along with the model credential (for contract jobs)', async () => {

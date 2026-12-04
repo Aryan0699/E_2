@@ -45,7 +45,7 @@ function runnerFor(userId: string | undefined): Runner | undefined {
   const cacheKey = `${userId}:${createHash('sha256').update(`${credential.apiKey}|${credential.baseURL ?? ''}|${credential.api ?? ''}`).digest('hex')}`;
   let runner = runners.get(cacheKey);
   if (!runner) {
-    const client = new OpenAI({ apiKey: credential.apiKey, ...(credential.baseURL ? { baseURL: credential.baseURL } : {}), timeout: 120_000 });
+    const client = new OpenAI({ apiKey: credential.apiKey, ...(credential.baseURL ? { baseURL: credential.baseURL } : {}), timeout: 640_000 });
     const useResponses = credential.api === 'responses';
     // The model name comes from the Agent (modelNameFor); the runner only supplies the user's client.
     runner = new Runner({ modelProvider: new OpenAIProvider({ openAIClient: client, useResponses }), tracingDisabled: true });

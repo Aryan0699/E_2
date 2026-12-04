@@ -7,14 +7,24 @@ test('a saved Responses credential routes contract JSON calls to /responses', as
   const original = globalThis.fetch;
   t.after(() => { globalThis.fetch = original; });
   globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
-    requests.push({ url: String(url), body: JSON.parse(String(init?.body)) as Record<string, unknown> });
+    const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+    requests.push({ url: String(url), body });
+    if (!/json/i.test(JSON.stringify(body['input']))) {
+      return Response.json({ error: { message: "Response input messages must contain the word 'json'." } }, { status: 400 });
+    }
     return Response.json({ output: [{ content: [{ type: 'output_text', text: '{"ok":true}' }] }] });
   }) as typeof fetch;
   const result = await withModelCredential({ apiKey: 'test-key', baseURL: 'https://example.com/v1', model: 'test-model', api: 'responses' },
-    () => llmFromEnv({}).json<{ ok: boolean }>('Return JSON', 'hello'));
+    () => llmFromEnv({}).json<{ ok: boolean }>('Extract the escrow requirements.', 'The buyer deposits ETH.'));
   assert.deepEqual(result, { ok: true });
   assert.equal(requests[0]?.url, 'https://example.com/v1/responses');
-  assert.equal(requests[0]?.body['instructions'], 'Return JSON');
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0]?.body['instructions'], 'Extract the escrow requirements.');
+  assert.deepEqual(requests[0]?.body['input'], [
+    { role: 'developer', content: 'Return a valid JSON object.' },
+    { role: 'user', content: 'The buyer deposits ETH.' },
+  ]);
+  assert.deepEqual(requests[0]?.body['text'], { format: { type: 'json_object' } });
   assert.equal(requests[0]?.body['messages'], undefined);
 });
 

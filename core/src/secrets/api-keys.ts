@@ -310,11 +310,18 @@ function resolveModelProvider(input: { baseUrl?: string | undefined; model?: str
     throw new ApiKeyError('INVALID_BASE_URL', 'Enter a Base URL for this platform.');
   }
   const baseUrl = effectiveUrl ? normaliseBaseUrl(effectiveUrl) : undefined;
-  const api = input.api ?? resolved.defaultApi;
+  const model = input.model?.trim() ? input.model.trim().slice(0, 200) : undefined;
+  const azureEndpoint = baseUrl
+    ? /\.(?:openai\.azure\.com|services\.ai\.azure\.com)$/.test(new URL(baseUrl).hostname)
+    : false;
+  const preferResponses = resolved.supportedApis.includes('responses') && (
+    resolved.id === 'custom' || /^gpt-([5-9]|\d{2,})|^o[1-9]/.test(model ?? 'gpt-5-mini') || azureEndpoint
+  );
+  // Keep an explicit API first; automatic selection can still fall back during probing.
+  const api = input.api ?? (preferResponses ? 'responses' : resolved.defaultApi);
   if (!resolved.supportedApis.includes(api)) {
     throw new ApiKeyError('INVALID_BASE_URL', `${resolved.label} does not support ${api}.`);
   }
-  const model = input.model?.trim() ? input.model.trim().slice(0, 200) : undefined;
   if (baseUrl && !model) throw new ApiKeyError('INVALID_BASE_URL', 'Enter the model name to use with a custom endpoint.');
   return { baseUrl, model, api, supportedApis: resolved.supportedApis };
 }

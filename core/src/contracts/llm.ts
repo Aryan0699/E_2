@@ -77,7 +77,10 @@ export function llmFromEnv(env: NodeJS.ProcessEnv = process.env): JsonLlm {
               // Some models only accept their default temperature: omitted once refused.
               ...(unsupportedForModel.has('temperature') ? {} : { temperature: options.temperature ?? 0 }),
               ...(completionApi === 'responses'
-                ? { instructions: system, input: user, text: { format: { type: 'json_object' } } }
+                ? { instructions: system,
+                    // Responses JSON mode requires "json" in input messages, even when instructions mention it.
+                    input: [{ role: 'developer', content: 'Return a valid JSON object.' }, { role: 'user', content: user }],
+                    text: { format: { type: 'json_object' } } }
                 : { response_format: { type: 'json_object' }, messages: [{ role: 'system', content: system }, { role: 'user', content: user }] }),
             }),
           });
