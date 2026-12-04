@@ -2,7 +2,7 @@
   "name": "Input firewall extensive test suite",
   "firewall_entrypoint": "GuardrailPipeline.process(prompt_id, session_id, prompt, source, user_id, wallet_address=None, seed_review_approved=False, contact_names=()) ; worker method firewall.process / firewall.clear_context",
   "environment": {
-    "thresholds": "Unset INPUT_GUARDRAILS_INJECTION_THRESHOLD and INPUT_GUARDRAILS_THRESHOLD. Defaults: USER suspicious>=0.996 block>=0.9996; EXTERNAL suspicious>=0.80 block>=0.949. The 553-case runner explicitly uses these four thresholds.",
+    "thresholds": "Unset INPUT_GUARDRAILS_INJECTION_THRESHOLD and INPUT_GUARDRAILS_THRESHOLD. Defaults: USER suspicious>=0.9963 block>=0.9996; EXTERNAL suspicious>=0.8932 block>=0.965. The 554-case runner explicitly uses these four thresholds.",
     "isolation": "Use a fresh, empty vault database + log path (INPUT_GUARDRAILS_DATABASE_PATH / INPUT_GUARDRAILS_LOG_PATH) so placeholder counters start at 1.",
     "classifier": "Real local Horizon prompt-injection model; entity detector: real Presidio with Gravitee BERT NER; real SQLCipher vault. No mocks."
   },

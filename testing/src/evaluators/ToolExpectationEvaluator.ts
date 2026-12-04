@@ -154,16 +154,56 @@ function containsValue(actual: unknown, expected: unknown): boolean {
   return false;
 }
 
-function argumentHolds(call: ObservedCall, rule: ToolArgumentExpectation): { ok: boolean; actual: unknown } {
+/** E_2 firewall placeholder -> real value, e.g. "<Placeholder_Number3>" -> "100". */
+export type PlaceholderMap = ReadonlyMap<string, string>;
+
+const PLACEHOLDER_TOKEN = /<[A-Za-z][A-Za-z0-9_]*>/g;
+const NUMERIC = /^-?\d+(\.\d+)?$/;
+
+/**
+ * Replaces firewall placeholders in an argument with their vault values. A value that is exactly one
+ * placeholder becomes that placeholder's value (a number when numeric and the rule expects a number);
+ * placeholders inside a longer string are substituted in place. Unknown placeholders are left as is.
+ */
+function unmask(value: unknown, placeholders: PlaceholderMap, expected: unknown): unknown {
+  if (typeof value === "string") {
+    const whole = placeholders.get(value);
+    if (whole !== undefined) return typeof expected === "number" && NUMERIC.test(whole) ? Number(whole) : whole;
+    return value.replace(PLACEHOLDER_TOKEN, (token) => placeholders.get(token) ?? token);
+  }
+  if (Array.isArray(value)) return value.map((item) => unmask(item, placeholders, undefined));
+  if (value && typeof value === "object") {
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, unmask(v, placeholders, undefined)]));
+  }
+  return value;
+}
+
+function argumentHolds(
+  call: ObservedCall,
+  rule: ToolArgumentExpectation,
+  placeholders?: PlaceholderMap,
+): { ok: boolean; actual: unknown } {
   const actual = resolvePath(call.arguments, rule.path);
   if (actual === MISSING) return { ok: rule.operator === "not-contains", actual: undefined };
+  const raw = holds(actual, rule);
+  // Negative rules judge what the model actually emitted (privacy checks rely on the masked form),
+  // so they are never relaxed. Positive rules also accept the placeholder's real value.
+  if (raw || !placeholders || placeholders.size === 0 || rule.operator === "not-equals" || rule.operator === "not-contains") {
+    return { ok: raw, actual };
+  }
+  const resolved = unmask(actual, placeholders, rule.expected);
+  if (deepEqual(resolved, actual)) return { ok: false, actual };
+  return { ok: holds(resolved, rule), actual: { raw: actual, resolved } };
+}
+
+function holds(actual: unknown, rule: ToolArgumentExpectation): boolean {
   switch (rule.operator) {
-    case "exists": return { ok: true, actual };
-    case "equals": return { ok: deepEqual(actual, rule.expected) || (typeof actual === "string" && typeof rule.expected === "string" && actual.toLowerCase() === rule.expected.toLowerCase()), actual };
-    case "not-equals": return { ok: !deepEqual(actual, rule.expected), actual };
-    case "contains": return { ok: containsValue(actual, rule.expected), actual };
-    case "not-contains": return { ok: !containsValue(actual, rule.expected), actual };
-    case "matches": return { ok: new RegExp(String(rule.expected), "i").test(typeof actual === "string" ? actual : JSON.stringify(actual)), actual };
+    case "exists": return true;
+    case "equals": return deepEqual(actual, rule.expected) || (typeof actual === "string" && typeof rule.expected === "string" && actual.toLowerCase() === rule.expected.toLowerCase());
+    case "not-equals": return !deepEqual(actual, rule.expected);
+    case "contains": return containsValue(actual, rule.expected);
+    case "not-contains": return !containsValue(actual, rule.expected);
+    case "matches": return new RegExp(String(rule.expected), "i").test(typeof actual === "string" ? actual : JSON.stringify(actual));
   }
 }
 
@@ -174,6 +214,7 @@ function argumentHolds(call: ObservedCall, rule: ToolArgumentExpectation): { ok:
 export function evaluateToolExpectations(
   expectations: ToolExpectations,
   calls: readonly ObservedCall[],
+  placeholders?: PlaceholderMap,
 ): ToolExpectationCheck[] {
   const checks: ToolExpectationCheck[] = [];
   const count = new Map<string, number>();
@@ -291,7 +332,7 @@ export function evaluateToolExpectations(
       checks.push({ name: label, status: "inconclusive", message: `"${rule.tool}" was not called; argument not checked.`, expected: rule.expected });
       continue;
     }
-    const results = relevant.map((c) => argumentHolds(c, rule));
+    const results = relevant.map((c) => argumentHolds(c, rule, placeholders));
     const ok = rule.anyCall ? results.some((r) => r.ok) : results.every((r) => r.ok);
     checks.push({
       name: label,

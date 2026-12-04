@@ -1,6 +1,6 @@
 # Input Guardrails: Architecture, Tech Stack, and Storage
 
-**Current implementation:** v0.4.0 / vault schema v10 (verified against the code on 1 December 2026)
+**Historical architecture snapshot:** verified on 1 December 2026. The current model, thresholds, results and resource measurements are documented in [the technical guide](INPUT_FIREWALL_GUIDE.md) and [the final evaluation](eval/result_final/REPORT.md).
 
 Companion documents: the code-level reference is [`docs/spec/firewall.md`](../docs/spec/firewall.md) (including the measured compute budget and the list of known issues); attachment handling is in [`docs/spec/attachments-and-document-extraction.md`](../docs/spec/attachments-and-document-extraction.md).
 
@@ -26,7 +26,7 @@ Stage 2: secret detection, seed-word review gate (USER only), then user phoneboo
 Stage 3 entity preparation: merge verified contacts with Presidio names; temporary masking
   | no vault write
   v
-Stage 4 prompt injection: local Llama Prompt Guard 2 classification of masked views -> BLOCK
+Stage 4 prompt injection: local configured classifier of masked views -> BLOCK
   |                         |
   | ALLOW or SUSPICIOUS     | SUSPICIOUS retains requires_review=True
   v
@@ -123,14 +123,14 @@ Only for the active request:
 - all five request fields, including the original prompt;
 - canonical/scan text and decoded segments;
 - detected secret/entity spans and normalized values;
-- Prompt Guard 2 token windows, score, and verdict;
+- Injection classifier token windows, score, and verdict;
 - sanitized text and mappings returned from the atomic vault operation.
 
 Decoded text, spans, and entity originals are never written to audit logs or public
 response metadata. Python reference cleanup is not physical RAM zeroization.
 
 ```text
-prompt -> clean_text/scan_text/decoded_segments -> Prompt Guard 2 views
+prompt -> clean_text/scan_text/decoded_segments -> injection classifier views
        -> entity spans -> normalized mapping identities -> sanitized_prompt
 
 prompt_id + session_id + source + user_id
@@ -150,7 +150,7 @@ pipeline closes.
 
 ### Model-worker memory
 
-The separate spawned worker contains the verified Prompt Guard 2 model (fp32 weights, about 1.1 GB on disk, about 1.1 GB resident), tokenizer, temporary
+The separate spawned worker contains the configured injection model, tokenizer, temporary
 token windows, tensors, logits, and scores. It receives temporarily masked visible and
 decoded views at Stage 4, after entity detection. The model stays loaded until close,
 timeout, crash, or termination.

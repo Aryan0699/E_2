@@ -413,7 +413,8 @@ export class RepetitionExecutor {
           message: "The turn's tool log was not observed, so tool calls cannot be compared.",
         });
       } else {
-        for (const check of evaluateToolExpectations(toolExpectations, observedTurn.toolCalls)) add("tool", check);
+        const placeholders = new Map((evidence.firewallPlaceholders ?? []).map((p) => [p.placeholder, p.value] as const));
+        for (const check of evaluateToolExpectations(toolExpectations, observedTurn.toolCalls, placeholders)) add("tool", check);
       }
     }
 

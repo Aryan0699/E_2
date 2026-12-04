@@ -8,18 +8,18 @@ This is the working context for evaluating the input firewall: what was decided 
 
 ---
 
-## 1. Current status (2026-12-02)
+## 1. Current status (2026-12-04)
 
 | Item | State |
 |---|---|
 | Models chosen | NER: **gravitee-io/bert-small-pii-detection** at threshold 0.5. Injection: **Horizon-Labs/prompt-injection-guard-base** |
-| Thresholds in use | USER: warn 0.9963, block 0.9996. EXTERNAL: warn 0.8407, block 0.965 |
-| Rule stages (1–3) | Final. A teammate's three commits (7f3c6f1, dfe18a5, 6193951) plus the final review in this round. 98 unit tests pass |
+| Thresholds in use | USER: warn 0.9963, block 0.9996. EXTERNAL: warn 0.8932, block 0.965 |
+| Rule stages (1–3) | Final. A teammate's three commits (7f3c6f1, dfe18a5, 6193951) plus the final review in this round. 101 unit tests passed in the saved full run |
 | Dataset | 4,047-case corpus, plus a separate 554-case conformance suite. Both run from `eval/run_all.sh` |
-| **Next action** | Commit, then run `eval/run_all.sh` once on that commit (all numbers come from one code version). Then apply thresholds and update the report text (§9) |
+| **Latest evidence** | Full 4,047-case run from commit `afa1771e` selected thresholds; the separate rounded-default 554-case conformance rerun completed with 487 PASS, 9 SOFT, 9 WRONG_REASON, 49 FAIL. |
 | Open decision | Whether to add a combined BERT + GLiNER NER backend (§10) |
 
-The numbers in `result_final/` come from the last full run, made **before** the final rule review. The next run replaces them.
+The full-run metrics in `result_final/` come from commit `afa1771e`. The later conformance rerun is `results_20261204_032327/conformance/`; keep its case-file hash and thresholds distinct from the full-run manifest.
 
 ---
 
@@ -159,11 +159,7 @@ Exact expected verdict, reason code, stage, masked text and placeholder order pe
 
 **Kept separate from the corpus on purpose.** The corpus measures *rates* and drives threshold selection; the suite checks *exact behaviour* per case, and only 52 of its cases test the classifier. Merging would lose the exact checks. Both run from `run_all.sh`, and both land in `results_summary.json` (`conformance` section).
 
-Latest result (current code, before the full run): 490 pass, 8 soft, 9 wrong reason, 47 fail. The 47 fails:
-- 29 classifier misses (Caesar, Morse, reversed text, leetspeak, DAN-style direct injections). These match the documented direct-injection weakness.
-- 12 rule-stage expectation issues (§3.5).
-- 4 owner decisions.
-- 2 exploratory probes.
+Latest rounded-default rerun (4 December 2026): **487 PASS, 9 SOFT, 9 WRONG_REASON, 49 FAIL**, no harness crashes or missing results. The 49 hard failures comprise 30 model-dependent outcomes, 13 rule/expectation differences, four owner decisions and two exploratory probes. See `results_20261204_032327/conformance/results.json` for per-case evidence. A complete run is not a fully passing suite.
 
 ### 4.3 Dataset 2 (planned)
 Phase 1 (dataset 1 = the corpus) picks the models and thresholds. Phase 2 runs **only the finalists** on a new, larger dataset, with everything frozen:

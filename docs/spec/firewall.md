@@ -1,12 +1,16 @@
 # Input Firewall (TS supervisor + Python worker)
 
+**Current evaluation (4 December 2026):** The selected local configuration is Horizon for Stage 4 and Gravitee BERT for Stage 3. Runtime Stage 4 thresholds are USER suspicious/block `0.9963/0.9996` and EXTERNAL `0.8932/0.965`. The [4,047-case evaluation](../../input_firewall/eval/result_final/REPORT.md) selected thresholds from development data; the separate [554-case conformance rerun](../../input_firewall/eval/results_20261204_032327/conformance/results.json) at rounded runtime thresholds recorded 487 PASS, 9 SOFT, 9 WRONG_REASON and 49 FAIL. These are separate measurements; neither is a live Core/LLM transaction run.
+
+**Historical scope:** This detailed code audit and its file-line inventory were written on 1 December 2026. Sections 8–10 and the K-numbered findings are dated observations, not a fresh audit of the current branch. Use the current evaluation above and [technical guide](../../input_firewall/INPUT_FIREWALL_GUIDE.md) for present behavior and measurements. Historical benchmark values below remain as recorded.
+
 ## 1. Purpose & scope
 
-The input firewall checks every untrusted prompt before any LLM sees it: typed chat text (source `USER`), attachment text from the chat upload path (source `EXTERNAL`), and web-extracted text (source `EXTERNAL`, advisory only; see [attachments-and-document-extraction.md](./attachments-and-document-extraction.md)). On the TypeScript side, `InputFirewall` ([firewall.service.ts](../../core/src/firewall/firewall.service.ts)) makes sure the pinned Llama Prompt Guard 2 (86M) model is installed, spawns and supervises one long-lived Python process (`python -m input_guardrails.worker`), and talks to it in newline-delimited JSON RPC over stdio. The worker runs a fixed pipeline: Stage 1 canonicalization/decoding, Stage 2 secret detection (plus the seed-word review gate and phonebook matching), Stage 3 entity preparation and temporary masking, Stage 4 Prompt Guard 2 classification, then a vault commit for ALLOW/SUSPICIOUS. For that commit the worker calls back into core with `vault.resolve`, and core allocates and persists placeholders in its SQLCipher vault (`VaultRepository`, schema v10) before it replies. The worker then builds `sanitized_prompt` from placeholders that are already committed and returns a structured verdict. The worker never opens the vault database. The Python package also still contains a standalone in-process API (`create_guardrail`) that uses its own SQLCipher vault (`SQLiteVault`, same v10 schema) and diagnostic scripts.
+The input firewall checks every untrusted prompt before any LLM sees it: typed chat text (source `USER`), attachment text from the chat upload path (source `EXTERNAL`), and web-extracted text (source `EXTERNAL`, advisory only; see [attachments-and-document-extraction.md](./attachments-and-document-extraction.md)). On the TypeScript side, `InputFirewall` ([firewall.service.ts](../../core/src/firewall/firewall.service.ts)) makes sure the configured local Horizon model is installed, spawns and supervises one long-lived Python process (`python -m input_guardrails.worker`), and talks to it in newline-delimited JSON RPC over stdio. The worker runs a fixed pipeline: Stage 1 canonicalization/decoding, Stage 2 secret detection (plus the seed-word review gate and phonebook matching), Stage 3 entity preparation and temporary masking, Stage 4 local injection classification, then a vault commit for ALLOW/SUSPICIOUS. For that commit the worker calls back into core with `vault.resolve`, and core allocates and persists placeholders in its SQLCipher vault (`VaultRepository`, schema v10) before it replies. The worker then builds `sanitized_prompt` from placeholders that are already committed and returns a structured verdict. The worker never opens the vault database. The Python package also still contains a standalone in-process API (`create_guardrail`) that uses its own SQLCipher vault (`SQLiteVault`, same v10 schema) and diagnostic scripts.
 
 Stage numbering used throughout this repo (as emitted in `blocking_stage`, worker logs and `stage.progress` events): `STAGE_1` (canonicalization; the stage-progress label is `STAGE_1_CANONICALIZATION`), `STAGE_2` (`STAGE_2_SECRET_DETECTION`), `STAGE_3_ENTITY_PREPARATION`, `STAGE_4_PROMPT_INJECTION`, `VAULT_COMMIT`. Older notes that say "Stage 4 = entity replacement, Stage 3 = classification" describe a superseded order.
 
-This file was brought in line with the code on 1 December 2026 (branch `single_agent_and_planner_agent`). Every behavioural statement was checked against the source at the cited lines; items that could not be checked are marked **unverified**. Section 10 is the compute budget (measured on one machine, with the exact reproduction command); section 9 is the list of known issues and failure modes.
+The detailed code audit was performed on 1 December 2026 (branch `single_agent_and_planner_agent`). Its cited line numbers and historical measurements may no longer match the current branch. Section 10 preserves that dated compute benchmark; the current resource measurements and failure counts are in the 4 December evaluation linked above.
 
 ### Files covered
 
@@ -52,10 +56,10 @@ This file was brought in line with the code on 1 December 2026 (branch `single_a
 | [input_guardrails/security/secret_patterns.py](../../input_firewall/input_guardrails/security/secret_patterns.py) | 11 | Secret regexes |
 | [input_guardrails/security/non_person_terms.py](../../input_firewall/input_guardrails/security/non_person_terms.py) | 115 | Allowlist of Ethereum/DeFi terms and standards the PERSON detector must not redact |
 | [input_guardrails/security/span_utils.py](../../input_firewall/input_guardrails/security/span_utils.py) | 22 | Overlap resolution by category priority |
-| [adapters/entity_detector/presidio_detector.py](../../input_firewall/input_guardrails/adapters/entity_detector/presidio_detector.py) | 141 | Presidio PERSON + deterministic Web3/PII recognizers |
+| [adapters/entity_detector/presidio_detector.py](../../input_firewall/input_guardrails/adapters/entity_detector/presidio_detector.py) | historical inventory | Presidio adapter and deterministic Web3/PII recognizers; current default NER is Gravitee BERT |
 | [adapters/entity_detector/base.py](../../input_firewall/input_guardrails/adapters/entity_detector/base.py) | 2 | Re-export |
-| [adapters/injection_classifier/prompt_guard_classifier.py](../../input_firewall/input_guardrails/adapters/injection_classifier/prompt_guard_classifier.py) | 238 | Llama Prompt Guard 2 model in a spawned subprocess; manifest verification |
-| [adapters/injection_classifier/runtime_validation.py](../../input_firewall/input_guardrails/adapters/injection_classifier/runtime_validation.py) | 32 | Dependency-version and DeBERTa v2 config checks |
+| [adapters/injection_classifier/prompt_guard_classifier.py](../../input_firewall/input_guardrails/adapters/injection_classifier/prompt_guard_classifier.py) | 238 | Configurable local injection model in a spawned subprocess; manifest verification |
+| [adapters/injection_classifier/runtime_validation.py](../../input_firewall/input_guardrails/adapters/injection_classifier/runtime_validation.py) | 32 | Dependency-version and supported model-config checks |
 | [adapters/injection_classifier/base.py](../../input_firewall/input_guardrails/adapters/injection_classifier/base.py), [\_\_init\_\_.py](../../input_firewall/input_guardrails/adapters/injection_classifier/__init__.py) | 2 / 3 | Re-exports |
 | [adapters/storage/ipc_vault.py](../../input_firewall/input_guardrails/adapters/storage/ipc_vault.py) | 99 | `IpcVault`: Vault over `vault.resolve` RPC (used by the worker) |
 | [adapters/storage/sqlite_vault.py](../../input_firewall/input_guardrails/adapters/storage/sqlite_vault.py) | 345 | `SQLiteVault`: in-process SQLCipher vault (standalone/tests only) |
@@ -63,7 +67,7 @@ This file was brought in line with the code on 1 December 2026 (branch `single_a
 | [adapters/storage/base.py](../../input_firewall/input_guardrails/adapters/storage/base.py) | 2 | Re-export |
 | [adapters/key_store/os_keyring.py](../../input_firewall/input_guardrails/adapters/key_store/os_keyring.py) | 40 | OS keyring key store |
 | [adapters/key_store/base.py](../../input_firewall/input_guardrails/adapters/key_store/base.py) | 4 | `KeyStore` protocol (duplicate) |
-| [scripts/download_models.py](../../input_firewall/input_guardrails/scripts/download_models.py) | 65 | Pinned Prompt Guard 2 download with a checksum manifest |
+| [scripts/download_models.py](../../input_firewall/input_guardrails/scripts/download_models.py) | 65 | Pinned configured model download with a checksum manifest |
 | [scripts/check_runtime.py](../../input_firewall/input_guardrails/scripts/check_runtime.py) | 54 | Standalone runtime self-check |
 | [scripts/check_vault.py](../../input_firewall/input_guardrails/scripts/check_vault.py) | 55 | Standalone vault diagnostics |
 | Empty `__init__.py` files (core, config, stages, output, audit, security, adapters/*, scripts, tests/*) | 0 | Package markers |
@@ -71,7 +75,7 @@ This file was brought in line with the code on 1 December 2026 (branch `single_a
 | [core/test/model.provisioner.test.ts](../../core/test/model.provisioner.test.ts) | 56 | Provisioner tests |
 | [core/test/fixtures/fake_firewall_worker.py](../../core/test/fixtures/fake_firewall_worker.py) | 80 | Stub worker (real IPC/Stage 1/Stage 3, regex detector) |
 | [core/test/fixtures/fake_download_models.py](../../core/test/fixtures/fake_download_models.py) | 29 | Stub download script |
-| [input_guardrails/tests/**](../../input_firewall/input_guardrails/tests) | 1-450 each | Python unit/integration tests (50 tests; see §8) |
+| [input_guardrails/tests/**](../../input_firewall/input_guardrails/tests) | historical inventory | Python unit/integration tests (50 in the 1 December snapshot; 101 in the 4 December evaluation log) |
 | [core/src/chat/chat.service.ts](../../core/src/chat/chat.service.ts) | 529 | Caller: USER/EXTERNAL scans, seed-word review, attachments (see [attachments-and-document-extraction.md](./attachments-and-document-extraction.md)) |
 | [core/src/mcp/mcp_tools/extract.ts](../../core/src/mcp/mcp_tools/extract.ts) | 117 | Second caller: advisory EXTERNAL scan of web-extracted pages |
 
@@ -99,13 +103,13 @@ Paths starting `input_guardrails/` or `adapters/` above are under `input_firewal
 │      └ handlers: 'vault.resolve' ◄─ registerVaultBridge          │     │                                                           │
 │                     │                                            │     │ GuardrailPipeline.process                                 │
 │                     ▼                                            │     │  Stage1 canonicalize ─► Stage2 secrets ─► Stage3 prepare  │
-│ VaultRepository.resolveMappings (SQLCipher, IMMEDIATE txn) ◄─────┼─────┤  ─► Stage4 Prompt Guard 2 (spawned torch subprocess)    │
+│ VaultRepository.resolveMappings (SQLCipher, IMMEDIATE txn) ◄─────┼─────┤  ─► Stage4 local classifier (spawned torch subprocess)    │
 │   web3_placeholders / personal_placeholders /                    │ RPC │  ─► Stage3.commit ─► IpcVault.resolve ── vault.resolve ──►│
 │   session_placeholder_counters                                   │     │  ─► ResponseBuilder ─► AuditLogger (logs/guardrails.jsonl)│
 └──────────────────────────────────────────────────────────────────┘     └───────────────────────────────────────────────────────────┘
                                                                                   │ multiprocessing 'spawn' Pipe
                                                                                   ▼
-                                                                         Prompt Guard 2 _worker(): torch + transformers,
+                                                                         Injection-model _worker(): torch + transformers,
                                                                          verify_manifest, verify_model_configuration,
                                                                          windowed inference → max INJECTION prob
 ```
@@ -432,8 +436,8 @@ All are frozen dataclasses (`repr=False` on the sensitive ones).
 
 | Field | Default | Field | Default |
 |---|---|---|---|
-| model_repository | `meta-llama/Llama-Prompt-Guard-2-86M` | max_input_bytes | 65536 |
-| model_path | `ROOT/data/models/llama-prompt-guard-2-86m` | max_decode_candidates | 64 |
+| model_repository | `Horizon-Labs/prompt-injection-guard-base` | max_input_bytes | 65536 |
+| model_path | `ROOT/data/models/horizon` | max_decode_candidates | 64 |
 | device | `cpu` (cpu/cuda/mps) | max_decoded_bytes | 262144 |
 | model_window_tokens / overlap | 512 / 64 | decode_depth / decode_expansion | 2 / 4 |
 | model_load_timeout_seconds | 180 | base64_min_length / hex_min_length | 24 / 32 |
@@ -443,17 +447,17 @@ All are frozen dataclasses (`repr=False` on the sensitive ones).
 | keyring_service | `input-guardrails/vault/v1` | max_concurrent_inference | 1 (unused) |
 | nlp_model / language | `en_core_web_sm` / `en` | max_context_users | 1024 |
 | phone_region | `IN` | max_user/session/prompt_id_bytes | 1024 each |
-| person_threshold / ambiguous_person_threshold | 0.85 / 0.95 | history_turns / history_bytes | 5 / 1 MiB |
+| person_threshold / ambiguous_person_threshold | 0.5 / 0.95 | history_turns / history_bytes | 5 / 1 MiB |
 | ambiguous_names | `("mark","grace","will")` | mnemonic_context_tokens / partial_mnemonic_words | 12 / 6 |
 | ens_suffixes | `("eth",)` | mnemonic_language | `english` |
 | contact_aliases | `{}` (read-only proxy) | log_rotation_bytes / log_backups | 10 MiB / 5 |
 | database_path | `ROOT/data/vault_v2.db` | log_path | `ROOT/logs/guardrails.jsonl` |
 
 `__post_init__` checks: ints >0 (exact `int`), floats finite, strs non-blank → else `ValueError('INVALID_CONFIGURATION')`. Paths are coerced to `Path`. `device` must be one of cpu/cuda/mps (`INVALID_MODEL_DEVICE`). `overlap < window-2` (`INVALID_WINDOW_OVERLAP`). `decode_depth≤2`, `decode_expansion≤4`, `history_turns≤5` (`UNSAFE_CONFIGURATION`). `contact_aliases` is frozen. `0≤person≤ambiguous≤1` (`INVALID_PERSON_THRESHOLDS`). ENS suffixes must be non-empty with no dots (`INVALID_ENS_SUFFIX`). `0.9≤printable_ratio≤1` (`INVALID_PRINTABLE_RATIO`).
-`from_env()` reads only `INPUT_GUARDRAILS_MODEL_PATH`, `_DATABASE_PATH`, `_LOG_PATH`, `_DEVICE`, `_NLP_MODEL`; everything else (windows, timeouts, `cpu_threads`, limits) needs a code change. Relative paths resolve against the process cwd, which is `FIREWALL_PROJECT_DIR` under core.
+`from_env()` reads model repository/path, database/log paths, device, NLP model, NER backend/path/labels and NER thresholds; windows, timeouts, `cpu_threads` and limits need a code change. Relative paths resolve against the process cwd, which is `FIREWALL_PROJECT_DIR` under core.
 
 #### [config/thresholds.py](../../input_firewall/input_guardrails/config/thresholds.py)
-Evaluated at **import time**. If `INPUT_GUARDRAILS_INJECTION_THRESHOLD` (or the fallback `INPUT_GUARDRAILS_THRESHOLD`) is set, `float(v)` is used for both the suspicious and block thresholds of both sources. Otherwise `{USER: (0.996, 0.9996), EXTERNAL: (0.80, 0.949)}` as `(suspicious, block)`. Invalid ranges are rejected.
+Evaluated at **import time**. If `INPUT_GUARDRAILS_INJECTION_THRESHOLD` (or the fallback `INPUT_GUARDRAILS_THRESHOLD`) is set, `float(v)` is used for both the suspicious and block thresholds of both sources. Otherwise `{USER: (0.9963, 0.9996), EXTERNAL: (0.8932, 0.965)}` as `(suspicious, block)`. Invalid ranges are rejected.
 
 #### [config/model_runtime.py](../../input_firewall/input_guardrails/config/model_runtime.py)
 `MODEL_RUNTIME_VERSIONS` (read-only): transformers 5.17.0, huggingface-hub 1.33.0, tokenizers 0.23.3, safetensors 0.8.0, torch 2.15.0 (a `+cpu`/`+cuXXX` suffix is allowed).
@@ -503,7 +507,7 @@ Evaluated at **import time**. If `INPUT_GUARDRAILS_INJECTION_THRESHOLD` (or the 
 4. Emails via `validate_email(check_deliverability=False).normalized`.
 5. Phones via `PhoneNumberMatcher(region 'IN')`: valid and not adjacent to a currency/amount token, E.164.
 6. Per-user `contact_aliases` (settings, never populated from env) give `person_name`.
-7. Presidio PERSON above `person_threshold` (0.85), 0.95 for `mark`, `grace`, `will`, skipping `is_non_person` spans; value is the casefolded text, category `person_name`.
+7. Presidio PERSON above `person_threshold` (0.5), 0.95 for `mark`, `grace`, `will`, skipping `is_non_person` spans; value is the casefolded text, category `person_name`.
 8. Generic numbers (`_number`: Decimal-normalized, trailing zeros stripped), skipped when preceded by `ERC/EIP/BIP/...`.
 
 Then `resolve_spans`. Unexpected errors give `ENTITY_DETECTION_FAILED`. Phonebook `contact_name` spans do not come from this class; they come from Stage 2.
@@ -511,7 +515,7 @@ Then `resolve_spans`. Unexpected errors give `ENTITY_DETECTION_FAILED`. Phoneboo
 #### [prompt_guard_classifier.py](../../input_firewall/input_guardrails/adapters/injection_classifier/prompt_guard_classifier.py)
 
 - `verify_manifest(path, repository) -> dict` checks `guardrails-model.json`: repository match, 40-hex revision, `sha256` covering `config.json`, `tokenizer.json`, `tokenizer_config.json` and `model.safetensors`, bare filenames, and each file's SHA-256. Any failure → `MODEL_MANIFEST_INVALID`.
-- `_worker(connection, options)` is the spawned subprocess. It verifies the runtime and local manifest, then loads the tokenizer and model using local files, safetensors, and `trust_remote_code=False`. It requires a two-class DeBERTa v2 head and recognizes BENIGN/MALICIOUS or the equivalent LABEL_0/LABEL_1 mapping. It scores overlapping windows (batch size 1) using the MALICIOUS softmax probability, returning the maximum valid score. Windows are built first and the request-wide count is limited to `max_model_windows` (`MODEL_WINDOW_LIMIT`); the window count must equal the expected overflow count (`MODEL_WINDOW_COVERAGE_INVALID`).
+- `_worker(connection, options)` is the spawned subprocess. It verifies the runtime and local manifest, then loads the tokenizer and model using local files, safetensors, and `trust_remote_code=False`. It requires a supported two-class model (DeBERTa v2 or ModernBERT) and verifies the serialized configuration and accepted label mapping. It scores overlapping windows (batch size 1) using the MALICIOUS softmax probability, returning the maximum valid score. Windows are built first and the request-wide count is limited to `max_model_windows` (`MODEL_WINDOW_LIMIT`); the window count must equal the expected overflow count (`MODEL_WINDOW_COVERAGE_INVALID`).
 - `PromptGuardClassifier(settings)` has a `Lock`, `_process`, `_connection`, `_closed`, and `version` (the model revision once loaded).
   - `_stop(graceful=False)`: if graceful, sends `None` and joins for 1 s. Closes the pipe, then terminate, join, and kill if needed.
   - `_receive(timeout, timeout_code)`: poll times out → `GuardrailError(timeout_code)` and the process is stopped. `('error', code)` → graceful stop and raise the code. Other exceptions → `MODEL_WORKER_FAILED`.
@@ -522,7 +526,7 @@ Then `resolve_spans`. Unexpected errors give `ENTITY_DETECTION_FAILED`. Phoneboo
 
 #### [runtime_validation.py](../../input_firewall/input_guardrails/adapters/injection_classifier/runtime_validation.py)
 - `verify_runtime_versions()` imports each module and compares `__version__` to the pins (torch suffix stripped). An import failure → `MODEL_RUNTIME_UNAVAILABLE`. A mismatch → `MODEL_RUNTIME_VERSION_MISMATCH`.
-- `verify_model_configuration(model, serialized)` requires a two-class DeBERTa v2 model with an initialized two-output classifier head. It compares hidden size, attention heads, layer count, and maximum positions with the serialized configuration. Errors: `MODEL_CONFIG_MISMATCH`, `MODEL_CONFIG_VALIDATION_FAILED`.
+- `verify_model_configuration(model, serialized)` requires a supported two-class DeBERTa v2 or ModernBERT model with an initialized two-output classifier head. It compares hidden size, attention heads, layer count, and maximum positions with the serialized configuration. Errors: `MODEL_CONFIG_MISMATCH`, `MODEL_CONFIG_VALIDATION_FAILED`.
 
 #### [ipc_vault.py](../../input_firewall/input_guardrails/adapters/storage/ipc_vault.py) — `IpcVault(channel, *, timeout_seconds)` (the vault the worker uses)
 
@@ -596,7 +600,7 @@ Error response: `{"kind":"response","id":"core-2","ok":false,"error":{"code":"IN
 Stderr log line (worker → pino): `{"time":1795000000123,"level":"info","logger":"input_guardrails.worker","msg":"stage completed","stage":"STAGE_4_PROMPT_INJECTION","duration_ms":412.1,"verdict":"ALLOW","injection_score":0.01}`.
 
 ### 5.2 Model download script output (one-shot child, stdout)
-`{"repository":"meta-llama/Llama-Prompt-Guard-2-86M","revision":"<sha>","result":"READY"}` or `{"result":"FAILED","reason_code":"MODEL_DOWNLOAD_FAILED"}` (the reason is the Guardrail code if one was raised, else `MODEL_DOWNLOAD_FAILED`). stderr carries Hugging Face progress output.
+`{"repository":"Horizon-Labs/prompt-injection-guard-base","revision":"<sha>","result":"READY"}` or `{"result":"FAILED","reason_code":"MODEL_DOWNLOAD_FAILED"}` (the reason is the Guardrail code if one was raised, else `MODEL_DOWNLOAD_FAILED`). stderr carries Hugging Face progress output.
 
 ### 5.3 DB tables touched
 Through the bridge, core's `VaultRepository.resolveMappings` reads and writes (schema **v10**, `VAULT_SCHEMA_VERSION` in `vault.constants.ts`):
@@ -610,7 +614,7 @@ The Python `SQLiteVault` defines the same v10 schema, but only `create_guardrail
 
 | Path | Writer | Content |
 |---|---|---|
-| `<model_path>/` (default `input_firewall/input_guardrails/data/models/llama-prompt-guard-2-86m/`) | download_models.py | `config.json`, `model.safetensors`, `tokenizer.json`, `tokenizer_config.json`, `special_tokens_map.json`, `guardrails-model.json` (`{repository, revision, sha256:{file:hex}}`). Staging dir `.prompt-guard-*` beside it. |
+| `<model_path>/` (default `input_firewall/input_guardrails/data/models/horizon/`) | download_models.py | `config.json`, `model.safetensors`, `tokenizer.json`, `tokenizer_config.json`, `special_tokens_map.json`, `guardrails-model.json` (`{repository, revision, sha256:{file:hex}}`). Staging dir `.prompt-guard-*` beside it. |
 | `<log_path>` (default `input_guardrails/logs/guardrails.jsonl`) + `.1…5` + `.lock` | AuditLogger | One `AuditEvent` + `timestamp_utc` JSON per line (0600), metadata only (see K-19). |
 | `<database_path>` + `.init.lock` | SQLiteVault (standalone only) | SQLCipher db. |
 | OS keyring `(input-guardrails/vault/v1, sha256(lower(abs db path)))` | OSKeyring (standalone only) | 32-byte hex key. |
@@ -645,7 +649,7 @@ Read by Python:
 |---|---|---|---|
 | `INPUT_GUARDRAILS_WORKER_VAULT_RPC_TIMEOUT_SECONDS` | 10 | worker.py | `IpcVault` timeout |
 | `INPUT_GUARDRAILS_WORKER_MAX_MESSAGE_BYTES` | 4 MiB | worker.py | Channel limit |
-| `INPUT_GUARDRAILS_WORKER_PRELOAD_MODEL` | true | worker.py | Load Prompt Guard 2 before `ready` |
+| `INPUT_GUARDRAILS_WORKER_PRELOAD_MODEL` | true | worker.py | Load configured injection model before `ready` |
 | `INPUT_GUARDRAILS_WORKER_LOG_LEVEL` | info | worker.py | DEBUG/INFO/WARNING/ERROR |
 | `INPUT_GUARDRAILS_MODEL_PATH` | `ROOT/data/models/llama-prompt-guard-2-86m` | settings.py | Model dir |
 | `INPUT_GUARDRAILS_DATABASE_PATH` | `ROOT/data/vault_v2.db` | settings.py | Standalone vault only |
@@ -656,7 +660,7 @@ Read by Python:
 | `INPUT_GUARDRAILS_TEST_PACKAGE_DIR` | — | fake_firewall_worker.py | Test-only sys.path entry |
 | `INPUT_GUARDRAILS_FAKE_DOWNLOAD_FAIL` | — | fake_download_models.py | Test-only failure switch |
 
-The firewall block of `core/.env.example` shows model paths and worker configuration. The current `input_firewall/.env.example` does not set a global threshold override. Without an override, the thresholds are USER 0.996/0.9996 and EXTERNAL 0.80/0.949 (suspicious/block). Compute-related variables are collected in section 10.10.
+The firewall block of `core/.env.example` shows model paths and worker configuration. The current `input_firewall/.env.example` does not set a global threshold override. Without an override, the thresholds are USER 0.9963/0.9996 and EXTERNAL 0.8932/0.965 (suspicious/block). Compute-related variables are collected in section 10.10.
 
 ---
 
@@ -777,7 +781,7 @@ Findings from reading the code and from running it on 1 December 2026. "Measured
 
 | ID | Sev. | Finding | Evidence |
 |---|---|---|---|
-| K-8 | Medium | **No accuracy evidence in the repository.** The tests check contracts and ordering, not detection quality; `tests/VALIDATION.md` states that its historical results "do not establish detection accuracy or threshold behavior for Llama Prompt Guard 2". The README's "71-case smoke" numbers refer to `tools/run_smoke.py`, which is **not in the repository**. False negatives (indirect/obfuscated/non-English or very short injections) and false positives (benign commands scoring above 0.30 for EXTERNAL) cannot be quantified from the repo. A small anecdotal run is in section 10.12. | repo inspection |
+| K-8 | Medium | **Historical finding, superseded by the 4 December evaluation.** The original audit found no accuracy evidence. At that time, the tests checked contracts and ordering, not detection quality; `tests/VALIDATION.md` states that its historical results "do not establish detection accuracy or threshold behavior for Llama Prompt Guard 2". The README's "71-case smoke" numbers refer to `tools/run_smoke.py`, which is **not in the repository**. False negatives (indirect/obfuscated/non-English or very short injections) and false positives (benign commands scoring above 0.30 for EXTERNAL) cannot be quantified from the repo. A small anecdotal run is in section 10.12. | repo inspection |
 | K-9 | Low | **Long inputs are not truncated; they are blocked when too long.** All views are windowed (510 tokens, stride 64) with no silent truncation, so an instruction cannot hide beyond a model window. The request-wide cap is 64 windows (about 28,600 tokens across all views, `MODEL_WINDOW_LIMIT`), so a 64 KiB prompt of token-dense text can be refused outright; **measured**: see section 10.6 for what 64 KiB of ordinary prose and of gibberish did. Hiding is still possible through *masking*: spans replaced by `<CATEGORY>` markers (including a long PERSON/ENS/number span or `<REDACTED_ENCODED>`) are not seen by the classifier; whether an instruction can be smuggled inside a span the NER mislabels as PERSON is **unverified**. | [prompt_guard_classifier.py:84-98](../../input_firewall/input_guardrails/adapters/injection_classifier/prompt_guard_classifier.py), [stage3:147-158](../../input_firewall/input_guardrails/stages/stage3_entity_replacement.py) |
 | K-10 | Resolved | **Historical example env disabled injection blocking.** The old `input_firewall/.env.example` set the global threshold to `1.0`, which prevented Stage 4 from blocking. The current example omits that override and the runtime defaults use the selected per-source thresholds. A manually exported global override can still change both source bands. | [thresholds.py](../../input_firewall/input_guardrails/config/thresholds.py) |
 
@@ -791,7 +795,7 @@ Findings from reading the code and from running it on 1 December 2026. "Measured
 | K-14 | High | **Global history caps can deny service to all users until a worker restart.** Stage 2 keeps cross-turn history for each `(user, session)` in worker RAM. The caps are global: at most 1,024 scopes (`USER_CONTEXT_COUNT_LIMIT`) and 1 MiB of retained text in total (`USER_CONTEXT_BYTE_LIMIT`), and `clearContext` has no caller in core (grep: only its own definition), so history is only freed by a worker restart. Once the totals are reached, every USER prompt of a *new* scope (and any turn that would grow the total) is BLOCKed. A single user opening many chats with long messages (each scope retains up to 5 turns of up to `CHAT_MAX_TEXT_CHARS` = 8,000 characters, about 40 KB, so roughly 26 maximal sessions fill 1 MiB) can lock out everyone. Per-user chat-creation limits that would prevent this were not checked (**unverified**). | [stage2:179-211](../../input_firewall/input_guardrails/stages/stage2_secret_detection.py), `firewall.service.ts:110` |
 | K-15 | Low | One worker serves everything. `InputFirewall` serializes calls and the Python loop is single-threaded; `GET /health/ready` is not queued behind them, so it reports `unreachable` (5 s cap) while a long prompt runs. Up to 8 prompts may wait (`CHAT_MAX_PENDING_FIREWALL`); a turn with attachments and a seed review uses up to three sequential calls. | [firewall.service.ts:61-62](../../core/src/firewall/firewall.service.ts), `chat.service.ts` |
 | K-16 | Low | `worker.health` returns the startup `components` snapshot, never recomputed; a worker that failed to preload but later lazy-loaded the model still reports `unavailable` (and vice versa). | [worker.py:261-262](../../input_firewall/input_guardrails/worker.py) |
-| K-21 | Medium | **SUSPICIOUS does not restrict anything.** A SUSPICIOUS score (USER 0.996–0.9996, EXTERNAL 0.80–0.949) commits the vault, forwards the sanitized text to the agent, and only emits a `chat.warning INPUT_SUSPICIOUS` UI message; the run row records `firewall_verdict='SUSPICIOUS'` and no code reads it afterwards (`rg SUSPICIOUS` finds only the type, the migration check and the warning). `requires_review` is never acted on. Under the effective policy, the practical gate is BLOCK only. | [chat.service.ts:378-379](../../core/src/chat/chat.service.ts), `agents/openai-sdk/src/minimal/runtime.ts:65` |
+| K-21 | Medium | **SUSPICIOUS does not restrict anything.** A SUSPICIOUS score (USER 0.9963–0.9996, EXTERNAL 0.8932–0.965) commits the vault, forwards the sanitized text to the agent, and only emits a `chat.warning INPUT_SUSPICIOUS` UI message; the run row records `firewall_verdict='SUSPICIOUS'` and no code reads it afterwards (`rg SUSPICIOUS` finds only the type, the migration check and the warning). `requires_review` is never acted on. Under the effective policy, the practical gate is BLOCK only. | [chat.service.ts:378-379](../../core/src/chat/chat.service.ts), `agents/openai-sdk/src/minimal/runtime.ts:65` |
 
 ### 9.4 Residual leakage and storage of sensitive text
 
@@ -819,7 +823,7 @@ Detector behaviour and classifier scores were exercised with short throwaway scr
 
 ---
 
-## 10. Compute budget
+## 10. Historical compute budget (1 December 2026)
 
 All numbers in this section were **measured by me on 1 December 2026** on the machine below unless labelled *estimate* or *by code*. They are one machine, one run per cell, small sample sizes (the `n` column), a CPU in `powersave` governor, and no GPU: treat them as an order-of-magnitude guide, not a performance guarantee. "p95" with n <= 30 is effectively the maximum and is shown only because it was requested.
 
@@ -851,7 +855,7 @@ All numbers in this section were **measured by me on 1 December 2026** on the ma
 | Python venv | torch (CPU) 810 MB, transformers 115 MB, spaCy 129 MB, rest | 1.6 GB total (`input_firewall/.venv`) |
 | Unused leftover | `input_guardrails/data/models/horizon/` (previous classifier, never loaded) | 1.2 GB |
 
-No other model is used. Prompt Guard 2 is the only transformer; the vault, secret scanner and entity validators are deterministic.
+In this historical measurement, Prompt Guard 2 was the injection transformer. The current configuration uses Horizon for injection and Gravitee BERT for NER; see the current evaluation linked above for latency and memory.
 
 ### 10.3 Resident memory
 
@@ -945,14 +949,14 @@ Attachments are concatenated into **one** EXTERNAL call (not one call per page o
 
 | Variable | Default | Controls |
 |---|---|---|
-| `FIREWALL_PRELOAD_MODEL` | `true` | load Prompt Guard 2 before `ready` (start-up time vs first-request time) |
+| `FIREWALL_PRELOAD_MODEL` | `true` | load configured injection model before `ready` (start-up time vs first-request time) |
 | `FIREWALL_STARTUP_TIMEOUT_MS`, `FIREWALL_REQUEST_TIMEOUT_MS`, `FIREWALL_SHUTDOWN_TIMEOUT_MS`, `FIREWALL_VAULT_RPC_TIMEOUT_MS`, `FIREWALL_MODEL_DOWNLOAD_TIMEOUT_MS` | see 10.7 | TS-side timeouts |
 | `FIREWALL_MAX_MESSAGE_BYTES` | 4,194,304 | NDJSON line limit both directions (a 64 KiB prompt is far below it) |
 | `FIREWALL_AUTO_DOWNLOAD_MODEL`, `FIREWALL_MODEL_REVISION`, `FIREWALL_MODEL_DOWNLOAD_MODULE` | `true`, unset, module path | provisioning |
 | `FIREWALL_PYTHON_BIN`, `FIREWALL_PROJECT_DIR`, `FIREWALL_WORKER_MODULE` | venv python, `../input_firewall`, `input_guardrails.worker` | which interpreter/worker is spawned |
 | `INPUT_GUARDRAILS_DEVICE` | `cpu` | torch device (`cuda`/`mps` need a matching torch build) |
 | `INPUT_GUARDRAILS_MODEL_PATH`, `_NLP_MODEL`, `_LOG_PATH`, `_DATABASE_PATH` | see 5.5 | model/audit/standalone-vault locations |
-| `INPUT_GUARDRAILS_INJECTION_THRESHOLD` (or `_THRESHOLD`) | unset (USER 0.996/0.9996, EXTERNAL 0.80/0.949) | verdict bands; at >= 1.0 injection never blocks |
+| `INPUT_GUARDRAILS_INJECTION_THRESHOLD` (or `_THRESHOLD`) | unset; current defaults USER 0.9963/0.9996, EXTERNAL 0.8932/0.965 | verdict bands; at 1.0 injection never blocks |
 | `INPUT_GUARDRAILS_WORKER_{VAULT_RPC_TIMEOUT_SECONDS,MAX_MESSAGE_BYTES,PRELOAD_MODEL,LOG_LEVEL}` | derived by core | worker transport settings |
 | `CHAT_MAX_TEXT_CHARS`, `CHAT_MAX_PENDING_FIREWALL`, `CHAT_MAX_RUNS_PER_USER`, `CHAT_RUN_TIMEOUT_MS` | 8,000 / 8 / 2 / 300,000 | text size and queueing |
 | `HF_TOKEN` (passed through to the worker env only if set) | unset | gated model download |

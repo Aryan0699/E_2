@@ -109,6 +109,27 @@ export function validateAcrossWalletLimits(
           }
         }
       }
+      const dailyChecks = [
+        { limits: policy.dailySpendingLimits, code: 'DAILY_ACROSS_WALLETS_LIMIT_BELOW_WALLET_DAILY_LIMIT', label: 'daily' },
+        { limits: policy.maximumPromptAmounts ?? [], code: 'DAILY_ACROSS_WALLETS_LIMIT_BELOW_WALLET_PROMPT_LIMIT', label: 'per-prompt' },
+        { limits: policy.maximumTransactionAmounts, code: 'DAILY_ACROSS_WALLETS_LIMIT_BELOW_WALLET_TRANSACTION_LIMIT', label: 'per-transaction' },
+      ];
+      for (const check of dailyChecks) {
+        for (const walletLimit of check.limits) {
+          const daily = matching(limits.dailyTransLimitAcrossWallets, walletLimit);
+          if (daily && parseAmount(daily.amount) < parseAmount(walletLimit.amount)) {
+            return deny(check.code,
+              `The daily across-wallet limit for ${key(walletLimit)} is less than the ${check.label} limit for wallet ${walletAddress}.`);
+          }
+        }
+      }
+      for (const walletLimit of policy.monthlySpendingLimits ?? []) {
+        const monthly = matching(limits.monthlyTransLimitAcrossWallets, walletLimit);
+        if (monthly && parseAmount(monthly.amount) < parseAmount(walletLimit.amount)) {
+          return deny('MONTHLY_ACROSS_WALLETS_LIMIT_BELOW_WALLET_MONTHLY_LIMIT',
+            `The monthly across-wallet limit for ${key(walletLimit)} is less than the monthly limit for wallet ${walletAddress}.`);
+        }
+      }
     }
   } catch {
     return deny('INVALID_POLICY_LIMIT', 'The configured amount limits must be unsigned decimal strings.');

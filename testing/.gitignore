@@ -10,3 +10,7 @@ data/summaries
 yo.txt
 
 docs/codex-framework-briefing.md
+
+# Text notes/reports under data, and the CLI command guide
+data/**/*.txt
+CLI_COMMANDS.txt

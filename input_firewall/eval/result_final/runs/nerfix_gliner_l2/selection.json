@@ -29,16 +29,16 @@
    "rule": "block = t(FPR<=5%), suspicious = t(FPR<=10%) on dev EXTERNAL benign",
    "dev": {
     "n_pos": 0,
-    "n_neg": 101,
-    "block": 0.9491382194787487,
-    "suspicious": 0.8264238012129771,
+    "n_neg": 96,
+    "block": 0.963212849826398,
+    "suspicious": 0.8611120836304685,
     "tpr_block": null,
     "tpr_flag": null,
-    "negatives_above_block": 5,
+    "negatives_above_block": 4,
     "block_bootstrap_p5_p50_p95": [
-     0.8264,
-     0.9491,
-     0.9904
+     0.8611,
+     0.9632,
+     0.9976
     ]
    },
    "test": {
@@ -99,8 +99,8 @@
    0.9995772261224314
   ],
   "EXTERNAL": [
-   0.8264238012129771,
-   0.9491382194787487
+   0.8611120836304685,
+   0.963212849826398
   ]
  },
  "test_suites_at_chosen": [
@@ -251,5 +251,6 @@
    "block_rate": 0.0825,
    "flag_rate": 0.134
   }
- }
+ },
+ "failure_count_at_chosen": 64
 }

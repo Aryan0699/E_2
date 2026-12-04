@@ -33,7 +33,8 @@ const auth = {
   authenticate(token: string) {
     if (token === 'alice-wallet2') return session('alice', SECOND_WALLET);
     if (token === 'carol-wallet2') return session('carol', SECOND_WALLET);
-    if (token !== 'alice' && token !== 'bob' && token !== 'carol' && token !== 'dave') throw new AuthError('TOKEN_INVALID');
+    if (token === 'erin-wallet2') return session('erin', SECOND_WALLET);
+    if (token !== 'alice' && token !== 'bob' && token !== 'carol' && token !== 'dave' && token !== 'erin') throw new AuthError('TOKEN_INVALID');
     return session(token);
   },
 } as unknown as Auth;
@@ -312,9 +313,9 @@ test('monthly across-wallet cap checks every wallet and rejects changes from eit
   const limit = (amount: string) => [{ chainId: 31337, asset: 'native', amount }];
   assert.equal((await put('carol', {
     maximumTransactionAmounts: limit('8'), maximumPromptAmounts: limit('10'),
-    dailySpendingLimits: limit('12'), monthlySpendingLimits: limit('20'),
+    dailySpendingLimits: limit('12'),
   })).status, 200);
-  assert.equal((await put('carol-wallet2', { dailySpendingLimits: limit('15'), monthlySpendingLimits: limit('20') })).status, 200);
+  assert.equal((await put('carol-wallet2', { dailySpendingLimits: limit('15') })).status, 200);
 
   const tooLow = await fetch(`${base}/across-wallets`, {
     method: 'PUT', headers: headers('carol'), body: JSON.stringify({ monthlyTransLimitAcrossWallets: limit('14') }),
@@ -349,4 +350,36 @@ test('monthly wallet cap rejects a higher prompt or transaction cap on first sav
   assert.equal((await put('dave', {
     maximumTransactionAmounts: limit('10'), maximumPromptAmounts: limit('10'), monthlySpendingLimits: limit('10'),
   })).status, 200);
+});
+
+
+test('cross-wallet caps reject conflicts from both PUT routes and keep saved rows', async () => {
+  const limits = (amount: string) => [{ chainId: 31337, asset: 'native', amount }];
+  const putAcross = (body: unknown) => fetch(`${base}/across-wallets`, {
+    method: 'PUT', headers: headers('erin'), body: JSON.stringify(body),
+  });
+  assert.equal((await put('erin', { dailySpendingLimits: limits('10'), monthlySpendingLimits: limits('20') })).status, 200);
+  assert.equal((await put('erin-wallet2', { dailySpendingLimits: limits('12'), monthlySpendingLimits: limits('25') })).status, 200);
+  const dailyConflict = await putAcross({ dailyTransLimitAcrossWallets: limits('9') });
+  assert.equal(dailyConflict.status, 422);
+  assert.equal((await dailyConflict.json() as { policyId: number }).policyId, 33);
+  assert.deepEqual(await (await fetch(`${base}/across-wallets`, { headers: headers('erin') })).json(), { limits: null });
+
+  assert.equal((await putAcross({ dailyTransLimitAcrossWallets: limits('12'), monthlyTransLimitAcrossWallets: limits('25') })).status, 200);
+  const beforeWallet = await (await get('erin')).json();
+  const walletDailyConflict = await put('erin', { dailySpendingLimits: limits('13') });
+  assert.equal(walletDailyConflict.status, 422);
+  assert.equal((await walletDailyConflict.json() as { policyId: number }).policyId, 33);
+  assert.deepEqual(await (await get('erin')).json(), beforeWallet);
+
+  const walletMonthlyConflict = await put('erin', { monthlySpendingLimits: limits('26') });
+  assert.equal(walletMonthlyConflict.status, 422);
+  assert.equal((await walletMonthlyConflict.json() as { policyId: number }).policyId, 36);
+  assert.deepEqual(await (await get('erin')).json(), beforeWallet);
+
+  const beforeAcross = await (await fetch(`${base}/across-wallets`, { headers: headers('erin') })).json();
+  const acrossMonthlyConflict = await putAcross({ monthlyTransLimitAcrossWallets: limits('24') });
+  assert.equal(acrossMonthlyConflict.status, 422);
+  assert.equal((await acrossMonthlyConflict.json() as { policyId: number }).policyId, 36);
+  assert.deepEqual(await (await fetch(`${base}/across-wallets`, { headers: headers('erin') })).json(), beforeAcross);
 });

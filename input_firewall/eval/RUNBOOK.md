@@ -9,7 +9,7 @@ For whoever pulls the repository and needs the final results. Run every command 
 | Linux or macOS, Python **3.12**, 16 GB RAM | Reference setup (CPU only, no GPU needed) |
 | About 6 GB free disk | Python environment + about 2.6 GB of models + results |
 | OS keyring unlocked (Linux Secret Service / macOS Keychain) | The conformance suite uses the real encrypted vault. The corpus harness uses a temporary key and does not need it |
-| Hugging Face account with **access to `meta-llama/Llama-Prompt-Guard-2-86M`** (accept the licence on its model page), logged in with `huggingface-cli login` | Only for the full run (it is the old baseline model). Not needed for `final` |
+| Hugging Face account with **access to `meta-llama/Llama-Prompt-Guard-2-86M`** (accept the licence on its model page), logged in with `hf auth login` | Only for the full run (it is the old baseline model). Not needed for `final` |
 | Internet on the first run | Models (pinned revisions) and public benchmarks are downloaded once |
 | 6–8 h for the full run (about 1.5 h for `final`) | Runs one job at a time so RAM use and latency stay fair |
 
@@ -27,7 +27,7 @@ python3.12 -m venv .venv
 Check the setup:
 
 ```bash
-.venv/bin/python -m unittest discover -s input_guardrails/tests -t .     # expect: OK (98 tests, 1 skipped)
+.venv/bin/python -m unittest discover -s input_guardrails/tests -t .     # saved 4 December run: 101 tests, OK
 .venv/bin/python -m input_guardrails.scripts.check_vault                 # keyring works
 ```
 
@@ -90,13 +90,9 @@ setsid nohup eval/run_all.sh final > $EVAL_RESULTS/run_all.log 2>&1 &   # only B
 2. **NER threshold.** Open `$EVAL_RESULTS/nerfix_bert/selection.json` → `ner.threshold` (full run). If it is no longer **0.5**:
    - update `eval/configs/final_bert_horizon.yaml`, `INPUT_GUARDRAILS_NER_THRESHOLD` in `core/.env(.example)` and `person_threshold` in `input_guardrails/config/settings.py`;
    - then run `eval/run_all.sh final` again (the NER threshold changes what gets masked, so the scores change).
-3. **Injection thresholds.** Open `eval/result_final/results_summary.json` → `final.final_policy`. They are chosen automatically but **never applied automatically**. If they differ from USER warn 0.9963 / block 0.9996 and EXTERNAL warn 0.8407 / block 0.965:
+3. **Injection thresholds.** Open `eval/result_final/results_summary.json` → `final.final_policy`. They are chosen automatically but **never applied automatically**. If they differ from USER warn 0.9963 / block 0.9996 and EXTERNAL warn 0.8932 / block 0.965:
    - update `core/.env`, `core/.env.example` (`INPUT_GUARDRAILS_INJ_*`) and `DEFAULTS` in `input_guardrails/config/thresholds.py`;
-   - rerun the conformance suite (it used the old defaults) and recompile:
-     ```bash
-     .venv/bin/python firewall_tests/run_cases.py --out $EVAL_RESULTS/conformance
-     .venv/bin/python -m eval.compile_final && .venv/bin/python -m eval.plot_final
-     ```
+   - rerun conformance into a fresh folder: `.venv/bin/python firewall_tests/run_cases.py --out eval/results_$(date +%Y%m%d_%H%M%S)/conformance`. Keep it separate from the full-evaluation snapshot. `results_meta.json` records the case-file hash and completion status. If you recompile `result_final`, document which full and conformance runs were combined.
    - No rerun of the evaluation is needed for injection thresholds: the run records raw scores and applies the thresholds afterwards.
 4. **Update the text.** `eval/result_final/REPORT.md` and `README.md` are not updated by the script. Copy the new numbers from `results_summary.json`. Add the `conformance` section. Mark these as fixed:
    - the seed-word review firing on long messages;
@@ -116,7 +112,7 @@ setsid nohup eval/run_all.sh final > $EVAL_RESULTS/run_all.log 2>&1 &   # only B
 | `runs/final_bert_horizon/failures.csv` | every failing case of the final configuration |
 | `figures/` | ROC curves, the NER comparison, threshold sweeps |
 
-Expected conformance failures (already analysed in HANDOFF §4.2): about 29 classifier misses on exotic encodings and direct injections, about 12 rule-stage expectation issues, and 4 owner decisions. A **new** rule-stage failure after your changes is a regression.
+The 4 December runtime-default conformance rerun completed 554 cases: 487 PASS, 9 SOFT, 9 WRONG_REASON and 49 FAIL, with no harness crashes. Failures are findings, not successful cases. Compare per-case status and reason changes against `eval/results_20261204_032327/conformance/results.json`; a new mismatch may indicate a regression.
 
 ## 7. If you change something later
 
@@ -133,7 +129,7 @@ Expected conformance failures (already analysed in HANDOFF §4.2): about 29 clas
 | Symptom | Fix |
 |---|---|
 | `Models missing. Run: …` at start | run the printed `eval.fetch_models` command |
-| `FAILED meta-llama/Llama-Prompt-Guard-2-86M` | accept the licence on Hugging Face, `huggingface-cli login`, retry |
+| `FAILED meta-llama/Llama-Prompt-Guard-2-86M` | accept the licence on Hugging Face, `hf auth login`, retry |
 | Run stopped when the terminal closed | start it with `setsid nohup` (step 4) |
 | Conformance suite errors with a vault/keyring message | unlock the OS keyring; `python -m input_guardrails.scripts.check_vault` |
 | App worker fails with `MODEL_MANIFEST_INVALID` | `INPUT_GUARDRAILS_MODEL_REPOSITORY` and `INPUT_GUARDRAILS_MODEL_PATH` must name the same model (Horizon) |

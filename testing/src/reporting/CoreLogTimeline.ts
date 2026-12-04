@@ -21,6 +21,10 @@ export interface FirewallInfo {
   flags?: string[] | undefined;
   entityCounts?: Record<string, number> | undefined;
   placeholders: { placeholder: string; tag: string }[];
+  /** Firewall output requiresReview (SUSPICIOUS: the user is warned, the prompt still goes on). */
+  requiresReview?: boolean | undefined;
+  /** Seed-word review asked for this prompt, and what the user (in tests: the framework) answered. */
+  seedReview?: { seedWordCount?: number | undefined; decision?: string | undefined } | undefined;
 }
 
 export interface AgentToolEvent {
@@ -158,6 +162,7 @@ export function readTurnTimelines(coreLogPath: string, from: number, to: number)
 
   let currentRun: OrchestratorRun | undefined;
   let firewallDraft: FirewallInfo | undefined;
+  let lastUserFirewall: FirewallInfo | undefined;
   for (const event of pretty) {
     const f = event.fields;
     switch (event.message) {
@@ -171,10 +176,13 @@ export function readTurnTimelines(coreLogPath: string, from: number, to: number)
       }
       case "firewall run allowed":
       case "firewall run blocked":
+      case "firewall run passed with review required":
       case "firewall run completed": {
         const output = (f.firewallOutput ?? {}) as Record<string, unknown>;
         const draft = firewallDraft ?? { stages: [], placeholders: [] };
+        draft.source = str(output.source) ?? draft.source;
         draft.verdict = str(output.verdict) ?? draft.verdict;
+        draft.requiresReview = output.requiresReview === true;
         draft.reasonCode = str(output.reasonCode);
         draft.blockingStage = (output.blockingStage as string | null | undefined) ?? null;
         draft.injectionScore = num(output.injectionScore);
@@ -194,6 +202,11 @@ export function readTurnTimelines(coreLogPath: string, from: number, to: number)
           firewallDraft.injectionScore = num(f.injection_score);
           if (f.entity_counts && typeof f.entity_counts === "object") firewallDraft.entityCounts = f.entity_counts as Record<string, number>;
         }
+        break;
+      }
+      case "seed word review decision": {
+        // Logged by chat after the user (in tests: the framework, always Yes) answered the seed-word question.
+        if (lastUserFirewall) lastUserFirewall.seedReview = { seedWordCount: num(f.seedWordCount), decision: str(f.decision) };
         break;
       }
       case "firewall verdict": {
@@ -250,6 +263,14 @@ export function readTurnTimelines(coreLogPath: string, from: number, to: number)
   function attachFirewall(info: FirewallInfo, at: number): void {
     // The firewall runs before the agent's turn.start for user prompts; tool-output scans run inside a turn.
     const target = info.source === "USER" ? nextTurnAfter(at - 2000) ?? turnAt(at) : turnAt(at);
+    if (info.source === "USER") lastUserFirewall = info;
+    // After an approved seed-word review chat re-runs the firewall on the same prompt; the re-run replaces
+    // the review-required result instead of showing up as an extra turn.
+    if (info.source === "USER" && target?.firewall?.reasonCode === "SEED_WORD_REVIEW_REQUIRED" && target.firewall.seedReview) {
+      info.seedReview = target.firewall.seedReview;
+      target.firewall = info;
+      return;
+    }
     if (target && !target.firewall) {
       target.firewall = info;
     } else if (!target || info.source === "USER") {

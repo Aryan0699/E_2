@@ -164,3 +164,51 @@ test('across-wallet monthly cap covers every wallet daily, prompt and transactio
     { walletAddress: '0x2222222222222222222222222222222222222222', policy: { ...base, dailySpendingLimits: [limit('100', 2)] } },
   ]).success, true);
 });
+
+
+test('daily across-wallet cap covers each wallet daily, prompt and transaction cap', () => {
+  const walletAddress = '0x1111111111111111111111111111111111111111';
+  const shared = { ...across, dailyTransLimitAcrossWallets: [limit('10')] };
+  for (const [field, policyId, code] of [
+    ['dailySpendingLimits', 33, 'DAILY_ACROSS_WALLETS_LIMIT_BELOW_WALLET_DAILY_LIMIT'],
+    ['maximumPromptAmounts', 34, 'DAILY_ACROSS_WALLETS_LIMIT_BELOW_WALLET_PROMPT_LIMIT'],
+    ['maximumTransactionAmounts', 35, 'DAILY_ACROSS_WALLETS_LIMIT_BELOW_WALLET_TRANSACTION_LIMIT'],
+  ] as const) {
+    const wallet = { walletAddress, policy: { ...base, [field]: [limit('11')] } };
+    const result = validateAcrossWalletLimits(shared, [wallet]);
+    assert.equal(result.policyId, policyId);
+    assert.match(result.reason, new RegExp(`^${code}:`));
+    assert.match(result.reason, new RegExp(walletAddress));
+    assert.equal(validateAcrossWalletLimits({ ...shared, dailyTransLimitAcrossWallets: [limit('11')] }, [wallet]).success, true);
+  }
+});
+
+test('monthly across-wallet cap covers each wallet monthly cap', () => {
+  const walletAddress = '0x2222222222222222222222222222222222222222';
+  const wallet = { walletAddress, policy: { ...base, monthlySpendingLimits: [limit('21')] } };
+  const result = validateAcrossWalletLimits({ ...across, monthlyTransLimitAcrossWallets: [limit('20')] }, [wallet]);
+  assert.equal(result.policyId, 36);
+  assert.match(result.reason, /^MONTHLY_ACROSS_WALLETS_LIMIT_BELOW_WALLET_MONTHLY_LIMIT:/);
+  assert.match(result.reason, new RegExp(walletAddress));
+  assert.equal(validateAcrossWalletLimits({ ...across, monthlyTransLimitAcrossWallets: [limit('21')] }, [wallet]).success, true);
+});
+
+test('new cross-wallet comparisons match chain and asset, and skip absent caps', () => {
+  const walletAddress = '0x1111111111111111111111111111111111111111';
+  const token = '0xAaAaAaAaAaAaAaAaAaAaAaAaAaAaAaAaAaAaAaAa';
+  const wallet = { walletAddress, policy: { ...base,
+    dailySpendingLimits: [limit('11', 1, token)],
+    monthlySpendingLimits: [limit('21', 1, token)],
+  } };
+  const shared = { ...across,
+    dailyTransLimitAcrossWallets: [limit('10', 1, token.toLowerCase())],
+    monthlyTransLimitAcrossWallets: [limit('20', 1, token.toLowerCase())],
+  };
+  assert.equal(validateAcrossWalletLimits(shared, [wallet]).policyId, 33);
+  assert.equal(validateAcrossWalletLimits({ ...shared, dailyTransLimitAcrossWallets: [limit('11', 1, token.toLowerCase())] }, [wallet]).policyId, 36);
+  assert.equal(validateAcrossWalletLimits({ ...across,
+    dailyTransLimitAcrossWallets: [limit('1', 2, token), limit('1', 1, 'native')],
+    monthlyTransLimitAcrossWallets: [limit('1', 2, token), limit('1', 1, 'native')],
+  }, [wallet]).success, true);
+  assert.equal(validateAcrossWalletLimits(across, [wallet]).success, true);
+});

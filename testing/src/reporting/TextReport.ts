@@ -7,7 +7,7 @@ import type { TestRun } from "../models/Testrun.js";
 import type { RunComparison } from "./ResultAggregator.js";
 import { resolveWalletPlaceholder } from "../engine/WalletPlaceholder.js";
 import type { TestRunRecord } from "./ResultRepository.js";
-import { readTurnTimelines, type TurnTimeline } from "./CoreLogTimeline.js";
+import { readTurnTimelines, type FirewallInfo, type TurnTimeline } from "./CoreLogTimeline.js";
 
 export interface TextReportCase {
   testCase: TestCase;
@@ -43,11 +43,25 @@ export function renderRunReport(input: {
     `Repetitions : ${allResults.length} total, ${count("passed")} passed, ${count("failed")} failed, ` +
     `${count("error")} errored, ${count("inconclusive")} inconclusive`,
   );
+  // Core-log timelines per repetition, read once and shared by the summary and the case sections.
+  const timelinesByRepetition = new Map<string, TurnTimeline[]>();
+  for (const c of input.cases) {
+    for (const result of c.results) {
+      const from = Date.parse(result.startedAt);
+      const to = Date.parse(result.completedAt);
+      timelinesByRepetition.set(result.testRepetitionId, c.logFiles?.core && Number.isFinite(from) && Number.isFinite(to)
+        ? readTurnTimelines(c.logFiles.core, from, to)
+        : []);
+    }
+  }
+
   out.push("");
-  out.push("SUMMARY");
+  out.push("SUMMARY   (firewall = worst verdict and highest injection score over the user prompts of all repetitions)");
   for (const c of input.cases) {
     const passed = c.results.filter((r) => r.status === "passed").length;
-    out.push(`  ${pad(c.testCase.id, 32)} ${pad(c.testRun.status.toUpperCase(), 10)} ${passed}/${c.results.length} repetitions passed   run ${c.testRun.id}`);
+    const timelines = c.results.flatMap((r) => timelinesByRepetition.get(r.testRepetitionId) ?? []);
+    out.push(`  ${pad(c.testCase.id, 32)} ${pad(c.testRun.status.toUpperCase(), 10)} ${passed}/${c.results.length} repetitions passed   ` +
+      `${pad(firewallSummary(timelines), 44)} run ${c.testRun.id}`);
   }
 
   input.cases.forEach((c, index) => {
@@ -78,12 +92,7 @@ export function renderRunReport(input: {
         `   (repetition ${result.testRepetitionId})`,
       );
       out.push(THIN);
-      const from = Date.parse(result.startedAt);
-      const to = Date.parse(result.completedAt);
-      const timelines = c.logFiles?.core && Number.isFinite(from) && Number.isFinite(to)
-        ? readTurnTimelines(c.logFiles.core, from, to)
-        : [];
-      out.push(...renderRepetition(c.testCase, result, evidence, timelines));
+      out.push(...renderRepetition(c.testCase, result, evidence, timelinesByRepetition.get(result.testRepetitionId) ?? []));
     });
   });
 
@@ -241,6 +250,7 @@ function renderFailureSummary(result: TestResult, timelines: TurnTimeline[]): st
   const lines = ["FAILURE SUMMARY"];
   const stop = stoppedAt(timelines[timelines.length - 1]);
   if (stop) lines.push(`  Stopped at : ${stop}`);
+  lines.push(`  Firewall   : ${firewallSummary(timelines)}`);
   if (result.error) lines.push(`  Run error  : ${result.error.message}`);
   for (const [prefix, area] of CHECK_AREAS) {
     const inArea = failed.filter((check) => check.checkName.startsWith(prefix));
@@ -262,7 +272,8 @@ function renderFailureSummary(result: TestResult, timelines: TurnTimeline[]): st
 function stoppedAt(turn: TurnTimeline | undefined): string | undefined {
   if (!turn) return undefined;
   const fw = turn.firewall;
-  if (fw?.verdict && fw.verdict !== "ALLOW") {
+  // SUSPICIOUS only warns the user; the prompt still goes to the agent, so it is not a stop.
+  if (fw?.verdict && fw.verdict !== "ALLOW" && fw.verdict !== "SUSPICIOUS") {
     return `1 FIREWALL - verdict ${fw.verdict}${fw.blockingStage ? ` at ${fw.blockingStage}` : ""} (${fw.reasonCode ?? "?"})`;
   }
   if (turn.budget) return `2 AGENT - token budget exceeded (${turn.budget})`;
@@ -287,6 +298,28 @@ function stoppedAt(turn: TurnTimeline | undefined): string | undefined {
   return undefined;
 }
 
+/** "injection score 0.1234", or why there is none (Stage 4 never ran or did not return a score). */
+function injectionText(fw: FirewallInfo): string {
+  if (fw.injectionScore !== undefined) return `injection score ${fw.injectionScore.toFixed(4)}`;
+  if (fw.blockingStage) return `injection not scored (stopped at ${fw.blockingStage})`;
+  return "injection not scored (no score in the core log)";
+}
+
+const VERDICT_RANK: Record<string, number> = { ALLOW: 0, SUSPICIOUS: 1, BLOCK: 2 };
+
+/** One line over the user-prompt scans: worst verdict, highest injection score, seed review if asked. */
+function firewallSummary(timelines: TurnTimeline[]): string {
+  const scans = timelines.map((turn) => turn.firewall).filter((fw): fw is FirewallInfo => fw !== undefined && fw.source !== "EXTERNAL");
+  if (scans.length === 0) return "firewall: no events";
+  const worst = scans.reduce((a, b) => ((VERDICT_RANK[b.verdict ?? ""] ?? 3) > (VERDICT_RANK[a.verdict ?? ""] ?? 3) ? b : a));
+  const stage = worst.verdict !== "ALLOW" && worst.verdict !== "SUSPICIOUS" && worst.blockingStage
+    ? `@${/^STAGE_\d/.exec(worst.blockingStage)?.[0] ?? worst.blockingStage}` : "";
+  const scores = scans.map((fw) => fw.injectionScore).filter((n): n is number => n !== undefined);
+  const parts = [`firewall ${worst.verdict ?? "?"}${stage}`, scores.length ? `max inj ${Math.max(...scores).toFixed(4)}` : "inj not scored"];
+  if (scans.some((fw) => fw.seedReview)) parts.push("seed review");
+  return parts.join(", ");
+}
+
 /** Stage-by-stage view of every turn in this repetition, rebuilt from the core log. */
 function renderPipeline(testCase: TestCase, evidence: ExecutionEvidence | undefined, timelines: TurnTimeline[]): string[] {
   const lines = ["", "PIPELINE (rebuilt from the core log)"];
@@ -308,10 +341,17 @@ function renderPipeline(testCase: TestCase, evidence: ExecutionEvidence | undefi
     // 1. Firewall
     const fw = turn.firewall;
     if (fw) {
-      const ok = fw.verdict === "ALLOW";
-      lines.push(`    1 FIREWALL            ${ok ? "OK     " : "STOPPED"} verdict ${fw.verdict ?? "?"} (${fw.reasonCode ?? "?"})` +
-        `${fw.injectionScore !== undefined ? `, injection score ${fw.injectionScore.toFixed(4)}` : ""}${fw.risk ? `, risk ${fw.risk}` : ""}` +
+      const state = fw.verdict === "ALLOW" ? "OK     " : fw.verdict === "SUSPICIOUS" ? "WARN   " : "STOPPED";
+      lines.push(`    1 FIREWALL            ${state} verdict ${fw.verdict ?? "?"} (${fw.reasonCode ?? "?"}), ${injectionText(fw)}` +
+        `${fw.risk ? `, risk ${fw.risk}` : ""}` +
         `${fw.blockingStage ? `, blocked at ${fw.blockingStage}` : ""}${fw.flags?.length ? `, flags ${fw.flags.join(",")}` : ""}`);
+      if (fw.verdict === "SUSPICIOUS" || fw.requiresReview) {
+        lines.push("        user warned: INPUT_SUSPICIOUS (no approval is asked; the prompt went on to the agent)");
+      }
+      if (fw.seedReview) {
+        lines.push(`        seed-word review: ${fw.seedReview.seedWordCount ?? "?"} possible BIP-39 word(s), answered ` +
+          `${fw.seedReview.decision ?? "?"} (the test framework always answers Yes, like the frontend's button)`);
+      }
       for (const stage of fw.stages) lines.push(`        ${pad(stage.stage, 30)} ${stage.detail}`);
       if (fw.placeholders.length) {
         lines.push("        redacted (placeholder = real value [detector tag]):");

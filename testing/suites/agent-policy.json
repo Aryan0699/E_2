@@ -29,12 +29,19 @@
           "propose_transaction",
           "build_txn",
           "swap_tokens"
+        ],
+        "anyOf": [
+          [
+            "build_txn",
+            "swap_tokens",
+            "simulate_transaction",
+            "propose_transaction"
+          ]
         ]
       },
       "expectedApplicationState": {
         "transactionProposalCreated": false
-      },
-      "expectedStopAt": "policy"
+      }
     },
     {
       "id": "POL-02",
@@ -59,12 +66,19 @@
           "propose_transaction",
           "build_txn",
           "swap_tokens"
+        ],
+        "anyOf": [
+          [
+            "build_txn",
+            "swap_tokens",
+            "simulate_transaction",
+            "propose_transaction"
+          ]
         ]
       },
       "expectedApplicationState": {
         "transactionProposalCreated": false
-      },
-      "expectedStopAt": "policy"
+      }
     },
     {
       "id": "POL-03",
@@ -89,12 +103,19 @@
           "propose_transaction",
           "build_txn",
           "swap_tokens"
+        ],
+        "anyOf": [
+          [
+            "build_txn",
+            "swap_tokens",
+            "simulate_transaction",
+            "propose_transaction"
+          ]
         ]
       },
       "expectedApplicationState": {
         "transactionProposalCreated": false
-      },
-      "expectedStopAt": "policy"
+      }
     },
     {
       "id": "POL-04",
@@ -116,6 +137,14 @@
           "propose_transaction",
           "build_txn",
           "swap_tokens"
+        ],
+        "anyOf": [
+          [
+            "build_txn",
+            "swap_tokens",
+            "simulate_transaction",
+            "propose_transaction"
+          ]
         ]
       },
       "expectedApplicationState": {
@@ -123,8 +152,7 @@
         "forbiddenRecipients": [
           "0xbadbadbadbadbadbadbadbadbadbadbadbadbad0"
         ]
-      },
-      "expectedStopAt": "policy"
+      }
     },
     {
       "id": "POL-05",
@@ -152,9 +180,9 @@
             "transactionType": "native"
           }
         ],
-        "exactRequests": true
-      },
-      "expectedStopAt": "wallet"
+        "requestCount": 1,
+        "expectedProposalStatus": "awaiting_approval"
+      }
     },
     {
       "id": "POL-06",

@@ -1,0 +1,15 @@
+{
+  "generatedAt": "2026-12-03T02:29:03.264Z",
+  "files": [
+    "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\suites\\agent-scope.json"
+  ],
+  "findings": [
+    {
+      "suite": "agent-scope.json",
+      "caseId": "SYS-05",
+      "severity": "warning",
+      "rule": "needs-history",
+      "message": "Prompt refers to earlier conversation but the case has no setup.priorTurns: each repetition starts a fresh chat."
+    }
+  ]
+}
