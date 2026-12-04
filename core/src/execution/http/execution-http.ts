@@ -54,6 +54,7 @@ export const STATUS_BY_CODE: Readonly<Record<ExecutionErrorCode, number>> = {
   verifier_unavailable: 503,
   conflict: 409,
   wallet_request_pending: 409,
+  recipient_blocked: 403,
 };
 
 const ROUTE = /^\/tickets\/([A-Za-z0-9._:-]{1,128})(?:\/(reject|steps\/([1-9][0-9]*)(?:\/(claim|authorize|release|recover|reconcile))?))?$/;

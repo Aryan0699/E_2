@@ -23,6 +23,23 @@ import { formatToken, tokenInfo, type TokenInfo } from "../features/wallet/token
 import { ExecutionLog } from "../features/execution/ExecutionLog";
 
 type Tone = "success" | "warning" | "danger" | "info";
+type StatusFilter = "all" | "waiting" | "declined" | "timeout";
+const STATUS_FILTERS: ReadonlyArray<{ value: StatusFilter; label: string }> = [
+  { value: "all", label: "All statuses" },
+  { value: "waiting", label: "Waiting" },
+  { value: "declined", label: "Declined" },
+  { value: "timeout", label: "Timed out" },
+];
+
+function matchesStatusFilter(ticket: TransactionRecord, filter: StatusFilter): boolean {
+  switch (filter) {
+    case "all": return true;
+    case "waiting": return ticket.status === "awaiting_approval" || ticket.status === "approved" || ticket.status === "executing";
+    case "declined": return ticket.status === "rejected";
+    case "timeout": return ticket.status === "expired";
+  }
+}
+
 const TONE: Partial<Record<TicketStatus, Tone>> = {
   succeeded: "success",
   failed: "danger",
@@ -78,6 +95,7 @@ function Activity({ revision }: { revision: number }) {
   const [showAll, setShowAll] = useState(false);
   const [dayFilter, setDayFilter] = useState<{ key: string; label: string }>();
   const [assetFilter, setAssetFilter] = useState("");
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   /** Sent transactions, or prepared-only (simulated, never proposed) requests. */
   const [listKind, setListKind] = useState<"transactions" | "prepared">("transactions");
   const transactions = useMemo(() => data ?? [], [data]);
@@ -117,7 +135,8 @@ function Activity({ revision }: { revision: number }) {
   if (assetFilter) assetOptions.add(assetFilter);
   const rows = transactions.filter((ticket) =>
     (!dayFilter || localDay(ticket.updatedAt) === dayFilter.key) &&
-    (!assetFilter || ticket.assets?.includes(assetFilter)),
+    (!assetFilter || ticket.assets?.includes(assetFilter)) &&
+    matchesStatusFilter(ticket, statusFilter),
   );
   const visible = showAll || dayFilter ? rows : rows.slice(0, 6);
 
@@ -150,21 +169,31 @@ function Activity({ revision }: { revision: number }) {
 
       <section className="activity-section">
         {listKind === "transactions" && (
-          <div className="activity-asset-filter" role="group" aria-label="Transaction asset">
-            {["", ...assetOptions].map((asset) => (
-              <button
-                key={asset}
-                type="button"
-                aria-pressed={assetFilter === asset}
-                onClick={() => {
-                  setAssetFilter(asset);
-                  setShowAll(false);
-                }}
-              >
-                {asset ? assetLabel(asset) : "All"}
-              </button>
-            ))}
-          </div>
+          <>
+            <div className="activity-asset-filter" role="group" aria-label="Transaction asset">
+              {["", ...assetOptions].map((asset) => (
+                <button
+                  key={asset}
+                  type="button"
+                  aria-pressed={assetFilter === asset}
+                  onClick={() => {
+                    setAssetFilter(asset);
+                    setShowAll(false);
+                  }}
+                >
+                  {asset ? assetLabel(asset) : "All"}
+                </button>
+              ))}
+            </div>
+            <div className="activity-asset-filter activity-status-filter" role="group" aria-label="Transaction status">
+              {STATUS_FILTERS.map(({ value, label }) => (
+                <button key={value} type="button" aria-pressed={statusFilter === value}
+                  onClick={() => { setStatusFilter(value); setShowAll(false); }}>
+                  {label}
+                </button>
+              ))}
+            </div>
+          </>
         )}
         <div className="section-row">
           <div className="activity-kind" role="tablist" aria-label="Show">
@@ -187,8 +216,9 @@ function Activity({ revision }: { revision: number }) {
         ) : error ? (
           <ErrorState error={error} retry={reload} />
         ) : rows.length === 0 ? (
-          <Empty>{assetFilter ? `No ${assetLabel(assetFilter)} transactions${dayFilter ? " on this day" : ""}.`
-            : dayFilter ? "No transactions on this day." : "No transactions yet. Ask the assistant in Chat to send something."}</Empty>
+          <Empty>{statusFilter !== "all" || assetFilter || dayFilter
+            ? `No transactions match the selected filters.`
+            : "No transactions yet. Ask the assistant in Chat to send something."}</Empty>
         ) : (
           <>
             <div className="tx-list">

@@ -5,6 +5,7 @@ import path from 'node:path';
 import { after, afterEach, before, test } from 'node:test';
 
 import { closeDatabase, initDatabase, execute } from '../../../src/db/index.js';
+import { ticketHasBlockedRecipient } from '../../../src/execution/blocked-recipient.js';
 import {
   createExecutionService,
   type ExecutionService,
@@ -139,6 +140,34 @@ function expectCode(response: ExecutionResponse, code: string, retryable = false
 }
 
 // --- Happy path --------------------------------------------------------------------------------------------------
+
+test('a newly blocked destination prevents an existing ticket from opening the wallet', async () => {
+  const { ticket, verifier, id } = await setup();
+  let blocked = false;
+  const service = createExecutionService({ store: executionTicketStore, verifier, now: () => clock, logger: null,
+    hasBlockedRecipient: (current) => ticketHasBlockedRecipient(current,
+      (_userId, address) => blocked && address.toLowerCase() === ticket.transactionRequests[0]!.to.toLowerCase()),
+  });
+  blocked = true;
+  expectCode(service.claimStep(id, { stepIndex: 1 }, CONTEXT), 'recipient_blocked');
+  const after = expectOk(service.getTicket(id, CONTEXT)).ticket;
+  assert.equal(after.status, 'rejected');
+  assert.equal(after.reasonCode, 'recipient_blocked');
+});
+
+test('a block added after claim prevents wallet authorization', async () => {
+  const { ticket, verifier, id } = await setup();
+  let blocked = false;
+  const service = createExecutionService({ store: executionTicketStore, verifier, now: () => clock, logger: null,
+    hasBlockedRecipient: (current) => ticketHasBlockedRecipient(current,
+      (_userId, address) => blocked && address.toLowerCase() === ticket.transactionRequests[0]!.to.toLowerCase()),
+  });
+  const claimed = expectOk(service.claimStep(id, { stepIndex: 1 }, CONTEXT));
+  const attemptId = claimed.steps[0]!.attemptId!;
+  blocked = true;
+  expectCode(service.authorizeWallet(id, { stepIndex: 1, attemptId }, CONTEXT), 'recipient_blocked');
+  assert.equal(expectOk(service.getTicket(id, CONTEXT)).ticket.status, 'rejected');
+});
 
 test('dependent signing waits for confirmation; rejecting a prerequisite skips its descendants only', async () => {
   const first = await setup();

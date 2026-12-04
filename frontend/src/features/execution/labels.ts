@@ -24,7 +24,7 @@ const NOTICES: Readonly<Record<string, string>> = {
 };
 
 const REASONS: Readonly<Record<string, string>> = {
-  recipient_blocked: 'The recipient is blocked by your policy.',
+  recipient_blocked: 'This destination is blocked in your Phonebook.',
   transaction_limit_exceeded: 'This step exceeds your per-transaction amount limit.',
   unsupported_operation: 'This operation is not enabled in your policy.',
   // Why the simulation failed a step

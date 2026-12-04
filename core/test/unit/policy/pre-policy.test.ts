@@ -61,6 +61,13 @@ test('blocked recipient overrides all other decisions', () => {
   assert.doesNotMatch(result.reason, /TRANSACTION_LIMIT_EXCEEDED/);
 });
 
+test('blocked recipient is checked before operation and chain settings', () => {
+  const input = request(blocked);
+  const result = evaluatePrePolicy(input, { ...config, supportedOperations: ['erc20_transfer'], allowedChains: [1] }, phoneBook);
+  assert.equal(result.success, false);
+  assert.match(result.reason, /RECIPIENT_BLOCKED/);
+});
+
 test('returns false when amount exceeds the user limit', () => {
   const result = evaluatePrePolicy(request(bob, '101'), config, phoneBook);
   assert.equal(result.success, false);

@@ -20,7 +20,8 @@ test('exact approval plus swap counts token spending once, while the approval st
     autopay: { enabled: false, maximumTransactionAmount: '0' } };
   assert.equal(evaluatePrePolicy(request, user, { version: '1', blocked: [] }).success, true);
   assert.equal(evaluateBatchLimits(request, user).success, true);
-  assert.equal(evaluatePrePolicy({ ...request, tasks: [{ ...request.tasks[0]!, approvals: [{ ...grant, amount: '101' }] }] }, user, { version: '1', blocked: [] }).success, false);
+  assert.equal(evaluatePrePolicy({ ...request, tasks: [{ ...request.tasks[0]!, approvals: [{ ...grant, amount: '101' }] }] }, user, { version: '1', blocked: [] }).success, true);
+  assert.equal(evaluateBatchLimits({ ...request, tasks: [request.tasks[0]!, { ...request.tasks[1]!, additionalSpending: [{ ...grant, amount: '101' }] }] }, user).success, false);
 });
 
 test('swap exactInputSingle extracts tokenIn and amountIn from canonical tuple calldata', () => {

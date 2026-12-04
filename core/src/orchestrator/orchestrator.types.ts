@@ -59,6 +59,8 @@ export interface AccessLayer {
 }
 
 export interface PolicyEngine {
+  /** Hard stop for blocked recipients across the original resolved request, before simulation or selective recovery. */
+  evaluatePreflight?(intent: ExecutionIntent, context: HostContext): Promise<Decision & { readonly stepIndex?: number }>;
   /** Aggregate limits over the supplied candidate; prepare() supplies the final surviving subset. */
   evaluatePreBatch?(intent: ExecutionIntent, context: HostContext): Promise<Decision>;
   evaluatePreSimulation(input: StepInput, context: HostContext): Promise<PrePolicyDecision>;

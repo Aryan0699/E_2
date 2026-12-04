@@ -45,7 +45,8 @@ import {
 import { createLogger, setLogger, type Logger } from "../logger/logger.js";
 import { createPolicyEngineAdapter } from "../orchestrator/adapters/policy-engine.adapter.js";
 import { createOrchestrator, type HostContext, type OrchestratorRun, type UnresolvedExecutionIntent } from "../orchestrator/index.js";
-import { listBlockedContacts } from "../phonebook/database.js";
+import { isContactBlocked, listBlockedContacts } from "../phonebook/database.js";
+import { ticketHasBlockedRecipient } from '../execution/blocked-recipient.js';
 import { acrossWalletPolicyStore } from "../repositories/across-wallet-policy.repository.js";
 import { executionTicketStore } from "../repositories/execution-tickets/index.js";
 import { getSimulationResult, listSimulationResultsForUser } from "../repositories/orchestrator-runs/index.js";
@@ -192,6 +193,7 @@ export function configureHostRuntimes(options: HostRuntimeOptions = {}): HostRun
       return resolveVault.vault;
     },
     getContact: productionContactLookup,
+    isBlocked: (userId, address) => isContactBlocked(userId, '*', address),
   });
   const hostScope: ChatScope | undefined = fallback
     ? { userId: fallback.context.userId, chatSessionId: fallback.context.sessionId }
@@ -243,6 +245,7 @@ export function configureHostRuntimes(options: HostRuntimeOptions = {}): HostRun
   if (options.warmUpFirewall) void extractFirewall.warmUp();
 
   const execution = options.execution ?? createExecutionService({
+    hasBlockedRecipient: (ticket) => ticketHasBlockedRecipient(ticket, (userId, address) => isContactBlocked(userId, '*', address)),
     store: executionTicketStore,
     verifier: createConfiguredExecutionVerifier(config.execution, autopayExpectedTransaction(
       (chainId, address) => autopayRepository.activeVaultByAddress(chainId, address),

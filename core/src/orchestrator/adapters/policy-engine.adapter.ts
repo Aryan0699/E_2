@@ -2,6 +2,7 @@ import {
   evaluatePostPolicy,
   evaluatePrePolicy,
   evaluateBatchLimits,
+  findBlockedRecipient,
   type AcrossWalletLimits,
   type PhoneBook,
   type PolicyCheckResult,
@@ -9,6 +10,7 @@ import {
   type PolicyTask,
   type SimulationReport as PolicySimulationReport,
   type UserConfigurables,
+  checkResult,
 } from '../../policy/index.js';
 import type { TransactionHistoryReader } from '../../repositories/policy-usage.repository.js';
 import { decodeErc20TransferData, type ExecutionIntent, type SimulationReport } from '../../simulator/index.js';
@@ -104,7 +106,18 @@ export function createPolicyEngineAdapter(options: PolicyEngineAdapterOptions): 
     return { allowed: false, reasonCode, message: policyReasonMessage(reasonCode), policyId: result.policyId ?? 0 };
   };
 
+  const phoneBookFor = (intent: ExecutionIntent, context: HostContext): PhoneBook =>
+    options.getPhoneBook?.(context.userId, intent.account.address.toLowerCase()) ??
+    options.phoneBook ?? { version: '1', blocked: [] };
+
   return {
+    async evaluatePreflight(resolvedIntent, context: HostContext) {
+      const request = toPolicyRequest(resolvedIntent, context, resolvedIntent.steps.map((_, offset) => offset + 1));
+      const blocked = findBlockedRecipient(request, phoneBookFor(resolvedIntent, context));
+      return blocked
+        ? { ...decide('pre_policy', blocked.stepIndex, resolvedIntent.requestId, checkResult([blocked.reason])), stepIndex: blocked.stepIndex }
+        : { allowed: true };
+    },
     async evaluatePreBatch(resolvedIntent, context: HostContext) {
       logSkipped(resolvedIntent, resolvedIntent.steps.map((_, i) => i + 1));
       const user = userFor(resolvedIntent, context);
@@ -116,10 +129,7 @@ export function createPolicyEngineAdapter(options: PolicyEngineAdapterOptions): 
       logSkipped(resolvedIntent, [stepIndex]);
       const user = userFor(resolvedIntent, context);
       const request = toPolicyRequest(resolvedIntent, context, [stepIndex]);
-      const phoneBook =
-        options.getPhoneBook?.(context.userId, resolvedIntent.account.address.toLowerCase()) ??
-        options.phoneBook ??
-        { version: '1', blocked: [] };
+      const phoneBook = phoneBookFor(resolvedIntent, context);
       return decide('pre_policy', stepIndex, resolvedIntent.requestId, evaluatePrePolicy(request, user, phoneBook));
     },
     async evaluatePostSimulation({ stepIndex, resolvedIntent, cumulativeIntent, report }, context: HostContext) {

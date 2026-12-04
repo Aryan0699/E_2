@@ -208,6 +208,19 @@ export class Orchestrator {
     }
     resolveSpan.finish({ decision: 'allow' });
 
+    if (this.#deps.policyEngine.evaluatePreflight) {
+      const span = trace.stage('pre_policy');
+      let decision;
+      try { decision = await attempt(() => this.#deps.policyEngine.evaluatePreflight!(resolved, context)); }
+      catch (error) { return internal(span, 'pre_policy', null, error); }
+      if (decision.allowed !== true) {
+        const reasonCode = deny(span, decision);
+        return { status: 'pre_policy_denied', requestId, stage: 'pre_policy',
+          stepIndex: decision.stepIndex ?? null, reasonCode, ...policyMessage(decision) };
+      }
+      span.finish({ decision: 'allow' });
+    }
+
     return selective ? this.#checkEligible(resolved, context, scope) : this.#checkBatch(resolved, fullIntentHash, context, scope);
   }
 
@@ -314,7 +327,7 @@ export class Orchestrator {
           return finish(result);
         }
         const itemDenied = result.status === 'pre_policy_denied' && result.stepIndex !== null
-          && ['recipient_blocked', 'transaction_limit_exceeded', 'unsupported_operation'].includes(result.reasonCode);
+          && ['transaction_limit_exceeded', 'unsupported_operation'].includes(result.reasonCode);
         const failed = result.status === 'simulation_failed' && result.errorCode === null ? result.failedStep
           : itemDenied && result.status === 'pre_policy_denied' ? result.stepIndex : null;
         if (failed === null || failed < 1 || failed > candidate.steps.length || candidate.steps.some((step) => step.nonce !== undefined)
@@ -508,6 +521,7 @@ export class Orchestrator {
           || (report.outcome.allSucceeded && report.steps.length !== stepIndex)) {
           return integrity(simulateSpan, 'simulate', stepIndex, 'report_hash');
         }
+        trace.simulationStep(report, stepIndex);
 
         // e. Decide on the outcome only; reason codes and notices go to post-policy untouched.
         if (report.outcome?.allSucceeded !== true) {

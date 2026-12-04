@@ -3,7 +3,7 @@ import { test, vi } from "vitest";
 import { sessionStore } from "../../auth/session";
 
 import type { SocketLike } from "../../realtime/socket";
-import { resumeWalletSession, signInWithAccount } from "../accountSignIn";
+import { resetPasswordWithWallet, resumeWalletSession, signInWithAccount } from "../accountSignIn";
 import { createLiveChatBackend, progressLabel } from "../backend";
 import type { ChatBackend } from "../backend";
 import { uploadChatFiles } from "../useChatSession";
@@ -418,6 +418,35 @@ test("resumeWalletSession exchanges loginToken for a session without signing", a
   assert.equal(calls.length, 1);
   assert.equal(calls[0]!.path, "/auth/resume");
   assert.equal(calls[0]!.body!["loginToken"], "lt-1");
+});
+
+test("resetPasswordWithWallet signs SIWE and posts to /auth/reset-password", async () => {
+  const calls: { path: string; body?: Record<string, unknown> }[] = [];
+  const fetchStub = (async (url: string, init?: RequestInit) => {
+    const path = url.replace("/api", "");
+    calls.push({ path, ...(init?.body ? { body: JSON.parse(String(init.body)) } : {}) });
+    if (path === "/auth/nonce") return new Response(JSON.stringify({ nonce: "abcdefgh12345678", domain: "localhost:5173", chainIds: [11155111] }));
+    if (path === "/auth/reset-password") return new Response(JSON.stringify({ userId: "u1", username: "alice" }), { status: 200 });
+    return new Response("{}", { status: 404 });
+  }) as typeof fetch;
+
+  const signed: string[] = [];
+  const result = await resetPasswordWithWallet({
+    apiUrl: "/api",
+    username: " alice ",
+    newPassword: "new-password-456",
+    address: "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+    chainId: 11155111,
+    signMessage: async (m) => (signed.push(m), "0x1234"),
+    origin: "http://localhost:5173",
+    fetch: fetchStub,
+  });
+
+  assert.deepEqual(result, { userId: "u1", username: "alice" });
+  assert.deepEqual(calls.map((c) => c.path), ["/auth/nonce", "/auth/reset-password"]);
+  assert.equal(calls[1]!.body!["username"], "alice");
+  assert.equal(calls[1]!.body!["newPassword"], "new-password-456");
+  assert.match(signed[0]!, /Reset password for your wallet assistant account/);
 });
 
 test("ticket verification resolves while a chat is still waiting on the same connection", async () => {

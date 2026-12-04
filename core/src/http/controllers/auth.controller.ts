@@ -33,6 +33,14 @@ export const ResumeLoginBody = z.strictObject({
 });
 type ResumeLoginBody = z.infer<typeof ResumeLoginBody>;
 
+export const ResetPasswordBody = z.strictObject({
+  username: Username,
+  newPassword: Password,
+  message: z.string().min(1).max(4096),
+  signature: z.string().regex(/^0x[0-9a-fA-F]+$/, 'must be 0x-prefixed hex').max(20_000),
+});
+type ResetPasswordBody = z.infer<typeof ResetPasswordBody>;
+
 export interface AuthControllerDeps {
   readonly auth: Auth;
   readonly sockets: SessionSockets;
@@ -116,5 +124,15 @@ export function createAuthController({ auth, sockets, siweDomain, chainIds }: Au
     res.status(204).end();
   };
 
-  return { signup, login, nonce, walletLogin, resume, me, logout };
+  const resetPassword: RequestHandler = async (req, res) => {
+    const { username, newPassword, message, signature } = req.body as ResetPasswordBody;
+    const result = await auth.resetPasswordWithSiwe(username, newPassword, message, signature as `0x${string}`);
+    for (const sessionId of result.revokedSessionIds) {
+      sockets.closeSession(sessionId, CLOSE.SESSION_ENDED, 'password reset');
+    }
+    res.set('Cache-Control', 'no-store');
+    res.json({ userId: result.userId, username: result.username });
+  };
+
+  return { signup, login, nonce, walletLogin, resume, me, logout, resetPassword };
 }

@@ -102,7 +102,7 @@ test('an aggregate denial still blocks the surviving candidate after individual 
   const harness = new Harness();
   let denied = false;
   harness.pre = (input) => !denied && input.stepIndex === 2
-    ? (denied = true, { allowed: false, reasonCode: 'recipient_blocked' })
+    ? (denied = true, { allowed: false, reasonCode: 'transaction_limit_exceeded' })
     : { allowed: true, intentHash: hashExecutionIntent(input.resolvedIntent) };
   const deps = harness.dependencies();
   const result = await createOrchestrator({ ...deps, policyEngine: { ...deps.policyEngine,
@@ -111,6 +111,18 @@ test('an aggregate denial still blocks the surviving candidate after individual 
   assert.equal(result.result.status, 'pre_policy_denied');
   assert.equal('reasonCode' in result.result && result.result.reasonCode, 'daily_spending_limit_exceeded');
   assert.equal(result.hostOnly.handoff, undefined);
+});
+
+test('a blocked recipient stops the whole request without offering the other steps', async () => {
+  const harness = new Harness();
+  const deps = harness.dependencies();
+  const result = await createOrchestrator({ ...deps, policyEngine: { ...deps.policyEngine,
+    evaluatePreflight: async () => ({ allowed: false, reasonCode: 'recipient_blocked', stepIndex: 2 }),
+  } }).prepare(UNRESOLVED, CONTEXT);
+  assert.equal(result.result.status, 'pre_policy_denied');
+  assert.equal('stepIndex' in result.result && result.result.stepIndex, 2);
+  assert.equal(result.hostOnly.handoff, undefined);
+  assert.equal(harness.openedWith.length, 0);
 });
 
 

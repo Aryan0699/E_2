@@ -24,6 +24,7 @@ export interface ResolveMcpRuntime {
   getIdentity(): ResolveIdentity;
   getVault(): Pick<VaultRepository, 'findMappingsByName' | 'addPhonebookAddress'>;
   getContact(userId: string, name: string): { address: string } | undefined;
+  isBlocked?(userId: string, address: string): boolean;
   resolveEns?(
     name: string,
     options?: { targetChainId?: number | undefined; signal?: AbortSignal | undefined },
@@ -169,6 +170,9 @@ export async function resolveMcp(input: ResolveMcpInput, ctx: ToolContext = {}):
     }
 
     throwIfAborted(ctx.signal);
+    if (runtime.isBlocked?.(identity.userId, ensResult.address)) {
+      return { status: 'BLOCKED', message: 'This destination is blocked in your Phonebook. No address was queued.' };
+    }
     const placeholder = runtime.getVault().addPhonebookAddress(
       { userId: identity.userId, sessionId: identity.sessionId, source: 'USER' }, identity.walletAddress, ensResult.address,
     );
@@ -193,6 +197,9 @@ export async function resolveMcp(input: ResolveMcpInput, ctx: ToolContext = {}):
   const contact = runtime.getContact(identity.userId, name);
   if (!contact) return { status: 'NOT_FOUND', message: NOT_FOUND_PHONEBOOK };
   throwIfAborted(ctx.signal);
+  if (runtime.isBlocked?.(identity.userId, contact.address)) {
+    return { status: 'BLOCKED', message: 'This destination is blocked in your Phonebook. No address was queued.' };
+  }
   const placeholder = runtime.getVault().addPhonebookAddress(
     { userId: identity.userId, sessionId: identity.sessionId, source: 'USER' }, identity.walletAddress, contact.address,
   );

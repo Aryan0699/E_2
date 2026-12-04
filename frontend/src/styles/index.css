@@ -1904,18 +1904,6 @@ strong {
   color: var(--navy);
   font-family: var(--font-sans);
 }
-.permission-card {
-  padding: 22px;
-  margin-bottom: 20px;
-}
-.permission-card-heading {
-  padding-bottom: 16px;
-}
-.permission-card-heading p {
-  margin-top: 6px;
-  color: var(--muted);
-  font-size: 12px;
-}
 .permission-setting {
   display: grid;
   grid-template-columns: minmax(160px, 210px) minmax(0, 1fr);
@@ -2021,9 +2009,6 @@ strong {
   color: var(--status-danger-text);
 }
 @media (max-width: 680px) {
-  .permission-card {
-    padding: 17px;
-  }
   .permission-setting {
     grid-template-columns: 1fr;
     gap: 12px;
@@ -3181,145 +3166,3 @@ strong {
 .seed-review-box p { color: var(--muted); margin: 8px 0 14px; }
 .seed-review-actions { display: flex; flex-wrap: wrap; gap: 10px; }
 .seed-review-actions button { padding: 8px 14px; font-size: 12px; }
-
-.approval-card-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 16px;
-}
-.approval-refresh-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  flex-shrink: 0;
-  font-size: 12px;
-  padding: 8px 13px;
-}
-.approval-banner {
-  margin-bottom: 12px;
-}
-.approval-status {
-  padding: 16px 0 4px;
-}
-.approval-empty {
-  padding: 18px 16px;
-  border: 1px dashed var(--line);
-  border-radius: 12px;
-  color: var(--muted);
-  font-size: 13px;
-  text-align: center;
-}
-.approval-list {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  margin-top: 6px;
-}
-.approval-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 18px;
-  padding: 14px 16px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: color-mix(in srgb, var(--bg) 56%, transparent);
-}
-.approval-main {
-  min-width: 0;
-  flex: 1;
-}
-.approval-title-row {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 10px;
-  margin-bottom: 10px;
-}
-.approval-token-name {
-  font-size: 14px;
-  color: var(--navy);
-}
-.approval-meta {
-  display: grid;
-  grid-template-columns: 82px minmax(0, 1fr);
-  gap: 6px 12px;
-  margin: 0;
-  font-size: 12px;
-  align-items: center;
-}
-.approval-meta dt {
-  color: var(--muted);
-}
-.approval-meta dd {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin: 0;
-  min-width: 0;
-  color: var(--navy);
-  overflow-wrap: anywhere;
-}
-.approval-meta dd code,
-.approval-pending code {
-  font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: 12px;
-  background: color-mix(in srgb, var(--surface) 50%, transparent);
-  padding: 2px 6px;
-  border-radius: 6px;
-}
-.approval-actions {
-  flex-shrink: 0;
-}
-.approval-revoke-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 8px 14px;
-  font-size: 12px;
-  color: var(--status-danger-text);
-  border-color: color-mix(in srgb, var(--status-danger) 40%, transparent);
-  background: color-mix(in srgb, var(--status-danger) 14%, transparent);
-}
-.approval-revoke-btn:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--status-danger) 14%, transparent);
-  border-color: var(--status-danger);
-}
-.approval-pending {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 12px;
-  margin-top: 14px;
-  padding: 10px 14px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--surface) 33%, transparent);
-  font-size: 12px;
-}
-.approval-pending-text {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-.approval-pending > button {
-  font-size: 12px;
-  padding: 6px 11px;
-}
-.approval-feedback {
-  margin-top: 12px;
-}
-@media (max-width: 760px) {
-  .approval-card-header,
-  .approval-row {
-    flex-direction: column;
-    align-items: stretch;
-  }
-  .approval-revoke-btn {
-    width: 100%;
-    justify-content: center;
-  }
-}

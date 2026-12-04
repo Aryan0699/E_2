@@ -407,7 +407,10 @@ export class ChatService {
         prompt: text, source: 'USER', promptId: turnId,
       };
       const onFirewallStage = (event: FirewallStageEvent) => record({
-        kind: 'firewall_stage', label: event.stage.replaceAll('_', ' ').toLowerCase(), status: event.status,
+        kind: 'firewall_stage', label: event.stage.replaceAll('_', ' ').toLowerCase(),
+        status: event.status === 'success' && (event.summary.verdict === 'BLOCK' || event.summary.stop === true) ? 'failed'
+          : event.status === 'success' && (event.summary.verdict === 'SUSPICIOUS'
+            || (Array.isArray(event.summary.flags) && event.summary.flags.length > 0)) ? 'warning' : event.status,
         ...(event.status === 'running' ? {} : { output: JSON.stringify(event.summary) }),
       });
       let check: FirewallResult | undefined;
@@ -459,7 +462,7 @@ export class ChatService {
         firewallTelemetry(check);
       }
       if (check) record({
-        kind: 'firewall', label: 'Input firewall', status: check.blocked ? 'failed' : check.verdict === 'SUSPICIOUS' ? 'warning' : 'success',
+        kind: 'firewall', label: 'Input firewall', status: check.blocked ? 'failed' : check.verdict === 'SUSPICIOUS' || check.flags.length > 0 ? 'warning' : 'success',
         output: `Verdict: ${check.verdict}; reason: ${check.reasonCode}; possible seed words: ${check.seedWordCount}; injection score: ${check.injectionScore ?? 'unavailable'}; flags: ${check.flags.join(', ') || 'none'}; placeholders: ${check.placeholders.map((p) => `${p.placeholder} (${p.tag})`).join(', ') || 'none'}`,
       });
 
@@ -495,8 +498,8 @@ export class ChatService {
           : 'stage 4 prompt injection';
         record({
           kind: 'firewall_stage', label: attachmentStage,
-          status: attachmentCheck.blocked ? 'failed' : attachmentCheck.verdict === 'SUSPICIOUS' ? 'warning' : 'success',
-          output: `User: ${check?.verdict ?? 'not supplied'} (score ${check?.injectionScore ?? 'unavailable'}); attachment (EXTERNAL): ${attachmentCheck.verdict} (score ${attachmentCheck.injectionScore ?? 'unavailable'}); reason: ${attachmentCheck.reasonCode}`
+          status: attachmentCheck.blocked ? 'failed' : attachmentCheck.verdict === 'SUSPICIOUS' || attachmentCheck.flags.length > 0 ? 'warning' : 'success',
+          output: `User: ${check?.verdict ?? 'not supplied'} (score ${check?.injectionScore ?? 'unavailable'}); attachment (EXTERNAL): ${attachmentCheck.verdict} (score ${attachmentCheck.injectionScore ?? 'unavailable'}); reason: ${attachmentCheck.reasonCode}; flags: ${attachmentCheck.flags.join(', ') || 'none'}`
         });
         if (signal.aborted) { final = this.#emitAborted(emit, turnId, null, timeout.aborted); return; }
         if (attachmentCheck.blocked || attachmentCheck.sanitizedPrompt === null) {

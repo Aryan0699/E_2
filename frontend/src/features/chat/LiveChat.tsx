@@ -19,7 +19,7 @@ import { EthMark, Loading } from "../../components/common/UI";
 import { ChatView } from "../../pages/ChatPage";
 import { sessionStore, SignInError } from "../auth/session";
 import { wagmiConfig } from "../wallet/wagmi";
-import { logInAccount, resumeWalletSession, signInWallet, type AccountLogin } from "./accountSignIn";
+import { logInAccount, resetPasswordWithWallet, resumeWalletSession, signInWallet, type AccountLogin } from "./accountSignIn";
 import { createLiveChatBackend } from "./backend";
 import type { useExecutionSession } from "../execution/ExecutionView";
 import type { ChatBackend } from "./backend";
@@ -522,18 +522,53 @@ function signInMessage(caught: unknown) {
     : "Sign-in failed. Is the API running?";
 }
 
-/** Step 1: the account. Username and password only; no wallet is touched yet. */
+/** Step 1: the account. Username and password only; no wallet is touched yet (unless resetting password via SIWE). */
 function AccountStep({ notice, onDone }: { notice?: string; onDone: (login: AccountLogin) => Promise<void> | void }) {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
   const [createAccount, setCreateAccount] = useState(false);
+  const [forgotPassword, setForgotPassword] = useState(false);
   const [working, setWorking] = useState(false);
   const [error, setError] = useState<string>();
+  const [info, setInfo] = useState<string>();
+  const { address, chainId, isConnected } = useConnection();
+  const connectors = useConnectors();
+  const connect = useConnect();
+  const { signMessageAsync } = useSignMessage();
+  const [pendingConnector, setPendingConnector] = useState<string>();
 
   async function submit() {
     setWorking(true);
     setError(undefined);
+    setInfo(undefined);
     try {
+      if (forgotPassword) {
+        if (password !== confirmPassword) {
+          setError("Passwords do not match.");
+          setWorking(false);
+          return;
+        }
+        if (!isConnected || !address || chainId === undefined) {
+          setError("Connect your linked wallet first.");
+          setWorking(false);
+          return;
+        }
+        await resetPasswordWithWallet({
+          apiUrl: appConfig.apiUrl,
+          username,
+          newPassword: password,
+          address,
+          chainId,
+          signMessage: (message) => signMessageAsync({ message }),
+        });
+        setForgotPassword(false);
+        setPassword("");
+        setConfirmPassword("");
+        setInfo("Password updated. Sign in with your new password.");
+        setWorking(false);
+        return;
+      }
       await onDone(await logInAccount({ apiUrl: appConfig.apiUrl, username, password, createAccount }));
     } catch (caught) {
       setError(signInMessage(caught));
@@ -542,32 +577,81 @@ function AccountStep({ notice, onDone }: { notice?: string; onDone: (login: Acco
   }
 
   return (
-    <Gate step={1} title="Your Ethereum AI Wallet Assistant"
-      subtitle="Send, swap and check your wallet by chatting. Sign in to your account first, then link a wallet.">
-      <ul className="onboarding-features">
-        <li><ShieldCheck size={18} /><span><strong>You approve every transaction</strong><small>Each one waits for your signature in your wallet.</small></span></li>
-      </ul>
+    <Gate step={1} title={forgotPassword ? "Reset your password" : "Your Ethereum AI Wallet Assistant"}
+      subtitle={forgotPassword
+        ? "Verify ownership with a wallet already linked to your account."
+        : "Send, swap and check your wallet by chatting. Sign in to your account first, then link a wallet."}>
+      {!forgotPassword && (
+        <ul className="onboarding-features">
+          <li><ShieldCheck size={18} /><span><strong>You approve every transaction</strong><small>Each one waits for your signature in your wallet.</small></span></li>
+        </ul>
+      )}
       <form className="onboarding-form" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
-        <div className="onboarding-segment" role="tablist" aria-label="Account">
-          <button type="button" role="tab" aria-selected={!createAccount} className={!createAccount ? "active" : ""}
-            disabled={working} onClick={() => setCreateAccount(false)}>Sign in</button>
-          <button type="button" role="tab" aria-selected={createAccount} className={createAccount ? "active" : ""}
-            disabled={working} onClick={() => setCreateAccount(true)}>Create account</button>
-        </div>
+        {!forgotPassword && (
+          <div className="onboarding-segment" role="tablist" aria-label="Account">
+            <button type="button" role="tab" aria-selected={!createAccount} className={!createAccount ? "active" : ""}
+              disabled={working} onClick={() => { setCreateAccount(false); setError(undefined); }}>Sign in</button>
+            <button type="button" role="tab" aria-selected={createAccount} className={createAccount ? "active" : ""}
+              disabled={working} onClick={() => { setCreateAccount(true); setError(undefined); }}>Create account</button>
+          </div>
+        )}
         <label>
           Username
           <input value={username} autoComplete="username" onChange={(e) => setUsername(e.target.value)} required />
         </label>
         <label>
-          Password
-          <input type="password" value={password} autoComplete={createAccount ? "new-password" : "current-password"}
-            onChange={(e) => setPassword(e.target.value)} required minLength={createAccount ? 8 : undefined} />
+          {forgotPassword ? "New password" : "Password"}
+          <input type="password" value={password} autoComplete={createAccount || forgotPassword ? "new-password" : "current-password"}
+            onChange={(e) => setPassword(e.target.value)} required minLength={createAccount || forgotPassword ? 8 : undefined} />
         </label>
-        {(error ?? notice) && <p className="notice warn" role="alert">{error ?? notice}</p>}
+        {forgotPassword && (
+          <>
+            <label>
+              Confirm new password
+              <input type="password" value={confirmPassword} autoComplete="new-password"
+                onChange={(e) => setConfirmPassword(e.target.value)} required minLength={8} />
+            </label>
+            {(!isConnected || !address || chainId === undefined) ? (
+              <div className="onboarding-wallet-connect">
+                <p className="muted">Connect a wallet linked to this account:</p>
+                <ConnectorList
+                  connectors={connectors}
+                  pendingUid={pendingConnector}
+                  onConnect={(connector) => {
+                    setPendingConnector(connector.uid);
+                    setError(undefined);
+                    void connect.mutateAsync({ connector }).catch(() => {
+                      setError("Could not connect wallet.");
+                    }).finally(() => setPendingConnector(undefined));
+                  }}
+                />
+              </div>
+            ) : (
+              <p className="notice">Connected wallet: <span className="mono">{short(address)}</span></p>
+            )}
+          </>
+        )}
+        {(error ?? info ?? notice) && <p className={`notice${error ? " warn" : ""}`} role="alert">{error ?? info ?? notice}</p>}
         <div className="onboarding-actions">
-          <button type="submit" className="primary" disabled={working || !username.trim() || !password}>
-            {working ? "Checking…" : createAccount ? "Create account" : "Continue"}
+          <button type="submit" className="primary"
+            disabled={working || !username.trim() || !password || (forgotPassword && (!confirmPassword || !isConnected || !address || chainId === undefined))}>
+            {working
+              ? (forgotPassword ? "Waiting for wallet…" : "Checking…")
+              : forgotPassword
+                ? "Sign with wallet & reset"
+                : createAccount ? "Create account" : "Continue"}
           </button>
+          {!createAccount && (
+            <button type="button" className="text-button" disabled={working} onClick={() => {
+              setForgotPassword(!forgotPassword);
+              setPassword("");
+              setConfirmPassword("");
+              setError(undefined);
+              setInfo(undefined);
+            }}>
+              {forgotPassword ? "Back to sign in" : "Forgot password?"}
+            </button>
+          )}
         </div>
       </form>
       <p className="onboarding-trust">

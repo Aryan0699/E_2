@@ -17,11 +17,12 @@ const saved: MappingRow = {
   source: 'USER', placeholder_name: '<Placeholder_Contact_name1>', placeholder_value: 'Aryan', tag: 'contact_name',
 };
 
-function setup() {
+function setup(blocked = false) {
   const writes: string[] = [];
   configureResolveMcpRuntime({
     getIdentity: () => ({ userId: 'u1', sessionId: 's1', walletAddress: wallet }),
     getContact: (userId, name) => userId === 'u1' && ['Aryan', 'Riddhi'].includes(name) ? { address: recipient } : undefined,
+    isBlocked: () => blocked,
     getVault: () => ({
       findMappingsByName: (scope, names) => scope.userId === 'u1' && scope.sessionId === 's1' && names.includes(saved.placeholder_name) ? [saved] : [],
       addPhonebookAddress: (scope, connectedWallet, address) => {
@@ -38,6 +39,29 @@ function setup() {
 
 test('registry exposes the phonebook resolve tool', () => {
   assert.ok(tools.some((tool) => tool.name === 'resolve'));
+});
+
+test('blocked contact does not produce a usable address placeholder', async () => {
+  const writes = setup(true);
+  assert.deepEqual(await resolveMcp({ name: '<Placeholder_Contact_name1>' }), {
+    status: 'BLOCKED', message: 'This destination is blocked in your Phonebook. No address was queued.',
+  });
+  assert.equal(writes.length, 0);
+});
+
+test('blocked ENS destination does not produce a usable address placeholder', async () => {
+  let writes = 0;
+  configureResolveMcpRuntime({
+    getIdentity: () => ({ userId: 'u1', sessionId: 's1', walletAddress: wallet }),
+    getContact: () => undefined,
+    isBlocked: (_userId, address) => address.toLowerCase() === recipient.toLowerCase(),
+    getVault: () => ({ findMappingsByName: () => [], addPhonebookAddress: () => { writes++; return '<Placeholder_Public_address1>'; } }),
+    resolveEns: async () => ({ address: recipient, isChainSpecific: false }),
+  });
+  assert.deepEqual(await resolveMcp({ name: 'hamza.eth' }), {
+    status: 'BLOCKED', message: 'This destination is blocked in your Phonebook. No address was queued.',
+  });
+  assert.equal(writes, 0);
 });
 
 test('plain names need user input while contact placeholders resolve', async () => {

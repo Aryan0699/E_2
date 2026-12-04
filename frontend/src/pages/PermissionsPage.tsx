@@ -8,7 +8,6 @@ import { ApiError } from "../services/apiClient";
 import { RequireSession } from "../features/auth/RequireSession";
 import { sessionStore } from "../features/auth/session";
 import { AutopayPanel } from "../features/autopay/AutopayPanel";
-import { TokenApprovals } from '../features/execution/TokenApprovals';
 
 const NO_OPERATIONS: readonly string[] = [];
 const NO_CHAINS: readonly number[] = [];
@@ -50,10 +49,6 @@ export function PermissionsPage() {
   return (
     <RequireSession page="Permissions" embedded>
       <Permissions />
-      <section className="perm-group">
-        <h2 className="section-label">Token approvals</h2>
-        <TokenApprovals />
-      </section>
     </RequireSession>
   );
 }
@@ -184,6 +179,18 @@ function Permissions() {
     <div className="page-heading settings-section-heading"><div><h2>Permissions</h2><p>Limits the assistant must stay within. Anything left unset adds no limit.</p></div><button type="button" onClick={reload}>Refresh</button></div>
 
     <section className="perm-group">
+      <h2 className="section-label">Networks and actions</h2>
+      <div className="perm-rows">
+        <PermissionRow title="Networks" hint="Choose allowed networks and chain IDs before setting limits." value={chainsText}>
+          <ChainsEditor values={allowedChains} customChains={customChains} disabled={saving} onSave={(chains, custom) => saveWallet({ allowedChains: chains, customChains: custom })} />
+        </PermissionRow>
+        <PermissionRow title="Allowed actions" hint="Contract calls must be turned on before the assistant can use them." value={operationsText}>
+          <OperationsEditor values={operations} disabled={saving} onSave={(values) => saveWallet({ supportedOperations: values })} />
+        </PermissionRow>
+      </div>
+    </section>
+
+    <section className="perm-group">
       <h2 className="section-label">Safety level</h2>
       <Presets
         current={PRESETS.find((preset) => preset.perTransfer === amountOf(native(policy?.maximumTransactionAmounts)) && preset.perDay === amountOf(native(policy?.dailySpendingLimits)))?.key ?? "custom"}
@@ -193,7 +200,7 @@ function Permissions() {
     </section>
 
     <section className="perm-group">
-      <h2 className="section-label">This wallet</h2>
+      <h2 className="section-label">This wallet’s limits</h2>
       <div className="perm-rows">
         <PermissionRow title="Per-transfer limit" hint="Blocks any single transfer above this amount." value={summary(policy?.maximumTransactionAmounts)}>
           <LimitEditor label="Maximum per transaction" limits={policy?.maximumTransactionAmounts ?? []} chains={allowedChains} chainLabel={chainLabel} disabled={saving} onSave={(values) => saveWallet({ maximumTransactionAmounts: values })} />
@@ -209,12 +216,6 @@ function Permissions() {
         </PermissionRow>
         <PermissionRow title="Gas cap" hint="Highest network fee allowed for one transaction." value={summary(gas)}>
           <LimitEditor label="Maximum gas cost" limits={gas} chains={allowedChains} chainLabel={chainLabel} nativeOnly disabled={saving} onSave={(values) => saveWallet({ maximumGasCosts: values.map(({ chainId: id, amount }) => ({ chainId: id, amount })) })} />
-        </PermissionRow>
-        <PermissionRow title="Allowed actions" hint="Contract calls must be turned on before the assistant can use them." value={operationsText}>
-          <OperationsEditor values={operations} disabled={saving} onSave={(values) => saveWallet({ supportedOperations: values })} />
-        </PermissionRow>
-        <PermissionRow title="Networks" hint="Networks the assistant may use." value={chainsText}>
-          <ChainsEditor values={allowedChains} customChains={customChains} disabled={saving} onSave={(chains, custom) => saveWallet({ allowedChains: chains, customChains: custom })} />
         </PermissionRow>
       </div>
     </section>

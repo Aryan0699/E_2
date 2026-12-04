@@ -181,7 +181,21 @@ export function ChatView({ chat, account, simulationPreview, ticketCard, reviewO
     composer.current?.focus();
   }
 
-  const empty = !!conversation && conversation.messages.length === 0 && !pending && !seedReview;
+  const [clearedCounts, setClearedCounts] = useState<Record<string, number>>({});
+  const visibleMessages = conversation ? conversation.messages.slice(clearedCounts[conversation.id] ?? 0) : [];
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return;
+      if (event.key.toLowerCase() !== "k") return;
+      if (!conversation || pending?.chatId === current || seedReview) return;
+      event.preventDefault();
+      setClearedCounts((previous) => ({ ...previous, [conversation.id]: conversation.messages.length }));
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [conversation, current, pending, seedReview]);
+
+  const empty = !!conversation && visibleMessages.length === 0 && !pending && !seedReview;
   const autopay = chat.autopayEnabled;
 
   return (
@@ -251,8 +265,8 @@ export function ChatView({ chat, account, simulationPreview, ticketCard, reviewO
                 <h2>How can I help you today?</h2>
               </div>
             ) : (
-              conversation.messages.map((message, index) => (
-                <MessageRow key={message.id} message={message} previous={conversation.messages[index - 1]} onReply={(text) => void send(text)} token={token}>
+              visibleMessages.map((message, index) => (
+                <MessageRow key={message.id} message={message} previous={visibleMessages[index - 1]} onReply={(text) => void send(text)} token={token}>
                   {/* The report belongs to the contract THIS reply generated, so it keeps opening that contract's
                       code even after a later turn generates another one. */}
                   {message.role === "assistant" && message.contractArtifactId && (
@@ -823,26 +837,18 @@ function TraceSteps({ open, onToggle, events: allEvents, error, live }: {
   error?: string;
   live?: boolean;
 }) {
-  // A firewall stage reports several times (running, then its result): show each stage once, latest status.
-  const events: TraceEvent[] = [];
-  const stagePositions = new Map<string, number>();
-  for (const event of allEvents) {
-    if (event.kind !== 'firewall_stage') { events.push(event); continue; }
-    const position = stagePositions.get(event.label);
-    if (position === undefined) { stagePositions.set(event.label, events.length); events.push(event); }
-    else events[position] = event;
-  }
+  // Keep repeated scans (for example after seed-word review); TraceTimeline pairs each running event with its result.
   return (
     <div className="trace-steps">
       <button type="button" className="trace-toggle" aria-expanded={open} onClick={onToggle}>
         <ChevronDown size={14} className={open ? "open" : ""} />
-        {open ? "Hide steps" : events.length ? `${events.length} steps` : "Show steps"}
+        {open ? "Hide steps" : allEvents.length ? `${allEvents.length} steps` : "Show steps"}
       </button>
       {open && (
         <>
-          {events.length === 0 && !error && <p className="trace-empty">Loading steps…</p>}
+          {allEvents.length === 0 && !error && <p className="trace-empty">Loading steps…</p>}
           {error && <p className="notice warn">Could not load steps: {error}</p>}
-          {events.length > 0 && <TraceTimeline events={events} live={live} />}
+          {allEvents.length > 0 && <TraceTimeline events={allEvents} live={live} />}
         </>
       )}
     </div>

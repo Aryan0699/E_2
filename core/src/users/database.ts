@@ -52,6 +52,10 @@ export class DbUserStore implements UserStore {
     execute('INSERT OR IGNORE INTO user_wallets (address, user_id, created_at) VALUES (?, ?, ?)', [address, userId, Date.now()]);
     return queryOne<{ user_id: string }>('SELECT user_id FROM user_wallets WHERE address = ?', [address])?.user_id === userId;
   }
+
+  updatePasswordHash(userId: string, passwordHash: string): boolean {
+    return execute('UPDATE users SET password_hash = ? WHERE user_id = ?', [passwordHash, userId]).changes === 1;
+  }
 }
 
 interface SessionRow {
@@ -108,6 +112,12 @@ export class DbSessionStore implements SessionStore {
 
   deleteBySessionId(authSessionId: string): void {
     execute('DELETE FROM auth_sessions WHERE session_id = ?', [authSessionId]);
+  }
+
+  deleteByUserId(userId: string): string[] {
+    const rows = query<{ session_id: string }>('SELECT DISTINCT session_id FROM auth_sessions WHERE user_id = ?', [userId]);
+    execute('DELETE FROM auth_sessions WHERE user_id = ?', [userId]);
+    return rows.map((row) => row.session_id);
   }
 
   sweep(now: number, graceMs: number): void {

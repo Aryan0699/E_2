@@ -2159,6 +2159,10 @@
   color: var(--text);
 }
 
+.activity-status-filter {
+  margin-bottom: 12px;
+}
+
 .activity-kind {
   display: inline-grid;
   grid-auto-flow: column;
@@ -2865,6 +2869,42 @@ textarea:focus-visible {
   border-left: 1px solid var(--border);
 }
 
+.trace-section,
+.trace-row {
+  display: block;
+  width: 100%;
+  min-width: 0;
+}
+
+.trace-section.firewall-section .trace-rows {
+  margin: 0 0 4px 0;
+  padding: 0 0 0 16px;
+  border: 0;
+}
+
+.trace-section.firewall-section .trace-row-head {
+  padding-block: 3px;
+}
+
+.trace-section.firewall-section .trace-section-head {
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+}
+
+.trace-section.firewall-section .trace-title {
+  white-space: nowrap;
+}
+
+.trace-section-head:disabled {
+  opacity: 1;
+  cursor: default;
+}
+
+.trace-section.firewall-section .trace-row-head > span:nth-child(2) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .trace-section-head,
 .trace-row-head {
   width: 100%;
@@ -2953,6 +2993,27 @@ textarea:focus-visible {
 .trace-section.failed>.trace-section-head .trace-icon,
 .trace-row.failed .trace-icon {
   color: var(--status-danger-text);
+}
+
+.trace-section.firewall-flag.warning>.trace-section-head .trace-icon,
+.trace-row.firewall-flag.warning .trace-icon {
+  color: var(--status-warning-text);
+}
+
+.trace-section.firewall-flag.failed>.trace-section-head .trace-icon,
+.trace-row.firewall-flag.failed .trace-icon {
+  color: var(--status-danger-text);
+}
+
+.trace-section.firewall-flag>.trace-section-head .trace-icon::before,
+.trace-row.firewall-flag .trace-icon::before {
+  content: "";
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+  vertical-align: middle;
 }
 
 /* JSON colouring in step details (contrast >= 4.5:1 on --surface in both themes) */

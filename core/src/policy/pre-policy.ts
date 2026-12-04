@@ -18,6 +18,9 @@ export function evaluatePrePolicy(
     return fail(finding('DENY', 'EMPTY_BATCH', 'At least one task is required.'));
   }
 
+  const blocked = findBlockedRecipient(request, phoneBook);
+  if (blocked) return fail(blocked.reason);
+
   for (const task of request.tasks) {
     const smartContractMode = isSmartContractTask(task.kind);
 
@@ -45,7 +48,7 @@ export function evaluatePrePolicy(
     }
 
     for (const recipient of [task.recipient, ...(task.additionalRecipients ?? [])]) {
-      const recipientFailure = checkRecipient(task.taskId, recipient, phoneBook, smartContractMode);
+      const recipientFailure = checkRecipient(task.taskId, recipient, smartContractMode);
       if (recipientFailure) return fail(recipientFailure);
     }
 
@@ -98,10 +101,26 @@ function findTransactionLimit(task: PolicyRequest['tasks'][number], user: UserCo
   );
 }
 
+/** A blocked destination stops the entire resolved request before any step is simulated. */
+export function findBlockedRecipient(
+  request: PolicyRequest,
+  phoneBook: PhoneBook,
+): { readonly stepIndex: number; readonly reason: PolicyReason } | undefined {
+  const blocked = new Map(phoneBook.blocked.map((entry) => [normalizeAddress(entry.address), entry.reason]));
+  for (const [index, task] of request.tasks.entries()) {
+    for (const recipient of [task.recipient, ...(task.additionalRecipients ?? [])]) {
+      if (!isAddress(recipient)) continue;
+      const reason = blocked.get(normalizeAddress(recipient));
+      if (reason !== undefined) return { stepIndex: index + 1,
+        reason: finding('DENY', 'RECIPIENT_BLOCKED', `The recipient is blocked: ${reason}`, task.taskId) };
+    }
+  }
+  return undefined;
+}
+
 function checkRecipient(
   taskId: string,
   recipient: string,
-  phoneBook: PhoneBook,
   smartContractMode = false,
 ): PolicyReason | undefined {
   if (!isAddress(recipient)) {
@@ -109,11 +128,6 @@ function checkRecipient(
     // address, so an unparsable recipient is not a denial in smart-contract mode.
     if (smartContractMode) return undefined;
     return finding('DENY', 'INVALID_RECIPIENT', 'The recipient must be a valid address.', taskId);
-  }
-  const address = normalizeAddress(recipient);
-  const blocked = phoneBook.blocked.find((entry) => normalizeAddress(entry.address) === address);
-  if (blocked) {
-    return finding('DENY', 'RECIPIENT_BLOCKED', `The recipient is blocked: ${blocked.reason}`, taskId);
   }
   return undefined;
 }

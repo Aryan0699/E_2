@@ -19,7 +19,7 @@ import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 
 let dir: string;
 before(() => {
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'intent-review-'));
+  dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'intent-review-')));
   const config = testConfig({ APP_DB_PATH: path.join(dir, 'app.db') });
   initDatabase({ config, logger: testLogger(config), keyProvider: new StaticKeyProvider() });
 });
@@ -110,13 +110,13 @@ test('the reviewed ticket contains exactly the surviving subset with original ex
   const { workflow, harness, prepare } = fixture();
   let denied = false;
   harness.pre = ({ stepIndex }) => {
-    if (!denied && stepIndex === 2) { denied = true; return { allowed: false, reasonCode: 'recipient_blocked' }; }
+    if (!denied && stepIndex === 2) { denied = true; return { allowed: false, reasonCode: 'transaction_limit_exceeded' }; }
     return { allowed: true };
   };
   const { id, sim } = await prepare();
   workflow.reviewed(id, approve);
   const result = workflow.execute(id);
-  assert.deepEqual(result.droppedSteps, [{ stepIndex: 2, reasonCode: 'recipient_blocked' }]);
+  assert.deepEqual(result.droppedSteps, [{ stepIndex: 2, reasonCode: 'transaction_limit_exceeded' }]);
   const ticket = getExecutionTicket(sim)!;
   assert.deepEqual(ticket.plan?.keptSteps, [1, 3]);
   assert.equal(ticket.transactionRequests.length, 2);

@@ -36,6 +36,7 @@ const MESSAGES: Record<string, string> = {
   TOKEN_INVALID: "The sign-in step expired. Try again.",
   ACCOUNT_LOCKED: "Too many wrong passwords. Try again later.",
   WALLET_TAKEN: "This wallet belongs to another account.",
+  WALLET_NOT_LINKED: "This wallet is not linked to that account.",
   CHAIN_NOT_ALLOWED: "Switch your wallet to a supported network.",
   SIGNATURE_INVALID: "The wallet signature was not accepted.",
   NONCE_INVALID: "The sign-in request expired. Try again.",
@@ -89,12 +90,17 @@ export async function logInAccount(
   };
 }
 
-/** Step 2: the connected wallet signs a SIWE message, spending the login token for a session. */
-export async function signInWallet(
-  options: Omit<AccountSignInOptions, "username" | "password" | "createAccount"> & { readonly loginToken: string },
-): Promise<AuthSession> {
+async function signSiweMessage(options: {
+  readonly apiUrl: string;
+  readonly address: `0x${string}`;
+  readonly chainId: number;
+  readonly statement: string;
+  readonly signMessage: (message: string) => Promise<`0x${string}`>;
+  readonly origin?: string;
+  readonly fetch?: Fetch;
+  readonly now?: () => Date;
+}): Promise<{ message: string; signature: `0x${string}` }> {
   const doFetch = fetchOf(options);
-  const post = poster(options.apiUrl, doFetch);
   const nonceResponse = await doFetch(`${options.apiUrl}/auth/nonce`, { headers: { accept: "application/json" } });
   if (!nonceResponse.ok) throw new SignInError(`http_${nonceResponse.status}`, "Could not start the wallet step");
   const { nonce, domain, chainIds } = (await nonceResponse.json()) as {
@@ -113,9 +119,21 @@ export async function signInWallet(
     chainId: options.chainId,
     nonce,
     issuedAt: options.now?.() ?? new Date(),
-    statement: "Sign in to your wallet assistant. This does not send anything or cost gas.",
+    statement: options.statement,
   });
   const signature = await options.signMessage(message);
+  return { message, signature };
+}
+
+/** Step 2: the connected wallet signs a SIWE message, spending the login token for a session. */
+export async function signInWallet(
+  options: Omit<AccountSignInOptions, "username" | "password" | "createAccount"> & { readonly loginToken: string },
+): Promise<AuthSession> {
+  const post = poster(options.apiUrl, fetchOf(options));
+  const { message, signature } = await signSiweMessage({
+    ...options,
+    statement: "Sign in to your wallet assistant. This does not send anything or cost gas.",
+  });
   const session = await post("/auth/siwe", { loginToken: options.loginToken, message, signature, accountType: "eoa" });
   if (typeof session["token"] !== "string") throw new SignInError("SIGN_IN_FAILED", "Sign-in was refused");
   return {
@@ -123,6 +141,35 @@ export async function signInWallet(
     expiresAt: Number(session["expiresAt"]),
     address: String(session["address"]),
     chainId: Number(session["chainId"]),
+  };
+}
+
+/** Reset a forgotten password by signing a SIWE message with a wallet already linked to `username`. */
+export async function resetPasswordWithWallet(options: {
+  readonly apiUrl: string;
+  readonly username: string;
+  readonly newPassword: string;
+  readonly address: `0x${string}`;
+  readonly chainId: number;
+  readonly signMessage: (message: string) => Promise<`0x${string}`>;
+  readonly origin?: string;
+  readonly fetch?: Fetch;
+  readonly now?: () => Date;
+}): Promise<{ userId: string; username: string }> {
+  const post = poster(options.apiUrl, fetchOf(options));
+  const { message, signature } = await signSiweMessage({
+    ...options,
+    statement: "Reset password for your wallet assistant account. This does not send anything or cost gas.",
+  });
+  const result = await post("/auth/reset-password", {
+    username: options.username.trim(),
+    newPassword: options.newPassword,
+    message,
+    signature,
+  });
+  return {
+    userId: String(result["userId"] ?? ""),
+    username: String(result["username"] ?? options.username.trim()),
   };
 }
 

@@ -71,6 +71,8 @@ export interface UserStore {
   listWallets(userId: string): Address[];
   /** Links a wallet to the user (no-op if already theirs). Returns false if it belongs to another user. */
   linkWallet(userId: string, address: Address): boolean;
+  /** Replaces the stored password hash for an existing user. */
+  updatePasswordHash(userId: string, passwordHash: string): boolean;
 }
 
 /** Where session tokens live. The server uses the database (users/database.ts); tests use the in-memory default. */
@@ -79,6 +81,8 @@ export interface SessionStore {
   get(token: string): Session | undefined;
   delete(token: string): void;
   deleteBySessionId(authSessionId: string): void;
+  /** Deletes every session for `userId` and returns their unique `authSessionId`s. */
+  deleteByUserId(userId: string): string[];
   sweep(now: number, graceMs: number): void;
 }
 
@@ -101,6 +105,17 @@ export class InMemorySessionStore implements SessionStore {
     for (const [token, session] of this.#tokens) {
       if (session.authSessionId === authSessionId) this.#tokens.delete(token);
     }
+  }
+
+  deleteByUserId(userId: string): string[] {
+    const sessionIds = new Set<string>();
+    for (const [token, session] of this.#tokens) {
+      if (session.userId === userId) {
+        sessionIds.add(session.authSessionId);
+        this.#tokens.delete(token);
+      }
+    }
+    return [...sessionIds];
   }
 
   sweep(now: number, graceMs: number): void {
@@ -220,6 +235,52 @@ export class Auth {
     if (!login) throw new AuthError('TOKEN_INVALID');
     if (login.expiresAt <= this.#opts.now()) throw new AuthError('TOKEN_EXPIRED');
 
+    const { address, chainId } = await this.#verifySiwe(message, signature);
+    const user = this.#opts.users.findById(login.userId);
+    if (!user) throw new AuthError('TOKEN_INVALID');
+    if (!this.#opts.users.linkWallet(user.userId, address)) throw new AuthError('WALLET_TAKEN');
+
+    return this.#issue({
+      authSessionId: token(),
+      userId: user.userId,
+      address,
+      accountType,
+      chainId,
+      actor: 'user',
+      expiresAt: this.#opts.now() + this.#opts.sessionTtlMs,
+    });
+  }
+
+  /**
+   * Reset a forgotten password using a SIWE signature from a wallet already linked to `username`.
+   * Clears any active lockout and revokes all existing sessions for that user.
+   */
+  async resetPasswordWithSiwe(
+    username: string,
+    newPassword: string,
+    message: string,
+    signature: `0x${string}`,
+  ): Promise<{ userId: string; username: string; revokedSessionIds: string[] }> {
+    this.#sweep();
+    const name = normalizeUsername(username);
+    const { address } = await this.#verifySiwe(message, signature);
+    const user = this.#opts.users.findByUsername(name);
+    if (!user || !this.#opts.users.listWallets(user.userId).includes(address)) {
+      throw new AuthError('WALLET_NOT_LINKED');
+    }
+
+    const passwordHash = await hashPassword(newPassword);
+    this.#opts.users.updatePasswordHash(user.userId, passwordHash);
+    this.#failures.delete(name);
+    for (const [value, login] of this.#logins) {
+      if (login.userId === user.userId) this.#logins.delete(value);
+    }
+    const revokedSessionIds = this.#sessions.deleteByUserId(user.userId);
+    for (const sessionId of revokedSessionIds) this.#policyUnlocks.delete(sessionId);
+    return { userId: user.userId, username: user.username, revokedSessionIds };
+  }
+
+  async #verifySiwe(message: string, signature: `0x${string}`): Promise<{ address: Address; chainId: number }> {
     const fields = parseSiweMessage(message);
     if (!fields.address || !fields.nonce || !fields.chainId) throw new AuthError('MESSAGE_INVALID');
 
@@ -240,20 +301,7 @@ export class Auth {
     }).catch(() => false);
     if (!valid) throw new AuthError('SIGNATURE_INVALID');
 
-    const address = fields.address.toLowerCase() as Address;
-    const user = this.#opts.users.findById(login.userId);
-    if (!user) throw new AuthError('TOKEN_INVALID');
-    if (!this.#opts.users.linkWallet(user.userId, address)) throw new AuthError('WALLET_TAKEN');
-
-    return this.#issue({
-      authSessionId: token(),
-      userId: user.userId,
-      address,
-      accountType,
-      chainId: fields.chainId,
-      actor: 'user',
-      expiresAt: this.#opts.now() + this.#opts.sessionTtlMs,
-    });
+    return { address: fields.address.toLowerCase() as Address, chainId: fields.chainId };
   }
 
   /**
@@ -462,6 +510,13 @@ export class InMemoryUserStore implements UserStore {
     const owner = this.#walletOwner.get(address);
     if (owner) return owner === userId;
     this.#walletOwner.set(address, userId);
+    return true;
+  }
+
+  updatePasswordHash(userId: string, passwordHash: string): boolean {
+    const existing = this.#byId.get(userId);
+    if (!existing) return false;
+    this.#byId.set(userId, { ...existing, passwordHash });
     return true;
   }
 }

@@ -21,6 +21,8 @@ import { ConfigError, loadConfig, setConfig, type AppConfig } from '../config/en
 import { createFirewallContainer } from '../container.js';
 import { closeDatabase } from '../db/index.js';
 import { createConfiguredExecutionVerifier, createExecutionService, createInProcessExecutionEvents } from '../execution/index.js';
+import { ticketHasBlockedRecipient } from '../execution/blocked-recipient.js';
+import { isContactBlocked } from '../phonebook/database.js';
 import { isTerminal } from '../domain/execution-ticket.js';
 import { executionTicketStore } from '../repositories/execution-tickets/index.js';
 import { createLogger, setLogger } from '../logger/logger.js';
@@ -146,6 +148,7 @@ async function main(): Promise<void> {
   const executionEvents = createInProcessExecutionEvents();
   let stepWatcher: StepWatcher | undefined;
   const executionService = createExecutionService({
+    hasBlockedRecipient: (ticket) => ticketHasBlockedRecipient(ticket, (userId, address) => isContactBlocked(userId, '*', address)),
     mayRequestWallet: (ticket) => {
       const row = queryOne<{ status: string }>(`SELECT json_extract(r.workflow_json, '$.status') AS status FROM transaction_attempts a
         JOIN agent_runs r ON r.id = a.root_run_id WHERE a.simulation_id = ? AND a.user_id = ? AND a.status = 'published'`, [ticket.id, ticket.userId]);

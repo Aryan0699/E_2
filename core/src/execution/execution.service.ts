@@ -37,7 +37,8 @@ export type ExecutionErrorCode =
   | 'verifier_unavailable'
   /** Someone else moved the ticket at the same time: read it again. */
   | 'conflict'
-  | 'wallet_request_pending';
+  | 'wallet_request_pending'
+  | 'recipient_blocked';
 
 const RETRYABLE: ReadonlySet<ExecutionErrorCode> = new Set(['conflict', 'tx_pending', 'verifier_unavailable']);
 
@@ -109,6 +110,8 @@ export interface ExecutionServiceDependencies {
   readonly events?: ExecutionEvents;
   /** Host workflow cancellation gate. Never blocks reporting/verifying already broadcast transactions. */
   readonly mayRequestWallet?: (ticket: ExecutionTicket) => boolean;
+  /** Rechecks the current blocklist before opening the wallet, including tickets prepared earlier. */
+  readonly hasBlockedRecipient?: (ticket: ExecutionTicket) => boolean;
   readonly onStepSubmitted?: (ref: { ticketId: string; stepIndex: number }) => void;
 }
 
@@ -135,11 +138,13 @@ export class ExecutionService {
   readonly #log: Logger | undefined;
   readonly #events: ExecutionEvents | undefined;
   readonly #mayRequestWallet: ExecutionServiceDependencies['mayRequestWallet'];
+  readonly #hasBlockedRecipient: ExecutionServiceDependencies['hasBlockedRecipient'];
   readonly #onStepSubmitted: ExecutionServiceDependencies['onStepSubmitted'];
 
   constructor(dependencies: ExecutionServiceDependencies) {
     this.#events = dependencies.events;
     this.#mayRequestWallet = dependencies.mayRequestWallet;
+    this.#hasBlockedRecipient = dependencies.hasBlockedRecipient;
     this.#onStepSubmitted = dependencies.onStepSubmitted;
     this.#store = dependencies.store;
     this.#verifier = dependencies.verifier;
@@ -204,6 +209,11 @@ export class ExecutionService {
     if (ticket.status !== 'awaiting_approval' && ticket.status !== 'approved' && ticket.status !== 'executing') {
       return this.#fail('claim', ticketId, 'invalid_state', ticket, stepIndex);
     }
+    if (this.#hasBlockedRecipient?.(ticket)) {
+      this.#store.skipPrepared(ticketId, 'recipient_blocked', this.#now());
+      this.#store.transition(ticketId, { from: ticket.status, to: 'rejected', reasonCode: 'recipient_blocked', now: this.#now() });
+      return this.#fail('claim', ticketId, 'recipient_blocked', this.#refreshTicket(ticketId));
+    }
     if (this.#store.listSteps(ticketId).some((step) => step.status === 'mismatch')) return this.#fail('claim', ticketId, 'invalid_state', ticket, stepIndex);
     if (stepIndex !== this.#nextIndex(ticket) || stepIndex > ticket.stepCount) {
       return this.#fail('claim', ticketId, 'step_out_of_order', ticket, stepIndex);
@@ -245,6 +255,12 @@ export class ExecutionService {
         }
         if (this.#now() >= ticket.expiresAt) return this.#fail('authorize', ticketId, 'ticket_expired', ticket);
         if (isTerminal(ticket.status) || this.#store.listSteps(ticketId).some((step) => step.status === 'mismatch')) return this.#fail('authorize', ticketId, 'invalid_state', ticket);
+        if (this.#hasBlockedRecipient?.(ticket)) {
+          if (typeof input.attemptId === 'string') this.#store.releaseAttempt(ticketId, input.stepIndex, input.attemptId, false);
+          this.#store.skipPrepared(ticketId, 'recipient_blocked', this.#now());
+          this.#store.transition(ticketId, { from: ticket.status, to: 'rejected', reasonCode: 'recipient_blocked', now: this.#now() });
+          return this.#fail('authorize', ticketId, 'recipient_blocked', this.#refreshTicket(ticketId));
+        }
         if (ticket.transactionRequests[input.stepIndex - 1]?.dependsOn?.some((parent) => !this.#store.listSteps(ticketId).some((step) => step.stepIndex === parent && step.status === 'confirmed'))) return this.#fail('authorize', ticketId, 'step_pending', ticket);
         if (input.stepIndex !== this.#nextIndex(ticket) || typeof input.attemptId !== 'string' ||
           !this.#store.authorizeWallet(ticketId, input.stepIndex, input.attemptId)) {

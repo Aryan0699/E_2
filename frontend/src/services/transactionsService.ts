@@ -46,15 +46,6 @@ export interface PreparedRecord {
   readonly updatedAt: number;
 }
 
-export interface TokenApproval {
-  readonly token: `0x${string}`;
-  readonly spender: `0x${string}`;
-  readonly chainId: number;
-  readonly allowance: string | null;
-  readonly symbol: string | null;
-  readonly decimals: number | null;
-}
-
 /** Daily totals of confirmed transactions for one month (GET /chat/transactions/stats/month). Amounts are wei strings. */
 export interface MonthStats {
   readonly year: number;
@@ -112,7 +103,6 @@ export interface Portfolio {
 export const transactionsService = {
   /** The signed-in wallet's holdings with USD values (GET /wallet/portfolio). */
   portfolio: async (): Promise<Portfolio> => request('/wallet/portfolio'),
-  approvals: async (): Promise<{ approvals: TokenApproval[]; account: string; chainId: number }> => request('/chat/transactions/approvals'),
   monthStats: async (year: number, month: number): Promise<MonthStats> => {
     const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
     return request(`/chat/transactions/stats/month?${new URLSearchParams({ year: String(year), month: String(month), tz })}`);

@@ -213,6 +213,13 @@ test('a blocked recipient is denied with a code; the private note stays host-onl
   assert.ok(records[0]?.result.reason.includes(PRIVATE_NOTE), 'the host still gets the full message');
 });
 
+test('preflight rejects a later blocked recipient before the batch can simulate', async () => {
+  const { engine } = adapter();
+  const decision = await engine.evaluatePreflight!(intent([{ to: FRIEND }, { to: BLOCKED }]), CONTEXT);
+  assert.deepEqual(decision, { allowed: false, reasonCode: 'recipient_blocked',
+    message: 'The recipient is blocked by your policy settings.', policyId: 12, stepIndex: 2 });
+});
+
 test('a blocked ERC-20 recipient is found through the calldata', async () => {
   const { engine } = adapter();
   const decision = await engine.evaluatePreSimulation(
@@ -307,7 +314,7 @@ test('the orchestrator stops at the blocked step without leaking the note', asyn
     policyId: 12,
     message: 'The recipient is blocked by your policy settings.',
   });
-  assert.deepEqual(harness.calls.filter((call) => call.startsWith('sim:')), ['sim:1']);
+  assert.deepEqual(harness.calls.filter((call) => call.startsWith('sim:')), []);
   assert.equal(harness.count('approval'), 0);
   const visible = [JSON.stringify(result), ...harness.logLines].join('\n');
   assert.ok(!visible.includes('PRIVATE-NOTE'));

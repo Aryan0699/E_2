@@ -3,6 +3,7 @@ import path from 'node:path';
 import { afterEach, test } from 'node:test';
 import { chatTrace } from '../../../src/chat/chat-trace.js';
 import { RunTracer } from '../../../src/orchestrator/orchestrator.trace.js';
+import type { SimulationReport } from '../../../src/simulator/index.js';
 import { chatHandlers } from '../../../src/http/ws/handlers/chat.handlers.js';
 import type { Connection } from '../../../src/http/ws/connection.js';
 import type { Session } from '../../../src/auth.js';
@@ -62,6 +63,25 @@ test('orchestrator trace reports policy stages and a successful simulation hash 
   trace.stage('simulate', 2).finish({ decision: 'allow' });
   assert.ok(events.some((event) => event.includes('pre policy · transaction 1:failed')));
   assert.ok(events.some((event) => event.includes('integrity:Transaction 2 intent matched simulation:success')));
+});
+
+test('simulator trace exposes execution results without transaction payloads', () => {
+  const events: { kind: string; label: string; output?: string; status: string }[] = [];
+  const trace = new RunTracer(undefined, Date.now, 'run-1', 'request-1', (event) => events.push(event));
+  trace.sessionOpened({ stepIndex: 1, forkPid: 123, forkPort: 456, durationMs: 20 });
+  trace.simulationStep({
+    steps: [{ index: 1, kind: 'native_transfer', status: 'reverted', reasonCode: 'execution_reverted', gasUsed: '21000' }],
+    outcome: { allSucceeded: false }, durationMs: 42,
+    checks: { stateRestored: true, balanceChangesExplained: false }, notices: ['balance_changes_unexplained'],
+  } as SimulationReport, 1);
+  trace.sessionClosed({ durationMs: 3, decision: 'allow' });
+  assert.deepEqual(events.map((event) => event.label), ['Simulator fork opened', 'Transaction 1 · native transfer', 'Simulator fork closed']);
+  assert.equal(events[1]?.status, 'failed');
+  assert.deepEqual(JSON.parse(events[1]!.output!), {
+    status: 'reverted', reasonCode: 'execution_reverted', gasUsed: '21000', durationMs: 42,
+    stateRestored: true, balanceChangesExplained: false, notices: ['balance_changes_unexplained'],
+  });
+  assert.ok(!JSON.stringify(events).includes('456'));
 });
 
 test('trace snapshots, local pushes and cross-process polling preserve redacted values', async (t) => {

@@ -57,7 +57,7 @@ test('startup recovery: running runs become failed:interrupted; waiting and fini
   insertRun('r-running', 'running');
   insertRun('r-waiting', 'waiting');
   insertRun('r-done', 'completed');
-  execute("INSERT INTO agent_steps VALUES ('r-running','s1',0,'t','[]','x','pending',NULL,NULL,NULL,NULL)");
+  execute("INSERT INTO agent_steps (run_id, step_id, position, task, depends_on_json, expected_output, status, output, error, started_at, finished_at) VALUES ('r-running','s1',0,'t','[]','x','pending',NULL,NULL,NULL,NULL)");
 
   assert.equal(recoverInterruptedRuns(5), 1);
   const rows = query<{ id: string; status: string; error: string | null }>('SELECT id, status, error FROM agent_runs ORDER BY id');

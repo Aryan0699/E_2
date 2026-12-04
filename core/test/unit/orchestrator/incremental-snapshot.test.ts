@@ -273,7 +273,7 @@ test('parity & instrumentation: incremental snapshot execution matches full repl
     { kind: 'native_transfer', to: GOOD_A, value: '1000000000000000' }, // 1: survives
     { kind: 'native_transfer', to: FAIL_ADDR, value: '2000000000000000' }, // 2: reverts -> dropped
     { kind: 'native_transfer', to: GOOD_B, value: '3000000000000000', dependsOn: [2] }, // 3: transitive dependency -> dropped
-    { kind: 'native_transfer', to: BLOCKED_ADDR, value: '4000000000000000' }, // 4: pre-policy blocked -> dropped
+    { kind: 'native_transfer', to: FAIL_ADDR, value: '4000000000000000' }, // 4: eligible revert -> dropped
     { kind: 'native_transfer', to: GOOD_B, value: '5000000000000000' }, // 5: survives
   ]);
 
@@ -300,18 +300,34 @@ test('parity & instrumentation: incremental snapshot execution matches full repl
   assert.deepEqual(incRun.hostOnly.simulation?.steps.map((s) => ({ status: s.status, gasUsed: s.gasUsed, transfers: s.transfers })),
     fullRun.hostOnly.simulation?.steps.map((s) => ({ status: s.status, gasUsed: s.gasUsed, transfers: s.transfers })));
 
-  // Incremental uses 1 Anvil process, 3 tx executions (steps 1, 2, 5), 2 restorations, and zero prefix re-executions.
+  // Incremental uses 1 Anvil process, 4 tx executions (steps 1, 2, 4, 5), 2 restorations, and zero prefix re-executions.
   assert.equal(inc.metrics.processCreations, 1);
-  assert.equal(inc.metrics.txExecutions, 3);
+  assert.equal(inc.metrics.txExecutions, 4);
   assert.equal(inc.metrics.restorations, 2);
   assert.ok(inc.metrics.snapshotsCreated >= 4);
   assert.equal(full.metrics.processCreations, 3);
-  assert.equal(full.metrics.txExecutions, 5);
+  assert.equal(full.metrics.txExecutions, 6);
   assert.equal(inc.pool.status().activeSessions, 0);
 
   // Verify final candidate intentHash matches the final executable report's intentHash.
   const finalCandidateHash = inc.hostOnly?.handoff?.intentHash ?? incRun.hostOnly.handoff!.intentHash;
   assert.equal(incRun.hostOnly.executableReports?.at(-1)?.intentHash, finalCandidateHash);
+});
+
+test('blocked recipient triggers plan-wide denial without selective recovery', async () => {
+  const intent = makeIntent([
+    { kind: 'native_transfer', to: GOOD_A, value: '1000000000000000' },
+    { kind: 'native_transfer', to: BLOCKED_ADDR, value: '2000000000000000' },
+    { kind: 'native_transfer', to: GOOD_B, value: '3000000000000000' },
+  ]);
+  const { orchestrator, metrics, pool } = createStatefulHarness({ enableRewind: true });
+  const run = await orchestrator.prepare(intent, CONTEXT);
+  assert.equal(run.result.status, 'pre_policy_denied');
+  if (run.result.status === 'pre_policy_denied') {
+    assert.equal(run.result.reasonCode, 'recipient_blocked');
+  }
+  assert.equal(metrics.restorations, 0);
+  assert.equal(pool.status().activeSessions, 0);
 });
 
 test('trailing failure preserves all prefix steps with zero suffix re-executions and valid final hash', async () => {

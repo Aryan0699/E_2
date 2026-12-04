@@ -141,7 +141,7 @@ Original item numbers and reasons survive through review, stored tickets, previe
 | Removed | Not removed: the run stops as before |
 |---|---|
 | a step the simulation says would fail (`simulation_failed` with a `failedStep`) | an access, chain/account-wide or invalid-policy-data denial |
-| explicit item rules: `recipient_blocked`, `transaction_limit_exceeded`, `unsupported_operation` | an aggregate amount/spending/gas denial; valid items are not removed just to fit a limit |
+| explicit item rules: `transaction_limit_exceeded`, `unsupported_operation` | `recipient_blocked` stops the entire request; an aggregate amount/spending/gas denial also stops it |
 | | a simulator error (`errorCode`, possibly retryable) or an integrity failure |
 | | the last remaining step (nothing would be left) |
 | | any step of a request that pins nonces (they must stay consecutive) |
