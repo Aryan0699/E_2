@@ -1,4 +1,4 @@
-// Runs Kushagra's suites on both E_2 chat runtimes (minimal = single agent + reviewer,
+// Runs Pratik's suites on both E_2 chat runtimes (minimal = single agent + reviewer,
 // planned = planner), one suite at a time, with a checkpoint so an interrupted session can resume.
 //
 // Usage (from mcp_tools/testing):
@@ -162,7 +162,7 @@ function runOne(suite, runtime, cases) {
 
 async function runSuite(cp, suite, only, cases) {
   if (!SUITES.includes(suite)) {
-    console.error(`Unknown suite "${suite}". Kushagra's suites: ${SUITES.join(", ")}`);
+    console.error(`Unknown suite "${suite}". Pratik's suites: ${SUITES.join(", ")}`);
     process.exit(2);
   }
   for (const runtime of only ? [only] : RUNTIMES) {
@@ -225,7 +225,7 @@ if (command === "status") {
     console.log("All suites are done on both runtimes. Compare with: npm run compare:architectures");
     status(cp);
   } else if (!SUITES.includes(suite)) {
-    console.error(`Unknown suite "${suite}". Kushagra's suites: ${SUITES.join(", ")}`);
+    console.error(`Unknown suite "${suite}". Pratik's suites: ${SUITES.join(", ")}`);
     process.exit(2);
   } else {
     checkSettings(cp);
@@ -243,7 +243,7 @@ if (command === "status") {
     process.exit(2);
   }
   if (!SUITES.includes(suite)) {
-    console.error(`Unknown suite "${suite}". Kushagra's suites: ${SUITES.join(", ")}`);
+    console.error(`Unknown suite "${suite}". Pratik's suites: ${SUITES.join(", ")}`);
     process.exit(2);
   }
   if (cases.length === 0) {

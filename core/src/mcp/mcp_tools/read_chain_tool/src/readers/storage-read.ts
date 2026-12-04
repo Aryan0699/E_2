@@ -22,16 +22,6 @@ export const StorageReadSchema = z.object({
 });
 export type StorageReadInput = z.input<typeof StorageReadSchema>;
 
-function toWord(key: { key: string; key_type: string }): `0x${string}` {
-  switch (key.key_type) {
-    case "address": return encodeAbiParameters([{ type: "address" }], [key.key as `0x${string}`]);
-    case "uint256": return encodeAbiParameters([{ type: "uint256" }], [BigInt(key.key)]);
-    case "bool": return encodeAbiParameters([{ type: "bool" }], [key.key === "true"]);
-    case "bytes32": return key.key as `0x${string}`;
-    default: throw new Error("Unsupported mapping key type");
-  }
-}
-
 export async function storageRead(raw: StorageReadInput) {
   const parsed = StorageReadSchema.safeParse(raw);
   if (!parsed.success) return failure("storage_read", rawChainId(raw), parsed.error);

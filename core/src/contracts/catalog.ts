@@ -208,7 +208,7 @@ export function catalogForLlm(): string {
 
 /**
  * Tool arguments that are literal text the user typed (a token name/symbol), per tool. In these fields the reference
- * gate replaces a firewall placeholder with the user's ORIGINAL words ("<Contact_name1> Coin" -> "Shreya Coin"),
+ * gate replaces a firewall placeholder with the user's ORIGINAL words ("<Contact_name1> Coin" -> "Shreyas Coin"),
  * instead of resolving it as an identity.
  */
 export const LITERAL_FIELDS: Readonly<Record<string, readonly string[]>> = {

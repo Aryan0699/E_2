@@ -1,7 +1,6 @@
 import type { TokenSpending } from './token-spending.js';
 import type {
   ExecutionStepRecord,
-  ExecutionStepStatus,
   ExecutionTicket,
   ExecutionTicketStatus,
 } from '../domain/execution-ticket.js';

@@ -33,9 +33,6 @@ export function legacyKeyringAccountForPath(absoluteDbPath: string): string {
   return createHash('sha256').update(absoluteDbPath, 'utf8').digest('hex');
 }
 
-/** @deprecated Use keyringAccountForPath. */
-export const vaultKeyringAccount = keyringAccountForPath;
-
 /**
  * OS credential store (Linux Secret Service, macOS Keychain, Windows Credential
  * Manager). There is deliberately no plaintext or environment-variable fallback.

@@ -5,7 +5,6 @@ export {
   keyProviderFor,
   keyringAccountForPath,
   legacyKeyringAccountForPath,
-  vaultKeyringAccount,
   VAULT_KEY_BYTES,
   type KeyProvider,
 } from './keyProvider.js';

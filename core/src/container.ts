@@ -1,16 +1,12 @@
 import type { AppConfig } from './config/env.js';
 import {
-  OsKeyringKeyProvider,
   SqlCipherConnector,
   keyProviderFor,
-  keyringAccountForPath,
-  legacyKeyringAccountForPath,
   type KeyProvider,
 } from './connectors/sqlcipher/index.js';
 import { InputFirewall } from './firewall/index.js';
 import type { Logger } from './logger/logger.js';
 import { listContacts } from './phonebook/database.js';
-import { ReferenceResolver, type TokenConfig } from './reference-resolver.js';
 import { ensureVaultSchema, VaultRepository } from './repositories/vault/index.js';
 
 export { createSimulatorContainer } from './simulator/simulator.service.js';
@@ -76,9 +72,4 @@ export function createFirewallContainer(config: AppConfig, logger: Logger, optio
       }
     },
   };
-}
-
-/** Reference resolver backed by the unified placeholder vault. */
-export function createReferenceResolver(vault: VaultRepository, tokens: TokenConfig): ReferenceResolver {
-  return new ReferenceResolver(vault, tokens);
 }

@@ -1,3 +1,35 @@
+# Dependencies and generated output
 node_modules/
-data/
+dist/
+build/
+coverage/
+.nyc_output/
+.cache/
+*.tsbuildinfo
+
+# Local environment; keep the template
 .env
+.env.*
+!.env.example
+
+# Runtime data and SQLite sidecars
+data/
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite*
+*.init.lock
+:memory:
+
+# Logs and temporary files
+logs/
+*.log
+tmp/
+temp/
+*.tmp
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db

@@ -12,11 +12,8 @@
  */
 import { getConfig, type AppConfig } from '../config/env.js';
 import {
-  OsKeyringKeyProvider,
   SqlCipherConnector,
   keyProviderFor,
-  keyringAccountForPath,
-  legacyKeyringAccountForPath,
   type KeyProvider,
   type SqliteDatabase,
   type SqliteStatement,

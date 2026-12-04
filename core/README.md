@@ -8,7 +8,7 @@ execution tickets, and on-chain verification.
 
 ```
 src/
-  config/env.ts            Validated configuration (zod); the only reader of process.env
+  config/env.ts            Validated application configuration (zod)
   logger/logger.ts         pino logger with redaction of prompt/value/key fields
   connectors/sqlcipher/    The only place a database connection is opened
   repositories/vault/      Vault schema (v5) and data access
@@ -48,9 +48,9 @@ npm install
 # Python side (from input_firewall/, see its README): venv, deps, spaCy model, Horizon model
 ```
 
-The vault key is created on first use in the OS keyring (Secret Service / Keychain /
-Credential Manager) under `VAULT_KEYRING_SERVICE`, account = SHA-256 of the absolute
-DB path. There is no plaintext fallback.
+Database keys use the OS keyring by default. `DB_KEY_BACKEND=file` selects restricted
+key files in `DB_KEY_DIR` for containers and headless hosts. Keys are never stored
+in `.env`.
 
 ## Usage
 
@@ -84,6 +84,5 @@ npm run typecheck
 npm test
 ```
 
-At revision `0785cfe`, typecheck/build pass but the complete `npm test` command does not terminate reliably; see
-the [current architecture audit](../docs/repository-architecture-audit.md#verification-evidence) before treating the
-suite as a release gate.
+The application build excludes read-chain tests under `src/mcp/mcp_tools/read_chain_tool/src/tests/`.
+The main `npm test` command runs `test/**/*.test.ts`; run the nested read-chain checks separately.

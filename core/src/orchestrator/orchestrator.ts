@@ -188,7 +188,7 @@ export class Orchestrator {
     scope: RunScope,
     selective: boolean,
   ): Promise<Checked | OrchestratorResult> {
-    const { requestId, hostOnly, trace, internal, integrity, deny } = scope;
+    const { hostOnly, trace, internal, integrity } = scope;
 
     // 1. Resolve references once. Everything after this works on the resolved, validated, frozen intent.
     const resolveSpan = trace.stage('resolve');

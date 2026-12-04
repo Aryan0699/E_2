@@ -16,6 +16,6 @@
   },
   "include": ["src/**/*.ts", "scripts/**/*.ts", "test/**/*.ts"],
   "exclude": [
-    "src/tools/read_chain_tool/**"
+    "node_modules", "dist"
   ]
 }

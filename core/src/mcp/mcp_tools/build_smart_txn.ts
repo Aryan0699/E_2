@@ -47,11 +47,6 @@ function ethToWei(eth: string): bigint {
   return BigInt(whole ?? "0") * WEI_PER_ETH + BigInt(frac.padEnd(18, "0"));
 }
 
-// Returns the address, or null if the reference is not mapped. Throws if the DB fails.
-async function resolveReference(reference: string): Promise<string | null> {
-  return getContractAddress(reference);
-}
-
 export async function buildSmartTxn(input: BuildSmartTxnInput): Promise<SmartTxnObject> {
   // Runtime validation (input may come from an LLM)
   const parsed = BuildSmartTxnSchema.safeParse(input);

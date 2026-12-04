@@ -129,15 +129,3 @@ function hostEnv(e: z.infer<typeof EnvSchema>): Record<string, string> {
   }
   return out;
 }
-
-/** The config for one chat session: the MCP server is told which session its transaction tools act for. */
-export function withHostSession(config: AppConfig, sessionId: string): AppConfig {
-  if (!config.mcp.env["MCP_HOST_USER_ID"] || config.mcp.env["MCP_HOST_SESSION_ID"]) return config;
-  return { ...config, mcp: { ...config.mcp, env: { ...config.mcp.env, MCP_HOST_SESSION_ID: sessionId } } };
-}
-
-export function requireApiKey(config: AppConfig): void {
-  if (!config.openai.apiKey) {
-    throw new Error("OPENAI_API_KEY is not set (copy .env.example to .env and fill it in)");
-  }
-}

@@ -38,7 +38,7 @@ PLACEHOLDERS AND VALUES:
 - Numeric tokens like <Placeholder_Number7> represent REAL numbers the user provided (a percent, duration, amount, etc.).
   They are injected as compile-time constants; keep them verbatim in text and quotes. NEVER ask about them.
   ("<Placeholder_Number7>% tax" means the tax rate IS known — do not ask what it is.)
-- Token names, symbols, and labels (e.g. "Shreya Coin", "SC") appear verbatim — use them exactly as written in
+- Token names, symbols, and labels (e.g. "Shreyas Coin", "SC") appear verbatim — use them exactly as written in
   requirements and quotes. They are real values the user gave, NOT stand-ins.
 - Address stand-ins (0x…5afeNNNN) are real Ethereum addresses provided by the user; treat as valid, known addresses.
   NEVER ask about any value that is already present in the text in any of the above forms.

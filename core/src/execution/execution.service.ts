@@ -634,35 +634,6 @@ export class ExecutionService {
     return ticket && ticket.userId === context?.userId ? ticket : undefined;
   }
 
-  #move(
-    action: string,
-    ticket: ExecutionTicket,
-    change: Parameters<ExecutionTicketStore['transition']>[1],
-    stepIndex?: number,
-  ): ExecutionResponse {
-    let moved: ExecutionTicket | undefined;
-    try {
-      moved = this.#store.transition(ticket.id, { ...change, now: this.#now() });
-    } catch {
-      // The move became invalid between the read and the write (e.g. the ticket expired on the boundary).
-      const latest = this.#store.get(ticket.id, this.#now());
-      const code = latest?.status === 'expired' ? 'ticket_expired' : 'invalid_state';
-      return this.#fail(action, ticket.id, code, latest, stepIndex);
-    }
-    if (!moved) return this.#fail(action, ticket.id, 'conflict', this.#store.get(ticket.id, this.#now()), stepIndex);
-    this.#log?.info({
-      ticketId: moved.id,
-      action,
-      status: moved.status,
-      executedSteps: moved.executedSteps,
-      ...(stepIndex === undefined ? {} : { stepIndex }),
-      ...(moved.reasonCode === null ? {} : { reasonCode: moved.reasonCode }),
-    }, 'execution ticket moved');
-    const response = this.#ok(moved);
-    this.#publish(response);
-    return response;
-  }
-
   #ok(ticket: ExecutionTicket): Extract<ExecutionResponse, { ok: true }> {
     const steps = this.#store.listSteps(ticket.id);
     const count = (...statuses: string[]) => steps.filter((step) => statuses.includes(step.status)).length;

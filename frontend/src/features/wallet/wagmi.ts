@@ -3,12 +3,7 @@ import { createConfig, http, injected } from "wagmi";
 
 import { appConfig } from "../../config/env";
 
-/**
- * Chains come from configuration (VITE_CHAIN_IDS + VITE_RPC_URL_<id>), not code. The app reads nothing from the chain
- * itself (the backend verifies); these only let the wallet switch to, or add, the right network.
- *
- * Browser-injected wallets (MetaMask, Rabby, Brave, …) for now; WalletConnect / Coinbase plug in here.
- */
+
 const chains: Chain[] = appConfig.chains.map((chain) =>
   defineChain({
     id: chain.id,

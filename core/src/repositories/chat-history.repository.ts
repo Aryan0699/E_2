@@ -46,8 +46,6 @@ export interface ChatHistoryRepository {
   deleteSession(input: DeleteChatSessionInput, cleanVault?: (userId: string, sessionId: string) => void): DeleteChatSessionResult;
 }
 
-/** Tickets of this chat that belong to this user; used by the child-table deletes. */
-const USER_TICKETS = 'SELECT DISTINCT execution_id FROM execution_trxn_reference WHERE session_id = @sessionId AND user_id = @userId';
 
 export const chatHistoryRepository: ChatHistoryRepository = {
   deleteSession({ sessionId, userId, includeTransactions }, cleanVault) {

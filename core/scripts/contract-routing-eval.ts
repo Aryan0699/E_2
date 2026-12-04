@@ -12,7 +12,6 @@ import path from 'node:path';
 
 import { z } from 'zod';
 
-import { llmFromEnv } from '../src/contracts/llm.js';
 import { decideRoute, type RouteDecision, type RoutingMode } from '../src/contracts/route.js';
 import { ContractSpecSchema, mapSpec, type ContractSpec } from '../src/contracts/spec.js';
 import { contractToolDefinitions } from '../src/mcp/mcp_tools/build_contract.js';
@@ -76,9 +75,7 @@ async function chat(messages: unknown[], tools: unknown[]) {
 
 async function runCase(c: Case, mode: RoutingMode): Promise<Outcome> {
   const started = Date.now();
-  const llm = llmFromEnv();
   let llmCalls = 0;
-  const counted = { json: async <T>(s: string, u: string, o?: { temperature?: number }) => { llmCalls += 1; return llm.json<T>(s, u, o); } };
   const out: Outcome = { id: c.id, category: c.category, mode, route: 'no_tool', tool: null, fixRounds: 0, firstSpec: null, finalSpec: null,
     question: null, overridden: false, notes: [], intent: null, llmCalls: 0, inTokens: 0, outTokens: 0, ms: 0 };
   const messages: unknown[] = [{ role: 'system', content: EXECUTOR }, { role: 'user', content: `Task: create the smart contract the user asked for.\nUser request: ${c.prompt}` }];

@@ -1,7 +1,6 @@
 import express, { Router } from 'express';
-import { randomUUID } from 'node:crypto';
 import { analyzeContract, MAX_SOURCE_BYTES, scannerFromEnv, type LlmGuard } from '../../contracts/analyze.js';
-import { createRehydrator, type PlaceholderSource } from '../../chat/rehydrate.js';
+import type { PlaceholderSource } from '../../chat/rehydrate.js';
 import type { FirewallInput, FirewallResult } from '../../firewall/index.js';
 import { llmFromEnv, withModelCredential } from '../../contracts/llm.js';
 import type { ModelCredential } from '../../secrets/api-keys.js';
@@ -73,29 +72,9 @@ export interface AnalyzeFirewall {
   readonly vault: PlaceholderSource;
 }
 
-/**
- * The firewall in front of the summary LLM, per request: its own vault session, so placeholders from this analysis never
- * mix with a chat. Missing firewall = no LLM at all.
- */
-function firewallGuard(fw: AnalyzeFirewall | undefined, userId: string, walletAddress: string | undefined): LlmGuard | null {
-  // REDACTION DISABLED FOR NOW (pop-up Analyze/intent): text goes to the LLM as is (ABI, expectations; never code).
-  // To re-enable, delete the next line and uncomment the firewall block below.
+/** Analysis/intent calls currently pass text through without redaction. */
+function firewallGuard(_fw: AnalyzeFirewall | undefined, _userId: string, _walletAddress: string | undefined): LlmGuard {
   return { protect: async (text) => ({ text, restore: (s) => s }) };
-  // if (!fw) return null;
-  // return {
-  //   async protect(text) {
-  //     const sessionId = `contract-analyze:${randomUUID()}`;
-  //     let check: FirewallResult;
-  //     try {
-  //       check = await fw.firewall.run({ userId, sessionId, prompt: text, source: 'USER', ...(walletAddress ? { walletAddress } : {}) });
-  //     } catch {
-  //       return null; // firewall unavailable: fail closed (no LLM)
-  //     }
-  //     if (check.blocked || check.verdict === 'BLOCK' || check.sanitizedPrompt === null) return null;
-  //     const rehydrate = createRehydrator(fw.vault, { userId, chatSessionId: sessionId });
-  //     return { text: check.sanitizedPrompt, restore: rehydrate };
-  //   },
-  // };
 }
 
 export function contractAnalyzeRoutes(auth: Auth, fw?: AnalyzeFirewall, modelCredential?: ModelCredentialLookup): Router {

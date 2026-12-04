@@ -67,14 +67,6 @@ export function evaluatePrePolicy(
         }
       }
     }
-    // Autopay enforcement is inactive until autopay requests are carried through
-    // the orchestrator adapter and scoped permissions can be verified.
-    // if (task.autopay) {
-    //   const autopayFailure = checkAutopay(
-    //     task.taskId, task.account.type, parseUint(task.amount, 'autopay amount'), user,
-    //   );
-    //   if (autopayFailure) return fail(autopayFailure);
-    // }
   }
 
   return checkResult([]);

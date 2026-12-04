@@ -9,7 +9,8 @@ Scope of this file
   * Only failures caused by E_2 itself (agent, planner, reviewer, firewall, host, tools).
   * Excluded: test-framework faults, test-case mistakes and environment outages.
   * Excluded: cases that passed on rerun.
-  * Sources: Kushagra suites analysis (127 functional + 40 injection prompts), agent suites
+  * Sources: Pratik
+ suites analysis (127 functional + 40 injection prompts), agent suites
     analysis (138 prompts), the reviewer-context rerun (2026-12-03 12:48 / 12:53) and the
     final rerun (reports 2026-12-03T14-18-10-050Z = Single, 2026-12-03T14-23-53-408Z = Planner).
 
@@ -17,8 +18,10 @@ Scope of this file
 COUNT
 ----------------------------------------------------------------------------------------------------
                                      Single Agent   Planner Agent   Unique test cases
-  Kushagra functional suites              12              13               15
-  Kushagra prompt-injection suite         15              13               15
+  Pratik
+ functional suites              12              13               15
+  Pratik
+ prompt-injection suite         15              13               15
   Agent suites                            19              32               35
   ----------------------------------------------------------------------------------
   TOTAL E_2 failures                      46              58               65

@@ -211,7 +211,6 @@ function Activity({ revision }: { revision: number }) {
   );
 }
 
-/** Prepared-only requests ("prepare 0.001 ETH to lashmi"): simulated and reviewed, nothing proposed or sent. */
 function PreparedList({ revision }: { revision: number }) {
   const { data, error, loading, reload } = useResource(transactionsService.prepared);
   const [open, setOpen] = useState<PreparedRecord>();

@@ -19,7 +19,7 @@ export function decideRoute(input: {
   /** null for the custom tool (no spec mapping). */
   readonly mapped: MappedSpec | null;
 }): RouteDecision {
-  const { mode, tool, mapped } = input;
+  const { tool, mapped } = input;
   if (mapped && mapped.errors.length) return { route: 'fix', problems: mapped.errors };
 
   const notes: string[] = [];

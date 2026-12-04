@@ -770,28 +770,9 @@ export class ChatService {
     });
   }
 
-  /**
-   * The input firewall in front of every LLM call a contract flow makes, in THIS chat's vault: placeholders it creates
-   * rehydrate in this chat's replies. Fails closed (null = no LLM call) when the firewall is not ready or blocks.
-   */
-  #chatGuard(userId: string, chatSessionId: string, walletAddress: string | undefined): LlmGuard | null {
-    // REDACTION DISABLED FOR NOW: the analysis/intent LLMs get the text as is (ABI, expectations; never code).
-    // To re-enable, delete the next line and uncomment the firewall block below.
-    return { protect: async (t) => ({ text: t, restore: (s) => s }) };
-    // if (!this.#d.firewallReady()) return null;
-    // const rehydrate = this.#rehydrator({ userId, chatSessionId });
-    // return {
-    //   protect: async (prompt) => {
-    //     let check: FirewallResult;
-    //     try {
-    //       check = await this.#d.firewall.run({ userId, sessionId: chatSessionId, prompt, source: 'USER', ...(walletAddress ? { walletAddress } : {}) });
-    //     } catch {
-    //       return null;
-    //     }
-    //     if (check.blocked || check.verdict === 'BLOCK' || check.sanitizedPrompt === null) return null;
-    //     return { text: check.sanitizedPrompt, restore: rehydrate };
-    //   },
-    // };
+  /** Analysis/intent calls currently pass text through without redaction. */
+  #chatGuard(_userId: string, _chatSessionId: string, _walletAddress: string | undefined): LlmGuard {
+    return { protect: async (text) => ({ text, restore: (s) => s }) };
   }
 
   workflow(userId: string, chatSessionId: string) {

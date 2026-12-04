@@ -11,7 +11,6 @@
  *   npm run test:blocked-manual
  *   or: node --env-file-if-exists=.env --import tsx scripts/test-blocked-contacts.ts
  */
-import { formatEther } from 'viem';
 import { loadConfig } from '../src/config/env.js';
 import { closeDatabase, initDatabase } from '../src/db/index.js';
 import { createLogger, setLogger } from '../src/logger/logger.js';
