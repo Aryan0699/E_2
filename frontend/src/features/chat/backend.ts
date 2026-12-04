@@ -119,7 +119,7 @@ function replyContent(final: ServerMessage, warning: string | undefined): Messag
   }
 }
 
-/** The API host over the WebSocket (VITE_CHAT_MODE=live). Every call is scoped to the signed-in user by the server. */
+/** The API host over the WebSocket. Every call is scoped to the signed-in user by the server. */
 export function createLiveChatBackend(
   socket: Pick<RealtimeClient, "request" | "onPush" | "onConnection" | "connected">,
   upload?: ChatBackend["upload"],

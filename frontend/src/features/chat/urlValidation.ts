@@ -23,8 +23,8 @@ function obviousPrivateHost(hostname: string): boolean {
       (a === 198 && (b === 18 || b === 19 || (b === 51 && c === 100))) ||
       (a === 203 && b === 0 && c === 113);
   }
-  return host === '::' || host === '::1' || /^(?:fc|fd|fe[89ab]|ff)/.test(host) ||
-    host.startsWith('2001:db8:') || host.startsWith('::ffff:');
+  return host.includes(':') && (host === '::' || host === '::1' || /^(?:fc|fd|fe[89ab]|ff)/.test(host) ||
+    host.startsWith('2001:db8:') || host.startsWith('::ffff:'));
 }
 
 export function validateMessageUrls(text: string): string | null {

@@ -52,7 +52,7 @@ test('eight used slots reject three files before uploading; a two-file retry suc
   const files = [{ name: 'a.pdf' }, { name: 'b.pdf' }, { name: 'c.pdf' }] as File[];
   const backend = {
     uploadCapacity: async () => 2,
-    upload: async (_chat: string, _file: File) => {
+    upload: async () => {
       const id = `upload-${uploads.length + 1}`;
       uploads.push(id);
       return id;
