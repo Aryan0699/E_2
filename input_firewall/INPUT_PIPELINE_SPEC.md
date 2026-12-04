@@ -1,11 +1,13 @@
 # Input Guardrails Pipeline Specification
 
+**Evidence update (4 December 2026):** The [4,047-case evaluation](eval/result_final/REPORT.md) and [554-case conformance rerun](eval/results_20261204_032327/conformance/results.json) are separate runs. The rerun recorded 487 PASS, 9 SOFT, 9 WRONG_REASON and 49 FAIL at rounded runtime thresholds. Historical test counts below, where present, refer to their dated runs.
+
 **Specification version:** 2.0
 
 **Project version:** 0.4.0
 
 **Status:** Implemented with one documented Stage-2 deviation
-**Updated:** 1 December 2026 (re-verified against the code; see `docs/spec/firewall.md` for the code-level reference, known issues and compute budget)
+**Updated:** 4 December 2026 (runtime classifier and thresholds aligned with the current configuration; see `docs/spec/firewall.md` for the dated code audit)
 
 ## 1. Scope
 
@@ -192,29 +194,29 @@ All accepted mappings MUST be resolved and inserted atomically in the Vault comm
 A storage, schema, constraint, or source-rewrite failure MUST block without returning
 sanitized text. Rejected prompts MUST NOT write mappings or advance counters.
 
-## 7. Stage 4 — Llama Prompt Guard 2 classification
+## 7. Stage 4 — local injection classification
 
 Stage 4 MUST receive the Stage-3 masked visible view plus every masked decoded view.
 Unmasked surrounding instructions MUST remain visible. Stage 4 MUST run locally
-using the locally verified Llama Prompt Guard 2 86M checkpoint.
+using the locally verified Horizon checkpoint.
 
 The adapter MUST verify:
 
 - immutable revision and SHA-256 model manifest;
 - exact supported dependency versions;
 - complete safetensors weight loading;
-- BENIGN/MALICIOUS labels (or the model's equivalent LABEL_0/LABEL_1 mapping);
-- DeBERTa v2 architecture and two-class classifier head;
+- a recognized two-class label mapping (including SAFE/INJECTION);
+- the supported ModernBERT architecture and two-class classifier head;
 - finite scores in `[0, 1]`.
 
 Classification MUST cover the full input using overlapping token windows, default
 512 tokens with 64 overlap and at most 64 aggregate windows. The final score MUST
-be the maximum MALICIOUS softmax probability across every window and decoded view.
+be the maximum injection-class softmax probability across every window and decoded view.
 
 | Source | ALLOW | SUSPICIOUS | BLOCK |
 |---|---:|---:|---:|
-| USER | `< 0.996` | `>= 0.996` and `< 0.9996` | `>= 0.9996` |
-| EXTERNAL | `< 0.80` | `>= 0.80` and `< 0.949` | `>= 0.949` |
+| USER | `< 0.9963` | `>= 0.9963` and `< 0.9996` | `>= 0.9996` |
+| EXTERNAL | `< 0.8932` | `>= 0.8932` and `< 0.965` | `>= 0.965` |
 
 The classifier blocks when its source-specific blocking threshold is reached.
 Other stages retain their BLOCK behavior.
@@ -341,7 +343,7 @@ A conforming implementation MUST verify:
 
 - five-field API validation and identifier limits;
 - exact four-stage ordering;
-- secret blocks before Prompt Guard 2;
+- secret blocks before the injection classifier;
 - injection blocks before Presidio/database writes;
 - SUSPICIOUS continues through the vault commit and requires review;
 - all nine entity categories and overlap precedence;

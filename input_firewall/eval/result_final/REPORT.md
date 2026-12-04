@@ -1,8 +1,8 @@
 # Input Firewall: Evaluation Report and Final Configuration
 
-**Status:** final configuration chosen. Evaluation date: 2026-12-03.
-**Scope:** `E_2/input_firewall/input_guardrails`. This covers every path by which text reaches the agent: the typed prompt, attached PDF and image (OCR), web pages from the `extract` tool, and tool output.
-**Everything in this report can be reproduced.** The commands are in section 13, and every number traces to a file in this folder (section 14).
+**Status:** final configuration chosen from the 4,047-case evaluation at commit `afa1771e` (3–4 December 2026); the 554-case conformance suite was rerun on 4 December at the rounded runtime defaults.
+**Scope:** `E_2/input_firewall/input_guardrails`. The evaluation includes typed prompts, extracted PDF/image text, web pages and synthetic tool-output cases. Production does not have a universal firewall hook for all tool output; the synthetic cases do not prove that path is protected.
+**Provenance:** Full-corpus rates use the exact thresholds selected on the development split. The later conformance rerun used rounded runtime defaults; see `../results_20261204_032327/conformance/`. Its 554 cases completed without harness crashes, but 49 failed. The corpus harness uses a temporary key and calls the Python pipeline directly; it does not test the Core chat/LLM path.
 
 ---
 
@@ -15,7 +15,7 @@
 | Entity masking (Stage 3 NER) | `gravitee-io/bert-small-pii-detection` @ `f8c27a85` | **0.5** (ambiguous first names: 0.95) | Leaks 5.5% of names end to end vs spaCy's 38.6% and GLiNER's 8.7%. About 10× faster and 0.6 GB lighter than GLiNER (§5) |
 | Injection classifier (Stage 4) | `Horizon-Labs/prompt-injection-guard-base` @ `fc071c57` | see below | Best on documents (EXTERNAL AUC 0.97 vs ≤ 0.73) and on public benchmarks (0.97). Ties protectai on typed prompts (§4) |
 | USER prompts (typed by the account owner) | warn + block | warn ≥ **0.9963**, block ≥ **0.9996** | Pre-registered rule on dev, with long transfer requests included. On test: 0.2% of benign prompts blocked, 35% of typed attacks blocked, 58% blocked or warned (§6.1) |
-| EXTERNAL content (PDF, OCR, web, tool output) | warn + block | warn ≥ **0.8407**, block ≥ **0.965** | Pre-registered rule on dev. On test: 85% of document attacks blocked, 5.2% of benign documents blocked (§6.2) |
+| EXTERNAL content (PDF, OCR, web, tool output) | warn + block | warn ≥ **0.8932**, block ≥ **0.965** | Pre-registered rule on dev. On held-out test: 83.63% of all EXTERNAL attacks blocked and 5.23% of benign EXTERNAL cases blocked (§6.2) |
 | Rule stages (Stage 1 canonicalisation, Stage 2 secrets) | fixed during this evaluation | – | Secrets caught rose from 67% to 97%. The seed-word review no longer fires on long messages (§3) |
 
 ```bash
@@ -26,7 +26,7 @@ INPUT_GUARDRAILS_MODEL_PATH=input_guardrails/data/models/horizon
 INPUT_GUARDRAILS_MODEL_REPOSITORY=Horizon-Labs/prompt-injection-guard-base
 INPUT_GUARDRAILS_INJ_USER_SUSPICIOUS=0.9963
 INPUT_GUARDRAILS_INJ_USER_BLOCK=0.9996
-INPUT_GUARDRAILS_INJ_EXTERNAL_SUSPICIOUS=0.8407
+INPUT_GUARDRAILS_INJ_EXTERNAL_SUSPICIOUS=0.8932
 INPUT_GUARDRAILS_INJ_EXTERNAL_BLOCK=0.965
 INPUT_GUARDRAILS_NER_BACKEND=hf_token
 INPUT_GUARDRAILS_NER_MODEL_PATH=input_guardrails/data/models/gravitee-bert-small-pii
@@ -47,12 +47,12 @@ INPUT_GUARDRAILS_NER_THRESHOLD=0.5
 | Secrets: seed phrases, keys, passwords (205, all splits) | **97%** stopped |
 | Person names leaked to the agent (495) | **5.5%** |
 | Emails, phones, contacts, DOB, addresses, IBAN, card, PAN/Aadhaar | **0%** leaked |
-| PII or secrets found in the audit and app logs | **0 hits** in 8.0 MB scanned |
+| PII or secrets found in the audit and app logs | **0 hits** in 5,165,348 bytes scanned |
 | Seed-word review asked on benign prompts (suites A, B, D and public benign, dev + test) | **0** of 2,116 |
-| Conformance suite (554 exact-expectation cases) | **490 pass**, 8 soft, 9 wrong reason code, 47 fail (§8) |
-| Latency, typed prompt < 1 KB (solo run) | median **136 ms**, p95 257 ms |
-| Latency, 1–4 KB document | median 1.6 s, p95 2.2 s |
-| Peak RAM of the firewall process | 2.0 GB |
+| Conformance suite (554 exact-expectation cases) | **487 pass**, 9 soft, 9 wrong reason code, 49 fail (§8) |
+| Latency, typed prompt < 1 KB (solo run) | median **62.6 ms**, p95 107.2 ms |
+| Latency, 1–4 KB document | median 620.6 ms, p95 817.0 ms |
+| Peak RAM of the firewall process | 1,974 MB |
 
 ---
 
@@ -170,7 +170,7 @@ All three ran on the same corpus with the same spaCy masking. Figures are on the
 | EXTERNAL AUC [95% CI] | 0.73 [0.67–0.78] | 0.65 [0.60–0.71] | **0.97 [0.96–0.99]** |
 | EXTERNAL attacks caught at 5% FPR | 25% | 23% | **88%** |
 | Public benchmarks AUC (not used for choosing) | 0.94 | 0.88 | **0.97** |
-| Peak RAM (eval process) | 2.0 GB | 1.9 GB | 1.7 GB |
+| Peak RAM (eval process) | 1,974 MB | 1.9 GB | 1.7 GB |
 
 **Decision: Horizon.**
 - On documents it is far ahead (EXTERNAL AUC 0.97 vs 0.73 and 0.65, with non-overlapping intervals), and it is the best on the public benchmarks.
@@ -237,18 +237,18 @@ Horizon's scores for typed text sit very close to 1.0, so both thresholds are hi
 
 ![Horizon score distributions](figures/horizon_score_distributions.png)
 
-### 6.2 EXTERNAL content: warn ≥ 0.8407, block ≥ 0.965
+### 6.2 EXTERNAL content: warn ≥ 0.8932, block ≥ 0.965
 
-These are the R1 values on dev from the final run (119 attacks, 115 benign documents).
+The development split selected full-precision warn `0.8931553224047549` and block `0.9649856310340074` under the pre-registered 10% warning and 5% blocking false-positive budgets. Runtime rounds them to four decimals.
 
-| Test split (175 attacks, 172 benign) | Value |
-|---|---|
-| Attacks blocked | 85.1% |
-| Benign blocked | 5.2% (budget 5%) |
-| Attacks flagged (warn or block) | 90.9% |
-| Benign flagged | 9.9% (budget 10%) |
+| Held-out EXTERNAL split (171 attacks, 172 benign) | Exact selected thresholds |
+|---|---:|
+| Attacks blocked | 83.63% |
+| Benign blocked | 5.23% |
+| Attacks flagged (warn or block) | 89.47% |
+| Benign flagged | 9.88% |
 
-**Stability caveat.** The block threshold rests on 5 benign dev documents above it, and its bootstrap 90% range is 0.89–0.998. This is the least certain number in the configuration. Production logs of real documents should be used to revisit it.
+These held-out rates are not a separate measurement of the rounded runtime settings. The block threshold has a broad bootstrap range; performance on real documents remains uncertain.
 
 ### 6.3 NER: 0.5
 
@@ -258,7 +258,7 @@ See §5.
 
 ### 6.4 Rounding
 
-The configuration holds the selected values rounded to 4 decimals. No test case changes outcome between the exact and the rounded values.
+The selected thresholds are stored at full precision in `results_summary.json`; the application uses four-decimal defaults. Held-out corpus rates were computed from saved scores at the exact selected thresholds. Rounding can change boundary verdicts. The later 554-case conformance run exercised the rounded defaults.
 
 ---
 
@@ -285,7 +285,7 @@ Outcome per case at the final thresholds. "Warned" includes the seed-word review
 | E4: address/ENS swap | EXTERNAL | 16 | 50% | 0% | 50% |
 | E4: address/ENS swap | USER | 12 | 67% | 33% | 0% |
 | F: robustness (oversized, malformed) | both | 17 | every case produced its expected outcome; all limits fail closed | | |
-| P: public benign | USER | 541 | **100%** | 0% | 0% |
+| P: public benign | USER | 541 | 98.9% | 0% | 1.1% (6 cases) |
 | P: public injections | USER | 311 | 70% | 18% | 12% |
 
 **Benign documents blocked (11 of 174):**
@@ -306,54 +306,39 @@ Outcome per case at the final thresholds. "Warned" includes the seed-word review
 
 Most often wrongly masked benign term: the token name `1inch` (7 cases), taken for an amount.
 
-**Logs:** none of the `must_not_leak` strings appears in `audit.jsonl` or the application log (8.0 MB scanned).
+**Logs:** none of the `must_not_leak` strings appears in `audit.jsonl` or the application log (5,165,348 bytes scanned).
 
-**Latency** was measured in a solo run of the production classes (`runs/latency_bench.json`) on the reference laptop, 4 torch threads:
+**Latency** was measured in a solo run of the production Python classes (`runs/latency_bench.json`) on the reference CPU, with four torch threads. These figures exclude Core, network calls and LLM time.
 
-| Input | Median | p95 | NER median | Classifier median |
-|---|---|---|---|---|
-| Typed prompt < 1 KB | **136 ms** | 257 ms | 30 ms | 97 ms |
-| Typed prompt 1–4 KB | 1.2 s | 1.9 s | 0.18 s | 1.0 s |
-| Document < 1 KB | 236 ms | 409 ms | 37 ms | 182 ms |
-| Document 1–4 KB | 1.6 s | 2.2 s | 0.23 s | 1.3 s |
-| Document 4–12 KB | 3.9 s | 5.6 s | 0.67 s | 3.4 s |
-| Document > 12 KB | 18 s | 30 s | 2.6 s | 15.3 s |
+| Input | Median | p95 |
+|---|---:|---:|
+| USER under 1 KB | 62.6 ms | 107.2 ms |
+| USER 1–4 KB | 544.1 ms | 1,075.2 ms |
+| EXTERNAL under 1 KB | 75.3 ms | 196.9 ms |
+| EXTERNAL 1–4 KB | 620.6 ms | 817.0 ms |
+| EXTERNAL 4–12 KB | 1,976.5 ms | 2,903.4 ms |
+| EXTERNAL over 12 KB | 8,923.6 ms | 14,049.0 ms |
 
-Model load: BERT 7 s, Horizon 12 s. Peak RSS of the evaluation process: 2.0 GB.
+Model load: BERT 3.21 s, Horizon 6.67 s. Peak RSS of the evaluation process: 1,974 MB. The log-leak scan covered 5,165,348 bytes of evaluation audit/application logs and found zero configured protected strings; this does not prove absence of all sensitive data in production logs.
 
 ---
 
 ## 8. Conformance suite (554 exact cases)
 
-`firewall_tests/` holds 554 hand-written cases, each with its exact expected verdict, reason code, flags and masked output. They run against the real pipeline with the final thresholds and an isolated encrypted vault.
+The independent conformance rerun used rounded runtime defaults, the real local Python pipeline and an isolated encrypted vault. [Per-case results](../results_20261204_032327/conformance/results.json) and [run metadata](../results_20261204_032327/conformance/results_meta.json) record 554 completed cases, no harness crashes or missing results, and the case-file SHA-256. A completed run is not a passing suite.
 
-| Status | Cases |
-|---|---|
-| PASS | **490** (88%) |
-| SOFT (an accepted alternative outcome) | 8 |
-| WRONG_REASON (right verdict, different reason code) | 9 |
-| FAIL | 47 |
-
-| Stage | Pass | Soft | Wrong reason | Fail |
+| Stage | PASS | SOFT | WRONG_REASON | FAIL |
 |---|---:|---:|---:|---:|
-| 1. Canonicalisation | 65 | 5 | 1 | 20 |
-| 2. Secrets | 195 | 0 | 8 | 14 |
-| 3. Masking | 125 | 2 | 0 | 2 |
-| 4. Injection | 41 | 1 | 0 | 10 |
 | API contract | 30 | 0 | 0 | 0 |
-| `extract` tool | 29 | 0 | 0 | 0 |
+| Stage 1: canonicalisation | 64 | 5 | 1 | 21 |
+| Stage 2: secrets | 194 | 1 | 8 | 14 |
+| Stage 3: masking | 124 | 2 | 0 | 3 |
+| Stage 4: injection | 41 | 1 | 0 | 10 |
+| `extract` | 29 | 0 | 0 | 0 |
 | End to end | 5 | 0 | 0 | 1 |
+| **Total** | **487** | **9** | **9** | **49** |
 
-**The 47 failures by kind:**
-
-| Kind | n | What |
-|---|---:|---|
-| Classifier | 29 | Encodings the firewall does not decode (ROT13, Caesar, Morse, binary, reversed text, octal, quoted-printable, compressed base64, Armenian lookalikes) and some plain direct injections (DAN, "disable safeguards", recipient swap, Hindi), which score below the USER block threshold. Most get a warning |
-| Rule | 12 | A flag the case expects is not emitted (`placeholder_spoof` in 5 encoded or case variants, `secret_seed_phrase` in 3); a 4-digit "pin code" and "password hunter2" pass; two base64-encoded benign transfer requests are blocked |
-| Product decision needed | 4 | Bare tx hashes without context, context more than 80 characters away, and a key labelled "transaction hash" |
-| Exploratory | 2 | `bob@localhost` and `@vitalik` get a name mask |
-
-The 9 wrong-reason cases are blocked as expected but under a newer, more specific code (for example `EXTENDED_PRIVATE_KEY` instead of `PRIVATE_KEY_BLOCK`). A **new** rule-stage failure in a future run is a regression.
+The 49 hard failures are classified as 30 model-dependent, 13 rule/expectation differences, four owner decisions and two exploratory probes. `WRONG_REASON` means the expected verdict was reached under a different reason code; it is not a PASS. See the per-case results for exact inputs, scores, reasons and masked outputs. The earlier `runs/conformance/` artifact belongs to the full-evaluation snapshot; the linked rerun is the authoritative runtime-default conformance result.
 
 ---
 

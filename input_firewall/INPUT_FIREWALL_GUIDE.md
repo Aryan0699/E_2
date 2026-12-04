@@ -1,7 +1,9 @@
 # Input Firewall: technical guide
 
+**Evidence update (4 December 2026):** The [4,047-case evaluation](eval/result_final/REPORT.md) and [554-case conformance rerun](eval/results_20261204_032327/conformance/results.json) are separate runs. The rerun recorded 487 PASS, 9 SOFT, 9 WRONG_REASON and 49 FAIL at rounded runtime thresholds. Historical test counts below, where present, refer to their dated runs.
+
 What the firewall checks, in what order, what it blocks, masks or flags, and what the LLM finally receives.
-This guide was rewritten from the code in `input_firewall/input_guardrails/` and `core/src/` (3 December 2026).
+This guide was rewritten from the code in `input_firewall/input_guardrails/` and `core/src/` (3 December 2026); evaluation references were updated on 4 December 2026.
 The evaluation behind the model and threshold choices is in `eval/result_final/REPORT.md`; the story-style report is `docs/input_firewall.md`.
 
 ---
@@ -74,7 +76,7 @@ Stage 4 thresholds (`config/thresholds.py`; selected on the dev split and rounde
 | Source | SUSPICIOUS from | BLOCK from |
 |---|---:|---:|
 | USER | 0.9963 | 0.9996 |
-| EXTERNAL | 0.8407 | 0.965 |
+| EXTERNAL | 0.8932 | 0.965 |
 
 ---
 
@@ -367,7 +369,7 @@ The local debug console modes `CONSOLE_LOG_MODE=debug|firewall` deliberately pri
 
 Environment: `INPUT_GUARDRAILS_INJ_{USER,EXTERNAL}_{SUSPICIOUS,BLOCK}`, `INPUT_GUARDRAILS_NER_BACKEND`, `_NER_MODEL_PATH`, `_NER_THRESHOLD`, `_MODEL_PATH`, `_MODEL_REPOSITORY`, `_DATABASE_PATH`, `_LOG_PATH`, `_DEVICE`. `INPUT_GUARDRAILS_INJECTION_THRESHOLD` sets all four thresholds to one value for testing; a value of 1.0 or more turns injection blocking off. Never use it in production.
 
-Resource use (reference laptop, CPU only): peak RAM about 2.0 GB; model load 6.8 s (NER) and 12.4 s (classifier); model files about 110 MB (NER) and 1.2 GB (classifier).
+Resource use (reference laptop, CPU only): peak RAM about 2.0 GB; model load 3.21 s (NER) and 6.67 s (classifier); model files about 110 MB (NER) and 1.2 GB (classifier).
 
 ---
 

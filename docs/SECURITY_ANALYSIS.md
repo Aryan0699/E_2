@@ -1,5 +1,7 @@
 # Security and Problem-Statement Compliance Audit
 
+**Dated analysis:** Model, threshold, test and extraction claims in this document reflect the snapshot when it was written. For the 4 December 2026 firewall configuration and measured results, see [the current technical guide](../input_firewall/INPUT_FIREWALL_GUIDE.md) and [final evaluation](../input_firewall/eval/result_final/REPORT.md).
+
 Audited against `docs/Ethereum_Foundation.md` (Inter IIT Tech Meet 15.0, Ethereum Foundation: access layer between an open-source AI model and an Ethereum wallet).
 
 **Revision history**
@@ -309,7 +311,7 @@ Severity: Critical, High, Medium, Low. Effort: S (under a day), M (1 to 3 days),
 ### SEC-014 SUSPICIOUS verdicts proceed to the model
 
 > **Status (Re-verified 2026-12-03 at `966db98`):** **PARTIALLY CHANGED.**
->   - New thresholds: USER suspicious 0.9963 / block 0.9996, EXTERNAL 0.8407 / 0.965 (`input_firewall/input_guardrails/config/thresholds.py:12`).
+>   - New thresholds: USER suspicious 0.9963 / block 0.9996, EXTERNAL 0.8932 / 0.965 (`input_firewall/input_guardrails/config/thresholds.py:12`).
 >   - The classifier is now Horizon.
 >   - SUSPICIOUS `extract` pages are marked `firewall:"SUSPICIOUS"`, and a `chat.warning INPUT_SUSPICIOUS` is emitted (`chat.service.ts:509-510,562-564`).
 >   - SUSPICIOUS content still reaches the model, and there is no dry-run downgrade.
@@ -327,7 +329,7 @@ Severity: Critical, High, Medium, Low. Effort: S (under a day), M (1 to 3 days),
 >   - Horizon AUC: 0.92 user, 0.97 external, 0.97 public.
 >   - Indirect injection in documents: 93% blocked. Obfuscated injection in documents: 83% blocked.
 >   - Secrets stopped: 97%. Names leaked: 5.5%.
->   - **Remaining:** typed direct injection is caught only partly, at 40% blocked and 61% blocked or warned. That README also reports 35% and 58% in a later section; fix the inconsistency. End-to-end agent-level attack results are not yet published (SEC-020).
+>   - **Remaining:** typed direct injection is caught only partly, at 40% blocked and 61% blocked or warned. The held-out USER split at exact selected thresholds is 34.85% blocked and 58.08% flagged; this differs from rounded summary figures and from the runtime-threshold conformance run. End-to-end agent-level attack results are not yet published (SEC-020).
 >
 > *Original finding below, kept for the record.*
 
@@ -556,7 +558,7 @@ Severity: Critical, High, Medium, Low. Effort: S (under a day), M (1 to 3 days),
 
 - **HARDENING** (misconfiguration trap) / affects "handles malicious inputs"
 - Severity: **Medium**
-- Historical finding: an earlier example set `INPUT_GUARDRAILS_INJECTION_THRESHOLD=1.0`, which disabled model-based blocking if exported. The current example no longer sets it; defaults are USER 0.996/0.9996 and EXTERNAL 0.80/0.949.
+- Historical finding: an earlier example set `INPUT_GUARDRAILS_INJECTION_THRESHOLD=1.0`, which disabled model-based blocking if exported. The current example no longer sets it; defaults are USER 0.9963/0.9996 and EXTERNAL 0.8932/0.965.
 - Fix: delete the line or set the real defaults; fail startup if the threshold is above 0.9.
 
 ### SEC-034 Injection classifier is weak on instruction-style attacks; SUSPICIOUS is warn-only

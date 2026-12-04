@@ -66,4 +66,4 @@ Each fix is reported with what improved, what it cost, and what still fails.
 | Seed-word review gate triggers on a **run of ≥ 8 consecutive** wordlist words (was: ≥ 12 wordlist words anywhere); ≥ 12 consecutive words are blocked whatever the checksum | the old gate asked on 82 of 122 long transfer requests; a run is what a pasted phrase looks like |
 | Corpus rebuilt with the latest rule and suite changes (4,047 cases); every run repeated on it | results must come from one corpus and one version of the rules |
 | NER threshold for BERT: **0.5** (R2 on dev). 0.45 has name precision 0.7985, below the 0.80 floor | R2 applied as written |
-| Thresholds written to the configuration rounded to 4 decimals (USER 0.9963 / 0.9996, EXTERNAL 0.8407 / 0.965) | readable settings; no test case changes outcome |
+| Runtime thresholds rounded to 4 decimals (USER 0.9963 / 0.9996, EXTERNAL 0.8932 / 0.965) | Full-corpus rates use exact selected values; the separate 554-case conformance rerun tests rounded defaults. Do not assume rounding cannot change boundary verdicts. |

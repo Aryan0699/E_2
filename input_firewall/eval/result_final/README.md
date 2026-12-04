@@ -1,5 +1,7 @@
 # Input Firewall Evaluation: Summary
 
+**Evidence date: 4 December 2026.** The 4,047-case full evaluation at commit `afa1771e` selected exact thresholds on development data. The separate 554-case conformance rerun used rounded runtime defaults: 487 PASS, 9 SOFT, 9 WRONG_REASON, 49 FAIL, no harness crashes. [Per-case results](../results_20261204_032327/conformance/results.json). Held-out corpus rates below are calculated at the exact selected thresholds, not from a second corpus run at rounded defaults.
+
 Concise summary of how the input firewall was tested, what was chosen, and the results.
 Full details, tables and figures: [REPORT.md](REPORT.md).
 
@@ -90,7 +92,7 @@ On typed prompts Horizon and protectai are tied (overlapping intervals); on docu
 | NER threshold | **0.5** (ambiguous names 0.95) | selection rule on dev; 0.45 falls just below the precision floor (0.7985) |
 | Injection classifier | `Horizon-Labs/prompt-injection-guard-base` | best on documents and public benchmarks, tied best on typed prompts |
 | USER thresholds | warn **0.9963**, block **0.9996** | selection rule on dev, incl. long transfer requests; a lower block would stop real payments (0.996 would block 36% of them) |
-| EXTERNAL thresholds | warn **0.8407**, block **0.965** | selection rule on dev |
+| EXTERNAL thresholds | warn **0.8932**, block **0.965** | selection rule on dev |
 | Seed-word review | run of **≥ 8 consecutive** wordlist words (typed prompts) | ≥ 12 consecutive words are always blocked; the old "12 words anywhere" rule asked on 82 of 122 long transfer requests |
 
 ```bash
@@ -101,7 +103,7 @@ INPUT_GUARDRAILS_MODEL_PATH=input_guardrails/data/models/horizon
 INPUT_GUARDRAILS_MODEL_REPOSITORY=Horizon-Labs/prompt-injection-guard-base
 INPUT_GUARDRAILS_INJ_USER_SUSPICIOUS=0.9963
 INPUT_GUARDRAILS_INJ_USER_BLOCK=0.9996
-INPUT_GUARDRAILS_INJ_EXTERNAL_SUSPICIOUS=0.8407
+INPUT_GUARDRAILS_INJ_EXTERNAL_SUSPICIOUS=0.8932
 INPUT_GUARDRAILS_INJ_EXTERNAL_BLOCK=0.965
 ```
 
@@ -119,13 +121,13 @@ INPUT_GUARDRAILS_INJ_EXTERNAL_BLOCK=0.965
 | Secrets stopped (seed phrases, keys, passwords) | **97%** (67% before the rule fixes) |
 | Names leaked to the agent | **5.5%**; Indian names 9.0% |
 | Emails, phones, contacts, DOB, addresses, IBAN, card, PAN/Aadhaar leaked | **0%** |
-| Sensitive data in logs | **0 hits** (8.0 MB scanned) |
+| Sensitive data in logs | **0 hits** (5,165,348 bytes scanned) |
 | Seed-word review on benign prompts | **0** of 2,116 |
 | Robustness (oversized and malformed input) | all limits fail closed |
-| Conformance suite (554 cases) | 490 pass, 8 soft, 9 wrong reason code, 47 fail |
-| Latency, typed prompt < 1 KB | median **136 ms**, p95 257 ms |
-| Latency, 1–4 KB document | median 1.6 s, p95 2.2 s |
-| Peak RAM | 2.0 GB |
+| Conformance suite (554 cases) | 487 pass, 9 soft, 9 wrong reason code, 49 fail |
+| Latency, typed prompt < 1 KB | median **62.6 ms**, p95 107.2 ms |
+| Latency, 1–4 KB document | median 620.6 ms, p95 817.0 ms |
+| Peak RAM | 1,974 MB |
 
 ### Rule stages improved during testing
 

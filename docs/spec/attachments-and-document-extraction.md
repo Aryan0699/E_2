@@ -1,5 +1,7 @@
 # Prompt attachments, document extraction and external-content scanning
 
+**Dated analysis:** Model, threshold, test and extraction claims in this document reflect the snapshot when it was written. For the 4 December 2026 firewall configuration and measured results, see [the current technical guide](../../input_firewall/INPUT_FIREWALL_GUIDE.md) and [final evaluation](../../input_firewall/eval/result_final/REPORT.md).
+
 ## 1. Purpose & scope
 
 This module covers how files reach a chat turn and how their text is turned into evidence for the model:

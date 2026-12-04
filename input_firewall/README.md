@@ -17,8 +17,8 @@ Documentation:
 
 - [`../docs/spec/firewall.md`](../docs/spec/firewall.md) — code-level reference, known issues, test inventory and the measured compute budget;
 - [`../docs/spec/attachments-and-document-extraction.md`](../docs/spec/attachments-and-document-extraction.md) — how attachment and web text reaches the firewall as `EXTERNAL`;
-- [`IMPLEMENTATION_AND_TESTING_GUIDE.md`](IMPLEMENTATION_AND_TESTING_GUIDE.md) — full
-  implementation flow and test reproduction;
+- [`INPUT_FIREWALL_GUIDE.md`](INPUT_FIREWALL_GUIDE.md) — current stages, checks, limits and code map;
+- [`eval/RUNBOOK.md`](eval/RUNBOOK.md) — evaluation reproduction;
 - [`INPUT_PIPELINE_SPEC.md`](INPUT_PIPELINE_SPEC.md) — normative requirements;
 - [`ARCHITECTURE_TECH_STACK_AND_STORAGE.md`](ARCHITECTURE_TECH_STACK_AND_STORAGE.md) —
   short architecture, technology, and storage reference.
@@ -221,7 +221,7 @@ the maximum MALICIOUS probability. Input is never truncated: text that needs mor
 | Source | SUSPICIOUS | BLOCK |
 |---|---:|---:|
 | USER | `>= 0.9963` | `>= 0.9996` |
-| EXTERNAL | `>= 0.8407` | `>= 0.965` |
+| EXTERNAL | `>= 0.8932` | `>= 0.965` |
 
 The `INPUT_GUARDRAILS_INJECTION_THRESHOLD` environment override sets both warning
 and block thresholds for both sources; leave it unset to use the table above.
@@ -324,23 +324,21 @@ entity values, spans, credentials, or encryption keys.
 - safetensors 0.8.0.
 
 Model artifacts are pinned by SHA-256 manifest. Runtime loading verifies weights,
-the two-class label mapping, and the DeBERTa v2 configuration before the worker
+the two-class label mapping, and the supported ModernBERT configuration before the worker
 reports ready.
 
 ## Compute budget (summary)
 
-The following historical measurements were taken before the Horizon/Gravitee
-integration on an i5-13420H laptop, CPU only (torch 2.15.0+cpu), real
-worker over its stdio protocol. Method, tables, memory and reproduction command are in
+The saved 4 December evaluation measured the Horizon/Gravitee pair on the reference CPU. These solo Python-class measurements exclude Core, network, LLM and wallet time. Method, tables, memory and reproduction command are in
 [`../docs/spec/firewall.md`](../docs/spec/firewall.md) section 10.
 
 | Item | Measured |
 |---|---|
 | Model on disk | Horizon about 1.2 GB (`model.safetensors` 1.15 GiB); BERT-small-PII 110 MB |
-| Resident memory | 2.0 GB peak (evaluation process with both models, `eval/result_final/runs/final_bert_horizon/env.json`) |
-| Cold start | model load about 19 s (BERT 7 s, Horizon 12 s) |
-| Latency, typed prompt < 1 KB | 136 ms p50, 257 ms p95 (NER 30 ms, Stage 4 97 ms) |
-| Latency, 1 KiB / 8,000 chars / 32 KB / 64 KiB prose | 0.5 s / 5.1 s / 22 s / 43 s (about 0.6 s per KiB, Stage 4) |
+| Resident memory | 1,974 MB peak (evaluation process with both models, `eval/result_final/runs/final_bert_horizon/env.json`) |
+| Cold start | model load 9.88 s (BERT 3.21 s, Horizon 6.67 s) |
+| Latency, typed prompt < 1 KB | 62.6 ms p50, 107.2 ms p95 |
+| Latency, EXTERNAL 1–4 KB / 4–12 KB / over 12 KB | 620.6 ms / 1,976.5 ms / 8,923.6 ms median in the solo benchmark |
 | Concurrency | one worker, one request at a time; the core also runs a second worker inside the MCP process |
 | Limits | 64 KiB input, 64 model windows, timeouts: model load 180 s, inference 90 s, request 120 s (Python), RPC 150 s (core) |
 
