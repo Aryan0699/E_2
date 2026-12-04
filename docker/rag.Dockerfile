@@ -30,7 +30,7 @@ COPY fsm-scg/rag/pyproject.toml fsm-scg/rag/uv.lock ./
 # CPU torch first (the default Linux wheel is the CUDA build, +2.5 GB), then the locked deps without dev groups.
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv venv /opt/rag && uv pip install --python /opt/rag/bin/python "torch==${TORCH_VERSION}" --index-url https://download.pytorch.org/whl/cpu \
-    && uv sync --frozen --no-dev --no-install-project --inexact \
+    && uv sync --frozen --no-dev --no-install-project --inexact --no-install-package torch \
     && uv pip install --python /opt/rag/bin/python "slither-analyzer>=0.10,<1" \
     && find /opt/rag -depth -type d \( -name tests -o -name test -o -name __pycache__ \) -prune -exec rm -rf {} + \
     && rm -rf /opt/rag/lib/python*/site-packages/torch/include

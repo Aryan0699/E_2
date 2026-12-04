@@ -257,11 +257,13 @@ export class ToolError extends Error {
     const entry = ERROR_CATALOG[this.code];
     return {
       code: this.code,
-      message: this.message,
+      message: redactUrlSecrets(this.message),
       category: entry.category,
       retryable: entry.retryable,
-      hint: this.hint ?? entry.hint,
-      ...(this.details && this.details.length > 0 ? { details: this.details } : {}),
+      hint: redactUrlSecrets(this.hint ?? entry.hint),
+      ...(this.details && this.details.length > 0
+        ? { details: this.details.map((d) => ({ ...d, issue: redactUrlSecrets(d.issue) })) }
+        : {}),
     };
   }
 }
@@ -334,6 +336,31 @@ export function toToolError(e: unknown): ToolError {
   return new ToolError("INTERNAL_ERROR", "Internal tool failure.", { cause: e });
 }
 
+/**
+ * Redacts credentials from any http(s) URLs (userinfo, non-root path, query string, fragment)
+ * while preserving scheme + host + port for diagnostics.
+ */
+export function redactUrlSecrets(text: string): string {
+  return text.replace(/https?:\/\/[^\s"'`<>()]+/gi, (raw) => {
+    const match = raw.match(/^(.*?)([.,;:!?]*)$/);
+    const candidate = match?.[1] ?? raw;
+    const trailing = match?.[2] ?? '';
+    try {
+      const parsed = new URL(candidate);
+      const hasSecretParts = parsed.username !== '' || parsed.password !== ''
+        || (parsed.pathname !== '' && parsed.pathname !== '/')
+        || parsed.search !== '' || parsed.hash !== '';
+      if (!hasSecretParts) return raw;
+      const auth = parsed.username || parsed.password ? '[REDACTED]@' : '';
+      const path = parsed.pathname && parsed.pathname !== '/' ? '/[REDACTED]' : '';
+      const query = parsed.search ? '?[REDACTED]' : '';
+      return `${parsed.protocol}//${auth}${parsed.host}${path}${query}${trailing}`;
+    } catch {
+      return '[REDACTED_URL]';
+    }
+  });
+}
+
 export interface CauseChainEntry {
   name: string;
   code?: string;
@@ -360,33 +387,33 @@ export function causeChain(err: unknown, maxDepth = 8): CauseChainEntry[] {
     if (current instanceof Error) {
       const entry: CauseChainEntry = {
         name: current.name || "Error",
-        message: current.message,
+        message: redactUrlSecrets(current.message),
       };
       if ("code" in current && typeof (current as { code?: unknown }).code === "string") {
         entry.code = (current as { code: string }).code;
       }
       if (current.stack) {
-        entry.stack = current.stack;
+        entry.stack = redactUrlSecrets(current.stack);
       }
       chain.push(entry);
       current = current.cause;
     } else if (typeof current === "object") {
       const obj = current as Record<string, unknown>;
       const name = typeof obj.name === "string" ? obj.name : "Object";
-      const message = typeof obj.message === "string" ? obj.message : String(current);
+      const message = redactUrlSecrets(typeof obj.message === "string" ? obj.message : String(current));
       const entry: CauseChainEntry = { name, message };
       if (typeof obj.code === "string") {
         entry.code = obj.code;
       }
       if (typeof obj.stack === "string") {
-        entry.stack = obj.stack;
+        entry.stack = redactUrlSecrets(obj.stack);
       }
       chain.push(entry);
       current = "cause" in obj ? obj.cause : undefined;
     } else {
       chain.push({
         name: typeof current,
-        message: String(current),
+        message: redactUrlSecrets(String(current)),
       });
       break;
     }

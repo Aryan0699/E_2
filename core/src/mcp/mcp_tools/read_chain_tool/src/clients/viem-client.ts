@@ -1,4 +1,3 @@
-import "dotenv/config";
 import { createPublicClient, defineChain, http, type Chain, type PublicClient } from "viem";
 import { ReadChainError } from "../errors.js";
 import { sepolia, mainnet, polygon, optimism, arbitrum, base } from "viem/chains";
