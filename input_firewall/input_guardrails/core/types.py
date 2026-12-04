@@ -44,6 +44,12 @@ class Canonicalized:
     decoded_segments: tuple[DecodedSegment, ...]
     flags: frozenset[str]
 
+@dataclass(frozen=True, repr=False)
+class ContactMatch:
+    start: int
+    end: int
+    name: str
+
 @dataclass(frozen=True)
 class SecretResult:
     detected: bool = False
@@ -51,6 +57,13 @@ class SecretResult:
     reason_code: str = "NO_SECRET_DETECTED"
     stop: bool = False
     flags: frozenset[str] = frozenset()
+    seed_word_count: int = 0
+    # True when a USER prompt must be confirmed by the user before it continues.
+    seed_review: bool = False
+    clean_contacts: tuple[ContactMatch, ...] = ()
+    decoded_contacts: tuple[tuple[ContactMatch, ...], ...] = ()
+    # Offsets into canonical.clean_text. Stage 3 still checks entity privacy before preserving these.
+    url_spans: tuple[tuple[int, int], ...] = ()
 
 @dataclass(frozen=True, repr=False)
 class MappingIdentity:

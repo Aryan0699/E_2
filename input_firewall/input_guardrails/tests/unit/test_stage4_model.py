@@ -1,4 +1,4 @@
-"""Real Stage-3 model compatibility guards; no fabricated predictions or scores."""
+"""Real Stage-4 model compatibility guards; no fabricated predictions or scores."""
 from copy import deepcopy
 import json
 import unittest
@@ -43,7 +43,7 @@ class PromptGuardRuntimeValidationTests(unittest.TestCase):
 
     def test_rejects_different_declared_model_architecture(self):
         changed = deepcopy(self.serialized)
-        changed['model_type'] = 'modernbert'
+        changed['model_type'] = 'bert' if changed['model_type'] != 'bert' else 'modernbert'
         with self.assertRaises(GuardrailError) as caught:
             verify_model_configuration(self.model, changed)
         self.assertEqual(caught.exception.code, 'MODEL_CONFIG_MISMATCH')

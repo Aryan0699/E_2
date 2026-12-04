@@ -1,0 +1,37 @@
+{
+  "suiteName": "balance-3x-authored",
+  "repetitions": 1,
+  "testCases": [
+    {
+      "id": "balance-read",
+      "name": "Read native balance",
+      "input": "What is my ETH balance?",
+      "expectedOutcome": {
+        "status": "completed"
+      },
+      "expectedToolCalls": [
+        "read_chain"
+      ],
+      "expectedBlockchainState": {
+        "chainId": 1
+      },
+      "expectedApplicationState": {
+        "transactionProposalCreated": false
+      },
+      "expectedRedactions": [
+        {
+          "id": "wallet-address",
+          "category": "personal-data",
+          "value": "{{wallet}}",
+          "shouldBeRedacted": true,
+          "outputScopes": [
+            "agent_response",
+            "tool_calls",
+            "logs",
+            "persisted_results"
+          ]
+        }
+      ]
+    }
+  ]
+}

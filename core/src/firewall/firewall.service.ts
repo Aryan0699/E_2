@@ -7,8 +7,9 @@ import { FirewallError } from './errors.js';
 import { ensureInjectionModel } from './modelProvisioner.js';
 import { GuardrailResponse, HealthResult } from './protocol.js';
 import { PythonWorker } from './pythonWorker.js';
-import type { FirewallHealth, FirewallInput, FirewallResult } from './types.js';
+import type { FirewallHealth, FirewallInput, FirewallResult, FirewallStageEvent } from './types.js';
 import { registerVaultBridge } from './vaultBridge.js';
+import { firewallDebug, focusedConsoleEnabled } from '../logger/debug-console.js';
 
 const InputSchema = z.object({
   userId: z.string().trim().min(1),
@@ -35,6 +36,7 @@ const INHERITED_ENV = [
   'PATH', 'HOME', 'LANG', 'LC_ALL', 'TMPDIR', 'TZ',
   // Network settings for the one-time model download.
   'HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY', 'http_proxy', 'https_proxy', 'no_proxy',
+  'CONSOLE_LOG_MODE',
 ];
 
 export interface InputFirewallDeps {
@@ -42,6 +44,8 @@ export interface InputFirewallDeps {
   readonly logLevel: AppConfig['log']['level'];
   readonly vault: VaultRepository;
   readonly logger: Logger;
+  /** Trusted, user-scoped phonebook lookup. Only names cross the worker boundary. */
+  readonly getContactNames?: (userId: string) => readonly string[];
 }
 
 /**
@@ -55,6 +59,8 @@ export class InputFirewall {
   readonly #rootLogger: Logger;
   readonly #worker: PythonWorker;
   readonly #env: Readonly<Record<string, string>>;
+  readonly #getContactNames: (userId: string) => readonly string[];
+  readonly #vault: VaultRepository;
   /** The Python pipeline accepts one active request; serialize here. */
   #queue: Promise<unknown> = Promise.resolve();
   #starting: Promise<unknown> | null = null;
@@ -64,6 +70,8 @@ export class InputFirewall {
     this.#config = deps.config;
     this.#rootLogger = deps.logger;
     this.#logger = deps.logger.child({ module: 'firewall.service' });
+    this.#getContactNames = deps.getContactNames ?? (() => []);
+    this.#vault = deps.vault;
     this.#env = buildWorkerEnv(deps.config, deps.logLevel);
     this.#worker = new PythonWorker(
       {
@@ -89,16 +97,18 @@ export class InputFirewall {
   }
 
   /**
-   * Run one input through all four stages. BLOCK/SUSPICIOUS are normal results;
+   * Run all four stages, or canonicalization + injection classification when injectionOnly is set.
+   * BLOCK/SUSPICIOUS are normal results;
    * infrastructure failures (worker crash, timeout, protocol) throw FirewallError.
    */
-  run(input: FirewallInput): Promise<FirewallResult> {
+  run(input: FirewallInput, onStage?: (event: FirewallStageEvent) => void,
+    options?: { seedReviewApproved?: boolean; injectionOnly?: boolean }): Promise<FirewallResult> {
     const parsed = InputSchema.safeParse(input);
     if (!parsed.success) {
       return Promise.reject(new FirewallError('INVALID_INPUT', parsed.error.issues.map((i) => i.message).join('; ')));
     }
     const request = { ...parsed.data, promptId: parsed.data.promptId ?? randomUUID() };
-    return this.#enqueue(() => this.#run(request));
+    return this.#enqueue(() => this.#run(request, onStage, options));
   }
 
   /** Drop Stage-2 cross-turn secret history for a user (and optionally one session). */
@@ -130,10 +140,21 @@ export class InputFirewall {
 
   // ---------------------------------------------------------------- internals
 
-  async #run(request: z.infer<typeof InputSchema> & { promptId: string }): Promise<FirewallResult> {
+  async #run(request: z.infer<typeof InputSchema> & { promptId: string },
+    onStage?: (event: FirewallStageEvent) => void, options?: { seedReviewApproved?: boolean; injectionOnly?: boolean }): Promise<FirewallResult> {
     const log = this.#logger.child({ promptId: request.promptId });
     const started = performance.now();
-    log.info({ source: request.source, promptBytes: Buffer.byteLength(request.prompt) }, 'firewall run started');
+    firewallDebug('request', request.promptId, { source: request.source, sessionId: request.sessionId, promptBytes: Buffer.byteLength(request.prompt) });
+    const contactNames = this.#getContactNames(request.userId);
+    // Metadata only: the raw input may hold secrets the firewall is about to block (keys, seed phrases),
+    // so neither it nor contact names or the wallet address are ever logged.
+    log.debug({
+      source: request.source,
+      sessionId: request.sessionId,
+      seedReviewApproved: options?.seedReviewApproved === true,
+      contactCount: contactNames.length,
+      promptBytes: Buffer.byteLength(request.prompt),
+    }, 'firewall run started');
 
     await this.#ensureStarted();
     log.debug('dispatching to python pipeline');
@@ -148,16 +169,38 @@ export class InputFirewall {
           source: request.source,
           user_id: request.userId,
           wallet_address: request.walletAddress ?? null,
+          seed_review_approved: options?.seedReviewApproved === true,
+          injection_only: options?.injectionOnly === true,
+          contact_names: contactNames,
         },
         GuardrailResponse,
         this.#config.requestTimeoutMs,
+        (event) => {
+          firewallDebug(event.stage, request.promptId, { status: event.status, ...event.summary });
+          onStage?.(event);
+        },
       );
     } catch (error) {
+      firewallDebug('failed', request.promptId, { code: error instanceof FirewallError ? error.code : 'FIREWALL_FAILED' });
       log.error({ err: error, durationMs: Math.round(performance.now() - started) }, 'firewall run failed');
       throw error;
     }
 
     const result = toResult(response, Math.round(performance.now() - started));
+    if (focusedConsoleEnabled()) {
+      let mappings: unknown[] = [];
+      let mappingError: string | undefined;
+      if (!result.blocked && result.placeholders.length) {
+        try {
+          mappings = this.#vault.findMappingsByName({ userId: request.userId, sessionId: request.sessionId, source: request.source },
+            result.placeholders.map((item) => item.placeholder)).map((row) => ({ placeholder: row.placeholder_name, category: row.tag, value: row.placeholder_value }));
+        } catch { mappingError = 'Mapping values could not be read'; }
+      }
+      firewallDebug('result', request.promptId, { source: result.source, verdict: result.verdict, risk: result.risk,
+        reason: result.reasonCode, blockingStage: result.blockingStage, injectionScore: result.injectionScore,
+        flags: result.flags, sanitizedPrompt: result.sanitizedPrompt, placeholderCount: result.placeholders.length,
+        mappings, mappingError, durationMs: result.durationMs });
+    }
     const summary = {
       firewallOutput: result,
       placeholderCount: result.placeholders.length,
@@ -178,6 +221,11 @@ export class InputFirewall {
     }
     this.#starting ??= this.#provisionModel()
       .then(() => this.#worker.start())
+      .then((ready) => { firewallDebug('worker ready', undefined, { components: ready.components }); })
+      .catch((error: unknown) => {
+        firewallDebug('worker startup failed', undefined, { code: error instanceof FirewallError ? error.code : 'FIREWALL_STARTUP_FAILED' });
+        throw error;
+      })
       .finally(() => {
         this.#starting = null;
       });
@@ -234,6 +282,7 @@ function toResult(r: GuardrailResponse, durationMs: number): FirewallResult {
     verdict: r.verdict,
     blocked: r.blocked,
     requiresReview: r.requires_review,
+    seedWordCount: r.seed_word_count,
     risk: r.risk,
     flags: r.flags,
     reasonCode: r.reason_code,

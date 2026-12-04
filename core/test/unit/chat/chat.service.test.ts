@@ -30,7 +30,7 @@ function verdict(v: 'ALLOW' | 'SUSPICIOUS' | 'BLOCK', input: FirewallInput, sani
     source: 'USER', status: blocked ? 'BLOCKED' : 'SUCCESS', verdict: v, blocked, requiresReview: v === 'SUSPICIOUS',
     risk: blocked ? 'HIGH' : 'LOW', flags: [], reasonCode: blocked ? 'SECRET_DETECTED' : 'OK', blockReason: blocked ? 'secret' : null,
     blockingStage: blocked ? 'stage2' : null, injectionScore: 0.1, sanitizedPrompt: blocked ? null : sanitized,
-    placeholders: [], durationMs: 3,
+    placeholders: [], seedWordCount: 0, durationMs: 3,
   };
 }
 
@@ -39,7 +39,7 @@ interface Harness {
   runs: RunRegistry;
   firewallCalls: FirewallInput[];
   agentCalls: { text: string; host: ChatHost }[];
-  setFirewall(fn: (input: FirewallInput) => Promise<FirewallResult>): void;
+  setFirewall(fn: (input: FirewallInput, options?: { seedReviewApproved?: boolean }) => Promise<FirewallResult>): void;
   setAgent(fn: (text: string, host: ChatHost, opts: ChatTurnOptions) => Promise<ChatTurn>): void;
   ready: { value: boolean };
   waiting: Set<string>;
@@ -49,7 +49,7 @@ function harness(limits: Partial<ChatLimits> = {}): Harness {
   const runs = new RunRegistry();
   const firewallCalls: FirewallInput[] = [];
   const agentCalls: { text: string; host: ChatHost }[] = [];
-  let firewallFn = async (input: FirewallInput) => verdict('ALLOW', input);
+  let firewallFn: (input: FirewallInput, options?: { seedReviewApproved?: boolean }) => Promise<FirewallResult> = async (input) => verdict('ALLOW', input);
   let agentFn = async (text: string, _host: ChatHost, opts: ChatTurnOptions): Promise<ChatTurn> => {
     opts.onEvent({ type: 'planning' });
     return { status: 'completed', runId: 'run-1', text: `balance of <Placeholder_Public_address1> is 5 ETH (asked: ${text})` };
@@ -80,7 +80,7 @@ function harness(limits: Partial<ChatLimits> = {}): Harness {
   };
   const service = new ChatService({
     runtime,
-    firewall: { run: (input) => (firewallCalls.push(input), firewallFn(input)) },
+    firewall: { run: (input, _onStage, options) => (firewallCalls.push(input), firewallFn(input, options)) },
     firewallReady: () => ready.value,
     runs,
     vault,
@@ -282,4 +282,20 @@ describe('ChatService.history / cancel', () => {
     assert.deepEqual(await h.service.cancel(ALICE, CHAT_A), { cancelled: 'nothing' });
     await assert.rejects(h.service.cancel(BOB, CHAT_A), (e) => code(e) === 'CHAT_NOT_FOUND');
   });
+});
+
+// Compatibility for the current firewall's per-turn BIP-39 word review.
+test('seed review resumes only after the owner approves, without replacing the architecture runtime', async () => {
+  const h = harness();
+  h.setFirewall(async (input, options) => options?.seedReviewApproved
+    ? verdict('ALLOW', input)
+    : { ...verdict('BLOCK', input), reasonCode: 'SEED_WORD_REVIEW_REQUIRED', seedWordCount: 6 });
+  const out: ChatOutbound[] = [];
+  await h.service.send(ALICE, CHAT_A, 'test request', (message) => {
+    out.push(message);
+    if (message.type === 'chat.seed_review') h.service.reviewSeedWords(ALICE, CHAT_A, message.turnId, true);
+  });
+  assert.equal(h.firewallCalls.length, 2);
+  assert.equal(h.agentCalls.length, 1);
+  assert.equal(last(out).type, 'chat.answer');
 });

@@ -8,7 +8,7 @@ from input_guardrails.config.settings import Settings
 from input_guardrails.core.enums import Category
 from input_guardrails.core.interfaces import EntitySpan
 from input_guardrails.core.types import Canonicalized, Request
-from input_guardrails.stages.stage4_entity_replacement import EntityReplacementStage
+from input_guardrails.stages.stage3_entity_replacement import EntityReplacementStage
 
 
 class StaticTestKeyStore:
@@ -21,8 +21,8 @@ class Detector:
         del user_id
         spans = []
         for value, category, normalized in (
-            ('Aryan', Category.CONTACT_NAME, 'Aryan'),
-            ('Bob', Category.CONTACT_NAME, 'Bob'),
+            ('Aryan', Category.PERSON_NAME, 'Aryan'),
+            ('Bob', Category.PERSON_NAME, 'Bob'),
             ('5', Category.NUMBER, '5'),
         ):
             start = text.find(value)
@@ -46,23 +46,23 @@ class SessionPlaceholderFlowTests(unittest.TestCase):
         return self.stage.run(request, canonical).sanitized_text
 
     def test_follow_up_prompt_continues_session_counters(self):
-        self.assertEqual(self.run_stage('p1', 'Send to Aryan'), 'Send to <Placeholder_Contact_name1>')
+        self.assertEqual(self.run_stage('p1', 'Send to Aryan'), 'Send to <Placeholder_PersonName1>')
         self.assertEqual(self.run_stage('p2', '5 ETH'), '<Placeholder_Number1> ETH')
-        self.assertEqual(self.run_stage('p3', 'Send to Bob'), 'Send to <Placeholder_Contact_name2>')
+        self.assertEqual(self.run_stage('p3', 'Send to Bob'), 'Send to <Placeholder_PersonName2>')
 
     def test_repeated_value_gets_a_new_placeholder_in_a_later_prompt(self):
-        self.assertEqual(self.run_stage('p1', 'Send to Aryan'), 'Send to <Placeholder_Contact_name1>')
-        self.assertEqual(self.run_stage('p2', 'Send to Aryan'), 'Send to <Placeholder_Contact_name2>')
+        self.assertEqual(self.run_stage('p1', 'Send to Aryan'), 'Send to <Placeholder_PersonName1>')
+        self.assertEqual(self.run_stage('p2', 'Send to Aryan'), 'Send to <Placeholder_PersonName2>')
 
     def test_retrying_the_same_prompt_allocates_a_new_placeholder(self):
-        self.assertEqual(self.run_stage('p1', 'Send to Aryan'), 'Send to <Placeholder_Contact_name1>')
-        self.assertEqual(self.run_stage('p1', 'Send to Aryan'), 'Send to <Placeholder_Contact_name2>')
+        self.assertEqual(self.run_stage('p1', 'Send to Aryan'), 'Send to <Placeholder_PersonName1>')
+        self.assertEqual(self.run_stage('p1', 'Send to Aryan'), 'Send to <Placeholder_PersonName2>')
 
     def test_new_session_restarts_counters(self):
-        self.assertEqual(self.run_stage('p1', 'Send to Aryan'), 'Send to <Placeholder_Contact_name1>')
+        self.assertEqual(self.run_stage('p1', 'Send to Aryan'), 'Send to <Placeholder_PersonName1>')
         self.assertEqual(
             self.run_stage('p2', 'Send to Bob', session='session-b'),
-            'Send to <Placeholder_Contact_name1>',
+            'Send to <Placeholder_PersonName1>',
         )
 
 

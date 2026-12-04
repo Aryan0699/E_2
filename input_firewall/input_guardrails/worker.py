@@ -5,8 +5,8 @@ stdout carries only protocol messages (see ``input_guardrails.ipc.channel``);
 everything else, including third-party library output, is redirected to stderr
 as structured JSON log lines.
 
-The worker never opens the SQLCipher vault. Stage 4 prepares classifier views
-without storage, then commits accepted mappings through ``IpcVault``.
+The worker never opens the SQLCipher vault. Stage 3 prepares classifier views
+without storage; accepted mappings are committed through ``IpcVault`` after Stage 4.
 """
 from dataclasses import dataclass
 import json
@@ -18,6 +18,7 @@ from time import monotonic, time
 
 from input_guardrails.adapters.storage.ipc_vault import IpcVault
 from input_guardrails.config.settings import Settings
+from input_guardrails.config.thresholds import THRESHOLDS
 from input_guardrails.core.exceptions import GuardrailError
 from input_guardrails.ipc.channel import PROTOCOL_VERSION, ChannelClosed, StdioChannel
 
@@ -96,19 +97,36 @@ def _log(level: int, msg: str, **fields) -> None:
     logger.log(level, msg, extra={'fields': fields})
 
 
-def _instrument_stages(pipeline) -> None:
+def _instrument_stages(pipeline, channel=None) -> None:
     """Log timing and safe metadata for preparation, classification, and commit."""
+    focused = os.environ.get('CONSOLE_LOG_MODE') in ('debug', 'firewall')
+    ner_views = []
+    detector = pipeline.stage3.detector
+    if focused and callable(getattr(detector, 'detect_with_raw', None)):
+        original_detect = detector.detect_with_raw
+
+        def detect_with_scores(*args, **kwargs):
+            accepted, raw = original_detect(*args, **kwargs)
+            ner_views.append({
+                'view': len(ner_views),
+                'scores': [{'start': r.start, 'end': r.end, 'label': r.label, 'score': r.score} for r in raw],
+                'accepted': [{'start': r.start, 'end': r.end, 'category': r.category.value} for r in accepted],
+            })
+            return accepted, raw
+
+        detector.detect_with_raw = detect_with_scores
     summaries = (
         ('stage1', 'run', 'STAGE_1_CANONICALIZATION', lambda r: {
             'flags': sorted(r.flags), 'decoded_segments': len(r.decoded_segments)}),
         ('stage2', 'run', 'STAGE_2_SECRET_DETECTION', lambda r: {
-            'secret_detected': r.detected, 'stop': r.stop, 'reason_code': r.reason_code}),
-        ('stage4', 'prepare', 'STAGE_4_ENTITY_PREPARATION', lambda r: {
+            'secret_detected': r.detected, 'stop': r.stop, 'reason_code': r.reason_code,
+            'seed_word_count': r.seed_word_count}),
+        ('stage3', 'prepare', 'STAGE_3_ENTITY_PREPARATION', lambda r: {
             'entity_tags': sorted(r.entity_counts), 'entity_counts': r.entity_counts,
             'vault_committed': False}),
-        ('stage3', 'run', 'STAGE_3_INJECTION_DETECTION', lambda r: {
+        ('stage4', 'run', 'STAGE_4_PROMPT_INJECTION', lambda r: {
             'verdict': r.verdict.value, 'injection_score': r.score}),
-        ('stage4', 'commit', 'STAGE_4_VAULT_COMMIT', lambda r: {
+        ('stage3', 'commit', 'VAULT_COMMIT', lambda r: {
             'placeholder_count': len(r.mappings), 'flags': sorted(r.flags),
             'vault_committed': True}),
     )
@@ -118,20 +136,44 @@ def _instrument_stages(pipeline) -> None:
 
         def run(*args, _original=original, _label=label, _summarize=summarize, **kwargs):
             started = monotonic()
+            if _label == 'STAGE_3_ENTITY_PREPARATION':
+                ner_views.clear()
             _log(logging.DEBUG, 'stage started', stage=_label)
+            request_id = getattr(pipeline, '_trace_request_id', None)
+            if channel is not None and request_id is not None:
+                channel.emit('stage.progress', {'request_id': request_id, 'stage': _label, 'status': 'running', 'summary': {}})
             try:
                 result = _original(*args, **kwargs)
             except GuardrailError as exc:
                 _log(logging.WARNING, 'stage failed', stage=_label, reason_code=exc.code,
                      duration_ms=round((monotonic() - started) * 1000, 3))
+                if channel is not None and request_id is not None:
+                    channel.emit('stage.progress', {'request_id': request_id, 'stage': _label, 'status': 'failed', 'summary': {'reason_code': exc.code}})
                 raise
             except Exception as exc:
                 _log(logging.ERROR, 'stage crashed', stage=_label,
                      error_type=type(exc).__name__,
                      duration_ms=round((monotonic() - started) * 1000, 3))
+                if channel is not None and request_id is not None:
+                    channel.emit('stage.progress', {'request_id': request_id, 'stage': _label, 'status': 'failed', 'summary': {'reason_code': 'STAGE_FAILED'}})
                 raise
+            summary = _summarize(result)
+            if focused:
+                summary['duration_ms'] = round((monotonic() - started) * 1000, 3)
+                if _label == 'STAGE_3_ENTITY_PREPARATION':
+                    summary.update({'ner_backend': pipeline.settings.ner_backend,
+                                    'threshold': pipeline.settings.person_threshold,
+                                    'ambiguous_name_threshold': pipeline.settings.ambiguous_person_threshold,
+                                    'ner_views': list(ner_views), 'rule_based_scores': 'not applicable'})
+                if _label == 'STAGE_4_PROMPT_INJECTION':
+                    source = args[1] if len(args) > 1 else kwargs.get('source')
+                    suspicious, block = THRESHOLDS[source]
+                    summary.update({'source': source.value, 'suspicious_threshold': suspicious,
+                                    'block_threshold': block, 'blocking_enabled': block < 1.0})
             _log(logging.INFO, 'stage completed', stage=_label,
-                 duration_ms=round((monotonic() - started) * 1000, 3), **_summarize(result))
+                 **{'duration_ms': round((monotonic() - started) * 1000, 3), **summary})
+            if channel is not None and request_id is not None:
+                channel.emit('stage.progress', {'request_id': request_id, 'stage': _label, 'status': 'success', 'summary': summary})
             return result
 
         setattr(stage, method, run)
@@ -170,6 +212,10 @@ def _build_pipeline(settings: Settings, worker: WorkerSettings, channel: StdioCh
     try:
         classifier = step('injection_classifier', lambda: PromptGuardClassifier(settings))
         detector = step('entity_detector', lambda: PresidioDetector(settings))
+        from input_guardrails.adapters.entity_detector.ner_backends import fingerprint
+        ner_info = fingerprint(detector.backend, settings)
+        components['entity_detector'].update(ner_info)
+        _log(logging.INFO, 'ner model loaded', **ner_info)
         audit = step('audit_logger', lambda: AuditLogger(settings))
         vault = step('vault', lambda: IpcVault(
             channel, timeout_seconds=worker.vault_rpc_timeout_seconds))
@@ -195,15 +241,15 @@ def _build_pipeline(settings: Settings, worker: WorkerSettings, channel: StdioCh
             _log(logging.INFO, 'injection model loaded', model_version=classifier.version,
                  duration_ms=round((monotonic() - started) * 1000, 3))
         except GuardrailError as exc:
-            # Not fatal: Stage 3 fails closed (BLOCK) on every request until fixed.
+            # Not fatal: Stage 4 fails closed (BLOCK) on every request until fixed.
             components['injection_classifier'] = {
                 'status': 'unavailable', 'reason_code': exc.code}
-            _log(logging.ERROR, 'injection model unavailable; stage 3 will block every request',
+            _log(logging.ERROR, 'injection model unavailable; stage 4 will block every request',
                  reason_code=exc.code)
     else:
         components['injection_classifier'] = {'status': 'lazy'}
 
-    _instrument_stages(pipeline)
+    _instrument_stages(pipeline, channel)
     return pipeline, components
 
 
@@ -223,14 +269,21 @@ def _handle(pipeline, components: dict, message: dict) -> tuple[dict | None, str
         started = monotonic()
         _log(logging.INFO, 'process started', prompt_id=params.get('prompt_id'),
              source=params.get('source'))
-        response = pipeline.process(
-            prompt_id=params.get('prompt_id'),
-            session_id=params.get('session_id'),
-            prompt=params.get('prompt'),
-            source=params.get('source'),
-            user_id=params.get('user_id'),
-            wallet_address=params.get('wallet_address'),
-        )
+        pipeline._trace_request_id = message.get('id')
+        try:
+            response = pipeline.process(
+                prompt_id=params.get('prompt_id'),
+                session_id=params.get('session_id'),
+                prompt=params.get('prompt'),
+                source=params.get('source'),
+                user_id=params.get('user_id'),
+                wallet_address=params.get('wallet_address'),
+                seed_review_approved=params.get('seed_review_approved') is True,
+                injection_only=params.get('injection_only') is True,
+                contact_names=params.get('contact_names', []),
+            )
+        finally:
+            pipeline._trace_request_id = None
         _log(logging.INFO, 'process finished', prompt_id=response.prompt_id,
              trace_id=response.trace_id, verdict=response.verdict,
              reason_code=response.reason_code, blocking_stage=response.blocking_stage,

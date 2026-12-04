@@ -36,17 +36,17 @@ class SessionScopedVaultTests(unittest.TestCase):
         self.addCleanup(vault.close)
         return vault
 
-    def test_encrypted_v7_schema_indexes_and_permissions(self):
+    def test_encrypted_v10_schema_indexes_and_permissions(self):
         vault = self.vault()
         diagnostic = vault.diagnostics()
         self.assertEqual(diagnostic['tables'], sorted(TABLES))
-        self.assertEqual(diagnostic['schema_version'], 7)
+        self.assertEqual(diagnostic['schema_version'], 10)
         self.assertTrue(diagnostic['cipher_version'])
         self.assertEqual(diagnostic['cipher_integrity_errors'], 0)
         self.assertEqual(diagnostic['database_mode'], '0o600')
         self.assertEqual(diagnostic['directory_mode'], '0o700')
         self.assertEqual([row[1] for row in vault._connection.execute('PRAGMA table_info(placeholders)')],
-                         ['user_id', 'session_id', 'wallet_address', 'placeholder', 'value'])
+                         ['user_id', 'session_id', 'wallet_address', 'source', 'placeholder', 'value'])
         plans = vault._connection.execute(
             '''EXPLAIN QUERY PLAN SELECT value FROM placeholders
                WHERE user_id=? AND session_id=? AND placeholder=?''',
@@ -78,8 +78,8 @@ class SessionScopedVaultTests(unittest.TestCase):
         vault = self.vault()
         first = identity(Category.CONTACT_NAME, 'Aryan', prompt='p1')
         retry = identity(Category.CONTACT_NAME, 'Aryan', prompt='p1')
-        self.assertEqual(vault.resolve([first])[first].placeholder_name, '<Placeholder_Contact_name1>')
-        self.assertEqual(vault.resolve([retry])[retry].placeholder_name, '<Placeholder_Contact_name2>')
+        self.assertEqual(vault.resolve([first])[first].placeholder_name, '<Placeholder_ContactName1>')
+        self.assertEqual(vault.resolve([retry])[retry].placeholder_name, '<Placeholder_ContactName2>')
 
     def test_wallet_address_is_stored_with_placeholder_and_value(self):
         vault = self.vault()
@@ -111,10 +111,10 @@ class SessionScopedVaultTests(unittest.TestCase):
         db.execute('PRAGMA user_version=5')
         vault.close()
         migrated = self.vault()
-        self.assertEqual(migrated.diagnostics()['schema_version'], 7)
+        self.assertEqual(migrated.diagnostics()['schema_version'], 10)
         self.assertEqual(migrated._connection.execute(
-            'SELECT wallet_address, placeholder, value FROM placeholders'
-        ).fetchone(), ('', '<Placeholder_Number1>', '10.0'))
+            'SELECT wallet_address, source, placeholder, value FROM placeholders'
+        ).fetchone(), (None, 'USER', '<Placeholder_Number1>', '10.0'))
 
     def test_user_session_source_and_category_are_isolated(self):
         vault = self.vault()

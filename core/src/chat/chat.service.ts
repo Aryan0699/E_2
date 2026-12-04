@@ -6,6 +6,7 @@
 // the payload. Raw user text goes only to the firewall; the agent sees `sanitizedPrompt`.
 
 import { randomUUID } from 'node:crypto';
+import type { FirewallStageEvent } from '../firewall/types.js';
 import type { FirewallInput, FirewallResult } from '../firewall/index.js';
 import { HttpError, toErrorResponse } from '../http/errors.js';
 import type { RunRegistry, FinalRunStatus } from '../http/services/cancel_prompt.registry.js';
@@ -19,6 +20,7 @@ import type { ChatSummaryRow } from './chat-sessions.js';
 export type ChatOutbound =
   | { readonly type: 'chat.accepted'; readonly turnId: string }
   | { readonly type: 'chat.status'; readonly turnId: string; readonly event: ChatEvent | { readonly type: 'firewall' } }
+  | { readonly type: 'chat.seed_review'; readonly turnId: string; readonly seedWordCount: number }
   | { readonly type: 'chat.warning'; readonly turnId: string; readonly code: 'INPUT_SUSPICIOUS'; readonly message: string }
   | { readonly type: 'chat.blocked'; readonly turnId: string; readonly reasonCode: string; readonly message: string }
   | {
@@ -59,7 +61,7 @@ const TITLE_CHARS = 60;
 
 export interface ChatServiceDeps {
   readonly runtime: ChatAgentRuntime;
-  readonly firewall: { run(input: FirewallInput): Promise<FirewallResult> };
+  readonly firewall: { run(input: FirewallInput, onStage?: (event: FirewallStageEvent) => void, options?: { seedReviewApproved?: boolean; injectionOnly?: boolean }): Promise<FirewallResult> };
   /** True once the firewall worker has started; until then turns fail fast with 503. */
   readonly firewallReady: () => boolean;
   readonly runs: RunRegistry;
@@ -116,10 +118,38 @@ export class ChatService {
   readonly #d: ChatServiceDeps;
   readonly #log: Logger;
   #pendingFirewall = 0;
+  readonly #seedReviews = new Map<string, { userId: string; chatSessionId: string; resolve: (decision: 'approved' | 'denied') => void }>();
 
   constructor(deps: ChatServiceDeps) {
     this.#d = deps;
     this.#log = deps.logger.child({ module: 'chat' });
+  }
+
+  reviewSeedWords(userId: string, chatSessionId: string, turnId: string, approved: boolean): void {
+    const review = this.#seedReviews.get(turnId);
+    if (!review || review.userId !== userId || review.chatSessionId !== chatSessionId) {
+      throw new HttpError(404, 'SEED_REVIEW_NOT_FOUND', 'This confirmation is no longer available');
+    }
+    this.#seedReviews.delete(turnId);
+    review.resolve(approved ? 'approved' : 'denied');
+  }
+
+  #waitForSeedReview(userId: string, chatSessionId: string, turnId: string,
+    seedWordCount: number, signal: AbortSignal, emit: (msg: ChatOutbound) => void): Promise<'approved' | 'denied' | 'cancelled' | 'timed_out'> {
+    return new Promise((resolve) => {
+      const finish = (decision: 'approved' | 'denied' | 'cancelled' | 'timed_out') => {
+        clearTimeout(timer);
+        signal.removeEventListener('abort', abort);
+        this.#seedReviews.delete(turnId);
+        resolve(decision);
+      };
+      const abort = () => finish('cancelled');
+      const timer = setTimeout(() => finish('timed_out'), 60_000);
+      this.#seedReviews.set(turnId, { userId, chatSessionId, resolve: finish });
+      signal.addEventListener('abort', abort, { once: true });
+      emit({ type: 'chat.seed_review', turnId, seedWordCount });
+      if (signal.aborted) finish('cancelled');
+    });
   }
 
   createChat(userId: string): string {
@@ -180,6 +210,21 @@ export class ChatService {
         this.#pendingFirewall -= 1;
       }
       log.info({ verdict: check.verdict, traceId: check.traceId, reasonCode: check.reasonCode, ms: check.durationMs }, 'firewall verdict');
+
+      if (check.reasonCode === 'SEED_WORD_REVIEW_REQUIRED') {
+        const decision = await this.#waitForSeedReview(userId, chatSessionId, turnId, check.seedWordCount, signal, emit);
+        if (signal.aborted) { final = this.#emitAborted(emit, turnId, null, timeout.aborted); return; }
+        if (decision !== 'approved') {
+          emit({ type: 'chat.blocked', turnId, reasonCode: 'SEED_WORD_REVIEW_DENIED',
+            message: decision === 'denied' ? 'Request denied by user due to more number of seed words detected.' : 'Seed word review timed out. Please send the request again.' });
+          final = 'completed'; return;
+        }
+        this.#pendingFirewall += 1;
+        try { check = await this.#d.firewall.run({ userId, sessionId: chatSessionId,
+          ...(walletAddress ? { walletAddress } : {}), prompt: text, source: 'USER', promptId: turnId },
+          undefined, { seedReviewApproved: true }); }
+        finally { this.#pendingFirewall -= 1; }
+      }
 
       // The firewall can't be interrupted; honour a stop that arrived while it ran.
       if (signal.aborted) {

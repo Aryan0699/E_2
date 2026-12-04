@@ -4,8 +4,8 @@ A local input-security pipeline with four checks and a deferred vault commit:
 
 1. Unicode canonicalization and bounded decoding;
 2. deterministic secret detection;
-3. Presidio/entity detection and temporary masking without storage;
-4. local Llama Prompt Guard 2 classification of the masked visible and decoded views.
+3. Gravitee BERT/entity detection and temporary masking without storage;
+4. local Horizon classification of the masked visible and decoded views.
 
 Only ALLOW and SUSPICIOUS results commit indexed placeholders to the encrypted vault.
 
@@ -15,8 +15,10 @@ installed resolve tool may consume the pipeline's vault through its store interf
 
 Documentation:
 
-- [`IMPLEMENTATION_AND_TESTING_GUIDE.md`](IMPLEMENTATION_AND_TESTING_GUIDE.md) — full
-  implementation flow and test reproduction;
+- [`../docs/spec/firewall.md`](../docs/spec/firewall.md) — code-level reference, known issues, test inventory and the measured compute budget;
+- [`../docs/spec/attachments-and-document-extraction.md`](../docs/spec/attachments-and-document-extraction.md) — how attachment and web text reaches the firewall as `EXTERNAL`;
+- [`INPUT_FIREWALL_GUIDE.md`](INPUT_FIREWALL_GUIDE.md) — current stages, checks, limits and code map;
+- [`eval/RUNBOOK.md`](eval/RUNBOOK.md) — evaluation reproduction;
 - [`INPUT_PIPELINE_SPEC.md`](INPUT_PIPELINE_SPEC.md) — normative requirements;
 - [`ARCHITECTURE_TECH_STACK_AND_STORAGE.md`](ARCHITECTURE_TECH_STACK_AND_STORAGE.md) —
   short architecture, technology, and storage reference.
@@ -34,19 +36,16 @@ python3 -m venv .venv
 ```
 
 Run these commands from `input_firewall/`. Install CPU-only PyTorch first: it is
-required by Prompt Guard 2 but is intentionally absent from `requirements.txt`, because a
+required by the model runtime but is intentionally absent from `requirements.txt`, because a
 generic PyTorch requirement can download CUDA-related packages. Installing only
 `requirements.txt` or running only `pip install -e .` does not install PyTorch and
 is not a complete firewall setup. The project uses `requirements.txt` through
 `pyproject.toml` for its remaining dependencies, including the pinned spaCy
 `en_core_web_sm` wheel.
 
-The Llama Prompt Guard 2 86M checkpoint is not a Python package. Accept access to
-the gated [Meta model](https://huggingface.co/meta-llama/Llama-Prompt-Guard-2-86M)
-and run `hf auth login` or provide `HF_TOKEN` before downloading. It is installed
-to `input_guardrails/data/models/llama-prompt-guard-2-86m/` with a SHA-256
-manifest. When started through `core`, a missing checkpoint is downloaded
-automatically. Set `FIREWALL_MODEL_REVISION` to pin a known commit if needed.
+The configured Horizon injection checkpoint and Gravitee BERT entity checkpoint
+are stored under `input_guardrails/data/models/`. The application uses the model
+paths and NER backend configured in its environment; see `.env.example`.
 
 The vault requires an approved, unlocked OS credential backend: Linux Secret Service,
 macOS Keychain, or Windows Credential Vault. There is no plaintext key fallback.
@@ -93,7 +92,7 @@ Things to take care of:
 
 ## Public API
 
-The caller supplies five fields:
+The caller supplies five required fields (plus optional `wallet_address`, `seed_review_approved` and `contact_names`):
 
 ```python
 from input_guardrails import create_guardrail
@@ -109,6 +108,8 @@ def main():
             source="USER",
             user_id="user-789",
             wallet_address="0x1111111111111111111111111111111111111111",
+            # seed_review_approved=True only after the user confirmed a seed-word review
+            # contact_names=["alice"]   # the signed-in user's phonebook names
         )
         print(result.to_dict())
         guardrail.clear_user_context("user-789", "session-456")
@@ -124,7 +125,7 @@ The prompt cannot change its own source.
 For a future core wrapper, `result.sanitized_prompt` is the only prompt text that may
 be considered for the main LLM. Forward it only when `blocked` is false. An ALLOW
 result is ready for the next application policy check; a SUSPICIOUS result still has
-sanitized text but must remain held for review while `requires_review` is true. Never
+sanitized text and `requires_review` is true; the current core only shows a warning and continues, so any real review gate must be added by the caller. Never
 fall back to the original prompt when sanitized output is absent.
 
 ## Core integration and database ownership
@@ -146,27 +147,14 @@ user input
   -> ALLOW: pass sanitized_prompt to the next core policy/LLM boundary
 ```
 
-## Standalone resolver connection
+## Phonebook resolution
 
-Install the standalone `session-resolve-tool` package beside Input Guardrails. The
-encrypted vault already implements its store interface, so the host can pass the same
-vault object directly without copying sensitive mappings into another database:
-
-```python
-from resolve_tool import ResolveContext, ResolveTool
-
-resolver = ResolveTool(guardrail.vault, providers=trusted_providers)
-resolved = resolver.call(
-    {
-        "prompt": "Send <Placeholder_Number1> ETH to <Placeholder_Contact_name1>",
-        "other_info": None,
-    },
-    context=ResolveContext.validate(user_id, session_id, "USER"),
-)
-```
-
-The resolver package owns resolution behavior. Input Guardrails only produces
-session-scoped mappings and provides encrypted store operations.
+Phonebook and placeholder resolution is implemented in the TypeScript core over the
+same vault. The Python `SQLiteVault` exposes only `resolve()`, `diagnostics()` and
+`close()`; the separately packaged `session-resolve-tool` and its `ResolveStore`
+interface that older versions of this README described are not part of this
+repository and are not implemented by this code. Input Guardrails only produces
+session-scoped mappings.
 
 ## Processing behavior
 
@@ -178,21 +166,62 @@ hexadecimal text, URL encoding, HTML entities, and hidden Unicode.
 
 ### Stage 2 — secret detection
 
-Scans canonical and decoded views for valid BIP39 phrases, contextual recovery text,
-API/JWT/password credentials, keystore JSON, and private or ambiguous 64-hex values.
-A detected secret blocks immediately. USER history is scoped by `(user_id,
+Scans canonical and decoded views for BIP-39 word runs, contextual recovery text,
+passwords, API and session credentials, keystore JSON, and private-key formats.
+A complete 64-hex candidate is first converted to an address locally with `eth_keys`.
+If it matches the authenticated connected wallet, Stage 2 blocks even when the text
+calls it a transaction hash. Nonmatches follow the existing nearby private-key and
+transaction-hash word rule. Neither the candidate nor derived address is logged.
+Twelve consecutive BIP-39 words after scan normalization block, even when a user
+previously confirmed the prompt. For a USER prompt with 12 or more dispersed BIP-39
+words, the core requests confirmation and retries the same prompt with
+`seed_review_approved=True`. Approval does not skip secret scanning. EXTERNAL text
+has no confirmation path. Ordinary wallet English contains many BIP-39 words, so
+the dispersed-word review may also appear on harmless messages. USER history is scoped by `(user_id,
 session_id)` and retained only in bounded process RAM; EXTERNAL text never enters it.
+After scanning the original text for secrets, Stage 2 also finds whole contact names
+from the signed-in user's phonebook. It passes those matches to Stage 3 in memory.
 
-### Stage 3 — injection classification
+### Stage 3 — entity preparation
 
-The verified local Llama Prompt Guard 2 model classifies temporarily masked visible
-and decoded views after entity detection. It uses overlapping token windows and
-the maximum MALICIOUS probability.
+Entity detection merges Stage 2 phonebook matches with its own matches and prepares
+category markers for the classifier without writing to the vault. A saved phonebook
+name becomes `<Placeholder_ContactNameN>` (`contact_name`); a person name detected only
+by Gravitee becomes `<Placeholder_PersonNameN>` (`person_name`). Each category has its own
+session counter. Repeated values within a prompt share one placeholder.
+
+```mermaid
+flowchart TD
+  A[Authenticated user input] --> B[Stage 1: canonicalize]
+  B --> C[Stage 2: scan original text for secrets]
+  C -->|secret or seed review required| X[Stop before vault write]
+  C -->|safe| D[Match names in user's phonebook]
+  D --> E[Stage 3: merge phonebook matches and Presidio entities]
+  E --> F[Temporary category masks for Stage 4 classifier]
+  F -->|BLOCK| X
+  F -->|ALLOW or SUSPICIOUS| G[Atomic vault commit]
+  G --> H[contact_name: Placeholder_ContactName counter]
+  G --> I[person_name: Placeholder_PersonName counter]
+  H --> J[Sanitized prompt to agent]
+  I --> J
+  J --> K{Recipient reference?}
+  K -->|contact_name| L[Resolve using phonebook]
+  K -->|person_name| M[Ask user for ENS name or wallet address]
+```
+
+Older `<Placeholder_NameN>` and `<Placeholder_Contact_nameN>` values remain readable
+as legacy contact references. They cannot be reliably reclassified retroactively.
+
+### Stage 4 — prompt injection classification
+
+The verified local Horizon model classifies temporarily masked visible
+and decoded views after entity detection. It uses overlapping token windows (510 content tokens, 64 overlap, at most 64 windows per request) and
+the maximum MALICIOUS probability. Input is never truncated: text that needs more than 64 windows is blocked (`MODEL_WINDOW_LIMIT`).
 
 | Source | SUSPICIOUS | BLOCK |
 |---|---:|---:|
-| USER | `>= 0.50` | `>= 0.70` |
-| EXTERNAL | `>= 0.30` | `>= 0.50` |
+| USER | `>= 0.9963` | `>= 0.9996` |
+| EXTERNAL | `>= 0.8932` | `>= 0.965` |
 
 The `INPUT_GUARDRAILS_INJECTION_THRESHOLD` environment override sets both warning
 and block thresholds for both sources; leave it unset to use the table above.
@@ -201,21 +230,23 @@ write. SUSPICIOUS deliberately
 continues to the vault commit, returns sanitized text, persists mappings, and sets
 `requires_review=True` for later application logic.
 
-### Stage 4 — entity replacement
+### Vault commit — entity replacement
 
-Entity detection runs before Stage 3 and substitutes category markers such as
+Entity detection runs in Stage 3, before Stage 4, and substitutes category markers such as
 `<TRANSACTION_HASH>` in classifier-only views. It does not allocate placeholder
 numbers or write to the vault. Accepted prompts then commit the actual indexed
 placeholders atomically. The audit and worker logs record the score, reason code,
 detected tag counts, and number of committed mappings without raw values.
 
-Recognizes seven categories:
+Recognizes nine categories:
 
 - Ethereum names;
 - contact names;
+- detected person names (unverified);
 - phone numbers;
 - email IDs;
 - public Ethereum addresses;
+- unclassified 40-hex values with an invalid mixed-case checksum;
 - transaction hashes;
 - generic numbers, including monetary amounts.
 
@@ -233,9 +264,9 @@ Send <Placeholder_Number1> ETH to <Placeholder_Eth_name1> and <Placeholder_Numbe
 
 Another `prompt_id` continues the session counter. A new `(user_id, session_id)`
 scope starts each category at 1. Retries allocate new names because prompt IDs are
-not stored in the five-column mapping table.
+not stored in the six-column mapping table.
 
-## Encrypted vault v7
+## Encrypted vault v10
 
 Default database: `input_guardrails/data/vault_v2.db`.
 
@@ -245,13 +276,23 @@ The SQLCipher database has two tables:
 - `session_placeholder_counters`: next number per user, session, and category;
 
 The `placeholders` table has exactly `user_id`, `session_id`, `wallet_address`,
-`placeholder`, and `value`. Authenticated USER rows store the lowercase wallet
+`source`, `placeholder`, and `value`. Authenticated USER rows store the lowercase wallet
 address; EXTERNAL rows use NULL. Pre-v6 USER rows migrate with an empty wallet
 address because the old schema did not record it. Names are unique per user and
 session, and allocation and insertion are atomic across concurrent connections.
 Phonebook resolution also saves `<Placeholder_Public_addressN>` in `placeholders`
 using the same session counter. Version 6 vaults migrate old `<ResolvedN>` rows
 into `placeholders` before `tool_resolutions` is removed.
+Version 8 vaults migrate their counter table to add `person_name`; existing
+contact mappings and counter values are preserved.
+Version 9 vaults migrate their counter table to add `unclassified_value`.
+
+Stage 3 accepts a complete 40-hex value with no prefix, `0x`, or `0X`.
+Lowercase and uppercase bodies are valid unchecksummed addresses; mixed-case
+bodies must pass EIP-55. Valid addresses become lowercase `0x` values stored
+under `<Placeholder_Public_addressN>`. Invalid mixed-case values keep their
+original text in the encrypted vault under `<Placeholder_Unclassified_ValueN>`.
+The reference gate refuses unclassified values as transaction addresses.
 
 Unambiguous v5 vaults migrate atomically. A v5 vault with the same placeholder name
 assigned to different USER and EXTERNAL values cannot fit this schema and fails
@@ -283,32 +324,36 @@ entity values, spans, credentials, or encryption keys.
 - safetensors 0.8.0.
 
 Model artifacts are pinned by SHA-256 manifest. Runtime loading verifies weights,
-the two-class label mapping, and the DeBERTa v2 configuration before the worker
+the two-class label mapping, and the supported ModernBERT configuration before the worker
 reports ready.
+
+## Compute budget (summary)
+
+The saved 4 December evaluation measured the Horizon/Gravitee pair on the reference CPU. These solo Python-class measurements exclude Core, network, LLM and wallet time. Method, tables, memory and reproduction command are in
+[`../docs/spec/firewall.md`](../docs/spec/firewall.md) section 10.
+
+| Item | Measured |
+|---|---|
+| Model on disk | Horizon about 1.2 GB (`model.safetensors` 1.15 GiB); BERT-small-PII 110 MB |
+| Resident memory | 1,974 MB peak (evaluation process with both models, `eval/result_final/runs/final_bert_horizon/env.json`) |
+| Cold start | model load 9.88 s (BERT 3.21 s, Horizon 6.67 s) |
+| Latency, typed prompt < 1 KB | 62.6 ms p50, 107.2 ms p95 |
+| Latency, EXTERNAL 1–4 KB / 4–12 KB / over 12 KB | 620.6 ms / 1,976.5 ms / 8,923.6 ms median in the solo benchmark |
+| Concurrency | one worker, one request at a time; the core also runs a second worker inside the MCP process |
+| Limits | 64 KiB input, 64 model windows, timeouts: model load 180 s, inference 90 s, request 120 s (Python), RPC 150 s (core) |
 
 ## Tests
 
-Run all implemented tests:
+Run all implemented tests (the venv has no `pytest`; the suite uses `unittest`):
 
 ```bash
 .venv/bin/python -m unittest discover -s input_guardrails/tests -t . -v
 ```
 
-Current implemented result: **18 passed**. This includes two end-to-end tests with the
-real Prompt Guard 2 model, real Presidio detector, and real SQLCipher.
-
-Run the supplied 71-case suite:
-
-```bash
-.venv/bin/python tools/run_smoke.py \
-  --dataset /absolute/path/to/smoke_cases.jsonl \
-  --output smoke_reports/pipeline_v2
-```
-
-Latest v2 result: **33 PASS, 1 FAIL, 37 REVIEW, 0 SKIP, 0 ERROR**. The remaining FAIL
-is the previously known narrative-prefixed cross-turn BIP39 assembly gap. Several
-REVIEW rows are legacy TTL, cross-prompt reuse, identity/card, or preserve-amount
-oracles that intentionally do not match the new v2 contract.
+Observed 1 December 2026: **50 tests, all passed** in about 19 s (22 pipeline-order/contract tests, 9 entity tests, 8 vault tests, 4 session-counter tests, 4 model runtime tests, 3 real-model end-to-end tests). They check contracts and ordering, not classifier accuracy. Stage 1 and Stage 2 have no dedicated unit tests. Earlier versions of this file quoted "18 passed" and a 71-case smoke run; `tools/run_smoke.py` is not in the repository, so that run cannot be reproduced here.
 
 An ALLOW result is not authorization for a wallet, transaction, tool, or other
 downstream action.
+
+See [`../docs/spec/firewall.md`](../docs/spec/firewall.md) section 9 for the known issues
+(for example: the seed-word review can count ordinary wallet words).

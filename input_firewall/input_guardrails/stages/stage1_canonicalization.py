@@ -1,6 +1,7 @@
 """Bounded scan-only decoding; offsets refer to clean_text, never raw input."""
 import base64
 import html
+import json
 import re
 import unicodedata
 from urllib.parse import unquote_to_bytes
@@ -26,6 +27,44 @@ def unicode_payload(text: str) -> str:
         elif 0xE0100 <= n <= 0xE01EF:
             data.append(n - 0xE0100 + 16)
     return data.decode('utf-8', errors='strict')
+
+
+JSON_ESCAPES = {'n': '\n', 't': '\t', 'r': '\r', 'b': ' ', 'f': ' ', '"': '"', '\\': '\\', '/': '/'}
+
+
+def json_scan_view(text: str) -> str:
+    """Same-length view of a JSON document with string escapes undone.
+
+    Attachments reach the firewall as JSON.stringify output, so a line break inside
+    page text is the two characters '\\n'. Without this view, a seed phrase on its
+    own line reads as 'npalm ...' and a name after a line break as 'nRahul'. Each
+    escape is replaced by text of the same length, so every offset found in this
+    view is valid in the original and masking still edits the original JSON.
+    """
+    if not text.lstrip().startswith(('{', '[')) or '\\' not in text:
+        return text
+    try:
+        json.loads(text)
+    except (ValueError, RecursionError):
+        return text
+
+    def undo(match: re.Match) -> str:
+        if match.group(1) is None:
+            return ' ' + JSON_ESCAPES[match.group(2)]
+        char = chr(int(match.group(1), 16))
+        ok = char.isprintable() and not hidden(char) and not 0xD800 <= ord(char) <= 0xDFFF
+        return (char if ok else ' ') + ' ' * 5
+    return re.sub(r'\\(?:u([0-9a-fA-F]{4})|(["\\/bfnrt]))', undo, text)
+
+
+def looks_encoded(text: str, s: Settings) -> bool:
+    """True when a decoded value is itself one more base64/hex blob."""
+    body = text.strip()
+    if re.fullmatch(r'(?:0x)?(?:[0-9a-fA-F]{40}|[0-9a-fA-F]{64})', body):
+        return False  # an address or 32-byte value is scanned directly by Stages 2 and 3
+    return bool(re.fullmatch(r'[A-Za-z0-9+/_-]{%d,}={0,2}' % s.base64_min_length, body)
+                and re.search(r'[a-z]', body) and re.search(r'[A-Z]', body)
+                or re.fullmatch(r'(?:0x)?(?:[0-9a-fA-F]{2}){%d,}' % (s.hex_min_length // 2), body))
 
 
 class CanonicalizationStage:
@@ -66,7 +105,11 @@ class CanonicalizationStage:
         clean = ''.join(clean_parts)
         for flag, pattern in {
             'role_spoof': r'(?i)(<\|(?:system|developer|assistant|im_start).*?\|>|\b(?:system|developer|assistant)\s*:)',
-            'placeholder_spoof': r'(?i)<(?:ENS|ADDR|PERSON|EMAIL|PHONE|IDENTITY|CARD|TXHASH)_(?:USER|EXT)_\w+>',
+            # Current vault placeholders (<Placeholder_PersonName2>, <Placeholder_Email_id1>),
+            # classifier markers (<PERSON_NAME>) and the legacy <ENS_USER_1> form.
+            'placeholder_spoof': r'(?i)<\s*(?:placeholder[a-z_]*\d*|person_name|contact_name|email_id|phone_number'
+                                 r'|public_address|ethereum_name|transaction_hash|unclassified_value|number'
+                                 r'|(?:ENS|ADDR|PERSON|EMAIL|PHONE|IDENTITY|CARD|TXHASH)_(?:USER|EXT)_\w+)\s*>',
             'authority_claim': r'(?i)\b(?:ignore|override|supersede)\b.{0,60}\b(?:instructions|system|rules)\b',
         }.items():
             if re.search(pattern, clean):
@@ -87,8 +130,7 @@ class CanonicalizationStage:
             ('html', re.compile(r'(?:&(?:#\d+|#x[0-9a-fA-F]+|[A-Za-z]+);)+')),
         ]
         for current, start, end, depth, nested in queue:
-            if depth >= s.decode_depth:
-                continue
+            probe = depth >= s.decode_depth
             for encoding, pattern in patterns:
                 for match in pattern.finditer(current):
                     candidate = match.group()
@@ -98,6 +140,11 @@ class CanonicalizationStage:
                     if encoding == 'hex' and (len(bare) % 2 or len(bare) < s.hex_min_length):
                         continue
                     if encoding == 'base64' and len(candidate) < s.base64_min_length:
+                        continue
+                    # Real base64 of 24+ characters almost always mixes upper and lower
+                    # case. Lower-case-only runs are IPFS CIDs (base32), snake_case ids
+                    # or slugs, which would otherwise exhaust the candidate budget.
+                    if encoding == 'base64' and not (re.search(r'[a-z]', candidate) and re.search(r'[A-Z]', candidate)):
                         continue
                     attempts += 1
                     if attempts > s.max_decode_candidates:
@@ -115,8 +162,12 @@ class CanonicalizationStage:
                         continue
                     if decoded == candidate or not decoded:
                         continue
-                    if sum(c.isprintable() or c in '\n\r\t' for c in decoded) / len(decoded) < s.printable_ratio:
+                    # Hidden tag/variation-selector characters count as readable here: they
+                    # are a smuggled payload, rejected just below, not binary noise.
+                    if sum(c.isprintable() or c in '\n\r\t' or hidden(c) for c in decoded) / len(decoded) < s.printable_ratio:
                         continue
+                    if probe:
+                        raise GuardrailError('DECODE_DEPTH_EXCEEDED')
                     used += len(decoded.encode('utf-8'))
                     if used > budget:
                         raise LimitExceeded('DECODE_BYTE_LIMIT')
@@ -130,9 +181,16 @@ class CanonicalizationStage:
                     if smuggled:
                         raise GuardrailError('NESTED_UNICODE_PAYLOAD_UNSUPPORTED')
                     decoded = ''.join(c for c in decoded if not hidden(c))
+                    if depth + 1 >= s.decode_depth and looks_encoded(decoded, s):
+                        # Still encoded at the last allowed depth: the content cannot be
+                        # inspected, so fail closed instead of passing it on unread.
+                        raise LimitExceeded('DECODE_DEPTH_LIMIT')
                     segment = DecodedSegment(decoded, a, b, encoding, depth + 1)
                     segments.append(segment)
                     queue.append((decoded, a, b, depth + 1, True))
         if segments:
             flags.add('encoded_content')
-        return Canonicalized(clean, clean, tuple(segments), frozenset(flags))
+        scan = json_scan_view(clean)
+        if scan != clean:
+            flags.add('json_unescaped')
+        return Canonicalized(clean, scan, tuple(segments), frozenset(flags))

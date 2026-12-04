@@ -1,4 +1,31 @@
-# Historical validation record
+# Validation record
+
+## Current validation (1 December 2026)
+
+Everything below was executed in this checkout on Linux, Python 3.12.3, torch 2.15.0+cpu,
+transformers 5.17.0, spaCy 3.8.18 with `en_core_web_sm` 3.8.0, with the real
+Llama Prompt Guard 2 86M model (revision `a8ded8e697ce7c355e395a0df51f94adb4a2fd27`)
+present on disk.
+
+- `cd input_firewall && .venv/bin/python -m unittest discover -s input_guardrails/tests -t . -v`:
+  **50 tests, all passed, no skips**, 18.5 s (`pytest` is not installed in the venv). By file:
+  22 pipeline-order/contract tests, 9 entity tests, 8 vault tests (schema v10, v5 migration,
+  v4 rejection, concurrency), 4 session-counter tests, 4 model runtime/configuration tests,
+  3 real-model end-to-end tests. These verify contracts and ordering, not classifier accuracy.
+- Core tests touching the firewall (`upload.routes`, `extract-firewall`, `chat.service`,
+  `firewall.bridge`, `model.provisioner`, `ws-chat`; run without `.env`):
+  68 tests, 67 passed, 1 skipped (OCR test, Tesseract not installed), 0 failed.
+- Not run: `check_vault` / `check_runtime` (they open the real OS keyring), the full core
+  suite, any smoke runner (`tools/run_smoke.py` does not exist in the repository).
+- Performance, memory and start-up were measured with the real worker; method and tables are in
+  `docs/spec/firewall.md` section 10. Targeted detector/classifier probes (small, anecdotal)
+  are in section 10.12 of the same file, and an attachment-wrapping detection gap found while
+  preparing it is issue K-1.
+
+The sections below are a historical record from earlier revisions and are **not** current.
+
+---
+
 
 The results below used the earlier Horizon checkpoint. They do not establish
 detection accuracy or threshold behavior for Llama Prompt Guard 2.

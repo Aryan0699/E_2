@@ -13,7 +13,7 @@ from threading import Lock
 from input_guardrails.config.settings import Settings
 from input_guardrails.core.exceptions import GuardrailError
 from input_guardrails.adapters.injection_classifier.runtime_validation import (
-    verify_runtime_versions, verify_model_configuration,
+    verify_runtime_versions, verify_model_configuration, malicious_label_index,
 )
 
 
@@ -54,12 +54,9 @@ def _worker(connection, options):
             raise GuardrailError('MODEL_WEIGHTS_INCOMPLETE')
         verify_model_configuration(model, json.loads((path / 'config.json').read_text()))
         model = model.to(options['device']).eval()
-        labels = {int(i): label.upper() for i, label in model.config.id2label.items()}
-        # Some official revisions omit id2label and Transformers supplies LABEL_0/1.
-        # Prompt Guard 2 uses class 0 for BENIGN and class 1 for MALICIOUS.
-        if labels not in ({0: 'BENIGN', 1: 'MALICIOUS'}, {0: 'LABEL_0', 1: 'LABEL_1'}):
-            raise GuardrailError('MODEL_LABEL_MAPPING_INVALID')
-        malicious_index = 1
+        # Prompt Guard 2: BENIGN/MALICIOUS (or LABEL_0/1 when id2label is omitted);
+        # protectai and Horizon: SAFE/INJECTION.
+        malicious_index = malicious_label_index(model.config.id2label)
         supported = getattr(model.config, 'max_position_embeddings', None)
         if not isinstance(supported, int) or supported <= 2:
             raise GuardrailError('MODEL_CONTEXT_INVALID')
@@ -69,7 +66,7 @@ def _worker(connection, options):
         overlap = options['overlap']
         if not 0 <= overlap < capacity:
             raise GuardrailError('MODEL_WINDOW_INVALID')
-        connection.send(('ready', manifest['revision']))
+        connection.send(('ready', f"{manifest['repository']}@{manifest['revision']}"))
     except Exception as exc:
         code = exc.code if isinstance(exc, GuardrailError) else 'MODEL_LOAD_FAILED'
         connection.send(('error', code))
@@ -104,7 +101,8 @@ def _worker(connection, options):
                         logits = model(input_ids=input_ids, attention_mask=torch.ones_like(input_ids)).logits
                         if tuple(logits.shape) != (1, 2) or not torch.isfinite(logits).all().item():
                             raise GuardrailError('MODEL_OUTPUT_INVALID')
-                        score = torch.softmax(logits.float(), dim=-1)[0, malicious_index].item()
+                        # float64: saturated models (protectai) need the extra digits.
+                        score = torch.softmax(logits.double(), dim=-1)[0, malicious_index].item()
                         if not math.isfinite(score) or not 0 <= score <= 1:
                             raise GuardrailError('MODEL_SCORE_INVALID')
                         maximum = max(maximum, score)

@@ -19,12 +19,14 @@ function setup(t: Parameters<typeof tempDir>[0]) {
     FIREWALL_REQUEST_TIMEOUT_MS: '20000',
     INPUT_GUARDRAILS_TEST_PACKAGE_DIR: path.join(REPO_ROOT, 'input_firewall'),
   });
-  const container = createFirewallContainer(config, testLogger(config), { keyProvider: new StaticKeyProvider() });
+  const container = createFirewallContainer(config, testLogger(config), {
+    keyProvider: new StaticKeyProvider(), getContactNames: () => [],
+  });
   t.after(() => container.close());
   return container;
 }
 
-test('stage 4 placeholders are persisted by core and returned as a safe prompt', async (t) => {
+test('stage 3 placeholders are committed after classification and returned as a safe prompt', async (t) => {
   const { firewall, vault } = setup(t);
   const health = await firewall.start();
   assert.equal(health.worker, 'ready');
@@ -76,7 +78,26 @@ test('missing interpreter is reported with a clear startup error', async (t) => 
     VAULT_DB_PATH: path.join(tempDir(t), 'vault.db'),
     FIREWALL_PYTHON_BIN: '/nonexistent/python',
   });
-  const container = createFirewallContainer(config, testLogger(config), { keyProvider: new StaticKeyProvider() });
+  const container = createFirewallContainer(config, testLogger(config), {
+    keyProvider: new StaticKeyProvider(), getContactNames: () => [],
+  });
   t.after(() => container.close());
   await assert.rejects(container.firewall.start(), (e: unknown) => e instanceof FirewallError && e.code === 'PYTHON_NOT_FOUND');
+});
+
+test('combined debug view shows current accepted placeholder values without changing the sanitized result', async (t) => {
+  const previous = process.env.CONSOLE_LOG_MODE;
+  process.env.CONSOLE_LOG_MODE = 'debug';
+  t.after(() => { if (previous === undefined) delete process.env.CONSOLE_LOG_MODE; else process.env.CONSOLE_LOG_MODE = previous; });
+  const output: string[] = [];
+  t.mock.method(process.stderr, 'write', (chunk: string) => { output.push(String(chunk)); return true; });
+  const { firewall } = setup(t);
+  await firewall.start();
+  const result = await firewall.run({ userId: 'u-debug', sessionId: 's-debug', promptId: 'p-debug', prompt: 'Send 5 ETH to alice.eth' });
+  assert.equal(result.sanitizedPrompt, 'Send <Placeholder_Number1> ETH to <Placeholder_Eth_name1>');
+  const text = output.join('');
+  assert.match(text, /FIREWALL result/);
+  assert.match(text, /injectionScore: 0/);
+  assert.match(text, /"value": "alice.eth"/);
+  assert.match(text, /"value": "5"/);
 });

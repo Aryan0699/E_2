@@ -19,6 +19,12 @@ export interface FirewallPlaceholder {
   readonly tag: Category;
 }
 
+export interface FirewallStageEvent {
+  readonly stage: string;
+  readonly status: 'running' | 'success' | 'failed';
+  readonly summary: Readonly<Record<string, unknown>>;
+}
+
 export interface FirewallResult {
   readonly traceId: string;
   readonly promptId: string;
@@ -29,6 +35,7 @@ export interface FirewallResult {
   readonly verdict: 'ALLOW' | 'SUSPICIOUS' | 'BLOCK';
   readonly blocked: boolean;
   readonly requiresReview: boolean;
+  readonly seedWordCount: number;
   readonly risk: 'LOW' | 'MEDIUM' | 'HIGH';
   readonly flags: readonly string[];
   readonly reasonCode: string;

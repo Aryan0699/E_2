@@ -1,0 +1,22 @@
+{
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p .",
+    "typecheck": "tsc -p . --noEmit",
+    "test:run": "npm run build && node dist/cli/CLI.js --run",
+    "test:compare": "node dist/cli/CLI.js --compare",
+    "suite:build": "npm run build && node dist/authoring/BuildSuites.js",
+    "test:unit": "npm run build && node --expose-gc --test \"test/*.test.mjs\"",
+    "suite:lint": "npm run build && node dist/authoring/SuiteLint.js",
+    "suite:inventory": "npm run build && node scripts/inventory.mjs",
+    "compare:architectures": "node scripts/compare-architectures.mjs",
+    "compare:runtimes": "node scripts/runtime-comparison.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "typescript": "^7.0.2"
+  },
+  "dependencies": {
+    "viem": "2.57.19"
+  }
+}
