@@ -46,3 +46,6 @@ suites/test-suite.json
 
 # Analysis write-ups (kept locally, not committed)
 data/analysis/
+
+# Old summary backups (kept locally, not committed)
+data/summaries.bak-*/
