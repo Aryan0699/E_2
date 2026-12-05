@@ -327,17 +327,18 @@ shell. The models are in their own layer, so a code change rebuilds only the sou
 
 ### Run the published images (no build)
 
-The three images are also published to a private Docker Hub repository, with one tag per service
+The three images are also published to the private Docker Hub repository `official12/e2-wallet-agent`, with one tag per service
 (`<version>-core`, `<version>-rag`, `<version>-web`). Pulling them skips the build entirely, and the models are
 already inside. Your Docker Hub account needs access to the repository; log in with a **Read-only** access token.
 
 ```bash
 git clone <repo-url> && cd E_2
-docker login -u <your-hub-username>                     # password: your access token
-echo "E2_IMAGE=<hub-user>/e2-wallet-agent" > .env       # optional: E2_VERSION=1.0.0 (default: latest)
+docker login                                            # your Docker Hub account; password: your access token
 docker compose -f docker-compose.hub.yml up -d
 docker compose -f docker-compose.hub.yml logs -f        # first start: core loads the models, rag builds the corpus
 ```
+
+To pin a release instead of `latest`, put `E2_VERSION=1.0.0` in a `.env` file next to the compose file.
 
 Then open **http://localhost:8080** and continue as above. Only `docker-compose.hub.yml` and `docker/core.env` are
 needed from the repository; `docker/local.env` overrides work the same way. The images are `linux/amd64`; Apple
@@ -351,7 +352,7 @@ Silicon runs them under emulation, which is noticeably slower.
 **Publishing a new version** (maintainers): build with `docker compose build`, then tag and push each image:
 
 ```bash
-export E2_IMAGE=<hub-user>/e2-wallet-agent V=1.0.0
+export E2_IMAGE=official12/e2-wallet-agent V=1.0.0
 for s in core rag web; do
   docker tag e2/$s:latest $E2_IMAGE:$V-$s && docker push $E2_IMAGE:$V-$s
   docker tag e2/$s:latest $E2_IMAGE:latest-$s && docker push $E2_IMAGE:latest-$s
