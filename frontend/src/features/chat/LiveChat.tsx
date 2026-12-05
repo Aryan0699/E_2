@@ -72,7 +72,8 @@ function LiveChatWithWallet({ visible, execution }: { visible: boolean; executio
   const clearPreview = useCallback((chatId: string) => {
     setPreviews((previous) => {
       if (!previous[chatId]) return previous;
-      const { [chatId]: _preview, ...rest } = previous;
+      const rest = { ...previous };
+      delete rest[chatId];
       return rest;
     });
   }, []);
@@ -337,7 +338,8 @@ function LiveChatWithWallet({ visible, execution }: { visible: boolean; executio
         clearPreview(chatId);
         setTickets((previous) => {
           if (!previous[chatId]?.final) return previous;
-          const { [chatId]: _done, ...rest } = previous;
+          const rest = { ...previous };
+          delete rest[chatId];
           return rest;
         });
       }}
@@ -395,17 +397,18 @@ function ChatSession({ backend, visible, account, previews, ticketCard, reviewOp
     });
     return () => resetChatNav();
   }, [backend]);
+  const { loading, conversations, current, deleting, creatingChat, runningChatIds } = chat;
   useEffect(() => {
     publishChatNav({
-      ready: !chat.loading,
-      conversations: chat.conversations,
-      current: chat.current,
-      busy: chat.loading || chat.deleting || chat.creatingChat || chat.runningChatIds.length > 0,
-      newChatDisabled: chat.loading || chat.deleting || chat.creatingChat,
-      runningChatIds: chat.runningChatIds,
+      ready: !loading,
+      conversations,
+      current,
+      busy: loading || deleting || creatingChat || runningChatIds.length > 0,
+      newChatDisabled: loading || deleting || creatingChat,
+      runningChatIds,
       advancedMode,
     });
-  }, [chat.loading, chat.conversations, chat.current, chat.deleting, chat.creatingChat, chat.runningChatIds, advancedMode]);
+  }, [loading, conversations, current, deleting, creatingChat, runningChatIds, advancedMode]);
   const preview = chat.current ? previews[chat.current] : undefined;
   return visible ? <ChatView
     chat={chat}

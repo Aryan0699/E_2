@@ -131,9 +131,10 @@ export function useChatSession(backend: ChatBackend, visible: boolean, onPromptS
   }
   useEffect(() => {
     alive.current = true;
+    const sends = active.current; // one Map for the component's lifetime, never reassigned
     return () => {
       alive.current = false;
-      for (const send of active.current.values()) {
+      for (const send of sends.values()) {
         send.respond?.(false);
         if (send.uploading) send.controller.abort();
       }
@@ -254,7 +255,8 @@ export function useChatSession(backend: ChatBackend, visible: boolean, onPromptS
       setLoaded((ids) => new Set([...ids].filter((id) => id !== chatId)));
       lastSend.current.delete(chatId);
       setStates((previous) => {
-        const { [chatId]: _removed, ...rest } = previous;
+        const rest = { ...previous };
+        delete rest[chatId];
         return rest;
       });
       if (conversations[0]?.id === chatId) {

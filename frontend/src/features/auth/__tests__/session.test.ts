@@ -4,7 +4,7 @@ import { parseSiweMessage } from "viem/siwe";
 
 import { sessionFits, sessionStore, signIn, SignInError, type AuthSession } from "../session";
 
-const ADDRESS = "0xC2a3B81CBe2A94Fc61fe6aeD0DD49c0aaD31B9Cf" as const;
+const ADDRESS = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8" as const;
 
 function server(options: { chainIds?: number[]; loginStatus?: number; loginBody?: unknown } = {}) {
   const calls: Array<{ url: string; init: RequestInit }> = [];
