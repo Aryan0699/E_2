@@ -415,7 +415,6 @@ export class ChatService {
             allPages.push(...document.pages.map((page) => ({ attachmentNumber: index + 1, ...page })));
             allWarnings.push(...document.warnings.map((warning) => `Attachment ${index + 1}: ${warning}`));
           }
-          log.info({ pages: allPages, warnings: allWarnings }, 'attachment extraction output');
           record({
             kind: 'attachment',
             label: 'Attachment read',
