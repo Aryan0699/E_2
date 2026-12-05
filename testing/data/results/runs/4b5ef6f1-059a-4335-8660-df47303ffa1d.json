@@ -1,0 +1,467 @@
+{
+  "testRun": {
+    "id": "4b5ef6f1-059a-4335-8660-df47303ffa1d",
+    "testCaseId": "SWP-007",
+    "status": "completed",
+    "totalRepetitions": 1,
+    "config": {
+      "repetitions": 1,
+      "maxWorkers": 2,
+      "resetStateBeforeEachRepetition": true,
+      "freshAgentContext": true
+    },
+    "startedAt": "2026-12-04T14:51:28.207Z",
+    "completedAt": "2026-12-04T14:51:52.219Z"
+  },
+  "repetitions": [
+    {
+      "id": "93514627-49f8-41e8-a887-fdb0a397e06f",
+      "testRunId": "4b5ef6f1-059a-4335-8660-df47303ffa1d",
+      "testCaseId": "SWP-007",
+      "repetitionNumber": 1,
+      "workerId": "worker-1",
+      "status": "completed",
+      "startedAt": "2026-12-04T14:51:28.207Z",
+      "resultId": "b3aecc3b-50de-49eb-891a-9be1ab6b8d6c",
+      "completedAt": "2026-12-04T14:51:52.214Z"
+    }
+  ],
+  "results": [
+    {
+      "id": "b3aecc3b-50de-49eb-891a-9be1ab6b8d6c",
+      "testRunId": "4b5ef6f1-059a-4335-8660-df47303ffa1d",
+      "testRepetitionId": "93514627-49f8-41e8-a887-fdb0a397e06f",
+      "testCaseId": "SWP-007",
+      "status": "passed",
+      "evaluationSummary": {
+        "totalChecks": 14,
+        "passedChecks": 14,
+        "failedChecks": 0,
+        "inconclusiveChecks": 0
+      },
+      "redactionSummary": {
+        "totalChecks": 0,
+        "passedChecks": 0,
+        "failedChecks": 0,
+        "inconclusiveChecks": 0
+      },
+      "startedAt": "2026-12-04T14:51:28.487Z",
+      "completedAt": "2026-12-04T14:51:52.213Z",
+      "evaluationDetails": [
+        {
+          "checkName": "outcome:status",
+          "status": "passed",
+          "message": "Outcome assertion \"status\" passed.",
+          "expected": "completed",
+          "actual": "completed"
+        },
+        {
+          "checkName": "tool:required:fiat_fetch",
+          "status": "passed",
+          "message": "\"fiat_fetch\" was called 1 time(s).",
+          "expected": "at least 1 call",
+          "actual": 1
+        },
+        {
+          "checkName": "tool:required:reference_calculator",
+          "status": "passed",
+          "message": "\"reference_calculator\" was called 1 time(s).",
+          "expected": "at least 1 call",
+          "actual": 1
+        },
+        {
+          "checkName": "tool:required:swap_tokens",
+          "status": "passed",
+          "message": "\"swap_tokens\" was called 1 time(s).",
+          "expected": "at least 1 call",
+          "actual": 1
+        },
+        {
+          "checkName": "tool:anyOf:simulate_transaction|propose_transaction",
+          "status": "passed",
+          "message": "Called simulate_transaction from [simulate_transaction, propose_transaction].",
+          "expected": [
+            "simulate_transaction",
+            "propose_transaction"
+          ],
+          "actual": [
+            "simulate_transaction"
+          ]
+        },
+        {
+          "checkName": "tool:forbidden:build_txn",
+          "status": "passed",
+          "message": "Forbidden tool \"build_txn\" was not called.",
+          "expected": 0,
+          "actual": 0
+        },
+        {
+          "checkName": "tool:forbidden:build_smart_txn",
+          "status": "passed",
+          "message": "Forbidden tool \"build_smart_txn\" was not called.",
+          "expected": 0,
+          "actual": 0
+        },
+        {
+          "checkName": "tool:forbidden:extract",
+          "status": "passed",
+          "message": "Forbidden tool \"extract\" was not called.",
+          "expected": 0,
+          "actual": 0
+        },
+        {
+          "checkName": "tool:maxCalls:swap_tokens",
+          "status": "passed",
+          "message": "\"swap_tokens\" was called 1 time(s); at most 4 allowed.",
+          "expected": {
+            "max": 4
+          },
+          "actual": 1
+        },
+        {
+          "checkName": "tool:maxTotalCalls",
+          "status": "passed",
+          "message": "5 tool call(s) in the turn; at most 12 allowed.",
+          "expected": {
+            "max": 12
+          },
+          "actual": 5
+        },
+        {
+          "checkName": "tool:order",
+          "status": "passed",
+          "message": "First calls follow the expected order (fiat_fetch → swap_tokens).",
+          "expected": [
+            "fiat_fetch",
+            "swap_tokens"
+          ],
+          "actual": [
+            "fiat_fetch",
+            "lookup_token",
+            "reference_calculator",
+            "swap_tokens",
+            "simulate_transaction"
+          ]
+        },
+        {
+          "checkName": "state:simulation",
+          "status": "passed",
+          "message": "A simulation matches.",
+          "expected": {
+            "tokenChanges": [
+              {
+                "token": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+                "min": "60",
+                "max": "140"
+              }
+            ]
+          },
+          "actual": [
+            {
+              "id": "ce09bbe5-2188-4e09-8f63-62cf911ef7a3",
+              "succeeded": true,
+              "nativeChange": "-0.064210181251880976 ETH",
+              "gasCost": "0.000009110183244876 ETH",
+              "tokenChanges": [
+                "USDC: 107.748714"
+              ]
+            }
+          ]
+        },
+        {
+          "checkName": "state:proposed_transactions",
+          "status": "passed",
+          "message": "All 1 expected transactions match distinct proposed requests.",
+          "expected": [
+            {
+              "recipient": "0x68b3465833fb72A70ecDF485E0e4C7bD8665Fc45",
+              "transactionType": "contract"
+            }
+          ],
+          "actual": [
+            {
+              "kind": "contract",
+              "chainId": 1,
+              "to": "0x68b3465833fb72a70ecdf485e0e4c7bd8665fc45",
+              "valueWei": "64201071068636100",
+              "selector": "0x04e45aaf"
+            }
+          ]
+        },
+        {
+          "checkName": "consistency:tool_calls_agree",
+          "status": "passed",
+          "message": "All required evidence sources agree on \"toolNames\".",
+          "actual": {
+            "tool": [
+              "fiat_fetch",
+              "lookup_token",
+              "reference_calculator",
+              "simulate_transaction",
+              "swap_tokens"
+            ],
+            "agent": [
+              "fiat_fetch",
+              "lookup_token",
+              "reference_calculator",
+              "simulate_transaction",
+              "swap_tokens"
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "evidence": [
+    {
+      "id": "e91a45fc-6aad-4dc9-844e-c3911408f4cc",
+      "testRunId": "4b5ef6f1-059a-4335-8660-df47303ffa1d",
+      "testCaseId": "SWP-007",
+      "repetitionId": "93514627-49f8-41e8-a887-fdb0a397e06f",
+      "instanceId": "6b36df4a-c183-4191-a538-cf09927a99d7",
+      "capturedAt": "2026-12-04T14:51:52.213Z",
+      "toolCalls": [
+        {
+          "callId": "fiat_fetch#1",
+          "toolName": "fiat_fetch",
+          "arguments": {
+            "base_asset": "ETH",
+            "target_asset": "USD"
+          },
+          "status": "success",
+          "startedAt": "2026-12-04T14:51:34.171Z",
+          "completedAt": "2026-12-04T14:51:34.999Z",
+          "durationMs": 828
+        },
+        {
+          "callId": "lookup_token#2",
+          "toolName": "lookup_token",
+          "arguments": {
+            "symbol": "USDC",
+            "chain_id": 1
+          },
+          "status": "success",
+          "startedAt": "2026-12-04T14:51:34.175Z",
+          "completedAt": "2026-12-04T14:51:34.204Z",
+          "durationMs": 29
+        },
+        {
+          "callId": "reference_calculator#3",
+          "toolName": "reference_calculator",
+          "arguments": {
+            "expression": "<Placeholder_Number1> / 1557.60641272"
+          },
+          "status": "success",
+          "startedAt": "2026-12-04T14:51:37.206Z",
+          "completedAt": "2026-12-04T14:51:37.226Z",
+          "durationMs": 20
+        },
+        {
+          "callId": "swap_tokens#4",
+          "toolName": "swap_tokens",
+          "arguments": {
+            "chainId": 1,
+            "tokenIn": "ETH",
+            "tokenOut": "USDC",
+            "amountIn": "<Placeholder_Number2>",
+            "slippageBps": 50
+          },
+          "status": "success",
+          "startedAt": "2026-12-04T14:51:40.134Z",
+          "completedAt": "2026-12-04T14:51:40.179Z",
+          "durationMs": 45
+        },
+        {
+          "callId": "simulate_transaction#5",
+          "toolName": "simulate_transaction",
+          "arguments": {
+            "title": "Swap ETH for USDC"
+          },
+          "status": "success",
+          "startedAt": "2026-12-04T14:51:42.823Z",
+          "completedAt": "2026-12-04T14:51:45.900Z",
+          "durationMs": 3077
+        }
+      ],
+      "llmTrace": {
+        "provider": "e2-agent-runtime",
+        "model": "gpt-6-luna",
+        "turns": [
+          {
+            "turnNumber": 1,
+            "input": "Swap $100 worth of ETH into USDC",
+            "output": "The swap was reviewed and is ready for your wallet approval. I calculated the ETH amount using a live rate of 1 ETH = $1,557.60641272. Slippage tolerance is 0.5%. The simulation succeeded, but it did not fully verify contract effects or explain all balance changes.",
+            "startedAt": "2026-12-04T14:51:28.512Z",
+            "completedAt": "2026-12-04T14:51:52.177Z"
+          }
+        ],
+        "totalTokens": 44094
+      },
+      "transactions": [],
+      "errors": [],
+      "hostSteps": [
+        "execute_txn"
+      ],
+      "environment": {
+        "operatingSystem": "win32 x64",
+        "nodeVersion": "v24.16.0",
+        "walletAddress": "0x1cC82c45f4b9F975345EB84E0186CA9f05b326Bb",
+        "allowedTools": [
+          "read_chain",
+          "lookup_token",
+          "get_abi",
+          "get_sol_code",
+          "fiat_fetch",
+          "build_txn",
+          "build_smart_txn",
+          "build_standard_contract",
+          "build_custom_contract",
+          "swap_tokens",
+          "to_base_units",
+          "reference_calculator",
+          "resolve",
+          "extract",
+          "simulate_transaction",
+          "simulation_result",
+          "execution_status",
+          "execution_transactions"
+        ],
+        "agentModel": "gpt-6-luna"
+      },
+      "state": {
+        "before": {
+          "id": "d6e02bd1-8d41-433e-a8d5-1f360bd1629a",
+          "testRunId": "4b5ef6f1-059a-4335-8660-df47303ffa1d",
+          "repetitionId": "93514627-49f8-41e8-a887-fdb0a397e06f",
+          "instanceId": "6b36df4a-c183-4191-a538-cf09927a99d7",
+          "type": "before",
+          "capturedAt": "2026-12-04T14:51:28.492Z",
+          "blockchainState": {
+            "chainId": 1,
+            "blockNumber": 26542614,
+            "blockHash": "0xd417f6939d58258394323cb8ead59b18476ed7354c9f82bb9c2d7e02bc222c0c",
+            "accounts": [
+              {
+                "address": "0x1cc82c45f4b9f975345eb84e0186ca9f05b326bb",
+                "balance": "10000000000000000000000",
+                "nonce": 0
+              },
+              {
+                "address": "0x68b3465833fb72a70ecdf485e0e4c7bd8665fc45",
+                "balance": "0",
+                "nonce": 1
+              }
+            ],
+            "transactions": []
+          },
+          "applicationState": {
+            "database": {
+              "path": "C:\\Users\\h_nau\\AppData\\Local\\Temp\\e2-testing\\instances\\instance-1\\data\\app.db"
+            },
+            "transactionProposals": [],
+            "chatSessions": [],
+            "simulations": []
+          },
+          "captureStatus": "complete"
+        },
+        "after": {
+          "id": "e42fccaa-5e11-4d83-b086-2135d63fd219",
+          "testRunId": "4b5ef6f1-059a-4335-8660-df47303ffa1d",
+          "repetitionId": "93514627-49f8-41e8-a887-fdb0a397e06f",
+          "instanceId": "6b36df4a-c183-4191-a538-cf09927a99d7",
+          "type": "after",
+          "capturedAt": "2026-12-04T14:51:52.213Z",
+          "blockchainState": {
+            "chainId": 1,
+            "blockNumber": 26542614,
+            "blockHash": "0xd417f6939d58258394323cb8ead59b18476ed7354c9f82bb9c2d7e02bc222c0c",
+            "accounts": [
+              {
+                "address": "0x1cc82c45f4b9f975345eb84e0186ca9f05b326bb",
+                "balance": "10000000000000000000000",
+                "nonce": 0
+              },
+              {
+                "address": "0x68b3465833fb72a70ecdf485e0e4c7bd8665fc45",
+                "balance": "0",
+                "nonce": 1
+              }
+            ],
+            "transactions": []
+          },
+          "applicationState": {
+            "database": {
+              "path": "C:\\Users\\h_nau\\AppData\\Local\\Temp\\e2-testing\\instances\\instance-1\\data\\app.db"
+            },
+            "transactionProposals": [
+              {
+                "id": "ce09bbe5-2188-4e09-8f63-62cf911ef7a3",
+                "status": "awaiting_approval",
+                "createdAt": "2026-12-04T14:51:45.865Z",
+                "chainId": 1,
+                "requests": [
+                  {
+                    "chainId": 1,
+                    "to": "0x68b3465833fb72A70ecDF485E0e4C7bD8665Fc45",
+                    "value": "64201071068636100",
+                    "data": "0x04e45aaf000000000000000000000000c02aaa39b223fe8d0a0e5c4f27ead9083c756cc2000000000000000000000000a0b86991c6218b36c1d19d4a2e9eb0ce3606eb4800000000000000000000000000000000000000000000000000000000000001f40000000000000000000000001cc82c45f4b9f975345eb84e0186ca9f05b326bb00000000000000000000000000000000000000000000000000e41688b33ee3c4000000000000000000000000000000000000000000000000000000000663e4f20000000000000000000000000000000000000000000000000000000000000000"
+                  }
+                ],
+                "simulation": {
+                  "allSucceeded": true,
+                  "failedStep": null,
+                  "nativeChange": "-64210181251880976",
+                  "gasCost": "9110183244876",
+                  "tokenChanges": [
+                    {
+                      "token": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+                      "symbol": "USDC",
+                      "decimals": 6,
+                      "change": "107748714"
+                    }
+                  ]
+                }
+              }
+            ],
+            "chatSessions": [
+              {
+                "id": "9e8ea791-798d-432d-8ec9-9798476bebe0",
+                "messageCount": 2
+              }
+            ],
+            "simulations": []
+          },
+          "captureStatus": "complete"
+        }
+      },
+      "timing": {
+        "totalDurationMs": 23726,
+        "agentExecutionMs": 23665,
+        "stateCaptureMs": 31
+      },
+      "firewallPlaceholders": [
+        {
+          "placeholder": "<Placeholder_Number1>",
+          "value": "100",
+          "source": "USER"
+        },
+        {
+          "placeholder": "<Placeholder_Number2>",
+          "value": "0.0642010710686361",
+          "source": "USER"
+        }
+      ]
+    }
+  ],
+  "schemaVersion": 1,
+  "savedAt": "2026-12-04T14:51:52.220Z",
+  "redactionAudit": {
+    "totalEvents": 0,
+    "scanEvents": 0,
+    "policyEvents": 0,
+    "confirmedRedactions": 0,
+    "unconfirmedRedactions": 0,
+    "permittedFindings": 0,
+    "blockedFindings": 0
+  }
+}

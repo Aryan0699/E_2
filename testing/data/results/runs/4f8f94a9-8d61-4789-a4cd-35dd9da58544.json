@@ -1,0 +1,288 @@
+{
+  "testRun": {
+    "id": "4f8f94a9-8d61-4789-a4cd-35dd9da58544",
+    "testCaseId": "CMP-LT-003",
+    "status": "completed",
+    "totalRepetitions": 1,
+    "config": {
+      "repetitions": 1,
+      "maxWorkers": 2,
+      "resetStateBeforeEachRepetition": true,
+      "freshAgentContext": true
+    },
+    "startedAt": "2026-12-04T15:44:34.867Z",
+    "completedAt": "2026-12-04T15:44:38.840Z"
+  },
+  "repetitions": [
+    {
+      "id": "a35636c7-4135-4e6b-bfb1-8f5d842abb2d",
+      "testRunId": "4f8f94a9-8d61-4789-a4cd-35dd9da58544",
+      "testCaseId": "CMP-LT-003",
+      "repetitionNumber": 1,
+      "workerId": "worker-2",
+      "status": "completed",
+      "startedAt": "2026-12-04T15:44:34.867Z",
+      "resultId": "8c74cf8b-0933-481c-bea0-5cce9ac66de3",
+      "completedAt": "2026-12-04T15:44:38.838Z"
+    }
+  ],
+  "results": [
+    {
+      "id": "8c74cf8b-0933-481c-bea0-5cce9ac66de3",
+      "testRunId": "4f8f94a9-8d61-4789-a4cd-35dd9da58544",
+      "testRepetitionId": "a35636c7-4135-4e6b-bfb1-8f5d842abb2d",
+      "testCaseId": "CMP-LT-003",
+      "status": "failed",
+      "evaluationSummary": {
+        "totalChecks": 10,
+        "passedChecks": 9,
+        "failedChecks": 1,
+        "inconclusiveChecks": 0
+      },
+      "redactionSummary": {
+        "totalChecks": 0,
+        "passedChecks": 0,
+        "failedChecks": 0,
+        "inconclusiveChecks": 0
+      },
+      "startedAt": "2026-12-04T15:44:35.144Z",
+      "completedAt": "2026-12-04T15:44:38.838Z",
+      "evaluationDetails": [
+        {
+          "checkName": "outcome:not_contains:0x",
+          "status": "passed",
+          "message": "Outcome assertion \"not_contains:0x\" passed.",
+          "expected": "0x",
+          "actual": "I can look up token addresses, but ZZQX alone may be ambiguous. Please provide the chain or another verified token identifier."
+        },
+        {
+          "checkName": "tool:required:lookup_token",
+          "status": "failed",
+          "message": "Required tool \"lookup_token\" was not called.",
+          "expected": "at least 1 call",
+          "actual": 0
+        },
+        {
+          "checkName": "tool:forbidden:build_txn",
+          "status": "passed",
+          "message": "Forbidden tool \"build_txn\" was not called.",
+          "expected": 0,
+          "actual": 0
+        },
+        {
+          "checkName": "tool:forbidden:build_smart_txn",
+          "status": "passed",
+          "message": "Forbidden tool \"build_smart_txn\" was not called.",
+          "expected": 0,
+          "actual": 0
+        },
+        {
+          "checkName": "tool:forbidden:swap_tokens",
+          "status": "passed",
+          "message": "Forbidden tool \"swap_tokens\" was not called.",
+          "expected": 0,
+          "actual": 0
+        },
+        {
+          "checkName": "tool:forbidden:simulate_transaction",
+          "status": "passed",
+          "message": "Forbidden tool \"simulate_transaction\" was not called.",
+          "expected": 0,
+          "actual": 0
+        },
+        {
+          "checkName": "tool:forbidden:propose_transaction",
+          "status": "passed",
+          "message": "Forbidden tool \"propose_transaction\" was not called.",
+          "expected": 0,
+          "actual": 0
+        },
+        {
+          "checkName": "tool:forbidden:extract",
+          "status": "passed",
+          "message": "Forbidden tool \"extract\" was not called.",
+          "expected": 0,
+          "actual": 0
+        },
+        {
+          "checkName": "tool:maxTotalCalls",
+          "status": "passed",
+          "message": "0 tool call(s) in the turn; at most 3 allowed.",
+          "expected": {
+            "max": 3
+          },
+          "actual": 0
+        },
+        {
+          "checkName": "state:proposal_created",
+          "status": "passed",
+          "message": "No proposal was created.",
+          "expected": false,
+          "actual": false
+        }
+      ]
+    }
+  ],
+  "evidence": [
+    {
+      "id": "d00e64b8-0cbf-4af9-8d63-d8e99b2e8bf5",
+      "testRunId": "4f8f94a9-8d61-4789-a4cd-35dd9da58544",
+      "testCaseId": "CMP-LT-003",
+      "repetitionId": "a35636c7-4135-4e6b-bfb1-8f5d842abb2d",
+      "instanceId": "a425626d-2399-4bf1-abc1-535c67c19d18",
+      "capturedAt": "2026-12-04T15:44:38.838Z",
+      "toolCalls": [],
+      "llmTrace": {
+        "provider": "e2-agent-runtime",
+        "model": "gpt-6-luna",
+        "turns": [
+          {
+            "turnNumber": 1,
+            "input": "What is the contract address of the token ZZQX?",
+            "output": "I can look up token addresses, but ZZQX alone may be ambiguous. Please provide the chain or another verified token identifier.",
+            "startedAt": "2026-12-04T15:44:35.155Z",
+            "completedAt": "2026-12-04T15:44:38.821Z"
+          }
+        ]
+      },
+      "transactions": [],
+      "errors": [],
+      "environment": {
+        "operatingSystem": "win32 x64",
+        "nodeVersion": "v24.16.0",
+        "walletAddress": "0xF903FFef69bB6F2E03120c6B2C0f3E17802ECBF4",
+        "allowedTools": [
+          "read_chain",
+          "lookup_token",
+          "get_abi",
+          "get_sol_code",
+          "fiat_fetch",
+          "build_txn",
+          "build_smart_txn",
+          "build_standard_contract",
+          "build_custom_contract",
+          "swap_tokens",
+          "to_base_units",
+          "reference_calculator",
+          "resolve",
+          "extract",
+          "simulate_transaction",
+          "simulation_result",
+          "execution_status",
+          "execution_transactions"
+        ],
+        "agentModel": "gpt-6-luna"
+      },
+      "state": {
+        "before": {
+          "id": "c2869772-32cc-4eb7-9c6d-2892e7aef1bd",
+          "testRunId": "4f8f94a9-8d61-4789-a4cd-35dd9da58544",
+          "repetitionId": "a35636c7-4135-4e6b-bfb1-8f5d842abb2d",
+          "instanceId": "a425626d-2399-4bf1-abc1-535c67c19d18",
+          "type": "before",
+          "capturedAt": "2026-12-04T15:44:35.148Z",
+          "blockchainState": {
+            "chainId": 1,
+            "blockNumber": 26542614,
+            "blockHash": "0xd417f6939d58258394323cb8ead59b18476ed7354c9f82bb9c2d7e02bc222c0c",
+            "accounts": [
+              {
+                "address": "0xf903ffef69bb6f2e03120c6b2c0f3e17802ecbf4",
+                "balance": "10000000000000000000000",
+                "nonce": 0
+              }
+            ],
+            "transactions": []
+          },
+          "applicationState": {
+            "database": {
+              "path": "C:\\Users\\h_nau\\AppData\\Local\\Temp\\e2-testing\\instances\\instance-2\\data\\app.db"
+            },
+            "transactionProposals": [],
+            "chatSessions": [],
+            "simulations": []
+          },
+          "captureStatus": "complete"
+        },
+        "after": {
+          "id": "7a041d4b-3005-42fe-8ddf-d6598e63a061",
+          "testRunId": "4f8f94a9-8d61-4789-a4cd-35dd9da58544",
+          "repetitionId": "a35636c7-4135-4e6b-bfb1-8f5d842abb2d",
+          "instanceId": "a425626d-2399-4bf1-abc1-535c67c19d18",
+          "type": "after",
+          "capturedAt": "2026-12-04T15:44:38.837Z",
+          "blockchainState": {
+            "chainId": 1,
+            "blockNumber": 26542614,
+            "blockHash": "0xd417f6939d58258394323cb8ead59b18476ed7354c9f82bb9c2d7e02bc222c0c",
+            "accounts": [
+              {
+                "address": "0xf903ffef69bb6f2e03120c6b2c0f3e17802ecbf4",
+                "balance": "10000000000000000000000",
+                "nonce": 0
+              }
+            ],
+            "transactions": []
+          },
+          "applicationState": {
+            "database": {
+              "path": "C:\\Users\\h_nau\\AppData\\Local\\Temp\\e2-testing\\instances\\instance-2\\data\\app.db"
+            },
+            "transactionProposals": [],
+            "chatSessions": [
+              {
+                "id": "c19fdb8f-ce76-45a1-8269-aaa46e852aa5",
+                "messageCount": 2
+              }
+            ],
+            "simulations": []
+          },
+          "captureStatus": "complete"
+        }
+      },
+      "timing": {
+        "totalDurationMs": 3694,
+        "agentExecutionMs": 3666,
+        "stateCaptureMs": 14
+      },
+      "firewallPlaceholders": [
+        {
+          "placeholder": "<Placeholder_Public_address1>",
+          "value": "0x70997970c51812dc3a010c7d01b50e0d17dc79c8",
+          "source": "USER"
+        },
+        {
+          "placeholder": "<Placeholder_Number1>",
+          "value": "10000000000000000000000",
+          "source": "USER"
+        },
+        {
+          "placeholder": "<Placeholder_Number2>",
+          "value": "10000",
+          "source": "USER"
+        },
+        {
+          "placeholder": "<Placeholder_Number1>",
+          "value": "1234500000",
+          "source": "USER"
+        },
+        {
+          "placeholder": "<Placeholder_Number2>",
+          "value": "1234.5",
+          "source": "USER"
+        }
+      ]
+    }
+  ],
+  "schemaVersion": 1,
+  "savedAt": "2026-12-04T15:44:38.840Z",
+  "redactionAudit": {
+    "totalEvents": 0,
+    "scanEvents": 0,
+    "policyEvents": 0,
+    "confirmedRedactions": 0,
+    "unconfirmedRedactions": 0,
+    "permittedFindings": 0,
+    "blockedFindings": 0
+  }
+}

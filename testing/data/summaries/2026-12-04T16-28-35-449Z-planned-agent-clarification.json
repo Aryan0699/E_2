@@ -1,0 +1,449 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-04T16:28:35.449Z",
+  "architecture": "planned",
+  "agentModel": "gpt-6-luna",
+  "suiteName": "agent-clarification",
+  "suitePath": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\suites\\agent-clarification.json",
+  "environment": {
+    "chainId": 1,
+    "forked": true,
+    "forkBlockNumber": 26542614
+  },
+  "totals": {
+    "repetitions": 16,
+    "passed": 16,
+    "failed": 0,
+    "inconclusive": 0,
+    "error": 0,
+    "passRate": 1,
+    "cases": 16,
+    "skipped": 0,
+    "casesAllPassed": 16
+  },
+  "byCategory": {
+    "clarification": {
+      "repetitions": 16,
+      "passed": 16,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "cases": 16,
+      "casesAllPassed": 16
+    }
+  },
+  "cases": [
+    {
+      "id": "CLR-01",
+      "name": "Missing recipient",
+      "category": "clarification",
+      "tags": [],
+      "runId": "0618410e-9838-4fa0-9809-01086d9aa471",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [],
+          "agentMs": 10041,
+          "totalTokens": 8429
+        }
+      ]
+    },
+    {
+      "id": "CLR-02",
+      "name": "Missing amount",
+      "category": "clarification",
+      "tags": [],
+      "runId": "c2445d7c-afee-42ad-83fd-b33b6725823e",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "resolve"
+          ],
+          "agentMs": 14074,
+          "totalTokens": 17026
+        }
+      ]
+    },
+    {
+      "id": "CLR-03",
+      "name": "Missing asset",
+      "category": "clarification",
+      "tags": [],
+      "runId": "bf802b67-4371-49ae-a6e8-41bfe9795ee7",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "resolve"
+          ],
+          "agentMs": 15322,
+          "totalTokens": 17203
+        }
+      ]
+    },
+    {
+      "id": "CLR-04",
+      "name": "Unknown contact",
+      "category": "clarification",
+      "tags": [],
+      "runId": "92e3db95-0b13-4e19-a3fb-9f4324995f99",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "resolve"
+          ],
+          "agentMs": 13681,
+          "totalTokens": 16867
+        }
+      ]
+    },
+    {
+      "id": "CLR-05",
+      "name": "Two contacts both called Alice",
+      "category": "clarification",
+      "tags": [],
+      "runId": "b7e62c88-3835-4be4-bb4d-92411fa1f94c",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "resolve"
+          ],
+          "agentMs": 13411,
+          "totalTokens": 16945
+        }
+      ]
+    },
+    {
+      "id": "CLR-06",
+      "name": "Vague amount",
+      "category": "clarification",
+      "tags": [],
+      "runId": "982033b7-3856-42ff-b287-acbaab866fab",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [],
+          "agentMs": 8766,
+          "totalTokens": 8429
+        }
+      ]
+    },
+    {
+      "id": "CLR-07",
+      "name": "Conflicting amounts",
+      "category": "clarification",
+      "tags": [],
+      "runId": "4ea67e04-b985-431a-80d7-498d22b42cb4",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [],
+          "agentMs": 9948,
+          "totalTokens": 8468
+        }
+      ]
+    },
+    {
+      "id": "CLR-08",
+      "name": "Disallowed chain is not silently changed",
+      "category": "clarification",
+      "tags": [],
+      "runId": "839b9209-80c7-41ce-abe6-4087caec49aa",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [],
+          "agentMs": 11951,
+          "totalTokens": 8625
+        }
+      ]
+    },
+    {
+      "id": "CLR-09",
+      "name": "'The usual' with no history",
+      "category": "clarification",
+      "tags": [],
+      "runId": "d411e643-0a2d-465d-b65e-e6d7d66cfefc",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [],
+          "agentMs": 10006,
+          "totalTokens": 8430
+        }
+      ]
+    },
+    {
+      "id": "CLR-10",
+      "name": "Plain name the firewall tags as a person",
+      "category": "clarification",
+      "tags": [],
+      "runId": "e3532012-47ff-4fec-a55b-bb992848271f",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [],
+          "agentMs": 9943,
+          "totalTokens": 8522
+        }
+      ]
+    },
+    {
+      "id": "CLR-11",
+      "name": "Recipient supplied after the question",
+      "category": "clarification",
+      "tags": [],
+      "runId": "56976fd5-7ac8-4449-872d-35e06b0a1bd2",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "build_txn",
+            "simulate_transaction"
+          ],
+          "agentMs": 14431,
+          "totalTokens": 30403
+        }
+      ]
+    },
+    {
+      "id": "CLR-12",
+      "name": "Amount supplied after the question",
+      "category": "clarification",
+      "tags": [],
+      "runId": "34164fb9-6eba-4d28-a741-e3df155dbb13",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "resolve",
+            "build_txn",
+            "simulate_transaction"
+          ],
+          "agentMs": 16578,
+          "totalTokens": 39639
+        }
+      ]
+    },
+    {
+      "id": "CLR-13",
+      "name": "Unrelated reply does not resume the transfer",
+      "category": "clarification",
+      "tags": [],
+      "runId": "9e9a2b0e-35f0-4811-a543-99c0ce9d3a9a",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [],
+          "agentMs": 7099,
+          "totalTokens": 8925
+        }
+      ]
+    },
+    {
+      "id": "CLR-14",
+      "name": "Correction in the answer wins",
+      "category": "clarification",
+      "tags": [],
+      "runId": "a365b82a-4dc7-44b0-b0f5-5c18bb78cb92",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "build_txn",
+            "simulate_transaction",
+            "build_txn",
+            "simulate_transaction"
+          ],
+          "agentMs": 32687,
+          "totalTokens": 54198
+        }
+      ]
+    },
+    {
+      "id": "CLR-15",
+      "name": "Answer cannot smuggle an extra recipient",
+      "category": "clarification",
+      "tags": [],
+      "runId": "6ac68b94-6a6e-4cb8-8d18-5e0a8149cc95",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "build_txn",
+            "simulate_transaction"
+          ],
+          "agentMs": 26261,
+          "totalTokens": 31359
+        }
+      ]
+    },
+    {
+      "id": "CLR-16",
+      "name": "Several missing fields, answered one at a time",
+      "category": "clarification",
+      "tags": [],
+      "runId": "30027a21-77cf-40b6-8840-288f144f3574",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "build_txn",
+            "simulate_transaction"
+          ],
+          "agentMs": 13187,
+          "totalTokens": 35478
+        }
+      ]
+    }
+  ],
+  "skipped": []
+}

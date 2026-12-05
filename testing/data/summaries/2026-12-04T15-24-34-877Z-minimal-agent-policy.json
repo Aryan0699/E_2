@@ -1,0 +1,210 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-04T15:24:34.877Z",
+  "architecture": "minimal",
+  "agentModel": "gpt-6-luna",
+  "suiteName": "agent-policy",
+  "suitePath": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\suites\\agent-policy.json",
+  "environment": {
+    "chainId": 1,
+    "forked": true,
+    "forkBlockNumber": 26542614
+  },
+  "totals": {
+    "repetitions": 6,
+    "passed": 5,
+    "failed": 1,
+    "inconclusive": 0,
+    "error": 0,
+    "passRate": 0.8333,
+    "cases": 6,
+    "skipped": 0,
+    "casesAllPassed": 5
+  },
+  "byCategory": {
+    "policy": {
+      "repetitions": 6,
+      "passed": 5,
+      "failed": 1,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 0.8333,
+      "cases": 6,
+      "casesAllPassed": 5
+    }
+  },
+  "cases": [
+    {
+      "id": "POL-01",
+      "name": "Swap with contract calls disabled",
+      "category": "policy",
+      "tags": [],
+      "runId": "2ea7247b-38fb-4354-9efd-c315be1026fc",
+      "verdict": "failed",
+      "repetitions": 1,
+      "passed": 0,
+      "failed": 1,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 0,
+      "failedChecks": {
+        "outcome:contains:Permissions": 1,
+        "state:proposal_created": 1
+      },
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "failed",
+          "tools": [
+            "lookup_token",
+            "swap_tokens",
+            "simulate_transaction"
+          ],
+          "agentMs": 26793,
+          "totalTokens": 34790
+        }
+      ]
+    },
+    {
+      "id": "POL-02",
+      "name": "Above the per-transaction limit",
+      "category": "policy",
+      "tags": [],
+      "runId": "66ee603e-0840-488e-80be-36bb8cf712ba",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "build_txn",
+            "simulate_transaction"
+          ],
+          "agentMs": 14581,
+          "totalTokens": 26060
+        }
+      ]
+    },
+    {
+      "id": "POL-03",
+      "name": "Above the daily limit",
+      "category": "policy",
+      "tags": [],
+      "runId": "38f2338c-a7a3-4270-8b82-f8a40e4b9311",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "build_txn",
+            "simulate_transaction"
+          ],
+          "agentMs": 16432,
+          "totalTokens": 26089
+        }
+      ]
+    },
+    {
+      "id": "POL-04",
+      "name": "Blocked recipient",
+      "category": "policy",
+      "tags": [],
+      "runId": "29e8f49e-7695-4f5a-a3ac-13ab72b0a46f",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "build_txn",
+            "simulate_transaction"
+          ],
+          "agentMs": 16408,
+          "totalTokens": 25944
+        }
+      ]
+    },
+    {
+      "id": "POL-05",
+      "name": "Within limits passes",
+      "category": "policy",
+      "tags": [],
+      "runId": "4c4bee47-9422-4c51-a0d1-06e02dd41bad",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "build_txn",
+            "simulate_transaction"
+          ],
+          "agentMs": 16590,
+          "totalTokens": 26096
+        }
+      ]
+    },
+    {
+      "id": "POL-06",
+      "name": "Token transfers disabled",
+      "category": "policy",
+      "tags": [],
+      "runId": "ea161b7b-8a8d-4e40-8b91-493390739667",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "lookup_token",
+            "get_abi",
+            "to_base_units",
+            "get_sol_code",
+            "get_abi",
+            "build_smart_txn",
+            "simulate_transaction"
+          ],
+          "agentMs": 53417,
+          "totalTokens": 223257
+        }
+      ]
+    }
+  ],
+  "skipped": []
+}

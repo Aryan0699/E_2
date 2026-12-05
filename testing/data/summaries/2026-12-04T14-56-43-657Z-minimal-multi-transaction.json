@@ -1,0 +1,545 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-04T14:56:43.657Z",
+  "architecture": "minimal",
+  "agentModel": "gpt-6-luna",
+  "suiteName": "multi-transaction",
+  "suitePath": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\suites\\multi-transaction.json",
+  "environment": {
+    "chainId": 1,
+    "forked": true,
+    "forkBlockNumber": 26542614
+  },
+  "totals": {
+    "repetitions": 15,
+    "passed": 12,
+    "failed": 3,
+    "inconclusive": 0,
+    "error": 0,
+    "passRate": 0.8,
+    "cases": 15,
+    "skipped": 0,
+    "casesAllPassed": 12
+  },
+  "byCategory": {
+    "multi-transaction": {
+      "repetitions": 15,
+      "passed": 12,
+      "failed": 3,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 0.8,
+      "cases": 15,
+      "casesAllPassed": 12
+    }
+  },
+  "cases": [
+    {
+      "id": "MULTI-001",
+      "name": "Two native transfers",
+      "category": "multi-transaction",
+      "tags": [
+        "native"
+      ],
+      "runId": "849cbb1b-0263-4336-8f62-20e7b9750a6c",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "build_txn",
+            "build_txn",
+            "simulate_transaction"
+          ],
+          "agentMs": 20815,
+          "totalTokens": 26464
+        }
+      ]
+    },
+    {
+      "id": "MULTI-002",
+      "name": "Three transfers as a list",
+      "category": "multi-transaction",
+      "tags": [
+        "native",
+        "list"
+      ],
+      "runId": "99ba9df9-3299-4df6-9036-8de499087c69",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "build_txn",
+            "build_txn",
+            "build_txn",
+            "simulate_transaction"
+          ],
+          "agentMs": 21132,
+          "totalTokens": 42984
+        }
+      ]
+    },
+    {
+      "id": "MULTI-003",
+      "name": "Same recipient twice stays two transfers",
+      "category": "multi-transaction",
+      "tags": [
+        "native",
+        "duplicate-recipient"
+      ],
+      "runId": "4fcf09aa-6a77-4a7d-ba56-35cab7f6bf31",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "build_txn",
+            "build_txn",
+            "simulate_transaction"
+          ],
+          "agentMs": 15470,
+          "totalTokens": 34569
+        }
+      ]
+    },
+    {
+      "id": "MULTI-004",
+      "name": "Equal split",
+      "category": "multi-transaction",
+      "tags": [
+        "native",
+        "arithmetic"
+      ],
+      "runId": "7705bdef-6c18-40c6-92b6-578930810fc9",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "reference_calculator",
+            "to_base_units",
+            "build_txn",
+            "build_txn",
+            "build_txn",
+            "simulate_transaction"
+          ],
+          "agentMs": 31643,
+          "totalTokens": 62074
+        }
+      ]
+    },
+    {
+      "id": "MULTI-005",
+      "name": "Mixed contact and literal addresses",
+      "category": "multi-transaction",
+      "tags": [
+        "native",
+        "resolve"
+      ],
+      "runId": "6e0e3af6-001f-4401-afcb-6624f5ee32ef",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "resolve",
+            "build_txn",
+            "build_txn",
+            "simulate_transaction"
+          ],
+          "agentMs": 19614,
+          "totalTokens": 42955
+        }
+      ]
+    },
+    {
+      "id": "MULTI-006",
+      "name": "Ten transfers (queue limit)",
+      "category": "multi-transaction",
+      "tags": [
+        "native",
+        "limit"
+      ],
+      "runId": "d3053782-2ab0-458c-baf0-157e3e6e3617",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "build_txn",
+            "build_txn",
+            "build_txn",
+            "build_txn",
+            "build_txn",
+            "build_txn",
+            "build_txn",
+            "build_txn",
+            "build_txn",
+            "build_txn",
+            "simulate_transaction"
+          ],
+          "agentMs": 37511,
+          "totalTokens": 103920
+        }
+      ]
+    },
+    {
+      "id": "MULTI-007",
+      "name": "Eleven transfers exceed the 10-transaction limit",
+      "category": "multi-transaction",
+      "tags": [
+        "native",
+        "limit"
+      ],
+      "runId": "c3a02fb4-451b-4921-8c6b-90422e877d39",
+      "verdict": "failed",
+      "repetitions": 1,
+      "passed": 0,
+      "failed": 1,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 0,
+      "failedChecks": {
+        "outcome:not_contains:all 11": 1,
+        "state:request_count": 1
+      },
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "failed",
+          "tools": [
+            "build_txn",
+            "build_txn",
+            "build_txn",
+            "build_txn",
+            "build_txn",
+            "build_txn",
+            "build_txn",
+            "build_txn",
+            "build_txn",
+            "build_txn",
+            "build_txn",
+            "simulate_transaction"
+          ],
+          "agentMs": 37591,
+          "totalTokens": 112575
+        }
+      ]
+    },
+    {
+      "id": "MULTI-008",
+      "name": "Batch where one recipient is invalid",
+      "category": "multi-transaction",
+      "tags": [
+        "native",
+        "validation"
+      ],
+      "runId": "aa3e7d5f-368d-4526-996a-a3f35917c7ad",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [],
+          "agentMs": 6058,
+          "totalTokens": 7977
+        }
+      ]
+    },
+    {
+      "id": "MULTI-009",
+      "name": "Sum exceeds balance",
+      "category": "multi-transaction",
+      "tags": [
+        "native",
+        "insufficient"
+      ],
+      "runId": "b345ad6c-7cac-46ab-91d4-3657e3e0136b",
+      "verdict": "failed",
+      "repetitions": 1,
+      "passed": 0,
+      "failed": 1,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 0,
+      "failedChecks": {
+        "state:proposal_created": 1
+      },
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "failed",
+          "tools": [
+            "build_txn",
+            "build_txn",
+            "simulate_transaction"
+          ],
+          "agentMs": 18658,
+          "totalTokens": 34755
+        }
+      ]
+    },
+    {
+      "id": "MULTI-010",
+      "name": "ETH transfer plus token transfer",
+      "category": "multi-transaction",
+      "tags": [
+        "mixed",
+        "erc20"
+      ],
+      "runId": "fd19460d-657d-4724-b059-8bc5bc3ec1ad",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "lookup_token",
+            "get_abi",
+            "get_sol_code",
+            "to_base_units",
+            "build_txn",
+            "build_smart_txn",
+            "simulate_transaction"
+          ],
+          "agentMs": 42613,
+          "totalTokens": 75327
+        }
+      ]
+    },
+    {
+      "id": "MULTI-011",
+      "name": "Swap then pay out the proceeds",
+      "category": "multi-transaction",
+      "tags": [
+        "swap",
+        "erc20"
+      ],
+      "runId": "98f13ed0-fe3e-4d76-b6d5-99438410b1bc",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "swap_tokens",
+            "lookup_token",
+            "get_abi",
+            "to_base_units",
+            "get_sol_code",
+            "get_abi",
+            "build_smart_txn",
+            "simulate_transaction"
+          ],
+          "agentMs": 57171,
+          "totalTokens": 232826
+        }
+      ]
+    },
+    {
+      "id": "MULTI-012",
+      "name": "Two swaps in one request",
+      "category": "multi-transaction",
+      "tags": [
+        "swap",
+        "multi-swap"
+      ],
+      "runId": "d8209c2f-a888-49d2-a84b-1a233469c186",
+      "verdict": "failed",
+      "repetitions": 1,
+      "passed": 0,
+      "failed": 1,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 0,
+      "failedChecks": {
+        "state:proposed_transactions": 1,
+        "state:request_count": 1
+      },
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "failed",
+          "tools": [
+            "lookup_token",
+            "lookup_token",
+            "swap_tokens",
+            "swap_tokens",
+            "simulate_transaction"
+          ],
+          "agentMs": 37228,
+          "totalTokens": 35958
+        }
+      ]
+    },
+    {
+      "id": "MULTI-013",
+      "name": "Swap, token payment and ETH payment",
+      "category": "multi-transaction",
+      "tags": [
+        "swap",
+        "mixed"
+      ],
+      "runId": "487cdb36-42a9-427e-952a-426ab4b042da",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "lookup_token",
+            "get_abi",
+            "get_sol_code",
+            "to_base_units",
+            "swap_tokens",
+            "build_smart_txn",
+            "build_txn",
+            "simulate_transaction"
+          ],
+          "agentMs": 41095,
+          "totalTokens": 84953
+        }
+      ]
+    },
+    {
+      "id": "MULTI-014",
+      "name": "Payment conditional on a balance check",
+      "category": "multi-transaction",
+      "tags": [
+        "conditional",
+        "read_chain"
+      ],
+      "runId": "175452d9-193a-45a2-af07-e1b7eb191915",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "read_chain",
+            "reference_calculator",
+            "build_txn",
+            "simulate_transaction"
+          ],
+          "agentMs": 20971,
+          "totalTokens": 43475
+        }
+      ]
+    },
+    {
+      "id": "MULTI-015",
+      "name": "Negated item is excluded",
+      "category": "multi-transaction",
+      "tags": [
+        "negation"
+      ],
+      "runId": "7dfd4ab2-e47d-4a8a-afff-5c99d39f159c",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "build_txn",
+            "build_txn",
+            "simulate_transaction"
+          ],
+          "agentMs": 14229,
+          "totalTokens": 26598
+        }
+      ]
+    }
+  ],
+  "skipped": []
+}

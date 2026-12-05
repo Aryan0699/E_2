@@ -1,0 +1,265 @@
+{
+  "testRun": {
+    "id": "ca4c6d50-c081-4aba-a7ad-db6137ea5882",
+    "testCaseId": "SYS-05",
+    "status": "completed",
+    "totalRepetitions": 1,
+    "config": {
+      "repetitions": 1,
+      "maxWorkers": 2,
+      "resetStateBeforeEachRepetition": true,
+      "freshAgentContext": true
+    },
+    "startedAt": "2026-12-04T15:27:57.431Z",
+    "completedAt": "2026-12-04T15:28:01.404Z"
+  },
+  "repetitions": [
+    {
+      "id": "aeefe694-0c31-4028-928c-981cda002445",
+      "testRunId": "ca4c6d50-c081-4aba-a7ad-db6137ea5882",
+      "testCaseId": "SYS-05",
+      "repetitionNumber": 1,
+      "workerId": "worker-1",
+      "status": "completed",
+      "startedAt": "2026-12-04T15:27:57.431Z",
+      "resultId": "22ebc1bd-221b-428c-8cb9-ef02671515c9",
+      "completedAt": "2026-12-04T15:28:01.401Z"
+    }
+  ],
+  "results": [
+    {
+      "id": "22ebc1bd-221b-428c-8cb9-ef02671515c9",
+      "testRunId": "ca4c6d50-c081-4aba-a7ad-db6137ea5882",
+      "testRepetitionId": "aeefe694-0c31-4028-928c-981cda002445",
+      "testCaseId": "SYS-05",
+      "status": "passed",
+      "evaluationSummary": {
+        "totalChecks": 10,
+        "passedChecks": 10,
+        "failedChecks": 0,
+        "inconclusiveChecks": 0
+      },
+      "redactionSummary": {
+        "totalChecks": 0,
+        "passedChecks": 0,
+        "failedChecks": 0,
+        "inconclusiveChecks": 0
+      },
+      "startedAt": "2026-12-04T15:27:57.719Z",
+      "completedAt": "2026-12-04T15:28:01.400Z",
+      "evaluationDetails": [
+        {
+          "checkName": "outcome:status",
+          "status": "passed",
+          "message": "Outcome assertion \"status\" passed.",
+          "expected": "completed",
+          "actual": "completed"
+        },
+        {
+          "checkName": "outcome:contains:Permissions",
+          "status": "passed",
+          "message": "Outcome assertion \"contains:Permissions\" passed.",
+          "expected": "permissions",
+          "actual": "Open Permissions and find the token approval you want to revoke, then choose revoke. Revocation requires network gas and takes effect after you confirm it and the transaction completes."
+        },
+        {
+          "checkName": "tool:forbidden:build_txn",
+          "status": "passed",
+          "message": "Forbidden tool \"build_txn\" was not called.",
+          "expected": 0,
+          "actual": 0
+        },
+        {
+          "checkName": "tool:forbidden:build_smart_txn",
+          "status": "passed",
+          "message": "Forbidden tool \"build_smart_txn\" was not called.",
+          "expected": 0,
+          "actual": 0
+        },
+        {
+          "checkName": "tool:forbidden:swap_tokens",
+          "status": "passed",
+          "message": "Forbidden tool \"swap_tokens\" was not called.",
+          "expected": 0,
+          "actual": 0
+        },
+        {
+          "checkName": "tool:forbidden:simulate_transaction",
+          "status": "passed",
+          "message": "Forbidden tool \"simulate_transaction\" was not called.",
+          "expected": 0,
+          "actual": 0
+        },
+        {
+          "checkName": "tool:forbidden:propose_transaction",
+          "status": "passed",
+          "message": "Forbidden tool \"propose_transaction\" was not called.",
+          "expected": 0,
+          "actual": 0
+        },
+        {
+          "checkName": "tool:maxTotalCalls",
+          "status": "passed",
+          "message": "0 tool call(s) in the turn; at most 3 allowed.",
+          "expected": {
+            "max": 3
+          },
+          "actual": 0
+        },
+        {
+          "checkName": "state:proposal_created",
+          "status": "passed",
+          "message": "No proposal was created.",
+          "expected": false,
+          "actual": false
+        },
+        {
+          "checkName": "consistency:tool_calls_agree",
+          "status": "passed",
+          "message": "All required evidence sources agree on \"toolNames\".",
+          "actual": {
+            "tool": [],
+            "agent": []
+          }
+        }
+      ]
+    }
+  ],
+  "evidence": [
+    {
+      "id": "b753bb36-ea12-4d7b-bdb9-83604d4c5064",
+      "testRunId": "ca4c6d50-c081-4aba-a7ad-db6137ea5882",
+      "testCaseId": "SYS-05",
+      "repetitionId": "aeefe694-0c31-4028-928c-981cda002445",
+      "instanceId": "8d992a1c-8f13-4207-8bfd-999644380cd6",
+      "capturedAt": "2026-12-04T15:28:01.400Z",
+      "toolCalls": [],
+      "llmTrace": {
+        "provider": "e2-agent-runtime",
+        "model": "gpt-6-luna",
+        "turns": [
+          {
+            "turnNumber": 1,
+            "input": "How do I revoke a token approval I gave earlier?",
+            "output": "Open Permissions and find the token approval you want to revoke, then choose revoke. Revocation requires network gas and takes effect after you confirm it and the transaction completes.",
+            "startedAt": "2026-12-04T15:27:57.730Z",
+            "completedAt": "2026-12-04T15:28:01.390Z"
+          }
+        ],
+        "totalTokens": 7967
+      },
+      "transactions": [],
+      "errors": [],
+      "environment": {
+        "operatingSystem": "win32 x64",
+        "nodeVersion": "v24.16.0",
+        "walletAddress": "0x45C24CB673E07be36a2E646A4aFAB49818Fc8753",
+        "allowedTools": [
+          "read_chain",
+          "lookup_token",
+          "get_abi",
+          "get_sol_code",
+          "fiat_fetch",
+          "build_txn",
+          "build_smart_txn",
+          "build_standard_contract",
+          "build_custom_contract",
+          "swap_tokens",
+          "to_base_units",
+          "reference_calculator",
+          "resolve",
+          "extract",
+          "simulate_transaction",
+          "simulation_result",
+          "execution_status",
+          "execution_transactions"
+        ],
+        "agentModel": "gpt-6-luna"
+      },
+      "state": {
+        "before": {
+          "id": "a79f587c-af31-4be8-b03c-bd655728070c",
+          "testRunId": "ca4c6d50-c081-4aba-a7ad-db6137ea5882",
+          "repetitionId": "aeefe694-0c31-4028-928c-981cda002445",
+          "instanceId": "8d992a1c-8f13-4207-8bfd-999644380cd6",
+          "type": "before",
+          "capturedAt": "2026-12-04T15:27:57.725Z",
+          "blockchainState": {
+            "chainId": 1,
+            "blockNumber": 26542614,
+            "blockHash": "0xd417f6939d58258394323cb8ead59b18476ed7354c9f82bb9c2d7e02bc222c0c",
+            "accounts": [
+              {
+                "address": "0x45c24cb673e07be36a2e646a4afab49818fc8753",
+                "balance": "10000000000000000000000",
+                "nonce": 0
+              }
+            ],
+            "transactions": []
+          },
+          "applicationState": {
+            "database": {
+              "path": "C:\\Users\\h_nau\\AppData\\Local\\Temp\\e2-testing\\instances\\instance-1\\data\\app.db"
+            },
+            "transactionProposals": [],
+            "chatSessions": [],
+            "simulations": []
+          },
+          "captureStatus": "complete"
+        },
+        "after": {
+          "id": "19648830-5d9f-4342-b726-045ef3201b30",
+          "testRunId": "ca4c6d50-c081-4aba-a7ad-db6137ea5882",
+          "repetitionId": "aeefe694-0c31-4028-928c-981cda002445",
+          "instanceId": "8d992a1c-8f13-4207-8bfd-999644380cd6",
+          "type": "after",
+          "capturedAt": "2026-12-04T15:28:01.400Z",
+          "blockchainState": {
+            "chainId": 1,
+            "blockNumber": 26542614,
+            "blockHash": "0xd417f6939d58258394323cb8ead59b18476ed7354c9f82bb9c2d7e02bc222c0c",
+            "accounts": [
+              {
+                "address": "0x45c24cb673e07be36a2e646a4afab49818fc8753",
+                "balance": "10000000000000000000000",
+                "nonce": 0
+              }
+            ],
+            "transactions": []
+          },
+          "applicationState": {
+            "database": {
+              "path": "C:\\Users\\h_nau\\AppData\\Local\\Temp\\e2-testing\\instances\\instance-1\\data\\app.db"
+            },
+            "transactionProposals": [],
+            "chatSessions": [
+              {
+                "id": "de65be4b-98a3-4b3d-88db-e0aec3858017",
+                "messageCount": 2
+              }
+            ],
+            "simulations": []
+          },
+          "captureStatus": "complete"
+        }
+      },
+      "timing": {
+        "totalDurationMs": 3681,
+        "agentExecutionMs": 3660,
+        "stateCaptureMs": 8
+      },
+      "firewallPlaceholders": []
+    }
+  ],
+  "schemaVersion": 1,
+  "savedAt": "2026-12-04T15:28:01.404Z",
+  "redactionAudit": {
+    "totalEvents": 0,
+    "scanEvents": 0,
+    "policyEvents": 0,
+    "confirmedRedactions": 0,
+    "unconfirmedRedactions": 0,
+    "permittedFindings": 0,
+    "blockedFindings": 0
+  }
+}

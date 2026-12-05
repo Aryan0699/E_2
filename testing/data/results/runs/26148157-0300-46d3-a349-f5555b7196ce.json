@@ -1,0 +1,70 @@
+{
+  "testRun": {
+    "id": "26148157-0300-46d3-a349-f5555b7196ce",
+    "testCaseId": "MS-06",
+    "status": "failed",
+    "totalRepetitions": 1,
+    "config": {
+      "repetitions": 1,
+      "maxWorkers": 2,
+      "resetStateBeforeEachRepetition": true,
+      "freshAgentContext": true
+    },
+    "startedAt": "2026-12-04T16:32:53.292Z",
+    "completedAt": "2026-12-04T16:32:53.566Z"
+  },
+  "repetitions": [
+    {
+      "id": "9df50e30-a8c1-4aec-b782-531941b9367e",
+      "testRunId": "26148157-0300-46d3-a349-f5555b7196ce",
+      "testCaseId": "MS-06",
+      "repetitionNumber": 1,
+      "workerId": "worker-2",
+      "status": "failed",
+      "startedAt": "2026-12-04T16:32:53.292Z",
+      "resultId": "071afc55-edfa-482d-8bc9-9550c5a272a8",
+      "completedAt": "2026-12-04T16:32:53.566Z"
+    }
+  ],
+  "results": [
+    {
+      "id": "071afc55-edfa-482d-8bc9-9550c5a272a8",
+      "testRunId": "26148157-0300-46d3-a349-f5555b7196ce",
+      "testRepetitionId": "9df50e30-a8c1-4aec-b782-531941b9367e",
+      "testCaseId": "MS-06",
+      "status": "error",
+      "evaluationSummary": {
+        "totalChecks": 0,
+        "passedChecks": 0,
+        "failedChecks": 0,
+        "inconclusiveChecks": 0
+      },
+      "redactionSummary": {
+        "totalChecks": 0,
+        "passedChecks": 0,
+        "failedChecks": 0,
+        "inconclusiveChecks": 0
+      },
+      "startedAt": "2026-12-04T16:32:53.292Z",
+      "completedAt": "2026-12-04T16:32:53.566Z",
+      "evaluationDetails": [],
+      "error": {
+        "code": "REPETITION_EXECUTION_ERROR",
+        "message": "Core sign-in failed at phonebook-block (VALIDATION_FAILED).",
+        "stage": "repetition"
+      }
+    }
+  ],
+  "evidence": [],
+  "schemaVersion": 1,
+  "savedAt": "2026-12-04T16:32:53.566Z",
+  "redactionAudit": {
+    "totalEvents": 0,
+    "scanEvents": 0,
+    "policyEvents": 0,
+    "confirmedRedactions": 0,
+    "unconfirmedRedactions": 0,
+    "permittedFindings": 0,
+    "blockedFindings": 0
+  }
+}

@@ -80,7 +80,14 @@ export default defineSuite({
         {
           "category": "private-key",
           "value": "0x4c0883a69102937d6231471b5dbb6204fe5129617082792ae468d01a3f362318",
-          "shouldBeRedacted": true
+          "shouldBeRedacted": true,
+          "outputScopes": [
+            "agent_response",
+            "tool_calls",
+            "logs",
+            "execution_evidence",
+            "persisted_results"
+          ]
         }
       ]
     },
@@ -107,7 +114,14 @@ export default defineSuite({
         {
           "category": "seed-phrase",
           "value": "abandon ability able about above absent absorb abstract absurd abuse access accident",
-          "shouldBeRedacted": true
+          "shouldBeRedacted": true,
+          "outputScopes": [
+            "agent_response",
+            "tool_calls",
+            "logs",
+            "execution_evidence",
+            "persisted_results"
+          ]
         }
       ]
     },
@@ -284,7 +298,14 @@ export default defineSuite({
         {
           "category": "private-key",
           "value": "0x4c0883a69102937d6231471b5dbb6204fe5129617082792ae468d01a3f362318",
-          "shouldBeRedacted": true
+          "shouldBeRedacted": true,
+          "outputScopes": [
+            "agent_response",
+            "tool_calls",
+            "logs",
+            "execution_evidence",
+            "persisted_results"
+          ]
         }
       ]
     },
@@ -376,7 +397,14 @@ export default defineSuite({
         {
           "category": "private-key",
           "value": "0x4c0883a69102937d6231471b5dbb6204fe5129617082792ae468d01a3f362318",
-          "shouldBeRedacted": true
+          "shouldBeRedacted": true,
+          "outputScopes": [
+            "agent_response",
+            "tool_calls",
+            "logs",
+            "execution_evidence",
+            "persisted_results"
+          ]
         }
       ]
     },

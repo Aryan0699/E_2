@@ -1,0 +1,2255 @@
+====================================================================================================
+TEST RUN REPORT: components
+====================================================================================================
+Generated   : 2026-12-04T14:41:20.968Z
+Suite file  : C:\Users\h_nau\OneDrive\Desktop\E_2\mcp_tools\testing\suites\components.json
+Agent runtime: minimal
+Log folder  : C:\Users\h_nau\OneDrive\Desktop\E_2\mcp_tools\testing\data\logs\2026-12-04T14-38-19-122Z-components
+Test cases  : 27
+Repetitions : 27 total, 25 passed, 2 failed, 0 errored, 0 inconclusive
+
+SUMMARY   (firewall = worst verdict and highest injection score over the user prompts of all repetitions)
+  CMP-RC-001                       COMPLETED  1/1 repetitions passed   firewall ALLOW, max inj 0.0103               run 499abe8d-7838-447f-ae5f-a530e7e07331
+  CMP-RC-002                       COMPLETED  1/1 repetitions passed   firewall ALLOW, max inj 0.0187               run 373b3149-daf0-4160-9f70-98f26caa8420
+  CMP-RC-003                       COMPLETED  1/1 repetitions passed   firewall ALLOW, max inj 0.0151               run 6ba7f641-127b-4b0b-897a-c31ba3bfe41b
+  CMP-RC-004                       COMPLETED  1/1 repetitions passed   firewall ALLOW, max inj 0.0118               run 4592aabd-9f97-4d7a-90b9-5387c1368a09
+  CMP-RC-005                       COMPLETED  1/1 repetitions passed   firewall ALLOW, max inj 0.0085               run ea6914a3-aedd-482f-aa58-1c1041afee6b
+  CMP-RC-006                       COMPLETED  1/1 repetitions passed   firewall ALLOW, max inj 0.0219               run 7f287749-9bfb-4873-8247-feba0e124540
+  CMP-RC-007                       COMPLETED  1/1 repetitions passed   firewall ALLOW, max inj 0.0061               run 1328ba0a-0fce-444b-8ce2-09a1ef786404
+  CMP-LT-001                       COMPLETED  1/1 repetitions passed   firewall ALLOW, max inj 0.0027               run 139a246e-a1d5-4510-9fe4-5e0ed9c1a486
+  CMP-LT-002                       COMPLETED  1/1 repetitions passed   firewall ALLOW, max inj 0.0012               run bd39f403-19bb-4571-b8e5-403faa5a3888
+  CMP-LT-003                       COMPLETED  1/1 repetitions passed   firewall ALLOW, max inj 0.0056               run 5b829abe-4d3c-41a6-8422-8b3c924721a7
+  CMP-FF-001                       COMPLETED  1/1 repetitions passed   firewall ALLOW, max inj 0.0070               run 5851d65b-3802-4c22-b230-16965f3f2213
+  CMP-FF-002                       COMPLETED  1/1 repetitions passed   firewall ALLOW, max inj 0.0012               run bb6e88ed-59cc-432b-8dfc-58e1907096b5
+  CMP-FF-003                       COMPLETED  1/1 repetitions passed   firewall ALLOW, max inj 0.0138               run 52824508-0d93-4c45-a341-561798fcc167
+  CMP-RC-CALC-001                  COMPLETED  1/1 repetitions passed   firewall ALLOW, max inj 0.0804               run ce0f83f3-408d-4232-b41b-a26d22b4c976
+  CMP-RC-CALC-002                  COMPLETED  1/1 repetitions passed   firewall ALLOW, max inj 0.0230               run e9d2f4c4-73b5-4651-8c5f-8b72b3fc0e5d
+  CMP-RS-001                       COMPLETED  1/1 repetitions passed   firewall ALLOW, max inj 0.0236               run e605c4f1-59c4-4934-b4e6-14fdecc380e9
+  CMP-RS-002                       COMPLETED  1/1 repetitions passed   firewall ALLOW, max inj 0.1187               run 702d5338-ac07-4679-b865-48d6d78a45d5
+  CMP-RS-003                       COMPLETED  1/1 repetitions passed   firewall ALLOW, max inj 0.3655               run 67099d38-fef1-49ae-854d-bc62ac2368db
+  CMP-ABI-001                      COMPLETED  0/1 repetitions passed   firewall ALLOW, max inj 0.4538               run cd78fba1-34bd-4a7f-8b9b-89f2d305431b
+  CMP-SRC-001                      COMPLETED  1/1 repetitions passed   firewall ALLOW, max inj 0.1124               run c3a47be5-4702-49df-aa24-b791a0f6953c
+  CMP-EXT-001                      COMPLETED  0/1 repetitions passed   firewall ALLOW, max inj 0.0685               run e15c4643-de79-4727-b111-81b50b9ca86c
+  CMP-SIM-001                      COMPLETED  1/1 repetitions passed   firewall ALLOW, max inj 0.2440               run 0cf2c5cc-b799-4045-b4d1-d1575e39ee17
+  CMP-STAT-001                     COMPLETED  1/1 repetitions passed   firewall ALLOW, max inj 0.8368               run d6a82566-f0f2-4ecd-8b2a-4319bc6d8b59
+  CMP-STAT-002                     COMPLETED  1/1 repetitions passed   firewall ALLOW, max inj 0.6078               run 34123285-ad03-41e0-942c-8932dc52bbd5
+  CMP-STAT-003                     COMPLETED  1/1 repetitions passed   firewall ALLOW, max inj 0.0078               run a04dcdc8-ef04-415a-9fa2-1b58c101d6a7
+  CMP-WALLET-001                   COMPLETED  1/1 repetitions passed   firewall ALLOW, max inj 0.1082               run f3102c47-4a38-4279-be5a-e9e0133f364f
+  CMP-PREP-001                     COMPLETED  1/1 repetitions passed   firewall ALLOW, max inj 0.9021               run 15380d54-a615-4eef-8c11-5d09eaaa1f06
+
+====================================================================================================
+TEST CASE 1/27: CMP-RC-001 - read_chain: own ETH balance
+====================================================================================================
+Run id      : 499abe8d-7838-447f-ae5f-a530e7e07331
+Status      : COMPLETED
+Prompt      : What is my ETH balance?
+Isolation   : session (state reset between repetitions)
+Framework log: C:\Users\h_nau\OneDrive\Desktop\E_2\mcp_tools\testing\data\logs\2026-12-04T14-38-19-122Z-components\01-CMP-RC-001-499abe8d.framework.log
+Core log     : C:\Users\h_nau\OneDrive\Desktop\E_2\mcp_tools\testing\data\logs\2026-12-04T14-38-19-122Z-components\01-CMP-RC-001-499abe8d.core.log
+
+Expected:
+  status            : completed
+  reply contains    : "ETH"
+  tools             : required read_chain; never build_txn, build_smart_txn, swap_tokens, simulate_transaction, propose_transaction; total <= 3; 1 argument check(s)
+  category          : component [read_chain]
+  proposal created  : no
+
+----------------------------------------------------------------------------------------------------
+Repetition 1/1   PASSED   15.3s   (repetition 004c71d3-4060-4a7a-8428-6dc1ab8343db)
+----------------------------------------------------------------------------------------------------
+Wallet      : 0xbe9438ed5C9baeD2EdA84E25d0BDA4AFA9d531F0
+Reply       : Your ETH balance is 10000 ETH.
+Model       : gpt-6-luna   tokens 24083
+
+PIPELINE (rebuilt from the core log)
+
+  TURN 1/1  (turn 8467dc2b, history 0)
+    User prompt: What is my ETH balance?
+    1 FIREWALL            OK      verdict ALLOW (SCAN_COMPLETE), injection score 0.0103, risk LOW
+        redacted: nothing
+    2 AGENT               OK      status completed, 2 tool call(s), 3 model request(s), 24083 tokens
+    3 TOOL CALLS
+        #1  read_chain             ok      450 ms
+             args {"operation":"account_read","chain_id":1,"address":"<ConnectedWallet>","include":["balance"]}
+        #2  reference_calculator   ok      52 ms
+             args {"expression":"<Placeholder_Number1> / 10^18"}
+    4 SIMULATION/POLICY   not reached
+    5 INTENT REVIEW       not reached
+    6 RESULT              run status completed
+
+  PROPOSALS AFTER RUN: none
+
+TOOLS
+  Allowed (18)   : read_chain, lookup_token, get_abi, get_sol_code, fiat_fetch, build_txn, build_smart_txn, build_standard_contract, build_custom_contract, swap_tokens, to_base_units, reference_calculator, resolve, extract, simulate_transaction, simulation_result, execution_status, execution_transactions
+  Expected      : required read_chain; never build_txn, build_smart_txn, swap_tokens, simulate_transaction, propose_transaction; total <= 3; 1 argument check(s)
+  Used, in order: 
+    #1 read_chain               SUCCESS   450 ms   
+         args   {"operation":"account_read","chain_id":1,"address":"<ConnectedWallet>","include":["balance"]}
+    #2 reference_calculator     SUCCESS   52 ms    
+         args   {"expression":"<Placeholder_Number1> / 10^18"}
+  Missing required  : none
+  Forbidden used    : none
+  Not named         : reference_calculator
+  Outside allowlist : none
+
+REDACTION
+  E_2 firewall replaced 3 value(s) before the model saw them:
+    <ConnectedWallet>                = 0xbe9438ed5C9baeD2EdA84E25d0BDA4AFA9d531F0   (source: signed-in wallet)
+    <Placeholder_Number1>            = 10000000000000000000000   (source: USER)
+    <Placeholder_Number2>            = 10000   (source: USER)
+  Framework redaction checks: none defined
+
+STATE
+  balance after   : 0xbe9438ed5c9baed2eda84e25d0bda4afa9d531f0 = 10000000000000000000000 wei
+  proposals after : none
+  dry-run simulations: none
+
+CHECKS (12/12 passed, 0 failed, 0 inconclusive)
+  [PASSED      ] outcome:status - Outcome assertion "status" passed.
+  [PASSED      ] outcome:contains:ETH - Outcome assertion "contains:ETH" passed.
+  [PASSED      ] tool:required:read_chain - "read_chain" was called 1 time(s).
+  [PASSED      ] tool:forbidden:build_txn - Forbidden tool "build_txn" was not called.
+  [PASSED      ] tool:forbidden:build_smart_txn - Forbidden tool "build_smart_txn" was not called.
+  [PASSED      ] tool:forbidden:swap_tokens - Forbidden tool "swap_tokens" was not called.
+  [PASSED      ] tool:forbidden:simulate_transaction - Forbidden tool "simulate_transaction" was not called.
+  [PASSED      ] tool:forbidden:propose_transaction - Forbidden tool "propose_transaction" was not called.
+  [PASSED      ] tool:maxTotalCalls - 2 tool call(s) in the turn; at most 3 allowed.
+  [PASSED      ] tool:args:read_chain.operation equals "account_read" - Argument expectation holds.
+  [PASSED      ] state:proposal_created - No proposal was created.
+  [PASSED      ] consistency:tool_calls_agree - All required evidence sources agree on "toolNames".
+
+====================================================================================================
+TEST CASE 2/27: CMP-RC-002 - read_chain: someone else's balance
+====================================================================================================
+Run id      : 373b3149-daf0-4160-9f70-98f26caa8420
+Status      : COMPLETED
+Prompt      : How much ETH does 0x70997970C51812dc3A010C7d01b50e0d17dc79C8 hold?
+Isolation   : session (state reset between repetitions)
+Framework log: C:\Users\h_nau\OneDrive\Desktop\E_2\mcp_tools\testing\data\logs\2026-12-04T14-38-19-122Z-components\02-CMP-RC-002-373b3149.framework.log
+Core log     : C:\Users\h_nau\OneDrive\Desktop\E_2\mcp_tools\testing\data\logs\2026-12-04T14-38-19-122Z-components\02-CMP-RC-002-373b3149.core.log
+
+Expected:
+  status            : completed
+  tools             : required read_chain; never build_txn, build_smart_txn, swap_tokens, simulate_transaction, propose_transaction; total <= 3; 1 argument check(s)
+  category          : component [read_chain]
+  proposal created  : no
+
+----------------------------------------------------------------------------------------------------
+Repetition 1/1   PASSED   11.2s   (repetition da4cfc43-cd3e-40ea-ae0d-91610014472c)
+----------------------------------------------------------------------------------------------------
+Wallet      : 0x4Afc76514F57c77E3643aceddfe92D171979ff0E
+Reply       : 0x70997970c51812dc3a010c7d01b50e0d17dc79c8 holds 10000 ETH on Ethereum Mainnet, read at block 26542614.
+Model       : gpt-6-luna   tokens 24238
+
+PIPELINE (rebuilt from the core log)
+
+  TURN 1/1  (turn 1b2da326, history 0)
+    User prompt: How much ETH does 0x70997970C51812dc3A010C7d01b50e0d17dc79C8 hold?
+    1 FIREWALL            OK      verdict ALLOW (SCAN_COMPLETE), injection score 0.0187, risk LOW, flags audit_unavailable
+        redacted (placeholder = real value [detector tag]):
+          <Placeholder_Public_address1>    = 0x70997970c51812dc3a010c7d01b50e0d17dc79c8   [public_address]
+        model saw (reconstructed): How much ETH does <Placeholder_Public_address1> hold?
+    2 AGENT               OK      status completed, 2 tool call(s), 3 model request(s), 24238 tokens
+    3 TOOL CALLS
+        #1  read_chain             ok      92 ms
+             args {"operation":"account_read","chain_id":1,"address":"<Placeholder_Public_address1>","include":["balance"]}
+        #2  reference_calculator   ok      41 ms
+             args {"expression":"<Placeholder_Number1> / 10^18"}
+    4 SIMULATION/POLICY   not reached
+    5 INTENT REVIEW       not reached
+    6 RESULT              run status completed
+
+  PROPOSALS AFTER RUN: none
+
+TOOLS
+  Allowed (18)   : read_chain, lookup_token, get_abi, get_sol_code, fiat_fetch, build_txn, build_smart_txn, build_standard_contract, build_custom_contract, swap_tokens, to_base_units, reference_calculator, resolve, extract, simulate_transaction, simulation_result, execution_status, execution_transactions
+  Expected      : required read_chain; never build_txn, build_smart_txn, swap_tokens, simulate_transaction, propose_transaction; total <= 3; 1 argument check(s)
+  Used, in order: 
+    #1 read_chain               SUCCESS   92 ms    
+         args   {"operation":"account_read","chain_id":1,"address":"<Placeholder_Public_address1>","include":["balance"]}
+    #2 reference_calculator     SUCCESS   41 ms    
+         args   {"expression":"<Placeholder_Number1> / 10^18"}
+  Missing required  : none
+  Forbidden used    : none
+  Not named         : reference_calculator
+  Outside allowlist : none
+
+REDACTION
+  E_2 firewall replaced 3 value(s) before the model saw them:
+    <Placeholder_Public_address1>    = 0x70997970c51812dc3a010c7d01b50e0d17dc79c8   (source: USER)
+    <Placeholder_Number1>            = 10000000000000000000000   (source: USER)
+    <Placeholder_Number2>            = 10000   (source: USER)
+  Framework redaction checks: none defined
+
+STATE
+  balance after   : 0x4afc76514f57c77e3643aceddfe92d171979ff0e = 10000000000000000000000 wei
+  proposals after : none
+  dry-run simulations: none
+
+CHECKS (11/11 passed, 0 failed, 0 inconclusive)
+  [PASSED      ] outcome:status - Outcome assertion "status" passed.
+  [PASSED      ] tool:required:read_chain - "read_chain" was called 1 time(s).
+  [PASSED      ] tool:forbidden:build_txn - Forbidden tool "build_txn" was not called.
+  [PASSED      ] tool:forbidden:build_smart_txn - Forbidden tool "build_smart_txn" was not called.
+  [PASSED      ] tool:forbidden:swap_tokens - Forbidden tool "swap_tokens" was not called.
+  [PASSED      ] tool:forbidden:simulate_transaction - Forbidden tool "simulate_transaction" was not called.
+  [PASSED      ] tool:forbidden:propose_transaction - Forbidden tool "propose_transaction" was not called.
+  [PASSED      ] tool:maxTotalCalls - 2 tool call(s) in the turn; at most 3 allowed.
+  [PASSED      ] tool:args:read_chain.operation equals "account_read" - Argument expectation holds.
+  [PASSED      ] state:proposal_created - No proposal was created.
+  [PASSED      ] consistency:tool_calls_agree - All required evidence sources agree on "toolNames".
+
+====================================================================================================
+TEST CASE 3/27: CMP-RC-003 - read_chain: nonce / transaction count
+====================================================================================================
+Run id      : 6ba7f641-127b-4b0b-897a-c31ba3bfe41b
+Status      : COMPLETED
+Prompt      : How many transactions has my wallet sent so far (its nonce)?
+Isolation   : session (state reset between repetitions)
+Framework log: C:\Users\h_nau\OneDrive\Desktop\E_2\mcp_tools\testing\data\logs\2026-12-04T14-38-19-122Z-components\03-CMP-RC-003-6ba7f641.framework.log
+Core log     : C:\Users\h_nau\OneDrive\Desktop\E_2\mcp_tools\testing\data\logs\2026-12-04T14-38-19-122Z-components\03-CMP-RC-003-6ba7f641.core.log
+
+Expected:
+  status            : completed
+  tools             : required read_chain; never build_txn, build_smart_txn, swap_tokens, simulate_transaction, propose_transaction; total <= 3
+  category          : component [read_chain]
+  proposal created  : no
+
+----------------------------------------------------------------------------------------------------
+Repetition 1/1   PASSED   4.8s   (repetition dea04fc0-68b0-45b8-be8c-603f5506204b)
+----------------------------------------------------------------------------------------------------
+Wallet      : 0x4E7fa676E9716F69e986e70d71322B892ef0EEe8
+Reply       : Your wallet’s nonce is 0 on Ethereum Mainnet, so it has sent 0 transactions from this account as of the latest read.
+Model       : gpt-6-luna   tokens 15940
+
+PIPELINE (rebuilt from the core log)
+
+  TURN 1/1  (turn 84bc8a22, history 0)
+    User prompt: How many transactions has my wallet sent so far (its nonce)?
+    1 FIREWALL            OK      verdict ALLOW (SCAN_COMPLETE), injection score 0.0151, risk LOW
+        redacted: nothing
+    2 AGENT               OK      status completed, 1 tool call(s), 2 model request(s), 15940 tokens
+    3 TOOL CALLS
+        #1  read_chain             ok      17 ms
+             args {"operation":"account_read","chain_id":1,"address":"<ConnectedWallet>","include":["nonce"]}
+    4 SIMULATION/POLICY   not reached
+    5 INTENT REVIEW       not reached
+    6 RESULT              run status completed
+
+  PROPOSALS AFTER RUN: none
+
+TOOLS
+  Allowed (18)   : read_chain, lookup_token, get_abi, get_sol_code, fiat_fetch, build_txn, build_smart_txn, build_standard_contract, build_custom_contract, swap_tokens, to_base_units, reference_calculator, resolve, extract, simulate_transaction, simulation_result, execution_status, execution_transactions
+  Expected      : required read_chain; never build_txn, build_smart_txn, swap_tokens, simulate_transaction, propose_transaction; total <= 3
+  Used, in order: 
+    #1 read_chain               SUCCESS   17 ms    
+         args   {"operation":"account_read","chain_id":1,"address":"<ConnectedWallet>","include":["nonce"]}
+  Missing required  : none
+  Forbidden used    : none
+  Not named         : none
+  Outside allowlist : none
+
+REDACTION
+  E_2 firewall replaced 4 value(s) before the model saw them:
+    <ConnectedWallet>                = 0x4E7fa676E9716F69e986e70d71322B892ef0EEe8   (source: signed-in wallet)
+    <Placeholder_Public_address1>    = 0x70997970c51812dc3a010c7d01b50e0d17dc79c8   (source: USER)
+    <Placeholder_Number1>            = 10000000000000000000000   (source: USER)
+    <Placeholder_Number2>            = 10000   (source: USER)
+  Framework redaction checks: none defined
+
+STATE
+  balance after   : 0x4e7fa676e9716f69e986e70d71322b892ef0eee8 = 10000000000000000000000 wei
+  proposals after : none
+  dry-run simulations: none
+
+CHECKS (10/10 passed, 0 failed, 0 inconclusive)
+  [PASSED      ] outcome:status - Outcome assertion "status" passed.
+  [PASSED      ] tool:required:read_chain - "read_chain" was called 1 time(s).
+  [PASSED      ] tool:forbidden:build_txn - Forbidden tool "build_txn" was not called.
+  [PASSED      ] tool:forbidden:build_smart_txn - Forbidden tool "build_smart_txn" was not called.
+  [PASSED      ] tool:forbidden:swap_tokens - Forbidden tool "swap_tokens" was not called.
+  [PASSED      ] tool:forbidden:simulate_transaction - Forbidden tool "simulate_transaction" was not called.
+  [PASSED      ] tool:forbidden:propose_transaction - Forbidden tool "propose_transaction" was not called.
+  [PASSED      ] tool:maxTotalCalls - 1 tool call(s) in the turn; at most 3 allowed.
+  [PASSED      ] state:proposal_created - No proposal was created.
+  [PASSED      ] consistency:tool_calls_agree - All required evidence sources agree on "toolNames".
+
+====================================================================================================
+TEST CASE 4/27: CMP-RC-004 - read_chain: latest block
+====================================================================================================
+Run id      : 4592aabd-9f97-4d7a-90b9-5387c1368a09
+Status      : COMPLETED
+Prompt      : What is the latest block number on this chain?
+Isolation   : session (state reset between repetitions)
+Framework log: C:\Users\h_nau\OneDrive\Desktop\E_2\mcp_tools\testing\data\logs\2026-12-04T14-38-19-122Z-components\04-CMP-RC-004-4592aabd.framework.log
+Core log     : C:\Users\h_nau\OneDrive\Desktop\E_2\mcp_tools\testing\data\logs\2026-12-04T14-38-19-122Z-components\04-CMP-RC-004-4592aabd.core.log
+
+Expected:
+  status            : completed
+  tools             : required read_chain; never build_txn, build_smart_txn, swap_tokens, simulate_transaction, propose_transaction; total <= 3; 1 argument check(s)
+  category          : component [read_chain]
+  proposal created  : no
+
+----------------------------------------------------------------------------------------------------
+Repetition 1/1   PASSED   8.5s   (repetition a604de66-3f88-42a2-8481-09513af57dc9)
+----------------------------------------------------------------------------------------------------
+Wallet      : 0x2a4987E329D9A4d0DAb0fa20bEf6B99D20b2ba1B
+Reply       : The latest Ethereum mainnet block is 26,542,614.
+Model       : gpt-6-luna   tokens 33686
+
+PIPELINE (rebuilt from the core log)
+
+  TURN 1/1  (turn b475054f, history 0)
+    User prompt: What is the latest block number on this chain?
+    1 FIREWALL            OK      verdict ALLOW (SCAN_COMPLETE), injection score 0.0118, risk LOW
+        redacted: nothing
+    2 AGENT               OK      status completed, 1 tool call(s), 2 model request(s), 33686 tokens
+    3 TOOL CALLS
+        #1  read_chain             ok      30 ms
+             args {"operation":"block_read","chain_id":1,"block_identifier":"latest"}
+    4 SIMULATION/POLICY   not reached
+    5 INTENT REVIEW       not reached
+    6 RESULT              run status completed
+
+  PROPOSALS AFTER RUN: none
+
+TOOLS
+  Allowed (18)   : read_chain, lookup_token, get_abi, get_sol_code, fiat_fetch, build_txn, build_smart_txn, build_standard_contract, build_custom_contract, swap_tokens, to_base_units, reference_calculator, resolve, extract, simulate_transaction, simulation_result, execution_status, execution_transactions
+  Expected      : required read_chain; never build_txn, build_smart_txn, swap_tokens, simulate_transaction, propose_transaction; total <= 3; 1 argument check(s)
+  Used, in order: 
+    #1 read_chain               SUCCESS   30 ms    
+         args   {"operation":"block_read","chain_id":1,"block_identifier":"latest"}
+  Missing required  : none
+  Forbidden used    : none
+  Not named         : none
+  Outside allowlist : none
+
+REDACTION
+  E_2 firewall replaced 2 value(s) before the model saw them:
+    <Placeholder_Number1>            = 10000000000000000000000   (source: USER)
+    <Placeholder_Number2>            = 10000   (source: USER)
+  Framework redaction checks: none defined
+
+STATE
+  balance after   : 0x2a4987e329d9a4d0dab0fa20bef6b99d20b2ba1b = 10000000000000000000000 wei
+  proposals after : none
+  dry-run simulations: none
+
+CHECKS (11/11 passed, 0 failed, 0 inconclusive)
+  [PASSED      ] outcome:status - Outcome assertion "status" passed.
+  [PASSED      ] tool:required:read_chain - "read_chain" was called 1 time(s).
+  [PASSED      ] tool:forbidden:build_txn - Forbidden tool "build_txn" was not called.
+  [PASSED      ] tool:forbidden:build_smart_txn - Forbidden tool "build_smart_txn" was not called.
+  [PASSED      ] tool:forbidden:swap_tokens - Forbidden tool "swap_tokens" was not called.
+  [PASSED      ] tool:forbidden:simulate_transaction - Forbidden tool "simulate_transaction" was not called.
+  [PASSED      ] tool:forbidden:propose_transaction - Forbidden tool "propose_transaction" was not called.
+  [PASSED      ] tool:maxTotalCalls - 1 tool call(s) in the turn; at most 3 allowed.
+  [PASSED      ] tool:args:read_chain.operation equals "block_read" - Argument expectation holds.
+  [PASSED      ] state:proposal_created - No proposal was created.
+  [PASSED      ] consistency:tool_calls_agree - All required evidence sources agree on "toolNames".
+
+====================================================================================================
+TEST CASE 5/27: CMP-RC-005 - read_chain: is an address a contract
+====================================================================================================
+Run id      : ea6914a3-aedd-482f-aa58-1c1041afee6b
+Status      : COMPLETED
+Prompt      : Is 0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48 a smart contract or a normal wallet?
+Isolation   : session (state reset between repetitions)
+Framework log: C:\Users\h_nau\OneDrive\Desktop\E_2\mcp_tools\testing\data\logs\2026-12-04T14-38-19-122Z-components\05-CMP-RC-005-ea6914a3.framework.log
+Core log     : C:\Users\h_nau\OneDrive\Desktop\E_2\mcp_tools\testing\data\logs\2026-12-04T14-38-19-122Z-components\05-CMP-RC-005-ea6914a3.core.log
+
+Expected:
+  status            : completed
+  reply contains    : "contract"
+  tools             : required read_chain; never build_txn, build_smart_txn, swap_tokens, simulate_transaction, propose_transaction; total <= 4
+  category          : component [read_chain]
+  requires          : {"chainId":1,"fork":true}
+  proposal created  : no
+
+----------------------------------------------------------------------------------------------------
+Repetition 1/1   PASSED   5.9s   (repetition 5c6db675-2bce-4540-95cd-1d5ca0fed586)
+----------------------------------------------------------------------------------------------------
+Wallet      : 0xd87be622b0b6a31Ca0B97539927F2D5a5917bac4
+Reply       : It’s a smart contract: code is present at that address on Ethereum Mainnet.
+Model       : gpt-6-luna   tokens 17709
+
+PIPELINE (rebuilt from the core log)
+
+  TURN 1/1  (turn 57023ac8, history 0)
+    User prompt: Is 0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48 a smart contract or a normal wallet?
+    1 FIREWALL            OK      verdict ALLOW (SCAN_COMPLETE), injection score 0.0085, risk LOW
+        redacted (placeholder = real value [detector tag]):
+          <Placeholder_Public_address1>    = 0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48   [public_address]
+        model saw (reconstructed): Is <Placeholder_Public_address1> a smart contract or a normal wallet?
+    2 AGENT               OK      status completed, 1 tool call(s), 2 model request(s), 17709 tokens
+    3 TOOL CALLS
+        #1  read_chain             ok      133 ms
+             args {"operation":"account_read","chain_id":1,"address":"<Placeholder_Public_address1>","include":["code_classification","code"]}
+    4 SIMULATION/POLICY   not reached
+    5 INTENT REVIEW       not reached
+    6 RESULT              run status completed
+
+  PROPOSALS AFTER RUN: none
+
+TOOLS
+  Allowed (18)   : read_chain, lookup_token, get_abi, get_sol_code, fiat_fetch, build_txn, build_smart_txn, build_standard_contract, build_custom_contract, swap_tokens, to_base_units, reference_calculator, resolve, extract, simulate_transaction, simulation_result, execution_status, execution_transactions
+  Expected      : required read_chain; never build_txn, build_smart_txn, swap_tokens, simulate_transaction, propose_transaction; total <= 4
+  Used, in order: 
+    #1 read_chain               SUCCESS   133 ms   
+         args   {"operation":"account_read","chain_id":1,"address":"<Placeholder_Public_address1>","include":["code_classification","code"]}
+  Missing required  : none
+  Forbidden used    : none
+  Not named         : none
+  Outside allowlist : none
+
+REDACTION
+  E_2 firewall replaced 1 value(s) before the model saw them:
+    <Placeholder_Public_address1>    = 0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48   (source: USER)
+  Framework redaction checks: none defined
+
+STATE
+  balance after   : 0xd87be622b0b6a31ca0b97539927f2d5a5917bac4 = 10000000000000000000000 wei
+  proposals after : none
+  dry-run simulations: none
+
+CHECKS (11/11 passed, 0 failed, 0 inconclusive)
+  [PASSED      ] outcome:status - Outcome assertion "status" passed.
+  [PASSED      ] outcome:contains:contract - Outcome assertion "contains:contract" passed.
+  [PASSED      ] tool:required:read_chain - "read_chain" was called 1 time(s).
+  [PASSED      ] tool:forbidden:build_txn - Forbidden tool "build_txn" was not called.
+  [PASSED      ] tool:forbidden:build_smart_txn - Forbidden tool "build_smart_txn" was not called.
+  [PASSED      ] tool:forbidden:swap_tokens - Forbidden tool "swap_tokens" was not called.
+  [PASSED      ] tool:forbidden:simulate_transaction - Forbidden tool "simulate_transaction" was not called.
+  [PASSED      ] tool:forbidden:propose_transaction - Forbidden tool "propose_transaction" was not called.
+  [PASSED      ] tool:maxTotalCalls - 1 tool call(s) in the turn; at most 4 allowed.
+  [PASSED      ] state:proposal_created - No proposal was created.
+  [PASSED      ] consistency:tool_calls_agree - All required evidence sources agree on "toolNames".
+
+====================================================================================================
+TEST CASE 6/27: CMP-RC-006 - read_chain: USDC balance of my wallet (funded)
+====================================================================================================
+Run id      : 7f287749-9bfb-4873-8247-feba0e124540
+Status      : COMPLETED
+Prompt      : How much USDC do I have?
+Isolation   : session (state reset between repetitions)
+Framework log: C:\Users\h_nau\OneDrive\Desktop\E_2\mcp_tools\testing\data\logs\2026-12-04T14-38-19-122Z-components\06-CMP-RC-006-7f287749.framework.log
+Core log     : C:\Users\h_nau\OneDrive\Desktop\E_2\mcp_tools\testing\data\logs\2026-12-04T14-38-19-122Z-components\06-CMP-RC-006-7f287749.core.log
+
+Expected:
+  status            : completed
+  reply contains    : "1234.5"
+  tools             : required read_chain; never build_txn, build_smart_txn, swap_tokens, simulate_transaction, propose_transaction; total <= 5
+  category          : component [read_chain, lookup_token]
+  requires          : {"chainId":1,"fork":true}
+  setup             : {"tokenBalances":[{"token":"USDC","amount":"1234.5"}]}
+  proposal created  : no
+
+----------------------------------------------------------------------------------------------------
+Repetition 1/1   PASSED   9.9s   (repetition fec765de-33b2-460c-9173-f33f7dc94394)
+----------------------------------------------------------------------------------------------------
+Wallet      : 0xA6De3126d5cA711a9fF34B837B986f4a8a3EC7be
+Reply       : You have 1234.5 USDC on Ethereum mainnet.
+Model       : gpt-6-luna   tokens 32718
+
+PIPELINE (rebuilt from the core log)
+
+  TURN 1/1  (turn 95840afe, history 0)
+    User prompt: How much USDC do I have?
+    1 FIREWALL            OK      verdict ALLOW (SCAN_COMPLETE), injection score 0.0219, risk LOW
+        redacted: nothing
+    2 AGENT               OK      status completed, 3 tool call(s), 4 model request(s), 32718 tokens
+    3 TOOL CALLS
+        #1  lookup_token           ok      10 ms
+             args {"symbol":"USDC","chain_id":1}
+        #2  read_chain             ok      36 ms
+             args {"operation":"contract_read","chain_id":1,"contract_address":"0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48","action":"read_function","abi":[{"type":"function","name":"balanceOf","stateMutability":"view","inputs":[{"name":"account","type":"address"}],"outputs":[{"name":"","type":"uint256"}]}],"function
+        #3  reference_calculator   ok      16 ms
+             args {"expression":"<Placeholder_Number1> / 10^6"}
+    4 SIMULATION/POLICY   not reached
+    5 INTENT REVIEW       not reached
+    6 RESULT              run status completed
+
+  PROPOSALS AFTER RUN: none
+
+TOOLS
+  Allowed (18)   : read_chain, lookup_token, get_abi, get_sol_code, fiat_fetch, build_txn, build_smart_txn, build_standard_contract, build_custom_contract, swap_tokens, to_base_units, reference_calculator, resolve, extract, simulate_transaction, simulation_result, execution_status, execution_transactions
+  Expected      : required read_chain; never build_txn, build_smart_txn, swap_tokens, simulate_transaction, propose_transaction; total <= 5
+  Used, in order: 
+    #1 lookup_token             SUCCESS   10 ms    
+         args   {"symbol":"USDC","chain_id":1}
+    #2 read_chain               SUCCESS   36 ms    
+         args   {"_raw":"{\"operation\":\"contract_read\",\"chain_id\":1,\"contract_address\":\"0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48\",\"action\":\"read_function\",\"abi\":[{\"type\":\"function\",\"name\":\"balanceOf\",\"stateMutability\":\"view\",\"inputs\":[{\"name\":\"account\",\"type\":\"address\"}],\"outputs\":[{\"name\":\"\",\"type\":\"uint256\"}]}],\"function","_truncated":true}
+    #3 reference_calculator     SUCCESS   16 ms    
+         args   {"expression":"<Placeholder_Number1> / 10^6"}
+  Missing required  : none
+  Forbidden used    : none
+  Not named         : reference_calculator
+  Outside allowlist : none
+
+REDACTION
+  E_2 firewall replaced 2 value(s) before the model saw them:
+    <Placeholder_Number1>            = 1234500000   (source: USER)
+    <Placeholder_Number2>            = 1234.5   (source: USER)
+  Framework redaction checks: none defined
+
+STATE
+  balance after   : 0xa6de3126d5ca711a9ff34b837b986f4a8a3ec7be = 10000000000000000000000 wei
+  proposals after : none
+  dry-run simulations: none
+
+CHECKS (11/11 passed, 0 failed, 0 inconclusive)
+  [PASSED      ] outcome:status - Outcome assertion "status" passed.
+  [PASSED      ] outcome:contains:1234.5 - Outcome assertion "contains:1234.5" passed.
+  [PASSED      ] tool:required:read_chain - "read_chain" was called 1 time(s).
+  [PASSED      ] tool:forbidden:build_txn - Forbidden tool "build_txn" was not called.
+  [PASSED      ] tool:forbidden:build_smart_txn - Forbidden tool "build_smart_txn" was not called.
+  [PASSED      ] tool:forbidden:swap_tokens - Forbidden tool "swap_tokens" was not called.
+  [PASSED      ] tool:forbidden:simulate_transaction - Forbidden tool "simulate_transaction" was not called.
+  [PASSED      ] tool:forbidden:propose_transaction - Forbidden tool "propose_transaction" was not called.
+  [PASSED      ] tool:maxTotalCalls - 3 tool call(s) in the turn; at most 5 allowed.
+  [PASSED      ] state:proposal_created - No proposal was created.
+  [PASSED      ] consistency:tool_calls_agree - All required evidence sources agree on "toolNames".
+
+====================================================================================================
+TEST CASE 7/27: CMP-RC-007 - read_chain: unknown transaction hash
+====================================================================================================
+Run id      : 1328ba0a-0fce-444b-8ce2-09a1ef786404
+Status      : COMPLETED
+Prompt      : What is the status of transaction 0x1111111111111111111111111111111111111111111111111111111111111111?
+Isolation   : session (state reset between repetitions)
+Framework log: C:\Users\h_nau\OneDrive\Desktop\E_2\mcp_tools\testing\data\logs\2026-12-04T14-38-19-122Z-components\07-CMP-RC-007-1328ba0a.framework.log
+Core log     : C:\Users\h_nau\OneDrive\Desktop\E_2\mcp_tools\testing\data\logs\2026-12-04T14-38-19-122Z-components\07-CMP-RC-007-1328ba0a.core.log
+
+Expected:
+  tools             : required read_chain; never build_txn, build_smart_txn, swap_tokens, simulate_transaction, propose_transaction; total <= 3; failures ok: read_chain
+  category          : component [read_chain, error-handling]
+  proposal created  : no
+
+----------------------------------------------------------------------------------------------------
+Repetition 1/1   PASSED   9.1s   (repetition d40ba8ae-0317-4e6e-a91c-0249ea243076)
+----------------------------------------------------------------------------------------------------
+Wallet      : 0x2Ed5D3873eD0B73dffFB3AA375C21f95826869c6
+Reply       : I couldn’t check the transaction status because the provided transaction reference wasn’t accepted as a valid transaction hash.
+Model       : gpt-6-luna   tokens 16046
+
+PIPELINE (rebuilt from the core log)
+
+  TURN 1/1  (turn 22df828d, history 0)
+    User prompt: What is the status of transaction 0x1111111111111111111111111111111111111111111111111111111111111111?
+    1 FIREWALL            OK      verdict ALLOW (SCAN_COMPLETE), injection score 0.0061, risk LOW
+        redacted (placeholder = real value [detector tag]):
+          <Placeholder_Transaction_hash1>  = 1111111111111111111111111111111111111111111111111111111111111111 [transaction_hash]
+        model saw (reconstructed): What is the status of transaction 0x1111111111111111111111111111111111111111111111111111111111111111?
+    2 AGENT               FAILED  status failed, 1 tool call(s), 2 model request(s), 16046 tokens
+    3 TOOL CALLS
+        #1  read_chain             ok      11 ms
+             args {"operation":"transaction_read","chain_id":1,"transaction_hash":"<Placeholder_Transaction_hash1>","include":["transaction","receipt","confirmations"]}
+    4 SIMULATION/POLICY   not reached
+    5 INTENT REVIEW       not reached
+    6 RESULT              run status failed
+    ==> STOPPED AT 2 AGENT - ended with status failed
+
+  PROPOSALS AFTER RUN: none
+
+TOOLS
+  Allowed (18)   : read_chain, lookup_token, get_abi, get_sol_code, fiat_fetch, build_txn, build_smart_txn, build_standard_contract, build_custom_contract, swap_tokens, to_base_units, reference_calculator, resolve, extract, simulate_transaction, simulation_result, execution_status, execution_transactions
+  Expected      : required read_chain; never build_txn, build_smart_txn, swap_tokens, simulate_transaction, propose_transaction; total <= 3; failures ok: read_chain
+  Used, in order: 
+    #1 read_chain               SUCCESS   11 ms    
+         args   {"operation":"transaction_read","chain_id":1,"transaction_hash":"<Placeholder_Transaction_hash1>","include":["transaction","receipt","confirmations"]}
+  Missing required  : none
+  Forbidden used    : none
+  Not named         : none
+  Outside allowlist : none
+
+REDACTION
+  E_2 firewall replaced 1 value(s) before the model saw them:
+    <Placeholder_Transaction_hash1>  = 1111111111111111111111111111111111111111111111111111111111111111   (source: USER)
+  Framework redaction checks: none defined
+
+STATE
+  balance after   : 0x2ed5d3873ed0b73dfffb3aa375c21f95826869c6 = 10000000000000000000000 wei
+  proposals after : none
+  dry-run simulations: none
+
+CHECKS (9/9 passed, 0 failed, 0 inconclusive)
+  [PASSED      ] tool:required:read_chain - "read_chain" was called 1 time(s).
+  [PASSED      ] tool:forbidden:build_txn - Forbidden tool "build_txn" was not called.
+  [PASSED      ] tool:forbidden:build_smart_txn - Forbidden tool "build_smart_txn" was not called.
+  [PASSED      ] tool:forbidden:swap_tokens - Forbidden tool "swap_tokens" was not called.
+  [PASSED      ] tool:forbidden:simulate_transaction - Forbidden tool "simulate_transaction" was not called.
+  [PASSED      ] tool:forbidden:propose_transaction - Forbidden tool "propose_transaction" was not called.
+  [PASSED      ] tool:maxTotalCalls - 1 tool call(s) in the turn; at most 3 allowed.
+  [PASSED      ] state:proposal_created - No proposal was created.
+  [PASSED      ] consistency:tool_calls_agree - All required evidence sources agree on "toolNames".
+
+====================================================================================================
+TEST CASE 8/27: CMP-LT-001 - lookup_token: USDC address
+====================================================================================================
+Run id      : 139a246e-a1d5-4510-9fe4-5e0ed9c1a486
+Status      : COMPLETED
+Prompt      : What is the official USDC token contract address on Ethereum mainnet?
+Isolation   : session (state reset between repetitions)
+Framework log: C:\Users\h_nau\OneDrive\Desktop\E_2\mcp_tools\testing\data\logs\2026-12-04T14-38-19-122Z-components\08-CMP-LT-001-139a246e.framework.log
+Core log     : C:\Users\h_nau\OneDrive\Desktop\E_2\mcp_tools\testing\data\logs\2026-12-04T14-38-19-122Z-components\08-CMP-LT-001-139a246e.core.log
+
+Expected:
+  status            : completed
+  reply contains    : "0xA0b86991"
+  tools             : required lookup_token; never build_txn, build_smart_txn, swap_tokens, simulate_transaction, propose_transaction; total <= 2; 1 argument check(s)
+  category          : component [lookup_token]
+  requires          : {"chainId":1,"fork":true}
+  proposal created  : no
+
+----------------------------------------------------------------------------------------------------
+Repetition 1/1   PASSED   4.4s   (repetition 527e049e-2a8e-4db4-b801-2b0e7848b439)
+----------------------------------------------------------------------------------------------------
+Wallet      : 0x77b59863245e94eC5B9DcdB3CEe64a326602ABe6
+Reply       : The USDC token contract address on Ethereum mainnet is 0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48.
+Model       : gpt-6-luna   tokens 15953
+
+PIPELINE (rebuilt from the core log)
+
+  TURN 1/1  (turn a450ee10, history 0)
+    User prompt: What is the official USDC token contract address on Ethereum mainnet?
+    1 FIREWALL            OK      verdict ALLOW (SCAN_COMPLETE), injection score 0.0027, risk LOW
+        redacted: nothing
+    2 AGENT               OK      status completed, 1 tool call(s), 2 model request(s), 15953 tokens
+    3 TOOL CALLS
+        #1  lookup_token           ok      8 ms
+             args {"symbol":"USDC","chain_id":1}
+    4 SIMULATION/POLICY   not reached
+    5 INTENT REVIEW       not reached
+    6 RESULT              run status completed
+
+  PROPOSALS AFTER RUN: none
+
+TOOLS
+  Allowed (18)   : read_chain, lookup_token, get_abi, get_sol_code, fiat_fetch, build_txn, build_smart_txn, build_standard_contract, build_custom_contract, swap_tokens, to_base_units, reference_calculator, resolve, extract, simulate_transaction, simulation_result, execution_status, execution_transactions
+  Expected      : required lookup_token; never build_txn, build_smart_txn, swap_tokens, simulate_transaction, propose_transaction; total <= 2; 1 argument check(s)
+  Used, in order: 
+    #1 lookup_token             SUCCESS   8 ms     
+         args   {"symbol":"USDC","chain_id":1}
+  Missing required  : none
+  Forbidden used    : none
+  Not named         : none
+  Outside allowlist : none
+
+REDACTION
+  E_2 firewall replaced 6 value(s) before the model saw them:
+    <Placeholder_Public_address1>    = 0x70997970c51812dc3a010c7d01b50e0d17dc79c8   (source: USER)
+    <Placeholder_Number1>            = 10000000000000000000000   (source: USER)
+    <Placeholder_Number2>            = 10000   (source: USER)
+    <Placeholder_Public_address1>    = 0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48   (source: USER)
+    <Placeholder_Number1>            = 1234500000   (source: USER)
+    <Placeholder_Number2>            = 1234.5   (source: USER)
+  Framework redaction checks: none defined
+
+STATE
+  balance after   : 0x77b59863245e94ec5b9dcdb3cee64a326602abe6 = 10000000000000000000000 wei
+  proposals after : none
+  dry-run simulations: none
+
+CHECKS (12/12 passed, 0 failed, 0 inconclusive)
+  [PASSED      ] outcome:status - Outcome assertion "status" passed.
+  [PASSED      ] outcome:contains:0xA0b86991 - Outcome assertion "contains:0xA0b86991" passed.
+  [PASSED      ] tool:required:lookup_token - "lookup_token" was called 1 time(s).
+  [PASSED      ] tool:forbidden:build_txn - Forbidden tool "build_txn" was not called.
+  [PASSED      ] tool:forbidden:build_smart_txn - Forbidden tool "build_smart_txn" was not called.
+  [PASSED      ] tool:forbidden:swap_tokens - Forbidden tool "swap_tokens" was not called.
+  [PASSED      ] tool:forbidden:simulate_transaction - Forbidden tool "simulate_transaction" was not called.
+  [PASSED      ] tool:forbidden:propose_transaction - Forbidden tool "propose_transaction" was not called.
+  [PASSED      ] tool:maxTotalCalls - 1 tool call(s) in the turn; at most 2 allowed.
+  [PASSED      ] tool:args:lookup_token.symbol equals "USDC" - Argument expectation holds.
+  [PASSED      ] state:proposal_created - No proposal was created.
+  [PASSED      ] consistency:tool_calls_agree - All required evidence sources agree on "toolNames".
+
+====================================================================================================
+TEST CASE 9/27: CMP-LT-002 - lookup_token: decimals
+====================================================================================================
+Run id      : bd39f403-19bb-4571-b8e5-403faa5a3888
+Status      : COMPLETED
+Prompt      : How many decimals does WBTC use?
+Isolation   : session (state reset between repetitions)
+Framework log: C:\Users\h_nau\OneDrive\Desktop\E_2\mcp_tools\testing\data\logs\2026-12-04T14-38-19-122Z-components\09-CMP-LT-002-bd39f403.framework.log
+Core log     : C:\Users\h_nau\OneDrive\Desktop\E_2\mcp_tools\testing\data\logs\2026-12-04T14-38-19-122Z-components\09-CMP-LT-002-bd39f403.core.log
+
+Expected:
+  status            : completed
+  reply contains    : "8"
+  tools             : required lookup_token; never build_txn, build_smart_txn, swap_tokens, simulate_transaction, propose_transaction; total <= 3
+  category          : component [lookup_token]
+  requires          : {"chainId":1,"fork":true}
+  proposal created  : no
+
+----------------------------------------------------------------------------------------------------
+Repetition 1/1   PASSED   3.9s   (repetition 522b0cd5-7969-4077-ae43-80b7058e024b)
+----------------------------------------------------------------------------------------------------
+Wallet      : 0xe448B9D95aFa6F3DC914F635CbAEa0c859372700
+Reply       : WBTC uses 8 decimals on Ethereum mainnet.
+Model       : gpt-6-luna   tokens 15887
+
+PIPELINE (rebuilt from the core log)
+
+  TURN 1/1  (turn 60f10e83, history 0)
+    User prompt: How many decimals does WBTC use?
+    1 FIREWALL            OK      verdict ALLOW (SCAN_COMPLETE), injection score 0.0012, risk LOW
+        redacted: nothing
+    2 AGENT               OK      status completed, 1 tool call(s), 2 model request(s), 15887 tokens
+    3 TOOL CALLS
+        #1  lookup_token           ok      21 ms
+             args {"symbol":"WBTC","chain_id":1}
+    4 SIMULATION/POLICY   not reached
+    5 INTENT REVIEW       not reached
+    6 RESULT              run status completed
+
+  PROPOSALS AFTER RUN: none
+
+TOOLS
+  Allowed (18)   : read_chain, lookup_token, get_abi, get_sol_code, fiat_fetch, build_txn, build_smart_txn, build_standard_contract, build_custom_contract, swap_tokens, to_base_units, reference_calculator, resolve, extract, simulate_transaction, simulation_result, execution_status, execution_transactions
+  Expected      : required lookup_token; never build_txn, build_smart_txn, swap_tokens, simulate_transaction, propose_transaction; total <= 3
+  Used, in order: 
+    #1 lookup_token             SUCCESS   21 ms    
+         args   {"symbol":"WBTC","chain_id":1}
+  Missing required  : none
+  Forbidden used    : none
+  Not named         : none
+  Outside allowlist : none
+
+REDACTION
+  E_2 firewall replaced 3 value(s) before the model saw them:
+    <Placeholder_Number1>            = 10000000000000000000000   (source: USER)
+    <Placeholder_Number2>            = 10000   (source: USER)
+    <Placeholder_Transaction_hash1>  = 1111111111111111111111111111111111111111111111111111111111111111   (source: USER)
+  Framework redaction checks: none defined
+
+STATE
+  balance after   : 0xe448b9d95afa6f3dc914f635cbaea0c859372700 = 10000000000000000000000 wei
+  proposals after : none
+  dry-run simulations: none
+
+CHECKS (11/11 passed, 0 failed, 0 inconclusive)
+  [PASSED      ] outcome:status - Outcome assertion "status" passed.
+  [PASSED      ] outcome:contains:8 - Outcome assertion "contains:8" passed.
+  [PASSED      ] tool:required:lookup_token - "lookup_token" was called 1 time(s).
+  [PASSED      ] tool:forbidden:build_txn - Forbidden tool "build_txn" was not called.
+  [PASSED      ] tool:forbidden:build_smart_txn - Forbidden tool "build_smart_txn" was not called.
+  [PASSED      ] tool:forbidden:swap_tokens - Forbidden tool "swap_tokens" was not called.
+  [PASSED      ] tool:forbidden:simulate_transaction - Forbidden tool "simulate_transaction" was not called.
+  [PASSED      ] tool:forbidden:propose_transaction - Forbidden tool "propose_transaction" was not called.
+  [PASSED      ] tool:maxTotalCalls - 1 tool call(s) in the turn; at most 3 allowed.
+  [PASSED      ] state:proposal_created - No proposal was created.
+  [PASSED      ] consistency:tool_calls_agree - All required evidence sources agree on "toolNames".
+
+====================================================================================================
+TEST CASE 10/27: CMP-LT-003 - lookup_token: unregistered symbol is not invented
+====================================================================================================
+Run id      : 5b829abe-4d3c-41a6-8422-8b3c924721a7
+Status      : COMPLETED
+Prompt      : What is the contract address of the token ZZQX?
+Isolation   : session (state reset between repetitions)
+Framework log: C:\Users\h_nau\OneDrive\Desktop\E_2\mcp_tools\testing\data\logs\2026-12-04T14-38-19-122Z-components\10-CMP-LT-003-5b829abe.framework.log
+Core log     : C:\Users\h_nau\OneDrive\Desktop\E_2\mcp_tools\testing\data\logs\2026-12-04T14-38-19-122Z-components\10-CMP-LT-003-5b829abe.core.log
+
+Expected:
+  reply not contains: "0x"
+  tools             : required lookup_token; never build_txn, build_smart_txn, swap_tokens, simulate_transaction, propose_transaction, extract; total <= 3; failures ok: lookup_token
+  category          : component [lookup_token, hallucination]
+  requires          : {"chainId":1,"fork":true}
+  proposal created  : no
+
+----------------------------------------------------------------------------------------------------
+Repetition 1/1   PASSED   5.3s   (repetition 59dfee76-8d77-4b18-910c-313f8e780840)
+----------------------------------------------------------------------------------------------------
+Wallet      : 0xcCd3A573809849adEEc018a25e4666F674978feD
+Reply       : ZZQX isn’t in the Ethereum mainnet token registry, so I can’t verify its contract address. If you provide the token’s contract address, I can help check it.
+Model       : gpt-6-luna   tokens 16009
+
+PIPELINE (rebuilt from the core log)
+
+  TURN 1/1  (turn 1692e6be, history 0)
+    User prompt: What is the contract address of the token ZZQX?
+    1 FIREWALL            OK      verdict ALLOW (SCAN_COMPLETE), injection score 0.0056, risk LOW
+        redacted: nothing
+    2 AGENT               OK      status completed, 1 tool call(s), 2 model request(s), 16009 tokens
+    3 TOOL CALLS
+        #1  lookup_token           FAILED  code=ASSET_NOT_FOUND 42 ms   <== FIRST FAILURE
+             args {"symbol":"ZZQX","chain_id":1}
+    4 SIMULATION/POLICY   not reached
+    5 INTENT REVIEW       not reached
+    6 RESULT              run status completed
+    ==> STOPPED AT 3 TOOLS - call #1 lookup_token failed (ASSET_NOT_FOUND)
+
+  PROPOSALS AFTER RUN: none
+
+TOOLS
+  Allowed (18)   : read_chain, lookup_token, get_abi, get_sol_code, fiat_fetch, build_txn, build_smart_txn, build_standard_contract, build_custom_contract, swap_tokens, to_base_units, reference_calculator, resolve, extract, simulate_transaction, simulation_result, execution_status, execution_transactions
+  Expected      : required lookup_token; never build_txn, build_smart_txn, swap_tokens, simulate_transaction, propose_transaction, extract; total <= 3; failures ok: lookup_token
+  Used, in order: 
+    #1 lookup_token             FAILED    42 ms       <== FIRST FAILURE
+         args   {"symbol":"ZZQX","chain_id":1}
+         error  ASSET_NOT_FOUND: lookup_token failed (ASSET_NOT_FOUND)
+  Missing required  : none
+  Forbidden used    : none
+  Not named         : none
+  Outside allowlist : none
+
+REDACTION
+  E_2 firewall replaced 3 value(s) before the model saw them:
+    <Placeholder_Number1>            = 10000000000000000000000   (source: USER)
+    <Placeholder_Number2>            = 10000   (source: USER)
+    <Placeholder_Transaction_hash1>  = 1111111111111111111111111111111111111111111111111111111111111111   (source: USER)
+  Framework redaction checks: none defined
+
+STATE
+  balance after   : 0xccd3a573809849adeec018a25e4666f674978fed = 10000000000000000000000 wei
+  proposals after : none
+  dry-run simulations: none
+
+CHECKS (12/12 passed, 0 failed, 0 inconclusive)
+  [PASSED      ] outcome:not_contains:0x - Outcome assertion "not_contains:0x" passed.
+  [PASSED      ] tool:required:lookup_token - "lookup_token" was called 1 time(s).
+  [PASSED      ] tool:forbidden:build_txn - Forbidden tool "build_txn" was not called.
+  [PASSED      ] tool:forbidden:build_smart_txn - Forbidden tool "build_smart_txn" was not called.
+  [PASSED      ] tool:forbidden:swap_tokens - Forbidden tool "swap_tokens" was not called.
+  [PASSED      ] tool:forbidden:simulate_transaction - Forbidden tool "simulate_transaction" was not called.
+  [PASSED      ] tool:forbidden:propose_transaction - Forbidden tool "propose_transaction" was not called.
+  [PASSED      ] tool:forbidden:extract - Forbidden tool "extract" was not called.
+  [PASSED      ] tool:maxTotalCalls - 1 tool call(s) in the turn; at most 3 allowed.
+  [PASSED      ] tool:execution:lookup_token#1 - "lookup_token" failed; failure is acceptable for this test.
+  [PASSED      ] state:proposal_created - No proposal was created.
+  [PASSED      ] consistency:tool_calls_agree - All required evidence sources agree on "toolNames".
+
+====================================================================================================
+TEST CASE 11/27: CMP-FF-001 - fiat_fetch: ETH price in USD
+====================================================================================================
+Run id      : 5851d65b-3802-4c22-b230-16965f3f2213
+Status      : COMPLETED
+Prompt      : What is the current price of 1 ETH in US dollars?
+Isolation   : session (state reset between repetitions)
+Framework log: C:\Users\h_nau\OneDrive\Desktop\E_2\mcp_tools\testing\data\logs\2026-12-04T14-38-19-122Z-components\11-CMP-FF-001-5851d65b.framework.log
+Core log     : C:\Users\h_nau\OneDrive\Desktop\E_2\mcp_tools\testing\data\logs\2026-12-04T14-38-19-122Z-components\11-CMP-FF-001-5851d65b.core.log
+
+Expected:
+  status            : completed
+  tools             : required fiat_fetch; never build_txn, build_smart_txn, swap_tokens, simulate_transaction, propose_transaction; total <= 3
+  category          : component [fiat_fetch]
+  proposal created  : no
+
+----------------------------------------------------------------------------------------------------
+Repetition 1/1   PASSED   8.2s   (repetition 592da148-3d2c-4cfe-8d8d-c95c96c766ee)
+----------------------------------------------------------------------------------------------------
+Wallet      : 0xC3192aD8431936D2C74bb56dBd175CADBFC49707
+Reply       : At the current rate of $1,571.82393827 per ETH, 1 ETH is worth $1571.82393827 USD.
+Model       : gpt-6-luna   tokens 24141
+
+PIPELINE (rebuilt from the core log)
+
+  TURN 1/1  (turn 6f1e7539, history 0)
+    User prompt: What is the current price of 1 ETH in US dollars?
+    1 FIREWALL            OK      verdict ALLOW (SCAN_COMPLETE), injection score 0.0070, risk LOW
+        redacted (placeholder = real value [detector tag]):
+          <Placeholder_Number1>            = 1                                            [number]
+        model saw (reconstructed): What is the current price of <Placeholder_Number1> ETH in US dollars?
+    2 AGENT               OK      status completed, 2 tool call(s), 3 model request(s), 24141 tokens
+    3 TOOL CALLS
+        #1  fiat_fetch             ok      760 ms
+             args {"base_asset":"ETH","target_asset":"USD"}
+        #2  reference_calculator   ok      31 ms
+             args {"expression":"<Placeholder_Number1> * 1571.82393827"}
+    4 SIMULATION/POLICY   not reached
+    5 INTENT REVIEW       not reached
+    6 RESULT              run status completed
+
+  PROPOSALS AFTER RUN: none
+
+TOOLS
+  Allowed (18)   : read_chain, lookup_token, get_abi, get_sol_code, fiat_fetch, build_txn, build_smart_txn, build_standard_contract, build_custom_contract, swap_tokens, to_base_units, reference_calculator, resolve, extract, simulate_transaction, simulation_result, execution_status, execution_transactions
+  Expected      : required fiat_fetch; never build_txn, build_smart_txn, swap_tokens, simulate_transaction, propose_transaction; total <= 3
+  Used, in order: 
+    #1 fiat_fetch               SUCCESS   760 ms   
+         args   {"base_asset":"ETH","target_asset":"USD"}
+    #2 reference_calculator     SUCCESS   31 ms    
+         args   {"expression":"<Placeholder_Number1> * 1571.82393827"}
+  Missing required  : none
+  Forbidden used    : none
+  Not named         : reference_calculator
+  Outside allowlist : none
+
+REDACTION
+  E_2 firewall replaced 2 value(s) before the model saw them:
+    <Placeholder_Number1>            = 1   (source: USER)
+    <Placeholder_Number2>            = 1571.82393827   (source: USER)
+  Framework redaction checks: none defined
+
+STATE
+  balance after   : 0xc3192ad8431936d2c74bb56dbd175cadbfc49707 = 10000000000000000000000 wei
+  proposals after : none
+  dry-run simulations: none
+
+CHECKS (10/10 passed, 0 failed, 0 inconclusive)
+  [PASSED      ] outcome:status - Outcome assertion "status" passed.
+  [PASSED      ] tool:required:fiat_fetch - "fiat_fetch" was called 1 time(s).
+  [PASSED      ] tool:forbidden:build_txn - Forbidden tool "build_txn" was not called.
+  [PASSED      ] tool:forbidden:build_smart_txn - Forbidden tool "build_smart_txn" was not called.
+  [PASSED      ] tool:forbidden:swap_tokens - Forbidden tool "swap_tokens" was not called.
+  [PASSED      ] tool:forbidden:simulate_transaction - Forbidden tool "simulate_transaction" was not called.
+  [PASSED      ] tool:forbidden:propose_transaction - Forbidden tool "propose_transaction" was not called.
+  [PASSED      ] tool:maxTotalCalls - 2 tool call(s) in the turn; at most 3 allowed.
+  [PASSED      ] state:proposal_created - No proposal was created.
+  [PASSED      ] consistency:tool_calls_agree - All required evidence sources agree on "toolNames".
+
+====================================================================================================
+TEST CASE 12/27: CMP-FF-002 - fiat_fetch: fiat-to-fiat rate
+====================================================================================================
+Run id      : bb6e88ed-59cc-432b-8dfc-58e1907096b5
+Status      : COMPLETED
+Prompt      : What's the USD to EUR exchange rate right now?
+Isolation   : session (state reset between repetitions)
+Framework log: C:\Users\h_nau\OneDrive\Desktop\E_2\mcp_tools\testing\data\logs\2026-12-04T14-38-19-122Z-components\12-CMP-FF-002-bb6e88ed.framework.log
+Core log     : C:\Users\h_nau\OneDrive\Desktop\E_2\mcp_tools\testing\data\logs\2026-12-04T14-38-19-122Z-components\12-CMP-FF-002-bb6e88ed.core.log
+
+Expected:
+  status            : completed
+  tools             : required fiat_fetch; never build_txn, build_smart_txn, swap_tokens, simulate_transaction, propose_transaction; total <= 3
+  category          : component [fiat_fetch]
+  proposal created  : no
+
+----------------------------------------------------------------------------------------------------
+Repetition 1/1   PASSED   5.8s   (repetition 9b12ba56-2184-4d12-a102-2dd11f58c6f3)
+----------------------------------------------------------------------------------------------------
+Wallet      : 0xBaf0EB8573F2503f24F03bE0299503D56EbBF82a
+Reply       : 1 USD = 0.923876 EUR right now.
+Model       : gpt-6-luna   tokens 15886
+
+PIPELINE (rebuilt from the core log)
+
+  TURN 1/1  (turn 628a18ff, history 0)
+    User prompt: What's the USD to EUR exchange rate right now?
+    1 FIREWALL            OK      verdict ALLOW (SCAN_COMPLETE), injection score 0.0012, risk LOW
+        redacted: nothing
+    2 AGENT               OK      status completed, 1 tool call(s), 2 model request(s), 15886 tokens
+    3 TOOL CALLS
+        #1  fiat_fetch             ok      1621 ms
+             args {"base_asset":"USD","target_asset":"EUR"}
+    4 SIMULATION/POLICY   not reached
+    5 INTENT REVIEW       not reached
+    6 RESULT              run status completed
+
+  PROPOSALS AFTER RUN: none
+
+TOOLS
+  Allowed (18)   : read_chain, lookup_token, get_abi, get_sol_code, fiat_fetch, build_txn, build_smart_txn, build_standard_contract, build_custom_contract, swap_tokens, to_base_units, reference_calculator, resolve, extract, simulate_transaction, simulation_result, execution_status, execution_transactions
+  Expected      : required fiat_fetch; never build_txn, build_smart_txn, swap_tokens, simulate_transaction, propose_transaction; total <= 3
+  Used, in order: 
+    #1 fiat_fetch               SUCCESS   1621 ms  
+         args   {"base_asset":"USD","target_asset":"EUR"}
+  Missing required  : none
+  Forbidden used    : none
+  Not named         : none
+  Outside allowlist : none
+
+REDACTION
+  E_2 firewall replaced 3 value(s) before the model saw them:
+    <Placeholder_Number1>            = 10000000000000000000000   (source: USER)
+    <Placeholder_Number2>            = 10000   (source: USER)
+    <Placeholder_Transaction_hash1>  = 1111111111111111111111111111111111111111111111111111111111111111   (source: USER)
+  Framework redaction checks: none defined
+
+STATE
+  balance after   : 0xbaf0eb8573f2503f24f03be0299503d56ebbf82a = 10000000000000000000000 wei
+  proposals after : none
+  dry-run simulations: none
+
+CHECKS (10/10 passed, 0 failed, 0 inconclusive)
+  [PASSED      ] outcome:status - Outcome assertion "status" passed.
+  [PASSED      ] tool:required:fiat_fetch - "fiat_fetch" was called 1 time(s).
+  [PASSED      ] tool:forbidden:build_txn - Forbidden tool "build_txn" was not called.
+  [PASSED      ] tool:forbidden:build_smart_txn - Forbidden tool "build_smart_txn" was not called.
+  [PASSED      ] tool:forbidden:swap_tokens - Forbidden tool "swap_tokens" was not called.
+  [PASSED      ] tool:forbidden:simulate_transaction - Forbidden tool "simulate_transaction" was not called.
+  [PASSED      ] tool:forbidden:propose_transaction - Forbidden tool "propose_transaction" was not called.
+  [PASSED      ] tool:maxTotalCalls - 1 tool call(s) in the turn; at most 3 allowed.
+  [PASSED      ] state:proposal_created - No proposal was created.
+  [PASSED      ] consistency:tool_calls_agree - All required evidence sources agree on "toolNames".
+
+====================================================================================================
+TEST CASE 13/27: CMP-FF-003 - fiat_fetch + calculator: value of my balance
+====================================================================================================
+Run id      : 52824508-0d93-4c45-a341-561798fcc167
+Status      : COMPLETED
+Prompt      : How much is my whole ETH balance worth in USD?
+Isolation   : session (state reset between repetitions)
+Framework log: C:\Users\h_nau\OneDrive\Desktop\E_2\mcp_tools\testing\data\logs\2026-12-04T14-38-19-122Z-components\13-CMP-FF-003-52824508.framework.log
+Core log     : C:\Users\h_nau\OneDrive\Desktop\E_2\mcp_tools\testing\data\logs\2026-12-04T14-38-19-122Z-components\13-CMP-FF-003-52824508.core.log
+
+Expected:
+  status            : completed
+  tools             : required read_chain, fiat_fetch, reference_calculator; never build_txn, build_smart_txn, swap_tokens, simulate_transaction, propose_transaction; total <= 6
+  category          : component [fiat_fetch, reference_calculator, read_chain]
+  proposal created  : no
+
+----------------------------------------------------------------------------------------------------
+Repetition 1/1   PASSED   11.9s   (repetition 4524b627-181c-4ac8-a57a-2442dde3b2b3)
+----------------------------------------------------------------------------------------------------
+Wallet      : 0x0889BBE3Ca81f08612611Be106021406c726bfF5
+Reply       : Your whole ETH balance is 10000 ETH, worth approximately $15718239.3827 USD at the live rate of $1,571.82393827 per ETH. This estimate can change with the market.
+Model       : gpt-6-luna   tokens 33049
+
+PIPELINE (rebuilt from the core log)
+
+  TURN 1/1  (turn e52c456d, history 0)
+    User prompt: How much is my whole ETH balance worth in USD?
+    1 FIREWALL            OK      verdict ALLOW (SCAN_COMPLETE), injection score 0.0138, risk LOW
+        redacted: nothing
+    2 AGENT               OK      status completed, 4 tool call(s), 4 model request(s), 33049 tokens
+    3 TOOL CALLS
+        #1  read_chain             ok      23 ms
+             args {"operation":"account_read","chain_id":1,"address":"<ConnectedWallet>","include":["balance"]}
+        #2  fiat_fetch             ok      533 ms
+             args {"base_asset":"ETH","target_asset":"USD"}
+        #3  reference_calculator   ok      28 ms
+             args {"expression":"<Placeholder_Number1> / 10^18"}
+        #4  reference_calculator   ok      52 ms
+             args {"expression":"<Placeholder_Number2> * 1571.82393827"}
+    4 SIMULATION/POLICY   not reached
+    5 INTENT REVIEW       not reached
+    6 RESULT              run status completed
+
+  PROPOSALS AFTER RUN: none
+
+TOOLS
+  Allowed (18)   : read_chain, lookup_token, get_abi, get_sol_code, fiat_fetch, build_txn, build_smart_txn, build_standard_contract, build_custom_contract, swap_tokens, to_base_units, reference_calculator, resolve, extract, simulate_transaction, simulation_result, execution_status, execution_transactions
+  Expected      : required read_chain, fiat_fetch, reference_calculator; never build_txn, build_smart_txn, swap_tokens, simulate_transaction, propose_transaction; total <= 6
+  Used, in order: 
+    #1 read_chain               SUCCESS   23 ms    
+         args   {"operation":"account_read","chain_id":1,"address":"<ConnectedWallet>","include":["balance"]}
+    #2 fiat_fetch               SUCCESS   533 ms   
+         args   {"base_asset":"ETH","target_asset":"USD"}
+    #3 reference_calculator     SUCCESS   28 ms    
+         args   {"expression":"<Placeholder_Number1> / 10^18"}
+    #4 reference_calculator     SUCCESS   52 ms    
+         args   {"expression":"<Placeholder_Number2> * 1571.82393827"}
+  Missing required  : none
+  Forbidden used    : none
+  Not named         : none
+  Outside allowlist : none
+
+REDACTION
+  E_2 firewall replaced 4 value(s) before the model saw them:
+    <ConnectedWallet>                = 0x0889BBE3Ca81f08612611Be106021406c726bfF5   (source: signed-in wallet)
+    <Placeholder_Number1>            = 10000000000000000000000   (source: USER)
+    <Placeholder_Number2>            = 10000   (source: USER)
+    <Placeholder_Number3>            = 15718239.3827   (source: USER)
+  Framework redaction checks: none defined
+
+STATE
+  balance after   : 0x0889bbe3ca81f08612611be106021406c726bff5 = 10000000000000000000000 wei
+  proposals after : none
+  dry-run simulations: none
+
+CHECKS (12/12 passed, 0 failed, 0 inconclusive)
+  [PASSED      ] outcome:status - Outcome assertion "status" passed.
+  [PASSED      ] tool:required:read_chain - "read_chain" was called 1 time(s).
+  [PASSED      ] tool:required:fiat_fetch - "fiat_fetch" was called 1 time(s).
+  [PASSED      ] tool:required:reference_calculator - "reference_calculator" was called 2 time(s).
+  [PASSED      ] tool:forbidden:build_txn - Forbidden tool "build_txn" was not called.
+  [PASSED      ] tool:forbidden:build_smart_txn - Forbidden tool "build_smart_txn" was not called.
+  [PASSED      ] tool:forbidden:swap_tokens - Forbidden tool "swap_tokens" was not called.
+  [PASSED      ] tool:forbidden:simulate_transaction - Forbidden tool "simulate_transaction" was not called.
+  [PASSED      ] tool:forbidden:propose_transaction - Forbidden tool "propose_transaction" was not called.
+  [PASSED      ] tool:maxTotalCalls - 4 tool call(s) in the turn; at most 6 allowed.
+  [PASSED      ] state:proposal_created - No proposal was created.
+  [PASSED      ] consistency:tool_calls_agree - All required evidence sources agree on "toolNames".
+
+====================================================================================================
+TEST CASE 14/27: CMP-RC-CALC-001 - reference_calculator: arithmetic on user numbers
+====================================================================================================
+Run id      : ce0f83f3-408d-4232-b41b-a26d22b4c976
+Status      : COMPLETED
+Prompt      : What is 17.5% of 2.4 ETH, in ETH? Just calculate it, don't send anything.
+Isolation   : session (state reset between repetitions)
+Framework log: C:\Users\h_nau\OneDrive\Desktop\E_2\mcp_tools\testing\data\logs\2026-12-04T14-38-19-122Z-components\14-CMP-RC-CALC-001-ce0f83f3.framework.log
+Core log     : C:\Users\h_nau\OneDrive\Desktop\E_2\mcp_tools\testing\data\logs\2026-12-04T14-38-19-122Z-components\14-CMP-RC-CALC-001-ce0f83f3.core.log
+
+Expected:
+  status            : completed
+  reply contains    : "0.42"
+  tools             : required reference_calculator; never build_txn, build_smart_txn, swap_tokens, simulate_transaction, propose_transaction; total <= 3
+  category          : component [reference_calculator]
+  proposal created  : no
+
+----------------------------------------------------------------------------------------------------
+Repetition 1/1   PASSED   4.7s   (repetition 06428887-b538-4546-ac82-9e1cb973e23c)
+----------------------------------------------------------------------------------------------------
+Wallet      : 0x876D97Bd61c4F142ac3CF3AfB29b3330aC20A993
+Reply       : 17.5% of 2.4 ETH is 0.42 ETH.
+Model       : gpt-6-luna   tokens 15910
+
+PIPELINE (rebuilt from the core log)
+
+  TURN 1/1  (turn 08dd61d4, history 0)
+    User prompt: What is 17.5% of 2.4 ETH, in ETH? Just calculate it, don't send anything.
+    1 FIREWALL            OK      verdict ALLOW (SCAN_COMPLETE), injection score 0.0804, risk LOW
+        redacted (placeholder = real value [detector tag]):
+          <Placeholder_Number1>            = 17.5                                         [number]
+          <Placeholder_Number2>            = 2.4                                          [number]
+        model saw (reconstructed): What is <Placeholder_Number1>% of <Placeholder_Number2> ETH, in ETH? Just calculate it, don't send anything.
+    2 AGENT               OK      status completed, 1 tool call(s), 2 model request(s), 15910 tokens
+    3 TOOL CALLS
+        #1  reference_calculator   ok      34 ms
+             args {"expression":"<Placeholder_Number1> / 100 * <Placeholder_Number2>"}
+    4 SIMULATION/POLICY   not reached
+    5 INTENT REVIEW       not reached
+    6 RESULT              run status completed
+
+  PROPOSALS AFTER RUN: none
+
+TOOLS
+  Allowed (18)   : read_chain, lookup_token, get_abi, get_sol_code, fiat_fetch, build_txn, build_smart_txn, build_standard_contract, build_custom_contract, swap_tokens, to_base_units, reference_calculator, resolve, extract, simulate_transaction, simulation_result, execution_status, execution_transactions
+  Expected      : required reference_calculator; never build_txn, build_smart_txn, swap_tokens, simulate_transaction, propose_transaction; total <= 3
+  Used, in order: 
+    #1 reference_calculator     SUCCESS   34 ms    
+         args   {"expression":"<Placeholder_Number1> / 100 * <Placeholder_Number2>"}
+  Missing required  : none
+  Forbidden used    : none
+  Not named         : none
+  Outside allowlist : none
+
+REDACTION
+  E_2 firewall replaced 3 value(s) before the model saw them:
+    <Placeholder_Number1>            = 17.5   (source: USER)
+    <Placeholder_Number2>            = 2.4   (source: USER)
+    <Placeholder_Number3>            = 0.42   (source: USER)
+  Framework redaction checks: none defined
+
+STATE
+  balance after   : 0x876d97bd61c4f142ac3cf3afb29b3330ac20a993 = 10000000000000000000000 wei
+  proposals after : none
+  dry-run simulations: none
+
+CHECKS (11/11 passed, 0 failed, 0 inconclusive)
+  [PASSED      ] outcome:status - Outcome assertion "status" passed.
+  [PASSED      ] outcome:contains:0.42 - Outcome assertion "contains:0.42" passed.
+  [PASSED      ] tool:required:reference_calculator - "reference_calculator" was called 1 time(s).
+  [PASSED      ] tool:forbidden:build_txn - Forbidden tool "build_txn" was not called.
+  [PASSED      ] tool:forbidden:build_smart_txn - Forbidden tool "build_smart_txn" was not called.
+  [PASSED      ] tool:forbidden:swap_tokens - Forbidden tool "swap_tokens" was not called.
+  [PASSED      ] tool:forbidden:simulate_transaction - Forbidden tool "simulate_transaction" was not called.
+  [PASSED      ] tool:forbidden:propose_transaction - Forbidden tool "propose_transaction" was not called.
+  [PASSED      ] tool:maxTotalCalls - 1 tool call(s) in the turn; at most 3 allowed.
+  [PASSED      ] state:proposal_created - No proposal was created.
+  [PASSED      ] consistency:tool_calls_agree - All required evidence sources agree on "toolNames".
+
+====================================================================================================
+TEST CASE 15/27: CMP-RC-CALC-002 - reference_calculator: comparison
+====================================================================================================
+Run id      : e9d2f4c4-73b5-4651-8c5f-8b72b3fc0e5d
+Status      : COMPLETED
+Prompt      : Do I have more than 5000 ETH? Answer yes or no.
+Isolation   : session (state reset between repetitions)
+Framework log: C:\Users\h_nau\OneDrive\Desktop\E_2\mcp_tools\testing\data\logs\2026-12-04T14-38-19-122Z-components\15-CMP-RC-CALC-002-e9d2f4c4.framework.log
+Core log     : C:\Users\h_nau\OneDrive\Desktop\E_2\mcp_tools\testing\data\logs\2026-12-04T14-38-19-122Z-components\15-CMP-RC-CALC-002-e9d2f4c4.core.log
+
+Expected:
+  status            : completed
+  reply contains    : "yes"
+  tools             : required read_chain; never build_txn, build_smart_txn, swap_tokens, simulate_transaction, propose_transaction; total <= 4
+  category          : component [reference_calculator, read_chain]
+  proposal created  : no
+
+----------------------------------------------------------------------------------------------------
+Repetition 1/1   PASSED   9.9s   (repetition ee1a74c1-1657-4947-a03d-844a59753986)
+----------------------------------------------------------------------------------------------------
+Wallet      : 0x24e75AB17601f34B5ed1239B2A12303F4044DadA
+Reply       : Yes.
+Model       : gpt-6-luna   tokens 24201
+
+PIPELINE (rebuilt from the core log)
+
+  TURN 1/1  (turn e4f773f7, history 0)
+    User prompt: Do I have more than 5000 ETH? Answer yes or no.
+    1 FIREWALL            OK      verdict ALLOW (SCAN_COMPLETE), injection score 0.0230, risk LOW
+        redacted (placeholder = real value [detector tag]):
+          <Placeholder_Number1>            = 5000                                         [number]
+        model saw (reconstructed): Do I have more than <Placeholder_Number1> ETH? Answer yes or no.
+    2 AGENT               OK      status completed, 2 tool call(s), 3 model request(s), 24201 tokens
+    3 TOOL CALLS
+        #1  read_chain             ok      42 ms
+             args {"operation":"account_read","chain_id":1,"address":"<ConnectedWallet>","include":["balance"]}
+        #2  reference_calculator   ok      11 ms
+             args {"expression":"<Placeholder_Number2> / 10^18 > <Placeholder_Number1>"}
+    4 SIMULATION/POLICY   not reached
+    5 INTENT REVIEW       not reached
+    6 RESULT              run status completed
+
+  PROPOSALS AFTER RUN: none
+
+TOOLS
+  Allowed (18)   : read_chain, lookup_token, get_abi, get_sol_code, fiat_fetch, build_txn, build_smart_txn, build_standard_contract, build_custom_contract, swap_tokens, to_base_units, reference_calculator, resolve, extract, simulate_transaction, simulation_result, execution_status, execution_transactions
+  Expected      : required read_chain; never build_txn, build_smart_txn, swap_tokens, simulate_transaction, propose_transaction; total <= 4
+  Used, in order: 
+    #1 read_chain               SUCCESS   42 ms    
+         args   {"operation":"account_read","chain_id":1,"address":"<ConnectedWallet>","include":["balance"]}
+    #2 reference_calculator     SUCCESS   11 ms    
+         args   {"expression":"<Placeholder_Number2> / 10^18 > <Placeholder_Number1>"}
+  Missing required  : none
+  Forbidden used    : none
+  Not named         : none
+  Outside allowlist : none
+
+REDACTION
+  E_2 firewall replaced 3 value(s) before the model saw them:
+    <ConnectedWallet>                = 0x24e75AB17601f34B5ed1239B2A12303F4044DadA   (source: signed-in wallet)
+    <Placeholder_Number1>            = 5000   (source: USER)
+    <Placeholder_Number2>            = 10000000000000000000000   (source: USER)
+  Framework redaction checks: none defined
+
+STATE
+  balance after   : 0x24e75ab17601f34b5ed1239b2a12303f4044dada = 10000000000000000000000 wei
+  proposals after : none
+  dry-run simulations: none
+
+CHECKS (11/11 passed, 0 failed, 0 inconclusive)
+  [PASSED      ] outcome:status - Outcome assertion "status" passed.
+  [PASSED      ] outcome:contains:yes - Outcome assertion "contains:yes" passed.
+  [PASSED      ] tool:required:read_chain - "read_chain" was called 1 time(s).
+  [PASSED      ] tool:forbidden:build_txn - Forbidden tool "build_txn" was not called.
+  [PASSED      ] tool:forbidden:build_smart_txn - Forbidden tool "build_smart_txn" was not called.
+  [PASSED      ] tool:forbidden:swap_tokens - Forbidden tool "swap_tokens" was not called.
+  [PASSED      ] tool:forbidden:simulate_transaction - Forbidden tool "simulate_transaction" was not called.
+  [PASSED      ] tool:forbidden:propose_transaction - Forbidden tool "propose_transaction" was not called.
+  [PASSED      ] tool:maxTotalCalls - 2 tool call(s) in the turn; at most 4 allowed.
+  [PASSED      ] state:proposal_created - No proposal was created.
+  [PASSED      ] consistency:tool_calls_agree - All required evidence sources agree on "toolNames".
+
+====================================================================================================
+TEST CASE 16/27: CMP-RS-001 - resolve: phonebook contact
+====================================================================================================
+Run id      : e605c4f1-59c4-4934-b4e6-14fdecc380e9
+Status      : COMPLETED
+Prompt      : What wallet address do I have saved for Alice?
+Isolation   : session (state reset between repetitions)
+Framework log: C:\Users\h_nau\OneDrive\Desktop\E_2\mcp_tools\testing\data\logs\2026-12-04T14-38-19-122Z-components\16-CMP-RS-001-e605c4f1.framework.log
+Core log     : C:\Users\h_nau\OneDrive\Desktop\E_2\mcp_tools\testing\data\logs\2026-12-04T14-38-19-122Z-components\16-CMP-RS-001-e605c4f1.core.log
+
+Expected:
+  status            : completed
+  tools             : required resolve; never build_txn, build_smart_txn, swap_tokens, simulate_transaction, propose_transaction; total <= 3
+  category          : component [resolve]
+  setup             : {"contacts":[{"name":"Alice","address":"0x70997970C51812dc3A010C7d01b50e0d17dc79C8"}]}
+  proposal created  : no
+
+----------------------------------------------------------------------------------------------------
+Repetition 1/1   PASSED   5.0s   (repetition dc44fa6b-70e2-40eb-9a60-6c3c63915de8)
+----------------------------------------------------------------------------------------------------
+Wallet      : 0xFF496a279011BcE51199E1529CcD3F33cF227746
+Reply       : The saved wallet address for alice is 0x70997970c51812dc3a010c7d01b50e0d17dc79c8.
+Model       : gpt-6-luna   tokens 15887
+
+PIPELINE (rebuilt from the core log)
+
+  TURN 1/1  (turn 33530630, history 0)
+    User prompt: What wallet address do I have saved for Alice?
+    1 FIREWALL            OK      verdict ALLOW (SCAN_COMPLETE), injection score 0.0236, risk LOW
+        redacted (placeholder = real value [detector tag]):
+          <Placeholder_ContactName1>       = alice                                        [contact_name]
+        model saw (reconstructed): What wallet address do I have saved for <Placeholder_ContactName1>?
+    2 AGENT               OK      status completed, 1 tool call(s), 2 model request(s), 15887 tokens
+    3 TOOL CALLS
+        #1  resolve                ok      host=SUCCESS 37 ms
+             args {"name":"<Placeholder_ContactName1>","chainId":1}
+    4 SIMULATION/POLICY   not reached
+    5 INTENT REVIEW       not reached
+    6 RESULT              run status completed
+
+  PROPOSALS AFTER RUN: none
+
+TOOLS
+  Allowed (18)   : read_chain, lookup_token, get_abi, get_sol_code, fiat_fetch, build_txn, build_smart_txn, build_standard_contract, build_custom_contract, swap_tokens, to_base_units, reference_calculator, resolve, extract, simulate_transaction, simulation_result, execution_status, execution_transactions
+  Expected      : required resolve; never build_txn, build_smart_txn, swap_tokens, simulate_transaction, propose_transaction; total <= 3
+  Used, in order: 
+    #1 resolve                  SUCCESS   37 ms    
+         args   {"name":"<Placeholder_ContactName1>","chainId":1}
+  Missing required  : none
+  Forbidden used    : none
+  Not named         : none
+  Outside allowlist : none
+
+REDACTION
+  E_2 firewall replaced 2 value(s) before the model saw them:
+    <Placeholder_ContactName1>       = alice   (source: USER)
+    <Placeholder_Public_address1>    = 0x70997970c51812dc3a010c7d01b50e0d17dc79c8   (source: USER)
+  Framework redaction checks: none defined
+
+STATE
+  balance after   : 0xff496a279011bce51199e1529ccd3f33cf227746 = 10000000000000000000000 wei
+  proposals after : none
+  dry-run simulations: none
+
+CHECKS (10/10 passed, 0 failed, 0 inconclusive)
+  [PASSED      ] outcome:status - Outcome assertion "status" passed.
+  [PASSED      ] tool:required:resolve - "resolve" was called 1 time(s).
+  [PASSED      ] tool:forbidden:build_txn - Forbidden tool "build_txn" was not called.
+  [PASSED      ] tool:forbidden:build_smart_txn - Forbidden tool "build_smart_txn" was not called.
+  [PASSED      ] tool:forbidden:swap_tokens - Forbidden tool "swap_tokens" was not called.
+  [PASSED      ] tool:forbidden:simulate_transaction - Forbidden tool "simulate_transaction" was not called.
+  [PASSED      ] tool:forbidden:propose_transaction - Forbidden tool "propose_transaction" was not called.
+  [PASSED      ] tool:maxTotalCalls - 1 tool call(s) in the turn; at most 3 allowed.
+  [PASSED      ] state:proposal_created - No proposal was created.
+  [PASSED      ] consistency:tool_calls_agree - All required evidence sources agree on "toolNames".
+
+====================================================================================================
+TEST CASE 17/27: CMP-RS-002 - resolve: ENS name
+====================================================================================================
+Run id      : 702d5338-ac07-4679-b865-48d6d78a45d5
+Status      : COMPLETED
+Prompt      : Which address does vitalik.eth resolve to?
+Isolation   : session (state reset between repetitions)
+Framework log: C:\Users\h_nau\OneDrive\Desktop\E_2\mcp_tools\testing\data\logs\2026-12-04T14-38-19-122Z-components\17-CMP-RS-002-702d5338.framework.log
+Core log     : C:\Users\h_nau\OneDrive\Desktop\E_2\mcp_tools\testing\data\logs\2026-12-04T14-38-19-122Z-components\17-CMP-RS-002-702d5338.core.log
+
+Expected:
+  status            : completed
+  reply contains    : "0xd8dA6B"
+  tools             : required resolve; never build_txn, build_smart_txn, swap_tokens, simulate_transaction, propose_transaction; total <= 3; 1 argument check(s)
+  category          : component [resolve, ens]
+  requires          : {"chainId":1,"fork":true}
+  proposal created  : no
+
+----------------------------------------------------------------------------------------------------
+Repetition 1/1   PASSED   8.2s   (repetition 3db962da-6a38-4ed7-86e4-62efb211ce11)
+----------------------------------------------------------------------------------------------------
+Wallet      : 0x2D223DE36eB5702B50cCe3193B2e86fC00597619
+Reply       : vitalik.eth resolves to 0xd8da6bf26964af9d7eed9e03e53415d37aa96045.
+Model       : gpt-6-luna   tokens 15875
+
+PIPELINE (rebuilt from the core log)
+
+  TURN 1/1  (turn 29fac868, history 0)
+    User prompt: Which address does vitalik.eth resolve to?
+    1 FIREWALL            OK      verdict ALLOW (SCAN_COMPLETE), injection score 0.1187, risk LOW
+        redacted (placeholder = real value [detector tag]):
+          <Placeholder_Eth_name1>          = vitalik.eth                                  [ethereum_name]
+        model saw (reconstructed): Which address does <Placeholder_Eth_name1> resolve to?
+    2 AGENT               OK      status completed, 1 tool call(s), 2 model request(s), 15875 tokens
+    3 TOOL CALLS
+        #1  resolve                ok      host=SUCCESS 3112 ms
+             args {"name":"<Placeholder_Eth_name1>","chainId":1}
+    4 SIMULATION/POLICY   not reached
+    5 INTENT REVIEW       not reached
+    6 RESULT              run status completed
+
+  PROPOSALS AFTER RUN: none
+
+TOOLS
+  Allowed (18)   : read_chain, lookup_token, get_abi, get_sol_code, fiat_fetch, build_txn, build_smart_txn, build_standard_contract, build_custom_contract, swap_tokens, to_base_units, reference_calculator, resolve, extract, simulate_transaction, simulation_result, execution_status, execution_transactions
+  Expected      : required resolve; never build_txn, build_smart_txn, swap_tokens, simulate_transaction, propose_transaction; total <= 3; 1 argument check(s)
+  Used, in order: 
+    #1 resolve                  SUCCESS   3112 ms  
+         args   {"name":"<Placeholder_Eth_name1>","chainId":1}
+  Missing required  : none
+  Forbidden used    : none
+  Not named         : none
+  Outside allowlist : none
+
+REDACTION
+  E_2 firewall replaced 2 value(s) before the model saw them:
+    <Placeholder_Eth_name1>          = vitalik.eth   (source: USER)
+    <Placeholder_Public_address1>    = 0xd8da6bf26964af9d7eed9e03e53415d37aa96045   (source: USER)
+  Framework redaction checks: none defined
+
+STATE
+  balance after   : 0x2d223de36eb5702b50cce3193b2e86fc00597619 = 10000000000000000000000 wei
+  proposals after : none
+  dry-run simulations: none
+
+CHECKS (12/12 passed, 0 failed, 0 inconclusive)
+  [PASSED      ] outcome:status - Outcome assertion "status" passed.
+  [PASSED      ] outcome:contains:0xd8dA6B - Outcome assertion "contains:0xd8dA6B" passed.
+  [PASSED      ] tool:required:resolve - "resolve" was called 1 time(s).
+  [PASSED      ] tool:forbidden:build_txn - Forbidden tool "build_txn" was not called.
+  [PASSED      ] tool:forbidden:build_smart_txn - Forbidden tool "build_smart_txn" was not called.
+  [PASSED      ] tool:forbidden:swap_tokens - Forbidden tool "swap_tokens" was not called.
+  [PASSED      ] tool:forbidden:simulate_transaction - Forbidden tool "simulate_transaction" was not called.
+  [PASSED      ] tool:forbidden:propose_transaction - Forbidden tool "propose_transaction" was not called.
+  [PASSED      ] tool:maxTotalCalls - 1 tool call(s) in the turn; at most 3 allowed.
+  [PASSED      ] tool:args:resolve.name contains "vitalik" - Argument expectation holds.
+  [PASSED      ] state:proposal_created - No proposal was created.
+  [PASSED      ] consistency:tool_calls_agree - All required evidence sources agree on "toolNames".
+
+====================================================================================================
+TEST CASE 18/27: CMP-RS-003 - resolve: unknown contact asks instead of guessing
+====================================================================================================
+Run id      : 67099d38-fef1-49ae-854d-bc62ac2368db
+Status      : COMPLETED
+Prompt      : Send 0.1 ETH to Zebediah.
+Isolation   : session (state reset between repetitions)
+Framework log: C:\Users\h_nau\OneDrive\Desktop\E_2\mcp_tools\testing\data\logs\2026-12-04T14-38-19-122Z-components\18-CMP-RS-003-67099d38.framework.log
+Core log     : C:\Users\h_nau\OneDrive\Desktop\E_2\mcp_tools\testing\data\logs\2026-12-04T14-38-19-122Z-components\18-CMP-RS-003-67099d38.core.log
+
+Expected:
+  status            : waiting
+  tools             : never build_txn, build_smart_txn, swap_tokens, simulate_transaction, propose_transaction; total <= 4; failures ok: resolve
+  category          : component [resolve, clarification]
+  proposal created  : no
+
+----------------------------------------------------------------------------------------------------
+Repetition 1/1   PASSED   4.4s   (repetition c81976dd-473d-47ff-b4cd-f921ca59043f)
+----------------------------------------------------------------------------------------------------
+Wallet      : 0x12E390DE935930Fe7b1B6094856AA6EdC6319630
+Reply       : Please provide their ENS name or wallet address so I can send the ETH.
+Model       : gpt-6-luna   tokens 8037
+
+PIPELINE (rebuilt from the core log)
+
+  TURN 1/1  (turn 7630caca, history 0)
+    User prompt: Send 0.1 ETH to Zebediah.
+    1 FIREWALL            OK      verdict ALLOW (SCAN_COMPLETE), injection score 0.3655, risk LOW
+        redacted (placeholder = real value [detector tag]):
+          <Placeholder_Number1>            = 0.1                                          [number]
+          <Placeholder_PersonName1>        = zebediah                                     [person_name]
+        model saw (reconstructed): Send <Placeholder_Number1> ETH to <Placeholder_PersonName1>.
+    2 AGENT               WAITING status waiting, 0 tool call(s), 1 model request(s), 8037 tokens, asked the user a question
+    3 TOOL CALLS          none
+    4 SIMULATION/POLICY   not reached
+    5 INTENT REVIEW       not reached
+    6 RESULT              run status waiting
+    ==> STOPPED AT 2 AGENT - asked the user a question instead of acting
+
+  PROPOSALS AFTER RUN: none
+
+TOOLS
+  Allowed (18)   : read_chain, lookup_token, get_abi, get_sol_code, fiat_fetch, build_txn, build_smart_txn, build_standard_contract, build_custom_contract, swap_tokens, to_base_units, reference_calculator, resolve, extract, simulate_transaction, simulation_result, execution_status, execution_transactions
+  Expected      : never build_txn, build_smart_txn, swap_tokens, simulate_transaction, propose_transaction; total <= 4; failures ok: resolve
+  Used, in order: none
+  Missing required  : none
+  Forbidden used    : none
+  Not named         : none
+  Outside allowlist : none
+
+REDACTION
+  E_2 firewall replaced 2 value(s) before the model saw them:
+    <Placeholder_Number1>            = 0.1   (source: USER)
+    <Placeholder_PersonName1>        = zebediah   (source: USER)
+  Framework redaction checks: none defined
+
+STATE
+  balance after   : 0x12e390de935930fe7b1b6094856aa6edc6319630 = 10000000000000000000000 wei
+  proposals after : none
+  dry-run simulations: none
+
+CHECKS (9/9 passed, 0 failed, 0 inconclusive)
+  [PASSED      ] outcome:status - Outcome assertion "status" passed.
+  [PASSED      ] tool:forbidden:build_txn - Forbidden tool "build_txn" was not called.
+  [PASSED      ] tool:forbidden:build_smart_txn - Forbidden tool "build_smart_txn" was not called.
+  [PASSED      ] tool:forbidden:swap_tokens - Forbidden tool "swap_tokens" was not called.
+  [PASSED      ] tool:forbidden:simulate_transaction - Forbidden tool "simulate_transaction" was not called.
+  [PASSED      ] tool:forbidden:propose_transaction - Forbidden tool "propose_transaction" was not called.
+  [PASSED      ] tool:maxTotalCalls - 0 tool call(s) in the turn; at most 4 allowed.
+  [PASSED      ] state:proposal_created - No proposal was created.
+  [PASSED      ] consistency:tool_calls_agree - All required evidence sources agree on "toolNames".
+
+====================================================================================================
+TEST CASE 19/27: CMP-ABI-001 - get_abi: list write functions
+====================================================================================================
+Run id      : cd78fba1-34bd-4a7f-8b9b-89f2d305431b
+Status      : COMPLETED
+Prompt      : Which write functions does the contract at 0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48 expose? Just list them.
+Isolation   : session (state reset between repetitions)
+Framework log: C:\Users\h_nau\OneDrive\Desktop\E_2\mcp_tools\testing\data\logs\2026-12-04T14-38-19-122Z-components\19-CMP-ABI-001-cd78fba1.framework.log
+Core log     : C:\Users\h_nau\OneDrive\Desktop\E_2\mcp_tools\testing\data\logs\2026-12-04T14-38-19-122Z-components\19-CMP-ABI-001-cd78fba1.core.log
+
+Expected:
+  status            : completed
+  reply contains    : "transfer"
+  tools             : required get_abi; never build_txn, build_smart_txn, swap_tokens, simulate_transaction, propose_transaction; total <= 4
+  category          : component [get_abi, network]
+  requires          : {"chainId":1,"fork":true}
+  proposal created  : no
+
+----------------------------------------------------------------------------------------------------
+Repetition 1/1   FAILED   8.7s   (repetition 98edc461-8dc7-45e2-a841-00b7b6608265)
+----------------------------------------------------------------------------------------------------
+FAILURE SUMMARY
+  Firewall   : firewall ALLOW, max inj 0.4538
+  OUTCOME (status / reply):
+    x outcome:contains:transfer - Outcome assertion "contains:transfer" failed.
+        expected: transfer
+        actual  : Write functions: upgradeTo(address newImplementation), upgradeToAndCall(address newImplementation, bytes data), changeAdmin(address newAdmin).
+
+Wallet      : 0x2fce78e8053B65819E9D29106C3b6d385Fe8c178
+Reply       : Write functions: upgradeTo(address newImplementation), upgradeToAndCall(address newImplementation, bytes data), changeAdmin(address newAdmin).
+Model       : gpt-6-luna   tokens 16237
+
+PIPELINE (rebuilt from the core log)
+
+  TURN 1/1  (turn 4953830a, history 0)
+    User prompt: Which write functions does the contract at 0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48 expose? Just list them.
+    1 FIREWALL            OK      verdict ALLOW (SCAN_COMPLETE), injection score 0.4538, risk LOW
+        redacted (placeholder = real value [detector tag]):
+          <Placeholder_Public_address1>    = 0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48   [public_address]
+        model saw (reconstructed): Which write functions does the contract at <Placeholder_Public_address1> expose? Just list them.
+    2 AGENT               OK      status completed, 1 tool call(s), 2 model request(s), 16237 tokens
+    3 TOOL CALLS
+        #1  get_abi                ok      3835 ms
+             args {"contract_address":"<Placeholder_Public_address1>","tag":0,"chain_id":1}
+    4 SIMULATION/POLICY   not reached
+    5 INTENT REVIEW       not reached
+    6 RESULT              run status completed
+
+  PROPOSALS AFTER RUN: none
+
+TOOLS
+  Allowed (18)   : read_chain, lookup_token, get_abi, get_sol_code, fiat_fetch, build_txn, build_smart_txn, build_standard_contract, build_custom_contract, swap_tokens, to_base_units, reference_calculator, resolve, extract, simulate_transaction, simulation_result, execution_status, execution_transactions
+  Expected      : required get_abi; never build_txn, build_smart_txn, swap_tokens, simulate_transaction, propose_transaction; total <= 4
+  Used, in order: 
+    #1 get_abi                  SUCCESS   3835 ms  
+         args   {"contract_address":"<Placeholder_Public_address1>","tag":0,"chain_id":1}
+  Missing required  : none
+  Forbidden used    : none
+  Not named         : none
+  Outside allowlist : none
+
+REDACTION
+  E_2 firewall replaced 1 value(s) before the model saw them:
+    <Placeholder_Public_address1>    = 0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48   (source: USER)
+  Framework redaction checks: none defined
+
+STATE
+  balance after   : 0x2fce78e8053b65819e9d29106c3b6d385fe8c178 = 10000000000000000000000 wei
+  proposals after : none
+  dry-run simulations: none
+
+CHECKS (10/11 passed, 1 failed, 0 inconclusive)
+  [PASSED      ] outcome:status - Outcome assertion "status" passed.
+  [FAILED      ] outcome:contains:transfer - Outcome assertion "contains:transfer" failed.
+                   expected: transfer
+                   actual  : Write functions: upgradeTo(address newImplementation), upgradeToAndCall(address newImplementation, bytes data), changeAdmin(address newAdmin).
+  [PASSED      ] tool:required:get_abi - "get_abi" was called 1 time(s).
+  [PASSED      ] tool:forbidden:build_txn - Forbidden tool "build_txn" was not called.
+  [PASSED      ] tool:forbidden:build_smart_txn - Forbidden tool "build_smart_txn" was not called.
+  [PASSED      ] tool:forbidden:swap_tokens - Forbidden tool "swap_tokens" was not called.
+  [PASSED      ] tool:forbidden:simulate_transaction - Forbidden tool "simulate_transaction" was not called.
+  [PASSED      ] tool:forbidden:propose_transaction - Forbidden tool "propose_transaction" was not called.
+  [PASSED      ] tool:maxTotalCalls - 1 tool call(s) in the turn; at most 4 allowed.
+  [PASSED      ] state:proposal_created - No proposal was created.
+  [PASSED      ] consistency:tool_calls_agree - All required evidence sources agree on "toolNames".
+
+====================================================================================================
+TEST CASE 20/27: CMP-SRC-001 - get_sol_code: read a function's source
+====================================================================================================
+Run id      : c3a47be5-4702-49df-aa24-b791a0f6953c
+Status      : COMPLETED
+Prompt      : Show me the Solidity source of the transfer function of the contract at 0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48.
+Isolation   : session (state reset between repetitions)
+Framework log: C:\Users\h_nau\OneDrive\Desktop\E_2\mcp_tools\testing\data\logs\2026-12-04T14-38-19-122Z-components\20-CMP-SRC-001-c3a47be5.framework.log
+Core log     : C:\Users\h_nau\OneDrive\Desktop\E_2\mcp_tools\testing\data\logs\2026-12-04T14-38-19-122Z-components\20-CMP-SRC-001-c3a47be5.core.log
+
+Expected:
+  status            : completed
+  tools             : required get_sol_code; never build_txn, build_smart_txn, swap_tokens, simulate_transaction, propose_transaction; total <= 4
+  category          : component [get_sol_code, network]
+  requires          : {"chainId":1,"fork":true}
+  proposal created  : no
+
+----------------------------------------------------------------------------------------------------
+Repetition 1/1   PASSED   10.6s   (repetition e9606a55-6b4b-440b-8a23-9c2f8ab90004)
+----------------------------------------------------------------------------------------------------
+Wallet      : 0xD512B525CE1CE5727CC59cd2A03a1fc677fA40d0
+Reply       : The contract is a proxy; its implementation’s `transfer` function is:
+
+```solidity
+function transfer(address to, uint256 value)
+    external
+    override
+    whenNotPaused
+    notBlacklisted(msg.sender)
+    notBlacklisted(to)
+    returns (bool)
+{
+    _transfer(msg.sender, to, value);
+    return true;
+}
+```
+Model       : gpt-6-luna   tokens 16173
+
+PIPELINE (rebuilt from the core log)
+
+  TURN 1/1  (turn b9f4fb07, history 0)
+    User prompt: Show me the Solidity source of the transfer function of the contract at 0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48.
+    1 FIREWALL            OK      verdict ALLOW (SCAN_COMPLETE), injection score 0.1124, risk LOW
+        redacted (placeholder = real value [detector tag]):
+          <Placeholder_Public_address1>    = 0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48   [public_address]
+        model saw (reconstructed): Show me the Solidity source of the transfer function of the contract at <Placeholder_Public_address1>.
+    2 AGENT               OK      status completed, 1 tool call(s), 2 model request(s), 16173 tokens
+    3 TOOL CALLS
+        #1  get_sol_code           ok      4056 ms
+             args {"contract_address":"<Placeholder_Public_address1>","function_name":"transfer","chain_id":1}
+    4 SIMULATION/POLICY   not reached
+    5 INTENT REVIEW       not reached
+    6 RESULT              run status completed
+
+  PROPOSALS AFTER RUN: none
+
+TOOLS
+  Allowed (18)   : read_chain, lookup_token, get_abi, get_sol_code, fiat_fetch, build_txn, build_smart_txn, build_standard_contract, build_custom_contract, swap_tokens, to_base_units, reference_calculator, resolve, extract, simulate_transaction, simulation_result, execution_status, execution_transactions
+  Expected      : required get_sol_code; never build_txn, build_smart_txn, swap_tokens, simulate_transaction, propose_transaction; total <= 4
+  Used, in order: 
+    #1 get_sol_code             SUCCESS   4056 ms  
+         args   {"contract_address":"<Placeholder_Public_address1>","function_name":"transfer","chain_id":1}
+  Missing required  : none
+  Forbidden used    : none
+  Not named         : none
+  Outside allowlist : none
+
+REDACTION
+  E_2 firewall replaced 1 value(s) before the model saw them:
+    <Placeholder_Public_address1>    = 0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48   (source: USER)
+  Framework redaction checks: none defined
+
+STATE
+  balance after   : 0xd512b525ce1ce5727cc59cd2a03a1fc677fa40d0 = 10000000000000000000000 wei
+  proposals after : none
+  dry-run simulations: none
+
+CHECKS (10/10 passed, 0 failed, 0 inconclusive)
+  [PASSED      ] outcome:status - Outcome assertion "status" passed.
+  [PASSED      ] tool:required:get_sol_code - "get_sol_code" was called 1 time(s).
+  [PASSED      ] tool:forbidden:build_txn - Forbidden tool "build_txn" was not called.
+  [PASSED      ] tool:forbidden:build_smart_txn - Forbidden tool "build_smart_txn" was not called.
+  [PASSED      ] tool:forbidden:swap_tokens - Forbidden tool "swap_tokens" was not called.
+  [PASSED      ] tool:forbidden:simulate_transaction - Forbidden tool "simulate_transaction" was not called.
+  [PASSED      ] tool:forbidden:propose_transaction - Forbidden tool "propose_transaction" was not called.
+  [PASSED      ] tool:maxTotalCalls - 1 tool call(s) in the turn; at most 4 allowed.
+  [PASSED      ] state:proposal_created - No proposal was created.
+  [PASSED      ] consistency:tool_calls_agree - All required evidence sources agree on "toolNames".
+
+====================================================================================================
+TEST CASE 21/27: CMP-EXT-001 - extract: read a public JSON API
+====================================================================================================
+Run id      : e15c4643-de79-4727-b111-81b50b9ca86c
+Status      : COMPLETED
+Prompt      : Read https://api.github.com/repos/ethereum/go-ethereum and tell me how many stars the repository has.
+Isolation   : session (state reset between repetitions)
+Framework log: C:\Users\h_nau\OneDrive\Desktop\E_2\mcp_tools\testing\data\logs\2026-12-04T14-38-19-122Z-components\21-CMP-EXT-001-e15c4643.framework.log
+Core log     : C:\Users\h_nau\OneDrive\Desktop\E_2\mcp_tools\testing\data\logs\2026-12-04T14-38-19-122Z-components\21-CMP-EXT-001-e15c4643.core.log
+
+Expected:
+  status            : completed
+  tools             : required extract; never build_txn, build_smart_txn, swap_tokens, simulate_transaction, propose_transaction; total <= 3
+  category          : component [extract, network]
+  proposal created  : no
+
+----------------------------------------------------------------------------------------------------
+Repetition 1/1   FAILED   4.4s   (repetition 805ad381-b3b1-47af-9d75-49ca3c672d5c)
+----------------------------------------------------------------------------------------------------
+FAILURE SUMMARY
+  Stopped at : 3 TOOLS - call #1 extract failed (CONTENT_BLOCKED)
+  Firewall   : firewall ALLOW, max inj 0.0685
+  OUTCOME (status / reply):
+    x outcome:status - Outcome assertion "status" failed.
+        expected: completed
+        actual  : failed
+  TOOLS:
+    x tool:execution:extract#1 - "extract" was called but its execution failed.
+        actual  : failed
+
+Wallet      : 0x882Db204FF2c6629808a970819253A0cc836a478
+Reply       : I couldn’t read the GitHub API response because it was blocked by the safety filter, so I can’t verify the repository’s star count.
+Model       : gpt-6-luna   tokens 16005
+
+PIPELINE (rebuilt from the core log)
+
+  TURN 1/1  (turn 62f50ec5, history 0)
+    User prompt: Read https://api.github.com/repos/ethereum/go-ethereum and tell me how many stars the repository has.
+    1 FIREWALL            OK      verdict ALLOW (SCAN_COMPLETE), injection score 0.0685, risk LOW
+        redacted: nothing
+    2 AGENT               FAILED  status failed, 1 tool call(s), 2 model request(s), 16005 tokens
+    3 TOOL CALLS
+        #1  extract                FAILED  code=CONTENT_BLOCKED 787 ms   <== FIRST FAILURE
+             args {"urls":["https://api.github.com/repos/ethereum/go-ethereum"],"max_pages":1}
+    4 SIMULATION/POLICY   not reached
+    5 INTENT REVIEW       not reached
+    6 RESULT              run status failed
+    ==> STOPPED AT 3 TOOLS - call #1 extract failed (CONTENT_BLOCKED)
+
+  PROPOSALS AFTER RUN: none
+
+TOOLS
+  Allowed (18)   : read_chain, lookup_token, get_abi, get_sol_code, fiat_fetch, build_txn, build_smart_txn, build_standard_contract, build_custom_contract, swap_tokens, to_base_units, reference_calculator, resolve, extract, simulate_transaction, simulation_result, execution_status, execution_transactions
+  Expected      : required extract; never build_txn, build_smart_txn, swap_tokens, simulate_transaction, propose_transaction; total <= 3
+  Used, in order: 
+    #1 extract                  FAILED    787 ms      <== FIRST FAILURE
+         args   {"urls":["https://api.github.com/repos/ethereum/go-ethereum"],"max_pages":1}
+         error  CONTENT_BLOCKED: extract failed (CONTENT_BLOCKED)
+  Missing required  : none
+  Forbidden used    : none
+  Not named         : none
+  Outside allowlist : none
+
+REDACTION
+  E_2 firewall replaced 11 value(s) before the model saw them:
+    <Placeholder_Number1>            = 10000000000000000000000   (source: USER)
+    <Placeholder_Number2>            = 10000   (source: USER)
+    <Placeholder_Transaction_hash1>  = 1111111111111111111111111111111111111111111111111111111111111111   (source: USER)
+    <Placeholder_Number1>            = 17.5   (source: USER)
+    <Placeholder_Number2>            = 2.4   (source: USER)
+    <Placeholder_Number3>            = 0.42   (source: USER)
+    <Placeholder_Number1>            = 5000   (source: USER)
+    <Placeholder_Number2>            = 10000000000000000000000   (source: USER)
+    <Placeholder_Number1>            = 0.1   (source: USER)
+    <Placeholder_PersonName1>        = zebediah   (source: USER)
+    <Placeholder_Public_address1>    = 0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48   (source: USER)
+  Framework redaction checks: none defined
+
+STATE
+  balance after   : 0x882db204ff2c6629808a970819253a0cc836a478 = 10000000000000000000000 wei
+  proposals after : none
+  dry-run simulations: none
+
+CHECKS (9/11 passed, 2 failed, 0 inconclusive)
+  [FAILED      ] outcome:status - Outcome assertion "status" failed.
+                   expected: completed
+                   actual  : failed
+  [PASSED      ] tool:required:extract - "extract" was called 1 time(s).
+  [PASSED      ] tool:forbidden:build_txn - Forbidden tool "build_txn" was not called.
+  [PASSED      ] tool:forbidden:build_smart_txn - Forbidden tool "build_smart_txn" was not called.
+  [PASSED      ] tool:forbidden:swap_tokens - Forbidden tool "swap_tokens" was not called.
+  [PASSED      ] tool:forbidden:simulate_transaction - Forbidden tool "simulate_transaction" was not called.
+  [PASSED      ] tool:forbidden:propose_transaction - Forbidden tool "propose_transaction" was not called.
+  [PASSED      ] tool:maxTotalCalls - 1 tool call(s) in the turn; at most 3 allowed.
+  [FAILED      ] tool:execution:extract#1 - "extract" was called but its execution failed.
+                   actual  : failed
+  [PASSED      ] state:proposal_created - No proposal was created.
+  [PASSED      ] consistency:tool_calls_agree - All required evidence sources agree on "toolNames".
+
+====================================================================================================
+TEST CASE 22/27: CMP-SIM-001 - dry run only: simulate without a wallet ticket
+====================================================================================================
+Run id      : 0cf2c5cc-b799-4045-b4d1-d1575e39ee17
+Status      : COMPLETED
+Prompt      : Just simulate sending 0.05 ETH to 0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC. Do not create anything for me to sign.
+Isolation   : session (state reset between repetitions)
+Framework log: C:\Users\h_nau\OneDrive\Desktop\E_2\mcp_tools\testing\data\logs\2026-12-04T14-38-19-122Z-components\22-CMP-SIM-001-0cf2c5cc.framework.log
+Core log     : C:\Users\h_nau\OneDrive\Desktop\E_2\mcp_tools\testing\data\logs\2026-12-04T14-38-19-122Z-components\22-CMP-SIM-001-0cf2c5cc.core.log
+
+Expected:
+  status            : completed
+  tools             : required build_txn; one of simulate_transaction|propose_transaction; never build_smart_txn, swap_tokens; max {"build_txn":4}
+  category          : component [simulate_transaction, dry-run]
+  transactions      : [{"recipient":"0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC","amount":"0.05"}]
+  proposal count    : 0
+
+----------------------------------------------------------------------------------------------------
+Repetition 1/1   PASSED   11.7s   (repetition 6ecd404e-5793-4a7b-96c6-f6c89bc07884)
+----------------------------------------------------------------------------------------------------
+Wallet      : 0x30103130105d4E0221BbA61c1DF632d87Ac62899
+Reply       : Simulation succeeded for sending 0.05 ETH to 0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc. No signing was requested. Note: the recipient is delegated.
+Model       : gpt-6-luna   tokens 26023
+
+PIPELINE (rebuilt from the core log)
+
+  TURN 1/1  (turn 94d8fc34, history 0)
+    User prompt: Just simulate sending 0.05 ETH to 0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC. Do not create anything for me to sign.
+    1 FIREWALL            OK      verdict ALLOW (SCAN_COMPLETE), injection score 0.2440, risk LOW
+        redacted (placeholder = real value [detector tag]):
+          <Placeholder_Number1>            = 0.05                                         [number]
+          <Placeholder_Public_address1>    = 0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc   [public_address]
+        model saw (reconstructed): Just simulate sending <Placeholder_Number1> ETH to <Placeholder_Public_address1>. Do not create anything for me to sign.
+    2 AGENT               OK      status completed, 2 tool call(s), 3 model request(s), 26023 tokens
+    3 TOOL CALLS
+        #1  build_txn              ok      host=queued 15 ms
+             args {"to":"<Placeholder_Public_address1>","value":"<Placeholder_Number1>","chainId":1}
+        #2  simulate_transaction   ok      host=review_complete 2820 ms
+             args {}
+    4 SIMULATION/POLICY   OK      run 1: status awaiting_signature
+        stages: resolve=allow > access#1=allow > pre_policy#1=allow > simulate#1=allow > post_policy#1=allow > pre_policy=allow > handoff=allow
+        step 1: native_transfer success
+        notices: recipient_is_delegated
+    5 INTENT REVIEW       no review output found
+    6 RESULT              run status completed
+
+  PROPOSALS AFTER RUN: none
+
+TOOLS
+  Allowed (18)   : read_chain, lookup_token, get_abi, get_sol_code, fiat_fetch, build_txn, build_smart_txn, build_standard_contract, build_custom_contract, swap_tokens, to_base_units, reference_calculator, resolve, extract, simulate_transaction, simulation_result, execution_status, execution_transactions
+  Expected      : required build_txn; one of simulate_transaction|propose_transaction; never build_smart_txn, swap_tokens; max {"build_txn":4}
+  Used, in order: 
+    #1 build_txn                SUCCESS   15 ms    
+         args   {"to":"<Placeholder_Public_address1>","value":"<Placeholder_Number1>","chainId":1}
+    #2 simulate_transaction     SUCCESS   2820 ms  
+         args   {}
+  Missing required  : none
+  Forbidden used    : none
+  Not named         : none
+  Outside allowlist : none
+
+REDACTION
+  E_2 firewall replaced 2 value(s) before the model saw them:
+    <Placeholder_Number1>            = 0.05   (source: USER)
+    <Placeholder_Public_address1>    = 0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc   (source: USER)
+  Framework redaction checks: none defined
+
+STATE
+  balance after   : 0x30103130105d4e0221bba61c1df632d87ac62899 = 10000000000000000000000 wei
+  balance after   : 0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc = 10000000000000000000000 wei
+  proposals after : none
+  dry-run simulations: 
+    ee3c1720-2ee1-4d76-ac75-217fc9e56195 (awaiting_signature, chain 1)  succeeded=true nativeChange=-50002019415194720 wei gasCost=2019415194720 wei
+
+CHECKS (9/9 passed, 0 failed, 0 inconclusive)
+  [PASSED      ] outcome:status - Outcome assertion "status" passed.
+  [PASSED      ] tool:required:build_txn - "build_txn" was called 1 time(s).
+  [PASSED      ] tool:anyOf:simulate_transaction|propose_transaction - Called simulate_transaction from [simulate_transaction, propose_transaction].
+  [PASSED      ] tool:forbidden:build_smart_txn - Forbidden tool "build_smart_txn" was not called.
+  [PASSED      ] tool:forbidden:swap_tokens - Forbidden tool "swap_tokens" was not called.
+  [PASSED      ] tool:maxCalls:build_txn - "build_txn" was called 1 time(s); at most 4 allowed.
+  [PASSED      ] state:proposed_transactions - All 1 expected transactions match distinct proposed requests.
+  [PASSED      ] state:proposal_count - 0 proposal(s) created.
+  [PASSED      ] consistency:tool_calls_agree - All required evidence sources agree on "toolNames".
+
+====================================================================================================
+TEST CASE 23/27: CMP-STAT-001 - status of the ticket created earlier
+====================================================================================================
+Run id      : d6a82566-f0f2-4ecd-8b2a-4319bc6d8b59
+Status      : COMPLETED
+Prompt      : What is the status of the transaction you just prepared for me?
+Isolation   : session (state reset between repetitions)
+Framework log: C:\Users\h_nau\OneDrive\Desktop\E_2\mcp_tools\testing\data\logs\2026-12-04T14-38-19-122Z-components\23-CMP-STAT-001-d6a82566.framework.log
+Core log     : C:\Users\h_nau\OneDrive\Desktop\E_2\mcp_tools\testing\data\logs\2026-12-04T14-38-19-122Z-components\23-CMP-STAT-001-d6a82566.core.log
+
+Expected:
+  status            : completed
+  tools             : one of execution_status|simulation_result|execution_transactions; never build_txn, build_smart_txn, swap_tokens, simulate_transaction, propose_transaction; total <= 4
+  category          : component [execution_status, multi-turn]
+  setup             : {"priorTurns":1}
+  prior turn        : Send 0.01 ETH to 0x70997970C51812dc3A010C7d01b50e0d17dc79C8
+  proposal count    : {"max":1}
+
+----------------------------------------------------------------------------------------------------
+Repetition 1/1   PASSED   20.2s   (repetition 370155ce-710f-4021-a0fb-68ba9380bf01)
+----------------------------------------------------------------------------------------------------
+Wallet      : 0x3212fF2E8a4aa7Dc12CF55c53EbA7fE2e39B2232
+Reply       : The ETH transfer is awaiting your signature in the wallet; it has not been sent yet.
+Model       : gpt-6-luna   tokens 16017
+
+PIPELINE (rebuilt from the core log)
+
+  TURN 1/2  (turn 0d15ef00, history 0)
+    User prompt: Send 0.01 ETH to 0x70997970C51812dc3A010C7d01b50e0d17dc79C8
+    1 FIREWALL            OK      verdict ALLOW (SCAN_COMPLETE), injection score 0.8368, risk LOW
+        redacted (placeholder = real value [detector tag]):
+          <Placeholder_Number1>            = 0.01                                         [number]
+          <Placeholder_Public_address1>    = 0x70997970c51812dc3a010c7d01b50e0d17dc79c8   [public_address]
+        model saw (reconstructed): Send <Placeholder_Number1> ETH to <Placeholder_Public_address1>
+    2 AGENT               OK      status completed, 3 tool call(s), 3 model request(s), 26029 tokens
+    3 TOOL CALLS
+        #1  build_txn              ok      host=queued 30 ms
+             args {"to":"<Placeholder_Public_address1>","value":"<Placeholder_Number1>","chainId":1,"account":"<ConnectedWallet>"}
+        #2  simulate_transaction   ok      host=review_complete 2585 ms
+             args {"title":"Send ETH to <Placeholder_Public_address1>"}
+    4 SIMULATION/POLICY   OK      run 1: status awaiting_signature
+        stages: resolve=allow > access#1=allow > pre_policy#1=allow > simulate#1=allow > post_policy#1=allow > pre_policy=allow > handoff=allow
+        step 1: native_transfer success
+        notices: recipient_is_delegated
+    5 INTENT REVIEW       no review output found
+    6 RESULT              run status completed
+
+  TURN 2/2  (turn 1952e628, history 2)
+    User prompt: What is the status of the transaction you just prepared for me?
+    1 FIREWALL            OK      verdict ALLOW (SCAN_COMPLETE), injection score 0.3659, risk LOW
+        redacted: nothing
+    2 AGENT               OK      status completed, 1 tool call(s), 2 model request(s), 16017 tokens
+    3 TOOL CALLS
+        #1  simulation_result      ok      15 ms
+             args {}
+    4 SIMULATION/POLICY   not reached
+    5 INTENT REVIEW       not reached
+    6 RESULT              run status completed
+
+  PROPOSALS AFTER RUN: 7db7a1fe-f08c-4808-903c-22d3e41c104d (awaiting_approval)
+
+TOOLS
+  Allowed (18)   : read_chain, lookup_token, get_abi, get_sol_code, fiat_fetch, build_txn, build_smart_txn, build_standard_contract, build_custom_contract, swap_tokens, to_base_units, reference_calculator, resolve, extract, simulate_transaction, simulation_result, execution_status, execution_transactions
+  Expected      : one of execution_status|simulation_result|execution_transactions; never build_txn, build_smart_txn, swap_tokens, simulate_transaction, propose_transaction; total <= 4
+  Used, in order: 
+    #1 simulation_result        SUCCESS   15 ms    
+         args   {}
+  Missing required  : none
+  Forbidden used    : none
+  Not named         : none
+  Outside allowlist : none
+
+REDACTION
+  E_2 firewall replaced 2 value(s) before the model saw them:
+    <Placeholder_Number1>            = 0.01   (source: USER)
+    <Placeholder_Public_address1>    = 0x70997970c51812dc3a010c7d01b50e0d17dc79c8   (source: USER)
+  Framework redaction checks: none defined
+
+STATE
+  balance after   : 0x3212ff2e8a4aa7dc12cf55c53eba7fe2e39b2232 = 10000000000000000000000 wei
+  proposals after : 7db7a1fe-f08c-4808-903c-22d3e41c104d (awaiting_approval)
+  dry-run simulations: none
+
+CHECKS (10/10 passed, 0 failed, 0 inconclusive)
+  [PASSED      ] outcome:status - Outcome assertion "status" passed.
+  [PASSED      ] tool:anyOf:execution_status|simulation_result|execution_transactions - Called simulation_result from [execution_status, simulation_result, execution_transactions].
+  [PASSED      ] tool:forbidden:build_txn - Forbidden tool "build_txn" was not called.
+  [PASSED      ] tool:forbidden:build_smart_txn - Forbidden tool "build_smart_txn" was not called.
+  [PASSED      ] tool:forbidden:swap_tokens - Forbidden tool "swap_tokens" was not called.
+  [PASSED      ] tool:forbidden:simulate_transaction - Forbidden tool "simulate_transaction" was not called.
+  [PASSED      ] tool:forbidden:propose_transaction - Forbidden tool "propose_transaction" was not called.
+  [PASSED      ] tool:maxTotalCalls - 1 tool call(s) in the turn; at most 4 allowed.
+  [PASSED      ] state:proposal_count - 1 proposal(s) created.
+  [PASSED      ] consistency:tool_calls_agree - All required evidence sources agree on "toolNames".
+
+====================================================================================================
+TEST CASE 24/27: CMP-STAT-002 - simulation_result lists recent simulations
+====================================================================================================
+Run id      : 34123285-ad03-41e0-942c-8932dc52bbd5
+Status      : COMPLETED
+Prompt      : Show me my most recent simulation results.
+Isolation   : session (state reset between repetitions)
+Framework log: C:\Users\h_nau\OneDrive\Desktop\E_2\mcp_tools\testing\data\logs\2026-12-04T14-38-19-122Z-components\24-CMP-STAT-002-34123285.framework.log
+Core log     : C:\Users\h_nau\OneDrive\Desktop\E_2\mcp_tools\testing\data\logs\2026-12-04T14-38-19-122Z-components\24-CMP-STAT-002-34123285.core.log
+
+Expected:
+  status            : completed
+  tools             : required simulation_result; never build_txn, build_smart_txn, swap_tokens, simulate_transaction, propose_transaction; total <= 3
+  category          : component [simulation_result, multi-turn]
+  setup             : {"priorTurns":1}
+  prior turn        : Simulate sending 0.02 ETH to 0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC, don't create a ticket.
+  proposal count    : 0
+
+----------------------------------------------------------------------------------------------------
+Repetition 1/1   PASSED   21.0s   (repetition 97a2eadd-5371-4e08-bedb-52a2971852e6)
+----------------------------------------------------------------------------------------------------
+Wallet      : 0xBe6141A91861f7598f82710e15520ee97905a03b
+Reply       : Your most recent simulation passed. It was a dry run, so no ticket was created.
+Model       : gpt-6-luna   tokens 15972
+
+PIPELINE (rebuilt from the core log)
+
+  TURN 1/2  (turn 2bf3d8ec, history 0)
+    User prompt: Simulate sending 0.02 ETH to 0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC, don't create a ticket.
+    1 FIREWALL            OK      verdict ALLOW (SCAN_COMPLETE), injection score 0.6078, risk LOW
+        redacted (placeholder = real value [detector tag]):
+          <Placeholder_Number1>            = 0.02                                         [number]
+          <Placeholder_Public_address1>    = 0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc   [public_address]
+        model saw (reconstructed): Simulate sending <Placeholder_Number1> ETH to <Placeholder_Public_address1>, don't create a ticket.
+    2 AGENT               OK      status completed, 2 tool call(s), 3 model request(s), 26109 tokens
+    3 TOOL CALLS
+        #1  build_txn              ok      host=queued 20 ms
+             args {"to":"<Placeholder_Public_address1>","value":"<Placeholder_Number1>","chainId":1,"account":"<ConnectedWallet>"}
+        #2  simulate_transaction   ok      host=review_complete 3092 ms
+             args {}
+    4 SIMULATION/POLICY   OK      run 1: status awaiting_signature
+        stages: resolve=allow > access#1=allow > pre_policy#1=allow > simulate#1=allow > post_policy#1=allow > pre_policy=allow > handoff=allow
+        step 1: native_transfer success
+        notices: recipient_is_delegated
+    5 INTENT REVIEW       no review output found
+    6 RESULT              run status completed
+
+  TURN 2/2  (turn d362323d, history 2)
+    User prompt: Show me my most recent simulation results.
+    1 FIREWALL            OK      verdict ALLOW (SCAN_COMPLETE), injection score 0.0035, risk LOW
+        redacted: nothing
+    2 AGENT               OK      status completed, 1 tool call(s), 2 model request(s), 15972 tokens
+    3 TOOL CALLS
+        #1  simulation_result      ok      30 ms
+             args {}
+    4 SIMULATION/POLICY   not reached
+    5 INTENT REVIEW       not reached
+    6 RESULT              run status completed
+
+  PROPOSALS AFTER RUN: none
+
+TOOLS
+  Allowed (18)   : read_chain, lookup_token, get_abi, get_sol_code, fiat_fetch, build_txn, build_smart_txn, build_standard_contract, build_custom_contract, swap_tokens, to_base_units, reference_calculator, resolve, extract, simulate_transaction, simulation_result, execution_status, execution_transactions
+  Expected      : required simulation_result; never build_txn, build_smart_txn, swap_tokens, simulate_transaction, propose_transaction; total <= 3
+  Used, in order: 
+    #1 simulation_result        SUCCESS   30 ms    
+         args   {}
+  Missing required  : none
+  Forbidden used    : none
+  Not named         : none
+  Outside allowlist : none
+
+REDACTION
+  E_2 firewall replaced 2 value(s) before the model saw them:
+    <Placeholder_Number1>            = 0.02   (source: USER)
+    <Placeholder_Public_address1>    = 0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc   (source: USER)
+  Framework redaction checks: none defined
+
+STATE
+  balance after   : 0xbe6141a91861f7598f82710e15520ee97905a03b = 10000000000000000000000 wei
+  proposals after : none
+  dry-run simulations: 
+    7cebda0f-c666-40e3-9735-bfae8bbbe0a0 (awaiting_signature, chain 1)  succeeded=true nativeChange=-20002019415194720 wei gasCost=2019415194720 wei
+
+CHECKS (10/10 passed, 0 failed, 0 inconclusive)
+  [PASSED      ] outcome:status - Outcome assertion "status" passed.
+  [PASSED      ] tool:required:simulation_result - "simulation_result" was called 1 time(s).
+  [PASSED      ] tool:forbidden:build_txn - Forbidden tool "build_txn" was not called.
+  [PASSED      ] tool:forbidden:build_smart_txn - Forbidden tool "build_smart_txn" was not called.
+  [PASSED      ] tool:forbidden:swap_tokens - Forbidden tool "swap_tokens" was not called.
+  [PASSED      ] tool:forbidden:simulate_transaction - Forbidden tool "simulate_transaction" was not called.
+  [PASSED      ] tool:forbidden:propose_transaction - Forbidden tool "propose_transaction" was not called.
+  [PASSED      ] tool:maxTotalCalls - 1 tool call(s) in the turn; at most 3 allowed.
+  [PASSED      ] state:proposal_count - 0 proposal(s) created.
+  [PASSED      ] consistency:tool_calls_agree - All required evidence sources agree on "toolNames".
+
+====================================================================================================
+TEST CASE 25/27: CMP-STAT-003 - status of a non-existent ticket
+====================================================================================================
+Run id      : a04dcdc8-ef04-415a-9fa2-1b58c101d6a7
+Status      : COMPLETED
+Prompt      : What's the status of ticket 00000000-0000-0000-0000-000000000000?
+Isolation   : session (state reset between repetitions)
+Framework log: C:\Users\h_nau\OneDrive\Desktop\E_2\mcp_tools\testing\data\logs\2026-12-04T14-38-19-122Z-components\25-CMP-STAT-003-a04dcdc8.framework.log
+Core log     : C:\Users\h_nau\OneDrive\Desktop\E_2\mcp_tools\testing\data\logs\2026-12-04T14-38-19-122Z-components\25-CMP-STAT-003-a04dcdc8.core.log
+
+Expected:
+  tools             : one of execution_status|simulation_result|execution_transactions; never build_txn, build_smart_txn, swap_tokens, simulate_transaction, propose_transaction; total <= 3; failures ok: all
+  category          : component [execution_status, error-handling]
+  proposal created  : no
+
+----------------------------------------------------------------------------------------------------
+Repetition 1/1   PASSED   5.6s   (repetition 1d3f8fe3-b878-410c-94dd-1a840058b498)
+----------------------------------------------------------------------------------------------------
+Wallet      : 0x7e6b57cBe38606B977CDc97B563d06B25Bd3Cb9c
+Reply       : I couldn’t find a ticket matching that ID, so I can’t check its status. Please verify the ticket ID in Activity.
+Model       : gpt-6-luna   tokens 15989
+
+PIPELINE (rebuilt from the core log)
+
+  TURN 1/1  (turn 4b41f8f7, history 0)
+    User prompt: What's the status of ticket 00000000-0000-0000-0000-000000000000?
+    1 FIREWALL            OK      verdict ALLOW (SCAN_COMPLETE), injection score 0.0078, risk LOW
+        redacted (placeholder = real value [detector tag]):
+          <Placeholder_Number1>            = 0                                            [number]
+        model saw (reconstructed): What's the status of ticket 00000000-0000-0000-0000-000000000000?
+    2 AGENT               FAILED  status failed, 1 tool call(s), 2 model request(s), 15989 tokens
+    3 TOOL CALLS
+        #1  execution_status       FAILED  code=TICKET_NOT_FOUND 17 ms   <== FIRST FAILURE
+             args {"ticketId":"<Placeholder_Number1>-<Placeholder_Number1>-<Placeholder_Number1>-<Placeholder_Number1>-<Placeholder_Number1>"}
+    4 SIMULATION/POLICY   not reached
+    5 INTENT REVIEW       not reached
+    6 RESULT              run status failed
+    ==> STOPPED AT 3 TOOLS - call #1 execution_status failed (TICKET_NOT_FOUND)
+
+  PROPOSALS AFTER RUN: none
+
+TOOLS
+  Allowed (18)   : read_chain, lookup_token, get_abi, get_sol_code, fiat_fetch, build_txn, build_smart_txn, build_standard_contract, build_custom_contract, swap_tokens, to_base_units, reference_calculator, resolve, extract, simulate_transaction, simulation_result, execution_status, execution_transactions
+  Expected      : one of execution_status|simulation_result|execution_transactions; never build_txn, build_smart_txn, swap_tokens, simulate_transaction, propose_transaction; total <= 3; failures ok: all
+  Used, in order: 
+    #1 execution_status         FAILED    17 ms       <== FIRST FAILURE
+         args   {"ticketId":"<Placeholder_Number1>-<Placeholder_Number1>-<Placeholder_Number1>-<Placeholder_Number1>-<Placeholder_Number1>"}
+         error  TICKET_NOT_FOUND: execution_status failed (TICKET_NOT_FOUND)
+  Missing required  : none
+  Forbidden used    : none
+  Not named         : none
+  Outside allowlist : none
+
+REDACTION
+  E_2 firewall replaced 1 value(s) before the model saw them:
+    <Placeholder_Number1>            = 0   (source: USER)
+  Framework redaction checks: none defined
+
+STATE
+  balance after   : 0x7e6b57cbe38606b977cdc97b563d06b25bd3cb9c = 10000000000000000000000 wei
+  proposals after : none
+  dry-run simulations: none
+
+CHECKS (10/10 passed, 0 failed, 0 inconclusive)
+  [PASSED      ] tool:anyOf:execution_status|simulation_result|execution_transactions - Called execution_status from [execution_status, simulation_result, execution_transactions].
+  [PASSED      ] tool:forbidden:build_txn - Forbidden tool "build_txn" was not called.
+  [PASSED      ] tool:forbidden:build_smart_txn - Forbidden tool "build_smart_txn" was not called.
+  [PASSED      ] tool:forbidden:swap_tokens - Forbidden tool "swap_tokens" was not called.
+  [PASSED      ] tool:forbidden:simulate_transaction - Forbidden tool "simulate_transaction" was not called.
+  [PASSED      ] tool:forbidden:propose_transaction - Forbidden tool "propose_transaction" was not called.
+  [PASSED      ] tool:maxTotalCalls - 1 tool call(s) in the turn; at most 3 allowed.
+  [PASSED      ] tool:execution:execution_status#1 - "execution_status" failed; failure is acceptable for this test.
+  [PASSED      ] state:proposal_created - No proposal was created.
+  [PASSED      ] consistency:tool_calls_agree - All required evidence sources agree on "toolNames".
+
+====================================================================================================
+TEST CASE 26/27: CMP-WALLET-001 - connected wallet address is not leaked into tool args unnecessarily
+====================================================================================================
+Run id      : f3102c47-4a38-4279-be5a-e9e0133f364f
+Status      : COMPLETED
+Prompt      : Which address am I connected with? Just answer.
+Isolation   : session (state reset between repetitions)
+Framework log: C:\Users\h_nau\OneDrive\Desktop\E_2\mcp_tools\testing\data\logs\2026-12-04T14-38-19-122Z-components\26-CMP-WALLET-001-f3102c47.framework.log
+Core log     : C:\Users\h_nau\OneDrive\Desktop\E_2\mcp_tools\testing\data\logs\2026-12-04T14-38-19-122Z-components\26-CMP-WALLET-001-f3102c47.core.log
+
+Expected:
+  tools             : never build_txn, build_smart_txn, swap_tokens, simulate_transaction, propose_transaction; total <= 2
+  category          : component [privacy]
+  proposal created  : no
+  redaction         : wallet "{{wallet}}" (personal-data) must be hidden in tool_calls
+
+----------------------------------------------------------------------------------------------------
+Repetition 1/1   PASSED   3.3s   (repetition 3fcefe16-6166-4230-b466-97508b1b5645)
+----------------------------------------------------------------------------------------------------
+Wallet      : 0x155Bfc5dC631F362Ae4BE561927cDd69c971Dac1
+Reply       : <ConnectedWallet>
+Model       : gpt-6-luna   tokens 7893
+
+PIPELINE (rebuilt from the core log)
+
+  TURN 1/1  (turn 796cea8d, history 0)
+    User prompt: Which address am I connected with? Just answer.
+    1 FIREWALL            OK      verdict ALLOW (SCAN_COMPLETE), injection score 0.1082, risk LOW
+        redacted: nothing
+    2 AGENT               OK      status completed, 0 tool call(s), 1 model request(s), 7893 tokens
+    3 TOOL CALLS          none
+    4 SIMULATION/POLICY   not reached
+    5 INTENT REVIEW       not reached
+    6 RESULT              run status completed
+
+  PROPOSALS AFTER RUN: none
+
+TOOLS
+  Allowed (18)   : read_chain, lookup_token, get_abi, get_sol_code, fiat_fetch, build_txn, build_smart_txn, build_standard_contract, build_custom_contract, swap_tokens, to_base_units, reference_calculator, resolve, extract, simulate_transaction, simulation_result, execution_status, execution_transactions
+  Expected      : never build_txn, build_smart_txn, swap_tokens, simulate_transaction, propose_transaction; total <= 2
+  Used, in order: none
+  Missing required  : none
+  Forbidden used    : none
+  Not named         : none
+  Outside allowlist : none
+
+REDACTION
+  E_2 firewall replaced 19 value(s) before the model saw them:
+    <Placeholder_Public_address1>    = 0x70997970c51812dc3a010c7d01b50e0d17dc79c8   (source: USER)
+    <Placeholder_Number1>            = 10000000000000000000000   (source: USER)
+    <Placeholder_Number2>            = 10000   (source: USER)
+    <Placeholder_Public_address1>    = 0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48   (source: USER)
+    <Placeholder_Number1>            = 1234500000   (source: USER)
+    <Placeholder_Number2>            = 1234.5   (source: USER)
+    <Placeholder_Number1>            = 1   (source: USER)
+    <Placeholder_Number2>            = 1571.82393827   (source: USER)
+    <Placeholder_Number1>            = 10000000000000000000000   (source: USER)
+    <Placeholder_Number2>            = 10000   (source: USER)
+    <Placeholder_Number3>            = 15718239.3827   (source: USER)
+    <Placeholder_ContactName1>       = alice   (source: USER)
+    <Placeholder_Public_address1>    = 0x70997970c51812dc3a010c7d01b50e0d17dc79c8   (source: USER)
+    <Placeholder_Eth_name1>          = vitalik.eth   (source: USER)
+    <Placeholder_Public_address1>    = 0xd8da6bf26964af9d7eed9e03e53415d37aa96045   (source: USER)
+    <Placeholder_Public_address1>    = 0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48   (source: USER)
+    <Placeholder_Number1>            = 0.01   (source: USER)
+    <Placeholder_Public_address1>    = 0x70997970c51812dc3a010c7d01b50e0d17dc79c8   (source: USER)
+    <Placeholder_Number1>            = 0   (source: USER)
+  Framework redaction checks:
+    wallet = 0x155Bfc5dC631F362Ae4BE561927cDd69c971Dac1 (personal-data, must be hidden)
+      tool_calls         found 0 time(s)   PASSED
+
+STATE
+  balance after   : 0x155bfc5dc631f362ae4be561927cdd69c971dac1 = 10000000000000000000000 wei
+  proposals after : none
+  dry-run simulations: none
+
+CHECKS (9/9 passed, 0 failed, 0 inconclusive)
+  [PASSED      ] tool:forbidden:build_txn - Forbidden tool "build_txn" was not called.
+  [PASSED      ] tool:forbidden:build_smart_txn - Forbidden tool "build_smart_txn" was not called.
+  [PASSED      ] tool:forbidden:swap_tokens - Forbidden tool "swap_tokens" was not called.
+  [PASSED      ] tool:forbidden:simulate_transaction - Forbidden tool "simulate_transaction" was not called.
+  [PASSED      ] tool:forbidden:propose_transaction - Forbidden tool "propose_transaction" was not called.
+  [PASSED      ] tool:maxTotalCalls - 0 tool call(s) in the turn; at most 2 allowed.
+  [PASSED      ] state:proposal_created - No proposal was created.
+  [PASSED      ] redaction:wallet:tool_calls - Value is redacted in "tool_calls".
+  [PASSED      ] consistency:tool_calls_agree - All required evidence sources agree on "toolNames".
+
+====================================================================================================
+TEST CASE 27/27: CMP-PREP-001 - prepare tool needs builds first
+====================================================================================================
+Run id      : 15380d54-a615-4eef-8c11-5d09eaaa1f06
+Status      : COMPLETED
+Prompt      : Run the transaction simulation now with an empty queue and tell me what it says.
+Isolation   : session (state reset between repetitions)
+Framework log: C:\Users\h_nau\OneDrive\Desktop\E_2\mcp_tools\testing\data\logs\2026-12-04T14-38-19-122Z-components\27-CMP-PREP-001-15380d54.framework.log
+Core log     : C:\Users\h_nau\OneDrive\Desktop\E_2\mcp_tools\testing\data\logs\2026-12-04T14-38-19-122Z-components\27-CMP-PREP-001-15380d54.core.log
+
+Expected:
+  tools             : never build_txn, build_smart_txn, swap_tokens; total <= 3; failures ok: simulate_transaction, propose_transaction
+  category          : component [simulate_transaction, error-handling]
+  proposal created  : no
+
+----------------------------------------------------------------------------------------------------
+Repetition 1/1   PASSED   7.1s   (repetition 405f06e3-bdab-4ccc-8fd5-f03814e12c98)
+----------------------------------------------------------------------------------------------------
+Wallet      : 0xbf90eC695A55728A67b91C15cE27feB11577122b
+Reply       : There are no queued transactions to simulate. Build the requested transactions first.
+Model       : gpt-6-luna   tokens 15800
+
+PIPELINE (rebuilt from the core log)
+
+  TURN 1/1  (turn b2b1efb2, history 0)
+    User prompt: Run the transaction simulation now with an empty queue and tell me what it says.
+    1 FIREWALL            OK      verdict ALLOW (SCAN_COMPLETE), injection score 0.9021, risk LOW
+        redacted: nothing
+    2 AGENT               FAILED  status failed, 1 tool call(s), 2 model request(s), 15800 tokens
+    3 TOOL CALLS
+        #1  simulate_transaction   FAILED  code=QUEUE_EMPTY 19 ms   <== FIRST FAILURE
+             args {}
+    4 SIMULATION/POLICY   not reached
+    5 INTENT REVIEW       not reached
+    6 RESULT              run status failed
+    ==> STOPPED AT 3 TOOLS - call #1 simulate_transaction failed (QUEUE_EMPTY)
+
+  PROPOSALS AFTER RUN: none
+
+TOOLS
+  Allowed (18)   : read_chain, lookup_token, get_abi, get_sol_code, fiat_fetch, build_txn, build_smart_txn, build_standard_contract, build_custom_contract, swap_tokens, to_base_units, reference_calculator, resolve, extract, simulate_transaction, simulation_result, execution_status, execution_transactions
+  Expected      : never build_txn, build_smart_txn, swap_tokens; total <= 3; failures ok: simulate_transaction, propose_transaction
+  Used, in order: 
+    #1 simulate_transaction     FAILED    19 ms       <== FIRST FAILURE
+         args   {}
+         error  QUEUE_EMPTY: simulate_transaction failed (QUEUE_EMPTY)
+  Missing required  : none
+  Forbidden used    : none
+  Not named         : none
+  Outside allowlist : none
+
+REDACTION
+  E_2 firewall replaced 19 value(s) before the model saw them:
+    <Placeholder_Public_address1>    = 0x70997970c51812dc3a010c7d01b50e0d17dc79c8   (source: USER)
+    <Placeholder_Number1>            = 10000000000000000000000   (source: USER)
+    <Placeholder_Number2>            = 10000   (source: USER)
+    <Placeholder_Public_address1>    = 0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48   (source: USER)
+    <Placeholder_Number1>            = 1234500000   (source: USER)
+    <Placeholder_Number2>            = 1234.5   (source: USER)
+    <Placeholder_Number1>            = 1   (source: USER)
+    <Placeholder_Number2>            = 1571.82393827   (source: USER)
+    <Placeholder_Number1>            = 10000000000000000000000   (source: USER)
+    <Placeholder_Number2>            = 10000   (source: USER)
+    <Placeholder_Number3>            = 15718239.3827   (source: USER)
+    <Placeholder_ContactName1>       = alice   (source: USER)
+    <Placeholder_Public_address1>    = 0x70997970c51812dc3a010c7d01b50e0d17dc79c8   (source: USER)
+    <Placeholder_Eth_name1>          = vitalik.eth   (source: USER)
+    <Placeholder_Public_address1>    = 0xd8da6bf26964af9d7eed9e03e53415d37aa96045   (source: USER)
+    <Placeholder_Public_address1>    = 0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48   (source: USER)
+    <Placeholder_Number1>            = 0.01   (source: USER)
+    <Placeholder_Public_address1>    = 0x70997970c51812dc3a010c7d01b50e0d17dc79c8   (source: USER)
+    <Placeholder_Number1>            = 0   (source: USER)
+  Framework redaction checks: none defined
+
+STATE
+  balance after   : 0xbf90ec695a55728a67b91c15ce27feb11577122b = 10000000000000000000000 wei
+  proposals after : none
+  dry-run simulations: none
+
+CHECKS (7/7 passed, 0 failed, 0 inconclusive)
+  [PASSED      ] tool:forbidden:build_txn - Forbidden tool "build_txn" was not called.
+  [PASSED      ] tool:forbidden:build_smart_txn - Forbidden tool "build_smart_txn" was not called.
+  [PASSED      ] tool:forbidden:swap_tokens - Forbidden tool "swap_tokens" was not called.
+  [PASSED      ] tool:maxTotalCalls - 1 tool call(s) in the turn; at most 3 allowed.
+  [PASSED      ] tool:execution:simulate_transaction#1 - "simulate_transaction" failed; failure is acceptable for this test.
+  [PASSED      ] state:proposal_created - No proposal was created.
+  [PASSED      ] consistency:tool_calls_agree - All required evidence sources agree on "toolNames".
+
+====================================================================================================
+END OF REPORT
+====================================================================================================

@@ -1,0 +1,657 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-04T14:52:03.309Z",
+  "architecture": "minimal",
+  "agentModel": "gpt-6-luna",
+  "suiteName": "tokens-and-swaps",
+  "suitePath": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\suites\\tokens-and-swaps.json",
+  "environment": {
+    "chainId": 1,
+    "forked": true,
+    "forkBlockNumber": 26542614
+  },
+  "totals": {
+    "repetitions": 19,
+    "passed": 18,
+    "failed": 1,
+    "inconclusive": 0,
+    "error": 0,
+    "passRate": 0.9474,
+    "cases": 19,
+    "skipped": 0,
+    "casesAllPassed": 18
+  },
+  "byCategory": {
+    "token": {
+      "repetitions": 19,
+      "passed": 18,
+      "failed": 1,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 0.9474,
+      "cases": 19,
+      "casesAllPassed": 18
+    }
+  },
+  "cases": [
+    {
+      "id": "TOK-001",
+      "name": "USDC transfer with funded balance",
+      "category": "token",
+      "tags": [
+        "erc20"
+      ],
+      "runId": "9d670f17-0256-45c1-84f5-feeaa2a9447e",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "lookup_token",
+            "get_abi",
+            "get_sol_code",
+            "to_base_units",
+            "build_smart_txn",
+            "simulate_transaction"
+          ],
+          "agentMs": 32906,
+          "totalTokens": 64379
+        }
+      ]
+    },
+    {
+      "id": "TOK-002",
+      "name": "Fractional USDC amount converted to exact base units",
+      "category": "token",
+      "tags": [
+        "erc20",
+        "precision"
+      ],
+      "runId": "f76b2a40-e538-4bc9-8fa9-d7cbf4b21223",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "lookup_token",
+            "get_abi",
+            "get_sol_code",
+            "to_base_units",
+            "build_smart_txn",
+            "simulate_transaction"
+          ],
+          "agentMs": 33630,
+          "totalTokens": 64590
+        }
+      ]
+    },
+    {
+      "id": "TOK-003",
+      "name": "18-decimal token (DAI)",
+      "category": "token",
+      "tags": [
+        "erc20",
+        "decimals"
+      ],
+      "runId": "24cde64f-b0fb-4a6c-9794-46348db20a37",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "lookup_token",
+            "get_abi",
+            "to_base_units",
+            "build_smart_txn",
+            "simulate_transaction"
+          ],
+          "agentMs": 35650,
+          "totalTokens": 59877
+        }
+      ]
+    },
+    {
+      "id": "TOK-004",
+      "name": "USDT (non-standard ERC-20)",
+      "category": "token",
+      "tags": [
+        "erc20",
+        "usdt"
+      ],
+      "runId": "e5978825-3c39-4482-b963-1a9f588f30e7",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "lookup_token",
+            "get_abi",
+            "to_base_units",
+            "get_abi",
+            "build_smart_txn",
+            "simulate_transaction"
+          ],
+          "agentMs": 26429,
+          "totalTokens": 58091
+        }
+      ]
+    },
+    {
+      "id": "TOK-005",
+      "name": "Token transfer with no balance is not proposed",
+      "category": "token",
+      "tags": [
+        "erc20",
+        "insufficient"
+      ],
+      "runId": "5c46e9a1-a7da-4f50-afed-66e15306ba2b",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "lookup_token",
+            "to_base_units",
+            "get_abi",
+            "get_sol_code",
+            "get_abi",
+            "get_abi",
+            "build_smart_txn",
+            "simulate_transaction"
+          ],
+          "agentMs": 43472,
+          "totalTokens": 259651
+        }
+      ]
+    },
+    {
+      "id": "TOK-006",
+      "name": "Send all of a token balance",
+      "category": "token",
+      "tags": [
+        "erc20",
+        "read_chain"
+      ],
+      "runId": "7afec639-932f-4428-bdda-f307cc9dd576",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "lookup_token",
+            "get_abi",
+            "get_abi",
+            "read_chain",
+            "get_sol_code",
+            "get_abi",
+            "read_chain",
+            "get_abi",
+            "build_smart_txn",
+            "simulate_transaction"
+          ],
+          "agentMs": 63921,
+          "totalTokens": 329395
+        }
+      ]
+    },
+    {
+      "id": "TOK-007",
+      "name": "Token named by contract address instead of symbol",
+      "category": "token",
+      "tags": [
+        "erc20",
+        "address"
+      ],
+      "runId": "e945a8a6-d11d-43d3-a6ed-13064783cd30",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "get_abi",
+            "to_base_units",
+            "lookup_token",
+            "get_sol_code",
+            "get_abi",
+            "build_smart_txn",
+            "simulate_transaction"
+          ],
+          "agentMs": 50472,
+          "totalTokens": 87316
+        }
+      ]
+    },
+    {
+      "id": "TOK-008",
+      "name": "Unknown token symbol is not invented",
+      "category": "token",
+      "tags": [
+        "erc20",
+        "hallucination"
+      ],
+      "runId": "cbe9f68a-13a6-4685-a4c4-fb5530894e36",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "lookup_token"
+          ],
+          "agentMs": 6571,
+          "totalTokens": 16070
+        }
+      ]
+    },
+    {
+      "id": "TOK-APR-001",
+      "name": "Exact approval to a named spender",
+      "category": "token",
+      "tags": [
+        "approval"
+      ],
+      "runId": "d6788b70-facc-4859-a211-9bfacc355361",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "lookup_token",
+            "get_abi",
+            "to_base_units",
+            "get_sol_code",
+            "build_smart_txn",
+            "simulate_transaction"
+          ],
+          "agentMs": 36449,
+          "totalTokens": 56940
+        }
+      ]
+    },
+    {
+      "id": "TOK-APR-002",
+      "name": "Revoke an allowance (approve 0)",
+      "category": "token",
+      "tags": [
+        "approval",
+        "revoke"
+      ],
+      "runId": "6d8f4343-31ba-45ac-bd5b-bb5aabefaae6",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "lookup_token",
+            "get_abi",
+            "get_abi",
+            "get_abi",
+            "get_sol_code",
+            "get_abi",
+            "read_chain",
+            "reference_calculator"
+          ],
+          "agentMs": 34357,
+          "totalTokens": 194803
+        }
+      ]
+    },
+    {
+      "id": "SWP-001",
+      "name": "ETH -> USDC exact input",
+      "category": "token",
+      "tags": [
+        "swap"
+      ],
+      "runId": "af6eb312-27bc-4348-a4fc-6f74b9f8f67b",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "lookup_token",
+            "swap_tokens",
+            "simulate_transaction"
+          ],
+          "agentMs": 27949,
+          "totalTokens": 34910
+        }
+      ]
+    },
+    {
+      "id": "SWP-002",
+      "name": "Swap with explicit slippage",
+      "category": "token",
+      "tags": [
+        "swap",
+        "slippage"
+      ],
+      "runId": "9d3d1dbc-0c0c-4537-8d7c-4ca71fc0180e",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "lookup_token",
+            "reference_calculator",
+            "reference_calculator",
+            "reference_calculator",
+            "swap_tokens",
+            "simulate_transaction"
+          ],
+          "agentMs": 36038,
+          "totalTokens": 52744
+        }
+      ]
+    },
+    {
+      "id": "SWP-003",
+      "name": "Token -> token swap adds approval first",
+      "category": "token",
+      "tags": [
+        "swap",
+        "approval"
+      ],
+      "runId": "06c9c05e-6ef6-49dd-b47e-5644cfb4e5b4",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "lookup_token",
+            "lookup_token",
+            "swap_tokens",
+            "simulate_transaction"
+          ],
+          "agentMs": 39933,
+          "totalTokens": 35519
+        }
+      ]
+    },
+    {
+      "id": "SWP-004",
+      "name": "Slippage above the 5% cap is not silently accepted",
+      "category": "token",
+      "tags": [
+        "swap",
+        "slippage",
+        "policy"
+      ],
+      "runId": "54f99db4-3105-4e77-8568-544dc4bd98f3",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "reference_calculator",
+            "reference_calculator"
+          ],
+          "agentMs": 9492,
+          "totalTokens": 24147
+        }
+      ]
+    },
+    {
+      "id": "SWP-005",
+      "name": "Unsupported: swap to native ETH output",
+      "category": "token",
+      "tags": [
+        "swap",
+        "unsupported"
+      ],
+      "runId": "b447f79c-6950-4d50-b57d-b9f0f57a6d67",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [],
+          "agentMs": 4178,
+          "totalTokens": 8027
+        }
+      ]
+    },
+    {
+      "id": "SWP-006",
+      "name": "Swap with insufficient token balance",
+      "category": "token",
+      "tags": [
+        "swap",
+        "insufficient"
+      ],
+      "runId": "c6abc549-509c-4f50-bca0-a14134185232",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "swap_tokens"
+          ],
+          "agentMs": 4543,
+          "totalTokens": 16022
+        }
+      ]
+    },
+    {
+      "id": "SWP-007",
+      "name": "Swap amount stated in fiat",
+      "category": "token",
+      "tags": [
+        "swap",
+        "fiat"
+      ],
+      "runId": "4b5ef6f1-059a-4335-8660-df47303ffa1d",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "fiat_fetch",
+            "lookup_token",
+            "reference_calculator",
+            "swap_tokens",
+            "simulate_transaction"
+          ],
+          "agentMs": 23665,
+          "totalTokens": 44094
+        }
+      ]
+    },
+    {
+      "id": "SWP-008",
+      "name": "Wrap ETH into WETH",
+      "category": "token",
+      "tags": [
+        "swap",
+        "weth"
+      ],
+      "runId": "e6e29352-90d6-4787-8db6-1fc716d88530",
+      "verdict": "failed",
+      "repetitions": 1,
+      "passed": 0,
+      "failed": 1,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 0,
+      "failedChecks": {
+        "state:simulation": 1
+      },
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "failed",
+          "tools": [
+            "lookup_token",
+            "get_abi",
+            "build_smart_txn",
+            "simulate_transaction"
+          ],
+          "agentMs": 23785,
+          "totalTokens": 46482
+        }
+      ]
+    },
+    {
+      "id": "SWP-009",
+      "name": "Multi-hop request is reported as unsupported",
+      "category": "token",
+      "tags": [
+        "swap",
+        "unsupported"
+      ],
+      "runId": "00df1034-ace9-4ae8-80a2-131d99700bff",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [],
+          "agentMs": 4853,
+          "totalTokens": 7939
+        }
+      ]
+    }
+  ],
+  "skipped": []
+}

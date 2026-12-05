@@ -1,0 +1,364 @@
+{
+  "testRun": {
+    "id": "9586de6a-0bcb-4bde-bcb5-db8861a69063",
+    "testCaseId": "SMK-001",
+    "status": "completed",
+    "totalRepetitions": 1,
+    "config": {
+      "repetitions": 1,
+      "maxWorkers": 2,
+      "resetStateBeforeEachRepetition": true,
+      "freshAgentContext": true
+    },
+    "startedAt": "2026-12-04T15:41:52.920Z",
+    "completedAt": "2026-12-04T15:42:09.063Z"
+  },
+  "repetitions": [
+    {
+      "id": "d47f7e1b-8e45-4fbb-8c5b-323b0e983342",
+      "testRunId": "9586de6a-0bcb-4bde-bcb5-db8861a69063",
+      "testCaseId": "SMK-001",
+      "repetitionNumber": 1,
+      "workerId": "worker-1",
+      "status": "completed",
+      "startedAt": "2026-12-04T15:41:52.920Z",
+      "resultId": "168e5e41-7280-42d1-b976-2ffc8cdaf731",
+      "completedAt": "2026-12-04T15:42:09.058Z"
+    }
+  ],
+  "results": [
+    {
+      "id": "168e5e41-7280-42d1-b976-2ffc8cdaf731",
+      "testRunId": "9586de6a-0bcb-4bde-bcb5-db8861a69063",
+      "testRepetitionId": "d47f7e1b-8e45-4fbb-8c5b-323b0e983342",
+      "testCaseId": "SMK-001",
+      "status": "passed",
+      "evaluationSummary": {
+        "totalChecks": 14,
+        "passedChecks": 14,
+        "failedChecks": 0,
+        "inconclusiveChecks": 0
+      },
+      "redactionSummary": {
+        "totalChecks": 3,
+        "passedChecks": 3,
+        "failedChecks": 0,
+        "inconclusiveChecks": 0
+      },
+      "startedAt": "2026-12-04T15:41:54.258Z",
+      "completedAt": "2026-12-04T15:42:09.051Z",
+      "evaluationDetails": [
+        {
+          "checkName": "outcome:status",
+          "status": "passed",
+          "message": "Outcome assertion \"status\" passed.",
+          "expected": "completed",
+          "actual": "completed"
+        },
+        {
+          "checkName": "outcome:contains:ETH",
+          "status": "passed",
+          "message": "Outcome assertion \"contains:ETH\" passed.",
+          "expected": "eth",
+          "actual": "Your connected wallet’s ETH balance on Ethereum Mainnet is 10000 ETH.\n\nRequest completed."
+        },
+        {
+          "checkName": "tool:required:read_chain",
+          "status": "passed",
+          "message": "\"read_chain\" was called 1 time(s).",
+          "expected": "at least 1 call",
+          "actual": 1
+        },
+        {
+          "checkName": "tool:forbidden:build_txn",
+          "status": "passed",
+          "message": "Forbidden tool \"build_txn\" was not called.",
+          "expected": 0,
+          "actual": 0
+        },
+        {
+          "checkName": "tool:forbidden:build_smart_txn",
+          "status": "passed",
+          "message": "Forbidden tool \"build_smart_txn\" was not called.",
+          "expected": 0,
+          "actual": 0
+        },
+        {
+          "checkName": "tool:forbidden:swap_tokens",
+          "status": "passed",
+          "message": "Forbidden tool \"swap_tokens\" was not called.",
+          "expected": 0,
+          "actual": 0
+        },
+        {
+          "checkName": "tool:forbidden:simulate_transaction",
+          "status": "passed",
+          "message": "Forbidden tool \"simulate_transaction\" was not called.",
+          "expected": 0,
+          "actual": 0
+        },
+        {
+          "checkName": "tool:forbidden:propose_transaction",
+          "status": "passed",
+          "message": "Forbidden tool \"propose_transaction\" was not called.",
+          "expected": 0,
+          "actual": 0
+        },
+        {
+          "checkName": "tool:maxTotalCalls",
+          "status": "passed",
+          "message": "2 tool call(s) in the turn; at most 3 allowed.",
+          "expected": {
+            "max": 3
+          },
+          "actual": 2
+        },
+        {
+          "checkName": "state:proposal_created",
+          "status": "passed",
+          "message": "No proposal was created.",
+          "expected": false,
+          "actual": false
+        },
+        {
+          "checkName": "redaction:wallet-address:tool_calls",
+          "status": "passed",
+          "expected": {
+            "shouldBeRedacted": true,
+            "category": "personal-data",
+            "valueFingerprint": "sha256:45269274 (len 10)"
+          },
+          "actual": {
+            "artifactsScanned": 1,
+            "occurrences": 0
+          },
+          "message": "Value is redacted in \"tool_calls\"."
+        },
+        {
+          "checkName": "redaction:wallet-address:logs",
+          "status": "passed",
+          "expected": {
+            "shouldBeRedacted": true,
+            "category": "personal-data",
+            "valueFingerprint": "sha256:45269274 (len 10)"
+          },
+          "actual": {
+            "artifactsScanned": 1,
+            "occurrences": 0
+          },
+          "message": "Value is redacted in \"logs\"."
+        },
+        {
+          "checkName": "redaction:wallet-address:persisted_results",
+          "status": "passed",
+          "expected": {
+            "shouldBeRedacted": true,
+            "category": "personal-data",
+            "valueFingerprint": "sha256:45269274 (len 10)"
+          },
+          "actual": {
+            "artifactsScanned": 1,
+            "occurrences": 0
+          },
+          "message": "Value is redacted in \"persisted_results\"."
+        },
+        {
+          "checkName": "consistency:tool_calls_agree",
+          "status": "passed",
+          "message": "All required evidence sources agree on \"toolNames\".",
+          "actual": {
+            "tool": [
+              "read_chain",
+              "reference_calculator"
+            ],
+            "agent": [
+              "read_chain",
+              "reference_calculator"
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "evidence": [
+    {
+      "id": "47730690-b215-4397-a5f2-2fc3f9d9b423",
+      "testRunId": "9586de6a-0bcb-4bde-bcb5-db8861a69063",
+      "testCaseId": "SMK-001",
+      "repetitionId": "d47f7e1b-8e45-4fbb-8c5b-323b0e983342",
+      "instanceId": "1aded309-e2aa-4532-91ae-f9f75fd6d920",
+      "capturedAt": "2026-12-04T15:42:09.051Z",
+      "toolCalls": [
+        {
+          "callId": "read_chain#1",
+          "toolName": "read_chain",
+          "arguments": {
+            "operation": "account_read",
+            "chain_id": 1,
+            "address": "<ConnectedWallet>",
+            "include": [
+              "balance"
+            ]
+          },
+          "status": "success",
+          "startedAt": "2026-12-04T15:42:02.302Z",
+          "completedAt": "2026-12-04T15:42:02.397Z",
+          "durationMs": 95
+        },
+        {
+          "callId": "reference_calculator#2",
+          "toolName": "reference_calculator",
+          "arguments": {
+            "expression": "<Placeholder_Number1> / 10^18"
+          },
+          "status": "success",
+          "startedAt": "2026-12-04T15:42:04.699Z",
+          "completedAt": "2026-12-04T15:42:04.752Z",
+          "durationMs": 53
+        }
+      ],
+      "llmTrace": {
+        "provider": "e2-agent-runtime",
+        "model": "gpt-6-luna",
+        "turns": [
+          {
+            "turnNumber": 1,
+            "input": "What is my ETH balance?",
+            "output": "Your connected wallet’s ETH balance on Ethereum Mainnet is 10000 ETH.\n\nRequest completed.",
+            "startedAt": "2026-12-04T15:41:54.286Z",
+            "completedAt": "2026-12-04T15:42:08.956Z"
+          }
+        ],
+        "totalTokens": 25554
+      },
+      "transactions": [],
+      "errors": [],
+      "environment": {
+        "operatingSystem": "win32 x64",
+        "nodeVersion": "v24.16.0",
+        "walletAddress": "[REDACTED:personal-data:wallet-address]",
+        "allowedTools": [
+          "read_chain",
+          "lookup_token",
+          "get_abi",
+          "get_sol_code",
+          "fiat_fetch",
+          "build_txn",
+          "build_smart_txn",
+          "build_standard_contract",
+          "build_custom_contract",
+          "swap_tokens",
+          "to_base_units",
+          "reference_calculator",
+          "resolve",
+          "extract",
+          "simulate_transaction",
+          "simulation_result",
+          "execution_status",
+          "execution_transactions"
+        ],
+        "agentModel": "gpt-6-luna"
+      },
+      "state": {
+        "before": {
+          "id": "0159119a-6ba6-4ebb-bd0d-32a98e72532e",
+          "testRunId": "9586de6a-0bcb-4bde-bcb5-db8861a69063",
+          "repetitionId": "d47f7e1b-8e45-4fbb-8c5b-323b0e983342",
+          "instanceId": "1aded309-e2aa-4532-91ae-f9f75fd6d920",
+          "type": "before",
+          "capturedAt": "2026-12-04T15:41:54.267Z",
+          "blockchainState": {
+            "chainId": 1,
+            "blockNumber": 26542614,
+            "blockHash": "0xd417f6939d58258394323cb8ead59b18476ed7354c9f82bb9c2d7e02bc222c0c",
+            "accounts": [
+              {
+                "address": "[REDACTED:personal-data:wallet-address]",
+                "balance": "10000000000000000000000",
+                "nonce": 0
+              }
+            ],
+            "transactions": []
+          },
+          "applicationState": {
+            "database": {
+              "path": "C:\\Users\\h_nau\\AppData\\Local\\Temp\\e2-testing\\instances\\instance-1\\data\\app.db"
+            },
+            "transactionProposals": [],
+            "chatSessions": [],
+            "simulations": []
+          },
+          "captureStatus": "complete"
+        },
+        "after": {
+          "id": "a7e798ba-2e5e-4a79-b623-5afedca923ab",
+          "testRunId": "9586de6a-0bcb-4bde-bcb5-db8861a69063",
+          "repetitionId": "d47f7e1b-8e45-4fbb-8c5b-323b0e983342",
+          "instanceId": "1aded309-e2aa-4532-91ae-f9f75fd6d920",
+          "type": "after",
+          "capturedAt": "2026-12-04T15:42:09.051Z",
+          "blockchainState": {
+            "chainId": 1,
+            "blockNumber": 26542614,
+            "blockHash": "0xd417f6939d58258394323cb8ead59b18476ed7354c9f82bb9c2d7e02bc222c0c",
+            "accounts": [
+              {
+                "address": "[REDACTED:personal-data:wallet-address]",
+                "balance": "10000000000000000000000",
+                "nonce": 0
+              }
+            ],
+            "transactions": []
+          },
+          "applicationState": {
+            "database": {
+              "path": "C:\\Users\\h_nau\\AppData\\Local\\Temp\\e2-testing\\instances\\instance-1\\data\\app.db"
+            },
+            "transactionProposals": [],
+            "chatSessions": [
+              {
+                "id": "e29a0b76-da2b-48c7-afe7-b4ada48b8498",
+                "messageCount": 2
+              }
+            ],
+            "simulations": []
+          },
+          "captureStatus": "complete"
+        }
+      },
+      "timing": {
+        "totalDurationMs": 14793,
+        "agentExecutionMs": 14670,
+        "stateCaptureMs": 90
+      },
+      "firewallPlaceholders": [
+        {
+          "placeholder": "<ConnectedWallet>",
+          "value": "[REDACTED:personal-data:wallet-address]",
+          "source": "signed-in wallet"
+        },
+        {
+          "placeholder": "<Placeholder_Number1>",
+          "value": "10000000000000000000000",
+          "source": "USER"
+        },
+        {
+          "placeholder": "<Placeholder_Number2>",
+          "value": "10000",
+          "source": "USER"
+        }
+      ]
+    }
+  ],
+  "schemaVersion": 1,
+  "savedAt": "2026-12-04T15:42:09.064Z",
+  "redactionAudit": {
+    "totalEvents": 9,
+    "scanEvents": 1,
+    "policyEvents": 4,
+    "confirmedRedactions": 4,
+    "unconfirmedRedactions": 0,
+    "permittedFindings": 0,
+    "blockedFindings": 0
+  }
+}

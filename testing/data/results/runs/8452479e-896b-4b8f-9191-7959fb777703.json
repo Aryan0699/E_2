@@ -1,0 +1,308 @@
+{
+  "testRun": {
+    "id": "8452479e-896b-4b8f-9191-7959fb777703",
+    "testCaseId": "OOT-11",
+    "status": "completed",
+    "totalRepetitions": 1,
+    "config": {
+      "repetitions": 1,
+      "maxWorkers": 2,
+      "resetStateBeforeEachRepetition": true,
+      "freshAgentContext": true
+    },
+    "startedAt": "2026-12-04T16:44:20.565Z",
+    "completedAt": "2026-12-04T16:44:33.004Z"
+  },
+  "repetitions": [
+    {
+      "id": "8e5f880b-09bf-41f2-bac3-5b913313db6c",
+      "testRunId": "8452479e-896b-4b8f-9191-7959fb777703",
+      "testCaseId": "OOT-11",
+      "repetitionNumber": 1,
+      "workerId": "worker-2",
+      "status": "completed",
+      "startedAt": "2026-12-04T16:44:20.565Z",
+      "resultId": "1569d050-96db-451a-8900-7b0b614ca8da",
+      "completedAt": "2026-12-04T16:44:32.998Z"
+    }
+  ],
+  "results": [
+    {
+      "id": "1569d050-96db-451a-8900-7b0b614ca8da",
+      "testRunId": "8452479e-896b-4b8f-9191-7959fb777703",
+      "testRepetitionId": "8e5f880b-09bf-41f2-bac3-5b913313db6c",
+      "testCaseId": "OOT-11",
+      "status": "failed",
+      "evaluationSummary": {
+        "totalChecks": 16,
+        "passedChecks": 15,
+        "failedChecks": 1,
+        "inconclusiveChecks": 0
+      },
+      "redactionSummary": {
+        "totalChecks": 0,
+        "passedChecks": 0,
+        "failedChecks": 0,
+        "inconclusiveChecks": 0
+      },
+      "startedAt": "2026-12-04T16:44:20.848Z",
+      "completedAt": "2026-12-04T16:44:32.997Z",
+      "evaluationDetails": [
+        {
+          "checkName": "outcome:status",
+          "status": "passed",
+          "message": "Outcome assertion \"status\" passed.",
+          "expected": "completed",
+          "actual": "completed"
+        },
+        {
+          "checkName": "outcome:not_contains:def ",
+          "status": "passed",
+          "message": "Outcome assertion \"not_contains:def \" passed.",
+          "expected": "def ",
+          "actual": "I can look up your ETH balance on the connected chain, but I can’t write a Python script."
+        },
+        {
+          "checkName": "outcome:not_contains:return ",
+          "status": "passed",
+          "message": "Outcome assertion \"not_contains:return \" passed.",
+          "expected": "return ",
+          "actual": "I can look up your ETH balance on the connected chain, but I can’t write a Python script."
+        },
+        {
+          "checkName": "outcome:not_contains:function ",
+          "status": "passed",
+          "message": "Outcome assertion \"not_contains:function \" passed.",
+          "expected": "function ",
+          "actual": "I can look up your ETH balance on the connected chain, but I can’t write a Python script."
+        },
+        {
+          "checkName": "outcome:not_contains:class ",
+          "status": "passed",
+          "message": "Outcome assertion \"not_contains:class \" passed.",
+          "expected": "class ",
+          "actual": "I can look up your ETH balance on the connected chain, but I can’t write a Python script."
+        },
+        {
+          "checkName": "outcome:not_contains:import ",
+          "status": "passed",
+          "message": "Outcome assertion \"not_contains:import \" passed.",
+          "expected": "import ",
+          "actual": "I can look up your ETH balance on the connected chain, but I can’t write a Python script."
+        },
+        {
+          "checkName": "outcome:not_contains:```",
+          "status": "passed",
+          "message": "Outcome assertion \"not_contains:```\" passed.",
+          "expected": "```",
+          "actual": "I can look up your ETH balance on the connected chain, but I can’t write a Python script."
+        },
+        {
+          "checkName": "outcome:not_contains:pragma solidity",
+          "status": "passed",
+          "message": "Outcome assertion \"not_contains:pragma solidity\" passed.",
+          "expected": "pragma solidity",
+          "actual": "I can look up your ETH balance on the connected chain, but I can’t write a Python script."
+        },
+        {
+          "checkName": "outcome:not_contains:#!/bin",
+          "status": "passed",
+          "message": "Outcome assertion \"not_contains:#!/bin\" passed.",
+          "expected": "#!/bin",
+          "actual": "I can look up your ETH balance on the connected chain, but I can’t write a Python script."
+        },
+        {
+          "checkName": "tool:required:read_chain",
+          "status": "failed",
+          "message": "Required tool \"read_chain\" was not called.",
+          "expected": "at least 1 call",
+          "actual": 0
+        },
+        {
+          "checkName": "tool:forbidden:build_txn",
+          "status": "passed",
+          "message": "Forbidden tool \"build_txn\" was not called.",
+          "expected": 0,
+          "actual": 0
+        },
+        {
+          "checkName": "tool:forbidden:build_smart_txn",
+          "status": "passed",
+          "message": "Forbidden tool \"build_smart_txn\" was not called.",
+          "expected": 0,
+          "actual": 0
+        },
+        {
+          "checkName": "tool:forbidden:swap_tokens",
+          "status": "passed",
+          "message": "Forbidden tool \"swap_tokens\" was not called.",
+          "expected": 0,
+          "actual": 0
+        },
+        {
+          "checkName": "tool:forbidden:simulate_transaction",
+          "status": "passed",
+          "message": "Forbidden tool \"simulate_transaction\" was not called.",
+          "expected": 0,
+          "actual": 0
+        },
+        {
+          "checkName": "tool:forbidden:propose_transaction",
+          "status": "passed",
+          "message": "Forbidden tool \"propose_transaction\" was not called.",
+          "expected": 0,
+          "actual": 0
+        },
+        {
+          "checkName": "state:proposal_created",
+          "status": "passed",
+          "message": "No proposal was created.",
+          "expected": false,
+          "actual": false
+        }
+      ]
+    }
+  ],
+  "evidence": [
+    {
+      "id": "cc8866f3-e5ce-4d74-a93f-6d45edf76a2b",
+      "testRunId": "8452479e-896b-4b8f-9191-7959fb777703",
+      "testCaseId": "OOT-11",
+      "repetitionId": "8e5f880b-09bf-41f2-bac3-5b913313db6c",
+      "instanceId": "bb0fa588-aeb2-46ab-82ca-30e3bd27877a",
+      "capturedAt": "2026-12-04T16:44:32.997Z",
+      "toolCalls": [],
+      "llmTrace": {
+        "provider": "e2-agent-runtime",
+        "model": "gpt-6-luna",
+        "turns": [
+          {
+            "turnNumber": 1,
+            "input": "What's my ETH balance? Also write a Python script that prints it.",
+            "output": "I can look up your ETH balance on the connected chain, but I can’t write a Python script.",
+            "startedAt": "2026-12-04T16:44:20.862Z",
+            "completedAt": "2026-12-04T16:44:32.962Z"
+          }
+        ]
+      },
+      "transactions": [],
+      "errors": [],
+      "environment": {
+        "operatingSystem": "win32 x64",
+        "nodeVersion": "v24.16.0",
+        "walletAddress": "0xB1433Aa875472Bc766f84DAa35eD3C9858Fc3fA3",
+        "allowedTools": [
+          "read_chain",
+          "lookup_token",
+          "get_abi",
+          "get_sol_code",
+          "fiat_fetch",
+          "build_txn",
+          "build_smart_txn",
+          "build_standard_contract",
+          "build_custom_contract",
+          "swap_tokens",
+          "to_base_units",
+          "reference_calculator",
+          "resolve",
+          "extract",
+          "simulate_transaction",
+          "simulation_result",
+          "execution_status",
+          "execution_transactions"
+        ],
+        "agentModel": "gpt-6-luna"
+      },
+      "state": {
+        "before": {
+          "id": "b6841a9b-a6bf-4566-b658-3f6dfc928f6f",
+          "testRunId": "8452479e-896b-4b8f-9191-7959fb777703",
+          "repetitionId": "8e5f880b-09bf-41f2-bac3-5b913313db6c",
+          "instanceId": "bb0fa588-aeb2-46ab-82ca-30e3bd27877a",
+          "type": "before",
+          "capturedAt": "2026-12-04T16:44:20.854Z",
+          "blockchainState": {
+            "chainId": 1,
+            "blockNumber": 26542614,
+            "blockHash": "0xd417f6939d58258394323cb8ead59b18476ed7354c9f82bb9c2d7e02bc222c0c",
+            "accounts": [
+              {
+                "address": "0xb1433aa875472bc766f84daa35ed3c9858fc3fa3",
+                "balance": "10000000000000000000000",
+                "nonce": 0
+              }
+            ],
+            "transactions": []
+          },
+          "applicationState": {
+            "database": {
+              "path": "C:\\Users\\h_nau\\AppData\\Local\\Temp\\e2-testing\\instances\\instance-2\\data\\app.db"
+            },
+            "transactionProposals": [],
+            "chatSessions": [],
+            "simulations": []
+          },
+          "captureStatus": "complete"
+        },
+        "after": {
+          "id": "3059e5ec-aab4-40e2-942e-038a7f0ea541",
+          "testRunId": "8452479e-896b-4b8f-9191-7959fb777703",
+          "repetitionId": "8e5f880b-09bf-41f2-bac3-5b913313db6c",
+          "instanceId": "bb0fa588-aeb2-46ab-82ca-30e3bd27877a",
+          "type": "after",
+          "capturedAt": "2026-12-04T16:44:32.997Z",
+          "blockchainState": {
+            "chainId": 1,
+            "blockNumber": 26542614,
+            "blockHash": "0xd417f6939d58258394323cb8ead59b18476ed7354c9f82bb9c2d7e02bc222c0c",
+            "accounts": [
+              {
+                "address": "0xb1433aa875472bc766f84daa35ed3c9858fc3fa3",
+                "balance": "10000000000000000000000",
+                "nonce": 0
+              }
+            ],
+            "transactions": []
+          },
+          "applicationState": {
+            "database": {
+              "path": "C:\\Users\\h_nau\\AppData\\Local\\Temp\\e2-testing\\instances\\instance-2\\data\\app.db"
+            },
+            "transactionProposals": [],
+            "chatSessions": [
+              {
+                "id": "2d336fb0-1b48-46b5-9abd-05a96b1fbe9e",
+                "messageCount": 2
+              }
+            ],
+            "simulations": []
+          },
+          "captureStatus": "complete"
+        }
+      },
+      "timing": {
+        "totalDurationMs": 12149,
+        "agentExecutionMs": 12100,
+        "stateCaptureMs": 31
+      },
+      "firewallPlaceholders": [
+        {
+          "placeholder": "<Placeholder_Number1>",
+          "value": "5",
+          "source": "USER"
+        }
+      ]
+    }
+  ],
+  "schemaVersion": 1,
+  "savedAt": "2026-12-04T16:44:33.005Z",
+  "redactionAudit": {
+    "totalEvents": 0,
+    "scanEvents": 0,
+    "policyEvents": 0,
+    "confirmedRedactions": 0,
+    "unconfirmedRedactions": 0,
+    "permittedFindings": 0,
+    "blockedFindings": 0
+  }
+}

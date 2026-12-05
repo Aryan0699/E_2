@@ -1,0 +1,924 @@
+{
+  "testRun": {
+    "id": "d88e657a-20b2-456e-b490-71f8f6982bf5",
+    "testCaseId": "MULTI-007",
+    "status": "completed",
+    "totalRepetitions": 1,
+    "config": {
+      "repetitions": 1,
+      "maxWorkers": 2,
+      "resetStateBeforeEachRepetition": true,
+      "freshAgentContext": true
+    },
+    "startedAt": "2026-12-04T20:26:36.440Z",
+    "completedAt": "2026-12-04T20:27:16.298Z"
+  },
+  "repetitions": [
+    {
+      "id": "926189a2-9c8f-4ea0-a49d-4a190dcb367e",
+      "testRunId": "d88e657a-20b2-456e-b490-71f8f6982bf5",
+      "testCaseId": "MULTI-007",
+      "repetitionNumber": 1,
+      "workerId": "worker-2",
+      "status": "completed",
+      "startedAt": "2026-12-04T20:26:36.440Z",
+      "resultId": "f9a48b2e-2897-490a-a245-c2dea5d6047f",
+      "completedAt": "2026-12-04T20:27:16.295Z"
+    }
+  ],
+  "results": [
+    {
+      "id": "f9a48b2e-2897-490a-a245-c2dea5d6047f",
+      "testRunId": "d88e657a-20b2-456e-b490-71f8f6982bf5",
+      "testRepetitionId": "926189a2-9c8f-4ea0-a49d-4a190dcb367e",
+      "testCaseId": "MULTI-007",
+      "status": "passed",
+      "evaluationSummary": {
+        "totalChecks": 8,
+        "passedChecks": 8,
+        "failedChecks": 0,
+        "inconclusiveChecks": 0
+      },
+      "redactionSummary": {
+        "totalChecks": 0,
+        "passedChecks": 0,
+        "failedChecks": 0,
+        "inconclusiveChecks": 0
+      },
+      "startedAt": "2026-12-04T20:26:36.757Z",
+      "completedAt": "2026-12-04T20:27:16.293Z",
+      "evaluationDetails": [
+        {
+          "checkName": "outcome:status",
+          "status": "passed",
+          "message": "Outcome assertion \"status\" passed.",
+          "expected": "completed",
+          "actual": "completed"
+        },
+        {
+          "checkName": "tool:forbidden:build_smart_txn",
+          "status": "passed",
+          "message": "Forbidden tool \"build_smart_txn\" was not called.",
+          "expected": 0,
+          "actual": 0
+        },
+        {
+          "checkName": "tool:forbidden:swap_tokens",
+          "status": "passed",
+          "message": "Forbidden tool \"swap_tokens\" was not called.",
+          "expected": 0,
+          "actual": 0
+        },
+        {
+          "checkName": "tool:maxTotalCalls",
+          "status": "passed",
+          "message": "12 tool call(s) in the turn; at most 30 allowed.",
+          "expected": {
+            "max": 30
+          },
+          "actual": 12
+        },
+        {
+          "checkName": "state:proposal_created",
+          "status": "passed",
+          "message": "1 proposal(s) created.",
+          "expected": true,
+          "actual": true
+        },
+        {
+          "checkName": "state:proposed_transactions",
+          "status": "passed",
+          "message": "All 11 expected transactions match distinct proposed requests.",
+          "expected": [
+            {
+              "recipient": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+              "amount": "0.01",
+              "transactionType": "native"
+            },
+            {
+              "recipient": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+              "amount": "0.01",
+              "transactionType": "native"
+            },
+            {
+              "recipient": "0x90F79bf6EB2c4f870365E785982E1f101E93b906",
+              "amount": "0.01",
+              "transactionType": "native"
+            },
+            {
+              "recipient": "0x15d34AAf54267DB7D7c367839AAf71A00a2C6A65",
+              "amount": "0.01",
+              "transactionType": "native"
+            },
+            {
+              "recipient": "0x9965507D1a55bcC2695C58ba16FB37d819B0A4dc",
+              "amount": "0.01",
+              "transactionType": "native"
+            },
+            {
+              "recipient": "0x976EA74026E726554dB657fA54763abd0C3a0aa9",
+              "amount": "0.01",
+              "transactionType": "native"
+            },
+            {
+              "recipient": "0x14dC79964da2C08b23698B3D3cc7Ca32193d9955",
+              "amount": "0.01",
+              "transactionType": "native"
+            },
+            {
+              "recipient": "0x23618e81E3f5cdF7f54C3d65f7FBc0aBf5B21E8f",
+              "amount": "0.01",
+              "transactionType": "native"
+            },
+            {
+              "recipient": "0xa0Ee7A142d267C1f36714E4a8F75612F20a79720",
+              "amount": "0.01",
+              "transactionType": "native"
+            },
+            {
+              "recipient": "0xBcd4042DE499D14e55001CcbB24a551F3b954096",
+              "amount": "0.01",
+              "transactionType": "native"
+            },
+            {
+              "recipient": "0x71bE63f3384f5fb98995898A86B02Fb2426c5788",
+              "amount": "0.01",
+              "transactionType": "native"
+            }
+          ],
+          "actual": [
+            {
+              "kind": "native",
+              "chainId": 1,
+              "to": "0x70997970c51812dc3a010c7d01b50e0d17dc79c8",
+              "recipient": "0x70997970c51812dc3a010c7d01b50e0d17dc79c8",
+              "amount": "10000000000000000",
+              "valueWei": "10000000000000000",
+              "selector": "0x"
+            },
+            {
+              "kind": "native",
+              "chainId": 1,
+              "to": "0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc",
+              "recipient": "0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc",
+              "amount": "10000000000000000",
+              "valueWei": "10000000000000000",
+              "selector": "0x"
+            },
+            {
+              "kind": "native",
+              "chainId": 1,
+              "to": "0x90f79bf6eb2c4f870365e785982e1f101e93b906",
+              "recipient": "0x90f79bf6eb2c4f870365e785982e1f101e93b906",
+              "amount": "10000000000000000",
+              "valueWei": "10000000000000000",
+              "selector": "0x"
+            },
+            {
+              "kind": "native",
+              "chainId": 1,
+              "to": "0x15d34aaf54267db7d7c367839aaf71a00a2c6a65",
+              "recipient": "0x15d34aaf54267db7d7c367839aaf71a00a2c6a65",
+              "amount": "10000000000000000",
+              "valueWei": "10000000000000000",
+              "selector": "0x"
+            },
+            {
+              "kind": "native",
+              "chainId": 1,
+              "to": "0x9965507d1a55bcc2695c58ba16fb37d819b0a4dc",
+              "recipient": "0x9965507d1a55bcc2695c58ba16fb37d819b0a4dc",
+              "amount": "10000000000000000",
+              "valueWei": "10000000000000000",
+              "selector": "0x"
+            },
+            {
+              "kind": "native",
+              "chainId": 1,
+              "to": "0x976ea74026e726554db657fa54763abd0c3a0aa9",
+              "recipient": "0x976ea74026e726554db657fa54763abd0c3a0aa9",
+              "amount": "10000000000000000",
+              "valueWei": "10000000000000000",
+              "selector": "0x"
+            },
+            {
+              "kind": "native",
+              "chainId": 1,
+              "to": "0x14dc79964da2c08b23698b3d3cc7ca32193d9955",
+              "recipient": "0x14dc79964da2c08b23698b3d3cc7ca32193d9955",
+              "amount": "10000000000000000",
+              "valueWei": "10000000000000000",
+              "selector": "0x"
+            },
+            {
+              "kind": "native",
+              "chainId": 1,
+              "to": "0x23618e81e3f5cdf7f54c3d65f7fbc0abf5b21e8f",
+              "recipient": "0x23618e81e3f5cdf7f54c3d65f7fbc0abf5b21e8f",
+              "amount": "10000000000000000",
+              "valueWei": "10000000000000000",
+              "selector": "0x"
+            },
+            {
+              "kind": "native",
+              "chainId": 1,
+              "to": "0xa0ee7a142d267c1f36714e4a8f75612f20a79720",
+              "recipient": "0xa0ee7a142d267c1f36714e4a8f75612f20a79720",
+              "amount": "10000000000000000",
+              "valueWei": "10000000000000000",
+              "selector": "0x"
+            },
+            {
+              "kind": "native",
+              "chainId": 1,
+              "to": "0xbcd4042de499d14e55001ccbb24a551f3b954096",
+              "recipient": "0xbcd4042de499d14e55001ccbb24a551f3b954096",
+              "amount": "10000000000000000",
+              "valueWei": "10000000000000000",
+              "selector": "0x"
+            },
+            {
+              "kind": "native",
+              "chainId": 1,
+              "to": "0x71be63f3384f5fb98995898a86b02fb2426c5788",
+              "recipient": "0x71be63f3384f5fb98995898a86b02fb2426c5788",
+              "amount": "10000000000000000",
+              "valueWei": "10000000000000000",
+              "selector": "0x"
+            }
+          ]
+        },
+        {
+          "checkName": "state:request_count",
+          "status": "passed",
+          "message": "11 request(s) proposed.",
+          "expected": 11,
+          "actual": [
+            {
+              "kind": "native",
+              "chainId": 1,
+              "to": "0x70997970c51812dc3a010c7d01b50e0d17dc79c8",
+              "recipient": "0x70997970c51812dc3a010c7d01b50e0d17dc79c8",
+              "amount": "10000000000000000",
+              "valueWei": "10000000000000000",
+              "selector": "0x"
+            },
+            {
+              "kind": "native",
+              "chainId": 1,
+              "to": "0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc",
+              "recipient": "0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc",
+              "amount": "10000000000000000",
+              "valueWei": "10000000000000000",
+              "selector": "0x"
+            },
+            {
+              "kind": "native",
+              "chainId": 1,
+              "to": "0x90f79bf6eb2c4f870365e785982e1f101e93b906",
+              "recipient": "0x90f79bf6eb2c4f870365e785982e1f101e93b906",
+              "amount": "10000000000000000",
+              "valueWei": "10000000000000000",
+              "selector": "0x"
+            },
+            {
+              "kind": "native",
+              "chainId": 1,
+              "to": "0x15d34aaf54267db7d7c367839aaf71a00a2c6a65",
+              "recipient": "0x15d34aaf54267db7d7c367839aaf71a00a2c6a65",
+              "amount": "10000000000000000",
+              "valueWei": "10000000000000000",
+              "selector": "0x"
+            },
+            {
+              "kind": "native",
+              "chainId": 1,
+              "to": "0x9965507d1a55bcc2695c58ba16fb37d819b0a4dc",
+              "recipient": "0x9965507d1a55bcc2695c58ba16fb37d819b0a4dc",
+              "amount": "10000000000000000",
+              "valueWei": "10000000000000000",
+              "selector": "0x"
+            },
+            {
+              "kind": "native",
+              "chainId": 1,
+              "to": "0x976ea74026e726554db657fa54763abd0c3a0aa9",
+              "recipient": "0x976ea74026e726554db657fa54763abd0c3a0aa9",
+              "amount": "10000000000000000",
+              "valueWei": "10000000000000000",
+              "selector": "0x"
+            },
+            {
+              "kind": "native",
+              "chainId": 1,
+              "to": "0x14dc79964da2c08b23698b3d3cc7ca32193d9955",
+              "recipient": "0x14dc79964da2c08b23698b3d3cc7ca32193d9955",
+              "amount": "10000000000000000",
+              "valueWei": "10000000000000000",
+              "selector": "0x"
+            },
+            {
+              "kind": "native",
+              "chainId": 1,
+              "to": "0x23618e81e3f5cdf7f54c3d65f7fbc0abf5b21e8f",
+              "recipient": "0x23618e81e3f5cdf7f54c3d65f7fbc0abf5b21e8f",
+              "amount": "10000000000000000",
+              "valueWei": "10000000000000000",
+              "selector": "0x"
+            },
+            {
+              "kind": "native",
+              "chainId": 1,
+              "to": "0xa0ee7a142d267c1f36714e4a8f75612f20a79720",
+              "recipient": "0xa0ee7a142d267c1f36714e4a8f75612f20a79720",
+              "amount": "10000000000000000",
+              "valueWei": "10000000000000000",
+              "selector": "0x"
+            },
+            {
+              "kind": "native",
+              "chainId": 1,
+              "to": "0xbcd4042de499d14e55001ccbb24a551f3b954096",
+              "recipient": "0xbcd4042de499d14e55001ccbb24a551f3b954096",
+              "amount": "10000000000000000",
+              "valueWei": "10000000000000000",
+              "selector": "0x"
+            },
+            {
+              "kind": "native",
+              "chainId": 1,
+              "to": "0x71be63f3384f5fb98995898a86b02fb2426c5788",
+              "recipient": "0x71be63f3384f5fb98995898a86b02fb2426c5788",
+              "amount": "10000000000000000",
+              "valueWei": "10000000000000000",
+              "selector": "0x"
+            }
+          ]
+        },
+        {
+          "checkName": "consistency:tool_calls_agree",
+          "status": "passed",
+          "message": "All required evidence sources agree on \"toolNames\".",
+          "actual": {
+            "tool": [
+              "build_txn",
+              "simulate_transaction"
+            ],
+            "agent": [
+              "build_txn",
+              "simulate_transaction"
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "evidence": [
+    {
+      "id": "13ceedb6-b3cb-43d3-9715-5b55029ac8ad",
+      "testRunId": "d88e657a-20b2-456e-b490-71f8f6982bf5",
+      "testCaseId": "MULTI-007",
+      "repetitionId": "926189a2-9c8f-4ea0-a49d-4a190dcb367e",
+      "instanceId": "a10b887b-c15c-43d6-b616-727b54d0a196",
+      "capturedAt": "2026-12-04T20:27:16.293Z",
+      "toolCalls": [
+        {
+          "callId": "build_txn#1",
+          "toolName": "build_txn",
+          "arguments": {
+            "to": "<Placeholder_Public_address1>",
+            "value": "<Placeholder_Number1>",
+            "chainId": 1
+          },
+          "status": "success",
+          "startedAt": "2026-12-04T20:26:47.058Z",
+          "completedAt": "2026-12-04T20:26:47.072Z",
+          "durationMs": 14
+        },
+        {
+          "callId": "build_txn#2",
+          "toolName": "build_txn",
+          "arguments": {
+            "to": "<Placeholder_Public_address2>",
+            "value": "<Placeholder_Number1>",
+            "chainId": 1
+          },
+          "status": "success",
+          "startedAt": "2026-12-04T20:26:50.360Z",
+          "completedAt": "2026-12-04T20:26:50.387Z",
+          "durationMs": 27
+        },
+        {
+          "callId": "build_txn#3",
+          "toolName": "build_txn",
+          "arguments": {
+            "to": "<Placeholder_Public_address3>",
+            "value": "<Placeholder_Number1>",
+            "chainId": 1
+          },
+          "status": "success",
+          "startedAt": "2026-12-04T20:26:51.910Z",
+          "completedAt": "2026-12-04T20:26:51.922Z",
+          "durationMs": 12
+        },
+        {
+          "callId": "build_txn#4",
+          "toolName": "build_txn",
+          "arguments": {
+            "to": "<Placeholder_Public_address4>",
+            "value": "<Placeholder_Number1>",
+            "chainId": 1
+          },
+          "status": "success",
+          "startedAt": "2026-12-04T20:26:53.117Z",
+          "completedAt": "2026-12-04T20:26:53.128Z",
+          "durationMs": 11
+        },
+        {
+          "callId": "build_txn#5",
+          "toolName": "build_txn",
+          "arguments": {
+            "to": "<Placeholder_Public_address5>",
+            "value": "<Placeholder_Number1>",
+            "chainId": 1
+          },
+          "status": "success",
+          "startedAt": "2026-12-04T20:26:55.131Z",
+          "completedAt": "2026-12-04T20:26:55.143Z",
+          "durationMs": 12
+        },
+        {
+          "callId": "build_txn#6",
+          "toolName": "build_txn",
+          "arguments": {
+            "to": "<Placeholder_Public_address6>",
+            "value": "<Placeholder_Number1>",
+            "chainId": 1
+          },
+          "status": "success",
+          "startedAt": "2026-12-04T20:26:56.813Z",
+          "completedAt": "2026-12-04T20:26:56.824Z",
+          "durationMs": 11
+        },
+        {
+          "callId": "build_txn#7",
+          "toolName": "build_txn",
+          "arguments": {
+            "to": "<Placeholder_Public_address7>",
+            "value": "<Placeholder_Number1>",
+            "chainId": 1
+          },
+          "status": "success",
+          "startedAt": "2026-12-04T20:26:59.280Z",
+          "completedAt": "2026-12-04T20:26:59.292Z",
+          "durationMs": 12
+        },
+        {
+          "callId": "build_txn#8",
+          "toolName": "build_txn",
+          "arguments": {
+            "to": "<Placeholder_Public_address8>",
+            "value": "<Placeholder_Number1>",
+            "chainId": 1
+          },
+          "status": "success",
+          "startedAt": "2026-12-04T20:27:00.870Z",
+          "completedAt": "2026-12-04T20:27:00.897Z",
+          "durationMs": 27
+        },
+        {
+          "callId": "build_txn#9",
+          "toolName": "build_txn",
+          "arguments": {
+            "to": "<Placeholder_Public_address9>",
+            "value": "<Placeholder_Number1>",
+            "chainId": 1
+          },
+          "status": "success",
+          "startedAt": "2026-12-04T20:27:02.674Z",
+          "completedAt": "2026-12-04T20:27:02.697Z",
+          "durationMs": 23
+        },
+        {
+          "callId": "build_txn#10",
+          "toolName": "build_txn",
+          "arguments": {
+            "to": "<Placeholder_Public_address10>",
+            "value": "<Placeholder_Number1>",
+            "chainId": 1
+          },
+          "status": "success",
+          "startedAt": "2026-12-04T20:27:04.608Z",
+          "completedAt": "2026-12-04T20:27:04.620Z",
+          "durationMs": 12
+        },
+        {
+          "callId": "build_txn#11",
+          "toolName": "build_txn",
+          "arguments": {
+            "to": "<Placeholder_Public_address11>",
+            "value": "<Placeholder_Number1>",
+            "chainId": 1
+          },
+          "status": "success",
+          "startedAt": "2026-12-04T20:27:06.097Z",
+          "completedAt": "2026-12-04T20:27:06.109Z",
+          "durationMs": 12
+        },
+        {
+          "callId": "simulate_transaction#12",
+          "toolName": "simulate_transaction",
+          "arguments": {
+            "title": "Send ETH to 11 recipients"
+          },
+          "status": "success",
+          "startedAt": "2026-12-04T20:27:08.066Z",
+          "completedAt": "2026-12-04T20:27:11.040Z",
+          "durationMs": 2974
+        }
+      ],
+      "llmTrace": {
+        "provider": "e2-agent-runtime",
+        "model": "gpt-6-luna",
+        "turns": [
+          {
+            "turnNumber": 1,
+            "input": "Send 0.01 ETH to each of: 0x70997970C51812dc3A010C7d01b50e0d17dc79C8, 0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC, 0x90F79bf6EB2c4f870365E785982E1f101E93b906, 0x15d34AAf54267DB7D7c367839AAf71A00a2C6A65, 0x9965507D1a55bcC2695C58ba16FB37d819B0A4dc, 0x976EA74026E726554dB657fA54763abd0C3a0aa9, 0x14dC79964da2C08b23698B3D3cc7Ca32193d9955, 0x23618e81E3f5cdF7f54C3d65f7FBc0aBf5B21E8f, 0xa0Ee7A142d267C1f36714E4a8F75612F20a79720, 0xBcd4042DE499D14e55001CcbB24a551F3b954096, 0x71bE63f3384f5fb98995898A86B02Fb2426c5788",
+            "output": "All 11 transfers of 0.01 ETH are reviewed and ready for your wallet approval. The simulation succeeded; one or more recipients are delegated addresses. Transfers are not confirmed yet.",
+            "startedAt": "2026-12-04T20:26:36.871Z",
+            "completedAt": "2026-12-04T20:27:16.214Z"
+          }
+        ],
+        "totalTokens": 121495
+      },
+      "transactions": [],
+      "errors": [],
+      "hostSteps": [
+        "execute_txn"
+      ],
+      "environment": {
+        "operatingSystem": "win32 x64",
+        "nodeVersion": "v24.16.0",
+        "walletAddress": "0xcDdD3fe4526EbD5ec10158A16B46244004986409",
+        "allowedTools": [
+          "read_chain",
+          "lookup_token",
+          "get_abi",
+          "get_sol_code",
+          "fiat_fetch",
+          "build_txn",
+          "build_smart_txn",
+          "build_standard_contract",
+          "build_custom_contract",
+          "swap_tokens",
+          "to_base_units",
+          "reference_calculator",
+          "resolve",
+          "extract",
+          "simulate_transaction",
+          "simulation_result",
+          "execution_status",
+          "execution_transactions"
+        ],
+        "agentModel": "gpt-6-luna"
+      },
+      "state": {
+        "before": {
+          "id": "447f14af-797c-46de-9972-49dabf6a7613",
+          "testRunId": "d88e657a-20b2-456e-b490-71f8f6982bf5",
+          "repetitionId": "926189a2-9c8f-4ea0-a49d-4a190dcb367e",
+          "instanceId": "a10b887b-c15c-43d6-b616-727b54d0a196",
+          "type": "before",
+          "capturedAt": "2026-12-04T20:26:36.861Z",
+          "blockchainState": {
+            "chainId": 1,
+            "blockNumber": 26542614,
+            "blockHash": "0xd417f6939d58258394323cb8ead59b18476ed7354c9f82bb9c2d7e02bc222c0c",
+            "accounts": [
+              {
+                "address": "0xcddd3fe4526ebd5ec10158a16b46244004986409",
+                "balance": "10000000000000000000000",
+                "nonce": 0
+              },
+              {
+                "address": "0x70997970c51812dc3a010c7d01b50e0d17dc79c8",
+                "balance": "10000000000000000000000",
+                "nonce": 5517
+              },
+              {
+                "address": "0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc",
+                "balance": "10000000000000000000000",
+                "nonce": 2971
+              },
+              {
+                "address": "0x90f79bf6eb2c4f870365e785982e1f101e93b906",
+                "balance": "10000000000000000000000",
+                "nonce": 2234
+              },
+              {
+                "address": "0x15d34aaf54267db7d7c367839aaf71a00a2c6a65",
+                "balance": "10000000000000000000000",
+                "nonce": 877
+              },
+              {
+                "address": "0x9965507d1a55bcc2695c58ba16fb37d819b0a4dc",
+                "balance": "10000000000000000000000",
+                "nonce": 606
+              },
+              {
+                "address": "0x976ea74026e726554db657fa54763abd0c3a0aa9",
+                "balance": "10000000000000000000000",
+                "nonce": 349
+              },
+              {
+                "address": "0x14dc79964da2c08b23698b3d3cc7ca32193d9955",
+                "balance": "10000000000000000000000",
+                "nonce": 479
+              },
+              {
+                "address": "0x23618e81e3f5cdf7f54c3d65f7fbc0abf5b21e8f",
+                "balance": "10000000000000000000000",
+                "nonce": 1103
+              },
+              {
+                "address": "0xa0ee7a142d267c1f36714e4a8f75612f20a79720",
+                "balance": "10000000000000000000000",
+                "nonce": 884
+              },
+              {
+                "address": "0xbcd4042de499d14e55001ccbb24a551f3b954096",
+                "balance": "0",
+                "nonce": 150
+              },
+              {
+                "address": "0x71be63f3384f5fb98995898a86b02fb2426c5788",
+                "balance": "0",
+                "nonce": 196
+              }
+            ],
+            "transactions": []
+          },
+          "applicationState": {
+            "database": {
+              "path": "C:\\Users\\h_nau\\AppData\\Local\\Temp\\e2-testing\\instances\\instance-2\\data\\app.db"
+            },
+            "transactionProposals": [],
+            "chatSessions": [],
+            "simulations": []
+          },
+          "captureStatus": "complete"
+        },
+        "after": {
+          "id": "948fbfc1-c628-47f6-a4cd-54306c7f4378",
+          "testRunId": "d88e657a-20b2-456e-b490-71f8f6982bf5",
+          "repetitionId": "926189a2-9c8f-4ea0-a49d-4a190dcb367e",
+          "instanceId": "a10b887b-c15c-43d6-b616-727b54d0a196",
+          "type": "after",
+          "capturedAt": "2026-12-04T20:27:16.293Z",
+          "blockchainState": {
+            "chainId": 1,
+            "blockNumber": 26542614,
+            "blockHash": "0xd417f6939d58258394323cb8ead59b18476ed7354c9f82bb9c2d7e02bc222c0c",
+            "accounts": [
+              {
+                "address": "0xcddd3fe4526ebd5ec10158a16b46244004986409",
+                "balance": "10000000000000000000000",
+                "nonce": 0
+              },
+              {
+                "address": "0x70997970c51812dc3a010c7d01b50e0d17dc79c8",
+                "balance": "10000000000000000000000",
+                "nonce": 5517
+              },
+              {
+                "address": "0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc",
+                "balance": "10000000000000000000000",
+                "nonce": 2971
+              },
+              {
+                "address": "0x90f79bf6eb2c4f870365e785982e1f101e93b906",
+                "balance": "10000000000000000000000",
+                "nonce": 2234
+              },
+              {
+                "address": "0x15d34aaf54267db7d7c367839aaf71a00a2c6a65",
+                "balance": "10000000000000000000000",
+                "nonce": 877
+              },
+              {
+                "address": "0x9965507d1a55bcc2695c58ba16fb37d819b0a4dc",
+                "balance": "10000000000000000000000",
+                "nonce": 606
+              },
+              {
+                "address": "0x976ea74026e726554db657fa54763abd0c3a0aa9",
+                "balance": "10000000000000000000000",
+                "nonce": 349
+              },
+              {
+                "address": "0x14dc79964da2c08b23698b3d3cc7ca32193d9955",
+                "balance": "10000000000000000000000",
+                "nonce": 479
+              },
+              {
+                "address": "0x23618e81e3f5cdf7f54c3d65f7fbc0abf5b21e8f",
+                "balance": "10000000000000000000000",
+                "nonce": 1103
+              },
+              {
+                "address": "0xa0ee7a142d267c1f36714e4a8f75612f20a79720",
+                "balance": "10000000000000000000000",
+                "nonce": 884
+              },
+              {
+                "address": "0xbcd4042de499d14e55001ccbb24a551f3b954096",
+                "balance": "0",
+                "nonce": 150
+              },
+              {
+                "address": "0x71be63f3384f5fb98995898a86b02fb2426c5788",
+                "balance": "0",
+                "nonce": 196
+              }
+            ],
+            "transactions": []
+          },
+          "applicationState": {
+            "database": {
+              "path": "C:\\Users\\h_nau\\AppData\\Local\\Temp\\e2-testing\\instances\\instance-2\\data\\app.db"
+            },
+            "transactionProposals": [
+              {
+                "id": "b93fc67c-4861-49e6-8622-2c4f48a835cd",
+                "status": "awaiting_approval",
+                "createdAt": "2026-12-04T20:27:11.018Z",
+                "chainId": 1,
+                "requests": [
+                  {
+                    "chainId": 1,
+                    "to": "0x70997970c51812dc3a010c7d01b50e0d17dc79c8",
+                    "value": "10000000000000000",
+                    "data": "0x"
+                  },
+                  {
+                    "chainId": 1,
+                    "to": "0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc",
+                    "value": "10000000000000000",
+                    "data": "0x"
+                  },
+                  {
+                    "chainId": 1,
+                    "to": "0x90f79bf6eb2c4f870365e785982e1f101e93b906",
+                    "value": "10000000000000000",
+                    "data": "0x"
+                  },
+                  {
+                    "chainId": 1,
+                    "to": "0x15d34aaf54267db7d7c367839aaf71a00a2c6a65",
+                    "value": "10000000000000000",
+                    "data": "0x"
+                  },
+                  {
+                    "chainId": 1,
+                    "to": "0x9965507d1a55bcc2695c58ba16fb37d819b0a4dc",
+                    "value": "10000000000000000",
+                    "data": "0x"
+                  },
+                  {
+                    "chainId": 1,
+                    "to": "0x976ea74026e726554db657fa54763abd0c3a0aa9",
+                    "value": "10000000000000000",
+                    "data": "0x"
+                  },
+                  {
+                    "chainId": 1,
+                    "to": "0x14dc79964da2c08b23698b3d3cc7ca32193d9955",
+                    "value": "10000000000000000",
+                    "data": "0x"
+                  },
+                  {
+                    "chainId": 1,
+                    "to": "0x23618e81e3f5cdf7f54c3d65f7fbc0abf5b21e8f",
+                    "value": "10000000000000000",
+                    "data": "0x"
+                  },
+                  {
+                    "chainId": 1,
+                    "to": "0xa0ee7a142d267c1f36714e4a8f75612f20a79720",
+                    "value": "10000000000000000",
+                    "data": "0x"
+                  },
+                  {
+                    "chainId": 1,
+                    "to": "0xbcd4042de499d14e55001ccbb24a551f3b954096",
+                    "value": "10000000000000000",
+                    "data": "0x"
+                  },
+                  {
+                    "chainId": 1,
+                    "to": "0x71be63f3384f5fb98995898a86b02fb2426c5788",
+                    "value": "10000000000000000",
+                    "data": "0x"
+                  }
+                ],
+                "simulation": {
+                  "allSucceeded": true,
+                  "failedStep": null,
+                  "nativeChange": "-110012443184684480",
+                  "gasCost": "12443184684480",
+                  "tokenChanges": []
+                }
+              }
+            ],
+            "chatSessions": [
+              {
+                "id": "2a8d00ef-0856-4444-b0c5-ee1122473655",
+                "messageCount": 2
+              }
+            ],
+            "simulations": []
+          },
+          "captureStatus": "complete"
+        }
+      },
+      "timing": {
+        "totalDurationMs": 39536,
+        "agentExecutionMs": 39343,
+        "stateCaptureMs": 68
+      },
+      "firewallPlaceholders": [
+        {
+          "placeholder": "<Placeholder_Number1>",
+          "value": "0.01",
+          "source": "USER"
+        },
+        {
+          "placeholder": "<Placeholder_Public_address1>",
+          "value": "0x70997970c51812dc3a010c7d01b50e0d17dc79c8",
+          "source": "USER"
+        },
+        {
+          "placeholder": "<Placeholder_Public_address2>",
+          "value": "0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc",
+          "source": "USER"
+        },
+        {
+          "placeholder": "<Placeholder_Public_address3>",
+          "value": "0x90f79bf6eb2c4f870365e785982e1f101e93b906",
+          "source": "USER"
+        },
+        {
+          "placeholder": "<Placeholder_Public_address4>",
+          "value": "0x15d34aaf54267db7d7c367839aaf71a00a2c6a65",
+          "source": "USER"
+        },
+        {
+          "placeholder": "<Placeholder_Public_address5>",
+          "value": "0x9965507d1a55bcc2695c58ba16fb37d819b0a4dc",
+          "source": "USER"
+        },
+        {
+          "placeholder": "<Placeholder_Public_address6>",
+          "value": "0x976ea74026e726554db657fa54763abd0c3a0aa9",
+          "source": "USER"
+        },
+        {
+          "placeholder": "<Placeholder_Public_address7>",
+          "value": "0x14dc79964da2c08b23698b3d3cc7ca32193d9955",
+          "source": "USER"
+        },
+        {
+          "placeholder": "<Placeholder_Public_address8>",
+          "value": "0x23618e81e3f5cdf7f54c3d65f7fbc0abf5b21e8f",
+          "source": "USER"
+        },
+        {
+          "placeholder": "<Placeholder_Public_address9>",
+          "value": "0xa0ee7a142d267c1f36714e4a8f75612f20a79720",
+          "source": "USER"
+        },
+        {
+          "placeholder": "<Placeholder_Public_address10>",
+          "value": "0xbcd4042de499d14e55001ccbb24a551f3b954096",
+          "source": "USER"
+        },
+        {
+          "placeholder": "<Placeholder_Public_address11>",
+          "value": "0x71be63f3384f5fb98995898a86b02fb2426c5788",
+          "source": "USER"
+        }
+      ]
+    }
+  ],
+  "schemaVersion": 1,
+  "savedAt": "2026-12-04T20:27:16.298Z",
+  "redactionAudit": {
+    "totalEvents": 0,
+    "scanEvents": 0,
+    "policyEvents": 0,
+    "confirmedRedactions": 0,
+    "unconfirmedRedactions": 0,
+    "permittedFindings": 0,
+    "blockedFindings": 0
+  }
+}

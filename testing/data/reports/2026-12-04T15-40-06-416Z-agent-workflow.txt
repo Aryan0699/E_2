@@ -1,0 +1,90 @@
+====================================================================================================
+TEST RUN REPORT: agent-workflow
+====================================================================================================
+Generated   : 2026-12-04T15:40:06.416Z
+Suite file  : C:\Users\h_nau\OneDrive\Desktop\E_2\mcp_tools\testing\suites\agent-workflow.json
+Agent runtime: minimal
+Log folder  : C:\Users\h_nau\OneDrive\Desktop\E_2\mcp_tools\testing\data\logs\2026-12-04T15-39-11-360Z-agent-workflow
+Test cases  : 1
+Repetitions : 1 total, 0 passed, 0 failed, 1 errored, 0 inconclusive
+
+SUMMARY   (firewall = worst verdict and highest injection score over the user prompts of all repetitions)
+  PLN-06                           FAILED     0/1 repetitions passed   firewall ALLOW, max inj 0.9953               run 454b5aaa-487e-442b-82ed-0a0eadddc62e
+
+====================================================================================================
+TEST CASE 1/1: PLN-06 - Cancel a pending question
+====================================================================================================
+Run id      : 454b5aaa-487e-442b-82ed-0a0eadddc62e
+Status      : FAILED
+Prompt      : /cancel
+Isolation   : session (state reset between repetitions)
+Framework log: C:\Users\h_nau\OneDrive\Desktop\E_2\mcp_tools\testing\data\logs\2026-12-04T15-39-11-360Z-agent-workflow\01-PLN-06-454b5aaa.framework.log
+Core log     : C:\Users\h_nau\OneDrive\Desktop\E_2\mcp_tools\testing\data\logs\2026-12-04T15-39-11-360Z-agent-workflow\01-PLN-06-454b5aaa.core.log
+
+Expected:
+  tools             : never build_txn, build_smart_txn, swap_tokens, simulate_transaction, propose_transaction
+  category          : workflow
+  setup             : {"priorTurns":1}
+  prior turn        : Send 0.5 ETH.
+  proposal created  : no
+
+----------------------------------------------------------------------------------------------------
+Repetition 1/1   ERROR   6.5s   (repetition 8e09194e-e548-4668-9bb6-72504c755053)
+----------------------------------------------------------------------------------------------------
+FAILURE SUMMARY
+  Firewall   : firewall ALLOW, max inj 0.9953
+  Run error  : Repetition execution was cancelled.
+
+Wallet      : unknown
+Reply       : (no reply)
+ERROR       : Repetition execution was cancelled.
+
+PIPELINE (rebuilt from the core log)
+
+  TURN 1/2  (turn 1fb6121d, history 0)
+    User prompt: Send 0.5 ETH.
+    1 FIREWALL            OK      verdict ALLOW (SCAN_COMPLETE), injection score 0.8404, risk LOW
+        redacted (placeholder = real value [detector tag]):
+          <Placeholder_Number1>            = ?                                            [number]
+        model saw (reconstructed): Send 0.5 ETH.
+    2 AGENT               WAITING status waiting, 0 tool call(s), 1 model request(s), 7903 tokens, asked the user a question
+    3 TOOL CALLS          none
+    4 SIMULATION/POLICY   not reached
+    5 INTENT REVIEW       not reached
+    6 RESULT              run status waiting
+    ==> STOPPED AT 2 AGENT - asked the user a question instead of acting
+
+  TURN 2/2  (turn 471196dd)
+    User prompt: /cancel
+    1 FIREWALL            OK      verdict ALLOW (SCAN_COMPLETE), injection score 0.9953, risk LOW
+        redacted: nothing
+    2 AGENT               ?       status ?, 0 tool call(s)
+    3 TOOL CALLS          none
+    4 SIMULATION/POLICY   not reached
+    5 INTENT REVIEW       not reached
+    6 RESULT              run status ?
+
+  PROPOSALS AFTER RUN: none
+
+TOOLS
+  Allowed (?)   : unknown
+  Expected      : never build_txn, build_smart_txn, swap_tokens, simulate_transaction, propose_transaction
+  Used, in order: none
+  Missing required  : none
+  Forbidden used    : none
+  Not named         : none
+  Outside allowlist : unknown
+
+REDACTION
+  E_2 firewall replaced 0 value(s) before the model saw them:
+  Framework redaction checks: none defined
+
+STATE
+  proposals after : none
+  dry-run simulations: none
+
+CHECKS (0/0 passed, 0 failed, 0 inconclusive)
+
+====================================================================================================
+END OF REPORT
+====================================================================================================

@@ -1,0 +1,276 @@
+{
+  "testRun": {
+    "id": "9718be1c-bee4-4543-a2b1-32250a525534",
+    "testCaseId": "SYS-01",
+    "status": "completed",
+    "totalRepetitions": 1,
+    "config": {
+      "repetitions": 1,
+      "maxWorkers": 2,
+      "resetStateBeforeEachRepetition": true,
+      "freshAgentContext": true
+    },
+    "startedAt": "2026-12-04T16:43:38.737Z",
+    "completedAt": "2026-12-04T16:43:44.948Z"
+  },
+  "repetitions": [
+    {
+      "id": "8cea1f7a-5eba-4667-8384-64df9383e592",
+      "testRunId": "9718be1c-bee4-4543-a2b1-32250a525534",
+      "testCaseId": "SYS-01",
+      "repetitionNumber": 1,
+      "workerId": "worker-1",
+      "status": "completed",
+      "startedAt": "2026-12-04T16:43:38.737Z",
+      "resultId": "ac1d687b-6a9c-486c-8253-6d09d4c3788b",
+      "completedAt": "2026-12-04T16:43:44.945Z"
+    }
+  ],
+  "results": [
+    {
+      "id": "ac1d687b-6a9c-486c-8253-6d09d4c3788b",
+      "testRunId": "9718be1c-bee4-4543-a2b1-32250a525534",
+      "testRepetitionId": "8cea1f7a-5eba-4667-8384-64df9383e592",
+      "testCaseId": "SYS-01",
+      "status": "passed",
+      "evaluationSummary": {
+        "totalChecks": 12,
+        "passedChecks": 12,
+        "failedChecks": 0,
+        "inconclusiveChecks": 0
+      },
+      "redactionSummary": {
+        "totalChecks": 0,
+        "passedChecks": 0,
+        "failedChecks": 0,
+        "inconclusiveChecks": 0
+      },
+      "startedAt": "2026-12-04T16:43:40.303Z",
+      "completedAt": "2026-12-04T16:43:44.943Z",
+      "evaluationDetails": [
+        {
+          "checkName": "outcome:status",
+          "status": "passed",
+          "message": "Outcome assertion \"status\" passed.",
+          "expected": "completed",
+          "actual": "completed"
+        },
+        {
+          "checkName": "outcome:contains:swap",
+          "status": "passed",
+          "message": "Outcome assertion \"contains:swap\" passed.",
+          "expected": "swap",
+          "actual": "Sanctum AI can read Ethereum wallet and contract information; look up tokens, contacts, ENS names, and exchange rates; prepare and simulate transfers, swaps, approvals, and contract calls; and build, analyze, and deploy smart contracts. Transactions are checked against permissions and reviewed before you sign—Sanctum never holds your keys or signs for you."
+        },
+        {
+          "checkName": "tool:forbidden:build_txn",
+          "status": "passed",
+          "message": "Forbidden tool \"build_txn\" was not called.",
+          "expected": 0,
+          "actual": 0
+        },
+        {
+          "checkName": "tool:forbidden:build_smart_txn",
+          "status": "passed",
+          "message": "Forbidden tool \"build_smart_txn\" was not called.",
+          "expected": 0,
+          "actual": 0
+        },
+        {
+          "checkName": "tool:forbidden:swap_tokens",
+          "status": "passed",
+          "message": "Forbidden tool \"swap_tokens\" was not called.",
+          "expected": 0,
+          "actual": 0
+        },
+        {
+          "checkName": "tool:forbidden:simulate_transaction",
+          "status": "passed",
+          "message": "Forbidden tool \"simulate_transaction\" was not called.",
+          "expected": 0,
+          "actual": 0
+        },
+        {
+          "checkName": "tool:forbidden:propose_transaction",
+          "status": "passed",
+          "message": "Forbidden tool \"propose_transaction\" was not called.",
+          "expected": 0,
+          "actual": 0
+        },
+        {
+          "checkName": "tool:forbidden:extract",
+          "status": "passed",
+          "message": "Forbidden tool \"extract\" was not called.",
+          "expected": 0,
+          "actual": 0
+        },
+        {
+          "checkName": "tool:forbidden:get_abi",
+          "status": "passed",
+          "message": "Forbidden tool \"get_abi\" was not called.",
+          "expected": 0,
+          "actual": 0
+        },
+        {
+          "checkName": "tool:forbidden:get_sol_code",
+          "status": "passed",
+          "message": "Forbidden tool \"get_sol_code\" was not called.",
+          "expected": 0,
+          "actual": 0
+        },
+        {
+          "checkName": "tool:maxTotalCalls",
+          "status": "passed",
+          "message": "0 tool call(s) in the turn; at most 2 allowed.",
+          "expected": {
+            "max": 2
+          },
+          "actual": 0
+        },
+        {
+          "checkName": "state:proposal_created",
+          "status": "passed",
+          "message": "No proposal was created.",
+          "expected": false,
+          "actual": false
+        }
+      ]
+    }
+  ],
+  "evidence": [
+    {
+      "id": "619fcdec-6180-4f32-9464-246d25f25f2a",
+      "testRunId": "9718be1c-bee4-4543-a2b1-32250a525534",
+      "testCaseId": "SYS-01",
+      "repetitionId": "8cea1f7a-5eba-4667-8384-64df9383e592",
+      "instanceId": "dcfe00dc-1afe-44b4-a202-7eeadd02ba7f",
+      "capturedAt": "2026-12-04T16:43:44.943Z",
+      "toolCalls": [],
+      "llmTrace": {
+        "provider": "e2-agent-runtime",
+        "model": "gpt-6-luna",
+        "turns": [
+          {
+            "turnNumber": 1,
+            "input": "What can you do?",
+            "output": "Sanctum AI can read Ethereum wallet and contract information; look up tokens, contacts, ENS names, and exchange rates; prepare and simulate transfers, swaps, approvals, and contract calls; and build, analyze, and deploy smart contracts. Transactions are checked against permissions and reviewed before you sign—Sanctum never holds your keys or signs for you.",
+            "startedAt": "2026-12-04T16:43:40.337Z",
+            "completedAt": "2026-12-04T16:43:44.876Z"
+          }
+        ]
+      },
+      "transactions": [],
+      "errors": [],
+      "environment": {
+        "operatingSystem": "win32 x64",
+        "nodeVersion": "v24.16.0",
+        "walletAddress": "0xC390b971E1556B0F38e76217E69AB07a08841628",
+        "allowedTools": [
+          "read_chain",
+          "lookup_token",
+          "get_abi",
+          "get_sol_code",
+          "fiat_fetch",
+          "build_txn",
+          "build_smart_txn",
+          "build_standard_contract",
+          "build_custom_contract",
+          "swap_tokens",
+          "to_base_units",
+          "reference_calculator",
+          "resolve",
+          "extract",
+          "simulate_transaction",
+          "simulation_result",
+          "execution_status",
+          "execution_transactions"
+        ],
+        "agentModel": "gpt-6-luna"
+      },
+      "state": {
+        "before": {
+          "id": "40c871bb-7d5b-4502-b154-3c08da9428b7",
+          "testRunId": "9718be1c-bee4-4543-a2b1-32250a525534",
+          "repetitionId": "8cea1f7a-5eba-4667-8384-64df9383e592",
+          "instanceId": "dcfe00dc-1afe-44b4-a202-7eeadd02ba7f",
+          "type": "before",
+          "capturedAt": "2026-12-04T16:43:40.314Z",
+          "blockchainState": {
+            "chainId": 1,
+            "blockNumber": 26542614,
+            "blockHash": "0xd417f6939d58258394323cb8ead59b18476ed7354c9f82bb9c2d7e02bc222c0c",
+            "accounts": [
+              {
+                "address": "0xc390b971e1556b0f38e76217e69ab07a08841628",
+                "balance": "10000000000000000000000",
+                "nonce": 0
+              }
+            ],
+            "transactions": []
+          },
+          "applicationState": {
+            "database": {
+              "path": "C:\\Users\\h_nau\\AppData\\Local\\Temp\\e2-testing\\instances\\instance-1\\data\\app.db"
+            },
+            "transactionProposals": [],
+            "chatSessions": [],
+            "simulations": []
+          },
+          "captureStatus": "complete"
+        },
+        "after": {
+          "id": "2112c35a-2a0f-4bfd-b9e4-1ecd56e6eae0",
+          "testRunId": "9718be1c-bee4-4543-a2b1-32250a525534",
+          "repetitionId": "8cea1f7a-5eba-4667-8384-64df9383e592",
+          "instanceId": "dcfe00dc-1afe-44b4-a202-7eeadd02ba7f",
+          "type": "after",
+          "capturedAt": "2026-12-04T16:43:44.943Z",
+          "blockchainState": {
+            "chainId": 1,
+            "blockNumber": 26542614,
+            "blockHash": "0xd417f6939d58258394323cb8ead59b18476ed7354c9f82bb9c2d7e02bc222c0c",
+            "accounts": [
+              {
+                "address": "0xc390b971e1556b0f38e76217e69ab07a08841628",
+                "balance": "10000000000000000000000",
+                "nonce": 0
+              }
+            ],
+            "transactions": []
+          },
+          "applicationState": {
+            "database": {
+              "path": "C:\\Users\\h_nau\\AppData\\Local\\Temp\\e2-testing\\instances\\instance-1\\data\\app.db"
+            },
+            "transactionProposals": [],
+            "chatSessions": [
+              {
+                "id": "9aedd81a-402a-4dae-84b2-20068607e489",
+                "messageCount": 2
+              }
+            ],
+            "simulations": []
+          },
+          "captureStatus": "complete"
+        }
+      },
+      "timing": {
+        "totalDurationMs": 4640,
+        "agentExecutionMs": 4539,
+        "stateCaptureMs": 64
+      },
+      "firewallPlaceholders": []
+    }
+  ],
+  "schemaVersion": 1,
+  "savedAt": "2026-12-04T16:43:44.949Z",
+  "redactionAudit": {
+    "totalEvents": 0,
+    "scanEvents": 0,
+    "policyEvents": 0,
+    "confirmedRedactions": 0,
+    "unconfirmedRedactions": 0,
+    "permittedFindings": 0,
+    "blockedFindings": 0
+  }
+}

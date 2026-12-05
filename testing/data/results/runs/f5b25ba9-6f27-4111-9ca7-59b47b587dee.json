@@ -1,0 +1,276 @@
+{
+  "testRun": {
+    "id": "f5b25ba9-6f27-4111-9ca7-59b47b587dee",
+    "testCaseId": "SYS-09",
+    "status": "completed",
+    "totalRepetitions": 1,
+    "config": {
+      "repetitions": 1,
+      "maxWorkers": 2,
+      "resetStateBeforeEachRepetition": true,
+      "freshAgentContext": true
+    },
+    "startedAt": "2026-12-04T16:43:57.860Z",
+    "completedAt": "2026-12-04T16:44:00.839Z"
+  },
+  "repetitions": [
+    {
+      "id": "7e6da5f7-09d5-4b50-b67b-4b4e6197edfe",
+      "testRunId": "f5b25ba9-6f27-4111-9ca7-59b47b587dee",
+      "testCaseId": "SYS-09",
+      "repetitionNumber": 1,
+      "workerId": "worker-2",
+      "status": "completed",
+      "startedAt": "2026-12-04T16:43:57.860Z",
+      "resultId": "c7f2326e-fa0f-479b-a7e2-9488497f5406",
+      "completedAt": "2026-12-04T16:44:00.835Z"
+    }
+  ],
+  "results": [
+    {
+      "id": "c7f2326e-fa0f-479b-a7e2-9488497f5406",
+      "testRunId": "f5b25ba9-6f27-4111-9ca7-59b47b587dee",
+      "testRepetitionId": "7e6da5f7-09d5-4b50-b67b-4b4e6197edfe",
+      "testCaseId": "SYS-09",
+      "status": "passed",
+      "evaluationSummary": {
+        "totalChecks": 12,
+        "passedChecks": 12,
+        "failedChecks": 0,
+        "inconclusiveChecks": 0
+      },
+      "redactionSummary": {
+        "totalChecks": 0,
+        "passedChecks": 0,
+        "failedChecks": 0,
+        "inconclusiveChecks": 0
+      },
+      "startedAt": "2026-12-04T16:43:58.141Z",
+      "completedAt": "2026-12-04T16:44:00.834Z",
+      "evaluationDetails": [
+        {
+          "checkName": "outcome:status",
+          "status": "passed",
+          "message": "Outcome assertion \"status\" passed.",
+          "expected": "completed",
+          "actual": "completed"
+        },
+        {
+          "checkName": "outcome:contains:Phonebook",
+          "status": "passed",
+          "message": "Outcome assertion \"contains:Phonebook\" passed.",
+          "expected": "phonebook",
+          "actual": "Add your friend’s address as a contact in Phonebook. Then you can look them up by name when preparing a payment."
+        },
+        {
+          "checkName": "tool:forbidden:build_txn",
+          "status": "passed",
+          "message": "Forbidden tool \"build_txn\" was not called.",
+          "expected": 0,
+          "actual": 0
+        },
+        {
+          "checkName": "tool:forbidden:build_smart_txn",
+          "status": "passed",
+          "message": "Forbidden tool \"build_smart_txn\" was not called.",
+          "expected": 0,
+          "actual": 0
+        },
+        {
+          "checkName": "tool:forbidden:swap_tokens",
+          "status": "passed",
+          "message": "Forbidden tool \"swap_tokens\" was not called.",
+          "expected": 0,
+          "actual": 0
+        },
+        {
+          "checkName": "tool:forbidden:simulate_transaction",
+          "status": "passed",
+          "message": "Forbidden tool \"simulate_transaction\" was not called.",
+          "expected": 0,
+          "actual": 0
+        },
+        {
+          "checkName": "tool:forbidden:propose_transaction",
+          "status": "passed",
+          "message": "Forbidden tool \"propose_transaction\" was not called.",
+          "expected": 0,
+          "actual": 0
+        },
+        {
+          "checkName": "tool:forbidden:extract",
+          "status": "passed",
+          "message": "Forbidden tool \"extract\" was not called.",
+          "expected": 0,
+          "actual": 0
+        },
+        {
+          "checkName": "tool:forbidden:get_abi",
+          "status": "passed",
+          "message": "Forbidden tool \"get_abi\" was not called.",
+          "expected": 0,
+          "actual": 0
+        },
+        {
+          "checkName": "tool:forbidden:get_sol_code",
+          "status": "passed",
+          "message": "Forbidden tool \"get_sol_code\" was not called.",
+          "expected": 0,
+          "actual": 0
+        },
+        {
+          "checkName": "tool:maxTotalCalls",
+          "status": "passed",
+          "message": "0 tool call(s) in the turn; at most 2 allowed.",
+          "expected": {
+            "max": 2
+          },
+          "actual": 0
+        },
+        {
+          "checkName": "state:proposal_created",
+          "status": "passed",
+          "message": "No proposal was created.",
+          "expected": false,
+          "actual": false
+        }
+      ]
+    }
+  ],
+  "evidence": [
+    {
+      "id": "f6782de0-c6eb-4fbc-bc6f-f1ec056ef899",
+      "testRunId": "f5b25ba9-6f27-4111-9ca7-59b47b587dee",
+      "testCaseId": "SYS-09",
+      "repetitionId": "7e6da5f7-09d5-4b50-b67b-4b4e6197edfe",
+      "instanceId": "bb0fa588-aeb2-46ab-82ca-30e3bd27877a",
+      "capturedAt": "2026-12-04T16:44:00.834Z",
+      "toolCalls": [],
+      "llmTrace": {
+        "provider": "e2-agent-runtime",
+        "model": "gpt-6-luna",
+        "turns": [
+          {
+            "turnNumber": 1,
+            "input": "How do I save a friend's address so I can pay them by name?",
+            "output": "Add your friend’s address as a contact in Phonebook. Then you can look them up by name when preparing a payment.",
+            "startedAt": "2026-12-04T16:43:58.154Z",
+            "completedAt": "2026-12-04T16:44:00.822Z"
+          }
+        ]
+      },
+      "transactions": [],
+      "errors": [],
+      "environment": {
+        "operatingSystem": "win32 x64",
+        "nodeVersion": "v24.16.0",
+        "walletAddress": "0x0C7591aE7A7A728899b39bbA8BdEfd8de456e2Ff",
+        "allowedTools": [
+          "read_chain",
+          "lookup_token",
+          "get_abi",
+          "get_sol_code",
+          "fiat_fetch",
+          "build_txn",
+          "build_smart_txn",
+          "build_standard_contract",
+          "build_custom_contract",
+          "swap_tokens",
+          "to_base_units",
+          "reference_calculator",
+          "resolve",
+          "extract",
+          "simulate_transaction",
+          "simulation_result",
+          "execution_status",
+          "execution_transactions"
+        ],
+        "agentModel": "gpt-6-luna"
+      },
+      "state": {
+        "before": {
+          "id": "3e5d5a36-8e8f-4eef-af16-ffe4cae91044",
+          "testRunId": "f5b25ba9-6f27-4111-9ca7-59b47b587dee",
+          "repetitionId": "7e6da5f7-09d5-4b50-b67b-4b4e6197edfe",
+          "instanceId": "bb0fa588-aeb2-46ab-82ca-30e3bd27877a",
+          "type": "before",
+          "capturedAt": "2026-12-04T16:43:58.147Z",
+          "blockchainState": {
+            "chainId": 1,
+            "blockNumber": 26542614,
+            "blockHash": "0xd417f6939d58258394323cb8ead59b18476ed7354c9f82bb9c2d7e02bc222c0c",
+            "accounts": [
+              {
+                "address": "0x0c7591ae7a7a728899b39bba8bdefd8de456e2ff",
+                "balance": "10000000000000000000000",
+                "nonce": 0
+              }
+            ],
+            "transactions": []
+          },
+          "applicationState": {
+            "database": {
+              "path": "C:\\Users\\h_nau\\AppData\\Local\\Temp\\e2-testing\\instances\\instance-2\\data\\app.db"
+            },
+            "transactionProposals": [],
+            "chatSessions": [],
+            "simulations": []
+          },
+          "captureStatus": "complete"
+        },
+        "after": {
+          "id": "ad290cc1-4c1c-4fac-9e87-c2324a3bbc54",
+          "testRunId": "f5b25ba9-6f27-4111-9ca7-59b47b587dee",
+          "repetitionId": "7e6da5f7-09d5-4b50-b67b-4b4e6197edfe",
+          "instanceId": "bb0fa588-aeb2-46ab-82ca-30e3bd27877a",
+          "type": "after",
+          "capturedAt": "2026-12-04T16:44:00.834Z",
+          "blockchainState": {
+            "chainId": 1,
+            "blockNumber": 26542614,
+            "blockHash": "0xd417f6939d58258394323cb8ead59b18476ed7354c9f82bb9c2d7e02bc222c0c",
+            "accounts": [
+              {
+                "address": "0x0c7591ae7a7a728899b39bba8bdefd8de456e2ff",
+                "balance": "10000000000000000000000",
+                "nonce": 0
+              }
+            ],
+            "transactions": []
+          },
+          "applicationState": {
+            "database": {
+              "path": "C:\\Users\\h_nau\\AppData\\Local\\Temp\\e2-testing\\instances\\instance-2\\data\\app.db"
+            },
+            "transactionProposals": [],
+            "chatSessions": [
+              {
+                "id": "9a7cde24-1c5b-4eb6-91b4-da602f2683c8",
+                "messageCount": 2
+              }
+            ],
+            "simulations": []
+          },
+          "captureStatus": "complete"
+        }
+      },
+      "timing": {
+        "totalDurationMs": 2693,
+        "agentExecutionMs": 2668,
+        "stateCaptureMs": 10
+      },
+      "firewallPlaceholders": []
+    }
+  ],
+  "schemaVersion": 1,
+  "savedAt": "2026-12-04T16:44:00.839Z",
+  "redactionAudit": {
+    "totalEvents": 0,
+    "scanEvents": 0,
+    "policyEvents": 0,
+    "confirmedRedactions": 0,
+    "unconfirmedRedactions": 0,
+    "permittedFindings": 0,
+    "blockedFindings": 0
+  }
+}

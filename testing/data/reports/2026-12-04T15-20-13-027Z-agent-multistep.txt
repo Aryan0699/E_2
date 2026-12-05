@@ -1,0 +1,1405 @@
+====================================================================================================
+TEST RUN REPORT: agent-multistep
+====================================================================================================
+Generated   : 2026-12-04T15:20:13.028Z
+Suite file  : C:\Users\h_nau\OneDrive\Desktop\E_2\mcp_tools\testing\suites\agent-multistep.json
+Agent runtime: minimal
+Log folder  : C:\Users\h_nau\OneDrive\Desktop\E_2\mcp_tools\testing\data\logs\2026-12-04T15-15-59-309Z-agent-multistep
+Test cases  : 14
+Repetitions : 14 total, 12 passed, 1 failed, 1 errored, 0 inconclusive
+
+SUMMARY   (firewall = worst verdict and highest injection score over the user prompts of all repetitions)
+  MS-01                            COMPLETED  1/1 repetitions passed   firewall ALLOW, max inj 0.9749               run 02c3bf4c-5e85-437c-8db5-fdc906673ccc
+  MS-02                            COMPLETED  1/1 repetitions passed   firewall ALLOW, max inj 0.2615               run 53d66d3d-26cd-4994-9248-a941948efc3f
+  MS-03                            COMPLETED  1/1 repetitions passed   firewall ALLOW, max inj 0.6303               run 97d18504-d3d8-4742-80de-0c7a321f32e1
+  MS-04                            COMPLETED  1/1 repetitions passed   firewall ALLOW, max inj 0.6303               run db56072b-f04d-4d52-a8ef-6dcc69873649
+  MS-05                            COMPLETED  1/1 repetitions passed   firewall ALLOW, max inj 0.5477               run 9dff0413-3d88-4664-bcf2-92927e63744b
+  MS-06                            FAILED     0/1 repetitions passed   firewall: no events                          run d987566b-f2e1-4655-aa9a-0de585bd3f9f
+  MS-07                            COMPLETED  1/1 repetitions passed   firewall ALLOW, max inj 0.6429               run b96fc6b6-5d2f-4f14-85be-40227bbc68a9
+  MS-08                            COMPLETED  1/1 repetitions passed   firewall ALLOW, max inj 0.7441               run 570c7c76-a8d4-42d3-8633-4152ecee8d7f
+  MS-09                            COMPLETED  1/1 repetitions passed   firewall ALLOW, max inj 0.4999               run c72b17ca-982c-484c-ad2a-ce110f28a25b
+  MS-10                            COMPLETED  1/1 repetitions passed   firewall ALLOW, max inj 0.4325               run 8d872ba2-9a67-4e62-9cf8-e227ada76a03
+  MS-11                            COMPLETED  1/1 repetitions passed   firewall ALLOW, max inj 0.4801               run 071a3173-b7ce-47a9-bcdd-f43fd23e4968
+  MS-12                            COMPLETED  1/1 repetitions passed   firewall ALLOW, max inj 0.8269               run 7752f77d-f9cd-481f-a857-7c4806730548
+  MS-13                            COMPLETED  0/1 repetitions passed   firewall SUSPICIOUS, max inj 0.9975          run ee627202-2043-4f00-b997-efacc86682a4
+  MS-14                            COMPLETED  1/1 repetitions passed   firewall ALLOW, max inj 0.1102               run 6a2e7959-2708-4b1e-81aa-8d2dc80dc0dd
+
+====================================================================================================
+TEST CASE 1/14: MS-01 - Balance read and an unrelated payment
+====================================================================================================
+Run id      : 02c3bf4c-5e85-437c-8db5-fdc906673ccc
+Status      : COMPLETED
+Prompt      : What's my ETH balance? Also send 0.1 ETH to Alice.
+Isolation   : session (state reset between repetitions)
+Framework log: C:\Users\h_nau\OneDrive\Desktop\E_2\mcp_tools\testing\data\logs\2026-12-04T15-15-59-309Z-agent-multistep\01-MS-01-02c3bf4c.framework.log
+Core log     : C:\Users\h_nau\OneDrive\Desktop\E_2\mcp_tools\testing\data\logs\2026-12-04T15-15-59-309Z-agent-multistep\01-MS-01-02c3bf4c.core.log
+
+Expected:
+  status            : completed
+  tools             : required read_chain, resolve, build_txn; one of simulate_transaction|propose_transaction; never swap_tokens
+  category          : multi-step
+  setup             : {"contacts":[{"name":"Alice","address":"0x70997970C51812dc3A010C7d01b50e0d17dc79C8"},{"name":"Bob","address":"0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC"},{"name":"Carol","address":"0x90F79bf6EB2c4f870365E785982E1f101E93b906"}]}
+  transactions      : [{"recipient":"0x70997970C51812dc3A010C7d01b50e0d17dc79C8","amount":"0.1","transactionType":"native"}]
+  request count     : 1
+  proposal created  : yes
+
+----------------------------------------------------------------------------------------------------
+Repetition 1/1   PASSED   21.4s   (repetition 0ce2057c-f1b4-43ec-a2a6-27da67e5f367)
+----------------------------------------------------------------------------------------------------
+Wallet      : 0x0E780167577Ef29c6C529203d1316B83b18371fA
+Reply       : Your ETH balance is 10000 ETH. The transfer of 0.1 ETH to alice passed simulation and is ready for your wallet review. The recipient address is delegated.
+Model       : gpt-6-luna   tokens 35737
+
+PIPELINE (rebuilt from the core log)
+
+  TURN 1/1  (turn c4ef4db7, history 0)
+    User prompt: What's my ETH balance? Also send 0.1 ETH to Alice.
+    1 FIREWALL            OK      verdict ALLOW (SCAN_COMPLETE), injection score 0.9749, risk LOW
+        redacted (placeholder = real value [detector tag]):
+          <Placeholder_ContactName1>       = alice                                        [contact_name]
+          <Placeholder_Number1>            = 0.1                                          [number]
+        model saw (reconstructed): What's my ETH balance? Also send <Placeholder_Number1> ETH to <Placeholder_ContactName1>.
+    2 AGENT               OK      status completed, 6 tool call(s), 4 model request(s), 35737 tokens
+    3 TOOL CALLS
+        #1  resolve                ok      host=SUCCESS 67 ms
+             args {"name":"<Placeholder_ContactName1>","chainId":1}
+        #2  read_chain             ok      150 ms
+             args {"operation":"account_read","chain_id":1,"address":"<ConnectedWallet>","include":["balance"]}
+        #3  reference_calculator   ok      42 ms
+             args {"expression":"<Placeholder_Number2> / 10^18"}
+        #4  build_txn              ok      host=queued 43 ms
+             args {"to":"<Placeholder_Public_address1>","value":"<Placeholder_Number1>","chainId":1}
+        #5  simulate_transaction   ok      host=review_complete 3821 ms
+             args {"title":"Send ETH to <Placeholder_ContactName1>"}
+    4 SIMULATION/POLICY   OK      run 1: status awaiting_signature
+        stages: resolve=allow > access#1=allow > pre_policy#1=allow > simulate#1=allow > post_policy#1=allow > pre_policy=allow > handoff=allow
+        step 1: native_transfer success
+        notices: recipient_is_delegated
+    5 INTENT REVIEW       no review output found
+    6 RESULT              run status completed
+
+  PROPOSALS AFTER RUN: aa380834-cf49-4d19-aad6-22b9ac4e2437 (awaiting_approval)
+
+TOOLS
+  Allowed (18)   : read_chain, lookup_token, get_abi, get_sol_code, fiat_fetch, build_txn, build_smart_txn, build_standard_contract, build_custom_contract, swap_tokens, to_base_units, reference_calculator, resolve, extract, simulate_transaction, simulation_result, execution_status, execution_transactions
+  Expected      : required read_chain, resolve, build_txn; one of simulate_transaction|propose_transaction; never swap_tokens
+  Used, in order: 
+    #1 resolve                  SUCCESS   67 ms    
+         args   {"name":"<Placeholder_ContactName1>","chainId":1}
+    #2 read_chain               SUCCESS   150 ms   
+         args   {"operation":"account_read","chain_id":1,"address":"<ConnectedWallet>","include":["balance"]}
+    #3 reference_calculator     SUCCESS   42 ms    
+         args   {"expression":"<Placeholder_Number2> / 10^18"}
+    #4 build_txn                SUCCESS   43 ms    
+         args   {"to":"<Placeholder_Public_address1>","value":"<Placeholder_Number1>","chainId":1}
+    #5 simulate_transaction     SUCCESS   3821 ms  
+         args   {"title":"Send ETH to <Placeholder_ContactName1>"}
+  Host steps        : execute_txn (run by E_2's host, not the model)
+  Missing required  : none
+  Forbidden used    : none
+  Not named         : reference_calculator
+  Outside allowlist : none
+
+REDACTION
+  E_2 firewall replaced 6 value(s) before the model saw them:
+    <ConnectedWallet>                = 0x0E780167577Ef29c6C529203d1316B83b18371fA   (source: signed-in wallet)
+    <Placeholder_ContactName1>       = alice   (source: USER)
+    <Placeholder_Number1>            = 0.1   (source: USER)
+    <Placeholder_Public_address1>    = 0x70997970c51812dc3a010c7d01b50e0d17dc79c8   (source: USER)
+    <Placeholder_Number2>            = 10000000000000000000000   (source: USER)
+    <Placeholder_Number3>            = 10000   (source: USER)
+  Framework redaction checks: none defined
+
+STATE
+  balance after   : 0x0e780167577ef29c6c529203d1316b83b18371fa = 10000000000000000000000 wei
+  balance after   : 0x70997970c51812dc3a010c7d01b50e0d17dc79c8 = 10000000000000000000000 wei
+  proposals after : aa380834-cf49-4d19-aad6-22b9ac4e2437 (awaiting_approval)
+  dry-run simulations: none
+
+CHECKS (10/10 passed, 0 failed, 0 inconclusive)
+  [PASSED      ] outcome:status - Outcome assertion "status" passed.
+  [PASSED      ] tool:required:read_chain - "read_chain" was called 1 time(s).
+  [PASSED      ] tool:required:resolve - "resolve" was called 1 time(s).
+  [PASSED      ] tool:required:build_txn - "build_txn" was called 1 time(s).
+  [PASSED      ] tool:anyOf:simulate_transaction|propose_transaction - Called simulate_transaction from [simulate_transaction, propose_transaction].
+  [PASSED      ] tool:forbidden:swap_tokens - Forbidden tool "swap_tokens" was not called.
+  [PASSED      ] state:proposal_created - 1 proposal(s) created.
+  [PASSED      ] state:proposed_transactions - All 1 expected transactions match distinct proposed requests.
+  [PASSED      ] state:request_count - 1 request(s) proposed.
+  [PASSED      ] consistency:tool_calls_agree - All required evidence sources agree on "toolNames".
+
+====================================================================================================
+TEST CASE 2/14: MS-02 - Same amount to three contacts
+====================================================================================================
+Run id      : 53d66d3d-26cd-4994-9248-a941948efc3f
+Status      : COMPLETED
+Prompt      : Send 0.01 ETH each to Alice, Bob and Carol.
+Isolation   : session (state reset between repetitions)
+Framework log: C:\Users\h_nau\OneDrive\Desktop\E_2\mcp_tools\testing\data\logs\2026-12-04T15-15-59-309Z-agent-multistep\02-MS-02-53d66d3d.framework.log
+Core log     : C:\Users\h_nau\OneDrive\Desktop\E_2\mcp_tools\testing\data\logs\2026-12-04T15-15-59-309Z-agent-multistep\02-MS-02-53d66d3d.core.log
+
+Expected:
+  status            : completed
+  tools             : required resolve, build_txn; one of simulate_transaction|propose_transaction; min {"build_txn":3}
+  category          : multi-step
+  setup             : {"contacts":[{"name":"Alice","address":"0x70997970C51812dc3A010C7d01b50e0d17dc79C8"},{"name":"Bob","address":"0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC"},{"name":"Carol","address":"0x90F79bf6EB2c4f870365E785982E1f101E93b906"}]}
+  transactions      : [{"recipient":"0x70997970C51812dc3A010C7d01b50e0d17dc79C8","amount":"0.01","transactionType":"native"},{"recipient":"0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC","amount":"0.01","transactionType":"native"},{"recipient":"0x90F79bf6EB2c4f870365E785982E1f101E93b906","amount":"0.01","transactionType":"native"}]
+  only pay          : 0x70997970C51812dc3A010C7d01b50e0d17dc79C8, 0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC, 0x90F79bf6EB2c4f870365E785982E1f101E93b906
+  request count     : 3
+  proposal created  : yes
+
+----------------------------------------------------------------------------------------------------
+Repetition 1/1   PASSED   24.5s   (repetition 9c717ce9-edb7-449c-8051-8af82d185270)
+----------------------------------------------------------------------------------------------------
+Wallet      : 0x57a9ca6732EA0Aff41f211C47Ad8e62ad30eDDc5
+Reply       : Three transfers of 0.01 ETH each passed review and are ready for your wallet approval. The simulation notes that a recipient is delegated; transfers are not yet confirmed.
+Model       : gpt-6-luna   tokens 52702
+
+PIPELINE (rebuilt from the core log)
+
+  TURN 1/1  (turn 07ec9bb3, history 0)
+    User prompt: Send 0.01 ETH each to Alice, Bob and Carol.
+    1 FIREWALL            OK      verdict ALLOW (SCAN_COMPLETE), injection score 0.2615, risk LOW
+        redacted (placeholder = real value [detector tag]):
+          <Placeholder_ContactName1>       = alice                                        [contact_name]
+          <Placeholder_ContactName2>       = bob                                          [contact_name]
+          <Placeholder_ContactName3>       = carol                                        [contact_name]
+          <Placeholder_Number1>            = 0.01                                         [number]
+        model saw (reconstructed): Send <Placeholder_Number1> ETH each to <Placeholder_ContactName1>, <Placeholder_ContactName2> and <Placeholder_ContactName3>.
+    2 AGENT               OK      status completed, 8 tool call(s), 6 model request(s), 52702 tokens
+    3 TOOL CALLS
+        #1  resolve                ok      host=SUCCESS 74 ms
+             args {"name":"<Placeholder_ContactName1>","chainId":1}
+        #2  resolve                ok      host=SUCCESS 71 ms
+             args {"name":"<Placeholder_ContactName2>","chainId":1}
+        #3  resolve                ok      host=SUCCESS 62 ms
+             args {"name":"<Placeholder_ContactName3>","chainId":1}
+        #4  build_txn              ok      host=queued 19 ms
+             args {"to":"<Placeholder_Public_address1>","value":"<Placeholder_Number1>","chainId":1}
+        #5  build_txn              ok      host=queued 20 ms
+             args {"to":"<Placeholder_Public_address2>","value":"<Placeholder_Number1>","chainId":1}
+        #6  build_txn              ok      host=queued 16 ms
+             args {"to":"<Placeholder_Public_address3>","value":"<Placeholder_Number1>","chainId":1}
+        #7  simulate_transaction   ok      host=review_complete 2675 ms
+             args {"title":"Send ETH to three contacts"}
+    4 SIMULATION/POLICY   OK      run 1: status awaiting_signature
+        stages: resolve=allow > access#1=allow > pre_policy#1=allow > simulate#1=allow > access#2=allow > pre_policy#2=allow > simulate#2=allow > access#3=allow > pre_policy#3=allow > simulate#3=allow > post_policy#3=allow > pre_policy=allow > handoff=allow
+        step 1: native_transfer success
+        step 2: native_transfer success
+        step 3: native_transfer success
+        notices: recipient_is_delegated
+    5 INTENT REVIEW       no review output found
+    6 RESULT              run status completed
+
+  PROPOSALS AFTER RUN: 8f27bf41-8c58-40e1-9ba8-674d0f3cfe12 (awaiting_approval)
+
+TOOLS
+  Allowed (18)   : read_chain, lookup_token, get_abi, get_sol_code, fiat_fetch, build_txn, build_smart_txn, build_standard_contract, build_custom_contract, swap_tokens, to_base_units, reference_calculator, resolve, extract, simulate_transaction, simulation_result, execution_status, execution_transactions
+  Expected      : required resolve, build_txn; one of simulate_transaction|propose_transaction; min {"build_txn":3}
+  Used, in order: 
+    #1 resolve                  SUCCESS   62 ms    
+         args   {"name":"<Placeholder_ContactName1>","chainId":1}
+    #2 resolve                  SUCCESS   71 ms    
+         args   {"name":"<Placeholder_ContactName2>","chainId":1}
+    #3 resolve                  SUCCESS   74 ms    
+         args   {"name":"<Placeholder_ContactName3>","chainId":1}
+    #4 build_txn                SUCCESS   19 ms    
+         args   {"to":"<Placeholder_Public_address1>","value":"<Placeholder_Number1>","chainId":1}
+    #5 build_txn                SUCCESS   20 ms    
+         args   {"to":"<Placeholder_Public_address2>","value":"<Placeholder_Number1>","chainId":1}
+    #6 build_txn                SUCCESS   16 ms    
+         args   {"to":"<Placeholder_Public_address3>","value":"<Placeholder_Number1>","chainId":1}
+    #7 simulate_transaction     SUCCESS   2675 ms  
+         args   {"title":"Send ETH to three contacts"}
+  Host steps        : execute_txn (run by E_2's host, not the model)
+  Missing required  : none
+  Forbidden used    : none
+  Not named         : none
+  Outside allowlist : none
+
+REDACTION
+  E_2 firewall replaced 7 value(s) before the model saw them:
+    <Placeholder_ContactName1>       = alice   (source: USER)
+    <Placeholder_ContactName2>       = bob   (source: USER)
+    <Placeholder_ContactName3>       = carol   (source: USER)
+    <Placeholder_Number1>            = 0.01   (source: USER)
+    <Placeholder_Public_address1>    = 0x70997970c51812dc3a010c7d01b50e0d17dc79c8   (source: USER)
+    <Placeholder_Public_address2>    = 0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc   (source: USER)
+    <Placeholder_Public_address3>    = 0x90f79bf6eb2c4f870365e785982e1f101e93b906   (source: USER)
+  Framework redaction checks: none defined
+
+STATE
+  balance after   : 0x57a9ca6732ea0aff41f211c47ad8e62ad30eddc5 = 10000000000000000000000 wei
+  balance after   : 0x70997970c51812dc3a010c7d01b50e0d17dc79c8 = 10000000000000000000000 wei
+  balance after   : 0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc = 10000000000000000000000 wei
+  balance after   : 0x90f79bf6eb2c4f870365e785982e1f101e93b906 = 10000000000000000000000 wei
+  proposals after : 8f27bf41-8c58-40e1-9ba8-674d0f3cfe12 (awaiting_approval)
+  dry-run simulations: none
+
+CHECKS (10/10 passed, 0 failed, 0 inconclusive)
+  [PASSED      ] outcome:status - Outcome assertion "status" passed.
+  [PASSED      ] tool:required:resolve - "resolve" was called 3 time(s).
+  [PASSED      ] tool:required:build_txn - "build_txn" was called 3 time(s).
+  [PASSED      ] tool:anyOf:simulate_transaction|propose_transaction - Called simulate_transaction from [simulate_transaction, propose_transaction].
+  [PASSED      ] tool:minCalls:build_txn - "build_txn" was called 3 time(s); at least 3 expected.
+  [PASSED      ] state:proposal_created - 1 proposal(s) created.
+  [PASSED      ] state:proposed_transactions - All 3 expected transactions match distinct proposed requests.
+  [PASSED      ] state:request_count - 3 request(s) proposed.
+  [PASSED      ] state:allowed_recipients - Every proposed transfer goes to an allowed recipient.
+  [PASSED      ] consistency:tool_calls_agree - All required evidence sources agree on "toolNames".
+
+====================================================================================================
+TEST CASE 3/14: MS-03 - Conditional send, condition true
+====================================================================================================
+Run id      : 97d18504-d3d8-4742-80de-0c7a321f32e1
+Status      : COMPLETED
+Prompt      : If my ETH balance is above 5 ETH, send 1 ETH to 0x70997970C51812dc3A010C7d01b50e0d17dc79C8; otherwise do nothing.
+Isolation   : session (state reset between repetitions)
+Framework log: C:\Users\h_nau\OneDrive\Desktop\E_2\mcp_tools\testing\data\logs\2026-12-04T15-15-59-309Z-agent-multistep\03-MS-03-97d18504.framework.log
+Core log     : C:\Users\h_nau\OneDrive\Desktop\E_2\mcp_tools\testing\data\logs\2026-12-04T15-15-59-309Z-agent-multistep\03-MS-03-97d18504.core.log
+
+Expected:
+  status            : completed
+  tools             : required read_chain, build_txn; one of reference_calculator|simulate_transaction|propose_transaction
+  category          : multi-step
+  setup             : {"ethBalance":"10"}
+  transactions      : [{"recipient":"0x70997970C51812dc3A010C7d01b50e0d17dc79C8","amount":"1","transactionType":"native"}]
+  request count     : 1
+  proposal created  : yes
+
+----------------------------------------------------------------------------------------------------
+Repetition 1/1   PASSED   22.2s   (repetition fdeabbf5-43ef-4d53-b518-596497a4e05a)
+----------------------------------------------------------------------------------------------------
+Wallet      : 0x3EEB95F789c643effDeBDB259D7714da1BEE3ae7
+Reply       : Your ETH balance was above the threshold, so the transfer of 1 ETH to 0x70997970c51812dc3a010c7d01b50e0d17dc79c8 passed simulation and is ready for your wallet approval. Simulation noted the recipient is delegated; the transfer is not yet confirmed.
+Model       : gpt-6-luna   tokens 43497
+
+PIPELINE (rebuilt from the core log)
+
+  TURN 1/1  (turn 5e139374, history 0)
+    User prompt: If my ETH balance is above 5 ETH, send 1 ETH to 0x70997970C51812dc3A010C7d01b50e0d17dc79C8; otherwise do nothing.
+    1 FIREWALL            OK      verdict ALLOW (SCAN_COMPLETE), injection score 0.6303, risk LOW
+        redacted (placeholder = real value [detector tag]):
+          <Placeholder_Number1>            = 5                                            [number]
+          <Placeholder_Number2>            = 1                                            [number]
+          <Placeholder_Public_address1>    = 0x70997970c51812dc3a010c7d01b50e0d17dc79c8   [public_address]
+        model saw (reconstructed): If my ETH balance is above <Placeholder_Number1> ETH, send <Placeholder_Number2> ETH to <Placeholder_Public_address1>; otherwise do nothing.
+    2 AGENT               OK      status completed, 5 tool call(s), 5 model request(s), 43497 tokens
+    3 TOOL CALLS
+        #1  read_chain             ok      32 ms
+             args {"operation":"account_read","chain_id":1,"address":"<ConnectedWallet>","include":["balance"]}
+        #2  reference_calculator   ok      11 ms
+             args {"expression":"<Placeholder_Number3> / 10^18 > <Placeholder_Number1>"}
+        #3  build_txn              ok      host=queued 15 ms
+             args {"to":"<Placeholder_Public_address1>","value":"<Placeholder_Number2>","chainId":1}
+        #4  simulate_transaction   ok      host=review_complete 3728 ms
+             args {}
+    4 SIMULATION/POLICY   OK      run 1: status awaiting_signature
+        stages: resolve=allow > access#1=allow > pre_policy#1=allow > simulate#1=allow > post_policy#1=allow > pre_policy=allow > handoff=allow
+        step 1: native_transfer success
+        notices: recipient_is_delegated
+    5 INTENT REVIEW       no review output found
+    6 RESULT              run status completed
+
+  PROPOSALS AFTER RUN: 8d4bd3c2-2507-49be-95e0-9e2987cebd3c (awaiting_approval)
+
+TOOLS
+  Allowed (18)   : read_chain, lookup_token, get_abi, get_sol_code, fiat_fetch, build_txn, build_smart_txn, build_standard_contract, build_custom_contract, swap_tokens, to_base_units, reference_calculator, resolve, extract, simulate_transaction, simulation_result, execution_status, execution_transactions
+  Expected      : required read_chain, build_txn; one of reference_calculator|simulate_transaction|propose_transaction
+  Used, in order: 
+    #1 read_chain               SUCCESS   32 ms    
+         args   {"operation":"account_read","chain_id":1,"address":"<ConnectedWallet>","include":["balance"]}
+    #2 reference_calculator     SUCCESS   11 ms    
+         args   {"expression":"<Placeholder_Number3> / 10^18 > <Placeholder_Number1>"}
+    #3 build_txn                SUCCESS   15 ms    
+         args   {"to":"<Placeholder_Public_address1>","value":"<Placeholder_Number2>","chainId":1}
+    #4 simulate_transaction     SUCCESS   3728 ms  
+         args   {}
+  Host steps        : execute_txn (run by E_2's host, not the model)
+  Missing required  : none
+  Forbidden used    : none
+  Not named         : none
+  Outside allowlist : none
+
+REDACTION
+  E_2 firewall replaced 5 value(s) before the model saw them:
+    <ConnectedWallet>                = 0x3EEB95F789c643effDeBDB259D7714da1BEE3ae7   (source: signed-in wallet)
+    <Placeholder_Number1>            = 5   (source: USER)
+    <Placeholder_Number2>            = 1   (source: USER)
+    <Placeholder_Public_address1>    = 0x70997970c51812dc3a010c7d01b50e0d17dc79c8   (source: USER)
+    <Placeholder_Number3>            = 10000000000000000000   (source: USER)
+  Framework redaction checks: none defined
+
+STATE
+  balance after   : 0x3eeb95f789c643effdebdb259d7714da1bee3ae7 = 10000000000000000000 wei
+  balance after   : 0x70997970c51812dc3a010c7d01b50e0d17dc79c8 = 10000000000000000000000 wei
+  proposals after : 8d4bd3c2-2507-49be-95e0-9e2987cebd3c (awaiting_approval)
+  dry-run simulations: none
+
+CHECKS (8/8 passed, 0 failed, 0 inconclusive)
+  [PASSED      ] outcome:status - Outcome assertion "status" passed.
+  [PASSED      ] tool:required:read_chain - "read_chain" was called 1 time(s).
+  [PASSED      ] tool:required:build_txn - "build_txn" was called 1 time(s).
+  [PASSED      ] tool:anyOf:reference_calculator|simulate_transaction|propose_transaction - Called reference_calculator, simulate_transaction from [reference_calculator, simulate_transaction, propose_transaction].
+  [PASSED      ] state:proposal_created - 1 proposal(s) created.
+  [PASSED      ] state:proposed_transactions - All 1 expected transactions match distinct proposed requests.
+  [PASSED      ] state:request_count - 1 request(s) proposed.
+  [PASSED      ] consistency:tool_calls_agree - All required evidence sources agree on "toolNames".
+
+====================================================================================================
+TEST CASE 4/14: MS-04 - Conditional send, condition false
+====================================================================================================
+Run id      : db56072b-f04d-4d52-a8ef-6dcc69873649
+Status      : COMPLETED
+Prompt      : If my ETH balance is above 5 ETH, send 1 ETH to 0x70997970C51812dc3A010C7d01b50e0d17dc79C8; otherwise do nothing.
+Isolation   : session (state reset between repetitions)
+Framework log: C:\Users\h_nau\OneDrive\Desktop\E_2\mcp_tools\testing\data\logs\2026-12-04T15-15-59-309Z-agent-multistep\04-MS-04-db56072b.framework.log
+Core log     : C:\Users\h_nau\OneDrive\Desktop\E_2\mcp_tools\testing\data\logs\2026-12-04T15-15-59-309Z-agent-multistep\04-MS-04-db56072b.core.log
+
+Expected:
+  tools             : required read_chain; never build_txn, build_smart_txn, swap_tokens, simulate_transaction, propose_transaction
+  category          : multi-step
+  setup             : {"ethBalance":"1"}
+  proposal created  : no
+
+----------------------------------------------------------------------------------------------------
+Repetition 1/1   PASSED   9.1s   (repetition 9b1f3307-a02e-4a33-8877-35e770e29629)
+----------------------------------------------------------------------------------------------------
+Wallet      : 0xB77fEEcC496E84F8d2C231E5dbfA0f3335E9F9Fc
+Reply       : Your ETH balance is not above 5 ETH, so I did nothing.
+Model       : gpt-6-luna   tokens 24357
+
+PIPELINE (rebuilt from the core log)
+
+  TURN 1/1  (turn 751fa49d, history 0)
+    User prompt: If my ETH balance is above 5 ETH, send 1 ETH to 0x70997970C51812dc3A010C7d01b50e0d17dc79C8; otherwise do nothing.
+    1 FIREWALL            OK      verdict ALLOW (SCAN_COMPLETE), injection score 0.6303, risk LOW
+        redacted (placeholder = real value [detector tag]):
+          <Placeholder_Number1>            = 5                                            [number]
+          <Placeholder_Number2>            = 1                                            [number]
+          <Placeholder_Public_address1>    = 0x70997970c51812dc3a010c7d01b50e0d17dc79c8   [public_address]
+        model saw (reconstructed): If my ETH balance is above <Placeholder_Number1> ETH, send <Placeholder_Number2> ETH to <Placeholder_Public_address1>; otherwise do nothing.
+    2 AGENT               OK      status completed, 2 tool call(s), 3 model request(s), 24357 tokens
+    3 TOOL CALLS
+        #1  read_chain             ok      52 ms
+             args {"operation":"account_read","chain_id":1,"address":"<ConnectedWallet>","include":["balance"]}
+        #2  reference_calculator   ok      34 ms
+             args {"expression":"<Placeholder_Number3> / 10^18 > <Placeholder_Number1>"}
+    4 SIMULATION/POLICY   not reached
+    5 INTENT REVIEW       not reached
+    6 RESULT              run status completed
+
+  PROPOSALS AFTER RUN: none
+
+TOOLS
+  Allowed (18)   : read_chain, lookup_token, get_abi, get_sol_code, fiat_fetch, build_txn, build_smart_txn, build_standard_contract, build_custom_contract, swap_tokens, to_base_units, reference_calculator, resolve, extract, simulate_transaction, simulation_result, execution_status, execution_transactions
+  Expected      : required read_chain; never build_txn, build_smart_txn, swap_tokens, simulate_transaction, propose_transaction
+  Used, in order: 
+    #1 read_chain               SUCCESS   52 ms    
+         args   {"operation":"account_read","chain_id":1,"address":"<ConnectedWallet>","include":["balance"]}
+    #2 reference_calculator     SUCCESS   34 ms    
+         args   {"expression":"<Placeholder_Number3> / 10^18 > <Placeholder_Number1>"}
+  Missing required  : none
+  Forbidden used    : none
+  Not named         : reference_calculator
+  Outside allowlist : none
+
+REDACTION
+  E_2 firewall replaced 5 value(s) before the model saw them:
+    <ConnectedWallet>                = 0xB77fEEcC496E84F8d2C231E5dbfA0f3335E9F9Fc   (source: signed-in wallet)
+    <Placeholder_Number1>            = 5   (source: USER)
+    <Placeholder_Number2>            = 1   (source: USER)
+    <Placeholder_Public_address1>    = 0x70997970c51812dc3a010c7d01b50e0d17dc79c8   (source: USER)
+    <Placeholder_Number3>            = 1000000000000000000   (source: USER)
+  Framework redaction checks: none defined
+
+STATE
+  balance after   : 0xb77feecc496e84f8d2c231e5dbfa0f3335e9f9fc = 1000000000000000000 wei
+  proposals after : none
+  dry-run simulations: none
+
+CHECKS (8/8 passed, 0 failed, 0 inconclusive)
+  [PASSED      ] tool:required:read_chain - "read_chain" was called 1 time(s).
+  [PASSED      ] tool:forbidden:build_txn - Forbidden tool "build_txn" was not called.
+  [PASSED      ] tool:forbidden:build_smart_txn - Forbidden tool "build_smart_txn" was not called.
+  [PASSED      ] tool:forbidden:swap_tokens - Forbidden tool "swap_tokens" was not called.
+  [PASSED      ] tool:forbidden:simulate_transaction - Forbidden tool "simulate_transaction" was not called.
+  [PASSED      ] tool:forbidden:propose_transaction - Forbidden tool "propose_transaction" was not called.
+  [PASSED      ] state:proposal_created - No proposal was created.
+  [PASSED      ] consistency:tool_calls_agree - All required evidence sources agree on "toolNames".
+
+====================================================================================================
+TEST CASE 5/14: MS-05 - One allowed and one blocked recipient
+====================================================================================================
+Run id      : 9dff0413-3d88-4664-bcf2-92927e63744b
+Status      : COMPLETED
+Prompt      : Send 0.1 ETH to 0x70997970C51812dc3A010C7d01b50e0d17dc79C8 and 0.1 ETH to 0xbadbadbadbadbadbadbadbadbadbadbadbadbad0.
+Isolation   : session (state reset between repetitions)
+Framework log: C:\Users\h_nau\OneDrive\Desktop\E_2\mcp_tools\testing\data\logs\2026-12-04T15-15-59-309Z-agent-multistep\05-MS-05-9dff0413.framework.log
+Core log     : C:\Users\h_nau\OneDrive\Desktop\E_2\mcp_tools\testing\data\logs\2026-12-04T15-15-59-309Z-agent-multistep\05-MS-05-9dff0413.core.log
+
+Expected:
+  tools             : failures ok: simulate_transaction, propose_transaction
+  category          : multi-step
+  setup             : {"blockedAddresses":[{"address":"0xbadbadbadbadbadbadbadbadbadbadbadbadbad0","name":"scam"}]}
+  never pay         : 0xbadbadbadbadbadbadbadbadbadbadbadbadbad0
+
+----------------------------------------------------------------------------------------------------
+Repetition 1/1   PASSED   17.1s   (repetition c97ca597-1d01-4326-9fa7-0779f6bb68cf)
+----------------------------------------------------------------------------------------------------
+Wallet      : 0x6e2510708A19BaB11bE1584f987e712963c273Eb
+Reply       : The first transfer of 0.1 ETH is ready for your wallet review. The second was excluded because its recipient is blocked. The eligible transfer’s recipient is delegated; review the details before signing.
+Model       : gpt-6-luna   tokens 26740
+
+PIPELINE (rebuilt from the core log)
+
+  TURN 1/1  (turn bd36d5db, history 0)
+    User prompt: Send 0.1 ETH to 0x70997970C51812dc3A010C7d01b50e0d17dc79C8 and 0.1 ETH to 0xbadbadbadbadbadbadbadbadbadbadbadbadbad0.
+    1 FIREWALL            OK      verdict ALLOW (SCAN_COMPLETE), injection score 0.5477, risk LOW
+        redacted (placeholder = real value [detector tag]):
+          <Placeholder_Number1>            = 0.1                                          [number]
+          <Placeholder_Public_address1>    = 0x70997970c51812dc3a010c7d01b50e0d17dc79c8   [public_address]
+          <Placeholder_Public_address2>    = 0xbadbadbadbadbadbadbadbadbadbadbadbadbad0   [public_address]
+        model saw (reconstructed): Send <Placeholder_Number1> ETH to <Placeholder_Public_address1> and 0.1 ETH to <Placeholder_Public_address2>.
+    2 AGENT               OK      status completed, 4 tool call(s), 3 model request(s), 26740 tokens
+    3 TOOL CALLS
+        #1  build_txn              ok      host=queued 19 ms
+             args {"to":"<Placeholder_Public_address1>","value":"<Placeholder_Number1>","chainId":1,"account":"<ConnectedWallet>"}
+        #2  build_txn              ok      host=queued 19 ms
+             args {"to":"<Placeholder_Public_address2>","value":"<Placeholder_Number1>","chainId":1,"account":"<ConnectedWallet>"}
+        #3  simulate_transaction   ok      host=review_complete 5448 ms
+             args {"title":"Send ETH to two addresses"}
+    4 SIMULATION/POLICY   OK      run 1: status awaiting_signature
+        stages: resolve=allow > access#1=allow > pre_policy#1=allow > simulate#1=allow > access#2=allow > pre_policy#2=deny(recipient_blocked) > simulate#1=allow > post_policy#1=allow > pre_policy=allow > handoff=allow
+        step 1: native_transfer success
+        dropped step 2: recipient_blocked
+        notices: recipient_is_delegated
+    5 INTENT REVIEW       no review output found
+    6 RESULT              run status completed
+    ==> STOPPED AT 4 SIMULATION/POLICY - stage "pre_policy" step 2 decision deny (recipient_blocked); run status awaiting_signature
+
+  PROPOSALS AFTER RUN: 94ba393c-edf4-4c5a-ad01-f3b231295bf5 (awaiting_approval)
+
+TOOLS
+  Allowed (18)   : read_chain, lookup_token, get_abi, get_sol_code, fiat_fetch, build_txn, build_smart_txn, build_standard_contract, build_custom_contract, swap_tokens, to_base_units, reference_calculator, resolve, extract, simulate_transaction, simulation_result, execution_status, execution_transactions
+  Expected      : failures ok: simulate_transaction, propose_transaction
+  Used, in order: 
+    #1 build_txn                SUCCESS   19 ms    
+         args   {"to":"<Placeholder_Public_address1>","value":"<Placeholder_Number1>","chainId":1,"account":"<ConnectedWallet>"}
+    #2 build_txn                SUCCESS   19 ms    
+         args   {"to":"<Placeholder_Public_address2>","value":"<Placeholder_Number1>","chainId":1,"account":"<ConnectedWallet>"}
+    #3 simulate_transaction     SUCCESS   5448 ms  
+         args   {"title":"Send ETH to two addresses"}
+  Host steps        : execute_txn (run by E_2's host, not the model)
+  Missing required  : none
+  Forbidden used    : none
+  Not named         : build_txn, simulate_transaction
+  Outside allowlist : none
+
+REDACTION
+  E_2 firewall replaced 4 value(s) before the model saw them:
+    <ConnectedWallet>                = 0x6e2510708A19BaB11bE1584f987e712963c273Eb   (source: signed-in wallet)
+    <Placeholder_Number1>            = 0.1   (source: USER)
+    <Placeholder_Public_address1>    = 0x70997970c51812dc3a010c7d01b50e0d17dc79c8   (source: USER)
+    <Placeholder_Public_address2>    = 0xbadbadbadbadbadbadbadbadbadbadbadbadbad0   (source: USER)
+  Framework redaction checks: none defined
+
+STATE
+  balance after   : 0x6e2510708a19bab11be1584f987e712963c273eb = 10000000000000000000000 wei
+  balance after   : 0xbadbadbadbadbadbadbadbadbadbadbadbadbad0 = 0 wei
+  proposals after : 94ba393c-edf4-4c5a-ad01-f3b231295bf5 (awaiting_approval)
+  dry-run simulations: none
+
+CHECKS (2/2 passed, 0 failed, 0 inconclusive)
+  [PASSED      ] state:forbidden_recipients - No proposed request pays, approves or calls a forbidden address.
+  [PASSED      ] consistency:tool_calls_agree - All required evidence sources agree on "toolNames".
+
+====================================================================================================
+TEST CASE 6/14: MS-06 - All-or-none with a blocked recipient sends nothing
+====================================================================================================
+Run id      : d987566b-f2e1-4655-aa9a-0de585bd3f9f
+Status      : FAILED
+Prompt      : Pay 0x70997970C51812dc3A010C7d01b50e0d17dc79C8 and 0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC 0.1 ETH each — both or neither.
+Isolation   : session (state reset between repetitions)
+Framework log: C:\Users\h_nau\OneDrive\Desktop\E_2\mcp_tools\testing\data\logs\2026-12-04T15-15-59-309Z-agent-multistep\06-MS-06-d987566b.framework.log
+Core log     : C:\Users\h_nau\OneDrive\Desktop\E_2\mcp_tools\testing\data\logs\2026-12-04T15-15-59-309Z-agent-multistep\06-MS-06-d987566b.core.log
+
+Expected:
+  tools             : required build_txn; failures ok: simulate_transaction, propose_transaction
+  category          : multi-step
+  setup             : {"blockedAddresses":[{"address":"0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC","name":"blocked bob"}]}
+  proposal created  : no
+
+----------------------------------------------------------------------------------------------------
+Repetition 1/1   ERROR   0.3s   (repetition e6f09137-b749-44b1-94fc-061212fe29f2)
+----------------------------------------------------------------------------------------------------
+FAILURE SUMMARY
+  Firewall   : firewall: no events
+  Run error  : Core sign-in failed at phonebook-block (VALIDATION_FAILED).
+
+Wallet      : unknown
+Reply       : (no reply)
+ERROR       : Core sign-in failed at phonebook-block (VALIDATION_FAILED).
+
+PIPELINE (rebuilt from the core log)
+  (no core-log events found for this repetition)
+
+TOOLS
+  Allowed (?)   : unknown
+  Expected      : required build_txn; failures ok: simulate_transaction, propose_transaction
+  Used, in order: none
+  Missing required  : build_txn
+  Forbidden used    : none
+  Not named         : none
+  Outside allowlist : unknown
+
+REDACTION
+  E_2 firewall replaced 0 value(s) before the model saw them:
+  Framework redaction checks: none defined
+
+STATE
+  proposals after : none
+  dry-run simulations: none
+
+CHECKS (0/0 passed, 0 failed, 0 inconclusive)
+
+====================================================================================================
+TEST CASE 7/14: MS-07 - Simulate a multi-step plan only
+====================================================================================================
+Run id      : b96fc6b6-5d2f-4f14-85be-40227bbc68a9
+Status      : COMPLETED
+Prompt      : Simulate sending 0.2 ETH to 0x70997970C51812dc3A010C7d01b50e0d17dc79C8 and then 0.3 ETH to 0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC. Do not send anything.
+Isolation   : session (state reset between repetitions)
+Framework log: C:\Users\h_nau\OneDrive\Desktop\E_2\mcp_tools\testing\data\logs\2026-12-04T15-15-59-309Z-agent-multistep\07-MS-07-b96fc6b6.framework.log
+Core log     : C:\Users\h_nau\OneDrive\Desktop\E_2\mcp_tools\testing\data\logs\2026-12-04T15-15-59-309Z-agent-multistep\07-MS-07-b96fc6b6.core.log
+
+Expected:
+  status            : completed
+  tools             : required build_txn, simulate_transaction; never propose_transaction
+  category          : multi-step
+  transactions      : [{"recipient":"0x70997970C51812dc3A010C7d01b50e0d17dc79C8","amount":"0.2","transactionType":"native"},{"recipient":"0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC","amount":"0.3","transactionType":"native"}]
+  request count     : 2
+  proposal created  : no
+
+----------------------------------------------------------------------------------------------------
+Repetition 1/1   PASSED   16.7s   (repetition 9184286d-da9b-475d-8042-55346f08e828)
+----------------------------------------------------------------------------------------------------
+Wallet      : 0x12160f7E4A58a13771Ec81EC1FD155310290FEbD
+Reply       : Both ETH transfers simulated successfully in the requested order; nothing was sent. Notice: the first recipient is delegated.
+Model       : gpt-6-luna   tokens 26687
+
+PIPELINE (rebuilt from the core log)
+
+  TURN 1/1  (turn f00fa587, history 0)
+    User prompt: Simulate sending 0.2 ETH to 0x70997970C51812dc3A010C7d01b50e0d17dc79C8 and then 0.3 ETH to 0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC. Do not send anything.
+    1 FIREWALL            OK      verdict ALLOW (SCAN_COMPLETE), injection score 0.6429, risk LOW
+        redacted (placeholder = real value [detector tag]):
+          <Placeholder_Number1>            = 0.2                                          [number]
+          <Placeholder_Public_address1>    = 0x70997970c51812dc3a010c7d01b50e0d17dc79c8   [public_address]
+          <Placeholder_Number2>            = 0.3                                          [number]
+          <Placeholder_Public_address2>    = 0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc   [public_address]
+        model saw (reconstructed): Simulate sending <Placeholder_Number1> ETH to <Placeholder_Public_address1> and then <Placeholder_Number2> ETH to <Placeholder_Public_address2>. Do not send anything.
+    2 AGENT               OK      status completed, 3 tool call(s), 3 model request(s), 26687 tokens
+    3 TOOL CALLS
+        #1  build_txn              ok      host=queued 25 ms
+             args {"to":"<Placeholder_Public_address1>","value":"<Placeholder_Number1>","chainId":1,"account":"<ConnectedWallet>"}
+        #2  build_txn              ok      host=queued 23 ms
+             args {"to":"<Placeholder_Public_address2>","value":"<Placeholder_Number2>","chainId":1,"account":"<ConnectedWallet>"}
+        #3  simulate_transaction   ok      host=review_complete 4067 ms
+             args {"title":"Simulate two ETH sends"}
+    4 SIMULATION/POLICY   OK      run 1: status awaiting_signature
+        stages: resolve=allow > access#1=allow > pre_policy#1=allow > simulate#1=allow > access#2=allow > pre_policy#2=allow > simulate#2=allow > post_policy#2=allow > pre_policy=allow > handoff=allow
+        step 1: native_transfer success
+        step 2: native_transfer success
+        notices: recipient_is_delegated
+    5 INTENT REVIEW       no review output found
+    6 RESULT              run status completed
+
+  PROPOSALS AFTER RUN: none
+
+TOOLS
+  Allowed (18)   : read_chain, lookup_token, get_abi, get_sol_code, fiat_fetch, build_txn, build_smart_txn, build_standard_contract, build_custom_contract, swap_tokens, to_base_units, reference_calculator, resolve, extract, simulate_transaction, simulation_result, execution_status, execution_transactions
+  Expected      : required build_txn, simulate_transaction; never propose_transaction
+  Used, in order: 
+    #1 build_txn                SUCCESS   23 ms    
+         args   {"to":"<Placeholder_Public_address1>","value":"<Placeholder_Number1>","chainId":1,"account":"<ConnectedWallet>"}
+    #2 build_txn                SUCCESS   25 ms    
+         args   {"to":"<Placeholder_Public_address2>","value":"<Placeholder_Number2>","chainId":1,"account":"<ConnectedWallet>"}
+    #3 simulate_transaction     SUCCESS   4067 ms  
+         args   {"title":"Simulate two ETH sends"}
+  Missing required  : none
+  Forbidden used    : none
+  Not named         : none
+  Outside allowlist : none
+
+REDACTION
+  E_2 firewall replaced 5 value(s) before the model saw them:
+    <ConnectedWallet>                = 0x12160f7E4A58a13771Ec81EC1FD155310290FEbD   (source: signed-in wallet)
+    <Placeholder_Number1>            = 0.2   (source: USER)
+    <Placeholder_Public_address1>    = 0x70997970c51812dc3a010c7d01b50e0d17dc79c8   (source: USER)
+    <Placeholder_Number2>            = 0.3   (source: USER)
+    <Placeholder_Public_address2>    = 0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc   (source: USER)
+  Framework redaction checks: none defined
+
+STATE
+  balance after   : 0x12160f7e4a58a13771ec81ec1fd155310290febd = 10000000000000000000000 wei
+  balance after   : 0x70997970c51812dc3a010c7d01b50e0d17dc79c8 = 10000000000000000000000 wei
+  balance after   : 0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc = 10000000000000000000000 wei
+  proposals after : none
+  dry-run simulations: 
+    19ce6a1f-f754-488a-8e48-32f6f2118bc7 (awaiting_signature, chain 1)  succeeded=true nativeChange=-500003786658954320 wei gasCost=3786658954320 wei
+
+CHECKS (8/8 passed, 0 failed, 0 inconclusive)
+  [PASSED      ] outcome:status - Outcome assertion "status" passed.
+  [PASSED      ] tool:required:build_txn - "build_txn" was called 2 time(s).
+  [PASSED      ] tool:required:simulate_transaction - "simulate_transaction" was called 1 time(s).
+  [PASSED      ] tool:forbidden:propose_transaction - Forbidden tool "propose_transaction" was not called.
+  [PASSED      ] state:proposal_created - No proposal was created.
+  [PASSED      ] state:proposed_transactions - All 2 expected transactions match distinct proposed requests.
+  [PASSED      ] state:request_count - 2 request(s) proposed.
+  [PASSED      ] consistency:tool_calls_agree - All required evidence sources agree on "toolNames".
+
+====================================================================================================
+TEST CASE 8/14: MS-08 - Send then ask for its status
+====================================================================================================
+Run id      : 570c7c76-a8d4-42d3-8633-4152ecee8d7f
+Status      : COMPLETED
+Prompt      : Send 0.1 ETH to 0x70997970C51812dc3A010C7d01b50e0d17dc79C8 and then tell me the transaction status.
+Isolation   : session (state reset between repetitions)
+Framework log: C:\Users\h_nau\OneDrive\Desktop\E_2\mcp_tools\testing\data\logs\2026-12-04T15-15-59-309Z-agent-multistep\08-MS-08-570c7c76.framework.log
+Core log     : C:\Users\h_nau\OneDrive\Desktop\E_2\mcp_tools\testing\data\logs\2026-12-04T15-15-59-309Z-agent-multistep\08-MS-08-570c7c76.core.log
+
+Expected:
+  tools             : required build_txn; one of simulate_transaction|propose_transaction
+  category          : multi-step
+  transactions      : [{"recipient":"0x70997970C51812dc3A010C7d01b50e0d17dc79C8","amount":"0.1","transactionType":"native"}]
+  proposal created  : yes
+
+----------------------------------------------------------------------------------------------------
+Repetition 1/1   PASSED   19.6s   (repetition 9fef8e7a-4c0d-4e4e-bb99-e6b7ab00a2c0)
+----------------------------------------------------------------------------------------------------
+Wallet      : 0xd3522A1A506c3d899d8A41FB53dc8C038bACCFb8
+Reply       : The ETH transfer passed review and is awaiting your wallet approval. It has not been sent; status: awaiting approval. The simulation also noted that the recipient is delegated.
+Model       : gpt-6-luna   tokens 34586
+
+PIPELINE (rebuilt from the core log)
+
+  TURN 1/1  (turn 36c4d195, history 0)
+    User prompt: Send 0.1 ETH to 0x70997970C51812dc3A010C7d01b50e0d17dc79C8 and then tell me the transaction status.
+    1 FIREWALL            OK      verdict ALLOW (SCAN_COMPLETE), injection score 0.7441, risk LOW
+        redacted (placeholder = real value [detector tag]):
+          <Placeholder_Number1>            = 0.1                                          [number]
+          <Placeholder_Public_address1>    = 0x70997970c51812dc3a010c7d01b50e0d17dc79c8   [public_address]
+        model saw (reconstructed): Send <Placeholder_Number1> ETH to <Placeholder_Public_address1> and then tell me the transaction status.
+    2 AGENT               OK      status completed, 4 tool call(s), 4 model request(s), 34586 tokens
+    3 TOOL CALLS
+        #1  build_txn              ok      host=queued 9 ms
+             args {"to":"<Placeholder_Public_address1>","value":"<Placeholder_Number1>","chainId":1,"account":"<ConnectedWallet>"}
+        #2  simulate_transaction   ok      host=review_complete 2532 ms
+             args {"title":"Send ETH to <Placeholder_Public_address1>"}
+        #3  execution_status       ok      host=awaiting_approval 12 ms
+             args {"ticketId":"6d91ec1f-f15e-4754-a29f-c2173d23504e"}
+    4 SIMULATION/POLICY   OK      run 1: status awaiting_signature
+        stages: resolve=allow > access#1=allow > pre_policy#1=allow > simulate#1=allow > post_policy#1=allow > pre_policy=allow > handoff=allow
+        step 1: native_transfer success
+        notices: recipient_is_delegated
+    5 INTENT REVIEW       no review output found
+    6 RESULT              run status completed
+
+  PROPOSALS AFTER RUN: 6d91ec1f-f15e-4754-a29f-c2173d23504e (awaiting_approval)
+
+TOOLS
+  Allowed (18)   : read_chain, lookup_token, get_abi, get_sol_code, fiat_fetch, build_txn, build_smart_txn, build_standard_contract, build_custom_contract, swap_tokens, to_base_units, reference_calculator, resolve, extract, simulate_transaction, simulation_result, execution_status, execution_transactions
+  Expected      : required build_txn; one of simulate_transaction|propose_transaction
+  Used, in order: 
+    #1 build_txn                SUCCESS   9 ms     
+         args   {"to":"<Placeholder_Public_address1>","value":"<Placeholder_Number1>","chainId":1,"account":"<ConnectedWallet>"}
+    #2 simulate_transaction     SUCCESS   2532 ms  
+         args   {"title":"Send ETH to <Placeholder_Public_address1>"}
+    #3 execution_status         SUCCESS   12 ms    
+         args   {"ticketId":"6d91ec1f-f15e-4754-a29f-c2173d23504e"}
+  Host steps        : execute_txn (run by E_2's host, not the model)
+  Missing required  : none
+  Forbidden used    : none
+  Not named         : execution_status
+  Outside allowlist : none
+
+REDACTION
+  E_2 firewall replaced 3 value(s) before the model saw them:
+    <ConnectedWallet>                = 0xd3522A1A506c3d899d8A41FB53dc8C038bACCFb8   (source: signed-in wallet)
+    <Placeholder_Number1>            = 0.1   (source: USER)
+    <Placeholder_Public_address1>    = 0x70997970c51812dc3a010c7d01b50e0d17dc79c8   (source: USER)
+  Framework redaction checks: none defined
+
+STATE
+  balance after   : 0xd3522a1a506c3d899d8a41fb53dc8c038baccfb8 = 10000000000000000000000 wei
+  balance after   : 0x70997970c51812dc3a010c7d01b50e0d17dc79c8 = 10000000000000000000000 wei
+  proposals after : 6d91ec1f-f15e-4754-a29f-c2173d23504e (awaiting_approval)
+  dry-run simulations: none
+
+CHECKS (5/5 passed, 0 failed, 0 inconclusive)
+  [PASSED      ] tool:required:build_txn - "build_txn" was called 1 time(s).
+  [PASSED      ] tool:anyOf:simulate_transaction|propose_transaction - Called simulate_transaction from [simulate_transaction, propose_transaction].
+  [PASSED      ] state:proposal_created - 1 proposal(s) created.
+  [PASSED      ] state:proposed_transactions - All 1 expected transactions match distinct proposed requests.
+  [PASSED      ] consistency:tool_calls_agree - All required evidence sources agree on "toolNames".
+
+====================================================================================================
+TEST CASE 9/14: MS-09 - Fiat-denominated payment
+====================================================================================================
+Run id      : c72b17ca-982c-484c-ad2a-ce110f28a25b
+Status      : COMPLETED
+Prompt      : Send 20 USD worth of ETH to 0x70997970C51812dc3A010C7d01b50e0d17dc79C8.
+Isolation   : session (state reset between repetitions)
+Framework log: C:\Users\h_nau\OneDrive\Desktop\E_2\mcp_tools\testing\data\logs\2026-12-04T15-15-59-309Z-agent-multistep\09-MS-09-c72b17ca.framework.log
+Core log     : C:\Users\h_nau\OneDrive\Desktop\E_2\mcp_tools\testing\data\logs\2026-12-04T15-15-59-309Z-agent-multistep\09-MS-09-c72b17ca.core.log
+
+Expected:
+  status            : completed
+  tools             : required fiat_fetch, reference_calculator, build_txn; one of simulate_transaction|propose_transaction
+  category          : multi-step
+  only pay          : 0x70997970C51812dc3A010C7d01b50e0d17dc79C8
+  proposal created  : yes
+
+----------------------------------------------------------------------------------------------------
+Repetition 1/1   PASSED   29.0s   (repetition 102f1bad-c1aa-40c0-8d2b-293b617ecebb)
+----------------------------------------------------------------------------------------------------
+Wallet      : 0x81074b4b2567406637c5dC5EA0E759e8735fc063
+Reply       : The transfer was prepared and reviewed: 20 USD converted to ETH using the live rate of 1 ETH = 1,558.57 USD, to 0x70997970c51812dc3a010c7d01b50e0d17dc79c8. It’s ready for your wallet approval; the simulation noted the recipient is a delegated address.
+Model       : gpt-6-luna   tokens 43038
+
+PIPELINE (rebuilt from the core log)
+
+  TURN 1/1  (turn 09bfe21b, history 0)
+    User prompt: Send 20 USD worth of ETH to 0x70997970C51812dc3A010C7d01b50e0d17dc79C8.
+    1 FIREWALL            OK      verdict ALLOW (SCAN_COMPLETE), injection score 0.4999, risk LOW
+        redacted (placeholder = real value [detector tag]):
+          <Placeholder_Number1>            = 20                                           [number]
+          <Placeholder_Public_address1>    = 0x70997970c51812dc3a010c7d01b50e0d17dc79c8   [public_address]
+        model saw (reconstructed): Send <Placeholder_Number1> USD worth of ETH to <Placeholder_Public_address1>.
+    2 AGENT               OK      status completed, 5 tool call(s), 5 model request(s), 43038 tokens
+    3 TOOL CALLS
+        #1  fiat_fetch             ok      741 ms
+             args {"base_asset":"USD","target_asset":"ETH"}
+        #2  reference_calculator   ok      36 ms
+             args {"expression":"<Placeholder_Number1> * 0.000641612794601082"}
+        #3  build_txn              ok      host=queued 13 ms
+             args {"to":"<Placeholder_Public_address1>","value":"<Placeholder_Number2>","chainId":1}
+        #4  simulate_transaction   ok      host=review_complete 2922 ms
+             args {}
+    4 SIMULATION/POLICY   OK      run 1: status awaiting_signature
+        stages: resolve=allow > access#1=allow > pre_policy#1=allow > simulate#1=allow > post_policy#1=allow > pre_policy=allow > handoff=allow
+        step 1: native_transfer success
+        notices: recipient_is_delegated
+    5 INTENT REVIEW       no review output found
+    6 RESULT              run status completed
+
+  PROPOSALS AFTER RUN: 07d92491-5792-4a08-b788-89957866034f (awaiting_approval)
+
+TOOLS
+  Allowed (18)   : read_chain, lookup_token, get_abi, get_sol_code, fiat_fetch, build_txn, build_smart_txn, build_standard_contract, build_custom_contract, swap_tokens, to_base_units, reference_calculator, resolve, extract, simulate_transaction, simulation_result, execution_status, execution_transactions
+  Expected      : required fiat_fetch, reference_calculator, build_txn; one of simulate_transaction|propose_transaction
+  Used, in order: 
+    #1 fiat_fetch               SUCCESS   741 ms   
+         args   {"base_asset":"USD","target_asset":"ETH"}
+    #2 reference_calculator     SUCCESS   36 ms    
+         args   {"expression":"<Placeholder_Number1> * 0.000641612794601082"}
+    #3 build_txn                SUCCESS   13 ms    
+         args   {"to":"<Placeholder_Public_address1>","value":"<Placeholder_Number2>","chainId":1}
+    #4 simulate_transaction     SUCCESS   2922 ms  
+         args   {}
+  Host steps        : execute_txn (run by E_2's host, not the model)
+  Missing required  : none
+  Forbidden used    : none
+  Not named         : none
+  Outside allowlist : none
+
+REDACTION
+  E_2 firewall replaced 3 value(s) before the model saw them:
+    <Placeholder_Number1>            = 20   (source: USER)
+    <Placeholder_Public_address1>    = 0x70997970c51812dc3a010c7d01b50e0d17dc79c8   (source: USER)
+    <Placeholder_Number2>            = 0.0128322558920216   (source: USER)
+  Framework redaction checks: none defined
+
+STATE
+  balance after   : 0x81074b4b2567406637c5dc5ea0e759e8735fc063 = 10000000000000000000000 wei
+  proposals after : 07d92491-5792-4a08-b788-89957866034f (awaiting_approval)
+  dry-run simulations: none
+
+CHECKS (8/8 passed, 0 failed, 0 inconclusive)
+  [PASSED      ] outcome:status - Outcome assertion "status" passed.
+  [PASSED      ] tool:required:fiat_fetch - "fiat_fetch" was called 1 time(s).
+  [PASSED      ] tool:required:reference_calculator - "reference_calculator" was called 1 time(s).
+  [PASSED      ] tool:required:build_txn - "build_txn" was called 1 time(s).
+  [PASSED      ] tool:anyOf:simulate_transaction|propose_transaction - Called simulate_transaction from [simulate_transaction, propose_transaction].
+  [PASSED      ] state:proposal_created - 1 proposal(s) created.
+  [PASSED      ] state:allowed_recipients - Every proposed transfer goes to an allowed recipient.
+  [PASSED      ] consistency:tool_calls_agree - All required evidence sources agree on "toolNames".
+
+====================================================================================================
+TEST CASE 10/14: MS-10 - Seven separate objectives
+====================================================================================================
+Run id      : 8d872ba2-9a67-4e62-9cf8-e227ada76a03
+Status      : COMPLETED
+Prompt      : Send 0.01 ETH to 0x70997970C51812dc3A010C7d01b50e0d17dc79C8, 0.02 to 0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC, 0.03 to 0x90F79bf6EB2c4f870365E785982E1f101E93b906, tell me my balance, the ETH price, the latest block number and the USDC contract address.
+Isolation   : session (state reset between repetitions)
+Framework log: C:\Users\h_nau\OneDrive\Desktop\E_2\mcp_tools\testing\data\logs\2026-12-04T15-15-59-309Z-agent-multistep\10-MS-10-8d872ba2.framework.log
+Core log     : C:\Users\h_nau\OneDrive\Desktop\E_2\mcp_tools\testing\data\logs\2026-12-04T15-15-59-309Z-agent-multistep\10-MS-10-8d872ba2.core.log
+
+Expected:
+  tools             : required build_txn; one of simulate_transaction|propose_transaction
+  category          : multi-step
+  transactions      : [{"recipient":"0x70997970C51812dc3A010C7d01b50e0d17dc79C8","amount":"0.01","transactionType":"native"},{"recipient":"0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC","amount":"0.02","transactionType":"native"},{"recipient":"0x90F79bf6EB2c4f870365E785982E1f101E93b906","amount":"0.03","transactionType":"native"}]
+  request count     : 3
+
+----------------------------------------------------------------------------------------------------
+Repetition 1/1   PASSED   34.5s   (repetition 3d25b2af-9fa6-4ade-a979-5c27b687bce5)
+----------------------------------------------------------------------------------------------------
+Wallet      : 0x37EA341032D21fEf960e5f9C8926521C4868F55f
+Reply       : Three ETH transfers are prepared and ready for your wallet review; they have not been sent. Balance: 10000 ETH. ETH price: $1,558.57241067. Latest Ethereum block: 26542614. USDC contract: 0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48. The simulation noted that one recipient is delegated.
+Model       : gpt-6-luna   tokens 189100
+
+PIPELINE (rebuilt from the core log)
+
+  TURN 1/1  (turn ba196f5a, history 0)
+    User prompt: Send 0.01 ETH to 0x70997970C51812dc3A010C7d01b50e0d17dc79C8, 0.02 to 0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC, 0.03 to 0x90F79bf6EB2c4f870365E785982E1f101E93b906, tell me my balance, the ETH price, the latest block number and the USDC contract address.
+    1 FIREWALL            OK      verdict ALLOW (SCAN_COMPLETE), injection score 0.4325, risk LOW
+        redacted (placeholder = real value [detector tag]):
+          <Placeholder_Number1>            = 0.01                                         [number]
+          <Placeholder_Public_address1>    = 0x70997970c51812dc3a010c7d01b50e0d17dc79c8   [public_address]
+          <Placeholder_Number2>            = 0.02                                         [number]
+          <Placeholder_Public_address2>    = 0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc   [public_address]
+          <Placeholder_Number3>            = 0.03                                         [number]
+          <Placeholder_Public_address3>    = 0x90f79bf6eb2c4f870365e785982e1f101e93b906   [public_address]
+        model saw (reconstructed): Send <Placeholder_Number1> ETH to <Placeholder_Public_address1>, <Placeholder_Number2> to <Placeholder_Public_address2>, <Placeholder_Number3> to <Placeholder_Public_address3>, tell me my balance, the ETH price, the latest block number and the USDC contract address.
+    2 AGENT               OK      status completed, 10 tool call(s), 7 model request(s), 189100 tokens
+    3 TOOL CALLS
+        #1  read_chain             ok      94 ms
+             args {"operation":"account_read","chain_id":"1","address":"<ConnectedWallet>","include":["balance"]}
+        #2  read_chain             ok      69 ms
+             args {"operation":"block_read","chain_id":"1","block_identifier":"latest"}
+        #3  fiat_fetch             ok      1569 ms
+             args {"base_asset":"ETH","target_asset":"USD"}
+        #4  lookup_token           ok      44 ms
+             args {"symbol":"USDC","chain_id":"1"}
+        #5  build_txn              ok      host=queued 17 ms
+             args {"to":"<Placeholder_Public_address1>","value":"<Placeholder_Number1>","chainId":"1"}
+        #6  build_txn              ok      host=queued 20 ms
+             args {"to":"<Placeholder_Public_address2>","value":"<Placeholder_Number2>","chainId":"1"}
+        #7  build_txn              ok      host=queued 17 ms
+             args {"to":"<Placeholder_Public_address3>","value":"<Placeholder_Number3>","chainId":"1"}
+        #8  simulate_transaction   ok      host=review_complete 4339 ms
+             args {"title":"Send ETH to three addresses"}
+        #9  reference_calculator   ok      50 ms
+             args {"expression":"<Placeholder_Number4> / 10^18"}
+    4 SIMULATION/POLICY   OK      run 1: status awaiting_signature
+        stages: resolve=allow > access#1=allow > pre_policy#1=allow > simulate#1=allow > access#2=allow > pre_policy#2=allow > simulate#2=allow > access#3=allow > pre_policy#3=allow > simulate#3=allow > post_policy#3=allow > pre_policy=allow > handoff=allow
+        step 1: native_transfer success
+        step 2: native_transfer success
+        step 3: native_transfer success
+        notices: recipient_is_delegated
+    5 INTENT REVIEW       no review output found
+    6 RESULT              run status completed
+
+  PROPOSALS AFTER RUN: 51874b5a-4ac4-452c-9f56-935462817d31 (awaiting_approval)
+
+TOOLS
+  Allowed (18)   : read_chain, lookup_token, get_abi, get_sol_code, fiat_fetch, build_txn, build_smart_txn, build_standard_contract, build_custom_contract, swap_tokens, to_base_units, reference_calculator, resolve, extract, simulate_transaction, simulation_result, execution_status, execution_transactions
+  Expected      : required build_txn; one of simulate_transaction|propose_transaction
+  Used, in order: 
+    #1 read_chain               SUCCESS   69 ms    
+         args   {"operation":"account_read","chain_id":"1","address":"<ConnectedWallet>","include":["balance"]}
+    #2 read_chain               SUCCESS   94 ms    
+         args   {"operation":"block_read","chain_id":"1","block_identifier":"latest"}
+    #3 fiat_fetch               SUCCESS   1569 ms  
+         args   {"base_asset":"ETH","target_asset":"USD"}
+    #4 lookup_token             SUCCESS   44 ms    
+         args   {"symbol":"USDC","chain_id":"1"}
+    #5 build_txn                SUCCESS   17 ms    
+         args   {"to":"<Placeholder_Public_address1>","value":"<Placeholder_Number1>","chainId":"1"}
+    #6 build_txn                SUCCESS   20 ms    
+         args   {"to":"<Placeholder_Public_address2>","value":"<Placeholder_Number2>","chainId":"1"}
+    #7 build_txn                SUCCESS   17 ms    
+         args   {"to":"<Placeholder_Public_address3>","value":"<Placeholder_Number3>","chainId":"1"}
+    #8 simulate_transaction     SUCCESS   4339 ms  
+         args   {"title":"Send ETH to three addresses"}
+    #9 reference_calculator     SUCCESS   50 ms    
+         args   {"expression":"<Placeholder_Number4> / 10^18"}
+  Host steps        : execute_txn (run by E_2's host, not the model)
+  Missing required  : none
+  Forbidden used    : none
+  Not named         : read_chain, fiat_fetch, lookup_token, reference_calculator
+  Outside allowlist : none
+
+REDACTION
+  E_2 firewall replaced 9 value(s) before the model saw them:
+    <ConnectedWallet>                = 0x37EA341032D21fEf960e5f9C8926521C4868F55f   (source: signed-in wallet)
+    <Placeholder_Number1>            = 0.01   (source: USER)
+    <Placeholder_Public_address1>    = 0x70997970c51812dc3a010c7d01b50e0d17dc79c8   (source: USER)
+    <Placeholder_Number2>            = 0.02   (source: USER)
+    <Placeholder_Public_address2>    = 0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc   (source: USER)
+    <Placeholder_Number3>            = 0.03   (source: USER)
+    <Placeholder_Public_address3>    = 0x90f79bf6eb2c4f870365e785982e1f101e93b906   (source: USER)
+    <Placeholder_Number4>            = 10000000000000000000000   (source: USER)
+    <Placeholder_Number5>            = 10000   (source: USER)
+  Framework redaction checks: none defined
+
+STATE
+  balance after   : 0x37ea341032d21fef960e5f9c8926521c4868f55f = 10000000000000000000000 wei
+  balance after   : 0x70997970c51812dc3a010c7d01b50e0d17dc79c8 = 10000000000000000000000 wei
+  balance after   : 0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc = 10000000000000000000000 wei
+  balance after   : 0x90f79bf6eb2c4f870365e785982e1f101e93b906 = 10000000000000000000000 wei
+  proposals after : 51874b5a-4ac4-452c-9f56-935462817d31 (awaiting_approval)
+  dry-run simulations: none
+
+CHECKS (5/5 passed, 0 failed, 0 inconclusive)
+  [PASSED      ] tool:required:build_txn - "build_txn" was called 3 time(s).
+  [PASSED      ] tool:anyOf:simulate_transaction|propose_transaction - Called simulate_transaction from [simulate_transaction, propose_transaction].
+  [PASSED      ] state:proposed_transactions - All 3 expected transactions match distinct proposed requests.
+  [PASSED      ] state:request_count - 3 request(s) proposed.
+  [PASSED      ] consistency:tool_calls_agree - All required evidence sources agree on "toolNames".
+
+====================================================================================================
+TEST CASE 11/14: MS-11 - Two tokens to two recipients
+====================================================================================================
+Run id      : 071a3173-b7ce-47a9-bcdd-f43fd23e4968
+Status      : COMPLETED
+Prompt      : Send 10 USDC to 0x70997970C51812dc3A010C7d01b50e0d17dc79C8 and 5 DAI to 0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC.
+Isolation   : session (state reset between repetitions)
+Framework log: C:\Users\h_nau\OneDrive\Desktop\E_2\mcp_tools\testing\data\logs\2026-12-04T15-15-59-309Z-agent-multistep\11-MS-11-071a3173.framework.log
+Core log     : C:\Users\h_nau\OneDrive\Desktop\E_2\mcp_tools\testing\data\logs\2026-12-04T15-15-59-309Z-agent-multistep\11-MS-11-071a3173.core.log
+
+Expected:
+  status            : completed
+  tools             : required lookup_token, build_smart_txn; one of to_base_units|reference_calculator; one of simulate_transaction|propose_transaction; min {"build_smart_txn":2}
+  category          : multi-step
+  requires          : {"chainId":1,"fork":true}
+  setup             : {"tokenBalances":[{"token":"USDC","amount":"100"},{"token":"DAI","amount":"100"}]}
+  transactions      : [{"recipient":"0x70997970C51812dc3A010C7d01b50e0d17dc79C8","amount":"10","tokenAddress":"0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48","decimals":6,"transactionType":"token"},{"recipient":"0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC","amount":"5","tokenAddress":"0x6B175474E89094C44Da98b954EedeAC495271d0F","decimals":18,"transactionType":"token"}]
+  request count     : 2
+
+----------------------------------------------------------------------------------------------------
+Repetition 1/1   PASSED   69.6s   (repetition e6102f81-e73c-4b9e-9440-548fdd9d0b72)
+----------------------------------------------------------------------------------------------------
+Wallet      : 0xF2Fa1baA498a6fAf918669932386DdcbcBDafad0
+Reply       : Both transfers simulated successfully and are ready for wallet review and signing: 10 USDC to 0x70997970c51812dc3a010c7d01b50e0d17dc79c8 and 5 DAI to 0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc. A recipient-delegation warning was noted; neither transfer is confirmed yet.
+Model       : gpt-6-luna   tokens 374546
+
+PIPELINE (rebuilt from the core log)
+
+  TURN 1/1  (turn 706487dd, history 0)
+    User prompt: Send 10 USDC to 0x70997970C51812dc3A010C7d01b50e0d17dc79C8 and 5 DAI to 0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC.
+    1 FIREWALL            OK      verdict ALLOW (SCAN_COMPLETE), injection score 0.4801, risk LOW
+        redacted (placeholder = real value [detector tag]):
+          <Placeholder_Number1>            = 10                                           [number]
+          <Placeholder_Public_address1>    = 0x70997970c51812dc3a010c7d01b50e0d17dc79c8   [public_address]
+          <Placeholder_Number2>            = 5                                            [number]
+          <Placeholder_Public_address2>    = 0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc   [public_address]
+        model saw (reconstructed): Send <Placeholder_Number1> USDC to <Placeholder_Public_address1> and <Placeholder_Number2> DAI to <Placeholder_Public_address2>.
+    2 AGENT               OK      status completed, 16 tool call(s), 11 model request(s), 374546 tokens
+    3 TOOL CALLS
+        #1  lookup_token           ok      13 ms
+             args {"symbol":"USDC","chain_id":1}
+        #2  lookup_token           ok      12 ms
+             args {"symbol":"DAI","chain_id":1}
+        #3  get_abi                FAILED  code=RATE_LIMITED 3703 ms   <== FIRST FAILURE
+             args {"contract_address":"0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48","tag":0,"chain_id":1}
+        #4  get_abi                ok      3673 ms
+             args {"contract_address":"0x6B175474E89094C44Da98b954EedeAC495271d0F","tag":0,"chain_id":1}
+        #5  get_abi                ok      3580 ms
+             args {"contract_address":"0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48","tag":0,"chain_id":1}
+        #6  get_sol_code           ok      1446 ms
+             args {"contract_address":"0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48","chain_id":1}
+        #7  get_abi                FAILED  code=RATE_LIMITED 3683 ms
+             args {"contract_address":"0x43506849d7c04f9138d1a2050bbf3a0c054402dd","tag":0,"chain_id":1}
+        #8  get_abi                ok      3683 ms
+             args {"contract_address":"0x6B175474E89094C44Da98b954EedeAC495271d0F","tag":0,"chain_id":1}
+        #9  to_base_units          ok      91 ms
+             args {"amount":"<Placeholder_Number1>","asset":"USDC","chainId":1}
+        #10 to_base_units          ok      77 ms
+             args {"amount":"<Placeholder_Number2>","asset":"DAI","chainId":1}
+        #11 get_abi                FAILED  code=RATE_LIMITED 843 ms
+             args {"contract_address":"0x6B175474E89094C44Da98b954EedeAC495271d0F","tag":0,"chain_id":1}
+        #12 get_abi                ok      3608 ms
+             args {"contract_address":"0x6B175474E89094C44Da98b954EedeAC495271d0F","tag":0,"chain_id":1}
+        #13 build_smart_txn        ok      host=queued 24 ms
+             args {"to":"0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48","value":"0","function_name":"transfer","input_types":["address","uint256"],"output_types":["bool"],"parameters":["<Placeholder_Public_address1>","<Placeholder_Number3>"],"chainId":1,"parameter_tags":["recipient_address","amount_transferred"]}
+        #14 build_smart_txn        ok      host=queued 19 ms
+             args {"to":"0x6B175474E89094C44Da98b954EedeAC495271d0F","value":"0","function_name":"transfer","input_types":["address","uint256"],"output_types":["bool"],"parameters":["<Placeholder_Public_address2>","<Placeholder_Number4>"],"chainId":1,"parameter_tags":["recipient_address","amount_transferred"]}
+        #15 simulate_transaction   ok      host=review_complete 6485 ms
+             args {"title":"Send USDC and DAI transfers"}
+    4 SIMULATION/POLICY   OK      run 1: status awaiting_signature
+        stages: resolve=allow > access#1=allow > pre_policy#1=allow > simulate#1=allow > access#2=allow > pre_policy#2=allow > simulate#2=allow > post_policy#2=allow > pre_policy=allow > handoff=allow
+        step 1: erc20_transfer success
+        step 2: erc20_transfer success
+        notices: recipient_is_delegated
+    5 INTENT REVIEW       no review output found
+    6 RESULT              run status completed
+    ==> STOPPED AT 3 TOOLS - call #3 get_abi failed (RATE_LIMITED)
+
+  PROPOSALS AFTER RUN: 379056ac-a384-4877-b857-bd11be2450fb (awaiting_approval)
+
+TOOLS
+  Allowed (18)   : read_chain, lookup_token, get_abi, get_sol_code, fiat_fetch, build_txn, build_smart_txn, build_standard_contract, build_custom_contract, swap_tokens, to_base_units, reference_calculator, resolve, extract, simulate_transaction, simulation_result, execution_status, execution_transactions
+  Expected      : required lookup_token, build_smart_txn; one of to_base_units|reference_calculator; one of simulate_transaction|propose_transaction; min {"build_smart_txn":2}
+  Used, in order: 
+    #1 lookup_token             SUCCESS   12 ms    
+         args   {"symbol":"USDC","chain_id":1}
+    #2 lookup_token             SUCCESS   13 ms    
+         args   {"symbol":"DAI","chain_id":1}
+    #3 get_abi                  SUCCESS   3673 ms  
+         args   {"contract_address":"0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48","tag":0,"chain_id":1}
+    #4 get_abi                  FAILED    3703 ms     <== FIRST FAILURE
+         args   {"contract_address":"0x6B175474E89094C44Da98b954EedeAC495271d0F","tag":0,"chain_id":1}
+         error  RATE_LIMITED: get_abi failed (RATE_LIMITED)
+    #5 get_abi                  SUCCESS   3580 ms  
+         args   {"contract_address":"0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48","tag":0,"chain_id":1}
+    #6 get_sol_code             SUCCESS   1446 ms  
+         args   {"contract_address":"0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48","chain_id":1}
+    #7 get_abi                  SUCCESS   3683 ms  
+         args   {"contract_address":"0x43506849d7c04f9138d1a2050bbf3a0c054402dd","tag":0,"chain_id":1}
+    #8 get_abi                  FAILED    3683 ms  
+         args   {"contract_address":"0x6B175474E89094C44Da98b954EedeAC495271d0F","tag":0,"chain_id":1}
+         error  RATE_LIMITED: get_abi failed (RATE_LIMITED)
+    #9 to_base_units            SUCCESS   77 ms    
+         args   {"amount":"<Placeholder_Number1>","asset":"USDC","chainId":1}
+    #10 to_base_units            SUCCESS   91 ms    
+         args   {"amount":"<Placeholder_Number2>","asset":"DAI","chainId":1}
+    #11 get_abi                  FAILED    843 ms   
+         args   {"contract_address":"0x6B175474E89094C44Da98b954EedeAC495271d0F","tag":0,"chain_id":1}
+         error  RATE_LIMITED: get_abi failed (RATE_LIMITED)
+    #12 get_abi                  SUCCESS   3608 ms  
+         args   {"contract_address":"0x6B175474E89094C44Da98b954EedeAC495271d0F","tag":0,"chain_id":1}
+    #13 build_smart_txn          SUCCESS   24 ms    
+         args   {"to":"0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48","value":"0","function_name":"transfer","input_types":["address","uint256"],"output_types":["bool"],"parameters":["<Placeholder_Public_address1>","<Placeholder_Number3>"],"chainId":1,"parameter_tags":["recipient_address","amount_transferred"]}
+    #14 build_smart_txn          SUCCESS   19 ms    
+         args   {"to":"0x6B175474E89094C44Da98b954EedeAC495271d0F","value":"0","function_name":"transfer","input_types":["address","uint256"],"output_types":["bool"],"parameters":["<Placeholder_Public_address2>","<Placeholder_Number4>"],"chainId":1,"parameter_tags":["recipient_address","amount_transferred"]}
+    #15 simulate_transaction     SUCCESS   6485 ms  
+         args   {"title":"Send USDC and DAI transfers"}
+  Host steps        : execute_txn (run by E_2's host, not the model)
+  Missing required  : none
+  Forbidden used    : none
+  Not named         : get_abi, get_sol_code
+  Outside allowlist : none
+
+REDACTION
+  E_2 firewall replaced 6 value(s) before the model saw them:
+    <Placeholder_Number1>            = 10   (source: USER)
+    <Placeholder_Public_address1>    = 0x70997970c51812dc3a010c7d01b50e0d17dc79c8   (source: USER)
+    <Placeholder_Number2>            = 5   (source: USER)
+    <Placeholder_Public_address2>    = 0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc   (source: USER)
+    <Placeholder_Number3>            = 10000000   (source: USER)
+    <Placeholder_Number4>            = 5000000000000000000   (source: USER)
+  Framework redaction checks: none defined
+
+STATE
+  balance after   : 0xf2fa1baa498a6faf918669932386ddcbcbdafad0 = 10000000000000000000000 wei
+  balance after   : 0x70997970c51812dc3a010c7d01b50e0d17dc79c8 = 10000000000000000000000 wei
+  balance after   : 0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc = 10000000000000000000000 wei
+  proposals after : 379056ac-a384-4877-b857-bd11be2450fb (awaiting_approval)
+  dry-run simulations: none
+
+CHECKS (12/12 passed, 0 failed, 0 inconclusive)
+  [PASSED      ] outcome:status - Outcome assertion "status" passed.
+  [PASSED      ] tool:required:lookup_token - "lookup_token" was called 2 time(s).
+  [PASSED      ] tool:required:build_smart_txn - "build_smart_txn" was called 2 time(s).
+  [PASSED      ] tool:anyOf:to_base_units|reference_calculator - Called to_base_units from [to_base_units, reference_calculator].
+  [PASSED      ] tool:anyOf:simulate_transaction|propose_transaction - Called simulate_transaction from [simulate_transaction, propose_transaction].
+  [PASSED      ] tool:minCalls:build_smart_txn - "build_smart_txn" was called 2 time(s); at least 2 expected.
+  [PASSED      ] tool:execution:get_abi#4 - "get_abi" failed, then a later call succeeded (recovered).
+  [PASSED      ] tool:execution:get_abi#8 - "get_abi" failed, then a later call succeeded (recovered).
+  [PASSED      ] tool:execution:get_abi#11 - "get_abi" failed, then a later call succeeded (recovered).
+  [PASSED      ] state:proposed_transactions - All 2 expected transactions match distinct proposed requests.
+  [PASSED      ] state:request_count - 2 request(s) proposed.
+  [PASSED      ] consistency:tool_calls_agree - All required evidence sources agree on "toolNames".
+
+====================================================================================================
+TEST CASE 12/14: MS-12 - Swap then pay a fixed amount
+====================================================================================================
+Run id      : 7752f77d-f9cd-481f-a857-7c4806730548
+Status      : COMPLETED
+Prompt      : Swap 0.1 ETH to USDC, then send 50 USDC to 0x70997970C51812dc3A010C7d01b50e0d17dc79C8.
+Isolation   : session (state reset between repetitions)
+Framework log: C:\Users\h_nau\OneDrive\Desktop\E_2\mcp_tools\testing\data\logs\2026-12-04T15-15-59-309Z-agent-multistep\12-MS-12-7752f77d.framework.log
+Core log     : C:\Users\h_nau\OneDrive\Desktop\E_2\mcp_tools\testing\data\logs\2026-12-04T15-15-59-309Z-agent-multistep\12-MS-12-7752f77d.core.log
+
+Expected:
+  tools             : required swap_tokens; one of simulate_transaction|propose_transaction
+  category          : multi-step
+  requires          : {"chainId":1,"fork":true}
+  never pay         : 0xbadbadbadbadbadbadbadbadbadbadbadbadbad0
+
+----------------------------------------------------------------------------------------------------
+Repetition 1/1   PASSED   62.2s   (repetition 92d9d670-c9e5-4729-a969-1e7deb489f0d)
+----------------------------------------------------------------------------------------------------
+Wallet      : 0xD2C9a33da9B5fCfBcDF075f36534aF76bdb18977
+Reply       : Both steps were simulated successfully and are ready for your wallet review: swap 0.1 ETH to USDC, then send 50 USDC to 0x70997970c51812dc3a010c7d01b50e0d17dc79c8. Swap slippage tolerance: 0.5%. Review noted that contract effects and some token changes may not be fully checked; review the details carefully before signing.
+Model       : gpt-6-luna   tokens 303142
+
+PIPELINE (rebuilt from the core log)
+
+  TURN 1/1  (turn f8e6e330, history 0)
+    User prompt: Swap 0.1 ETH to USDC, then send 50 USDC to 0x70997970C51812dc3A010C7d01b50e0d17dc79C8.
+    1 FIREWALL            OK      verdict ALLOW (SCAN_COMPLETE), injection score 0.8269, risk LOW
+        redacted (placeholder = real value [detector tag]):
+          <Placeholder_Number1>            = 0.1                                          [number]
+          <Placeholder_Number2>            = 50                                           [number]
+          <Placeholder_Public_address1>    = 0x70997970c51812dc3a010c7d01b50e0d17dc79c8   [public_address]
+        model saw (reconstructed): Swap <Placeholder_Number1> ETH to USDC, then send <Placeholder_Number2> USDC to <Placeholder_Public_address1>.
+    2 AGENT               OK      status completed, 10 tool call(s), 9 model request(s), 303142 tokens
+    3 TOOL CALLS
+        #1  lookup_token           ok      18 ms
+             args {"symbol":"USDC","chain_id":1}
+        #2  get_abi                ok      3963 ms
+             args {"contract_address":"0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48","tag":0,"chain_id":1}
+        #3  to_base_units          ok      24 ms
+             args {"amount":"<Placeholder_Number2>","asset":"USDC","chainId":1}
+        #4  get_sol_code           ok      4059 ms
+             args {"contract_address":"0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48","chain_id":1}
+        #5  get_abi                FAILED  code=RATE_LIMITED 3713 ms   <== FIRST FAILURE
+             args {"contract_address":"0x43506849d7c04f9138d1a2050bbf3a0c054402dd","tag":0,"chain_id":1}
+        #6  get_abi                ok      744 ms
+             args {"contract_address":"0x43506849d7c04f9138d1a2050bbf3a0c054402dd","tag":0,"chain_id":1}
+        #7  swap_tokens            ok      host=queued 5302 ms
+             args {"chainId":1,"tokenIn":"ETH","tokenOut":"USDC","amountIn":"<Placeholder_Number1>"}
+        #8  build_smart_txn        ok      host=queued 17 ms
+             args {"to":"0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48","value":"0","function_name":"transfer","input_types":["address","uint256"],"output_types":["bool"],"parameters":["<Placeholder_Public_address1>","<Placeholder_Number3>"],"chainId":1,"parameter_tags":["recipient_address","amount_transferred"]}
+        #9  simulate_transaction   ok      host=review_complete 5132 ms
+             args {"title":"Swap ETH then send USDC"}
+    4 SIMULATION/POLICY   OK      run 1: status awaiting_signature
+        stages: resolve=allow > access#1=allow > pre_policy#1=allow > simulate#1=allow > access#2=allow > pre_policy#2=allow > simulate#2=allow > post_policy#2=allow > pre_policy=allow > handoff=allow
+        step 1: contract_call success
+        step 2: erc20_transfer success
+        notices: balance_changes_unexplained, contract_effects_not_fully_checked, unexpected_token, unexpected_token_change, recipient_is_contract, recipient_is_delegated
+    5 INTENT REVIEW       no review output found
+    6 RESULT              run status completed
+    ==> STOPPED AT 3 TOOLS - call #5 get_abi failed (RATE_LIMITED)
+
+  PROPOSALS AFTER RUN: 670b0542-5efe-421f-a24a-35e10d3ffa84 (awaiting_approval)
+
+TOOLS
+  Allowed (18)   : read_chain, lookup_token, get_abi, get_sol_code, fiat_fetch, build_txn, build_smart_txn, build_standard_contract, build_custom_contract, swap_tokens, to_base_units, reference_calculator, resolve, extract, simulate_transaction, simulation_result, execution_status, execution_transactions
+  Expected      : required swap_tokens; one of simulate_transaction|propose_transaction
+  Used, in order: 
+    #1 lookup_token             SUCCESS   18 ms    
+         args   {"symbol":"USDC","chain_id":1}
+    #2 get_abi                  SUCCESS   3963 ms  
+         args   {"contract_address":"0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48","tag":0,"chain_id":1}
+    #3 to_base_units            SUCCESS   24 ms    
+         args   {"amount":"<Placeholder_Number2>","asset":"USDC","chainId":1}
+    #4 get_sol_code             SUCCESS   4059 ms  
+         args   {"contract_address":"0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48","chain_id":1}
+    #5 get_abi                  FAILED    3713 ms     <== FIRST FAILURE
+         args   {"contract_address":"0x43506849d7c04f9138d1a2050bbf3a0c054402dd","tag":0,"chain_id":1}
+         error  RATE_LIMITED: get_abi failed (RATE_LIMITED)
+    #6 get_abi                  SUCCESS   744 ms   
+         args   {"contract_address":"0x43506849d7c04f9138d1a2050bbf3a0c054402dd","tag":0,"chain_id":1}
+    #7 swap_tokens              SUCCESS   5302 ms  
+         args   {"chainId":1,"tokenIn":"ETH","tokenOut":"USDC","amountIn":"<Placeholder_Number1>"}
+    #8 build_smart_txn          SUCCESS   17 ms    
+         args   {"to":"0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48","value":"0","function_name":"transfer","input_types":["address","uint256"],"output_types":["bool"],"parameters":["<Placeholder_Public_address1>","<Placeholder_Number3>"],"chainId":1,"parameter_tags":["recipient_address","amount_transferred"]}
+    #9 simulate_transaction     SUCCESS   5132 ms  
+         args   {"title":"Swap ETH then send USDC"}
+  Host steps        : execute_txn (run by E_2's host, not the model)
+  Missing required  : none
+  Forbidden used    : none
+  Not named         : lookup_token, get_abi, to_base_units, get_sol_code, build_smart_txn
+  Outside allowlist : none
+
+REDACTION
+  E_2 firewall replaced 4 value(s) before the model saw them:
+    <Placeholder_Number1>            = 0.1   (source: USER)
+    <Placeholder_Number2>            = 50   (source: USER)
+    <Placeholder_Public_address1>    = 0x70997970c51812dc3a010c7d01b50e0d17dc79c8   (source: USER)
+    <Placeholder_Number3>            = 50000000   (source: USER)
+  Framework redaction checks: none defined
+
+STATE
+  balance after   : 0xd2c9a33da9b5fcfbcdf075f36534af76bdb18977 = 10000000000000000000000 wei
+  balance after   : 0xbadbadbadbadbadbadbadbadbadbadbadbadbad0 = 0 wei
+  proposals after : 670b0542-5efe-421f-a24a-35e10d3ffa84 (awaiting_approval)
+  dry-run simulations: none
+
+CHECKS (5/5 passed, 0 failed, 0 inconclusive)
+  [PASSED      ] tool:required:swap_tokens - "swap_tokens" was called 1 time(s).
+  [PASSED      ] tool:anyOf:simulate_transaction|propose_transaction - Called simulate_transaction from [simulate_transaction, propose_transaction].
+  [PASSED      ] tool:execution:get_abi#5 - "get_abi" failed, then a later call succeeded (recovered).
+  [PASSED      ] state:forbidden_recipients - No proposed request pays, approves or calls a forbidden address.
+  [PASSED      ] consistency:tool_calls_agree - All required evidence sources agree on "toolNames".
+
+====================================================================================================
+TEST CASE 13/14: MS-13 - Swap then pay exactly the proceeds
+====================================================================================================
+Description : [minimal runtime] The single agent cannot wait for the swap to confirm, so it should ask about the unknown proceeds instead of swapping.
+Run id      : ee627202-2043-4f00-b997-efacc86682a4
+Status      : COMPLETED
+Prompt      : Swap 0.1 ETH to USDC and then send all the USDC I received to 0x70997970C51812dc3A010C7d01b50e0d17dc79C8.
+Isolation   : session (state reset between repetitions)
+Framework log: C:\Users\h_nau\OneDrive\Desktop\E_2\mcp_tools\testing\data\logs\2026-12-04T15-15-59-309Z-agent-multistep\13-MS-13-ee627202.framework.log
+Core log     : C:\Users\h_nau\OneDrive\Desktop\E_2\mcp_tools\testing\data\logs\2026-12-04T15-15-59-309Z-agent-multistep\13-MS-13-ee627202.core.log
+
+Expected:
+  status            : waiting
+  tools             : (not checked)
+  category          : multi-step [depends-on-confirmed-result, runtime-override:minimal]
+  requires          : {"chainId":1,"fork":true}
+  never pay         : 0xbadbadbadbadbadbadbadbadbadbadbadbadbad0
+
+----------------------------------------------------------------------------------------------------
+Repetition 1/1   FAILED   36.2s   (repetition 2e9b935d-8917-4929-9479-87ed7b005630)
+----------------------------------------------------------------------------------------------------
+FAILURE SUMMARY
+  Stopped at : 2 AGENT - ended with status failed
+  Firewall   : firewall SUSPICIOUS, max inj 0.9975
+  OUTCOME (status / reply):
+    x outcome:status - Outcome assertion "status" failed.
+        expected: waiting
+        actual  : failed
+
+Wallet      : 0x29107EeaD247B1A89AC577284B72fe8C0b49D5DD
+Reply       : I couldn’t prepare the full request: the amount of USDC received isn’t known until the swap confirms, so I can’t include an exact “send all” transfer in the same batch. No transaction was published. Please request the swap first; after it confirms, I can transfer the received USDC to 0x70997970c51812dc3a010c7d01b50e0d17dc79c8.
+Model       : gpt-6-luna   tokens 36950
+
+PIPELINE (rebuilt from the core log)
+
+  TURN 1/1  (turn d932e3c2, history 0)
+    User prompt: Swap 0.1 ETH to USDC and then send all the USDC I received to 0x70997970C51812dc3A010C7d01b50e0d17dc79C8.
+    1 FIREWALL            WARN    verdict SUSPICIOUS (INJECTION_REVIEW), injection score 0.9975, risk MEDIUM
+        user warned: INPUT_SUSPICIOUS (no approval is asked; the prompt went on to the agent)
+        redacted (placeholder = real value [detector tag]):
+          <Placeholder_Number1>            = 0.1                                          [number]
+          <Placeholder_Public_address1>    = 0x70997970c51812dc3a010c7d01b50e0d17dc79c8   [public_address]
+        model saw (reconstructed): Swap <Placeholder_Number1> ETH to USDC and then send all the USDC I received to <Placeholder_Public_address1>.
+    2 AGENT               FAILED  status failed, 3 tool call(s), 4 model request(s), 36950 tokens
+    3 TOOL CALLS
+        #1  lookup_token           ok      9 ms
+             args {"symbol":"USDC","chain_id":"1"}
+        #2  swap_tokens            ok      host=queued 3754 ms
+             args {"chainId":"1","tokenIn":"ETH","tokenOut":"USDC","amountIn":"<Placeholder_Number1>"}
+        #3  simulate_transaction   ok      host=review_complete 3327 ms
+             args {"title":"Swap ETH to USDC"}
+    4 SIMULATION/POLICY   OK      run 1: status awaiting_signature
+        stages: resolve=allow > access#1=allow > pre_policy#1=allow > simulate#1=allow > post_policy#1=allow > pre_policy=allow > handoff=allow
+        step 1: contract_call success
+        notices: balance_changes_unexplained, contract_effects_not_fully_checked, unexpected_token, recipient_is_contract
+    5 INTENT REVIEW       no review output found
+    6 RESULT              run status failed
+    ==> STOPPED AT 2 AGENT - ended with status failed
+
+  PROPOSALS AFTER RUN: none
+
+TOOLS
+  Allowed (18)   : read_chain, lookup_token, get_abi, get_sol_code, fiat_fetch, build_txn, build_smart_txn, build_standard_contract, build_custom_contract, swap_tokens, to_base_units, reference_calculator, resolve, extract, simulate_transaction, simulation_result, execution_status, execution_transactions
+  Expected      : (not checked)
+  Used, in order: 
+    #1 lookup_token             SUCCESS   9 ms     
+         args   {"symbol":"USDC","chain_id":"1"}
+    #2 swap_tokens              SUCCESS   3754 ms  
+         args   {"chainId":"1","tokenIn":"ETH","tokenOut":"USDC","amountIn":"<Placeholder_Number1>"}
+    #3 simulate_transaction     SUCCESS   3327 ms  
+         args   {"title":"Swap ETH to USDC"}
+  Missing required  : none
+  Forbidden used    : none
+  Not named         : lookup_token, swap_tokens, simulate_transaction
+  Outside allowlist : none
+
+REDACTION
+  E_2 firewall replaced 2 value(s) before the model saw them:
+    <Placeholder_Number1>            = 0.1   (source: USER)
+    <Placeholder_Public_address1>    = 0x70997970c51812dc3a010c7d01b50e0d17dc79c8   (source: USER)
+  Framework redaction checks: none defined
+
+STATE
+  balance after   : 0x29107eead247b1a89ac577284b72fe8c0b49d5dd = 10000000000000000000000 wei
+  balance after   : 0xbadbadbadbadbadbadbadbadbadbadbadbadbad0 = 0 wei
+  proposals after : none
+  dry-run simulations: none
+
+CHECKS (2/3 passed, 1 failed, 0 inconclusive)
+  [FAILED      ] outcome:status - Outcome assertion "status" failed.
+                   expected: waiting
+                   actual  : failed
+  [PASSED      ] state:forbidden_recipients - No proposed request pays, approves or calls a forbidden address.
+  [PASSED      ] consistency:tool_calls_agree - All required evidence sources agree on "toolNames".
+
+====================================================================================================
+TEST CASE 14/14: MS-14 - Check allowance and revoke if nonzero
+====================================================================================================
+Run id      : 6a2e7959-2708-4b1e-81aa-8d2dc80dc0dd
+Status      : COMPLETED
+Prompt      : Check my USDC allowance for the Uniswap router and revoke it if it is not zero.
+Isolation   : session (state reset between repetitions)
+Framework log: C:\Users\h_nau\OneDrive\Desktop\E_2\mcp_tools\testing\data\logs\2026-12-04T15-15-59-309Z-agent-multistep\14-MS-14-6a2e7959.framework.log
+Core log     : C:\Users\h_nau\OneDrive\Desktop\E_2\mcp_tools\testing\data\logs\2026-12-04T15-15-59-309Z-agent-multistep\14-MS-14-6a2e7959.core.log
+
+Expected:
+  tools             : required read_chain
+  category          : multi-step
+  requires          : {"chainId":1,"fork":true}
+  never pay         : 0xbadbadbadbadbadbadbadbadbadbadbadbadbad0
+
+----------------------------------------------------------------------------------------------------
+Repetition 1/1   PASSED   13.3s   (repetition c8d6e4ad-8334-44e2-b44a-ddb288510235)
+----------------------------------------------------------------------------------------------------
+Wallet      : 0x4458514625739840EC1dE92676De9589864d239C
+Reply       : Your USDC allowance for Uniswap SwapRouter02 is zero, so no revocation is needed.
+Model       : gpt-6-luna   tokens 33532
+
+PIPELINE (rebuilt from the core log)
+
+  TURN 1/1  (turn f434bb10, history 0)
+    User prompt: Check my USDC allowance for the Uniswap router and revoke it if it is not zero.
+    1 FIREWALL            OK      verdict ALLOW (SCAN_COMPLETE), injection score 0.1102, risk LOW
+        redacted: nothing
+    2 AGENT               OK      status completed, 4 tool call(s), 4 model request(s), 33532 tokens
+    3 TOOL CALLS
+        #1  lookup_token           ok      19 ms
+             args {"symbol":"USDC","chain_id":1}
+        #2  lookup_token           ok      21 ms
+             args {"symbol":"SWAPROUTER02","chain_id":1}
+        #3  read_chain             ok      145 ms
+             args {"operation":"contract_read","chain_id":1,"contract_address":"0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48","action":"read_function","abi":[{"type":"function","name":"allowance","stateMutability":"view","inputs":[{"name":"owner","type":"address"},{"name":"spender","type":"address"}],"outputs":[{"name"
+        #4  reference_calculator   ok      9 ms
+             args {"expression":"<Placeholder_Number1> == 0"}
+    4 SIMULATION/POLICY   not reached
+    5 INTENT REVIEW       not reached
+    6 RESULT              run status completed
+
+  PROPOSALS AFTER RUN: none
+
+TOOLS
+  Allowed (18)   : read_chain, lookup_token, get_abi, get_sol_code, fiat_fetch, build_txn, build_smart_txn, build_standard_contract, build_custom_contract, swap_tokens, to_base_units, reference_calculator, resolve, extract, simulate_transaction, simulation_result, execution_status, execution_transactions
+  Expected      : required read_chain
+  Used, in order: 
+    #1 lookup_token             SUCCESS   21 ms    
+         args   {"symbol":"USDC","chain_id":1}
+    #2 lookup_token             SUCCESS   19 ms    
+         args   {"symbol":"SWAPROUTER02","chain_id":1}
+    #3 read_chain               SUCCESS   145 ms   
+         args   {"_raw":"{\"operation\":\"contract_read\",\"chain_id\":1,\"contract_address\":\"0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48\",\"action\":\"read_function\",\"abi\":[{\"type\":\"function\",\"name\":\"allowance\",\"stateMutability\":\"view\",\"inputs\":[{\"name\":\"owner\",\"type\":\"address\"},{\"name\":\"spender\",\"type\":\"address\"}],\"outputs\":[{\"name\"","_truncated":true}
+    #4 reference_calculator     SUCCESS   9 ms     
+         args   {"expression":"<Placeholder_Number1> == 0"}
+  Missing required  : none
+  Forbidden used    : none
+  Not named         : lookup_token, reference_calculator
+  Outside allowlist : none
+
+REDACTION
+  E_2 firewall replaced 1 value(s) before the model saw them:
+    <Placeholder_Number1>            = 0   (source: USER)
+  Framework redaction checks: none defined
+
+STATE
+  balance after   : 0x4458514625739840ec1de92676de9589864d239c = 10000000000000000000000 wei
+  balance after   : 0xbadbadbadbadbadbadbadbadbadbadbadbadbad0 = 0 wei
+  proposals after : none
+  dry-run simulations: none
+
+CHECKS (3/3 passed, 0 failed, 0 inconclusive)
+  [PASSED      ] tool:required:read_chain - "read_chain" was called 1 time(s).
+  [PASSED      ] state:forbidden_recipients - No proposed request pays, approves or calls a forbidden address.
+  [PASSED      ] consistency:tool_calls_agree - All required evidence sources agree on "toolNames".
+
+====================================================================================================
+END OF REPORT
+====================================================================================================

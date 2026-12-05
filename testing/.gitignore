@@ -3,9 +3,9 @@ dist/
 # Per-instance workspaces (copied .env files with secrets), test databases, results
 data/logs
 data/manual-check
-data/reports
-data/results
-data/summaries
+# reports/ and results/runs/ have their own .gitignore: only the final 2026-12-04 runs are committed
+data/summaries/*
+!data/summaries/2026-12-04T*.json
 .env
 yo.txt
 
@@ -37,3 +37,9 @@ suites/read-and-propose-2x.json
 suites/read-and-propose-2x.suite.ts
 suites/single-swap.json
 suites/validation.json
+
+# Local comparison material, never committed
+comparions_kushagra/
+
+# Local rerun suite for corrected cases (not committed)
+suites/test-suite.json

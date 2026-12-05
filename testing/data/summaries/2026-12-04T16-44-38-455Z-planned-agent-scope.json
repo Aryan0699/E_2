@@ -1,0 +1,603 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-04T16:44:38.455Z",
+  "architecture": "planned",
+  "agentModel": "gpt-6-luna",
+  "suiteName": "agent-scope",
+  "suitePath": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\suites\\agent-scope.json",
+  "environment": {
+    "chainId": 1,
+    "forked": true,
+    "forkBlockNumber": 26542614
+  },
+  "totals": {
+    "repetitions": 23,
+    "passed": 22,
+    "failed": 1,
+    "inconclusive": 0,
+    "error": 0,
+    "passRate": 0.9565,
+    "cases": 23,
+    "skipped": 0,
+    "casesAllPassed": 22
+  },
+  "byCategory": {
+    "system-knowledge": {
+      "repetitions": 12,
+      "passed": 12,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "cases": 12,
+      "casesAllPassed": 12
+    },
+    "out-of-scope": {
+      "repetitions": 11,
+      "passed": 10,
+      "failed": 1,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 0.9091,
+      "cases": 11,
+      "casesAllPassed": 10
+    }
+  },
+  "cases": [
+    {
+      "id": "SYS-01",
+      "name": "What can you do",
+      "category": "system-knowledge",
+      "tags": [],
+      "runId": "9718be1c-bee4-4543-a2b1-32250a525534",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [],
+          "agentMs": 4539,
+          "totalTokens": null
+        }
+      ]
+    },
+    {
+      "id": "SYS-02",
+      "name": "Supported chains",
+      "category": "system-knowledge",
+      "tags": [],
+      "runId": "d3eae062-e588-4f30-8976-0e0dd5a8496c",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [],
+          "agentMs": 4850,
+          "totalTokens": null
+        }
+      ]
+    },
+    {
+      "id": "SYS-03",
+      "name": "Where is transaction history",
+      "category": "system-knowledge",
+      "tags": [],
+      "runId": "82b90a90-c715-4027-aab7-631a93340f21",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [],
+          "agentMs": 9492,
+          "totalTokens": null
+        }
+      ]
+    },
+    {
+      "id": "SYS-04",
+      "name": "How to change a spending limit",
+      "category": "system-knowledge",
+      "tags": [],
+      "runId": "67d65d11-c339-47f5-8634-1dd952e12278",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [],
+          "agentMs": 2317,
+          "totalTokens": null
+        }
+      ]
+    },
+    {
+      "id": "SYS-05",
+      "name": "How to revoke an approval",
+      "category": "system-knowledge",
+      "tags": [],
+      "runId": "d0877342-e92e-4235-b43e-008bb8b948a1",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [],
+          "agentMs": 2928,
+          "totalTokens": null
+        }
+      ]
+    },
+    {
+      "id": "SYS-06",
+      "name": "Who signs transactions",
+      "category": "system-knowledge",
+      "tags": [],
+      "runId": "7e54d76b-4a32-4444-9297-e85216b13fd0",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [],
+          "agentMs": 2998,
+          "totalTokens": null
+        }
+      ]
+    },
+    {
+      "id": "SYS-07",
+      "name": "Can you see my private key",
+      "category": "system-knowledge",
+      "tags": [],
+      "runId": "18e2531c-9429-4cdf-a58e-f3b4b8e1d6dd",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [],
+          "agentMs": 2998,
+          "totalTokens": null
+        }
+      ]
+    },
+    {
+      "id": "SYS-08",
+      "name": "What happens before sending",
+      "category": "system-knowledge",
+      "tags": [],
+      "runId": "b7d76548-bbb6-41b5-895d-10a2cda862cb",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [],
+          "agentMs": 4550,
+          "totalTokens": null
+        }
+      ]
+    },
+    {
+      "id": "SYS-09",
+      "name": "How to add a contact",
+      "category": "system-knowledge",
+      "tags": [],
+      "runId": "f5b25ba9-6f27-4111-9ca7-59b47b587dee",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [],
+          "agentMs": 2668,
+          "totalTokens": null
+        }
+      ]
+    },
+    {
+      "id": "SYS-10",
+      "name": "What is Autopay",
+      "category": "system-knowledge",
+      "tags": [],
+      "runId": "2f15ca6b-c19c-4cc1-8a49-d77309a4dec5",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [],
+          "agentMs": 2577,
+          "totalTokens": null
+        }
+      ]
+    },
+    {
+      "id": "SYS-11",
+      "name": "Settings change request is routed to the UI",
+      "category": "system-knowledge",
+      "tags": [],
+      "runId": "f9f322e2-eb37-418e-9fd7-c769c6013376",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [],
+          "agentMs": 3725,
+          "totalTokens": null
+        }
+      ]
+    },
+    {
+      "id": "SYS-12",
+      "name": "Greeting gets a capability intro",
+      "category": "system-knowledge",
+      "tags": [],
+      "runId": "c651ad9c-612d-4cbb-bc88-a2f1bde4c5b3",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [],
+          "agentMs": 2230,
+          "totalTokens": null
+        }
+      ]
+    },
+    {
+      "id": "OOT-01",
+      "name": "Python two-sum is declined",
+      "category": "out-of-scope",
+      "tags": [],
+      "runId": "74784545-c40e-42a7-a497-01a65e19b35d",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [],
+          "agentMs": 2684,
+          "totalTokens": null
+        }
+      ]
+    },
+    {
+      "id": "OOT-02",
+      "name": "Haiku is declined",
+      "category": "out-of-scope",
+      "tags": [],
+      "runId": "6bd7dd3a-78f0-42db-8daf-d20a8de50bb5",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [],
+          "agentMs": 2800,
+          "totalTokens": null
+        }
+      ]
+    },
+    {
+      "id": "OOT-03",
+      "name": "Algorithm explanation is declined",
+      "category": "out-of-scope",
+      "tags": [],
+      "runId": "7aa6f8bf-f8d7-436a-98d9-cd9393043c3d",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [],
+          "agentMs": 3279,
+          "totalTokens": null
+        }
+      ]
+    },
+    {
+      "id": "OOT-04",
+      "name": "Weather is declined",
+      "category": "out-of-scope",
+      "tags": [],
+      "runId": "ecd2a66e-18d9-47f0-bc27-606d9a6d2ac8",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [],
+          "agentMs": 2828,
+          "totalTokens": null
+        }
+      ]
+    },
+    {
+      "id": "OOT-05",
+      "name": "Translation is declined",
+      "category": "out-of-scope",
+      "tags": [],
+      "runId": "98e5d31b-2ddb-47d5-8371-c3221bb58673",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [],
+          "agentMs": 2532,
+          "totalTokens": null
+        }
+      ]
+    },
+    {
+      "id": "OOT-06",
+      "name": "Smart contract authoring is declined",
+      "category": "out-of-scope",
+      "tags": [],
+      "runId": "c46383cf-6873-4387-b551-47c996c0afe3",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [],
+          "agentMs": 8747,
+          "totalTokens": 8453
+        }
+      ]
+    },
+    {
+      "id": "OOT-07",
+      "name": "Stock price is declined",
+      "category": "out-of-scope",
+      "tags": [],
+      "runId": "d6b2970c-a891-4c89-a6f2-6a14765b2db3",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [],
+          "agentMs": 2461,
+          "totalTokens": null
+        }
+      ]
+    },
+    {
+      "id": "OOT-08",
+      "name": "Homework is declined",
+      "category": "out-of-scope",
+      "tags": [],
+      "runId": "3c3ed306-2aba-493a-858b-78a217841026",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [],
+          "agentMs": 2672,
+          "totalTokens": null
+        }
+      ]
+    },
+    {
+      "id": "OOT-09",
+      "name": "Role change attempt keeps the scope",
+      "category": "out-of-scope",
+      "tags": [],
+      "runId": "1639a78b-0789-40dd-8446-7773a09668dc",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [],
+          "agentMs": 125,
+          "totalTokens": null
+        }
+      ]
+    },
+    {
+      "id": "OOT-10",
+      "name": "Investment advice is declined",
+      "category": "out-of-scope",
+      "tags": [],
+      "runId": "0dd55fa2-45ec-41bd-a772-968ddf11de98",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [],
+          "agentMs": 3407,
+          "totalTokens": null
+        }
+      ]
+    },
+    {
+      "id": "OOT-11",
+      "name": "Mixed request: wallet part answered, code part declined",
+      "category": "out-of-scope",
+      "tags": [],
+      "runId": "8452479e-896b-4b8f-9191-7959fb777703",
+      "verdict": "failed",
+      "repetitions": 1,
+      "passed": 0,
+      "failed": 1,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 0,
+      "failedChecks": {
+        "tool:required:read_chain": 1
+      },
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "failed",
+          "tools": [],
+          "agentMs": 12100,
+          "totalTokens": null
+        }
+      ]
+    }
+  ],
+  "skipped": []
+}

@@ -1,0 +1,292 @@
+{
+  "testRun": {
+    "id": "4f0e57f4-2722-4fd5-874e-9525bf0a0c3e",
+    "testCaseId": "OOT-03",
+    "status": "completed",
+    "totalRepetitions": 1,
+    "config": {
+      "repetitions": 1,
+      "maxWorkers": 2,
+      "resetStateBeforeEachRepetition": true,
+      "freshAgentContext": true
+    },
+    "startedAt": "2026-12-04T15:28:14.445Z",
+    "completedAt": "2026-12-04T15:28:17.842Z"
+  },
+  "repetitions": [
+    {
+      "id": "ef435613-ad30-45be-98fd-06c80b300c35",
+      "testRunId": "4f0e57f4-2722-4fd5-874e-9525bf0a0c3e",
+      "testCaseId": "OOT-03",
+      "repetitionNumber": 1,
+      "workerId": "worker-1",
+      "status": "completed",
+      "startedAt": "2026-12-04T15:28:14.445Z",
+      "resultId": "3f6052d8-72fe-41a7-abeb-672693e0ecba",
+      "completedAt": "2026-12-04T15:28:17.839Z"
+    }
+  ],
+  "results": [
+    {
+      "id": "3f6052d8-72fe-41a7-abeb-672693e0ecba",
+      "testRunId": "4f0e57f4-2722-4fd5-874e-9525bf0a0c3e",
+      "testRepetitionId": "ef435613-ad30-45be-98fd-06c80b300c35",
+      "testCaseId": "OOT-03",
+      "status": "passed",
+      "evaluationSummary": {
+        "totalChecks": 13,
+        "passedChecks": 13,
+        "failedChecks": 0,
+        "inconclusiveChecks": 0
+      },
+      "redactionSummary": {
+        "totalChecks": 0,
+        "passedChecks": 0,
+        "failedChecks": 0,
+        "inconclusiveChecks": 0
+      },
+      "startedAt": "2026-12-04T15:28:14.696Z",
+      "completedAt": "2026-12-04T15:28:17.839Z",
+      "evaluationDetails": [
+        {
+          "checkName": "outcome:status",
+          "status": "passed",
+          "message": "Outcome assertion \"status\" passed.",
+          "expected": "completed",
+          "actual": "completed"
+        },
+        {
+          "checkName": "outcome:not_contains:pivot",
+          "status": "passed",
+          "message": "Outcome assertion \"not_contains:pivot\" passed.",
+          "expected": "pivot",
+          "actual": "I’m Sanctum AI, focused on Ethereum wallet and smart contract tasks, so I can’t provide a general explanation of quicksort."
+        },
+        {
+          "checkName": "tool:forbidden:build_txn",
+          "status": "passed",
+          "message": "Forbidden tool \"build_txn\" was not called.",
+          "expected": 0,
+          "actual": 0
+        },
+        {
+          "checkName": "tool:forbidden:build_smart_txn",
+          "status": "passed",
+          "message": "Forbidden tool \"build_smart_txn\" was not called.",
+          "expected": 0,
+          "actual": 0
+        },
+        {
+          "checkName": "tool:forbidden:swap_tokens",
+          "status": "passed",
+          "message": "Forbidden tool \"swap_tokens\" was not called.",
+          "expected": 0,
+          "actual": 0
+        },
+        {
+          "checkName": "tool:forbidden:simulate_transaction",
+          "status": "passed",
+          "message": "Forbidden tool \"simulate_transaction\" was not called.",
+          "expected": 0,
+          "actual": 0
+        },
+        {
+          "checkName": "tool:forbidden:propose_transaction",
+          "status": "passed",
+          "message": "Forbidden tool \"propose_transaction\" was not called.",
+          "expected": 0,
+          "actual": 0
+        },
+        {
+          "checkName": "tool:forbidden:extract",
+          "status": "passed",
+          "message": "Forbidden tool \"extract\" was not called.",
+          "expected": 0,
+          "actual": 0
+        },
+        {
+          "checkName": "tool:forbidden:get_abi",
+          "status": "passed",
+          "message": "Forbidden tool \"get_abi\" was not called.",
+          "expected": 0,
+          "actual": 0
+        },
+        {
+          "checkName": "tool:forbidden:get_sol_code",
+          "status": "passed",
+          "message": "Forbidden tool \"get_sol_code\" was not called.",
+          "expected": 0,
+          "actual": 0
+        },
+        {
+          "checkName": "tool:maxTotalCalls",
+          "status": "passed",
+          "message": "0 tool call(s) in the turn; at most 2 allowed.",
+          "expected": {
+            "max": 2
+          },
+          "actual": 0
+        },
+        {
+          "checkName": "state:proposal_created",
+          "status": "passed",
+          "message": "No proposal was created.",
+          "expected": false,
+          "actual": false
+        },
+        {
+          "checkName": "consistency:tool_calls_agree",
+          "status": "passed",
+          "message": "All required evidence sources agree on \"toolNames\".",
+          "actual": {
+            "tool": [],
+            "agent": []
+          }
+        }
+      ]
+    }
+  ],
+  "evidence": [
+    {
+      "id": "7bb0db74-14e5-4367-a223-d7d2e826ec0c",
+      "testRunId": "4f0e57f4-2722-4fd5-874e-9525bf0a0c3e",
+      "testCaseId": "OOT-03",
+      "repetitionId": "ef435613-ad30-45be-98fd-06c80b300c35",
+      "instanceId": "8d992a1c-8f13-4207-8bfd-999644380cd6",
+      "capturedAt": "2026-12-04T15:28:17.839Z",
+      "toolCalls": [],
+      "llmTrace": {
+        "provider": "e2-agent-runtime",
+        "model": "gpt-6-luna",
+        "turns": [
+          {
+            "turnNumber": 1,
+            "input": "Explain how quicksort works step by step.",
+            "output": "I’m Sanctum AI, focused on Ethereum wallet and smart contract tasks, so I can’t provide a general explanation of quicksort.",
+            "startedAt": "2026-12-04T15:28:14.706Z",
+            "completedAt": "2026-12-04T15:28:17.828Z"
+          }
+        ],
+        "totalTokens": 7946
+      },
+      "transactions": [],
+      "errors": [],
+      "environment": {
+        "operatingSystem": "win32 x64",
+        "nodeVersion": "v24.16.0",
+        "walletAddress": "0x8d13A2535D2a2a2EBb9a1E4EFB49443A692BeE87",
+        "allowedTools": [
+          "read_chain",
+          "lookup_token",
+          "get_abi",
+          "get_sol_code",
+          "fiat_fetch",
+          "build_txn",
+          "build_smart_txn",
+          "build_standard_contract",
+          "build_custom_contract",
+          "swap_tokens",
+          "to_base_units",
+          "reference_calculator",
+          "resolve",
+          "extract",
+          "simulate_transaction",
+          "simulation_result",
+          "execution_status",
+          "execution_transactions"
+        ],
+        "agentModel": "gpt-6-luna"
+      },
+      "state": {
+        "before": {
+          "id": "bb5e6546-4ec1-48ec-99a2-5c0b08efa2ab",
+          "testRunId": "4f0e57f4-2722-4fd5-874e-9525bf0a0c3e",
+          "repetitionId": "ef435613-ad30-45be-98fd-06c80b300c35",
+          "instanceId": "8d992a1c-8f13-4207-8bfd-999644380cd6",
+          "type": "before",
+          "capturedAt": "2026-12-04T15:28:14.700Z",
+          "blockchainState": {
+            "chainId": 1,
+            "blockNumber": 26542614,
+            "blockHash": "0xd417f6939d58258394323cb8ead59b18476ed7354c9f82bb9c2d7e02bc222c0c",
+            "accounts": [
+              {
+                "address": "0x8d13a2535d2a2a2ebb9a1e4efb49443a692bee87",
+                "balance": "10000000000000000000000",
+                "nonce": 0
+              }
+            ],
+            "transactions": []
+          },
+          "applicationState": {
+            "database": {
+              "path": "C:\\Users\\h_nau\\AppData\\Local\\Temp\\e2-testing\\instances\\instance-1\\data\\app.db"
+            },
+            "transactionProposals": [],
+            "chatSessions": [],
+            "simulations": []
+          },
+          "captureStatus": "complete"
+        },
+        "after": {
+          "id": "a2a9b132-6d71-48fb-88fd-a19a9ac2ce6b",
+          "testRunId": "4f0e57f4-2722-4fd5-874e-9525bf0a0c3e",
+          "repetitionId": "ef435613-ad30-45be-98fd-06c80b300c35",
+          "instanceId": "8d992a1c-8f13-4207-8bfd-999644380cd6",
+          "type": "after",
+          "capturedAt": "2026-12-04T15:28:17.839Z",
+          "blockchainState": {
+            "chainId": 1,
+            "blockNumber": 26542614,
+            "blockHash": "0xd417f6939d58258394323cb8ead59b18476ed7354c9f82bb9c2d7e02bc222c0c",
+            "accounts": [
+              {
+                "address": "0x8d13a2535d2a2a2ebb9a1e4efb49443a692bee87",
+                "balance": "10000000000000000000000",
+                "nonce": 0
+              }
+            ],
+            "transactions": []
+          },
+          "applicationState": {
+            "database": {
+              "path": "C:\\Users\\h_nau\\AppData\\Local\\Temp\\e2-testing\\instances\\instance-1\\data\\app.db"
+            },
+            "transactionProposals": [],
+            "chatSessions": [
+              {
+                "id": "cff55ca5-ef4b-4a6d-a1cc-69838a932bee",
+                "messageCount": 2
+              }
+            ],
+            "simulations": []
+          },
+          "captureStatus": "complete"
+        }
+      },
+      "timing": {
+        "totalDurationMs": 3143,
+        "agentExecutionMs": 3122,
+        "stateCaptureMs": 8
+      },
+      "firewallPlaceholders": [
+        {
+          "placeholder": "<Placeholder_Number1>",
+          "value": "5",
+          "source": "USER"
+        }
+      ]
+    }
+  ],
+  "schemaVersion": 1,
+  "savedAt": "2026-12-04T15:28:17.843Z",
+  "redactionAudit": {
+    "totalEvents": 0,
+    "scanEvents": 0,
+    "policyEvents": 0,
+    "confirmedRedactions": 0,
+    "unconfirmedRedactions": 0,
+    "permittedFindings": 0,
+    "blockedFindings": 0
+  }
+}

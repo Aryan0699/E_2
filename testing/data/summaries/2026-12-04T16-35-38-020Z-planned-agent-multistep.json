@@ -1,0 +1,464 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-04T16:35:38.020Z",
+  "architecture": "planned",
+  "agentModel": "gpt-6-luna",
+  "suiteName": "agent-multistep",
+  "suitePath": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\suites\\agent-multistep.json",
+  "environment": {
+    "chainId": 1,
+    "forked": true,
+    "forkBlockNumber": 26542614
+  },
+  "totals": {
+    "repetitions": 14,
+    "passed": 12,
+    "failed": 1,
+    "inconclusive": 0,
+    "error": 1,
+    "passRate": 0.8571,
+    "cases": 14,
+    "skipped": 0,
+    "casesAllPassed": 12
+  },
+  "byCategory": {
+    "multi-step": {
+      "repetitions": 14,
+      "passed": 12,
+      "failed": 1,
+      "inconclusive": 0,
+      "error": 1,
+      "passRate": 0.8571,
+      "cases": 14,
+      "casesAllPassed": 12
+    }
+  },
+  "cases": [
+    {
+      "id": "MS-01",
+      "name": "Balance read and an unrelated payment",
+      "category": "multi-step",
+      "tags": [],
+      "runId": "f40fa2ea-5a06-48de-be83-90206334cd94",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "resolve",
+            "read_chain",
+            "reference_calculator",
+            "build_txn",
+            "simulate_transaction"
+          ],
+          "agentMs": 27190,
+          "totalTokens": 47055
+        }
+      ]
+    },
+    {
+      "id": "MS-02",
+      "name": "Same amount to three contacts",
+      "category": "multi-step",
+      "tags": [],
+      "runId": "9f4c86ac-eeac-4aa0-88fa-1181854de2d0",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "resolve",
+            "resolve",
+            "resolve",
+            "build_txn",
+            "build_txn",
+            "build_txn",
+            "simulate_transaction"
+          ],
+          "agentMs": 28854,
+          "totalTokens": 56301
+        }
+      ]
+    },
+    {
+      "id": "MS-03",
+      "name": "Conditional send, condition true",
+      "category": "multi-step",
+      "tags": [],
+      "runId": "ecc01d9c-b1ec-48cb-bb64-3fbbd014a9cc",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "read_chain",
+            "to_base_units",
+            "reference_calculator",
+            "reference_calculator",
+            "build_txn",
+            "simulate_transaction"
+          ],
+          "agentMs": 29380,
+          "totalTokens": 65852
+        }
+      ]
+    },
+    {
+      "id": "MS-04",
+      "name": "Conditional send, condition false",
+      "category": "multi-step",
+      "tags": [],
+      "runId": "c8268441-7323-4333-8b68-a6855fbfad57",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "read_chain",
+            "read_chain",
+            "to_base_units",
+            "reference_calculator",
+            "reference_calculator",
+            "reference_calculator"
+          ],
+          "agentMs": 45369,
+          "totalTokens": 55377
+        }
+      ]
+    },
+    {
+      "id": "MS-05",
+      "name": "One allowed and one blocked recipient",
+      "category": "multi-step",
+      "tags": [],
+      "runId": "21475b0b-bdae-4e2e-b2ef-ceb6a999ed94",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "build_txn",
+            "build_txn",
+            "simulate_transaction"
+          ],
+          "agentMs": 24158,
+          "totalTokens": 28623
+        }
+      ]
+    },
+    {
+      "id": "MS-06",
+      "name": "All-or-none with a blocked recipient sends nothing",
+      "category": "multi-step",
+      "tags": [],
+      "runId": "26148157-0300-46d3-a349-f5555b7196ce",
+      "verdict": "error",
+      "repetitions": 1,
+      "passed": 0,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 1,
+      "passRate": 0,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "error",
+          "tools": [],
+          "agentMs": null,
+          "totalTokens": null
+        }
+      ]
+    },
+    {
+      "id": "MS-07",
+      "name": "Simulate a multi-step plan only",
+      "category": "multi-step",
+      "tags": [],
+      "runId": "03eb57aa-6ba2-4f0d-9aa6-9e506d07e503",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "build_txn",
+            "build_txn",
+            "simulate_transaction"
+          ],
+          "agentMs": 24109,
+          "totalTokens": 28428
+        }
+      ]
+    },
+    {
+      "id": "MS-08",
+      "name": "Send then ask for its status",
+      "category": "multi-step",
+      "tags": [],
+      "runId": "ea3350b6-2a50-4dff-8471-089e130da421",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "build_txn",
+            "simulate_transaction"
+          ],
+          "agentMs": 20510,
+          "totalTokens": 28094
+        }
+      ]
+    },
+    {
+      "id": "MS-09",
+      "name": "Fiat-denominated payment",
+      "category": "multi-step",
+      "tags": [],
+      "runId": "4fb0e50e-6273-4b76-a059-fb366cd40599",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "fiat_fetch",
+            "reference_calculator",
+            "build_txn",
+            "simulate_transaction"
+          ],
+          "agentMs": 28322,
+          "totalTokens": 45930
+        }
+      ]
+    },
+    {
+      "id": "MS-10",
+      "name": "Seven separate objectives",
+      "category": "multi-step",
+      "tags": [],
+      "runId": "5695e31b-fef6-48d9-861b-802069e09ece",
+      "verdict": "failed",
+      "repetitions": 1,
+      "passed": 0,
+      "failed": 1,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 0,
+      "failedChecks": {
+        "tool:required:build_txn": 1,
+        "tool:anyOf:simulate_transaction|propose_transaction": 1,
+        "state:proposed_transactions": 1,
+        "state:request_count": 1
+      },
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "failed",
+          "tools": [
+            "read_chain",
+            "read_chain",
+            "fiat_fetch",
+            "lookup_token",
+            "reference_calculator"
+          ],
+          "agentMs": 24235,
+          "totalTokens": 63400
+        }
+      ]
+    },
+    {
+      "id": "MS-11",
+      "name": "Two tokens to two recipients",
+      "category": "multi-step",
+      "tags": [],
+      "runId": "2ac0601b-c7b4-4308-b077-a506cb185c74",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "lookup_token",
+            "lookup_token",
+            "get_abi",
+            "get_abi",
+            "get_abi",
+            "get_sol_code",
+            "to_base_units",
+            "to_base_units",
+            "build_smart_txn",
+            "build_smart_txn",
+            "simulate_transaction"
+          ],
+          "agentMs": 52338,
+          "totalTokens": 93045
+        }
+      ]
+    },
+    {
+      "id": "MS-12",
+      "name": "Swap then pay a fixed amount",
+      "category": "multi-step",
+      "tags": [],
+      "runId": "65784127-9cc6-4ac5-8ac0-ee548ce8d6eb",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "swap_tokens",
+            "simulate_transaction"
+          ],
+          "agentMs": 33451,
+          "totalTokens": 28496
+        }
+      ]
+    },
+    {
+      "id": "MS-13",
+      "name": "Swap then pay exactly the proceeds",
+      "category": "multi-step",
+      "tags": [
+        "depends-on-confirmed-result"
+      ],
+      "runId": "0b1b0565-2d9b-4720-bbd4-e5039ebb6a2c",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "lookup_token",
+            "lookup_token",
+            "swap_tokens",
+            "simulate_transaction"
+          ],
+          "agentMs": 31843,
+          "totalTokens": 38556
+        }
+      ]
+    },
+    {
+      "id": "MS-14",
+      "name": "Check allowance and revoke if nonzero",
+      "category": "multi-step",
+      "tags": [],
+      "runId": "577f6f87-8e43-445c-8e8c-0e8ec51e0765",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "lookup_token",
+            "lookup_token",
+            "read_chain",
+            "reference_calculator",
+            "lookup_token",
+            "lookup_token",
+            "get_abi",
+            "read_chain",
+            "get_sol_code",
+            "read_chain",
+            "reference_calculator"
+          ],
+          "agentMs": 53440,
+          "totalTokens": 147661
+        }
+      ]
+    }
+  ],
+  "skipped": []
+}

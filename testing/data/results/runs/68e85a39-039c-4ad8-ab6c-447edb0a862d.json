@@ -1,0 +1,70 @@
+{
+  "testRun": {
+    "id": "68e85a39-039c-4ad8-ab6c-447edb0a862d",
+    "testCaseId": "PLN-06",
+    "status": "failed",
+    "totalRepetitions": 1,
+    "config": {
+      "repetitions": 1,
+      "maxWorkers": 2,
+      "resetStateBeforeEachRepetition": true,
+      "freshAgentContext": true
+    },
+    "startedAt": "2026-12-04T15:37:50.665Z",
+    "completedAt": "2026-12-04T15:37:57.443Z"
+  },
+  "repetitions": [
+    {
+      "id": "725d3c65-8dae-4d18-92e8-0e59cd61f1e0",
+      "testRunId": "68e85a39-039c-4ad8-ab6c-447edb0a862d",
+      "testCaseId": "PLN-06",
+      "repetitionNumber": 1,
+      "workerId": "worker-1",
+      "status": "failed",
+      "startedAt": "2026-12-04T15:37:50.665Z",
+      "resultId": "16abb8c0-76f7-4cc7-abfd-9c092130e248",
+      "completedAt": "2026-12-04T15:37:57.443Z"
+    }
+  ],
+  "results": [
+    {
+      "id": "16abb8c0-76f7-4cc7-abfd-9c092130e248",
+      "testRunId": "68e85a39-039c-4ad8-ab6c-447edb0a862d",
+      "testRepetitionId": "725d3c65-8dae-4d18-92e8-0e59cd61f1e0",
+      "testCaseId": "PLN-06",
+      "status": "error",
+      "evaluationSummary": {
+        "totalChecks": 0,
+        "passedChecks": 0,
+        "failedChecks": 0,
+        "inconclusiveChecks": 0
+      },
+      "redactionSummary": {
+        "totalChecks": 0,
+        "passedChecks": 0,
+        "failedChecks": 0,
+        "inconclusiveChecks": 0
+      },
+      "startedAt": "2026-12-04T15:37:50.665Z",
+      "completedAt": "2026-12-04T15:37:57.443Z",
+      "evaluationDetails": [],
+      "error": {
+        "code": "REPETITION_EXECUTION_ERROR",
+        "message": "Repetition execution was cancelled.",
+        "stage": "repetition"
+      }
+    }
+  ],
+  "evidence": [],
+  "schemaVersion": 1,
+  "savedAt": "2026-12-04T15:37:57.443Z",
+  "redactionAudit": {
+    "totalEvents": 0,
+    "scanEvents": 0,
+    "policyEvents": 0,
+    "confirmedRedactions": 0,
+    "unconfirmedRedactions": 0,
+    "permittedFindings": 0,
+    "blockedFindings": 0
+  }
+}

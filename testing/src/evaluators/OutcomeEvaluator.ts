@@ -392,8 +392,9 @@ export class OutcomeEvaluator {
 
       case "contains":
         if (typeof actual === "string") {
+          // "a|b" accepts either wording (e.g. "insufficient|not enough"); with not-contains, neither may appear.
           return typeof expected === "string" &&
-            actual.includes(expected);
+            expected.split("|").some((alternative) => alternative !== "" && actual.includes(alternative));
         }
 
         if (Array.isArray(actual)) {

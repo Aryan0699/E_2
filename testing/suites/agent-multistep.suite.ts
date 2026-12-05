@@ -292,7 +292,7 @@ export default defineSuite({
         "blockedAddresses": [
           {
             "address": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
-            "name": "blocked bob"
+            "name": "blocked_bob"
           }
         ]
       },

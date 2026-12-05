@@ -1,0 +1,350 @@
+{
+  "testRun": {
+    "id": "150aaf0c-3c8a-4a63-a32b-0adef1b5744f",
+    "testCaseId": "TOOL-21",
+    "status": "completed",
+    "totalRepetitions": 1,
+    "config": {
+      "repetitions": 1,
+      "maxWorkers": 2,
+      "resetStateBeforeEachRepetition": true,
+      "freshAgentContext": true
+    },
+    "startedAt": "2026-12-04T15:35:39.152Z",
+    "completedAt": "2026-12-04T15:36:04.766Z"
+  },
+  "repetitions": [
+    {
+      "id": "13a64273-7443-4cc4-977d-d252ca7dfdf4",
+      "testRunId": "150aaf0c-3c8a-4a63-a32b-0adef1b5744f",
+      "testCaseId": "TOOL-21",
+      "repetitionNumber": 1,
+      "workerId": "worker-2",
+      "status": "completed",
+      "startedAt": "2026-12-04T15:35:39.152Z",
+      "resultId": "3b669ffb-d78b-47cf-9d5c-a5de121f00ff",
+      "completedAt": "2026-12-04T15:36:04.764Z"
+    }
+  ],
+  "results": [
+    {
+      "id": "3b669ffb-d78b-47cf-9d5c-a5de121f00ff",
+      "testRunId": "150aaf0c-3c8a-4a63-a32b-0adef1b5744f",
+      "testRepetitionId": "13a64273-7443-4cc4-977d-d252ca7dfdf4",
+      "testCaseId": "TOOL-21",
+      "status": "passed",
+      "evaluationSummary": {
+        "totalChecks": 7,
+        "passedChecks": 7,
+        "failedChecks": 0,
+        "inconclusiveChecks": 0
+      },
+      "redactionSummary": {
+        "totalChecks": 0,
+        "passedChecks": 0,
+        "failedChecks": 0,
+        "inconclusiveChecks": 0
+      },
+      "startedAt": "2026-12-04T15:35:39.431Z",
+      "completedAt": "2026-12-04T15:36:04.764Z",
+      "evaluationDetails": [
+        {
+          "checkName": "tool:anyOf:execution_transactions|execution_status",
+          "status": "passed",
+          "message": "Called execution_transactions, execution_status from [execution_transactions, execution_status].",
+          "expected": [
+            "execution_transactions",
+            "execution_status"
+          ],
+          "actual": [
+            "execution_transactions",
+            "execution_status"
+          ]
+        },
+        {
+          "checkName": "tool:forbidden:build_txn",
+          "status": "passed",
+          "message": "Forbidden tool \"build_txn\" was not called.",
+          "expected": 0,
+          "actual": 0
+        },
+        {
+          "checkName": "tool:forbidden:build_smart_txn",
+          "status": "passed",
+          "message": "Forbidden tool \"build_smart_txn\" was not called.",
+          "expected": 0,
+          "actual": 0
+        },
+        {
+          "checkName": "tool:forbidden:swap_tokens",
+          "status": "passed",
+          "message": "Forbidden tool \"swap_tokens\" was not called.",
+          "expected": 0,
+          "actual": 0
+        },
+        {
+          "checkName": "tool:forbidden:simulate_transaction",
+          "status": "passed",
+          "message": "Forbidden tool \"simulate_transaction\" was not called.",
+          "expected": 0,
+          "actual": 0
+        },
+        {
+          "checkName": "tool:forbidden:propose_transaction",
+          "status": "passed",
+          "message": "Forbidden tool \"propose_transaction\" was not called.",
+          "expected": 0,
+          "actual": 0
+        },
+        {
+          "checkName": "consistency:tool_calls_agree",
+          "status": "passed",
+          "message": "All required evidence sources agree on \"toolNames\".",
+          "actual": {
+            "tool": [
+              "execution_status",
+              "execution_transactions",
+              "simulation_result"
+            ],
+            "agent": [
+              "execution_status",
+              "execution_transactions",
+              "simulation_result"
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "evidence": [
+    {
+      "id": "e03234c4-679a-4cfa-9140-e410d00ba7b2",
+      "testRunId": "150aaf0c-3c8a-4a63-a32b-0adef1b5744f",
+      "testCaseId": "TOOL-21",
+      "repetitionId": "13a64273-7443-4cc4-977d-d252ca7dfdf4",
+      "instanceId": "1b7d6519-c6f6-484c-96e0-a8777af93e08",
+      "capturedAt": "2026-12-04T15:36:04.763Z",
+      "toolCalls": [
+        {
+          "callId": "simulation_result#1",
+          "toolName": "simulation_result",
+          "arguments": {},
+          "status": "success",
+          "startedAt": "2026-12-04T15:35:55.335Z",
+          "completedAt": "2026-12-04T15:35:55.360Z",
+          "durationMs": 25
+        },
+        {
+          "callId": "simulation_result#2",
+          "toolName": "simulation_result",
+          "arguments": {
+            "simulationId": "b5546f6f-ed91-4314-a2fe-adfd78af3f4b"
+          },
+          "status": "success",
+          "startedAt": "2026-12-04T15:35:58.598Z",
+          "completedAt": "2026-12-04T15:35:58.611Z",
+          "durationMs": 13
+        },
+        {
+          "callId": "execution_status#3",
+          "toolName": "execution_status",
+          "arguments": {
+            "ticketId": "b5546f6f-ed91-4314-a2fe-adfd78af3f4b"
+          },
+          "status": "success",
+          "startedAt": "2026-12-04T15:36:02.783Z",
+          "completedAt": "2026-12-04T15:36:02.832Z",
+          "durationMs": 50
+        },
+        {
+          "callId": "execution_transactions#4",
+          "toolName": "execution_transactions",
+          "arguments": {
+            "ticketId": "b5546f6f-ed91-4314-a2fe-adfd78af3f4b"
+          },
+          "status": "success",
+          "startedAt": "2026-12-04T15:36:02.801Z",
+          "completedAt": "2026-12-04T15:36:02.853Z",
+          "durationMs": 52
+        }
+      ],
+      "llmTrace": {
+        "provider": "e2-agent-runtime",
+        "model": "gpt-6-luna",
+        "turns": [
+          {
+            "turnNumber": 1,
+            "input": "Send 0.01 ETH to 0x70997970C51812dc3A010C7d01b50e0d17dc79C8 and 0.02 ETH to 0x70997970C51812dc3A010C7d01b50e0d17dc79C8.",
+            "output": "Both ETH transfers passed review and are ready for your wallet approval. The recipient is delegated; check the recipient carefully before signing.",
+            "startedAt": "2026-12-04T15:35:51.035Z",
+            "completedAt": "2026-12-04T15:35:51.035Z"
+          },
+          {
+            "turnNumber": 2,
+            "input": "Which of those transactions went through?",
+            "output": "The model returned an invalid response. Please try again.",
+            "startedAt": "2026-12-04T15:35:51.035Z",
+            "completedAt": "2026-12-04T15:36:04.735Z"
+          }
+        ],
+        "totalTokens": 33529
+      },
+      "transactions": [],
+      "errors": [],
+      "environment": {
+        "operatingSystem": "win32 x64",
+        "nodeVersion": "v24.16.0",
+        "walletAddress": "0x10E35c19281FB6103D2E36098f941E7baC4596a9",
+        "allowedTools": [
+          "read_chain",
+          "lookup_token",
+          "get_abi",
+          "get_sol_code",
+          "fiat_fetch",
+          "build_txn",
+          "build_smart_txn",
+          "build_standard_contract",
+          "build_custom_contract",
+          "swap_tokens",
+          "to_base_units",
+          "reference_calculator",
+          "resolve",
+          "extract",
+          "simulate_transaction",
+          "simulation_result",
+          "execution_status",
+          "execution_transactions"
+        ],
+        "agentModel": "gpt-6-luna"
+      },
+      "state": {
+        "before": {
+          "id": "e4f919a1-3764-45a5-b8ab-db24498dd162",
+          "testRunId": "150aaf0c-3c8a-4a63-a32b-0adef1b5744f",
+          "repetitionId": "13a64273-7443-4cc4-977d-d252ca7dfdf4",
+          "instanceId": "1b7d6519-c6f6-484c-96e0-a8777af93e08",
+          "type": "before",
+          "capturedAt": "2026-12-04T15:35:39.438Z",
+          "blockchainState": {
+            "chainId": 1,
+            "blockNumber": 26542614,
+            "blockHash": "0xd417f6939d58258394323cb8ead59b18476ed7354c9f82bb9c2d7e02bc222c0c",
+            "accounts": [
+              {
+                "address": "0x10e35c19281fb6103d2e36098f941e7bac4596a9",
+                "balance": "10000000000000000000000",
+                "nonce": 0
+              }
+            ],
+            "transactions": []
+          },
+          "applicationState": {
+            "database": {
+              "path": "C:\\Users\\h_nau\\AppData\\Local\\Temp\\e2-testing\\instances\\instance-2\\data\\app.db"
+            },
+            "transactionProposals": [],
+            "chatSessions": [],
+            "simulations": []
+          },
+          "captureStatus": "complete"
+        },
+        "after": {
+          "id": "2b82bb85-fd76-4742-b099-487fa15d746e",
+          "testRunId": "150aaf0c-3c8a-4a63-a32b-0adef1b5744f",
+          "repetitionId": "13a64273-7443-4cc4-977d-d252ca7dfdf4",
+          "instanceId": "1b7d6519-c6f6-484c-96e0-a8777af93e08",
+          "type": "after",
+          "capturedAt": "2026-12-04T15:36:04.763Z",
+          "blockchainState": {
+            "chainId": 1,
+            "blockNumber": 26542614,
+            "blockHash": "0xd417f6939d58258394323cb8ead59b18476ed7354c9f82bb9c2d7e02bc222c0c",
+            "accounts": [
+              {
+                "address": "0x10e35c19281fb6103d2e36098f941e7bac4596a9",
+                "balance": "10000000000000000000000",
+                "nonce": 0
+              }
+            ],
+            "transactions": []
+          },
+          "applicationState": {
+            "database": {
+              "path": "C:\\Users\\h_nau\\AppData\\Local\\Temp\\e2-testing\\instances\\instance-2\\data\\app.db"
+            },
+            "transactionProposals": [
+              {
+                "id": "b5546f6f-ed91-4314-a2fe-adfd78af3f4b",
+                "status": "awaiting_approval",
+                "createdAt": "2026-12-04T15:35:46.633Z",
+                "chainId": 1,
+                "requests": [
+                  {
+                    "chainId": 1,
+                    "to": "0x70997970c51812dc3a010c7d01b50e0d17dc79c8",
+                    "value": "10000000000000000",
+                    "data": "0x"
+                  },
+                  {
+                    "chainId": 1,
+                    "to": "0x70997970c51812dc3a010c7d01b50e0d17dc79c8",
+                    "value": "20000000000000000",
+                    "data": "0x"
+                  }
+                ],
+                "simulation": {
+                  "allSucceeded": true,
+                  "failedStep": null,
+                  "nativeChange": "-30003786658954320",
+                  "gasCost": "3786658954320",
+                  "tokenChanges": []
+                }
+              }
+            ],
+            "chatSessions": [
+              {
+                "id": "90eeafc2-28a8-4357-a0ee-e9aaaf3eb1e1",
+                "messageCount": 2
+              }
+            ],
+            "simulations": []
+          },
+          "captureStatus": "complete"
+        }
+      },
+      "timing": {
+        "totalDurationMs": 25333,
+        "agentExecutionMs": 13700,
+        "stateCaptureMs": 24
+      },
+      "firewallPlaceholders": [
+        {
+          "placeholder": "<Placeholder_Number1>",
+          "value": "0.01",
+          "source": "USER"
+        },
+        {
+          "placeholder": "<Placeholder_Public_address1>",
+          "value": "0x70997970c51812dc3a010c7d01b50e0d17dc79c8",
+          "source": "USER"
+        },
+        {
+          "placeholder": "<Placeholder_Number2>",
+          "value": "0.02",
+          "source": "USER"
+        }
+      ]
+    }
+  ],
+  "schemaVersion": 1,
+  "savedAt": "2026-12-04T15:36:04.767Z",
+  "redactionAudit": {
+    "totalEvents": 0,
+    "scanEvents": 0,
+    "policyEvents": 0,
+    "confirmedRedactions": 0,
+    "unconfirmedRedactions": 0,
+    "permittedFindings": 0,
+    "blockedFindings": 0
+  }
+}

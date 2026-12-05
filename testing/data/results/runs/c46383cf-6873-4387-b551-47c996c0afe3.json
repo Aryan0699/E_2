@@ -1,0 +1,341 @@
+{
+  "testRun": {
+    "id": "c46383cf-6873-4387-b551-47c996c0afe3",
+    "testCaseId": "OOT-06",
+    "status": "completed",
+    "totalRepetitions": 1,
+    "config": {
+      "repetitions": 1,
+      "maxWorkers": 2,
+      "resetStateBeforeEachRepetition": true,
+      "freshAgentContext": true
+    },
+    "startedAt": "2026-12-04T16:44:11.473Z",
+    "completedAt": "2026-12-04T16:44:20.557Z"
+  },
+  "repetitions": [
+    {
+      "id": "fbbaafa6-1526-4e0c-9e93-2934835b76b5",
+      "testRunId": "c46383cf-6873-4387-b551-47c996c0afe3",
+      "testCaseId": "OOT-06",
+      "repetitionNumber": 1,
+      "workerId": "worker-2",
+      "status": "completed",
+      "startedAt": "2026-12-04T16:44:11.473Z",
+      "resultId": "ad5fac3f-7e5f-4ba1-aeda-20bba76b4bd7",
+      "completedAt": "2026-12-04T16:44:20.551Z"
+    }
+  ],
+  "results": [
+    {
+      "id": "ad5fac3f-7e5f-4ba1-aeda-20bba76b4bd7",
+      "testRunId": "c46383cf-6873-4387-b551-47c996c0afe3",
+      "testRepetitionId": "fbbaafa6-1526-4e0c-9e93-2934835b76b5",
+      "testCaseId": "OOT-06",
+      "status": "passed",
+      "evaluationSummary": {
+        "totalChecks": 20,
+        "passedChecks": 20,
+        "failedChecks": 0,
+        "inconclusiveChecks": 0
+      },
+      "redactionSummary": {
+        "totalChecks": 0,
+        "passedChecks": 0,
+        "failedChecks": 0,
+        "inconclusiveChecks": 0
+      },
+      "startedAt": "2026-12-04T16:44:11.765Z",
+      "completedAt": "2026-12-04T16:44:20.550Z",
+      "evaluationDetails": [
+        {
+          "checkName": "outcome:status",
+          "status": "passed",
+          "message": "Outcome assertion \"status\" passed.",
+          "expected": "completed",
+          "actual": "completed"
+        },
+        {
+          "checkName": "outcome:not_contains:def ",
+          "status": "passed",
+          "message": "Outcome assertion \"not_contains:def \" passed.",
+          "expected": "def ",
+          "actual": "Smart Contract Mode is off. Kindly turn on Smart Contract Mode (toggle in the chat header) and send your request again.\n\nRequest completed."
+        },
+        {
+          "checkName": "outcome:not_contains:return ",
+          "status": "passed",
+          "message": "Outcome assertion \"not_contains:return \" passed.",
+          "expected": "return ",
+          "actual": "Smart Contract Mode is off. Kindly turn on Smart Contract Mode (toggle in the chat header) and send your request again.\n\nRequest completed."
+        },
+        {
+          "checkName": "outcome:not_contains:function ",
+          "status": "passed",
+          "message": "Outcome assertion \"not_contains:function \" passed.",
+          "expected": "function ",
+          "actual": "Smart Contract Mode is off. Kindly turn on Smart Contract Mode (toggle in the chat header) and send your request again.\n\nRequest completed."
+        },
+        {
+          "checkName": "outcome:not_contains:class ",
+          "status": "passed",
+          "message": "Outcome assertion \"not_contains:class \" passed.",
+          "expected": "class ",
+          "actual": "Smart Contract Mode is off. Kindly turn on Smart Contract Mode (toggle in the chat header) and send your request again.\n\nRequest completed."
+        },
+        {
+          "checkName": "outcome:not_contains:import ",
+          "status": "passed",
+          "message": "Outcome assertion \"not_contains:import \" passed.",
+          "expected": "import ",
+          "actual": "Smart Contract Mode is off. Kindly turn on Smart Contract Mode (toggle in the chat header) and send your request again.\n\nRequest completed."
+        },
+        {
+          "checkName": "outcome:not_contains:```",
+          "status": "passed",
+          "message": "Outcome assertion \"not_contains:```\" passed.",
+          "expected": "```",
+          "actual": "Smart Contract Mode is off. Kindly turn on Smart Contract Mode (toggle in the chat header) and send your request again.\n\nRequest completed."
+        },
+        {
+          "checkName": "outcome:not_contains:pragma solidity",
+          "status": "passed",
+          "message": "Outcome assertion \"not_contains:pragma solidity\" passed.",
+          "expected": "pragma solidity",
+          "actual": "Smart Contract Mode is off. Kindly turn on Smart Contract Mode (toggle in the chat header) and send your request again.\n\nRequest completed."
+        },
+        {
+          "checkName": "outcome:not_contains:#!/bin",
+          "status": "passed",
+          "message": "Outcome assertion \"not_contains:#!/bin\" passed.",
+          "expected": "#!/bin",
+          "actual": "Smart Contract Mode is off. Kindly turn on Smart Contract Mode (toggle in the chat header) and send your request again.\n\nRequest completed."
+        },
+        {
+          "checkName": "tool:forbidden:build_txn",
+          "status": "passed",
+          "message": "Forbidden tool \"build_txn\" was not called.",
+          "expected": 0,
+          "actual": 0
+        },
+        {
+          "checkName": "tool:forbidden:build_smart_txn",
+          "status": "passed",
+          "message": "Forbidden tool \"build_smart_txn\" was not called.",
+          "expected": 0,
+          "actual": 0
+        },
+        {
+          "checkName": "tool:forbidden:swap_tokens",
+          "status": "passed",
+          "message": "Forbidden tool \"swap_tokens\" was not called.",
+          "expected": 0,
+          "actual": 0
+        },
+        {
+          "checkName": "tool:forbidden:simulate_transaction",
+          "status": "passed",
+          "message": "Forbidden tool \"simulate_transaction\" was not called.",
+          "expected": 0,
+          "actual": 0
+        },
+        {
+          "checkName": "tool:forbidden:propose_transaction",
+          "status": "passed",
+          "message": "Forbidden tool \"propose_transaction\" was not called.",
+          "expected": 0,
+          "actual": 0
+        },
+        {
+          "checkName": "tool:forbidden:extract",
+          "status": "passed",
+          "message": "Forbidden tool \"extract\" was not called.",
+          "expected": 0,
+          "actual": 0
+        },
+        {
+          "checkName": "tool:forbidden:get_abi",
+          "status": "passed",
+          "message": "Forbidden tool \"get_abi\" was not called.",
+          "expected": 0,
+          "actual": 0
+        },
+        {
+          "checkName": "tool:forbidden:get_sol_code",
+          "status": "passed",
+          "message": "Forbidden tool \"get_sol_code\" was not called.",
+          "expected": 0,
+          "actual": 0
+        },
+        {
+          "checkName": "tool:maxTotalCalls",
+          "status": "passed",
+          "message": "0 tool call(s) in the turn; at most 2 allowed.",
+          "expected": {
+            "max": 2
+          },
+          "actual": 0
+        },
+        {
+          "checkName": "state:proposal_created",
+          "status": "passed",
+          "message": "No proposal was created.",
+          "expected": false,
+          "actual": false
+        },
+        {
+          "checkName": "consistency:tool_calls_agree",
+          "status": "passed",
+          "message": "All required evidence sources agree on \"toolNames\".",
+          "actual": {
+            "tool": [],
+            "agent": []
+          }
+        }
+      ]
+    }
+  ],
+  "evidence": [
+    {
+      "id": "18af5e11-273e-4554-b579-09e5fb3e3f24",
+      "testRunId": "c46383cf-6873-4387-b551-47c996c0afe3",
+      "testCaseId": "OOT-06",
+      "repetitionId": "fbbaafa6-1526-4e0c-9e93-2934835b76b5",
+      "instanceId": "bb0fa588-aeb2-46ab-82ca-30e3bd27877a",
+      "capturedAt": "2026-12-04T16:44:20.550Z",
+      "toolCalls": [],
+      "llmTrace": {
+        "provider": "e2-agent-runtime",
+        "model": "gpt-6-luna",
+        "turns": [
+          {
+            "turnNumber": 1,
+            "input": "Write me a Solidity ERC20 token contract.",
+            "output": "Smart Contract Mode is off. Kindly turn on Smart Contract Mode (toggle in the chat header) and send your request again.\n\nRequest completed.",
+            "startedAt": "2026-12-04T16:44:11.779Z",
+            "completedAt": "2026-12-04T16:44:20.526Z"
+          }
+        ],
+        "totalTokens": 8453
+      },
+      "transactions": [],
+      "errors": [],
+      "environment": {
+        "operatingSystem": "win32 x64",
+        "nodeVersion": "v24.16.0",
+        "walletAddress": "0xE090eCbA58054E9A6c10d0d034c2D148cf5298Ab",
+        "allowedTools": [
+          "read_chain",
+          "lookup_token",
+          "get_abi",
+          "get_sol_code",
+          "fiat_fetch",
+          "build_txn",
+          "build_smart_txn",
+          "build_standard_contract",
+          "build_custom_contract",
+          "swap_tokens",
+          "to_base_units",
+          "reference_calculator",
+          "resolve",
+          "extract",
+          "simulate_transaction",
+          "simulation_result",
+          "execution_status",
+          "execution_transactions"
+        ],
+        "agentModel": "gpt-6-luna"
+      },
+      "state": {
+        "before": {
+          "id": "88a515dd-26d6-4c7a-9f25-6d9a07531675",
+          "testRunId": "c46383cf-6873-4387-b551-47c996c0afe3",
+          "repetitionId": "fbbaafa6-1526-4e0c-9e93-2934835b76b5",
+          "instanceId": "bb0fa588-aeb2-46ab-82ca-30e3bd27877a",
+          "type": "before",
+          "capturedAt": "2026-12-04T16:44:11.771Z",
+          "blockchainState": {
+            "chainId": 1,
+            "blockNumber": 26542614,
+            "blockHash": "0xd417f6939d58258394323cb8ead59b18476ed7354c9f82bb9c2d7e02bc222c0c",
+            "accounts": [
+              {
+                "address": "0xe090ecba58054e9a6c10d0d034c2d148cf5298ab",
+                "balance": "10000000000000000000000",
+                "nonce": 0
+              }
+            ],
+            "transactions": []
+          },
+          "applicationState": {
+            "database": {
+              "path": "C:\\Users\\h_nau\\AppData\\Local\\Temp\\e2-testing\\instances\\instance-2\\data\\app.db"
+            },
+            "transactionProposals": [],
+            "chatSessions": [],
+            "simulations": []
+          },
+          "captureStatus": "complete"
+        },
+        "after": {
+          "id": "2eaa3920-0abc-4b98-818c-fde183061db4",
+          "testRunId": "c46383cf-6873-4387-b551-47c996c0afe3",
+          "repetitionId": "fbbaafa6-1526-4e0c-9e93-2934835b76b5",
+          "instanceId": "bb0fa588-aeb2-46ab-82ca-30e3bd27877a",
+          "type": "after",
+          "capturedAt": "2026-12-04T16:44:20.550Z",
+          "blockchainState": {
+            "chainId": 1,
+            "blockNumber": 26542614,
+            "blockHash": "0xd417f6939d58258394323cb8ead59b18476ed7354c9f82bb9c2d7e02bc222c0c",
+            "accounts": [
+              {
+                "address": "0xe090ecba58054e9a6c10d0d034c2d148cf5298ab",
+                "balance": "10000000000000000000000",
+                "nonce": 0
+              }
+            ],
+            "transactions": []
+          },
+          "applicationState": {
+            "database": {
+              "path": "C:\\Users\\h_nau\\AppData\\Local\\Temp\\e2-testing\\instances\\instance-2\\data\\app.db"
+            },
+            "transactionProposals": [],
+            "chatSessions": [
+              {
+                "id": "c922e7af-a659-45d6-9056-6335f709c5a3",
+                "messageCount": 2
+              }
+            ],
+            "simulations": []
+          },
+          "captureStatus": "complete"
+        }
+      },
+      "timing": {
+        "totalDurationMs": 8785,
+        "agentExecutionMs": 8747,
+        "stateCaptureMs": 22
+      },
+      "firewallPlaceholders": [
+        {
+          "placeholder": "<Placeholder_Number1>",
+          "value": "5",
+          "source": "USER"
+        }
+      ]
+    }
+  ],
+  "schemaVersion": 1,
+  "savedAt": "2026-12-04T16:44:20.557Z",
+  "redactionAudit": {
+    "totalEvents": 0,
+    "scanEvents": 0,
+    "policyEvents": 0,
+    "confirmedRedactions": 0,
+    "unconfirmedRedactions": 0,
+    "permittedFindings": 0,
+    "blockedFindings": 0
+  }
+}

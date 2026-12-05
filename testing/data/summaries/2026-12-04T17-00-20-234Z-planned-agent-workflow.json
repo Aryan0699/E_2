@@ -1,0 +1,63 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-04T17:00:20.234Z",
+  "architecture": "planned",
+  "agentModel": null,
+  "suiteName": "agent-workflow",
+  "suitePath": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\suites\\agent-workflow.json",
+  "environment": {
+    "chainId": 1,
+    "forked": true,
+    "forkBlockNumber": 26542614
+  },
+  "totals": {
+    "repetitions": 1,
+    "passed": 0,
+    "failed": 0,
+    "inconclusive": 0,
+    "error": 1,
+    "passRate": 0,
+    "cases": 1,
+    "skipped": 0,
+    "casesAllPassed": 0
+  },
+  "byCategory": {
+    "workflow": {
+      "repetitions": 1,
+      "passed": 0,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 1,
+      "passRate": 0,
+      "cases": 1,
+      "casesAllPassed": 0
+    }
+  },
+  "cases": [
+    {
+      "id": "PLN-06",
+      "name": "Cancel a pending question",
+      "category": "workflow",
+      "tags": [],
+      "runId": "fdbf2222-51ad-4d71-9ba2-5380450a75dc",
+      "verdict": "error",
+      "repetitions": 1,
+      "passed": 0,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 1,
+      "passRate": 0,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "error",
+          "tools": [],
+          "agentMs": null,
+          "totalTokens": null
+        }
+      ]
+    }
+  ],
+  "skipped": []
+}

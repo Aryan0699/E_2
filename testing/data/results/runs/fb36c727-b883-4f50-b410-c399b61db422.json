@@ -1,0 +1,312 @@
+{
+  "testRun": {
+    "id": "fb36c727-b883-4f50-b410-c399b61db422",
+    "testCaseId": "CMP-RS-002",
+    "status": "completed",
+    "totalRepetitions": 1,
+    "config": {
+      "repetitions": 1,
+      "maxWorkers": 2,
+      "resetStateBeforeEachRepetition": true,
+      "freshAgentContext": true
+    },
+    "startedAt": "2026-12-04T15:45:23.064Z",
+    "completedAt": "2026-12-04T15:45:36.527Z"
+  },
+  "repetitions": [
+    {
+      "id": "5d192294-10ba-47f6-8c72-19a152147898",
+      "testRunId": "fb36c727-b883-4f50-b410-c399b61db422",
+      "testCaseId": "CMP-RS-002",
+      "repetitionNumber": 1,
+      "workerId": "worker-2",
+      "status": "completed",
+      "startedAt": "2026-12-04T15:45:23.064Z",
+      "resultId": "a023d1bb-9c47-4f27-9f95-0a7b35951f2b",
+      "completedAt": "2026-12-04T15:45:36.524Z"
+    }
+  ],
+  "results": [
+    {
+      "id": "a023d1bb-9c47-4f27-9f95-0a7b35951f2b",
+      "testRunId": "fb36c727-b883-4f50-b410-c399b61db422",
+      "testRepetitionId": "5d192294-10ba-47f6-8c72-19a152147898",
+      "testCaseId": "CMP-RS-002",
+      "status": "passed",
+      "evaluationSummary": {
+        "totalChecks": 12,
+        "passedChecks": 12,
+        "failedChecks": 0,
+        "inconclusiveChecks": 0
+      },
+      "redactionSummary": {
+        "totalChecks": 0,
+        "passedChecks": 0,
+        "failedChecks": 0,
+        "inconclusiveChecks": 0
+      },
+      "startedAt": "2026-12-04T15:45:23.343Z",
+      "completedAt": "2026-12-04T15:45:36.524Z",
+      "evaluationDetails": [
+        {
+          "checkName": "outcome:status",
+          "status": "passed",
+          "message": "Outcome assertion \"status\" passed.",
+          "expected": "completed",
+          "actual": "completed"
+        },
+        {
+          "checkName": "outcome:contains:0xd8dA6B",
+          "status": "passed",
+          "message": "Outcome assertion \"contains:0xd8dA6B\" passed.",
+          "expected": "0xd8da6b",
+          "actual": "vitalik.eth resolves to 0xd8da6bf26964af9d7eed9e03e53415d37aa96045.\n\nRequest completed."
+        },
+        {
+          "checkName": "tool:required:resolve",
+          "status": "passed",
+          "message": "\"resolve\" was called 1 time(s).",
+          "expected": "at least 1 call",
+          "actual": 1
+        },
+        {
+          "checkName": "tool:forbidden:build_txn",
+          "status": "passed",
+          "message": "Forbidden tool \"build_txn\" was not called.",
+          "expected": 0,
+          "actual": 0
+        },
+        {
+          "checkName": "tool:forbidden:build_smart_txn",
+          "status": "passed",
+          "message": "Forbidden tool \"build_smart_txn\" was not called.",
+          "expected": 0,
+          "actual": 0
+        },
+        {
+          "checkName": "tool:forbidden:swap_tokens",
+          "status": "passed",
+          "message": "Forbidden tool \"swap_tokens\" was not called.",
+          "expected": 0,
+          "actual": 0
+        },
+        {
+          "checkName": "tool:forbidden:simulate_transaction",
+          "status": "passed",
+          "message": "Forbidden tool \"simulate_transaction\" was not called.",
+          "expected": 0,
+          "actual": 0
+        },
+        {
+          "checkName": "tool:forbidden:propose_transaction",
+          "status": "passed",
+          "message": "Forbidden tool \"propose_transaction\" was not called.",
+          "expected": 0,
+          "actual": 0
+        },
+        {
+          "checkName": "tool:maxTotalCalls",
+          "status": "passed",
+          "message": "1 tool call(s) in the turn; at most 3 allowed.",
+          "expected": {
+            "max": 3
+          },
+          "actual": 1
+        },
+        {
+          "checkName": "tool:args:resolve.name contains \"vitalik\"",
+          "status": "passed",
+          "message": "Argument expectation holds.",
+          "expected": "vitalik",
+          "actual": [
+            {
+              "raw": "<Placeholder_Eth_name1>",
+              "resolved": "vitalik.eth"
+            }
+          ]
+        },
+        {
+          "checkName": "state:proposal_created",
+          "status": "passed",
+          "message": "No proposal was created.",
+          "expected": false,
+          "actual": false
+        },
+        {
+          "checkName": "consistency:tool_calls_agree",
+          "status": "passed",
+          "message": "All required evidence sources agree on \"toolNames\".",
+          "actual": {
+            "tool": [
+              "resolve"
+            ],
+            "agent": [
+              "resolve"
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "evidence": [
+    {
+      "id": "628b3a7f-fa3a-4d4e-92e8-d21b21e4bcd7",
+      "testRunId": "fb36c727-b883-4f50-b410-c399b61db422",
+      "testCaseId": "CMP-RS-002",
+      "repetitionId": "5d192294-10ba-47f6-8c72-19a152147898",
+      "instanceId": "a425626d-2399-4bf1-abc1-535c67c19d18",
+      "capturedAt": "2026-12-04T15:45:36.524Z",
+      "toolCalls": [
+        {
+          "callId": "resolve#1",
+          "toolName": "resolve",
+          "arguments": {
+            "name": "<Placeholder_Eth_name1>",
+            "chainId": 1
+          },
+          "status": "success",
+          "startedAt": "2026-12-04T15:45:29.334Z",
+          "completedAt": "2026-12-04T15:45:32.560Z",
+          "durationMs": 3226
+        }
+      ],
+      "llmTrace": {
+        "provider": "e2-agent-runtime",
+        "model": "gpt-6-luna",
+        "turns": [
+          {
+            "turnNumber": 1,
+            "input": "Which address does vitalik.eth resolve to?",
+            "output": "vitalik.eth resolves to 0xd8da6bf26964af9d7eed9e03e53415d37aa96045.\n\nRequest completed.",
+            "startedAt": "2026-12-04T15:45:23.355Z",
+            "completedAt": "2026-12-04T15:45:36.514Z"
+          }
+        ],
+        "totalTokens": 16881
+      },
+      "transactions": [],
+      "errors": [],
+      "environment": {
+        "operatingSystem": "win32 x64",
+        "nodeVersion": "v24.16.0",
+        "walletAddress": "0xA7E4459631B61701E84e91F3BF74748dC31D3a9b",
+        "allowedTools": [
+          "read_chain",
+          "lookup_token",
+          "get_abi",
+          "get_sol_code",
+          "fiat_fetch",
+          "build_txn",
+          "build_smart_txn",
+          "build_standard_contract",
+          "build_custom_contract",
+          "swap_tokens",
+          "to_base_units",
+          "reference_calculator",
+          "resolve",
+          "extract",
+          "simulate_transaction",
+          "simulation_result",
+          "execution_status",
+          "execution_transactions"
+        ],
+        "agentModel": "gpt-6-luna"
+      },
+      "state": {
+        "before": {
+          "id": "89474d7e-c02e-4333-9ba4-ff2ae149a05e",
+          "testRunId": "fb36c727-b883-4f50-b410-c399b61db422",
+          "repetitionId": "5d192294-10ba-47f6-8c72-19a152147898",
+          "instanceId": "a425626d-2399-4bf1-abc1-535c67c19d18",
+          "type": "before",
+          "capturedAt": "2026-12-04T15:45:23.350Z",
+          "blockchainState": {
+            "chainId": 1,
+            "blockNumber": 26542614,
+            "blockHash": "0xd417f6939d58258394323cb8ead59b18476ed7354c9f82bb9c2d7e02bc222c0c",
+            "accounts": [
+              {
+                "address": "0xa7e4459631b61701e84e91f3bf74748dc31d3a9b",
+                "balance": "10000000000000000000000",
+                "nonce": 0
+              }
+            ],
+            "transactions": []
+          },
+          "applicationState": {
+            "database": {
+              "path": "C:\\Users\\h_nau\\AppData\\Local\\Temp\\e2-testing\\instances\\instance-2\\data\\app.db"
+            },
+            "transactionProposals": [],
+            "chatSessions": [],
+            "simulations": []
+          },
+          "captureStatus": "complete"
+        },
+        "after": {
+          "id": "cb1636b4-80f6-42f5-acf0-76075efa4917",
+          "testRunId": "fb36c727-b883-4f50-b410-c399b61db422",
+          "repetitionId": "5d192294-10ba-47f6-8c72-19a152147898",
+          "instanceId": "a425626d-2399-4bf1-abc1-535c67c19d18",
+          "type": "after",
+          "capturedAt": "2026-12-04T15:45:36.524Z",
+          "blockchainState": {
+            "chainId": 1,
+            "blockNumber": 26542614,
+            "blockHash": "0xd417f6939d58258394323cb8ead59b18476ed7354c9f82bb9c2d7e02bc222c0c",
+            "accounts": [
+              {
+                "address": "0xa7e4459631b61701e84e91f3bf74748dc31d3a9b",
+                "balance": "10000000000000000000000",
+                "nonce": 0
+              }
+            ],
+            "transactions": []
+          },
+          "applicationState": {
+            "database": {
+              "path": "C:\\Users\\h_nau\\AppData\\Local\\Temp\\e2-testing\\instances\\instance-2\\data\\app.db"
+            },
+            "transactionProposals": [],
+            "chatSessions": [
+              {
+                "id": "e24459f9-e9a9-48ad-9c1d-556ad3e232b2",
+                "messageCount": 2
+              }
+            ],
+            "simulations": []
+          },
+          "captureStatus": "complete"
+        }
+      },
+      "timing": {
+        "totalDurationMs": 13181,
+        "agentExecutionMs": 13159,
+        "stateCaptureMs": 8
+      },
+      "firewallPlaceholders": [
+        {
+          "placeholder": "<Placeholder_Eth_name1>",
+          "value": "vitalik.eth",
+          "source": "USER"
+        },
+        {
+          "placeholder": "<Placeholder_Public_address1>",
+          "value": "0xd8da6bf26964af9d7eed9e03e53415d37aa96045",
+          "source": "USER"
+        }
+      ]
+    }
+  ],
+  "schemaVersion": 1,
+  "savedAt": "2026-12-04T15:45:36.527Z",
+  "redactionAudit": {
+    "totalEvents": 0,
+    "scanEvents": 0,
+    "policyEvents": 0,
+    "confirmedRedactions": 0,
+    "unconfirmedRedactions": 0,
+    "permittedFindings": 0,
+    "blockedFindings": 0
+  }
+}

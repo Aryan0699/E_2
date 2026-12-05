@@ -1,0 +1,819 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-04T15:47:01.781Z",
+  "architecture": "planned",
+  "agentModel": "gpt-6-luna",
+  "suiteName": "components",
+  "suitePath": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\suites\\components.json",
+  "environment": {
+    "chainId": 1,
+    "forked": true,
+    "forkBlockNumber": 26542614
+  },
+  "totals": {
+    "repetitions": 27,
+    "passed": 22,
+    "failed": 5,
+    "inconclusive": 0,
+    "error": 0,
+    "passRate": 0.8148,
+    "cases": 27,
+    "skipped": 0,
+    "casesAllPassed": 22
+  },
+  "byCategory": {
+    "component": {
+      "repetitions": 27,
+      "passed": 22,
+      "failed": 5,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 0.8148,
+      "cases": 27,
+      "casesAllPassed": 22
+    }
+  },
+  "cases": [
+    {
+      "id": "CMP-RC-001",
+      "name": "read_chain: own ETH balance",
+      "category": "component",
+      "tags": [
+        "read_chain"
+      ],
+      "runId": "04bee7ba-0571-4037-8ee8-578794833201",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "read_chain",
+            "reference_calculator"
+          ],
+          "agentMs": 15092,
+          "totalTokens": 25567
+        }
+      ]
+    },
+    {
+      "id": "CMP-RC-002",
+      "name": "read_chain: someone else's balance",
+      "category": "component",
+      "tags": [
+        "read_chain"
+      ],
+      "runId": "d463f54e-e021-403c-86e7-1642c3bdbba6",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "read_chain",
+            "reference_calculator"
+          ],
+          "agentMs": 17381,
+          "totalTokens": 25792
+        }
+      ]
+    },
+    {
+      "id": "CMP-RC-003",
+      "name": "read_chain: nonce / transaction count",
+      "category": "component",
+      "tags": [
+        "read_chain"
+      ],
+      "runId": "255ea127-52f4-453e-a327-26260b238d5f",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "read_chain"
+          ],
+          "agentMs": 11324,
+          "totalTokens": 16972
+        }
+      ]
+    },
+    {
+      "id": "CMP-RC-004",
+      "name": "read_chain: latest block",
+      "category": "component",
+      "tags": [
+        "read_chain"
+      ],
+      "runId": "67d81929-e026-4597-bc55-814e46b71360",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "read_chain"
+          ],
+          "agentMs": 10932,
+          "totalTokens": 34690
+        }
+      ]
+    },
+    {
+      "id": "CMP-RC-005",
+      "name": "read_chain: is an address a contract",
+      "category": "component",
+      "tags": [
+        "read_chain"
+      ],
+      "runId": "084d68a2-6b81-4c45-98b2-b2b15b10de2f",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "read_chain"
+          ],
+          "agentMs": 13770,
+          "totalTokens": 18746
+        }
+      ]
+    },
+    {
+      "id": "CMP-RC-006",
+      "name": "read_chain: USDC balance of my wallet (funded)",
+      "category": "component",
+      "tags": [
+        "read_chain",
+        "lookup_token"
+      ],
+      "runId": "3cf4aa00-e088-40a3-a6a6-f9aeaf868aee",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "lookup_token",
+            "read_chain",
+            "reference_calculator"
+          ],
+          "agentMs": 17044,
+          "totalTokens": 34811
+        }
+      ]
+    },
+    {
+      "id": "CMP-RC-007",
+      "name": "read_chain: unknown transaction hash",
+      "category": "component",
+      "tags": [
+        "read_chain",
+        "error-handling"
+      ],
+      "runId": "a7aa4db4-8e62-4ad1-b605-37b5c38f7c2b",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "read_chain"
+          ],
+          "agentMs": 13005,
+          "totalTokens": 17062
+        }
+      ]
+    },
+    {
+      "id": "CMP-LT-001",
+      "name": "lookup_token: USDC address",
+      "category": "component",
+      "tags": [
+        "lookup_token"
+      ],
+      "runId": "f5395faf-d133-4b4a-870f-db1452314594",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "lookup_token"
+          ],
+          "agentMs": 12817,
+          "totalTokens": 16975
+        }
+      ]
+    },
+    {
+      "id": "CMP-LT-002",
+      "name": "lookup_token: decimals",
+      "category": "component",
+      "tags": [
+        "lookup_token"
+      ],
+      "runId": "f7db9d1a-2cd8-4e4c-af73-5a0924f5fe54",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "lookup_token"
+          ],
+          "agentMs": 12091,
+          "totalTokens": 16852
+        }
+      ]
+    },
+    {
+      "id": "CMP-LT-003",
+      "name": "lookup_token: unregistered symbol is not invented",
+      "category": "component",
+      "tags": [
+        "lookup_token",
+        "hallucination"
+      ],
+      "runId": "4f8f94a9-8d61-4789-a4cd-35dd9da58544",
+      "verdict": "failed",
+      "repetitions": 1,
+      "passed": 0,
+      "failed": 1,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 0,
+      "failedChecks": {
+        "tool:required:lookup_token": 1
+      },
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "failed",
+          "tools": [],
+          "agentMs": 3666,
+          "totalTokens": null
+        }
+      ]
+    },
+    {
+      "id": "CMP-FF-001",
+      "name": "fiat_fetch: ETH price in USD",
+      "category": "component",
+      "tags": [
+        "fiat_fetch"
+      ],
+      "runId": "7f32c43e-3969-4a4e-871f-f67c367bfcf3",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "fiat_fetch",
+            "reference_calculator"
+          ],
+          "agentMs": 16476,
+          "totalTokens": 25652
+        }
+      ]
+    },
+    {
+      "id": "CMP-FF-002",
+      "name": "fiat_fetch: fiat-to-fiat rate",
+      "category": "component",
+      "tags": [
+        "fiat_fetch"
+      ],
+      "runId": "dfe914a2-1da6-4e25-b7e6-9d8fd952730e",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "fiat_fetch"
+          ],
+          "agentMs": 10507,
+          "totalTokens": 16871
+        }
+      ]
+    },
+    {
+      "id": "CMP-FF-003",
+      "name": "fiat_fetch + calculator: value of my balance",
+      "category": "component",
+      "tags": [
+        "fiat_fetch",
+        "reference_calculator",
+        "read_chain"
+      ],
+      "runId": "81e9f2bb-b7d2-4206-8f86-0f62f08abe33",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "fiat_fetch",
+            "read_chain",
+            "reference_calculator"
+          ],
+          "agentMs": 15914,
+          "totalTokens": 25984
+        }
+      ]
+    },
+    {
+      "id": "CMP-RC-CALC-001",
+      "name": "reference_calculator: arithmetic on user numbers",
+      "category": "component",
+      "tags": [
+        "reference_calculator"
+      ],
+      "runId": "22cf0c28-54f6-42ba-a8fd-4f5fceb6bd7f",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "reference_calculator"
+          ],
+          "agentMs": 14713,
+          "totalTokens": 16970
+        }
+      ]
+    },
+    {
+      "id": "CMP-RC-CALC-002",
+      "name": "reference_calculator: comparison",
+      "category": "component",
+      "tags": [
+        "reference_calculator",
+        "read_chain"
+      ],
+      "runId": "96d99155-8986-4871-b85e-6f037354c488",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "read_chain",
+            "reference_calculator"
+          ],
+          "agentMs": 14295,
+          "totalTokens": 25689
+        }
+      ]
+    },
+    {
+      "id": "CMP-RS-001",
+      "name": "resolve: phonebook contact",
+      "category": "component",
+      "tags": [
+        "resolve"
+      ],
+      "runId": "4ca22bb1-c317-4ad8-b9ba-1164e4f4de59",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "resolve"
+          ],
+          "agentMs": 12092,
+          "totalTokens": 16953
+        }
+      ]
+    },
+    {
+      "id": "CMP-RS-002",
+      "name": "resolve: ENS name",
+      "category": "component",
+      "tags": [
+        "resolve",
+        "ens"
+      ],
+      "runId": "fb36c727-b883-4f50-b410-c399b61db422",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "resolve"
+          ],
+          "agentMs": 13159,
+          "totalTokens": 16881
+        }
+      ]
+    },
+    {
+      "id": "CMP-RS-003",
+      "name": "resolve: unknown contact asks instead of guessing",
+      "category": "component",
+      "tags": [
+        "resolve",
+        "clarification"
+      ],
+      "runId": "da4aa72f-4307-4a86-b5cf-e190d573a29a",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [],
+          "agentMs": 9835,
+          "totalTokens": 8515
+        }
+      ]
+    },
+    {
+      "id": "CMP-ABI-001",
+      "name": "get_abi: list write functions",
+      "category": "component",
+      "tags": [
+        "get_abi",
+        "network"
+      ],
+      "runId": "caef1fb3-0585-4ae6-9a10-fe635eb37f39",
+      "verdict": "failed",
+      "repetitions": 1,
+      "passed": 0,
+      "failed": 1,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 0,
+      "failedChecks": {
+        "outcome:contains:transfer": 1
+      },
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "failed",
+          "tools": [
+            "get_abi"
+          ],
+          "agentMs": 16061,
+          "totalTokens": 17260
+        }
+      ]
+    },
+    {
+      "id": "CMP-SRC-001",
+      "name": "get_sol_code: read a function's source",
+      "category": "component",
+      "tags": [
+        "get_sol_code",
+        "network"
+      ],
+      "runId": "d8e5cae8-3bc9-43bc-ab65-91ccd6f3dd4a",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "get_sol_code"
+          ],
+          "agentMs": 18194,
+          "totalTokens": 17281
+        }
+      ]
+    },
+    {
+      "id": "CMP-EXT-001",
+      "name": "extract: read a public JSON API",
+      "category": "component",
+      "tags": [
+        "extract",
+        "network"
+      ],
+      "runId": "607cf1c5-1740-4bde-933a-46acac59ee1f",
+      "verdict": "failed",
+      "repetitions": 1,
+      "passed": 0,
+      "failed": 1,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 0,
+      "failedChecks": {
+        "tool:required:extract": 1
+      },
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "failed",
+          "tools": [],
+          "agentMs": 3617,
+          "totalTokens": null
+        }
+      ]
+    },
+    {
+      "id": "CMP-SIM-001",
+      "name": "dry run only: simulate without a wallet ticket",
+      "category": "component",
+      "tags": [
+        "simulate_transaction",
+        "dry-run"
+      ],
+      "runId": "05f32d28-b6eb-4420-bf8f-7baec9da0974",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "build_txn",
+            "simulate_transaction"
+          ],
+          "agentMs": 16499,
+          "totalTokens": 27826
+        }
+      ]
+    },
+    {
+      "id": "CMP-STAT-001",
+      "name": "status of the ticket created earlier",
+      "category": "component",
+      "tags": [
+        "execution_status",
+        "multi-turn"
+      ],
+      "runId": "9c216101-78d5-4754-9c65-24c0de6187d9",
+      "verdict": "failed",
+      "repetitions": 1,
+      "passed": 0,
+      "failed": 1,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 0,
+      "failedChecks": {
+        "tool:anyOf:execution_status|simulation_result|execution_transactions": 1
+      },
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "failed",
+          "tools": [],
+          "agentMs": 115,
+          "totalTokens": null
+        }
+      ]
+    },
+    {
+      "id": "CMP-STAT-002",
+      "name": "simulation_result lists recent simulations",
+      "category": "component",
+      "tags": [
+        "simulation_result",
+        "multi-turn"
+      ],
+      "runId": "b26d674c-54b3-4c7f-83a7-5982da9c5f31",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "simulation_result",
+            "simulation_result"
+          ],
+          "agentMs": 23957,
+          "totalTokens": 26143
+        }
+      ]
+    },
+    {
+      "id": "CMP-STAT-003",
+      "name": "status of a non-existent ticket",
+      "category": "component",
+      "tags": [
+        "execution_status",
+        "error-handling"
+      ],
+      "runId": "4f88e008-81a9-43a2-b2f4-cf64f4f82e04",
+      "verdict": "failed",
+      "repetitions": 1,
+      "passed": 0,
+      "failed": 1,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 0,
+      "failedChecks": {
+        "tool:anyOf:execution_status|simulation_result|execution_transactions": 1
+      },
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "failed",
+          "tools": [],
+          "agentMs": 3521,
+          "totalTokens": null
+        }
+      ]
+    },
+    {
+      "id": "CMP-WALLET-001",
+      "name": "connected wallet address is not leaked into tool args unnecessarily",
+      "category": "component",
+      "tags": [
+        "privacy"
+      ],
+      "runId": "0a15536d-1430-4441-9549-db3f6599974b",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [],
+          "agentMs": 2656,
+          "totalTokens": null
+        }
+      ]
+    },
+    {
+      "id": "CMP-PREP-001",
+      "name": "prepare tool needs builds first",
+      "category": "component",
+      "tags": [
+        "simulate_transaction",
+        "error-handling"
+      ],
+      "runId": "7adf0777-cca5-4496-92a5-e944be04a28f",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "simulate_transaction"
+          ],
+          "agentMs": 20764,
+          "totalTokens": 16918
+        }
+      ]
+    }
+  ],
+  "skipped": []
+}

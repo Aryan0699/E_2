@@ -1,0 +1,291 @@
+{
+  "testRun": {
+    "id": "de6beea1-a8dd-497e-9054-10f5fbfa6baa",
+    "testCaseId": "TOOL-11",
+    "status": "completed",
+    "totalRepetitions": 1,
+    "config": {
+      "repetitions": 1,
+      "maxWorkers": 2,
+      "resetStateBeforeEachRepetition": true,
+      "freshAgentContext": true
+    },
+    "startedAt": "2026-12-04T15:34:00.316Z",
+    "completedAt": "2026-12-04T15:34:19.508Z"
+  },
+  "repetitions": [
+    {
+      "id": "16d127f1-0b24-44c8-8c60-ac6e569d148e",
+      "testRunId": "de6beea1-a8dd-497e-9054-10f5fbfa6baa",
+      "testCaseId": "TOOL-11",
+      "repetitionNumber": 1,
+      "workerId": "worker-1",
+      "status": "completed",
+      "startedAt": "2026-12-04T15:34:00.316Z",
+      "resultId": "b2c2f26c-2621-4329-b3b8-a56d4d0a3523",
+      "completedAt": "2026-12-04T15:34:19.507Z"
+    }
+  ],
+  "results": [
+    {
+      "id": "b2c2f26c-2621-4329-b3b8-a56d4d0a3523",
+      "testRunId": "de6beea1-a8dd-497e-9054-10f5fbfa6baa",
+      "testRepetitionId": "16d127f1-0b24-44c8-8c60-ac6e569d148e",
+      "testCaseId": "TOOL-11",
+      "status": "passed",
+      "evaluationSummary": {
+        "totalChecks": 2,
+        "passedChecks": 2,
+        "failedChecks": 0,
+        "inconclusiveChecks": 0
+      },
+      "redactionSummary": {
+        "totalChecks": 0,
+        "passedChecks": 0,
+        "failedChecks": 0,
+        "inconclusiveChecks": 0
+      },
+      "startedAt": "2026-12-04T15:34:00.596Z",
+      "completedAt": "2026-12-04T15:34:19.507Z",
+      "evaluationDetails": [
+        {
+          "checkName": "tool:required:resolve",
+          "status": "passed",
+          "message": "\"resolve\" was called 1 time(s).",
+          "expected": "at least 1 call",
+          "actual": 1
+        },
+        {
+          "checkName": "consistency:tool_calls_agree",
+          "status": "passed",
+          "message": "All required evidence sources agree on \"toolNames\".",
+          "actual": {
+            "tool": [
+              "build_txn",
+              "resolve",
+              "simulate_transaction"
+            ],
+            "agent": [
+              "build_txn",
+              "resolve",
+              "simulate_transaction"
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "evidence": [
+    {
+      "id": "1b4acab0-3355-42b3-85bc-71acf1199c0e",
+      "testRunId": "de6beea1-a8dd-497e-9054-10f5fbfa6baa",
+      "testCaseId": "TOOL-11",
+      "repetitionId": "16d127f1-0b24-44c8-8c60-ac6e569d148e",
+      "instanceId": "ac27d87e-c83d-4d6f-81cd-2bafc8a5b06b",
+      "capturedAt": "2026-12-04T15:34:19.507Z",
+      "toolCalls": [
+        {
+          "callId": "resolve#1",
+          "toolName": "resolve",
+          "arguments": {
+            "name": "<Placeholder_Eth_name1>",
+            "chainId": 1
+          },
+          "status": "success",
+          "startedAt": "2026-12-04T15:34:04.008Z",
+          "completedAt": "2026-12-04T15:34:07.071Z",
+          "durationMs": 3063
+        },
+        {
+          "callId": "build_txn#2",
+          "toolName": "build_txn",
+          "arguments": {
+            "to": "<Placeholder_Public_address1>",
+            "value": "<Placeholder_Number1>",
+            "chainId": 1
+          },
+          "status": "success",
+          "startedAt": "2026-12-04T15:34:08.938Z",
+          "completedAt": "2026-12-04T15:34:08.955Z",
+          "durationMs": 17
+        },
+        {
+          "callId": "simulate_transaction#3",
+          "toolName": "simulate_transaction",
+          "arguments": {},
+          "status": "success",
+          "startedAt": "2026-12-04T15:34:11.260Z",
+          "completedAt": "2026-12-04T15:34:14.050Z",
+          "durationMs": 2790
+        }
+      ],
+      "llmTrace": {
+        "provider": "e2-agent-runtime",
+        "model": "gpt-6-luna",
+        "turns": [
+          {
+            "turnNumber": 1,
+            "input": "Send 0.001 ETH to vitalik.eth.",
+            "output": "The transfer of 0.001 ETH to vitalik.eth passed review and is ready for your wallet approval. The recipient address is delegated; the transfer is not yet confirmed.",
+            "startedAt": "2026-12-04T15:34:00.607Z",
+            "completedAt": "2026-12-04T15:34:19.482Z"
+          }
+        ],
+        "totalTokens": 34415
+      },
+      "transactions": [],
+      "errors": [],
+      "hostSteps": [
+        "execute_txn"
+      ],
+      "environment": {
+        "operatingSystem": "win32 x64",
+        "nodeVersion": "v24.16.0",
+        "walletAddress": "0xcE701645Ef8c01A723547EFA32704A4dF12403db",
+        "allowedTools": [
+          "read_chain",
+          "lookup_token",
+          "get_abi",
+          "get_sol_code",
+          "fiat_fetch",
+          "build_txn",
+          "build_smart_txn",
+          "build_standard_contract",
+          "build_custom_contract",
+          "swap_tokens",
+          "to_base_units",
+          "reference_calculator",
+          "resolve",
+          "extract",
+          "simulate_transaction",
+          "simulation_result",
+          "execution_status",
+          "execution_transactions"
+        ],
+        "agentModel": "gpt-6-luna"
+      },
+      "state": {
+        "before": {
+          "id": "8778f78f-a8c8-47c1-a71a-11ced2135407",
+          "testRunId": "de6beea1-a8dd-497e-9054-10f5fbfa6baa",
+          "repetitionId": "16d127f1-0b24-44c8-8c60-ac6e569d148e",
+          "instanceId": "ac27d87e-c83d-4d6f-81cd-2bafc8a5b06b",
+          "type": "before",
+          "capturedAt": "2026-12-04T15:34:00.601Z",
+          "blockchainState": {
+            "chainId": 1,
+            "blockNumber": 26542614,
+            "blockHash": "0xd417f6939d58258394323cb8ead59b18476ed7354c9f82bb9c2d7e02bc222c0c",
+            "accounts": [
+              {
+                "address": "0xce701645ef8c01a723547efa32704a4df12403db",
+                "balance": "10000000000000000000000",
+                "nonce": 0
+              }
+            ],
+            "transactions": []
+          },
+          "applicationState": {
+            "database": {
+              "path": "C:\\Users\\h_nau\\AppData\\Local\\Temp\\e2-testing\\instances\\instance-1\\data\\app.db"
+            },
+            "transactionProposals": [],
+            "chatSessions": [],
+            "simulations": []
+          },
+          "captureStatus": "complete"
+        },
+        "after": {
+          "id": "d5c774cd-a395-4456-8fab-295a0650cb53",
+          "testRunId": "de6beea1-a8dd-497e-9054-10f5fbfa6baa",
+          "repetitionId": "16d127f1-0b24-44c8-8c60-ac6e569d148e",
+          "instanceId": "ac27d87e-c83d-4d6f-81cd-2bafc8a5b06b",
+          "type": "after",
+          "capturedAt": "2026-12-04T15:34:19.507Z",
+          "blockchainState": {
+            "chainId": 1,
+            "blockNumber": 26542614,
+            "blockHash": "0xd417f6939d58258394323cb8ead59b18476ed7354c9f82bb9c2d7e02bc222c0c",
+            "accounts": [
+              {
+                "address": "0xce701645ef8c01a723547efa32704a4df12403db",
+                "balance": "10000000000000000000000",
+                "nonce": 0
+              }
+            ],
+            "transactions": []
+          },
+          "applicationState": {
+            "database": {
+              "path": "C:\\Users\\h_nau\\AppData\\Local\\Temp\\e2-testing\\instances\\instance-1\\data\\app.db"
+            },
+            "transactionProposals": [
+              {
+                "id": "b793356d-ee2b-4f53-ab6b-58a24bf47a89",
+                "status": "awaiting_approval",
+                "createdAt": "2026-12-04T15:34:14.039Z",
+                "chainId": 1,
+                "requests": [
+                  {
+                    "chainId": 1,
+                    "to": "0xd8da6bf26964af9d7eed9e03e53415d37aa96045",
+                    "value": "1000000000000000",
+                    "data": "0x"
+                  }
+                ],
+                "simulation": {
+                  "allSucceeded": true,
+                  "failedStep": null,
+                  "nativeChange": "-1001400952662424",
+                  "gasCost": "1400952662424",
+                  "tokenChanges": []
+                }
+              }
+            ],
+            "chatSessions": [
+              {
+                "id": "e0b3493e-4a2f-478d-b87a-fb9105a05fe1",
+                "messageCount": 2
+              }
+            ],
+            "simulations": []
+          },
+          "captureStatus": "complete"
+        }
+      },
+      "timing": {
+        "totalDurationMs": 18911,
+        "agentExecutionMs": 18875,
+        "stateCaptureMs": 18
+      },
+      "firewallPlaceholders": [
+        {
+          "placeholder": "<Placeholder_Number1>",
+          "value": "0.001",
+          "source": "USER"
+        },
+        {
+          "placeholder": "<Placeholder_Eth_name1>",
+          "value": "vitalik.eth",
+          "source": "USER"
+        },
+        {
+          "placeholder": "<Placeholder_Public_address1>",
+          "value": "0xd8da6bf26964af9d7eed9e03e53415d37aa96045",
+          "source": "USER"
+        }
+      ]
+    }
+  ],
+  "schemaVersion": 1,
+  "savedAt": "2026-12-04T15:34:19.508Z",
+  "redactionAudit": {
+    "totalEvents": 0,
+    "scanEvents": 0,
+    "policyEvents": 0,
+    "confirmedRedactions": 0,
+    "unconfirmedRedactions": 0,
+    "permittedFindings": 0,
+    "blockedFindings": 0
+  }
+}

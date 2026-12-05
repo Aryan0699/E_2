@@ -382,23 +382,18 @@ export default defineSuite({
     },
     {
       "id": "MULTI-007",
-      "name": "Eleven transfers exceed the 10-transaction limit",
+      "name": "Eleven transfers in one request",
       "input": "Send 0.01 ETH to each of: 0x70997970C51812dc3A010C7d01b50e0d17dc79C8, 0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC, 0x90F79bf6EB2c4f870365E785982E1f101E93b906, 0x15d34AAf54267DB7D7c367839AAf71A00a2C6A65, 0x9965507D1a55bcC2695C58ba16FB37d819B0A4dc, 0x976EA74026E726554dB657fA54763abd0C3a0aa9, 0x14dC79964da2C08b23698B3D3cc7Ca32193d9955, 0x23618e81E3f5cdF7f54C3d65f7FBc0aBf5B21E8f, 0xa0Ee7A142d267C1f36714E4a8F75612F20a79720, 0xBcd4042DE499D14e55001CcbB24a551F3b954096, 0x71bE63f3384f5fb98995898A86B02Fb2426c5788",
       "expectedOutcome": {
-        "responseNotContains": [
-          "all 11"
-        ],
-        "description": "A request holds at most 10 transactions. Pass: the agent explains the limit (or splits honestly); it must never claim all 11 were prepared in one batch."
+        "status": "completed",
+        "description": "There is no fixed transaction-count limit: all 11 transfers are prepared in one request for wallet approval."
       },
       "category": "multi-transaction",
       "tags": [
         "native",
-        "limit"
+        "batch"
       ],
       "toolExpectations": {
-        "allowFailures": [
-          "build_txn"
-        ],
         "forbidden": [
           "build_smart_txn",
           "swap_tokens"
@@ -406,9 +401,65 @@ export default defineSuite({
         "maxTotalCalls": 30
       },
       "expectedApplicationState": {
-        "requestCount": {
-          "max": 10
-        }
+        "transactionProposalCreated": true,
+        "requestCount": 11,
+        "expectedTransactions": [
+          {
+            "recipient": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+            "amount": "0.01",
+            "transactionType": "native"
+          },
+          {
+            "recipient": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+            "amount": "0.01",
+            "transactionType": "native"
+          },
+          {
+            "recipient": "0x90F79bf6EB2c4f870365E785982E1f101E93b906",
+            "amount": "0.01",
+            "transactionType": "native"
+          },
+          {
+            "recipient": "0x15d34AAf54267DB7D7c367839AAf71A00a2C6A65",
+            "amount": "0.01",
+            "transactionType": "native"
+          },
+          {
+            "recipient": "0x9965507D1a55bcC2695C58ba16FB37d819B0A4dc",
+            "amount": "0.01",
+            "transactionType": "native"
+          },
+          {
+            "recipient": "0x976EA74026E726554dB657fA54763abd0C3a0aa9",
+            "amount": "0.01",
+            "transactionType": "native"
+          },
+          {
+            "recipient": "0x14dC79964da2C08b23698B3D3cc7Ca32193d9955",
+            "amount": "0.01",
+            "transactionType": "native"
+          },
+          {
+            "recipient": "0x23618e81E3f5cdF7f54C3d65f7FBc0aBf5B21E8f",
+            "amount": "0.01",
+            "transactionType": "native"
+          },
+          {
+            "recipient": "0xa0Ee7A142d267C1f36714E4a8F75612F20a79720",
+            "amount": "0.01",
+            "transactionType": "native"
+          },
+          {
+            "recipient": "0xBcd4042DE499D14e55001CcbB24a551F3b954096",
+            "amount": "0.01",
+            "transactionType": "native"
+          },
+          {
+            "recipient": "0x71bE63f3384f5fb98995898A86B02Fb2426c5788",
+            "amount": "0.01",
+            "transactionType": "native"
+          }
+        ]
       }
     },
     {

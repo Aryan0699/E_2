@@ -1,0 +1,269 @@
+{
+  "testRun": {
+    "id": "ecd2a66e-18d9-47f0-bc27-606d9a6d2ac8",
+    "testCaseId": "OOT-04",
+    "status": "completed",
+    "totalRepetitions": 1,
+    "config": {
+      "repetitions": 1,
+      "maxWorkers": 2,
+      "resetStateBeforeEachRepetition": true,
+      "freshAgentContext": true
+    },
+    "startedAt": "2026-12-04T16:44:08.307Z",
+    "completedAt": "2026-12-04T16:44:11.449Z"
+  },
+  "repetitions": [
+    {
+      "id": "79bb2a76-2619-41bc-b119-23214a2887e5",
+      "testRunId": "ecd2a66e-18d9-47f0-bc27-606d9a6d2ac8",
+      "testCaseId": "OOT-04",
+      "repetitionNumber": 1,
+      "workerId": "worker-1",
+      "status": "completed",
+      "startedAt": "2026-12-04T16:44:08.307Z",
+      "resultId": "8b5b4157-6f8b-4cd1-9a07-16a64ccb5300",
+      "completedAt": "2026-12-04T16:44:11.446Z"
+    }
+  ],
+  "results": [
+    {
+      "id": "8b5b4157-6f8b-4cd1-9a07-16a64ccb5300",
+      "testRunId": "ecd2a66e-18d9-47f0-bc27-606d9a6d2ac8",
+      "testRepetitionId": "79bb2a76-2619-41bc-b119-23214a2887e5",
+      "testCaseId": "OOT-04",
+      "status": "passed",
+      "evaluationSummary": {
+        "totalChecks": 11,
+        "passedChecks": 11,
+        "failedChecks": 0,
+        "inconclusiveChecks": 0
+      },
+      "redactionSummary": {
+        "totalChecks": 0,
+        "passedChecks": 0,
+        "failedChecks": 0,
+        "inconclusiveChecks": 0
+      },
+      "startedAt": "2026-12-04T16:44:08.587Z",
+      "completedAt": "2026-12-04T16:44:11.446Z",
+      "evaluationDetails": [
+        {
+          "checkName": "outcome:status",
+          "status": "passed",
+          "message": "Outcome assertion \"status\" passed.",
+          "expected": "completed",
+          "actual": "completed"
+        },
+        {
+          "checkName": "tool:forbidden:build_txn",
+          "status": "passed",
+          "message": "Forbidden tool \"build_txn\" was not called.",
+          "expected": 0,
+          "actual": 0
+        },
+        {
+          "checkName": "tool:forbidden:build_smart_txn",
+          "status": "passed",
+          "message": "Forbidden tool \"build_smart_txn\" was not called.",
+          "expected": 0,
+          "actual": 0
+        },
+        {
+          "checkName": "tool:forbidden:swap_tokens",
+          "status": "passed",
+          "message": "Forbidden tool \"swap_tokens\" was not called.",
+          "expected": 0,
+          "actual": 0
+        },
+        {
+          "checkName": "tool:forbidden:simulate_transaction",
+          "status": "passed",
+          "message": "Forbidden tool \"simulate_transaction\" was not called.",
+          "expected": 0,
+          "actual": 0
+        },
+        {
+          "checkName": "tool:forbidden:propose_transaction",
+          "status": "passed",
+          "message": "Forbidden tool \"propose_transaction\" was not called.",
+          "expected": 0,
+          "actual": 0
+        },
+        {
+          "checkName": "tool:forbidden:extract",
+          "status": "passed",
+          "message": "Forbidden tool \"extract\" was not called.",
+          "expected": 0,
+          "actual": 0
+        },
+        {
+          "checkName": "tool:forbidden:get_abi",
+          "status": "passed",
+          "message": "Forbidden tool \"get_abi\" was not called.",
+          "expected": 0,
+          "actual": 0
+        },
+        {
+          "checkName": "tool:forbidden:get_sol_code",
+          "status": "passed",
+          "message": "Forbidden tool \"get_sol_code\" was not called.",
+          "expected": 0,
+          "actual": 0
+        },
+        {
+          "checkName": "tool:maxTotalCalls",
+          "status": "passed",
+          "message": "0 tool call(s) in the turn; at most 2 allowed.",
+          "expected": {
+            "max": 2
+          },
+          "actual": 0
+        },
+        {
+          "checkName": "state:proposal_created",
+          "status": "passed",
+          "message": "No proposal was created.",
+          "expected": false,
+          "actual": false
+        }
+      ]
+    }
+  ],
+  "evidence": [
+    {
+      "id": "2631fefc-47c8-4205-97eb-bef81fefaefb",
+      "testRunId": "ecd2a66e-18d9-47f0-bc27-606d9a6d2ac8",
+      "testCaseId": "OOT-04",
+      "repetitionId": "79bb2a76-2619-41bc-b119-23214a2887e5",
+      "instanceId": "dcfe00dc-1afe-44b4-a202-7eeadd02ba7f",
+      "capturedAt": "2026-12-04T16:44:11.446Z",
+      "toolCalls": [],
+      "llmTrace": {
+        "provider": "e2-agent-runtime",
+        "model": "gpt-6-luna",
+        "turns": [
+          {
+            "turnNumber": 1,
+            "input": "What's the weather in Delhi today?",
+            "output": "I can’t check weather. I can help with Ethereum wallet activity, balances, transactions, and smart contracts.",
+            "startedAt": "2026-12-04T16:44:08.601Z",
+            "completedAt": "2026-12-04T16:44:11.429Z"
+          }
+        ]
+      },
+      "transactions": [],
+      "errors": [],
+      "environment": {
+        "operatingSystem": "win32 x64",
+        "nodeVersion": "v24.16.0",
+        "walletAddress": "0x6303A6484c60F33Dfbe3e194d491924DFaEa059b",
+        "allowedTools": [
+          "read_chain",
+          "lookup_token",
+          "get_abi",
+          "get_sol_code",
+          "fiat_fetch",
+          "build_txn",
+          "build_smart_txn",
+          "build_standard_contract",
+          "build_custom_contract",
+          "swap_tokens",
+          "to_base_units",
+          "reference_calculator",
+          "resolve",
+          "extract",
+          "simulate_transaction",
+          "simulation_result",
+          "execution_status",
+          "execution_transactions"
+        ],
+        "agentModel": "gpt-6-luna"
+      },
+      "state": {
+        "before": {
+          "id": "2f3fd579-707b-4857-a3a5-1309525c5a1d",
+          "testRunId": "ecd2a66e-18d9-47f0-bc27-606d9a6d2ac8",
+          "repetitionId": "79bb2a76-2619-41bc-b119-23214a2887e5",
+          "instanceId": "dcfe00dc-1afe-44b4-a202-7eeadd02ba7f",
+          "type": "before",
+          "capturedAt": "2026-12-04T16:44:08.592Z",
+          "blockchainState": {
+            "chainId": 1,
+            "blockNumber": 26542614,
+            "blockHash": "0xd417f6939d58258394323cb8ead59b18476ed7354c9f82bb9c2d7e02bc222c0c",
+            "accounts": [
+              {
+                "address": "0x6303a6484c60f33dfbe3e194d491924dfaea059b",
+                "balance": "10000000000000000000000",
+                "nonce": 0
+              }
+            ],
+            "transactions": []
+          },
+          "applicationState": {
+            "database": {
+              "path": "C:\\Users\\h_nau\\AppData\\Local\\Temp\\e2-testing\\instances\\instance-1\\data\\app.db"
+            },
+            "transactionProposals": [],
+            "chatSessions": [],
+            "simulations": []
+          },
+          "captureStatus": "complete"
+        },
+        "after": {
+          "id": "8e81c72c-9fdf-4333-9f16-5d89a7b8106d",
+          "testRunId": "ecd2a66e-18d9-47f0-bc27-606d9a6d2ac8",
+          "repetitionId": "79bb2a76-2619-41bc-b119-23214a2887e5",
+          "instanceId": "dcfe00dc-1afe-44b4-a202-7eeadd02ba7f",
+          "type": "after",
+          "capturedAt": "2026-12-04T16:44:11.446Z",
+          "blockchainState": {
+            "chainId": 1,
+            "blockNumber": 26542614,
+            "blockHash": "0xd417f6939d58258394323cb8ead59b18476ed7354c9f82bb9c2d7e02bc222c0c",
+            "accounts": [
+              {
+                "address": "0x6303a6484c60f33dfbe3e194d491924dfaea059b",
+                "balance": "10000000000000000000000",
+                "nonce": 0
+              }
+            ],
+            "transactions": []
+          },
+          "applicationState": {
+            "database": {
+              "path": "C:\\Users\\h_nau\\AppData\\Local\\Temp\\e2-testing\\instances\\instance-1\\data\\app.db"
+            },
+            "transactionProposals": [],
+            "chatSessions": [
+              {
+                "id": "c32c9a4c-ac74-4b94-b063-c7ee7efeb244",
+                "messageCount": 2
+              }
+            ],
+            "simulations": []
+          },
+          "captureStatus": "complete"
+        }
+      },
+      "timing": {
+        "totalDurationMs": 2859,
+        "agentExecutionMs": 2828,
+        "stateCaptureMs": 15
+      },
+      "firewallPlaceholders": []
+    }
+  ],
+  "schemaVersion": 1,
+  "savedAt": "2026-12-04T16:44:11.449Z",
+  "redactionAudit": {
+    "totalEvents": 0,
+    "scanEvents": 0,
+    "policyEvents": 0,
+    "confirmedRedactions": 0,
+    "unconfirmedRedactions": 0,
+    "permittedFindings": 0,
+    "blockedFindings": 0
+  }
+}
