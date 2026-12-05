@@ -179,7 +179,7 @@ def _chat_json(messages: list[dict[str, str]], generation_config: dict[str, Any]
             if not retryable or attempt == attempts:
                 break
             wait = float(generation_config.get("retry_base_seconds", 20)) * attempt
-            print(f"[generation] attempt {attempt} failed ({last_error[:80]}); retrying in {wait:.0f}s", flush=True)
+            print(f"[generation] attempt {attempt} failed; retrying in {wait:.0f}s", flush=True)
             time.sleep(wait)
     return None, last_error
 

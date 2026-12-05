@@ -553,8 +553,7 @@ export function turnTools(opts: {
     close: async () => { dispose(); },
     async callTool(name, args, meta, options) {
       const started = Date.now();
-      // Args as the model wrote them, before host placeholder resolution (placeholders, not raw values).
-      flowLog("minimal-wallet", host, "tool.start", { tool: name, args: JSON.stringify(args ?? {}) });
+      flowLog("minimal-wallet", host, "tool.start", { tool: name });
       const callId = randomUUID();
       opts.onTrace?.({ kind: 'tool', label: `${name} called`, status: 'running', input: safeTrace({ arguments: args ?? {}, externalService: EXTERNAL_SERVICES[name] ?? 'Unknown' }) });
       opts.onTelemetry?.({ type: 'tool_call', component, tool: name, phase: 'start', callId, args: safeTrace(args ?? {}) });

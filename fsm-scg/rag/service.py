@@ -24,7 +24,6 @@ import queue
 import re
 import threading
 import tempfile
-import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -170,7 +169,6 @@ def start_index_build(pinecone_key: str) -> str:
             print("[rag] index ready", flush=True)
         except Exception as error:  # never echo the key
             print(f"[rag] index build failed: {type(error).__name__}", flush=True)
-            traceback.print_exc()
             with INDEX_LOCK:
                 INDEX_STATE.update(status="failed", error=type(error).__name__)
 
@@ -195,8 +193,8 @@ def retriever_for(pinecone_key: str | None):
         token = PINECONE_KEY.set(pinecone_key)
         try:
             RETRIEVERS[fp] = Retriever(ROOT / "configs" / "retrieval.yaml")
-        except Exception:
-            traceback.print_exc()
+        except Exception as error:
+            print(f"[rag] retriever unavailable ({type(error).__name__})", flush=True)
             return None
         finally:
             PINECONE_KEY.reset(token)
@@ -214,8 +212,8 @@ class _KeyedRetriever:
         token = PINECONE_KEY.set(self.key)
         try:
             return self.inner.retrieve(*args, **kwargs)
-        except Exception:
-            traceback.print_exc()
+        except Exception as error:
+            print(f"[rag] retrieval failed ({type(error).__name__})", flush=True)
             return {"chunks": []}
         finally:
             PINECONE_KEY.reset(token)

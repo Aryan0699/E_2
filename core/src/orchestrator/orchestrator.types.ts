@@ -137,8 +137,7 @@ export interface OrchestratorDependencies {
    */
   readonly logger?: Logger | null;
   /**
-   * Also log each run's host-only record (resolved addresses, amounts, reports, decisions) as one `run output (raw)`
-   * line. Defaults to ORCHESTRATOR_LOG_RAW (false; refused in production). The LLM-facing result is always logged.
+   * Deprecated compatibility option. Private run records are never written to terminal logs.
    */
   readonly logRawOutput?: boolean;
   /** Milliseconds; used for durations only. */

@@ -361,7 +361,7 @@ async function main(): Promise<void> {
 }
 
 installFocusedConsole();
-firewallDebug('console ready', undefined, { mode: process.env.CONSOLE_LOG_MODE, acceptedPlaceholderValuesVisible: true });
+firewallDebug('console ready', undefined, { mode: process.env.CONSOLE_LOG_MODE });
 main().catch((err: unknown) => {
   const reason = err instanceof Error ? err.message : 'Backend startup failed';
   firewallDebug('startup failed', undefined, { reason });

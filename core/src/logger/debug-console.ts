@@ -14,22 +14,27 @@ export function installFocusedConsole(target: Console = console): void {
   }
 }
 
-/** Call only with deliberate diagnostic fields, never SDK results, credentials,
- * resolved tool arguments or rejected raw prompts. Firewall result mappings may
- * contain accepted entity values at the user's explicit debugging request. */
+const SAFE_FIELDS = new Set(['mode', 'source', 'status', 'verdict', 'risk', 'reason', 'code', 'blockingStage',
+  'injectionScore', 'suspiciousThreshold', 'blockThreshold', 'placeholderCount', 'durationMs', 'promptBytes',
+  'requestChars', 'historyTurns', 'clarificationCount', 'subtaskCount', 'completedStages', 'remainingStages',
+  'structured', 'kind', 'workflowOutcome']);
+
+/** Metadata only, including in focused modes. Unknown fields are dropped before formatting. */
 export function debugBlock(kind: 'firewall' | 'planner' | 'executor', event: string,
   scope: { turnId?: string; chatSessionId?: string; taskId?: string; subtaskId?: string; invocationId?: string },
-  lines: readonly string[]): void {
+  details: Readonly<Record<string, unknown>>): void {
   if (!focusedConsoleEnabled() || (debugConsoleMode() === 'firewall' && kind !== 'firewall')) return;
   try {
     const context = Object.entries(scope).filter(([, value]) => value).map(([key, value]) => `${key}=${value}`).join(' ');
-    const body = lines.join('\n').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '');
+    const body = Object.entries(details).filter(([key, value]) => SAFE_FIELDS.has(key) &&
+      (typeof value === 'number' || typeof value === 'boolean' ||
+       (typeof value === 'string' && /^[A-Za-z][A-Za-z0-9_-]{0,79}$/.test(value))))
+      .map(([key, value]) => `${key}: ${value}`).join('\n');
     process.stderr.write(`\n[${new Date().toISOString()}] ${kind.toUpperCase()} ${event}${context ? ` | ${context}` : ''}\n${body.split('\n').map((line) => `  ${line}`).join('\n')}\n`);
   } catch { /* Diagnostics cannot interrupt/replay wallet work. */ }
 }
 
 export function firewallDebug(event: string, promptId: string | undefined, details: Record<string, unknown>): void {
   if (!focusedConsoleEnabled()) return;
-  debugBlock('firewall', event, promptId ? { turnId: promptId } : {}, Object.entries(details).filter(([, value]) => value !== undefined).map(([key, value]) =>
-    `${key}: ${typeof value === 'string' ? value : JSON.stringify(value, null, 2)}`));
+  debugBlock('firewall', event, promptId ? { turnId: promptId } : {}, details);
 }

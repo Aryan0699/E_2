@@ -182,7 +182,7 @@ def run_job(job: dict, retriever, generator: dict, workdir: Path, on_stage: Call
         raw, error = _chat_json(messages, generator)
         if raw is None:
             # Keep the provider's reason in the service log and the job folder; the client only gets the generic message.
-            print(f"[contract_job] provider_error model={generator.get('model')!r}: {error}", flush=True)
+            print("[contract_job] provider_error", flush=True)
             try:
                 (workdir / "provider_error.txt").write_text(f"model={generator.get('model')}\n{error}\n", encoding="utf-8")
             except OSError:

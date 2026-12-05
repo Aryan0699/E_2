@@ -630,21 +630,14 @@ test('the raw host-only record is not logged unless enabled', async () => {
   assert.equal(harness.logs().some((line) => String(line['msg']).startsWith('run output (raw')), false);
 });
 
-test('when enabled, the raw record is logged with real values, bigints as strings and errors reduced', async () => {
+test('legacy raw logging cannot expose the private record', async () => {
   const harness = new Harness();
   harness.execute = () => { throw new Error(SECRET_ERROR); };
-  const { hostOnly } = await createOrchestrator({ ...harness.dependencies(), logRawOutput: true }).run(UNRESOLVED, CONTEXT);
-
-  const raw = harness.logs().find((line) => line['msg'] === 'run output (raw, private)');
-  assert.ok(raw, 'raw line logged');
-  assert.equal(raw['level'], 40, 'logged at warn so it stands out');
-  assert.equal(raw['runId'], hostOnly.runId);
-  const text = JSON.stringify(raw['raw']);
-  assert.ok(text.toLowerCase().includes(RESOLVED.account.address.toLowerCase()), 'contains the resolved account');
-  assert.ok(!text.includes('SECRET-ERROR-TEXT'), 'error messages are never logged, even in raw mode');
-  assert.deepEqual(raw['raw'], JSON.parse(JSON.stringify(hostOnly, (_k, v: unknown) => (
-    typeof v === 'bigint' ? v.toString() : v instanceof Error ? { name: v.name } : v
-  ))));
+  await createOrchestrator({ ...harness.dependencies(), logRawOutput: true }).run(UNRESOLVED, CONTEXT);
+  const text = JSON.stringify(harness.logs());
+  assert.ok(!text.toLowerCase().includes(RESOLVED.account.address.toLowerCase()));
+  assert.ok(!text.includes('SECRET-ERROR-TEXT'));
+  assert.equal(harness.logs().some((line) => line['msg'] === 'run output (raw, private)'), false);
 });
 
 test('raw orchestrator output logging is off by default and refused in production', () => {

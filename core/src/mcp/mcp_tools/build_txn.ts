@@ -86,7 +86,6 @@ export async function buildTxn(input: BuildTxnInput): Promise<TxnObject> {
   }
 
   const weiDecimal = wei.toString(10);
-  console.error(`[build_txn] Input value: "${value}" ETH -> Wei (decimal): ${weiDecimal}`);
 
   return {
     kind: "native_transfer",

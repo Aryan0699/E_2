@@ -303,7 +303,7 @@ See `docker/local.env.example` for overrides.
 
 | | |
 |---|---|
-| Needs | Docker with Compose v2 and about 12 GB free for the first build. No GPU, no Hugging Face account. |
+| Needs | Docker with Compose v2, an x86-64 machine with 8 GB RAM (16 GB recommended), and about 12 GB free disk for the first build (~9 GB when pulling the published images). No GPU, no Hugging Face account. See [Hardware Requirements and Resource Usage](#hardware-requirements-and-resource-usage). |
 | Models | Prompt-injection, PII/NER and RAG embedding models are **baked into the images** at build time. |
 | First start | Generates database/master keys in the core-only secrets volume and a service token in a separate volume mounted read-only by RAG; builds the Solidity corpus. |
 | Later starts | Reuse everything, with no downloads. |
@@ -324,6 +324,42 @@ Each service has its own Dockerfile: `docker/core.Dockerfile`, `docker/rag.Docke
 They are all multi-stage, and the versions they share (Node, Python, torch, solc) are set once in
 `docker-compose.yml`. The builds use CPU-only torch, production-only Node dependencies, and the headless Chromium
 shell. The models are in their own layer, so a code change rebuilds only the source layer.
+
+### Run the published images (no build)
+
+The three images are also published to a private Docker Hub repository, with one tag per service
+(`<version>-core`, `<version>-rag`, `<version>-web`). Pulling them skips the build entirely, and the models are
+already inside. Your Docker Hub account needs access to the repository; log in with a **Read-only** access token.
+
+```bash
+git clone <repo-url> && cd E_2
+docker login -u <your-hub-username>                     # password: your access token
+echo "E2_IMAGE=<hub-user>/e2-wallet-agent" > .env       # optional: E2_VERSION=1.0.0 (default: latest)
+docker compose -f docker-compose.hub.yml up -d
+docker compose -f docker-compose.hub.yml logs -f        # first start: core loads the models, rag builds the corpus
+```
+
+Then open **http://localhost:8080** and continue as above. Only `docker-compose.hub.yml` and `docker/core.env` are
+needed from the repository; `docker/local.env` overrides work the same way. The images are `linux/amd64`; Apple
+Silicon runs them under emulation, which is noticeably slower.
+
+| File | Use |
+|---|---|
+| `docker-compose.yml` / `./start.sh` | Build the images from source on your machine, then run them |
+| `docker-compose.hub.yml` | Pull the published images and run them (no build sections) |
+
+**Publishing a new version** (maintainers): build with `docker compose build`, then tag and push each image:
+
+```bash
+export E2_IMAGE=<hub-user>/e2-wallet-agent V=1.0.0
+for s in core rag web; do
+  docker tag e2/$s:latest $E2_IMAGE:$V-$s && docker push $E2_IMAGE:$V-$s
+  docker tag e2/$s:latest $E2_IMAGE:latest-$s && docker push $E2_IMAGE:latest-$s
+done
+```
+
+Images contain no keys or local state: `.env` files, `docker/local.env`, databases and key files are excluded by
+`.dockerignore`, and every install generates its own database keys, master key and RAG token on first start.
 
 ### Manual setup (development)
 
@@ -493,10 +529,66 @@ only (Intel i5-13420H). The full report is in
 | Emails, phones, addresses, IBAN, card, PAN/Aadhaar leaked | **0%** |
 | Sensitive data in logs | **0 hits** (8.0 MB scanned) |
 | Latency, typed prompt < 1 KB | median **136 ms**, p95 257 ms |
-| Peak RAM | 2.0 GB |
+| Firewall peak RAM | 2.0 GB |
 
 The end-to-end agent suites (`testing/`) compare the minimal and planned architectures on the same cases, model and
 fork block. Their results are exported to `tests/results.{json,csv,md}` when they run.
+
+---
+
+## Hardware Requirements and Resource Usage
+
+### Hardware requirements
+
+| | Minimum | Recommended | Basis |
+|---|---|---|---|
+| CPU | 4 cores, x86-64 | 8+ threads | Firewall evaluation ran on an Intel i5-13420H (4 threads); the full stack was measured on an AMD Ryzen 7 7445HS (12 threads) |
+| RAM | 8 GB | 16 GB | Measured peak of ~4.5 GB across all containers, plus the OS, browser and Anvil forks |
+| GPU | Not needed | — | All models run on CPU (CPU build of PyTorch) |
+| Disk, building | ~12 GB | 20 GB | 8.8 GB of images plus build cache |
+| Disk, pulling | ~9 GB | 15 GB | Images only |
+| Network | Needed at first start | — | Image build or pull, Solidity corpus download, Sepolia RPC |
+| Architecture | `linux/amd64` | — | Apple Silicon runs it under emulation; give Docker Desktop at least 6 GB of RAM |
+
+### Measured resource usage (Docker, all services)
+
+| Container | Idle RAM | Peak RAM | Idle CPU | Image size |
+|---|---|---|---|---|
+| core | 2.05 GB | 3.43 GB | ~4 % | 6.32 GB |
+| rag | 420 MB | 1.06 GB | ~0 % | 2.39 GB |
+| web | 11 MB | 21 MB | ~0 % | 94 MB |
+| **Total** | **~2.5 GB** | **~4.5 GB** | | **8.8 GB** |
+
+Peaks are each container's cgroup `memory.peak` after about two hours of use. Data volumes on a fresh install total
+about 50 MB. The baked-in models take 1.3 GB in core (Horizon 1.23 GB, Gravitee BERT 114 MB) and 419 MB in rag
+(`bge-base-en-v1.5`).
+
+Inside core, at idle:
+
+| Process | RAM |
+|---|---|
+| Firewall model processes (2 copies, ~620 MB each) | 1.24 GB |
+| Chat agent (Node) | 324 MB |
+| MCP tool server (Node) | 240 MB |
+| Firewall worker processes (2 copies) | 260 MB |
+
+The firewall currently runs twice inside core, so about 1.2 GB holds a second copy of the same models. Sharing one
+worker would cut core's idle RAM to about 1.3 GB.
+
+### Compute budget
+
+| Item | Value |
+|---|---|
+| LLM inference | Not run locally: each user's own API key and provider, no team-held keys or servers |
+| Tokens per request | ~20k; hard caps of 100k per turn, 300k per planned workflow, 20k for the planner |
+| Agent latency (end-to-end harness) | median 16.2 s (minimal) / 28.4 s (planned) |
+| Firewall latency | typed prompt < 1 KB: median 136 ms in the evaluation run above, 62.6 ms in the dedicated latency benchmark (`latency_bench.json`); documents 4–12 KB / > 12 KB: median 1.98 s / 8.92 s |
+| Firewall model load | ~10 s (BERT 3.21 s, Horizon 6.67 s) |
+| Simulation | one Anvil fork per request, at most 4 concurrent (`SIMULATOR_MAX_SESSIONS`) |
+| Firewall evaluation (reproduction) | ≈ 1.5 h CPU for the final pair ([RUNBOOK](input_firewall/eval/RUNBOOK.md)) |
+
+Not yet measured: RAM per Anvil fork, wall-clock time of the full 305-case end-to-end run, and hardware for a local
+model served through Ollama (that depends on the model chosen).
 
 ---
 

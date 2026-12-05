@@ -145,7 +145,6 @@ export async function buildSmartTxn(input: BuildSmartTxnInput): Promise<SmartTxn
   const weiDecimal = wei.toString(10);
   const kind: SmartTxnObject["kind"] =
     wei === 0n && ERC20_TRANSFER_DATA_REGEX.test(data) ? "erc20_transfer" : "contract_call";
-  console.error(`[build_smart_txn] Input value: "${value ?? "0"}" ETH -> Wei (decimal): ${weiDecimal} -> kind: ${kind}`);
   return {
     kind,
     to: address,

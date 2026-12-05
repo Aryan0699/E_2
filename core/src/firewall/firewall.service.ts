@@ -60,7 +60,6 @@ export class InputFirewall {
   readonly #worker: PythonWorker;
   readonly #env: Readonly<Record<string, string>>;
   readonly #getContactNames: (userId: string) => readonly string[];
-  readonly #vault: VaultRepository;
   /** The Python pipeline accepts one active request; serialize here. */
   #queue: Promise<unknown> = Promise.resolve();
   #starting: Promise<unknown> | null = null;
@@ -71,7 +70,6 @@ export class InputFirewall {
     this.#rootLogger = deps.logger;
     this.#logger = deps.logger.child({ module: 'firewall.service' });
     this.#getContactNames = deps.getContactNames ?? (() => []);
-    this.#vault = deps.vault;
     this.#env = buildWorkerEnv(deps.config, deps.logLevel);
     this.#worker = new PythonWorker(
       {
@@ -188,18 +186,9 @@ export class InputFirewall {
 
     const result = toResult(response, Math.round(performance.now() - started));
     if (focusedConsoleEnabled()) {
-      let mappings: unknown[] = [];
-      let mappingError: string | undefined;
-      if (!result.blocked && result.placeholders.length) {
-        try {
-          mappings = this.#vault.findMappingsByName({ userId: request.userId, sessionId: request.sessionId, source: request.source },
-            result.placeholders.map((item) => item.placeholder)).map((row) => ({ placeholder: row.placeholder_name, category: row.tag, value: row.placeholder_value }));
-        } catch { mappingError = 'Mapping values could not be read'; }
-      }
       firewallDebug('result', request.promptId, { source: result.source, verdict: result.verdict, risk: result.risk,
         reason: result.reasonCode, blockingStage: result.blockingStage, injectionScore: result.injectionScore,
-        flags: result.flags, sanitizedPrompt: result.sanitizedPrompt, placeholderCount: result.placeholders.length,
-        mappings, mappingError, durationMs: result.durationMs });
+        placeholderCount: result.placeholders.length, durationMs: result.durationMs });
     }
     const summary = {
       firewallOutput: result,

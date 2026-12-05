@@ -414,8 +414,7 @@ export function createWalletAgent(opts: {
             })
           }
         });
-        const detail = error instanceof Error ? error.message.replace(/\s+/g, " ").slice(0, 200) : undefined;
-        flowLog("minimal-wallet", input.host, "model.error", { ...errorFields(error), detail, toolCalls: observations.length, tools: toolNames(), ...usageFields(), ms: Date.now() - started });
+        flowLog("minimal-wallet", input.host, "model.error", { ...errorFields(error), toolCalls: observations.length, tools: toolNames(), ...usageFields(), ms: Date.now() - started });
         if (overBudget) return receiptResult(observations, input.clarifications) ?? budgetResult();
         if (signal.aborted) return { status: "cancelled", text: "Stopped. Check Activity before retrying any transaction." };
         // Never automatically repeat a run after tools might have acted.

@@ -14,17 +14,13 @@ npm run http
 `npm run typecheck` and `npm run test:minimal` from this directory.
 
 For a focused terminal view, set `CONSOLE_LOG_MODE=debug` in `core/.env` and
-restart the backend. This shows firewall stages, scores, thresholds, verdicts,
-and accepted placeholder mappings, followed by readable planner/executor input
-and output summaries. Agent summaries retain placeholders, include clarification
-questions and answers, and shorten long text with an explicit marker. They are
-diagnostic summaries rather than complete SDK payloads. Routine logs and SDK
-object dumps are muted in this mode; UI activity traces remain unchanged.
+restart the backend. This shows firewall stages, scores, verdicts and counts,
+plus agent request/history sizes and structured reply status. Prompt text,
+model replies, tool arguments and placeholder values are omitted.
 
 `CONSOLE_LOG_MODE=firewall` shows only firewall diagnostics; `all` restores normal
-logging. Both focused modes print accepted placeholder values locally for
-debugging. Blocked raw prompts and secrets are not included. Output uses stderr
-so the MCP protocol remains on stdout.
+operational logging. Output uses stderr so the MCP protocol remains on stdout.
+The authenticated UI activity traces remain available to the request's owner.
 
 An `unsupported_operation` preparation outcome means the execution wallet's
 allowed-operation policy rejected that transaction kind. Swaps and token

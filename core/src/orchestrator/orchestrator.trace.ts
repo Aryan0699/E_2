@@ -1,7 +1,6 @@
 import type { Logger } from '../logger/logger.js';
 import type { ChatTraceDetails } from '../chat/chat-trace.js';
 import type { SimulationReport } from '../simulator/index.js';
-import { toJsonString } from '../repositories/orchestrator-runs/run-json.js';
 import type { HostOnlyRecord, OrchestratorResult, OrchestratorStage } from './orchestrator.result.js';
 
 export type TraceDecision = 'allow' | 'deny' | 'error';
@@ -71,16 +70,10 @@ export class RunTracer {
   }
 
   /**
-   * The host-only record: real addresses, amounts, reports, decisions. Only when explicitly enabled (development).
-   * Serialized like the orchestrator_runs table: bigints as strings, errors reduced to name/code/stage.
+   * Compatibility hook: private records stay in encrypted storage even if an older caller requests raw logging.
    */
-  runRawOutput(hostOnly: HostOnlyRecord): void {
-    if (!this.#log) return;
-    try {
-      this.#log.warn({ ...this.#ids, raw: JSON.parse(toJsonString(hostOnly)) as unknown }, 'run output (raw, private)');
-    } catch {
-      this.#log.warn({ ...this.#ids, errorCode: 'raw_output_unserializable' }, 'run output (raw, private)');
-    }
+  runRawOutput(_hostOnly: HostOnlyRecord): void {
+    this.#log?.debug(this.#ids, 'private run record omitted from logs');
   }
 
   stage(stage: OrchestratorStage, stepIndex: number | null = null): StageSpan {
