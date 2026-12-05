@@ -140,7 +140,7 @@ const EnvSchema = z.object({
   AUTH_SESSION_TTL_MS: positiveInt.max(7 * 24 * 60 * 60_000).default(12 * 60 * 60_000),
 
   /** Module that implements the chat agent runtime (core/src/chat/agent-runtime.ts). Relative to core/. */
-  CHAT_AGENT_MODULE: z.string().min(1).default('../agents/openai-sdk/src/minimal/chat-runtime.ts'),
+  CHAT_AGENT_MODULE: z.string().min(1).default('../agents/openai-sdk/src/planned/chat-runtime.ts'),
   /** Longest chat message accepted, in characters. */
   CHAT_MAX_TEXT_CHARS: positiveInt.max(60_000).default(8_000),
   /** A whole turn (firewall + agent) is aborted after this long. */

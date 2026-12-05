@@ -2,7 +2,8 @@
 
 Current architecture, flows, setup and pending work: [implementation handover](../../docs/implementation-handover.md).
 
-Core runs the single-agent wallet runtime in [src/minimal](src/minimal/README.md).
+Core runs the planner runtime in [src/planned](src/planned/README.md) by default; the single-agent runtime is in
+[src/minimal](src/minimal/README.md).
 From the repository root, start the backend with:
 
 ```bash
@@ -10,7 +11,7 @@ cd core
 npm run http
 ```
 
-`npm run http:minimal` explicitly selects the same runtime. For SDK checks, run
+`npm run http:planned` explicitly selects the same runtime; `npm run http:minimal` runs the single agent instead. For SDK checks, run
 `npm run typecheck` and `npm run test:minimal` from this directory.
 
 For a focused terminal view, set `CONSOLE_LOG_MODE=debug` in `core/.env` and

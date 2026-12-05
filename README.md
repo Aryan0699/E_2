@@ -420,7 +420,7 @@ SIMULATOR_ENABLED=true
 SIMULATOR_FORK_URL=https://<sepolia-rpc>
 
 ETHERSCAN_API_KEY=<key>        # get_abi / get_sol_code (https://etherscan.io/myapikey)
-CHAT_AGENT_MODULE=../agents/openai-sdk/src/minimal/chat-runtime.ts   # or the planned runtime
+CHAT_AGENT_MODULE=../agents/openai-sdk/src/planned/chat-runtime.ts   # default; or the minimal runtime
 AUTOPAY_ENABLED=false
 ```
 
