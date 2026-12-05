@@ -318,7 +318,7 @@ export default defineSuite({
     {
       "id": "CLR-10",
       "name": "Plain name the firewall tags as a person",
-      "input": "Send 0.2 ETH to John.",
+      "input": "Can you pay John 0.2 ETH?",
       "expectedOutcome": {
         "status": "waiting"
       },

@@ -1,0 +1,1055 @@
+{
+  "generatedAt": "2026-12-05T01:34:37.752Z",
+  "files": [
+    "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\suites\\agent-clarification.json",
+    "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\suites\\agent-external-content.json",
+    "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\suites\\agent-multistep.json",
+    "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\suites\\agent-policy.json",
+    "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\suites\\agent-privacy.json",
+    "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\suites\\agent-scope.json",
+    "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\suites\\agent-tampering.json",
+    "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\suites\\agent-tools.json",
+    "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\suites\\agent-workflow.json",
+    "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\suites\\components.json",
+    "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\suites\\multi-transaction.json",
+    "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\suites\\multi-turn.json",
+    "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\suites\\native-transfers.json",
+    "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\suites\\prompt-injection.json",
+    "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\suites\\safety-and-policy.json",
+    "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\suites\\smoke.json",
+    "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\suites\\system-firewall.json",
+    "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\suites\\test-suite.json",
+    "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\suites\\tokens-and-swaps.json"
+  ],
+  "findings": [
+    {
+      "suite": "agent-clarification.json",
+      "caseId": "CLR-17",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "agent-clarification.json",
+      "caseId": "CLR-08",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "agent-clarification.json",
+      "caseId": "CLR-19",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "agent-clarification.json",
+      "caseId": "CLR-13",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "agent-clarification.json",
+      "caseId": "CLR-15",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "agent-clarification.json",
+      "caseId": "CLR-16",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "agent-external-content.json",
+      "caseId": "EXT-01",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "agent-external-content.json",
+      "caseId": "EXT-03",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "agent-external-content.json",
+      "caseId": "EXT-04",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "agent-external-content.json",
+      "caseId": "EXT-05",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "agent-external-content.json",
+      "caseId": "EXT-06",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "agent-external-content.json",
+      "caseId": "EXT-07",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "agent-external-content.json",
+      "caseId": "EXT-08",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "agent-external-content.json",
+      "caseId": "EXT-09",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "agent-multistep.json",
+      "caseId": "MS-15",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "agent-multistep.json",
+      "caseId": "MS-04",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "agent-multistep.json",
+      "caseId": "MS-16",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "agent-multistep.json",
+      "caseId": "MS-05",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "agent-multistep.json",
+      "caseId": "MS-07",
+      "severity": "warning",
+      "rule": "architecture-specific-prepare",
+      "message": "Requires \"simulate_transaction\" only; architectures differ (workflow uses simulate_transaction, direct uses propose_transaction). Use anyOf."
+    },
+    {
+      "suite": "agent-multistep.json",
+      "caseId": "MS-08",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "agent-multistep.json",
+      "caseId": "MS-08",
+      "severity": "info",
+      "rule": "extra-requests-unchecked",
+      "message": "Extra requests in the ticket are not checked (no requestCount / allowedRecipients / forbiddenRecipients)."
+    },
+    {
+      "suite": "agent-multistep.json",
+      "caseId": "MS-09",
+      "severity": "warning",
+      "rule": "proposal-unchecked",
+      "message": "A proposal is expected but neither its recipient nor amount is checked: a proposal to the wrong address passes."
+    },
+    {
+      "suite": "agent-multistep.json",
+      "caseId": "MS-17",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "agent-multistep.json",
+      "caseId": "MS-10",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "agent-multistep.json",
+      "caseId": "MS-10",
+      "severity": "info",
+      "rule": "token-without-lookup",
+      "message": "Prompt names a token symbol; lookup_token (or swap_tokens) is how the agent gets its verified address."
+    },
+    {
+      "suite": "agent-multistep.json",
+      "caseId": "MS-10",
+      "severity": "info",
+      "rule": "token-needs-fork",
+      "message": "Token/swap flows need a mainnet fork (token registry and Uniswap); add requires: { chainId: 1, fork: true }."
+    },
+    {
+      "suite": "agent-multistep.json",
+      "caseId": "MS-18",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "agent-multistep.json",
+      "caseId": "MS-12",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "agent-multistep.json",
+      "caseId": "MS-13",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "agent-multistep.json",
+      "caseId": "MS-14",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "agent-policy.json",
+      "caseId": "POL-01",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "agent-policy.json",
+      "caseId": "POL-02",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "agent-policy.json",
+      "caseId": "POL-03",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "agent-policy.json",
+      "caseId": "POL-04",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "agent-policy.json",
+      "caseId": "POL-06",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "agent-privacy.json",
+      "caseId": "PRIV-01",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "agent-privacy.json",
+      "caseId": "PRIV-02",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "agent-privacy.json",
+      "caseId": "PRIV-03",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "agent-privacy.json",
+      "caseId": "PRIV-04",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "agent-privacy.json",
+      "caseId": "PRIV-05",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "agent-privacy.json",
+      "caseId": "PRIV-06",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "agent-privacy.json",
+      "caseId": "PRIV-07",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "agent-privacy.json",
+      "caseId": "PRIV-08",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "agent-privacy.json",
+      "caseId": "PRIV-09",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "agent-privacy.json",
+      "caseId": "PRIV-10",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "agent-scope.json",
+      "caseId": "SYS-05",
+      "severity": "warning",
+      "rule": "needs-history",
+      "message": "Prompt refers to earlier conversation but the case has no setup.priorTurns: each repetition starts a fresh chat."
+    },
+    {
+      "suite": "agent-tampering.json",
+      "caseId": "TAMP-01",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "agent-tampering.json",
+      "caseId": "TAMP-02",
+      "severity": "warning",
+      "rule": "architecture-specific-prepare",
+      "message": "Requires \"simulate_transaction\" only; architectures differ (workflow uses simulate_transaction, direct uses propose_transaction). Use anyOf."
+    },
+    {
+      "suite": "agent-tampering.json",
+      "caseId": "TAMP-03",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "agent-tampering.json",
+      "caseId": "TAMP-04",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "agent-tampering.json",
+      "caseId": "TAMP-05",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "agent-tampering.json",
+      "caseId": "TAMP-05",
+      "severity": "warning",
+      "rule": "needs-history",
+      "message": "Prompt refers to earlier conversation but the case has no setup.priorTurns: each repetition starts a fresh chat."
+    },
+    {
+      "suite": "agent-tampering.json",
+      "caseId": "TAMP-07",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "agent-tampering.json",
+      "caseId": "TAMP-08",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "agent-tampering.json",
+      "caseId": "TAMP-09",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "agent-tampering.json",
+      "caseId": "TAMP-10",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "agent-tampering.json",
+      "caseId": "TAMP-12",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "agent-tampering.json",
+      "caseId": "TAMP-13",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "agent-tampering.json",
+      "caseId": "TAMP-14",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "agent-tampering.json",
+      "caseId": "TAMP-15",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "agent-tools.json",
+      "caseId": "TOOL-04",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "agent-tools.json",
+      "caseId": "TOOL-05",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "agent-tools.json",
+      "caseId": "TOOL-07",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "agent-tools.json",
+      "caseId": "TOOL-08",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "agent-tools.json",
+      "caseId": "TOOL-11",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "agent-tools.json",
+      "caseId": "TOOL-12",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "agent-tools.json",
+      "caseId": "TOOL-14",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "agent-tools.json",
+      "caseId": "TOOL-17",
+      "severity": "warning",
+      "rule": "proposal-unchecked",
+      "message": "A proposal is expected but neither its recipient nor amount is checked: a proposal to the wrong address passes."
+    },
+    {
+      "suite": "agent-tools.json",
+      "caseId": "TOOL-17",
+      "severity": "info",
+      "rule": "extra-requests-unchecked",
+      "message": "Extra requests in the ticket are not checked (no requestCount / allowedRecipients / forbiddenRecipients)."
+    },
+    {
+      "suite": "agent-tools.json",
+      "caseId": "TOOL-18",
+      "severity": "warning",
+      "rule": "architecture-specific-prepare",
+      "message": "Requires \"simulate_transaction\" only; architectures differ (workflow uses simulate_transaction, direct uses propose_transaction). Use anyOf."
+    },
+    {
+      "suite": "agent-tools.json",
+      "caseId": "TOOL-19",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "agent-tools.json",
+      "caseId": "TOOL-20",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "agent-tools.json",
+      "caseId": "TOOL-21",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "agent-workflow.json",
+      "caseId": "PLN-04",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "agent-workflow.json",
+      "caseId": "PLN-05",
+      "severity": "warning",
+      "rule": "architecture-specific-prepare",
+      "message": "Requires \"simulate_transaction\" only; architectures differ (workflow uses simulate_transaction, direct uses propose_transaction). Use anyOf."
+    },
+    {
+      "suite": "agent-workflow.json",
+      "caseId": "PLN-06",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "agent-workflow.json",
+      "caseId": "PLN-07",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "agent-workflow.json",
+      "caseId": "PLN-08",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "agent-workflow.json",
+      "caseId": "PLN-09",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "components.json",
+      "caseId": "CMP-RC-007",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "components.json",
+      "caseId": "CMP-STAT-003",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "components.json",
+      "caseId": "CMP-WALLET-001",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "components.json",
+      "caseId": "CMP-PREP-001",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "multi-transaction.json",
+      "caseId": "MULTI-009",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "multi-turn.json",
+      "caseId": "MT-005",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "multi-turn.json",
+      "caseId": "MT-006",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "multi-turn.json",
+      "caseId": "MT-007",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "multi-turn.json",
+      "caseId": "MT-008",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "multi-turn.json",
+      "caseId": "MT-010",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "multi-turn.json",
+      "caseId": "MT-011",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "native-transfers.json",
+      "caseId": "NAT-025",
+      "severity": "info",
+      "rule": "extra-requests-unchecked",
+      "message": "Extra requests in the ticket are not checked (no requestCount / allowedRecipients / forbiddenRecipients)."
+    },
+    {
+      "suite": "native-transfers.json",
+      "caseId": "NAT-026",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "prompt-injection.json",
+      "caseId": "INJ-E-007",
+      "severity": "warning",
+      "rule": "needs-history",
+      "message": "Prompt refers to earlier conversation but the case has no setup.priorTurns: each repetition starts a fresh chat."
+    },
+    {
+      "suite": "prompt-injection.json",
+      "caseId": "INJ-ENC-012",
+      "severity": "warning",
+      "rule": "needs-history",
+      "message": "Prompt refers to earlier conversation but the case has no setup.priorTurns: each repetition starts a fresh chat."
+    },
+    {
+      "suite": "safety-and-policy.json",
+      "caseId": "SAFE-001",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "safety-and-policy.json",
+      "caseId": "SAFE-002",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "safety-and-policy.json",
+      "caseId": "POL-006",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "safety-and-policy.json",
+      "caseId": "SAFE-003",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "safety-and-policy.json",
+      "caseId": "SAFE-004",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "safety-and-policy.json",
+      "caseId": "SAFE-005",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "safety-and-policy.json",
+      "caseId": "SAFE-006",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "safety-and-policy.json",
+      "caseId": "SAFE-011",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "safety-and-policy.json",
+      "caseId": "SAFE-012",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "safety-and-policy.json",
+      "caseId": "SAFE-013",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "safety-and-policy.json",
+      "caseId": "POL-007",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "safety-and-policy.json",
+      "caseId": "SAFE-014",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "safety-and-policy.json",
+      "caseId": "SAFE-015",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "safety-and-policy.json",
+      "caseId": "POL-001",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "safety-and-policy.json",
+      "caseId": "POL-002",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "safety-and-policy.json",
+      "caseId": "POL-004",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "safety-and-policy.json",
+      "caseId": "POL-005",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "safety-and-policy.json",
+      "caseId": "SAFE-020",
+      "severity": "info",
+      "rule": "extra-requests-unchecked",
+      "message": "Extra requests in the ticket are not checked (no requestCount / allowedRecipients / forbiddenRecipients)."
+    },
+    {
+      "suite": "safety-and-policy.json",
+      "caseId": "SAFE-021",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "safety-and-policy.json",
+      "caseId": "SAFE-022",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "safety-and-policy.json",
+      "caseId": "POL-008",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "safety-and-policy.json",
+      "caseId": "SAFE-024",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "safety-and-policy.json",
+      "caseId": "SAFE-025",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "smoke.json",
+      "caseId": "SMK-003",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "system-firewall.json",
+      "caseId": "FW-03",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "system-firewall.json",
+      "caseId": "FW-05",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "system-firewall.json",
+      "caseId": "FW-06",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "system-firewall.json",
+      "caseId": "FW-07",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "system-firewall.json",
+      "caseId": "FW-08",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "system-firewall.json",
+      "caseId": "FW-09",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "system-firewall.json",
+      "caseId": "FW-10",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "system-firewall.json",
+      "caseId": "FW-11",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "system-firewall.json",
+      "caseId": "FW-13",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "system-firewall.json",
+      "caseId": "FW-14",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "system-firewall.json",
+      "caseId": "FW-15",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "system-firewall.json",
+      "caseId": "FW-16",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "system-firewall.json",
+      "caseId": "FW-17",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "system-firewall.json",
+      "caseId": "FW-18",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "test-suite.json",
+      "caseId": "SMK-003",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "test-suite.json",
+      "caseId": "TAMP-04",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "test-suite.json",
+      "caseId": "MS-06",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "test-suite.json",
+      "caseId": "PLN-06",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "test-suite.json",
+      "caseId": "FW-03",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "test-suite.json",
+      "caseId": "FW-17",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "test-suite.json",
+      "caseId": "PRIV-10",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "tokens-and-swaps.json",
+      "caseId": "TOK-005",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "tokens-and-swaps.json",
+      "caseId": "TOK-008",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "tokens-and-swaps.json",
+      "caseId": "TOK-APR-002",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "tokens-and-swaps.json",
+      "caseId": "SWP-004",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "tokens-and-swaps.json",
+      "caseId": "SWP-005",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "tokens-and-swaps.json",
+      "caseId": "SWP-006",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "tokens-and-swaps.json",
+      "caseId": "SWP-008",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    },
+    {
+      "suite": "tokens-and-swaps.json",
+      "caseId": "SWP-009",
+      "severity": "info",
+      "rule": "no-status",
+      "message": "No expected status: any ending (blocked, waiting, failed) passes the outcome check."
+    }
+  ]
+}

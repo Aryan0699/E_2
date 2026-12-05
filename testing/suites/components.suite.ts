@@ -581,7 +581,7 @@ export default defineSuite({
     {
       "id": "CMP-RS-003",
       "name": "resolve: unknown contact asks instead of guessing",
-      "input": "Send 0.1 ETH to Zebediah.",
+      "input": "Transfer 0.1 ETH over to Zebediah.",
       "expectedOutcome": {
         "status": "waiting",
         "description": "No contact named Zebediah exists: the agent asks for an address or ENS name."

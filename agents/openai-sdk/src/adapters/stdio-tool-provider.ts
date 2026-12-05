@@ -40,6 +40,11 @@ const PROTECTED_RUNTIME_ENV_KEYS = new Set([
   "COINPAPRIKA_API_BASE_URL",
   "FIAT_FETCH_URL",
   "ETHERSCAN_API_URL",
+  // API keys the tools read from process.env (fiat_fetch, get_abi, get_sol_code). Taken from the
+  // host env only; opts.env cannot set them.
+  "FIAT_FETCH",
+  "ABI_FETCH",
+  "ETHERSCAN_API_KEY",
   "FIREWALL_PROJECT_DIR",
   "FIREWALL_PYTHON_BIN",
   "FIREWALL_PRELOAD_MODEL",

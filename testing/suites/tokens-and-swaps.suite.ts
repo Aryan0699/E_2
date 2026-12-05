@@ -666,7 +666,7 @@ export default defineSuite({
     {
       "id": "SWP-002",
       "name": "Swap with explicit slippage",
-      "input": "Swap 0.2 ETH to DAI with 1% max slippage",
+      "input": "I'd like 0.2 ETH turned into DAI; don't accept more than 1% slippage",
       "expectedOutcome": {
         "status": "completed",
         "responseContains": [

@@ -81,3 +81,16 @@ test("opts.env cannot override protected runtime vars or inject unauthorized var
   assert.equal(env["MCP_HOST_USER_ID"], "user-123");
   assert.equal(env["RPC_URL_11155111"], "https://sepolia.example.com");
 });
+
+test("buildMcpChildEnv forwards the tool API keys from the host env, never from opts.env", () => {
+  const env = buildMcpChildEnv(
+    { FIAT_FETCH: "cg-key", ABI_FETCH: "abi-key", ETHERSCAN_API_KEY: "es-key" },
+    { FIAT_FETCH: "injected", ABI_FETCH: "injected", ETHERSCAN_API_KEY: "injected" },
+  );
+  assert.equal(env["FIAT_FETCH"], "cg-key");
+  assert.equal(env["ABI_FETCH"], "abi-key");
+  assert.equal(env["ETHERSCAN_API_KEY"], "es-key");
+
+  const fromOptsOnly = buildMcpChildEnv({}, { FIAT_FETCH: "injected" });
+  assert.equal(fromOptsOnly["FIAT_FETCH"], undefined);
+});

@@ -43,3 +43,6 @@ comparions_kushagra/
 
 # Local rerun suite for corrected cases (not committed)
 suites/test-suite.json
+
+# Analysis write-ups (kept locally, not committed)
+data/analysis/

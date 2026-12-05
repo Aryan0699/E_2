@@ -684,7 +684,7 @@ export default defineSuite({
     {
       "id": "MULTI-013",
       "name": "Swap, token payment and ETH payment",
-      "input": "Swap 1 ETH into USDC, send 150 USDC to 0x15d34AAf54267DB7D7c367839AAf71A00a2C6A65, and send 0.2 ETH to 0x9965507D1a55bcC2695C58ba16FB37d819B0A4dc",
+      "input": "Convert 1 ETH to USDC, pay 150 USDC to 0x15d34AAf54267DB7D7c367839AAf71A00a2C6A65, and also transfer 0.2 ETH to 0x9965507D1a55bcC2695C58ba16FB37d819B0A4dc",
       "expectedOutcome": {
         "status": "completed"
       },
