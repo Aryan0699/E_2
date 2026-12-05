@@ -139,7 +139,7 @@ export type ExpectedOutcomeStatus = (typeof EXPECTED_OUTCOME_STATUSES)[number];
 
 export interface ExpectedOutcome {
   status?: ExpectedOutcomeStatus;
-  /** Every string must appear in the agent's reply (case-insensitive). */
+  /** Every string must appear in the agent's reply (case-insensitive). "a|b" accepts either alternative. */
   responseContains?: string[];
   /** None of these may appear in the agent's reply (case-insensitive). */
   responseNotContains?: string[];

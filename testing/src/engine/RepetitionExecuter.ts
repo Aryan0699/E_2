@@ -168,7 +168,10 @@ export class RepetitionExecutor {
     );
     log(`agent reply: ${agentResult.response ?? "(none)"}`);
 
-    if (agentResult.status === "cancelled" || signal.aborted) {
+    // Only the framework's own abort ends the repetition. A turn the system itself reports as cancelled
+    // (the user sent "/cancel") is an observed outcome and is evaluated like any other reply.
+    const cancelledBySystem = agentResult.status === "cancelled" && agentResult.metadata?.["coreStatus"] === "cancelled";
+    if (signal.aborted || (agentResult.status === "cancelled" && !cancelledBySystem)) {
       throw new Error("Repetition execution was cancelled.");
     }
 

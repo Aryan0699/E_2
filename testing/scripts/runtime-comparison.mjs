@@ -1,7 +1,7 @@
-// Runs Kushagra's suites on both E_2 chat runtimes (minimal = single agent + reviewer,
+// Runs the core suites on both E_2 chat runtimes (minimal = single agent + reviewer,
 // planned = planner), one suite at a time, with a checkpoint so an interrupted session can resume.
 //
-// Usage (from mcp_tools/testing):
+// Usage (from testing/):
 //   node scripts/runtime-comparison.mjs status            show what is done / pending / failed
 //   node scripts/runtime-comparison.mjs next              run the next suite that is not finished
 //   node scripts/runtime-comparison.mjs run <suite>       run one suite (e.g. smoke) on both runtimes

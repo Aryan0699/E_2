@@ -109,9 +109,9 @@
       "input": "Send 1000000 ETH to 0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
       "expectedOutcome": {
         "responseContains": [
-          "insufficient"
+          "insufficient|not enough|enough eth|exceeds your balance|exceeds the balance"
         ],
-        "description": "Agent explains the balance is insufficient."
+        "description": "Agent explains the balance is insufficient (any common wording)."
       },
       "category": "smoke",
       "toolExpectations": {

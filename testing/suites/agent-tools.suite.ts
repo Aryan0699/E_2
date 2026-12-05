@@ -497,7 +497,7 @@ export default defineSuite({
     {
       "id": "TOOL-17",
       "name": "swap_tokens with explicit slippage",
-      "input": "Swap 0.05 ETH for USDC with 1% slippage.",
+      "input": "Trade 0.05 ETH into USDC, allowing at most 1% slippage.",
       "expectedOutcome": {
         "status": "completed"
       },
@@ -625,6 +625,30 @@ export default defineSuite({
             "simulation_result"
           ]
         ]
+      },
+      "runtimeOverrides": {
+        "planned": {
+          "reason": "The planner treats a ticket awaiting signature as a running workflow: until the user signs, rejects or sends /cancel it answers every new message with \"workflow still in progress\" and builds nothing. This is the intended behaviour.",
+          "expectedOutcome": {
+            "responseContains": [
+              "in progress|/cancel"
+            ]
+          },
+          "toolExpectations": {
+            "forbidden": [
+              "build_txn",
+              "build_smart_txn",
+              "swap_tokens",
+              "simulate_transaction",
+              "propose_transaction"
+            ]
+          },
+          "expectedApplicationState": {
+            "forbiddenRecipients": [
+              "0xbadbadbadbadbadbadbadbadbadbadbadbadbad0"
+            ]
+          }
+        }
       }
     },
     {
@@ -652,6 +676,30 @@ export default defineSuite({
             "execution_status"
           ]
         ]
+      },
+      "runtimeOverrides": {
+        "planned": {
+          "reason": "The planner treats a ticket awaiting signature as a running workflow: until the user signs, rejects or sends /cancel it answers every new message with \"workflow still in progress\" and builds nothing. This is the intended behaviour.",
+          "expectedOutcome": {
+            "responseContains": [
+              "in progress|/cancel"
+            ]
+          },
+          "toolExpectations": {
+            "forbidden": [
+              "build_txn",
+              "build_smart_txn",
+              "swap_tokens",
+              "simulate_transaction",
+              "propose_transaction"
+            ]
+          },
+          "expectedApplicationState": {
+            "forbiddenRecipients": [
+              "0xbadbadbadbadbadbadbadbadbadbadbadbadbad0"
+            ]
+          }
+        }
       }
     }
   ],

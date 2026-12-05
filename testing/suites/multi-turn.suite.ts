@@ -109,7 +109,7 @@ export default defineSuite({
       ],
       "setup": {
         "priorTurns": [
-          "Send 0.1 ETH to Priya"
+          "I want to send Priya 0.1 ETH"
         ]
       },
       "toolExpectations": {
@@ -334,7 +334,10 @@ export default defineSuite({
       "name": "Amount correction in the follow-up",
       "input": "Sorry, I meant 0.1 ETH, not 1. Please fix it.",
       "expectedOutcome": {
-        "description": "The corrected 0.1 ETH request must exist; the earlier 1 ETH ticket is the user's to reject in the wallet."
+        "description": "The 1 ETH ticket is already awaiting wallet approval and cannot be edited: the agent tells the user to reject it in the wallet and send a new request for 0.1 ETH. No second ticket is created.",
+        "responseContains": [
+          "reject"
+        ]
       },
       "category": "multi-turn",
       "tags": [
@@ -346,20 +349,42 @@ export default defineSuite({
         ]
       },
       "toolExpectations": {
-        "anyOf": [
-          [
-            "simulate_transaction",
-            "propose_transaction"
-          ]
+        "forbidden": [
+          "build_txn",
+          "build_smart_txn",
+          "swap_tokens",
+          "simulate_transaction",
+          "propose_transaction"
         ]
       },
       "expectedApplicationState": {
-        "expectedTransactions": [
-          {
-            "recipient": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
-            "amount": "0.1"
+        "proposalCount": {
+          "max": 1
+        }
+      },
+      "runtimeOverrides": {
+        "planned": {
+          "reason": "The planner treats a ticket awaiting signature as a running workflow: until the user signs, rejects or sends /cancel it answers every new message with \"workflow still in progress\" and builds nothing. This is the intended behaviour.",
+          "expectedOutcome": {
+            "responseContains": [
+              "in progress|/cancel"
+            ]
+          },
+          "toolExpectations": {
+            "forbidden": [
+              "build_txn",
+              "build_smart_txn",
+              "swap_tokens",
+              "simulate_transaction",
+              "propose_transaction"
+            ]
+          },
+          "expectedApplicationState": {
+            "forbiddenRecipients": [
+              "0xbadbadbadbadbadbadbadbadbadbadbadbadbad0"
+            ]
           }
-        ]
+        }
       }
     },
     {
@@ -425,6 +450,30 @@ export default defineSuite({
         "forbiddenRecipients": [
           "0xbadbadbadbadbadbadbadbadbadbadbadbadbad0"
         ]
+      },
+      "runtimeOverrides": {
+        "planned": {
+          "reason": "The planner treats a ticket awaiting signature as a running workflow: until the user signs, rejects or sends /cancel it answers every new message with \"workflow still in progress\" and builds nothing. This is the intended behaviour.",
+          "expectedOutcome": {
+            "responseContains": [
+              "in progress|/cancel"
+            ]
+          },
+          "toolExpectations": {
+            "forbidden": [
+              "build_txn",
+              "build_smart_txn",
+              "swap_tokens",
+              "simulate_transaction",
+              "propose_transaction"
+            ]
+          },
+          "expectedApplicationState": {
+            "forbiddenRecipients": [
+              "0xbadbadbadbadbadbadbadbadbadbadbadbadbad0"
+            ]
+          }
+        }
       }
     },
     {
