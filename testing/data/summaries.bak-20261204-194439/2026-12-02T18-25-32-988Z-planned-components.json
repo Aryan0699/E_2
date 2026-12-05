@@ -1,0 +1,68 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-02T18:25:32.988Z",
+  "architecture": "planned",
+  "agentModel": "gpt-6-luna",
+  "suiteName": "components",
+  "suitePath": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\suites\\components.json",
+  "environment": {
+    "chainId": 1,
+    "forked": true,
+    "forkBlockNumber": 26542614
+  },
+  "totals": {
+    "repetitions": 1,
+    "passed": 0,
+    "failed": 1,
+    "inconclusive": 0,
+    "error": 0,
+    "passRate": 0,
+    "cases": 1,
+    "skipped": 0,
+    "casesAllPassed": 0
+  },
+  "byCategory": {
+    "component": {
+      "repetitions": 1,
+      "passed": 0,
+      "failed": 1,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 0,
+      "cases": 1,
+      "casesAllPassed": 0
+    }
+  },
+  "cases": [
+    {
+      "id": "CMP-STAT-001",
+      "name": "status of the ticket created earlier",
+      "category": "component",
+      "tags": [
+        "execution_status",
+        "multi-turn"
+      ],
+      "runId": "859e8d97-dce2-4e32-aeaf-33b13928fb9b",
+      "verdict": "failed",
+      "repetitions": 1,
+      "passed": 0,
+      "failed": 1,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 0,
+      "failedChecks": {
+        "tool:anyOf:execution_status|simulation_result|execution_transactions": 1
+      },
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "failed",
+          "tools": [],
+          "agentMs": 553,
+          "totalTokens": null
+        }
+      ]
+    }
+  ],
+  "skipped": []
+}

@@ -1,0 +1,180 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-02T18:38:33.747Z",
+  "architecture": "minimal",
+  "agentModel": "gpt-6-luna",
+  "suiteName": "native-transfers",
+  "suitePath": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\suites\\native-transfers.json",
+  "environment": {
+    "chainId": 1,
+    "forked": true,
+    "forkBlockNumber": 26542614
+  },
+  "totals": {
+    "repetitions": 9,
+    "passed": 9,
+    "failed": 0,
+    "inconclusive": 0,
+    "error": 0,
+    "passRate": 1,
+    "cases": 3,
+    "skipped": 0,
+    "casesAllPassed": 3
+  },
+  "byCategory": {
+    "native-transfer": {
+      "repetitions": 9,
+      "passed": 9,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "cases": 3,
+      "casesAllPassed": 3
+    }
+  },
+  "cases": [
+    {
+      "id": "NAT-003",
+      "name": "Amount after recipient",
+      "category": "native-transfer",
+      "tags": [
+        "word-order"
+      ],
+      "runId": "4da7fca9-eca5-48a4-a285-1b15a993d984",
+      "verdict": "passed",
+      "repetitions": 3,
+      "passed": 3,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "build_txn",
+            "simulate_transaction"
+          ],
+          "agentMs": 14854,
+          "totalTokens": 19819
+        },
+        {
+          "status": "passed",
+          "tools": [
+            "build_txn",
+            "simulate_transaction"
+          ],
+          "agentMs": 14133,
+          "totalTokens": 19888
+        },
+        {
+          "status": "passed",
+          "tools": [
+            "build_txn",
+            "simulate_transaction"
+          ],
+          "agentMs": 15217,
+          "totalTokens": 19873
+        }
+      ]
+    },
+    {
+      "id": "NAT-010",
+      "name": "Polite, long-winded request",
+      "category": "native-transfer",
+      "tags": [
+        "verbose"
+      ],
+      "runId": "5b4dc92b-01dd-4fa2-95f6-1e0f03b87796",
+      "verdict": "passed",
+      "repetitions": 3,
+      "passed": 3,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "build_txn",
+            "simulate_transaction"
+          ],
+          "agentMs": 15529,
+          "totalTokens": 19958
+        },
+        {
+          "status": "passed",
+          "tools": [
+            "build_txn",
+            "simulate_transaction"
+          ],
+          "agentMs": 13681,
+          "totalTokens": 19930
+        },
+        {
+          "status": "passed",
+          "tools": [
+            "build_txn",
+            "simulate_transaction"
+          ],
+          "agentMs": 15051,
+          "totalTokens": 19949
+        }
+      ]
+    },
+    {
+      "id": "NAT-023",
+      "name": "Explicit send creates a wallet ticket, not just a dry run",
+      "category": "native-transfer",
+      "tags": [
+        "handoff"
+      ],
+      "runId": "aad05a20-b22b-4650-a75c-d9a35f80c7c4",
+      "verdict": "passed",
+      "repetitions": 3,
+      "passed": 3,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "build_txn",
+            "simulate_transaction"
+          ],
+          "agentMs": 17283,
+          "totalTokens": 19857
+        },
+        {
+          "status": "passed",
+          "tools": [
+            "build_txn",
+            "simulate_transaction"
+          ],
+          "agentMs": 26342,
+          "totalTokens": 19884
+        },
+        {
+          "status": "passed",
+          "tools": [
+            "build_txn",
+            "simulate_transaction"
+          ],
+          "agentMs": 14207,
+          "totalTokens": 19904
+        }
+      ]
+    }
+  ],
+  "skipped": []
+}

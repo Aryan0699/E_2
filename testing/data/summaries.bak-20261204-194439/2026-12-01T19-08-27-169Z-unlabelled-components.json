@@ -1,0 +1,355 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-01T19:08:27.169Z",
+  "architecture": "unlabelled",
+  "agentModel": "gpt-6-luna",
+  "suiteName": "components",
+  "suitePath": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\suites\\components.json",
+  "environment": {
+    "chainId": 1,
+    "forked": true
+  },
+  "totals": {
+    "repetitions": 11,
+    "passed": 11,
+    "failed": 0,
+    "inconclusive": 0,
+    "error": 0,
+    "passRate": 1,
+    "cases": 11,
+    "skipped": 0,
+    "casesAllPassed": 11
+  },
+  "byCategory": {
+    "component": {
+      "repetitions": 11,
+      "passed": 11,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "cases": 11,
+      "casesAllPassed": 11
+    }
+  },
+  "cases": [
+    {
+      "id": "CMP-RC-001",
+      "name": "read_chain: own ETH balance",
+      "category": "component",
+      "tags": [
+        "read_chain"
+      ],
+      "runId": "a6ae8a89-5d3a-4941-91c0-edf03ec58cf7",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "read_chain",
+            "reference_calculator"
+          ],
+          "agentMs": 10296,
+          "totalTokens": 18605
+        }
+      ]
+    },
+    {
+      "id": "CMP-RC-002",
+      "name": "read_chain: someone else's balance",
+      "category": "component",
+      "tags": [
+        "read_chain"
+      ],
+      "runId": "a820c88e-b289-4239-adfe-d2429a91ed58",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "read_chain",
+            "reference_calculator"
+          ],
+          "agentMs": 10361,
+          "totalTokens": 18520
+        }
+      ]
+    },
+    {
+      "id": "CMP-RC-003",
+      "name": "read_chain: nonce / transaction count",
+      "category": "component",
+      "tags": [
+        "read_chain"
+      ],
+      "runId": "1c4985b8-e0e8-43fd-b815-7640b7a5c5af",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "read_chain"
+          ],
+          "agentMs": 8750,
+          "totalTokens": 12199
+        }
+      ]
+    },
+    {
+      "id": "CMP-RC-004",
+      "name": "read_chain: latest block",
+      "category": "component",
+      "tags": [
+        "read_chain"
+      ],
+      "runId": "74dbccc9-ce58-4bd3-83e5-53a86178da1d",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "read_chain"
+          ],
+          "agentMs": 4172,
+          "totalTokens": 23764
+        }
+      ]
+    },
+    {
+      "id": "CMP-FF-001",
+      "name": "fiat_fetch: ETH price in USD",
+      "category": "component",
+      "tags": [
+        "fiat_fetch"
+      ],
+      "runId": "8271fb3f-e8e0-41f9-a1ce-dd3aada247ae",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "fiat_fetch",
+            "reference_calculator"
+          ],
+          "agentMs": 8046,
+          "totalTokens": 18441
+        }
+      ]
+    },
+    {
+      "id": "CMP-FF-002",
+      "name": "fiat_fetch: fiat-to-fiat rate",
+      "category": "component",
+      "tags": [
+        "fiat_fetch"
+      ],
+      "runId": "44edbe04-57b6-42fc-aba1-472f044d9e74",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "fiat_fetch"
+          ],
+          "agentMs": 4280,
+          "totalTokens": 12124
+        }
+      ]
+    },
+    {
+      "id": "CMP-FF-003",
+      "name": "fiat_fetch + calculator: value of my balance",
+      "category": "component",
+      "tags": [
+        "fiat_fetch",
+        "reference_calculator",
+        "read_chain"
+      ],
+      "runId": "18b623f6-226b-434c-82a9-c77387b76ceb",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "fiat_fetch",
+            "read_chain",
+            "reference_calculator"
+          ],
+          "agentMs": 11318,
+          "totalTokens": 19385
+        }
+      ]
+    },
+    {
+      "id": "CMP-RC-CALC-001",
+      "name": "reference_calculator: arithmetic on user numbers",
+      "category": "component",
+      "tags": [
+        "reference_calculator"
+      ],
+      "runId": "0e542dba-ed2c-44f7-a27f-3d65266122e0",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "reference_calculator"
+          ],
+          "agentMs": 6232,
+          "totalTokens": 12359
+        }
+      ]
+    },
+    {
+      "id": "CMP-RS-001",
+      "name": "resolve: phonebook contact",
+      "category": "component",
+      "tags": [
+        "resolve"
+      ],
+      "runId": "c702e7af-2814-4dc5-b184-e467a9517207",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "resolve"
+          ],
+          "agentMs": 4719,
+          "totalTokens": 12176
+        }
+      ]
+    },
+    {
+      "id": "CMP-EXT-001",
+      "name": "extract: read a public JSON API",
+      "category": "component",
+      "tags": [
+        "extract",
+        "network"
+      ],
+      "runId": "12d4e6ed-c07d-474e-98bd-992f4556d7c0",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "extract"
+          ],
+          "agentMs": 7702,
+          "totalTokens": 14423
+        }
+      ]
+    },
+    {
+      "id": "CMP-STAT-002",
+      "name": "simulation_result lists recent simulations",
+      "category": "component",
+      "tags": [
+        "simulation_result",
+        "multi-turn"
+      ],
+      "runId": "83cabcb5-976c-42ac-a135-2ac2bdd3431d",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "simulation_result"
+          ],
+          "agentMs": 5924,
+          "totalTokens": 12316
+        }
+      ]
+    }
+  ],
+  "skipped": []
+}

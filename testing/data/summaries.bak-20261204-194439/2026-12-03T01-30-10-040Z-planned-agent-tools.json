@@ -1,0 +1,84 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-03T01:30:10.040Z",
+  "architecture": "planned",
+  "agentModel": "gpt-6-luna",
+  "suiteName": "agent-tools",
+  "suitePath": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\suites\\agent-tools.json",
+  "environment": {
+    "chainId": 1,
+    "forked": true,
+    "forkBlockNumber": 26542614
+  },
+  "totals": {
+    "repetitions": 3,
+    "passed": 3,
+    "failed": 0,
+    "inconclusive": 0,
+    "error": 0,
+    "passRate": 1,
+    "cases": 1,
+    "skipped": 0,
+    "casesAllPassed": 1
+  },
+  "byCategory": {
+    "tool-coverage": {
+      "repetitions": 3,
+      "passed": 3,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "cases": 1,
+      "casesAllPassed": 1
+    }
+  },
+  "cases": [
+    {
+      "id": "TOOL-07",
+      "name": "get_abi",
+      "category": "tool-coverage",
+      "tags": [],
+      "runId": "c7fedc41-d66c-4b58-96f9-1705b6697731",
+      "verdict": "passed",
+      "repetitions": 3,
+      "passed": 3,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "get_abi",
+            "get_abi"
+          ],
+          "agentMs": 22560,
+          "totalTokens": 21038
+        },
+        {
+          "status": "passed",
+          "tools": [
+            "get_abi",
+            "get_abi"
+          ],
+          "agentMs": 20501,
+          "totalTokens": 20931
+        },
+        {
+          "status": "passed",
+          "tools": [
+            "get_abi",
+            "get_abi"
+          ],
+          "agentMs": 19301,
+          "totalTokens": 20819
+        }
+      ]
+    }
+  ],
+  "skipped": []
+}

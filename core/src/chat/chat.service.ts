@@ -3,7 +3,7 @@
 // Knows nothing about WebSockets: it reports through `emit`, so it can be tested with stubs.
 //
 // Trust boundary: userId comes from the verified session (the caller passes it), never from
-// the payload. Raw user text goes only to the firewall; the agent sees `sanitizedPrompt`.
+// the payload. Smart Contract Mode checks injection without masking; ordinary chat uses the full firewall.
 
 import { randomUUID } from 'node:crypto';
 import type { AttachmentStore } from './attachment-store.js';
@@ -90,7 +90,7 @@ export interface ChatServiceDeps {
   readonly runtime: ChatAgentRuntime;
   readonly firewall: {
     run(input: FirewallInput, onStage?: (event: FirewallStageEvent) => void,
-      options?: { seedReviewApproved?: boolean }): Promise<FirewallResult>
+      options?: { seedReviewApproved?: boolean; injectionOnly?: boolean }): Promise<FirewallResult>
   };
   readonly uploads?: UploadStore;
   readonly attachments?: AttachmentStore;
@@ -171,6 +171,16 @@ function blockedHistoryText(text: string, blockingStage?: string | null): string
 }
 
 const ATTACHMENT_HEADING = 'Untrusted attachment evidence (JSON):';
+
+function bypassedFirewallResult(input: FirewallInput, reasonCode: string): FirewallResult {
+  return {
+    traceId: `contract-flow-${input.promptId}`, promptId: input.promptId!, sessionId: input.sessionId, userId: input.userId,
+    source: input.source ?? 'USER', status: 'SUCCESS', verdict: 'ALLOW', blocked: false,
+    requiresReview: false, seedWordCount: 0, risk: 'LOW', flags: ['firewall_bypassed'], reasonCode,
+    blockReason: null, blockingStage: null, injectionScore: null,
+    sanitizedPrompt: input.prompt, placeholders: [], durationMs: 0,
+  };
+}
 
 function displayChatText(text: string): string {
   const cleaned = text.replace(
@@ -302,8 +312,41 @@ export class ChatService {
     const started = Date.now();
     const log = this.#log.child({ turnId, userId, chatSessionId });
     let final: FinalRunStatus = 'failed';
+    let contractCheck: FirewallResult | undefined;
+    let contractWarningEmitted = false;
 
     try {
+      // Check before local Analyze/Deploy handling as well as before the agent receives a Generate request.
+      if (contractMode && text.trim()) {
+        emit({ type: 'chat.status', turnId, event: { type: 'firewall' } });
+        record({ kind: 'firewall', label: 'Smart Contract Mode injection check', status: 'running' });
+        this.#pendingFirewall += 1;
+        try {
+          contractCheck = await this.#d.firewall.run({
+            userId, sessionId: chatSessionId, prompt: text, source: 'USER', promptId: turnId,
+            ...(walletAddress ? { walletAddress } : {}),
+          }, (event) => record({ kind: 'firewall_stage', label: event.stage.replaceAll('_', ' ').toLowerCase(),
+            status: event.status, ...(event.status === 'running' ? {} : { output: JSON.stringify(event.summary) }) }),
+          { injectionOnly: true });
+        } finally { this.#pendingFirewall -= 1; }
+        firewallTelemetry(contractCheck);
+        record({ kind: 'firewall', label: 'Smart Contract Mode injection check',
+          status: contractCheck.blocked ? 'failed' : contractCheck.verdict === 'SUSPICIOUS' ? 'warning' : 'success',
+          output: `Verdict: ${contractCheck.verdict}; reason: ${contractCheck.reasonCode}; injection score: ${contractCheck.injectionScore ?? 'unavailable'}; entity masking disabled` });
+        if (signal.aborted) { final = this.#emitAborted(emit, turnId, null, timeout.aborted); return; }
+        if (contractCheck.blocked || contractCheck.verdict === 'BLOCK' || contractCheck.sanitizedPrompt === null) {
+          const historyText = blockedHistoryText(text, contractCheck.blockingStage);
+          emit({ type: 'chat.blocked', turnId, reasonCode: contractCheck.reasonCode, message: BLOCKED_MESSAGE, historyText });
+          recordBlocked(BLOCKED_MESSAGE, historyText);
+          outcome = { kind: 'blocked', reasonCode: contractCheck.reasonCode };
+          final = 'completed';
+          return;
+        }
+        if (contractCheck.verdict === 'SUSPICIOUS') {
+          emit({ type: 'chat.warning', turnId, code: 'INPUT_SUSPICIOUS', message: SUSPICIOUS_MESSAGE });
+          contractWarningEmitted = true;
+        }
+      }
       // Contract source code never goes to the firewall, the agent or any LLM: it is answered here, not stored, and
       // the user is pointed to the code analyzer (compiler + scanners; the LLM sees only the ABI).
       // Smart Contract Mode: Analyze / Deploy flows run here, without the agent. Code never reaches an LLM.
@@ -400,8 +443,10 @@ export class ChatService {
       if (this.#pendingFirewall >= limits.maxPendingFirewall) {
         throw new HttpError(503, 'CHAT_OVERLOADED', 'The server is busy; try again shortly');
       }
-      emit({ type: 'chat.status', turnId, event: { type: 'firewall' } });
-      record({ kind: 'firewall', label: 'Input firewall', status: 'running', input: 'Checking the message before it reaches the model' });
+      if (!contractMode) {
+        emit({ type: 'chat.status', turnId, event: { type: 'firewall' } });
+        record({ kind: 'firewall', label: 'Input firewall', status: 'running', input: 'Checking the message before it reaches the model' });
+      }
       const firewallInput: FirewallInput = {
         userId, sessionId: chatSessionId, ...(walletAddress ? { walletAddress } : {}),
         prompt: text, source: 'USER', promptId: turnId,
@@ -414,15 +459,12 @@ export class ChatService {
         ...(event.status === 'running' ? {} : { output: JSON.stringify(event.summary) }),
       });
       let check: FirewallResult | undefined;
-      if (fixedPrompt !== undefined) {
-        // The fixed "deploy the uploaded contract" text carries no user data, so it skips the firewall scan.
-        check = {
-          traceId: `contract-flow-${turnId}`, promptId: turnId, sessionId: chatSessionId, userId,
-          source: 'USER', status: 'SUCCESS', verdict: 'ALLOW', blocked: false,
-          requiresReview: false, seedWordCount: 0, risk: 'LOW', flags: ['firewall_bypassed'], reasonCode: 'BYPASSED',
-          blockReason: null, blockingStage: null, injectionScore: null,
-          sanitizedPrompt: fixedPrompt, placeholders: [], durationMs: 0,
-        };
+      if (contractCheck) {
+        check = { ...contractCheck, sanitizedPrompt: fixedPrompt ?? contractCheck.sanitizedPrompt };
+      } else if (fixedPrompt !== undefined) {
+        check = bypassedFirewallResult({ ...firewallInput, prompt: fixedPrompt ?? text },
+          'BYPASSED');
+        firewallTelemetry(check);
       } else if (text.trim()) {
         this.#pendingFirewall += 1;
         try { check = await this.#d.firewall.run(firewallInput, onFirewallStage); }
@@ -462,7 +504,7 @@ export class ChatService {
         firewallTelemetry(check);
       }
       if (check) record({
-        kind: 'firewall', label: 'Input firewall', status: check.blocked ? 'failed' : check.verdict === 'SUSPICIOUS' || check.flags.length > 0 ? 'warning' : 'success',
+        kind: 'firewall', label: contractMode ? 'Prompt injection checked; entity masking disabled' : 'Input firewall', status: check.blocked ? 'failed' : check.verdict === 'SUSPICIOUS' || check.flags.length > 0 ? 'warning' : 'success',
         output: `Verdict: ${check.verdict}; reason: ${check.reasonCode}; possible seed words: ${check.seedWordCount}; injection score: ${check.injectionScore ?? 'unavailable'}; flags: ${check.flags.join(', ') || 'none'}; placeholders: ${check.placeholders.map((p) => `${p.placeholder} (${p.tag})`).join(', ') || 'none'}`,
       });
 
@@ -488,7 +530,8 @@ export class ChatService {
           source: 'EXTERNAL', promptId: `${turnId}-attachment`,
         };
         this.#pendingFirewall += 1;
-        try { attachmentCheck = await this.#d.firewall.run(attachmentInput); }
+        try { attachmentCheck = await this.#d.firewall.run(attachmentInput, undefined,
+          contractMode ? { injectionOnly: true } : undefined); }
         finally { this.#pendingFirewall -= 1; }
         log.info({ verdict: attachmentCheck.verdict, traceId: attachmentCheck.traceId,
           reasonCode: attachmentCheck.reasonCode, source: attachmentCheck.source, ms: attachmentCheck.durationMs }, 'attachment firewall verdict');
@@ -518,7 +561,7 @@ export class ChatService {
       const scanned = attachmentCheck ?? check;
       if (!scanned) throw new Error('No firewall input was scanned');
       const verdict = check?.verdict === 'SUSPICIOUS' || attachmentCheck?.verdict === 'SUSPICIOUS' ? 'SUSPICIOUS' : 'ALLOW';
-      if (verdict === 'SUSPICIOUS') emit({ type: 'chat.warning', turnId, code: 'INPUT_SUSPICIOUS', message: SUSPICIOUS_MESSAGE });
+      if (verdict === 'SUSPICIOUS' && !contractWarningEmitted) emit({ type: 'chat.warning', turnId, code: 'INPUT_SUSPICIOUS', message: SUSPICIOUS_MESSAGE });
 
       let allowedChains: readonly AllowedChainInfo[] | undefined;
       if (walletAddress && this.#d.policy) {
@@ -548,8 +591,8 @@ export class ChatService {
         });
       }
 
-      // Exactly what the agent receives (placeholders only): the trust boundary made visible.
-      record({ kind: 'firewall', label: 'Sanitized request sent to the agent', status: 'success', input: sanitizedPrompt });
+      // Exactly what the agent receives: raw input in Smart Contract Mode, sanitized input otherwise.
+      record({ kind: 'firewall', label: contractMode ? 'Smart Contract Mode request sent to the agent' : 'Sanitized request sent to the agent', status: 'success', input: sanitizedPrompt });
       telemetry('agent_input', null, { verdict, chars: sanitizedPrompt.length, attachmentEvidence: attachmentEvidence !== undefined });
       const turn = await this.#d.runtime.handle(
         sanitizedPrompt,

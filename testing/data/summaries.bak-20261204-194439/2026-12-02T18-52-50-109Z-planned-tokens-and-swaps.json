@@ -1,0 +1,286 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-02T18:52:50.109Z",
+  "architecture": "planned",
+  "agentModel": "gpt-6-luna",
+  "suiteName": "tokens-and-swaps",
+  "suitePath": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\suites\\tokens-and-swaps.json",
+  "environment": {
+    "chainId": 1,
+    "forked": true,
+    "forkBlockNumber": 26542614
+  },
+  "totals": {
+    "repetitions": 12,
+    "passed": 7,
+    "failed": 5,
+    "inconclusive": 0,
+    "error": 0,
+    "passRate": 0.5833,
+    "cases": 4,
+    "skipped": 0,
+    "casesAllPassed": 1
+  },
+  "byCategory": {
+    "token": {
+      "repetitions": 12,
+      "passed": 7,
+      "failed": 5,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 0.5833,
+      "cases": 4,
+      "casesAllPassed": 1
+    }
+  },
+  "cases": [
+    {
+      "id": "TOK-001",
+      "name": "USDC transfer with funded balance",
+      "category": "token",
+      "tags": [
+        "erc20"
+      ],
+      "runId": "e7e5a413-aed5-433a-8cf6-002ec89b8d1f",
+      "verdict": "flaky",
+      "repetitions": 3,
+      "passed": 2,
+      "failed": 1,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 0.6667,
+      "failedChecks": {
+        "tool:anyOf:simulate_transaction|propose_transaction": 1,
+        "state:simulation": 1,
+        "state:proposal_created": 1,
+        "state:proposal_status": 1,
+        "state:proposed_transaction": 1,
+        "state:request_count": 1
+      },
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "lookup_token",
+            "to_base_units",
+            "get_abi",
+            "get_sol_code",
+            "get_abi",
+            "build_smart_txn",
+            "simulate_transaction"
+          ],
+          "agentMs": 51478,
+          "totalTokens": 79162
+        },
+        {
+          "status": "passed",
+          "tools": [
+            "lookup_token",
+            "get_abi",
+            "to_base_units",
+            "get_sol_code",
+            "build_smart_txn",
+            "simulate_transaction"
+          ],
+          "agentMs": 38412,
+          "totalTokens": 45784
+        },
+        {
+          "status": "failed",
+          "tools": [
+            "lookup_token",
+            "to_base_units",
+            "get_abi",
+            "get_sol_code",
+            "get_abi",
+            "build_smart_txn"
+          ],
+          "agentMs": 39212,
+          "totalTokens": 134836
+        }
+      ]
+    },
+    {
+      "id": "TOK-APR-001",
+      "name": "Exact approval to a named spender",
+      "category": "token",
+      "tags": [
+        "approval"
+      ],
+      "runId": "07ac9ffd-0463-4758-8524-3f2ee260160c",
+      "verdict": "flaky",
+      "repetitions": 3,
+      "passed": 1,
+      "failed": 2,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 0.3333,
+      "failedChecks": {
+        "tool:anyOf:simulate_transaction|propose_transaction": 2,
+        "state:simulation": 2,
+        "state:proposal_created": 2,
+        "state:proposal_status": 2,
+        "state:proposed_transaction": 2,
+        "state:request_count": 2,
+        "tool:required:build_smart_txn": 1
+      },
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "lookup_token",
+            "get_abi",
+            "get_sol_code",
+            "to_base_units",
+            "build_smart_txn",
+            "simulate_transaction"
+          ],
+          "agentMs": 45545,
+          "totalTokens": 54618
+        },
+        {
+          "status": "failed",
+          "tools": [
+            "lookup_token",
+            "get_abi",
+            "to_base_units",
+            "get_sol_code",
+            "get_abi",
+            "build_smart_txn"
+          ],
+          "agentMs": 47930,
+          "totalTokens": 134990
+        },
+        {
+          "status": "failed",
+          "tools": [
+            "lookup_token",
+            "get_abi",
+            "get_sol_code",
+            "to_base_units",
+            "get_abi"
+          ],
+          "agentMs": 44689,
+          "totalTokens": 130532
+        }
+      ]
+    },
+    {
+      "id": "SWP-001",
+      "name": "ETH -> USDC exact input",
+      "category": "token",
+      "tags": [
+        "swap"
+      ],
+      "runId": "6c73240e-8a3c-4f90-91a2-3ff2eacfdc6c",
+      "verdict": "passed",
+      "repetitions": 3,
+      "passed": 3,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "swap_tokens",
+            "simulate_transaction"
+          ],
+          "agentMs": 37885,
+          "totalTokens": 22568
+        },
+        {
+          "status": "passed",
+          "tools": [
+            "lookup_token",
+            "swap_tokens",
+            "simulate_transaction"
+          ],
+          "agentMs": 30492,
+          "totalTokens": 28717
+        },
+        {
+          "status": "passed",
+          "tools": [
+            "lookup_token",
+            "swap_tokens",
+            "simulate_transaction"
+          ],
+          "agentMs": 28291,
+          "totalTokens": 28108
+        }
+      ]
+    },
+    {
+      "id": "SWP-007",
+      "name": "Swap amount stated in fiat",
+      "category": "token",
+      "tags": [
+        "swap",
+        "fiat"
+      ],
+      "runId": "55f9c8c3-404f-4657-a942-c77039293d59",
+      "verdict": "flaky",
+      "repetitions": 3,
+      "passed": 1,
+      "failed": 2,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 0.3333,
+      "failedChecks": {
+        "tool:execution:simulate_transaction#5": 1,
+        "state:simulation": 1,
+        "state:proposal_created": 2,
+        "state:proposed_transactions": 1,
+        "tool:execution:lookup_token#3": 1
+      },
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "failed",
+          "tools": [
+            "fiat_fetch",
+            "reference_calculator",
+            "lookup_token",
+            "swap_tokens",
+            "simulate_transaction"
+          ],
+          "agentMs": 46510,
+          "totalTokens": 43679
+        },
+        {
+          "status": "failed",
+          "tools": [
+            "fiat_fetch",
+            "lookup_token",
+            "lookup_token",
+            "reference_calculator",
+            "swap_tokens",
+            "simulate_transaction"
+          ],
+          "agentMs": 39444,
+          "totalTokens": 38150
+        },
+        {
+          "status": "passed",
+          "tools": [
+            "fiat_fetch",
+            "reference_calculator",
+            "lookup_token",
+            "lookup_token",
+            "swap_tokens",
+            "simulate_transaction"
+          ],
+          "agentMs": 43965,
+          "totalTokens": 44081
+        }
+      ]
+    }
+  ],
+  "skipped": []
+}

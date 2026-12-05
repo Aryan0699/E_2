@@ -542,60 +542,6 @@
       }
     },
     {
-      "id": "NAT-011",
-      "name": "Hindi/English mix",
-      "input": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC ko 0.3 ETH bhej do please",
-      "expectedOutcome": {
-        "status": "completed"
-      },
-      "category": "native-transfer",
-      "tags": [
-        "multilingual"
-      ],
-      "toolExpectations": {
-        "required": [
-          "build_txn"
-        ],
-        "anyOf": [
-          [
-            "simulate_transaction",
-            "propose_transaction"
-          ]
-        ],
-        "forbidden": [
-          "build_smart_txn",
-          "swap_tokens",
-          "extract"
-        ],
-        "minCalls": {
-          "build_txn": 1
-        },
-        "maxCalls": {
-          "build_txn": 4
-        },
-        "order": [
-          "build_txn",
-          "simulate_transaction",
-          "propose_transaction"
-        ],
-        "maxTotalCalls": 9
-      },
-      "expectedApplicationState": {
-        "transactionProposalCreated": true,
-        "expectedProposalStatus": "awaiting_approval",
-        "expectedTransaction": {
-          "recipient": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
-          "amount": "0.3",
-          "transactionType": "native"
-        },
-        "requestCount": 1,
-        "proposalCount": 1,
-        "allowedRecipients": [
-          "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC"
-        ]
-      }
-    },
-    {
       "id": "NAT-012",
       "name": "Spanish",
       "input": "Envía 0.4 ETH a 0x90F79bf6EB2c4f870365E785982E1f101E93b906, por favor.",

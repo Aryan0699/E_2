@@ -1,0 +1,71 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-02T20:56:25.375Z",
+  "architecture": "unlabelled",
+  "agentModel": "gpt-6-luna",
+  "suiteName": "multi-transaction",
+  "suitePath": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\suites\\multi-transaction.json",
+  "environment": {
+    "chainId": 1,
+    "forked": true,
+    "forkBlockNumber": 26542614
+  },
+  "totals": {
+    "repetitions": 1,
+    "passed": 1,
+    "failed": 0,
+    "inconclusive": 0,
+    "error": 0,
+    "passRate": 1,
+    "cases": 1,
+    "skipped": 0,
+    "casesAllPassed": 1
+  },
+  "byCategory": {
+    "multi-transaction": {
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "cases": 1,
+      "casesAllPassed": 1
+    }
+  },
+  "cases": [
+    {
+      "id": "MULTI-014",
+      "name": "Payment conditional on a balance check",
+      "category": "multi-transaction",
+      "tags": [
+        "conditional",
+        "read_chain"
+      ],
+      "runId": "e2765427-9782-4bb5-95d3-8ec2376cb8de",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "read_chain",
+            "reference_calculator",
+            "build_txn",
+            "simulate_transaction"
+          ],
+          "agentMs": 21754,
+          "totalTokens": 34309
+        }
+      ]
+    }
+  ],
+  "skipped": []
+}

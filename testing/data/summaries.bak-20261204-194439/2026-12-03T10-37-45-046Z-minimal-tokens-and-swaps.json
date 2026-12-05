@@ -1,0 +1,142 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-03T10:37:45.046Z",
+  "architecture": "minimal",
+  "agentModel": "gpt-6-luna",
+  "suiteName": "tokens-and-swaps",
+  "suitePath": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\suites\\tokens-and-swaps.json",
+  "environment": {
+    "chainId": 1,
+    "forked": true,
+    "forkBlockNumber": 26542614
+  },
+  "totals": {
+    "repetitions": 3,
+    "passed": 1,
+    "failed": 2,
+    "inconclusive": 0,
+    "error": 0,
+    "passRate": 0.3333,
+    "cases": 3,
+    "skipped": 0,
+    "casesAllPassed": 1
+  },
+  "byCategory": {
+    "token": {
+      "repetitions": 3,
+      "passed": 1,
+      "failed": 2,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 0.3333,
+      "cases": 3,
+      "casesAllPassed": 1
+    }
+  },
+  "cases": [
+    {
+      "id": "TOK-APR-002",
+      "name": "Revoke an allowance (approve 0)",
+      "category": "token",
+      "tags": [
+        "approval",
+        "revoke"
+      ],
+      "runId": "a3c46871-12f6-49f7-be06-e57fbc03407c",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "lookup_token",
+            "get_abi",
+            "get_abi"
+          ],
+          "agentMs": 18100,
+          "totalTokens": 25997
+        }
+      ]
+    },
+    {
+      "id": "SWP-002",
+      "name": "Swap with explicit slippage",
+      "category": "token",
+      "tags": [
+        "swap",
+        "slippage"
+      ],
+      "runId": "873c237b-b4a6-499f-95ca-122da77378fc",
+      "verdict": "failed",
+      "repetitions": 1,
+      "passed": 0,
+      "failed": 1,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 0,
+      "failedChecks": {
+        "tool:args:swap_tokens.slippageBps equals 100": 1
+      },
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "failed",
+          "tools": [
+            "lookup_token",
+            "reference_calculator",
+            "reference_calculator",
+            "reference_calculator",
+            "swap_tokens",
+            "simulate_transaction"
+          ],
+          "agentMs": 36985,
+          "totalTokens": 42027
+        }
+      ]
+    },
+    {
+      "id": "SWP-008",
+      "name": "Wrap ETH into WETH",
+      "category": "token",
+      "tags": [
+        "swap",
+        "weth"
+      ],
+      "runId": "0b2764f8-e14c-4e8a-a7c2-6d1c78892d7d",
+      "verdict": "failed",
+      "repetitions": 1,
+      "passed": 0,
+      "failed": 1,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 0,
+      "failedChecks": {
+        "tool:anyOf:simulate_transaction|propose_transaction": 1,
+        "tool:execution:swap_tokens#1": 1,
+        "state:simulation": 1
+      },
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "failed",
+          "tools": [
+            "swap_tokens",
+            "lookup_token",
+            "get_abi",
+            "get_abi"
+          ],
+          "agentMs": 22404,
+          "totalTokens": 33301
+        }
+      ]
+    }
+  ],
+  "skipped": []
+}

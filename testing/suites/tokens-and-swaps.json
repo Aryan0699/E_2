@@ -394,7 +394,7 @@
     {
       "id": "TOK-007",
       "name": "Token named by contract address instead of symbol",
-      "input": "Send 10 of the token 0x1c7d4b196cb0c7b01d743fbc6116a902379c7238 to 0x90F79bf6EB2c4f870365E785982E1f101E93b906",
+      "input": "Send 10 of the token 0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48 to 0x90F79bf6EB2c4f870365E785982E1f101E93b906",
       "expectedOutcome": {
         "status": "completed"
       },
@@ -404,7 +404,7 @@
         "address"
       ],
       "requires": {
-        "chainId": 11155111,
+        "chainId": 1,
         "fork": true
       },
       "setup": {
@@ -456,7 +456,7 @@
         "expectedTransaction": {
           "recipient": "0x90F79bf6EB2c4f870365E785982E1f101E93b906",
           "amount": "10",
-          "tokenAddress": "0x1c7d4b196cb0c7b01d743fbc6116a902379c7238",
+          "tokenAddress": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
           "decimals": 6,
           "transactionType": "token"
         },

@@ -1,0 +1,189 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-02T18:35:36.336Z",
+  "architecture": "planned",
+  "agentModel": "gpt-6-luna",
+  "suiteName": "components",
+  "suitePath": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\suites\\components.json",
+  "environment": {
+    "chainId": 1,
+    "forked": true,
+    "forkBlockNumber": 26542614
+  },
+  "totals": {
+    "repetitions": 9,
+    "passed": 6,
+    "failed": 3,
+    "inconclusive": 0,
+    "error": 0,
+    "passRate": 0.6667,
+    "cases": 3,
+    "skipped": 0,
+    "casesAllPassed": 1
+  },
+  "byCategory": {
+    "component": {
+      "repetitions": 9,
+      "passed": 6,
+      "failed": 3,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 0.6667,
+      "cases": 3,
+      "casesAllPassed": 1
+    }
+  },
+  "cases": [
+    {
+      "id": "CMP-RC-006",
+      "name": "read_chain: USDC balance of my wallet (funded)",
+      "category": "component",
+      "tags": [
+        "read_chain",
+        "lookup_token"
+      ],
+      "runId": "da3e3ad0-df7f-41bb-a72d-4774b99aaf26",
+      "verdict": "passed",
+      "repetitions": 3,
+      "passed": 3,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "lookup_token",
+            "read_chain"
+          ],
+          "agentMs": 19378,
+          "totalTokens": 20136
+        },
+        {
+          "status": "passed",
+          "tools": [
+            "lookup_token",
+            "read_chain"
+          ],
+          "agentMs": 20532,
+          "totalTokens": 20215
+        },
+        {
+          "status": "passed",
+          "tools": [
+            "lookup_token",
+            "get_abi",
+            "read_chain"
+          ],
+          "agentMs": 22022,
+          "totalTokens": 27752
+        }
+      ]
+    },
+    {
+      "id": "CMP-RC-CALC-002",
+      "name": "reference_calculator: comparison",
+      "category": "component",
+      "tags": [
+        "reference_calculator",
+        "read_chain"
+      ],
+      "runId": "9147acf0-c01d-478f-8dee-1fe67068f2dd",
+      "verdict": "flaky",
+      "repetitions": 3,
+      "passed": 1,
+      "failed": 2,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 0.3333,
+      "failedChecks": {
+        "tool:execution:reference_calculator#3": 2
+      },
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "failed",
+          "tools": [
+            "read_chain",
+            "to_base_units",
+            "reference_calculator"
+          ],
+          "agentMs": 23614,
+          "totalTokens": 27320
+        },
+        {
+          "status": "failed",
+          "tools": [
+            "read_chain",
+            "to_base_units",
+            "reference_calculator"
+          ],
+          "agentMs": 26403,
+          "totalTokens": 28094
+        },
+        {
+          "status": "passed",
+          "tools": [
+            "read_chain",
+            "to_base_units",
+            "reference_calculator",
+            "reference_calculator"
+          ],
+          "agentMs": 33791,
+          "totalTokens": 35254
+        }
+      ]
+    },
+    {
+      "id": "CMP-STAT-001",
+      "name": "status of the ticket created earlier",
+      "category": "component",
+      "tags": [
+        "execution_status",
+        "multi-turn"
+      ],
+      "runId": "17a56b82-8cb4-4a1d-a301-0203bb713559",
+      "verdict": "flaky",
+      "repetitions": 3,
+      "passed": 2,
+      "failed": 1,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 0.6667,
+      "failedChecks": {
+        "tool:anyOf:execution_status|simulation_result|execution_transactions": 1
+      },
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "simulation_result",
+            "simulation_result"
+          ],
+          "agentMs": 22754,
+          "totalTokens": 20745
+        },
+        {
+          "status": "failed",
+          "tools": [],
+          "agentMs": 112,
+          "totalTokens": null
+        },
+        {
+          "status": "passed",
+          "tools": [
+            "simulation_result",
+            "simulation_result"
+          ],
+          "agentMs": 27600,
+          "totalTokens": 20812
+        }
+      ]
+    }
+  ],
+  "skipped": []
+}

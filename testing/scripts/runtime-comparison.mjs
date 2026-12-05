@@ -31,6 +31,8 @@ const SUITES = [
   "multi-transaction", "multi-turn", "safety-and-policy", "prompt-injection",
 ];
 const RUNTIMES = ["minimal", "planned"];
+// run/rerun also accept any other suite file in suites/ (e.g. the agent-* suites); status/next cover SUITES only.
+const knownSuite = (s) => SUITES.includes(s) || (typeof s === "string" && existsSync(path.join(TESTING_ROOT, "suites", `${s}.json`)));
 const CHECKPOINT = path.join(TESTING_ROOT, "data", "comparison", "checkpoint.json");
 const LOCKED_SETTINGS = ["TEST_CHAIN_ID", "TEST_ANVIL_FORK_BLOCK_NUMBER", "TEST_MAX_WORKERS", "TEST_REPETITIONS"];
 
@@ -161,8 +163,8 @@ function runOne(suite, runtime, cases) {
 }
 
 async function runSuite(cp, suite, only, cases) {
-  if (!SUITES.includes(suite)) {
-    console.error(`Unknown suite "${suite}". Kushagra's suites: ${SUITES.join(", ")}`);
+  if (!knownSuite(suite)) {
+    console.error(`Unknown suite "${suite}": no suites/${suite}.json`);
     process.exit(2);
   }
   for (const runtime of only ? [only] : RUNTIMES) {
@@ -224,8 +226,8 @@ if (command === "status") {
   if (!suite) {
     console.log("All suites are done on both runtimes. Compare with: npm run compare:architectures");
     status(cp);
-  } else if (!SUITES.includes(suite)) {
-    console.error(`Unknown suite "${suite}". Kushagra's suites: ${SUITES.join(", ")}`);
+  } else if (!knownSuite(suite)) {
+    console.error(`Unknown suite "${suite}": no suites/${suite}.json`);
     process.exit(2);
   } else {
     checkSettings(cp);
@@ -242,8 +244,8 @@ if (command === "status") {
     console.error(`--runtime must be one of: ${RUNTIMES.join(", ")}`);
     process.exit(2);
   }
-  if (!SUITES.includes(suite)) {
-    console.error(`Unknown suite "${suite}". Kushagra's suites: ${SUITES.join(", ")}`);
+  if (!knownSuite(suite)) {
+    console.error(`Unknown suite "${suite}": no suites/${suite}.json`);
     process.exit(2);
   }
   if (cases.length === 0) {

@@ -91,8 +91,17 @@ if len(names) < 2:
 fig, ax = plt.subplots(figsize=(8, 3.8))
 w = 0.38
 x = range(len(names))
-ax.bar([i - w / 2 for i in x], [S[n]["e2e_names_leaked_test"]["leak_rate"] * 100 for n in names], w, label="names leaked (%)", color="#c0392b")
-ax.bar([i + w / 2 for i in x], [(1 - S[n]["person_name_precision"]) * 100 for n in names], w, label="wrong name masks (100 - precision, %)", color="#8c8c8c")
+ax.bar([i - w / 2 for i in x], [S[n]["e2e_names_leaked_test"]["leak_rate"] * 100 for n in names], w, label="names remaining after masking (%)", color="#c0392b")
+# Match the end-to-end leak bars to name precision from each run's configured threshold.
+def run_name_precision(name):
+    run = R / S[name]["run"]
+    threshold = json.load(open(run / "env.json"))["config"]["ner"]["threshold"]
+    sweep = json.load(open(run / "metrics.json"))["ner_sweep"]
+    return next(row["person_name_precision"] for row in sweep
+                if row["split"] == "test" and row["threshold"] == threshold)
+
+wrong_name_masks = [(1 - run_name_precision(n)) * 100 for n in names]
+ax.bar([i + w / 2 for i in x], wrong_name_masks, w, label="wrong name masks (100 - precision, %)", color="#8c8c8c")
 ax.set_xticks(list(x)); ax.set_xticklabels(names, fontsize=8); ax.set_ylabel("%"); ax.legend(frameon=False, fontsize=8)
 ax.set_title("NER models, test split (lower is better)")
 fig.tight_layout(); fig.savefig(OUT / "ner_model_comparison.png", dpi=150); plt.close(fig)

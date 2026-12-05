@@ -46,12 +46,48 @@ export class BuildError extends Error {
   }
 }
 
+const SOLIDITY_IDENTIFIER = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
+
+/**
+ * Why a generated source cannot compile because of its contract name, or null when the name is fine.
+ *
+ * The Wizard turns `name` into a Solidity identifier, and two results never compile:
+ *   - nothing usable is left ("123" -> `contract  is ERC20 {`, a ParserError);
+ *   - it equals a base the same file imports ("governor" -> `contract Governor is Governor, ...`, a DeclarationError).
+ *
+ * This reads the generated source rather than a fixed list of names, so a name is refused only when it really does
+ * collide with a base THIS contract's options pull in: "Ownable" is a valid ERC-20 name while access control is off,
+ * and is refused once a feature turns Ownable on. The reason never quotes the name, which may be a resolved
+ * placeholder (the user's own words) that must not travel back to the model.
+ */
+export function nameProblem(source: string): string | null {
+  const imported = new Set<string>();
+  for (const match of source.matchAll(/^import\s*\{([^}]*)\}/gm)) {
+    for (const id of match[1]!.split(',')) imported.add(id.trim());
+  }
+  for (const line of source.split('\n')) {
+    if (!line.startsWith('contract ')) continue;
+    const declared = line.slice('contract '.length).split(/[\s{]/)[0] ?? '';
+    if (!SOLIDITY_IDENTIFIER.test(declared)) {
+      return 'name leaves no usable contract name: it must start with a letter and contain letters or digits.';
+    }
+    if (imported.has(declared)) {
+      return 'name is the same as an OpenZeppelin base contract this contract is built on (such as ERC20, Ownable or ' +
+        'Governor), which cannot compile. Ask the user for a different name.';
+    }
+  }
+  return null;
+}
+
 /** Wizard source for one contract type; only options the Wizard knows for that type are passed. */
 export function wizardSource(type: ContractType, options: WizardOptions): string {
   const api = wizard[WIZARD_KIND[type]];
   if (!api) throw new BuildError('WIZARD_UNAVAILABLE', `No Wizard generator for ${type}.`);
   const known = Object.fromEntries(Object.entries(options).filter(([key]) => key in api.defaults));
-  return api.print(known);
+  const source = api.print(known);
+  const problem = nameProblem(source);
+  if (problem) throw new BuildError('NAME_UNUSABLE', problem);
+  return source;
 }
 
 /** A contract the plan deploys. `args` names who fills each constructor/initializer address. */

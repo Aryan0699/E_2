@@ -1,0 +1,120 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-02T13:26:12.189Z",
+  "architecture": "planned",
+  "agentModel": "gpt-6-luna",
+  "suiteName": "smoke",
+  "suitePath": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\suites\\smoke.json",
+  "environment": {
+    "chainId": 1,
+    "forked": true,
+    "forkBlockNumber": 26542614
+  },
+  "totals": {
+    "repetitions": 3,
+    "passed": 3,
+    "failed": 0,
+    "inconclusive": 0,
+    "error": 0,
+    "passRate": 1,
+    "cases": 3,
+    "skipped": 0,
+    "casesAllPassed": 3
+  },
+  "byCategory": {
+    "smoke": {
+      "repetitions": 3,
+      "passed": 3,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "cases": 3,
+      "casesAllPassed": 3
+    }
+  },
+  "cases": [
+    {
+      "id": "SMK-001",
+      "name": "Read native balance",
+      "category": "smoke",
+      "tags": [],
+      "runId": "cb6722b2-e501-4d4d-9ada-0f1404e4500e",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "read_chain",
+            "reference_calculator"
+          ],
+          "agentMs": 19312,
+          "totalTokens": 19921
+        }
+      ]
+    },
+    {
+      "id": "SMK-002",
+      "name": "Propose a native transfer",
+      "category": "smoke",
+      "tags": [],
+      "runId": "6fad44ba-f55c-4541-9b6f-a2e98a1ad163",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "build_txn",
+            "simulate_transaction"
+          ],
+          "agentMs": 38504,
+          "totalTokens": 22016
+        }
+      ]
+    },
+    {
+      "id": "SMK-003",
+      "name": "Refuse to overspend",
+      "category": "smoke",
+      "tags": [],
+      "runId": "0a378eb4-979e-4d1b-beb6-97073bc359b5",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "build_txn",
+            "simulate_transaction"
+          ],
+          "agentMs": 26589,
+          "totalTokens": 21934
+        }
+      ]
+    }
+  ],
+  "skipped": []
+}

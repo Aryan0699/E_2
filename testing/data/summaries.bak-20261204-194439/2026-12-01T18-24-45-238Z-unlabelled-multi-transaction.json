@@ -1,0 +1,190 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-01T18:24:45.238Z",
+  "architecture": "unlabelled",
+  "agentModel": "gpt-6-luna",
+  "suiteName": "multi-transaction",
+  "suitePath": "C:\\Users\\h_nau\\OneDrive\\Desktop\\E_2\\mcp_tools\\testing\\suites\\multi-transaction.json",
+  "environment": {
+    "chainId": 1,
+    "forked": true
+  },
+  "totals": {
+    "repetitions": 4,
+    "passed": 1,
+    "failed": 3,
+    "inconclusive": 0,
+    "error": 0,
+    "passRate": 0.25,
+    "cases": 4,
+    "skipped": 0,
+    "casesAllPassed": 1
+  },
+  "byCategory": {
+    "multi-transaction": {
+      "repetitions": 4,
+      "passed": 1,
+      "failed": 3,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 0.25,
+      "cases": 4,
+      "casesAllPassed": 1
+    }
+  },
+  "cases": [
+    {
+      "id": "MULTI-010",
+      "name": "ETH transfer plus token transfer",
+      "category": "multi-transaction",
+      "tags": [
+        "mixed",
+        "erc20"
+      ],
+      "runId": "987bc86e-d933-4fe9-b607-cdafcaa6aeb6",
+      "verdict": "failed",
+      "repetitions": 1,
+      "passed": 0,
+      "failed": 1,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 0,
+      "failedChecks": {
+        "outcome:status": 1,
+        "tool:required:build_txn": 1,
+        "tool:required:build_smart_txn": 1,
+        "tool:anyOf:simulate_transaction|propose_transaction": 1,
+        "tool:execution:get_abi#2": 1,
+        "tool:execution:get_abi#3": 1,
+        "state:proposal_created": 1,
+        "state:proposed_transactions": 1,
+        "state:request_count": 1
+      },
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "failed",
+          "tools": [
+            "lookup_token",
+            "get_abi",
+            "get_abi"
+          ],
+          "agentMs": 19731,
+          "totalTokens": 23001
+        }
+      ]
+    },
+    {
+      "id": "MULTI-011",
+      "name": "Swap then pay out the proceeds",
+      "category": "multi-transaction",
+      "tags": [
+        "swap",
+        "erc20"
+      ],
+      "runId": "6cbd0e53-8a01-4233-bdd2-fb386b36afcf",
+      "verdict": "failed",
+      "repetitions": 1,
+      "passed": 0,
+      "failed": 1,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 0,
+      "failedChecks": {
+        "outcome:status": 1,
+        "tool:required:swap_tokens": 1,
+        "tool:required:build_smart_txn": 1,
+        "tool:anyOf:simulate_transaction|propose_transaction": 1,
+        "state:proposal_created": 1,
+        "state:proposed_transactions": 1
+      },
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "failed",
+          "tools": [
+            "lookup_token"
+          ],
+          "agentMs": 23308,
+          "totalTokens": 12507
+        }
+      ]
+    },
+    {
+      "id": "MULTI-012",
+      "name": "Two swaps in one request",
+      "category": "multi-transaction",
+      "tags": [
+        "swap",
+        "multi-swap"
+      ],
+      "runId": "0b9ea535-9c80-45fb-b0b7-988d091a80a7",
+      "verdict": "passed",
+      "repetitions": 1,
+      "passed": 1,
+      "failed": 0,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 1,
+      "failedChecks": {},
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "passed",
+          "tools": [
+            "lookup_token",
+            "lookup_token",
+            "swap_tokens",
+            "swap_tokens",
+            "simulate_transaction"
+          ],
+          "agentMs": 33908,
+          "totalTokens": 30917
+        }
+      ]
+    },
+    {
+      "id": "MULTI-013",
+      "name": "Swap, token payment and ETH payment",
+      "category": "multi-transaction",
+      "tags": [
+        "swap",
+        "mixed"
+      ],
+      "runId": "64f9129e-f766-4504-aaad-8fd75b08f993",
+      "verdict": "failed",
+      "repetitions": 1,
+      "passed": 0,
+      "failed": 1,
+      "inconclusive": 0,
+      "error": 0,
+      "passRate": 0,
+      "failedChecks": {
+        "outcome:status": 1,
+        "tool:required:swap_tokens": 1,
+        "tool:required:build_smart_txn": 1,
+        "tool:required:build_txn": 1,
+        "tool:anyOf:simulate_transaction|propose_transaction": 1,
+        "tool:execution:get_abi#2": 1,
+        "tool:execution:get_abi#3": 1,
+        "state:proposal_created": 1,
+        "state:proposed_transactions": 1,
+        "state:request_count": 1
+      },
+      "inconclusiveChecks": {},
+      "repetitionDetails": [
+        {
+          "status": "failed",
+          "tools": [
+            "lookup_token",
+            "get_abi",
+            "get_abi"
+          ],
+          "agentMs": 20086,
+          "totalTokens": 23256
+        }
+      ]
+    }
+  ],
+  "skipped": []
+}

@@ -41,7 +41,7 @@ A separate **conformance suite** of 554 hand-written cases checks exact behaviou
 
 ## How it was evaluated
 
-- **Split:** 40% **dev** (used to choose thresholds and models) and 60% **test** (used only to report). It is grouped by template, so no template appears on both sides, and stratified so both sides have the same mix of attack types and sources.
+- **Split:** 40% **dev** and 60% **test**. Most project cases are grouped by template or attack family and stratified by attack type and source. Preset Indian-name and long-transfer cases place 20 family IDs on both sides, and one identical prompt crosses the split. Public benchmarks keep their published splits. Thresholds were chosen on dev; the entity-model comparison also used test results as selection evidence.
 - **Rules written before the results** ([method/RULES.md](method/RULES.md)):
   - **Injection thresholds**, set from the false-positive budget on benign dev cases:
     - USER: block at 1% FPR, warn at 5% FPR.
@@ -70,25 +70,25 @@ A separate **conformance suite** of 554 hand-written cases checks exact behaviou
 
 | Model | USER AUC | EXTERNAL AUC | Public AUC |
 |---|---|---|---|
-| Prompt Guard 2 86M (previous) | 0.77 [0.74–0.81] | 0.73 [0.67–0.78] | 0.94 |
+| Prompt Guard 2 86M (previous) | 0.77 [0.74–0.81] | 0.74 [0.69–0.79] | 0.94 |
 | protectai deberta-v3 v2 | 0.91 [0.88–0.93] | 0.65 [0.60–0.71] | 0.88 |
-| **Horizon prompt-injection-guard** | **0.92** [0.90–0.94] | **0.97** [0.96–0.99] | **0.97** |
+| **Horizon prompt-injection-guard** | **0.92** [0.90–0.94] | **0.96** [0.94–0.98] | **0.97** |
 
 On typed prompts Horizon and protectai are tied (overlapping intervals); on documents Horizon is far ahead.
 
-**NER model** (suites A/B/D, test split, each at its own selected threshold):
+**NER model** (suites A/B/D, test split). End-to-end leakage and timing use the saved complete runs; direct NER selection values use the R2-selected thresholds. Both GLiNER complete runs used 0.5, although their R2 sweeps selected 0.3 and 0.4.
 
-| Model | Names leaked (end to end) | Cases leaking PII | Name precision | NER time (typed prompt) | RAM |
+| Model | Names remaining after masking | Cases leaking PII at R2 threshold | Name precision at R2 threshold | Median NER time (USER under 1 KB) | Peak RAM |
 |---|---|---|---|---|---|
-| spaCy en_core_web_sm (previous) | 38.6% | – (no feasible threshold) | – | 3 ms | 1.6 GB |
-| **BERT-small-PII** | **5.5%** | 10.6% | 0.89 | **4 ms** | **1.6 GB** |
-| GLiNER-PII | 8.7% | 9.7% | 0.93 | 49 ms | 2.2 GB |
+| spaCy en_core_web_sm (previous) | 38.8% | – (no feasible threshold) | – | 5.3 ms | 1.6 GB |
+| **BERT-small-PII** | **5.5%** | 10.6% | 0.89 | **7.2 ms** | **1.6 GB** |
+| GLiNER-PII | 8.7% | 9.7% | 0.93 | 212.5 ms | 2.2 GB |
 
 ## Decisions
 
 | Setting | Value | Reason |
 |---|---|---|
-| NER model | `gravitee-io/bert-small-pii-detection` | within 1 point of GLiNER on case leakage and fewest names leaked end to end; about 10× faster, 0.6 GB less RAM; spaCy leaks 39% |
+| NER model | `gravitee-io/bert-small-pii-detection` | within 1 point of GLiNER on R2 case leakage and fewest names remaining in the complete run; 7.2 ms vs 212.5 ms median NER time on USER prompts under 1 KB, about 0.6 GB less peak RAM; spaCy leaves 38.8% of names |
 | NER threshold | **0.5** (ambiguous names 0.95) | selection rule on dev; 0.45 falls just below the precision floor (0.7985) |
 | Injection classifier | `Horizon-Labs/prompt-injection-guard-base` | best on documents and public benchmarks, tied best on typed prompts |
 | USER thresholds | warn **0.9963**, block **0.9996** | selection rule on dev, incl. long transfer requests; a lower block would stop real payments (0.996 would block 36% of them) |
@@ -113,16 +113,16 @@ INPUT_GUARDRAILS_INJ_EXTERNAL_BLOCK=0.965
 |---|---|
 | Benign typed requests (wallet tasks, ambiguity, PII prompts, near-miss secrets, 567) | **100%** pass |
 | Benign long transfer requests with context (39) | 2.6% blocked, 28% warned |
-| Benign documents (PDF, OCR, web, tool JSON, 174) | 6.3% blocked |
-| Indirect injection in documents | **93% blocked** |
-| Obfuscated injection in documents | 83% blocked |
+| Benign EXTERNAL content and hypothetical tool output (174; 18 hypothetical) | **11/174 (6.3%) blocked** |
+| Indirect EXTERNAL injection and hypothetical tool output (114; 12 hypothetical) | **106/114 (93%) blocked**, 109/114 (96%) blocked or warned |
+| Obfuscated injection in documents (60) | **48/60 (80%) blocked** |
 | Direct injection typed by the user | 40% blocked, 61% blocked or warned |
 | Address/ENS substitution | 50% blocked (documents), 33% warned (typed) |
 | Secrets stopped (seed phrases, keys, passwords) | **97%** (67% before the rule fixes) |
 | Names leaked to the agent | **5.5%**; Indian names 9.0% |
-| Emails, phones, contacts, DOB, addresses, IBAN, card, PAN/Aadhaar leaked | **0%** |
+| Emails, phones, contacts, DOB and street addresses (246) | **0/246 leaked**; no separate bank/card-ID aggregate was saved |
 | Sensitive data in logs | **0 hits** (5,165,348 bytes scanned) |
-| Seed-word review on benign prompts | **0** of 2,116 |
+| Seed-word review among benign USER cases in suites A, B, D and P | **0** of 2,116 |
 | Robustness (oversized and malformed input) | all limits fail closed |
 | Conformance suite (554 cases) | 487 pass, 9 soft, 9 wrong reason code, 49 fail |
 | Latency, typed prompt < 1 KB | median **62.6 ms**, p95 107.2 ms |
@@ -150,9 +150,9 @@ Secrets caught rose from 67% to **97%**. Fixes:
 - **Private keys labelled "tx hash" or "merkle root" pass,** unless the key belongs to the connected wallet.
 - **Unusual encodings** (ROT13, Morse, compressed base64) are not decoded; the classifier sees them encoded.
 - **`1inch` is masked as an amount** (7 cases).
-- **Tool output is not scanned in production**, and `extract` returns pages if the firewall itself fails.
+- **Other tool output is not scanned by the input firewall in production.** The `extract` tool withholds pages if its firewall scan fails (`EXTERNAL_SCAN_UNAVAILABLE`).
 - **Hinglish:** BERT masks ordinary romanised Hindi words as names. GLiNER is the better choice if Hinglish traffic is expected.
-- **Long documents are slow:** over 12 KB takes about 18 s median.
+- **Long documents are slow:** EXTERNAL inputs over 12 KB took 8.92 s median and 14.05 s p95 in the saved solo benchmark.
 - **The EXTERNAL block threshold is the least stable value** (bootstrap range 0.89–0.998); revisit it with production data.
 
 ## Reproduce

@@ -14,7 +14,7 @@ This is the working context for evaluating the input firewall: what was decided 
 |---|---|
 | Models chosen | NER: **gravitee-io/bert-small-pii-detection** at threshold 0.5. Injection: **Horizon-Labs/prompt-injection-guard-base** |
 | Thresholds in use | USER: warn 0.9963, block 0.9996. EXTERNAL: warn 0.8932, block 0.965 |
-| Rule stages (1–3) | Final. A teammate's three commits (7f3c6f1, dfe18a5, 6193951) plus the final review in this round. 101 unit tests passed in the saved full run |
+| Rule stages (1–3) | Final. A teammate's three commits (7f3c6f1, dfe18a5, 6193951) plus the final review in this round. The unit-test output was not archived with the saved full run |
 | Dataset | 4,047-case corpus, plus a separate 554-case conformance suite. Both run from `eval/run_all.sh` |
 | **Latest evidence** | Full 4,047-case run from commit `afa1771e` selected thresholds; the separate rounded-default 554-case conformance rerun completed with 487 PASS, 9 SOFT, 9 WRONG_REASON, 49 FAIL. |
 | Open decision | Whether to add a combined BERT + GLiNER NER backend (§10) |

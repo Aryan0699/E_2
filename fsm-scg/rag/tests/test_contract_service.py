@@ -105,6 +105,67 @@ def job_body():
     return {"job_id": f"job-{uuid.uuid4()}", "chain_id": 11155111, "evm_version": "cancun", "request_text": "escrow", "spec": {}, "extracted": EXTRACTED}
 
 
+@pytest.mark.parametrize("failure", ["storage", "runner"])
+def test_worker_survives_failed_jobs_and_returns_a_terminal_state(monkeypatch, tmp_path, failure):
+    import service
+    calls = []
+    blocked_path = tmp_path / "not-a-directory"
+    blocked_path.write_text("file")
+    monkeypatch.setattr(service, "JOBS_DIR", blocked_path if failure == "storage" else tmp_path / "jobs")
+
+    def runner(job, workdir, on_stage):
+        calls.append(job["job_id"])
+        if failure == "runner" and len(calls) == 1:
+            raise RuntimeError("runner failed")
+        return {"ok": True}
+
+    jobs = service.Jobs(runner)
+
+    def finish(body):
+        assert jobs.submit(body, {"model-key": "test-secret"})
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            result = jobs.get(body["job_id"])
+            if result["status"] in ("failed", "succeeded"):
+                return result
+            time.sleep(.01)
+        pytest.fail("job remained queued/running after failure")
+
+    first = finish(job_body())
+    assert first["status"] == "failed" and first["result"] is None
+    assert first["failure"]["code"] == ("job_storage_unavailable" if failure == "storage" else "internal_error")
+    assert "test-secret" not in json.dumps(first)
+    assert jobs.worker.is_alive()
+    monkeypatch.setattr(service, "JOBS_DIR", tmp_path / "working-jobs")
+    assert finish(job_body())["status"] == "succeeded"
+
+
+def test_service_fails_startup_when_job_storage_is_not_a_directory(monkeypatch, tmp_path):
+    import service
+    path = tmp_path / "file"
+    path.write_text("not a directory")
+    monkeypatch.setattr(service, "JOBS_DIR", path)
+    with pytest.raises(OSError):
+        serve(runner=lambda *args: {}, port=0, token=TOKEN)
+
+
+def test_health_and_submission_detect_a_dead_worker(monkeypatch, tmp_path):
+    import service
+    from types import SimpleNamespace
+    jobs = service.Jobs(lambda *args: {})
+    jobs.worker = SimpleNamespace(is_alive=lambda: False)
+    srv = service.ThreadingHTTPServer(('127.0.0.1', 0), service.make_handler(jobs, TOKEN))
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        url = f"http://127.0.0.1:{srv.server_address[1]}"
+        status, health = call(url + '/health')
+        assert status == 503 and health['workerAlive'] is False
+        assert call(url + '/jobs', 'POST', job_body())[0] == 503
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+
 def test_service_requires_the_token(server):
     url, _ = server
     assert call(f"{url}/health", token="wrong")[0] == 401

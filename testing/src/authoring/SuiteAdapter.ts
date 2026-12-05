@@ -81,7 +81,9 @@ export interface SuiteSpec {
   requires?: TestRequirements;
   repeat?: number;
   isolation?: "session" | "full";
-  tests: TestSpec[];
+  tests?: TestSpec[];
+  /** Finished test cases written as-is (for fields the authoring shorthand cannot express, e.g. runtimeOverrides). */
+  testCases?: TestCase[];
 }
 
 export interface SuiteFile {
@@ -200,7 +202,8 @@ export function toTestCase(test: TestSpec, suite?: Pick<SuiteSpec, "category" | 
 
 export function toSuiteFile(suite: SuiteSpec): SuiteFile {
   if (!suite.name?.trim()) throw new Error("Suite needs a name.");
-  const testCases = suite.tests.map((test) => toTestCase(test, suite));
+  if (!suite.tests && !suite.testCases) throw new Error("Suite needs tests or testCases.");
+  const testCases = [...(suite.testCases ?? []), ...(suite.tests ?? []).map((test) => toTestCase(test, suite))];
   validateTestSuite(testCases);
   return {
     suiteName: suite.name,

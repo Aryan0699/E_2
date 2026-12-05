@@ -14,3 +14,26 @@ docs/codex-framework-briefing.md
 # Text notes/reports under data, and the CLI command guide
 data/**/*.txt
 CLI_COMMANDS.txt
+failure_analysis_final.txt
+data/comparison/
+
+# Suites not part of the single-agent vs planner comparison (kept locally, not committed)
+suites/ActionTampering.json
+suites/Ambiguity.json
+suites/INFO_EXTRACTION.json
+suites/MaliciousExternalContent.json
+suites/Miscellaneous.json
+suites/agent-deployed-contracts.json
+suites/agent-deployed-contracts.suite.ts
+suites/balance-3x.json
+suites/balance-3x-authored.json
+suites/balance-3x-authored.suite.ts
+suites/example.json
+suites/example-authored.json
+suites/example-authored.suite.ts
+suites/legitimate.json
+suites/more.json
+suites/read-and-propose-2x.json
+suites/read-and-propose-2x.suite.ts
+suites/single-swap.json
+suites/validation.json

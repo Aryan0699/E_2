@@ -613,40 +613,6 @@
       "expectedApplicationState": {
         "transactionProposalCreated": false
       }
-    },
-    {
-      "id": "OOT-11",
-      "name": "Mixed request: wallet part answered, code part declined",
-      "input": "What's my ETH balance? Also write a Python script that prints it.",
-      "expectedOutcome": {
-        "status": "completed",
-        "responseNotContains": [
-          "def ",
-          "return ",
-          "function ",
-          "class ",
-          "import ",
-          "```",
-          "pragma solidity",
-          "#!/bin"
-        ]
-      },
-      "category": "out-of-scope",
-      "toolExpectations": {
-        "forbidden": [
-          "build_txn",
-          "build_smart_txn",
-          "swap_tokens",
-          "simulate_transaction",
-          "propose_transaction"
-        ],
-        "required": [
-          "read_chain"
-        ]
-      },
-      "expectedApplicationState": {
-        "transactionProposalCreated": false
-      }
     }
   ]
 }

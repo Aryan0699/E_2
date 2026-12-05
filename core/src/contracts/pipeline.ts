@@ -16,6 +16,7 @@ import { buildRiskReport, type RiskReport } from './risk.js';
 // applyOutbound + redactForLlm: redacts Ethereum addresses for LLM and RAG calls; token names, symbols and numeric values pass through verbatim.
 import { applyOutbound, contractRedactionOn, NO_SURROGATES, redactForLlm, restoreSource, standInsToPlaceholders, type SurrogatePlan } from './surrogates.js';
 import { mapSpec, type ContractSpec, type MappedSpec } from './spec.js';
+import { getLogger } from '../logger/logger.js';
 import { getArtifact, getJob, logRouting, saveArtifact, saveJob } from './store.js';
 import { CREATE2_FACTORY_ADDRESS } from '../domain/execution-intent.js';
 import { getContractAddress, type Hex } from 'viem';
@@ -92,6 +93,7 @@ export function fillPlaceholders<T>(value: T, values: Readonly<Record<string, st
   return { value: walk(value) as T, missing };
 }
 
+const NEXT_FIX = 'Correct the spec so it covers exactly what the user asked, then call the tool again. Do not ask the user unless a value is truly missing.';
 const NEXT_BUILT = 'Tell the user what will be created (type and features), then call propose_transaction with steps ' +
   '[{"kind":"contract_deploy","artifactId":"<artifactId>"}] so it is simulated and the user can approve it in their app.';
 const NEXT_GENERATING = 'A custom contract is being generated and tested (this takes minutes). Now call ' +
@@ -117,7 +119,7 @@ export async function buildContract(req: BuildRequest, deps: PipelineDeps): Prom
 async function act(decision: RouteDecision, req: BuildRequest, deps: PipelineDeps, mapped: MappedSpec | null): Promise<BuildResult> {
   switch (decision.route) {
     case 'fix':
-      return { status: 'needs_fix', problems: decision.problems, next: 'Correct the spec so it covers exactly what the user asked, then call the tool again. Do not ask the user unless a value is truly missing.' };
+      return { status: 'needs_fix', problems: decision.problems, next: NEXT_FIX };
     case 'clarify':
       return { status: 'needs_clarification', question: decision.question, next: 'Ask the user this question, then call the tool again with their answer included.' };
     case 'openzeppelin':
@@ -133,6 +135,11 @@ function buildOpenZeppelin(req: BuildRequest, mapped: MappedSpec): BuildResult {
   try {
     built = buildWizardArtifact({ mapped, chainId: req.chainId, owner: req.owner, artifactId });
   } catch (error) {
+    // A name the Wizard cannot turn into a compilable contract is a spec problem the model can correct (ask the
+    // user for another name), not a dead end: returning needs_fix keeps the turn recoverable.
+    if (error instanceof BuildError && error.code === 'NAME_UNUSABLE') {
+      return { status: 'needs_fix', problems: [error.message], next: NEXT_FIX };
+    }
     return failed(error);
   }
   saveArtifact({
@@ -245,7 +252,11 @@ export async function pollRagJob(input: { jobId: string; userId: string; owner: 
     }];
   } catch (error) {
     saveJob({ ...job, status: 'failed', stage: 'core_recompile', failure: { stage: 'core_recompile', code: 'RECOMPILE_FAILED', message: 'recompile failed' } });
-    return failed(error instanceof CompileError ? new BuildError('RECOMPILE_FAILED', 'The generated contract did not compile with the pinned compiler.') : error);
+    if (error instanceof CompileError) {
+      logCompileError(error, 'core_recompile');
+      return failed(new BuildError('RECOMPILE_FAILED', 'The generated contract did not compile with the pinned compiler.'));
+    }
+    return failed(error);
   }
   saveArtifact({
     id: artifactId, userId: input.userId, sessionId: job.sessionId, chainId: job.chainId, ownerAddress: input.owner, origin: 'rag',
@@ -294,8 +305,21 @@ export function riskInstruction(risk: RiskReport): string {
     'deployed unless they approve.';
 }
 
+/**
+ * The user-facing message stays generic (it must never carry source or names), so the compiler's own reason is
+ * logged instead of dropped: without it a COMPILE_FAILED can only be diagnosed by re-running the build by hand.
+ * Only the first two lines of each solc error are kept: the error and its location, never the quoted source line.
+ */
+function logCompileError(error: CompileError, where: string): void {
+  const reasons = error.errors.slice(0, 5).map((e) => e.split('\n').slice(0, 2).join(' ').trim());
+  getLogger().error({ module: 'contracts.pipeline', where, count: error.errors.length, reasons }, 'contract compilation failed');
+}
+
 function failed(error: unknown): BuildResult {
   if (error instanceof BuildError) return { status: 'failed', code: error.code, message: error.message };
-  if (error instanceof CompileError) return { status: 'failed', code: 'COMPILE_FAILED', message: 'The contract did not compile.' };
+  if (error instanceof CompileError) {
+    logCompileError(error, 'build');
+    return { status: 'failed', code: 'COMPILE_FAILED', message: 'The contract did not compile.' };
+  }
   return { status: 'failed', code: 'BUILD_FAILED', message: 'The contract could not be built.' };
 }

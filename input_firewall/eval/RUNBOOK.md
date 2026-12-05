@@ -27,7 +27,7 @@ python3.12 -m venv .venv
 Check the setup:
 
 ```bash
-.venv/bin/python -m unittest discover -s input_guardrails/tests -t .     # saved 4 December run: 101 tests, OK
+.venv/bin/python -m unittest discover -s input_guardrails/tests -t .
 .venv/bin/python -m input_guardrails.scripts.check_vault                 # keyring works
 ```
 
