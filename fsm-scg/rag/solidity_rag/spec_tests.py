@@ -18,11 +18,11 @@ from pathlib import Path
 from typing import Any, Callable
 
 from .oz import OZ_NODE_MODULES
-from .repair import SOLC, strip_comments_and_strings
+from .repair import EXE, SOLC, strip_comments_and_strings
 from .util import ROOT
 
 FORGE = Path(os.environ["RAG_FORGE_BIN"]) if os.environ.get("RAG_FORGE_BIN") else Path(
-    shutil.which("forge") or ROOT / "tools" / "foundry" / "forge.exe")
+    shutil.which("forge") or ROOT / "tools" / "foundry" / f"forge{EXE}")
 FORGE_STD = Path(__file__).resolve().parent / "foundry"  # our own self-contained Test.sol
 ROLE_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_]{0,30}$")
 

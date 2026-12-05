@@ -1,4 +1,4 @@
-"""Embed chunks with bge-base-en-v1.5 into embedded Qdrant (cosine) and build the BM25 index.
+"""Embed chunks with bge-base-en-v1.5 into the Pinecone index (cosine) and build the BM25 index.
 
     uv run python -m scripts.build_index --config configs/retrieval.yaml [--rebuild]
 """
