@@ -4,6 +4,7 @@ import { Modal } from "../../components/common/UI";
 import { ApiError } from "../../services/apiClient";
 import { apiKeysService, type ApiKeyKind, type ApiKeyStatus, type ApiKeysOverview, type ModelApi, type ModelProviderInfo } from "../../services/apiKeysService";
 import { policyService } from "../../services/policyService";
+import { RpcSection } from './RpcSection';
 
 const ROWS: { kind: ApiKeyKind; title: string; uses: string; placeholder: string }[] = [
   { kind: "model", title: "Model key", uses: "Runs the assistant (planner, builder, reviewer) and contract checks on your own model account.", placeholder: "sk-…" },
@@ -146,6 +147,7 @@ export function ApiKeysSection() {
           onSave={async (body) => { await withUnlock(() => apiKeysService.set(editing, body)); setEditing(null); await reload(); }}
         />
       )}
+      <RpcSection withUnlock={withUnlock} />
       {unlock && (
         <PasswordDialog
           onDone={() => { unlock.resolve(); setUnlock(null); }}

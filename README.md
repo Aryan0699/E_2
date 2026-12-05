@@ -284,13 +284,28 @@ API keys in **Settings → Developer → API keys**:
 - OpenAI or a compatible model key (required to chat);
 - optional: Pinecone, Etherscan, CoinGecko.
 
-The app ships **no** keys.
+The app ships **no** keys. Your saved model key, model name, endpoint and selected API protocol are reused by
+normal chat and the smart-contract pipeline (including RAG generation, repairs and generated tests).
+
+**RPC settings.** In **Settings → Developer → Chain RPC**, select the network and save your endpoint.
+The server verifies its chain ID before saving it in your encrypted database. It is used for chain reads,
+swaps, deployment simulation and wallet receipt verification. **Use default** removes your override.
+The wallet extension retains its own network settings; sign-in verification and background Autopay use
+the deployment RPC configuration. RPC URLs may contain credentials and are never sent to the model or shown back.
+
+**A model running on the Docker host.** Set `MODEL_HOST_ACCESS_ENABLED=true` in `docker/local.env`,
+then recreate core with `docker compose up -d --force-recreate core`. In model settings, enter your model name
+and a URL such as `http://localhost:11434/v1`. Core maps local model URLs to `host.docker.internal`,
+which both core and RAG can reach. The model server must listen on an interface reachable from Docker;
+a process bound exclusively to host `127.0.0.1` may need its listen address changed. Restrict access with
+the host firewall. Without this opt-in, non-loopback HTTP model endpoints remain rejected.
+See `docker/local.env.example` for overrides.
 
 | | |
 |---|---|
 | Needs | Docker with Compose v2 and about 12 GB free for the first build. No GPU, no Hugging Face account. |
 | Models | Prompt-injection, PII/NER and RAG embedding models are **baked into the images** at build time. |
-| First start | Generates the database keys, master key and RAG token in a private volume, and builds the Solidity corpus. |
+| First start | Generates database/master keys in the core-only secrets volume and a service token in a separate volume mounted read-only by RAG; builds the Solidity corpus. |
 | Later starts | Reuse everything, with no downloads. |
 | Chain | Sepolia through a public, keyless RPC. Override any setting in `docker/local.env`. |
 | Commands | `./start.sh` · `./start.sh logs` · `./start.sh status` · `./start.sh down` · `./start.sh reset` (deletes all data) |

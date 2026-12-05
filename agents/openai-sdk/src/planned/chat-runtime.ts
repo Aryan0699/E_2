@@ -31,7 +31,7 @@ export const createChatAgentRuntime: CreateChatAgentRuntime = async (deps) => {
           const save = deps.references?.saveNumber;
           if (!save || !host.walletAddress || host.walletChainId === undefined) return [];
           const workflow = createReviewedExecution(host, stage.taskId);
-          const received = await reader.read({ chainId: host.walletChainId, wallet: host.walletAddress, txHashes });
+          const received = await reader.read({ chainId: host.walletChainId, wallet: host.walletAddress, txHashes, userId: host.userId });
           const out = [];
           for (const item of received) {
             const amountRef = await save(item.amount, { userId: host.userId, chatSessionId: host.chatSessionId });

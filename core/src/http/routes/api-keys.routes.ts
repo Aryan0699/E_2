@@ -8,6 +8,7 @@ import { HttpError } from '../errors.js';
 import { authenticate } from '../middleware/authenticate.js';
 import { requirePolicyUnlock } from '../middleware/require-policy-unlock.js';
 import { validateBody } from '../middleware/validate.js';
+import { normaliseRpcUrl, rpcConfigured, saveRpcUrl, removeRpcUrl } from '../../secrets/rpc-endpoints.js';
 
 /**
  * Mounted at /settings/api-keys. The owner's own provider keys; the key itself is never returned.
@@ -59,11 +60,46 @@ export function apiKeyRoutes(deps: {
   readonly auth: Auth; readonly apiKeys: ApiKeyStore; readonly freeTier?: FreeTier;
   /** The contract service's retrieval index; built in the user's own Pinecone account when they save that key. */
   readonly ragIndex?: RagIndexClient | null;
+  readonly chainIds?: readonly number[];
 }): Router {
   const ragIndex = deps.ragIndex === undefined ? ragIndexClientFromEnv() : deps.ragIndex;
   const router = Router();
   const user = authenticate(deps.auth, ['user']);
   const unlocked = requirePolicyUnlock(deps.auth);
+
+  const rpcChain = (req: Request) => {
+    const chainId = Number(req.params['chainId']);
+    if (!Number.isSafeInteger(chainId) || chainId <= 0 || !deps.chainIds?.includes(chainId)) {
+      throw new HttpError(400, 'INVALID_CHAIN', 'Choose a network supported by this app.');
+    }
+    return chainId;
+  };
+  router.get('/rpc/:chainId', user, handle((req, res) => {
+    const chainId = rpcChain(req);
+    res.json({ chainId, configured: rpcConfigured(req.auth!.session.userId, chainId) });
+  }));
+  router.put('/rpc/:chainId', user, unlocked,
+    validateBody(z.strictObject({ url: z.string().min(1).max(2048) })), handle(async (req, res) => {
+      const chainId = rpcChain(req);
+      const url = normaliseRpcUrl(req.body.url);
+      try {
+        const response = await fetch(url, { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(10_000),
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'eth_chainId', params: [] }) });
+        const result = await response.json() as { result?: string; error?: unknown };
+        if (!response.ok || result.error || !/^0x[0-9a-f]+$/i.test(result.result ?? '') || Number(BigInt(result.result!)) !== chainId) {
+          throw new Error('wrong chain or invalid RPC response');
+        }
+      } catch {
+        throw new HttpError(422, 'RPC_CHECK_FAILED', 'Could not verify this RPC endpoint on the selected network.');
+      }
+      saveRpcUrl(req.auth!.session.userId, chainId, url);
+      res.json({ chainId, configured: true });
+    }));
+  router.delete('/rpc/:chainId', user, unlocked, handle((req, res) => {
+    removeRpcUrl(req.auth!.session.userId, rpcChain(req));
+    res.status(204).end();
+  }));
 
   router.get('/', user, handle((req, res) => {
     const userId = req.auth!.session.userId;

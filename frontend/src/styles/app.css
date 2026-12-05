@@ -5484,3 +5484,88 @@ input::-webkit-scrollbar {
 .api-key-row { align-items: flex-start; }
 .api-key-row .api-key-state { margin-top: 4px; font-family: var(--font-mono, ui-monospace, monospace); opacity: 0.85; }
 .api-key-actions { display: flex; gap: 8px; align-items: center; flex-shrink: 0; }
+
+.rpc-settings {
+  margin-top: 28px;
+  padding-top: 24px;
+  border-top: 1px solid var(--border);
+  display: grid;
+  gap: 18px;
+  min-width: 0;
+}
+
+.rpc-settings-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 220px;
+  align-items: start;
+  gap: 24px;
+}
+
+.rpc-settings-intro h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 8px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text);
+}
+
+.rpc-settings-intro p {
+  margin: 0;
+  max-width: 54ch;
+  color: var(--text-muted);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.rpc-settings .field {
+  min-width: 0;
+  margin: 0;
+  gap: 8px;
+}
+
+.rpc-settings-network select,
+.rpc-settings-field input {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  box-sizing: border-box;
+  background: var(--bg);
+}
+
+.rpc-settings-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 12px;
+}
+
+.rpc-settings-save {
+  min-height: 44px;
+  min-width: 108px;
+  white-space: nowrap;
+}
+
+.rpc-settings-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+}
+
+.rpc-settings-status { display: grid; gap: 6px; min-width: 0; }
+.rpc-settings-state { display: flex; align-items: center; gap: 7px; font-size: 12px; color: var(--text-muted); }
+.rpc-settings-state::before { content: ''; width: 6px; height: 6px; flex-shrink: 0; border-radius: 50%; background: currentColor; }
+.rpc-settings-state.is-custom { color: var(--status-success-text); }
+.rpc-settings-status small { font-size: 12px; line-height: 1.5; color: var(--text-muted); }
+.rpc-settings-footer button { flex-shrink: 0; }
+.rpc-settings-privacy { display: flex; align-items: flex-start; gap: 7px; margin: 0; font-size: 12px; line-height: 1.5; color: var(--text-muted); }
+.rpc-settings-privacy svg { flex-shrink: 0; margin-top: 2px; }
+
+@media (max-width: 600px) {
+  .rpc-settings-header { grid-template-columns: minmax(0, 1fr); gap: 18px; }
+  .rpc-settings-controls { grid-template-columns: minmax(0, 1fr); }
+  .rpc-settings-save { width: 100%; }
+  .rpc-settings-footer { align-items: flex-start; flex-direction: column; gap: 12px; }
+}

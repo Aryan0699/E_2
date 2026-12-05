@@ -105,6 +105,34 @@ def job_body():
     return {"job_id": f"job-{uuid.uuid4()}", "chain_id": 11155111, "evm_version": "cancun", "request_text": "escrow", "spec": {}, "extracted": EXTRACTED}
 
 
+def test_service_passes_selected_model_api_to_worker(monkeypatch, tmp_path):
+    import service
+    monkeypatch.setattr(service, "JOBS_DIR", tmp_path)
+    received = []
+    done = threading.Event()
+    def runner(job, workdir, stage, keys):
+        received.append(dict(keys))
+        done.set()
+        return {"ok": True}
+    srv = serve(runner=runner, port=0, token=TOKEN)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        url = f"http://127.0.0.1:{srv.server_address[1]}/jobs"
+        headers = {"x-rag-token": TOKEN, "content-type": "application/json", "x-model-api": "responses"}
+        req = urllib.request.Request(url, data=json.dumps(job_body()).encode(), headers=headers)
+        with urllib.request.urlopen(req) as response:
+            assert response.status == 202
+        assert done.wait(5) and received[0]["model-api"] == "responses"
+        headers["x-model-api"] = "unknown"
+        req = urllib.request.Request(url, data=json.dumps(job_body()).encode(), headers=headers)
+        with pytest.raises(urllib.error.HTTPError) as error:
+            urllib.request.urlopen(req)
+        assert error.value.code == 400
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+
 @pytest.mark.parametrize("failure", ["storage", "runner"])
 def test_worker_survives_failed_jobs_and_returns_a_terminal_state(monkeypatch, tmp_path, failure):
     import service

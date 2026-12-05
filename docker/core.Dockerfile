@@ -72,7 +72,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY --from=node-bin /usr/local/bin/node /usr/local/bin/node
 # Mount points exist in the image so the named volumes start with these owners and modes (0700 for key files).
 RUN useradd --create-home --uid 10001 app \
-    && install -d -o app -g app -m 700 /run/e2-secrets && install -d -o app -g app -m 700 /data
+    && install -d -o app -g app -m 700 /run/e2-secrets /run/e2-rag /data
 # Headless Chromium for the extract tool (shell only: about a third of full Chromium) + its system libraries.
 ENV PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright
 COPY --from=node-deps /app/core/node_modules/playwright-core /tmp/pw/node_modules/playwright-core

@@ -3,7 +3,7 @@
 # The Pinecone index is built later, when the user saves a Pinecone key in Settings → API keys.
 set -eu
 umask 077
-SECRETS=/run/e2-secrets
+SECRETS=/run/e2-rag
 DATA=/app/fsm-scg/rag/data
 
 # The token is created by core; wait for it so both sides use the same one.

@@ -34,7 +34,10 @@ services:
     volumes:
       - data:/data
       - secrets:/run/e2-secrets
+      - rag-token:/run/e2-rag
       - foundry-cache:/home/app/.svm
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     networks: [internal]
     shm_size: 512mb # headless Chromium
     restart: unless-stopped
@@ -47,13 +50,17 @@ services:
       args: { <<: *versions, OZ_VERSION: "5.7.0" }
       secrets: [hf_token]
     image: e2/rag:latest
+    environment:
+      CONTRACT_REVIEW_MODE: tests
     env_file:
       - path: docker/local.env
         required: false
     volumes:
       - rag-data:/app/fsm-scg/rag/data
       - rag-artifacts:/app/fsm-scg/rag/artifacts
-      - secrets:/run/e2-secrets
+      - rag-token:/run/e2-rag:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     networks: [internal]
     restart: unless-stopped
 
@@ -76,6 +83,7 @@ networks:
 volumes:
   data: {}
   secrets: {}
+  rag-token: {}
   rag-data: {}
   rag-artifacts: {}
   foundry-cache: {}

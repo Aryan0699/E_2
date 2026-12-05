@@ -298,8 +298,9 @@ export function ragClientFromEnv(env: NodeJS.ProcessEnv = process.env): RagClien
       const apiKey = own?.apiKey || env['CONTRACT_LLM_API_KEY'] || '';
       if (!apiKey) throw new RagKeyError();
       const headers: Record<string, string> = { 'x-model-key': apiKey };
+      headers['x-model-api'] = own?.api ?? (env['CONTRACT_LLM_API'] === 'responses' ? 'responses' : 'chat_completions');
       const baseUrl = own ? own.baseURL : env['CONTRACT_LLM_BASE_URL'];
-      const model = own ? own.model : env['CONTRACT_LLM_MODEL'];
+      const model = own ? (own.model ?? env['OPENAI_MODEL'] ?? 'gpt-5-mini') : env['CONTRACT_LLM_MODEL'];
       if (baseUrl) headers['x-model-base-url'] = baseUrl;
       if (model) headers['x-model-name'] = model;
       const pinecone = own?.pineconeKey || env['PINECONE_API_KEY'];

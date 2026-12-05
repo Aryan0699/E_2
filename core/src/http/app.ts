@@ -145,7 +145,7 @@ export function createApp(deps: AppDeps): Express {
   app.use('/wallet', portfolioRoutes({ auth: deps.auth }));
   app.use('/autopay', autopayRoutes({ auth: deps.auth, ...(deps.autopay ? { autopay: deps.autopay } : {}) }));
   if (deps.policy) app.use('/policy', policyRoutes({ auth: deps.auth, policy: deps.policy }));
-  if (deps.apiKeys) app.use('/settings/api-keys', apiKeyRoutes({ auth: deps.auth, apiKeys: deps.apiKeys, ...(deps.freeTier ? { freeTier: deps.freeTier } : {}) }));
+  if (deps.apiKeys) app.use('/settings/api-keys', apiKeyRoutes({ auth: deps.auth, apiKeys: deps.apiKeys, chainIds: deps.chainIds, ...(deps.freeTier ? { freeTier: deps.freeTier } : {}) }));
   // Stop a running prompt, and see which are running (for the Stop button).
   app.use('/chat/runs', cancelPromptRoutes({ auth: deps.auth, runs: deps.runs }));
   // Delete a chat's history (and, with ?transactions=true, its transaction records).

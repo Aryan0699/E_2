@@ -1399,4 +1399,17 @@ export const APP_MIGRATIONS: readonly Migration[] = [
       `);
     },
   },
+  {
+    version: 54,
+    name: 'user_rpc_endpoints',
+    up: (db) => db.exec(`
+      CREATE TABLE user_rpc_endpoints (
+        user_id TEXT NOT NULL,
+        chain_id INTEGER NOT NULL,
+        url TEXT NOT NULL,
+        updated_at INTEGER NOT NULL,
+        PRIMARY KEY (user_id, chain_id)
+      );
+    `),
+  },
 ];

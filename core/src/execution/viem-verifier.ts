@@ -14,6 +14,7 @@ import type { TransactionRequest } from '../domain/transaction-request.js';
 import { getLogger, type Logger } from '../logger/logger.js';
 import type { ExecutionVerifier, MismatchField, ReconcileEvidence, ReconcileInput, Verification, VerifyInput } from './execution.types.js';
 import { receiptTokenSpending } from './token-spending.js';
+import { userRpcUrl } from '../secrets/rpc-endpoints.js';
 
 /** The read calls the verifier makes. A viem PublicClient fits this shape; tests can pass a fake. */
 export type VerifierChainClient = Pick<
@@ -28,7 +29,7 @@ const MAX_RECONCILE_BLOCKS = 64n;
 
 export interface ViemVerifierOptions {
   /** The client for a chain, or undefined when this host has no RPC for it. */
-  readonly clientFor: (chainId: number) => VerifierChainClient | undefined;
+  readonly clientFor: (chainId: number, userId?: string) => VerifierChainClient | undefined;
   /** Blocks on top of the transaction before it counts. */
   readonly confirmations: number;
   /** How long one call waits for the receipt before answering `pending`. */
@@ -67,7 +68,7 @@ export function createViemExecutionVerifier(options: ViemVerifierOptions): Execu
         log.warn({ reason: 'expected_unavailable', err }, 'verification could not map the request');
         return { kind: 'unavailable', reason: 'rpc_error' };
       }
-      const client = options.clientFor(request.chainId);
+      const client = options.clientFor(request.chainId, input.userId);
       if (!client) return { kind: 'unavailable', reason: 'no_rpc_for_chain' };
 
       let replacement: Transaction | undefined;
@@ -128,7 +129,7 @@ export function createViemExecutionVerifier(options: ViemVerifierOptions): Execu
         log.warn({ reason: 'expected_unavailable', err }, 'reconciliation could not map the request');
         return { kind: 'unavailable', reason: 'rpc_error' };
       }
-      const client = options.clientFor(request.chainId);
+      const client = options.clientFor(request.chainId, input.userId);
       if (!client) return { kind: 'unavailable', reason: 'no_rpc_for_chain' };
       if (!client.getBlockNumber || !client.getBlock || !client.getTransactionCount || !client.getTransactionReceipt) {
         return { kind: 'unavailable', reason: 'rpc_error' };
@@ -216,18 +217,19 @@ export function createConfiguredExecutionVerifier(config: {
   readonly receiptTimeoutMs: number;
   readonly rpcTimeoutMs: number;
 }, expected?: ViemVerifierOptions['expected']): ExecutionVerifier {
-  const clients = new Map<number, VerifierChainClient>();
+  const clients = new Map<string, VerifierChainClient>();
   return createViemExecutionVerifier({
     ...(expected ? { expected } : {}),
     confirmations: config.confirmations,
     receiptTimeoutMs: config.receiptTimeoutMs,
-    clientFor: (chainId) => {
-      const cached = clients.get(chainId);
-      if (cached) return cached;
-      const url = config.rpcUrls[chainId];
+    clientFor: (chainId, userId) => {
+      const url = userRpcUrl(chainId, config.rpcUrls[chainId], userId);
       if (url === undefined) return undefined;
+      const cacheKey = `${chainId}:${url}`;
+      const cached = clients.get(cacheKey);
+      if (cached) return cached;
       const client = createPublicClient({ transport: http(url, { timeout: config.rpcTimeoutMs, retryCount: 1 }) });
-      clients.set(chainId, client);
+      clients.set(cacheKey, client);
       return client;
     },
   });

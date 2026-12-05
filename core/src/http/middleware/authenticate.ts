@@ -1,5 +1,6 @@
 import type { RequestHandler } from 'express';
 import { AuthError, type Actor, type Auth } from '../../auth.js';
+import { withRpcUser } from '../../secrets/rpc-endpoints.js';
 
 const BEARER = /^Bearer ([A-Za-z0-9_-]+)$/;
 
@@ -14,6 +15,6 @@ export function authenticate(auth: Auth, allowed: readonly Actor[]): RequestHand
     if (!match?.[1]) throw new AuthError('TOKEN_INVALID');
     const token = match[1];
     req.auth = { token, session: auth.authenticate(token, allowed) };
-    next();
+    withRpcUser(req.auth.session.userId, next);
   };
 }

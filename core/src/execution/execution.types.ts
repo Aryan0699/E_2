@@ -82,6 +82,7 @@ export interface ExecutionTicketStore {
 }
 
 export interface VerifyInput {
+  readonly userId?: string;
   readonly request: TransactionRequest;
   /** The hash the client reported for this step. */
   readonly txHash: `0x${string}`;
@@ -133,6 +134,7 @@ export type Verification =
   | { readonly kind: 'unavailable'; readonly reason: 'no_rpc_for_chain' | 'rpc_wrong_chain' | 'rpc_error' };
 
 export interface ReconcileInput {
+  readonly userId?: string;
   readonly request: TransactionRequest;
   readonly afterBlock: bigint;
   readonly ticketId?: string;

@@ -21,6 +21,23 @@
 # Local state and secrets: never baked into an image.
 core/data
 core/config/*.local.*
+core/config/user-configurables.json
+core/config/phone-book.json
+docker/local.env
+docker/hf_token
+**/*.local.*
+**/*.db
+**/*.db-*
+**/*.sqlite*
+**/*.key
+**/*.pem
+**/logs
+**/artifacts
+**/coverage
+/output
+**/*.log.*
+**/*.tsbuildinfo
+input_firewall/data
 input_firewall/input_guardrails/data
 input_firewall/input_guardrails/logs
 input_firewall/eval
@@ -32,6 +49,7 @@ fsm-scg/rag/.venv
 
 # Not part of any image.
 docs
+end_docs
 testing
 agents/langgraph
 agents/planner_executor

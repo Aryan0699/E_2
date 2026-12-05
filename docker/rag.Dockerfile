@@ -58,7 +58,7 @@ FROM py-base AS rag
 ARG SOLC_VERSION
 RUN apt-get update && apt-get install -y --no-install-recommends tini ca-certificates curl && rm -rf /var/lib/apt/lists/* \
     && useradd --create-home --uid 10001 app \
-    && install -d -o app -g app -m 700 /run/e2-secrets \
+    && install -d -o app -g app -m 700 /run/e2-rag \
     && install -d -o app -g app -m 755 /app/fsm-scg/rag/data /app/fsm-scg/rag/artifacts
 ADD --chmod=755 https://github.com/ethereum/solidity/releases/download/v${SOLC_VERSION}/solc-static-linux /opt/solc/solc-${SOLC_VERSION}
 # Least → most frequently changed.
@@ -76,6 +76,6 @@ ENV PATH=/opt/rag/bin:$PATH HF_HOME=/hf HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 
     RAG_SERVICE_HOST=0.0.0.0 RAG_SERVICE_ALLOW_NETWORK=1 RAG_SERVICE_PORT=8765
 EXPOSE 8765
 HEALTHCHECK --interval=15s --timeout=5s --start-period=60s --retries=40 \
-    CMD curl -fsS -H "x-rag-token: $(cat /run/e2-secrets/rag-token 2>/dev/null)" http://127.0.0.1:8765/health >/dev/null || exit 1
+    CMD curl -fsS -H "x-rag-token: $(cat /run/e2-rag/rag-token 2>/dev/null)" http://127.0.0.1:8765/health >/dev/null || exit 1
 ENTRYPOINT ["/usr/bin/tini", "--", "entrypoint-rag"]
 CMD ["python", "service.py"]

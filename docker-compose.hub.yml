@@ -1,0 +1,77 @@
+# E_2 wallet agent: run the published images (no build, no source, no Hugging Face account).
+#
+#   docker login                                   # an account with access to the private repository
+#   docker compose -f docker-compose.hub.yml up -d
+#   open http://localhost:8080
+#
+# Needs only this file and docker/core.env next to it (optional: docker/local.env for overrides).
+# Set E2_IMAGE (and optionally E2_VERSION) in the shell or in a .env file beside this file.
+# All three images live in one repository, one tag per service (<version>-core, -rag, -web).
+#
+# Same services as docker-compose.yml; keep the two in step.
+
+name: e2-wallet-agent
+
+services:
+  core:
+    image: ${E2_IMAGE:?set E2_IMAGE, e.g. yourname/e2-wallet-agent}:${E2_VERSION:-latest}-core
+    platform: linux/amd64
+    pull_policy: always
+    env_file:
+      - path: docker/core.env
+      - path: docker/local.env
+        required: false
+    environment:
+      HTTP_ALLOWED_ORIGINS: ${PUBLIC_ORIGIN:-http://localhost:8080}
+      AUTH_SIWE_DOMAIN: ${PUBLIC_HOST:-localhost:8080}
+    volumes:
+      - data:/data
+      - secrets:/run/e2-secrets
+      - rag-token:/run/e2-rag
+      - foundry-cache:/home/app/.svm
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    networks: [internal]
+    shm_size: 512mb # headless Chromium
+    restart: unless-stopped
+    stop_grace_period: 30s
+
+  rag:
+    image: ${E2_IMAGE:?set E2_IMAGE, e.g. yourname/e2-wallet-agent}:${E2_VERSION:-latest}-rag
+    platform: linux/amd64
+    pull_policy: always
+    environment:
+      CONTRACT_REVIEW_MODE: tests
+    env_file:
+      - path: docker/local.env
+        required: false
+    volumes:
+      - rag-data:/app/fsm-scg/rag/data
+      - rag-artifacts:/app/fsm-scg/rag/artifacts
+      - rag-token:/run/e2-rag:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    networks: [internal]
+    restart: unless-stopped
+
+  web:
+    image: ${E2_IMAGE:?set E2_IMAGE, e.g. yourname/e2-wallet-agent}:${E2_VERSION:-latest}-web
+    platform: linux/amd64
+    pull_policy: always
+    ports:
+      - "${WEB_PORT:-8080}:8080"
+    depends_on:
+      core: { condition: service_healthy }
+    networks: [internal]
+    restart: unless-stopped
+
+networks:
+  internal: {}
+
+volumes:
+  data: {}
+  secrets: {}
+  rag-token: {}
+  rag-data: {}
+  rag-artifacts: {}
+  foundry-cache: {}

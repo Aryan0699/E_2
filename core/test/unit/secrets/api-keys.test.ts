@@ -81,6 +81,20 @@ test('model endpoints: https anywhere, plain http only on this machine; a custom
   await assert.rejects(createApiKeyStore({ sealer, check: accept }).set('dave', 'etherscan', { key: 'has space here' }), { code: 'INVALID_KEY' });
 });
 
+test('Docker host model access is opt-in and does not enable arbitrary private HTTP endpoints', (t) => {
+  const old = process.env.MODEL_HOST_ACCESS_ENABLED;
+  t.after(() => { if (old === undefined) delete process.env.MODEL_HOST_ACCESS_ENABLED; else process.env.MODEL_HOST_ACCESS_ENABLED = old; });
+  delete process.env.MODEL_HOST_ACCESS_ENABLED;
+  assert.throws(() => normaliseBaseUrl('http://host.docker.internal:11434/v1'), { code: 'INVALID_BASE_URL' });
+  process.env.MODEL_HOST_ACCESS_ENABLED = 'true';
+  for (const host of ['localhost', '127.0.0.1', '[::1]', 'host.docker.internal']) {
+    assert.equal(normaliseBaseUrl(`http://${host}:11434/v1`), 'http://host.docker.internal:11434/v1');
+  }
+  for (const host of ['10.0.0.5', '169.254.169.254', 'host.docker.internal.attacker.example']) {
+    assert.throws(() => normaliseBaseUrl(`http://${host}/v1`), { code: 'INVALID_BASE_URL' });
+  }
+});
+
 test('free tier: unlimited when unset, counts today\'s model tokens, never applies to users with their own key', () => {
   const now = Date.UTC(2026, 11, 3, 12);
   const insert = (userId: string, tokens: number, at: number) => execute(

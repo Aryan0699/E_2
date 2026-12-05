@@ -1,0 +1,67 @@
+openapi: 3.1.0
+info:
+  title: User RPC settings
+  version: 1.0.0
+  description: |
+    RPC URLs stay in SQLCipher per authenticated user and chain and are never returned.
+    PUT verifies eth_chainId before saving. DELETE restores the deployment default.
+    Writes require the same account-password unlock as provider-key writes.
+    Internal RAG POST /jobs also accepts x-model-api: responses or chat_completions.
+    Omitted defaults to chat_completions; unsupported values return 400.
+    The header selects the API for generation, repair, and blind-test model calls.
+paths:
+  /settings/api-keys/rpc/{chainId}:
+    parameters:
+      - in: path
+        name: chainId
+        required: true
+        schema: { type: integer, minimum: 1 }
+    get:
+      responses:
+        '200':
+          description: Configured state only, without URL or credentials.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RpcStatus' }
+        '400': { description: Chain not enabled. }
+        '401': { description: Authentication required. }
+    put:
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [url]
+              properties:
+                url: { type: string, minLength: 1, maxLength: 2048 }
+      responses:
+        '200':
+          description: Verified and saved.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RpcStatus' }
+        '400': { description: Invalid chain, URL, or body. }
+        '401': { description: Authentication required. }
+        '423': { description: Account-password unlock required. }
+        '422': { description: RPC unreachable, invalid response, or wrong chain; old value retained. }
+    delete:
+      responses:
+        '204': { description: Override removed. }
+        '400': { description: Chain not enabled. }
+        '401': { description: Authentication required. }
+        '423': { description: Account-password unlock required. }
+security:
+  - bearerAuth: []
+components:
+  securitySchemes:
+    bearerAuth: { type: http, scheme: bearer }
+  schemas:
+    RpcStatus:
+      type: object
+      additionalProperties: false
+      required: [chainId, configured]
+      properties:
+        chainId: { type: integer }
+        configured: { type: boolean }

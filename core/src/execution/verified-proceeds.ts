@@ -5,6 +5,7 @@
 // model: callers store them as <Placeholder_NumberN> references with recorded origins.
 
 import { createPublicClient, decodeEventLog, erc20Abi, http, parseAbiItem, type Hex } from 'viem';
+import { userRpcUrl } from '../secrets/rpc-endpoints.js';
 
 const TRANSFER = parseAbiItem('event Transfer(address indexed from, address indexed to, uint256 value)');
 const TRANSFER_TOPIC = '0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef';
@@ -20,22 +21,23 @@ export interface VerifiedProceed {
 }
 
 export interface ProceedsReader {
-  read(input: { chainId: number; wallet: string; txHashes: readonly string[] }): Promise<VerifiedProceed[]>;
+  read(input: { chainId: number; wallet: string; txHashes: readonly string[]; userId?: string }): Promise<VerifiedProceed[]>;
 }
 
 /** Reads successful receipts and sums ERC-20 Transfer logs *to* the wallet, per token. */
 export function createProceedsReader(config: { rpcUrls: Readonly<Record<number, string>>; timeoutMs?: number }): ProceedsReader {
-  const clients = new Map<number, ReturnType<typeof createPublicClient>>();
-  const clientFor = (chainId: number) => {
-    const url = config.rpcUrls[chainId];
+  const clients = new Map<string, ReturnType<typeof createPublicClient>>();
+  const clientFor = (chainId: number, userId?: string) => {
+    const url = userRpcUrl(chainId, config.rpcUrls[chainId], userId);
     if (!url) throw new Error(`No RPC URL configured for chain ${chainId}`);
-    let client = clients.get(chainId);
-    if (!client) { client = createPublicClient({ transport: http(url, { timeout: config.timeoutMs ?? 10_000, retryCount: 1 }) }); clients.set(chainId, client); }
+    const key = `${chainId}:${url}`;
+    let client = clients.get(key);
+    if (!client) { client = createPublicClient({ transport: http(url, { timeout: config.timeoutMs ?? 10_000, retryCount: 1 }) }); clients.set(key, client); }
     return client;
   };
   return {
-    async read({ chainId, wallet, txHashes }) {
-      const client = clientFor(chainId);
+    async read({ chainId, wallet, txHashes, userId }) {
+      const client = clientFor(chainId, userId);
       const target = wallet.toLowerCase();
       const out: VerifiedProceed[] = [];
       for (const txHash of txHashes) {

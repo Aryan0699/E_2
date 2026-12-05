@@ -312,8 +312,12 @@ def make_handler(jobs: Jobs, token: str, scanner=scan_source):
                 return self._send(400, {"error": problem})
             if not jobs.worker.is_alive():
                 return self._send(503, {"error": "job worker unavailable"})
+            api = (self.headers.get("x-model-api") or "chat_completions").strip()
+            if api not in ("responses", "chat_completions"):
+                return self._send(400, {"error": "unsupported model API"})
             keys = {name: (self.headers.get(f"x-{name}") or "").strip()
                     for name in ("model-key", "model-base-url", "model-name", "pinecone-key")}
+            keys["model-api"] = api
             if not jobs.submit(body, {k: v for k, v in keys.items() if v}):
                 return self._send(409, {"error": "duplicate job_id"})
             return self._send(202, {"job_id": body["job_id"], "status": "queued"})
@@ -337,6 +341,7 @@ def default_runner():
         if keys.get("model-key"):
             # The user's own provider: their endpoint (default OpenAI, not the experiments' Groq) and model.
             generator.update(api_key=keys["model-key"],
+                             api=keys.get("model-api", "chat_completions"),
                              user_base_url=keys.get("model-base-url") or "https://api.openai.com/v1",
                              model=keys.get("model-name") or os.environ.get("OPENAI_MODEL") or "gpt-5-mini")
         retriever = retriever_for(keys.get("pinecone-key") or os.environ.get("PINECONE_API_KEY"))

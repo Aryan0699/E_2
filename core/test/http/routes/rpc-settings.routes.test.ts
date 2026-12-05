@@ -1,0 +1,46 @@
+import assert from 'node:assert/strict';
+import { after, before, test } from 'node:test';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { apiKeyRoutes } from '../../../src/http/routes/api-keys.routes.js';
+import type { ApiKeyStore } from '../../../src/secrets/api-keys.js';
+import { closeDatabase, initDatabase } from '../../../src/db/index.js';
+import { userRpcUrl } from '../../../src/secrets/rpc-endpoints.js';
+import { StaticKeyProvider, testConfig, testLogger } from '../../helpers.js';
+import { AuthError } from '../../../src/auth.js';
+import { bearer, jsonHeaders, fakeAuth, serve, type Served } from './_helpers.js';
+let srv: Served;
+let dir: string;
+let locked = false;
+const originalFetch = globalThis.fetch;
+before(async () => {
+  dir = mkdtempSync(path.join(tmpdir(), 'rpc-routes-'));
+  const config = testConfig({ APP_DB_PATH: path.join(dir, 'app.db') });
+  initDatabase({ config, logger: testLogger(config), keyProvider: new StaticKeyProvider() });
+  globalThis.fetch = ((url, init) => {
+    if (String(url).startsWith('https://rpc.example')) return Promise.resolve(Response.json({ jsonrpc: '2.0', id: 1, result: String(url).includes('wrong') ? '0x1' : '0xaa36a7' }));
+    return originalFetch(url, init);
+  }) as typeof fetch;
+  srv = await serve('/settings/api-keys', apiKeyRoutes({ auth: fakeAuth({ requirePolicyUnlock() { if (locked) throw new AuthError('POLICY_PASSWORD_REQUIRED'); } }), apiKeys: {} as ApiKeyStore, ragIndex: null, chainIds: [11155111] }));
+});
+after(async () => { globalThis.fetch = originalFetch; await srv.close(); closeDatabase(); rmSync(dir, { recursive: true, force: true }); });
+test('RPC settings verify chain, hide URLs, preserve previous values on failure and restore defaults', async () => {
+  const endpoint = '/rpc/11155111';
+  assert.equal((await fetch(srv.url(endpoint))).status, 401);
+  const put = (url: string) => fetch(srv.url(endpoint), { method: 'PUT', headers: jsonHeaders(), body: JSON.stringify({ url }) });
+  const saved = await put('https://rpc.example/v1?key=synthetic');
+  assert.equal(saved.status, 200);
+  assert.deepEqual(await saved.json(), { chainId: 11155111, configured: true });
+  assert.equal(userRpcUrl(11155111, undefined, 'user-1'), 'https://rpc.example/v1?key=synthetic');
+  locked = true;
+  assert.equal((await put('https://rpc.example/locked')).status, 423);
+  locked = false;
+  assert.equal((await put('https://rpc.example/wrong')).status, 422);
+  assert.equal(userRpcUrl(11155111, undefined, 'user-1'), 'https://rpc.example/v1?key=synthetic');
+  const status = await fetch(srv.url(endpoint), { headers: bearer() });
+  assert.deepEqual(await status.json(), { chainId: 11155111, configured: true });
+  assert.equal((await fetch(srv.url('/rpc/1'), { headers: bearer() })).status, 400);
+  assert.equal((await fetch(srv.url(endpoint), { method: 'DELETE', headers: bearer() })).status, 204);
+  assert.equal(userRpcUrl(11155111, 'https://default.example', 'user-1'), 'https://default.example');
+});

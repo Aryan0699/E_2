@@ -117,7 +117,9 @@ def _client(generation_config: dict[str, Any]) -> OpenAI:
         raise RuntimeError("No model key: add one in Settings → API keys.")
     base_url = (generation_config.get("user_base_url") or os.getenv("CONTRACT_LLM_BASE_URL")
                 or generation_config.get("base_url") or "https://api.openai.com/v1")
-    return OpenAI(api_key=key, base_url=base_url)
+    return OpenAI(api_key=key, base_url=base_url,
+                  timeout=float(os.getenv("CONTRACT_LLM_TIMEOUT_MS", "60000")) / 1000,
+                  max_retries=0)
 
 
 def _chat_json(messages: list[dict[str, str]], generation_config: dict[str, Any]) -> tuple[str | None, str | None]:
@@ -125,6 +127,9 @@ def _chat_json(messages: list[dict[str, str]], generation_config: dict[str, Any]
     json_validate_failed (usually output cut off mid-JSON), linear backoff. Returns (raw, error)."""
     client = _client(generation_config)
     attempts = int(generation_config.get("max_attempts", 4))
+    api = generation_config.get("api") or os.getenv("CONTRACT_LLM_API", "chat_completions")
+    if api not in ("responses", "chat_completions"):
+        return None, "Unsupported model API"
     last_error = None
     # Sampling parameters a model refused (e.g. "only the default temperature is supported"): dropped for later calls.
     params: dict[str, Any] = {
@@ -133,6 +138,18 @@ def _chat_json(messages: list[dict[str, str]], generation_config: dict[str, Any]
     }
     for attempt in range(1, attempts + 1):
         try:
+            if api == "responses":
+                response = client.responses.create(
+                    model=generation_config["model"],
+                    input=[{"role": "developer", "content": "Return a valid JSON object."}, *messages],
+                    **{k: v for k, v in params.items() if k != "max_completion_tokens"},
+                    max_output_tokens=params["max_completion_tokens"],
+                    text={"format": {"type": "json_object"}},
+                    store=False,
+                )
+                if response.status != "completed":
+                    return None, "Model response was incomplete"
+                return response.output_text or "", None
             response = client.chat.completions.create(
                 model=generation_config["model"], messages=messages,
                 **params,

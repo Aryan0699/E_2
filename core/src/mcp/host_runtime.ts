@@ -75,6 +75,7 @@ import { createRehydrator } from "../chat/rehydrate.js";
 import { currentCallHost } from "./host_context.js";
 import { userModelCredential } from "./user-api-keys.js";
 import { setModelCredentialResolver } from "../contracts/llm.js";
+import { userRpcUrl } from '../secrets/rpc-endpoints.js';
 
 export const TRANSACTION_TOOLS = [
   'swap_tokens',
@@ -271,9 +272,9 @@ export function configureHostRuntimes(options: HostRuntimeOptions = {}): HostRun
     return ExecutionAccountSchema.parse({ type: 'eoa', address: vault.vaultAddress });
   };
   const getChainId = () => resolveCallIdentity(fallback).chainId;
-  configureSwapTokensRuntime({ getAccount, getChainId, getRpcUrl: (chainId) => config.execution.rpcUrls[chainId] });
+  configureSwapTokensRuntime({ getAccount, getChainId, getRpcUrl: (chainId) => userRpcUrl(chainId, config.execution.rpcUrls[chainId], getContext().userId) });
   configureToBaseUnitsRuntime({ gate: calculatorGate, saveNumberPlaceholder: calculatorGate.saveNumberPlaceholder,
-    getScope: () => hostScope, getChainId, getRpcUrl: (chainId) => config.execution.rpcUrls[chainId],
+    getScope: () => hostScope, getChainId, getRpcUrl: (chainId) => userRpcUrl(chainId, config.execution.rpcUrls[chainId], getContext().userId),
     getOrigin: getReferenceOrigin, recordOrigin: (scope, origin) => recordReferenceOrigins(scope, [origin]),
   });
 
@@ -436,7 +437,7 @@ function lazyOrchestrator(config: AppConfig, logger: Logger) {
     getDb(); // open (and migrate) the app database before the first run is stored
     const log = logger.child({ module: "mcp.simulator" });
     const sessions = new ForkSessionPool(
-      () => startSessionRuntime({ ...config.simulator, forkUrl, chainId }),
+      () => startSessionRuntime({ ...config.simulator, forkUrl: userRpcUrl(chainId, forkUrl)!, chainId }),
       {
         maxSessions: config.simulator.maxSessions,
         acquireTimeoutMs: config.simulator.sessionWaitMs,

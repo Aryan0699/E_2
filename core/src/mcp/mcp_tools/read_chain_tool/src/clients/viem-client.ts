@@ -1,6 +1,7 @@
 import { createPublicClient, defineChain, http, type Chain, type PublicClient } from "viem";
 import { ReadChainError } from "../errors.js";
 import { sepolia, mainnet, polygon, optimism, arbitrum, base } from "viem/chains";
+import { userRpcUrl } from '../../../../../secrets/rpc-endpoints.js';
 
 /** Chains viem knows in detail. Any other chain works too, as long as it has an RPC URL configured. */
 const knownChains = new Map<number, Chain>([
@@ -8,7 +9,7 @@ const knownChains = new Map<number, Chain>([
   [10, optimism], [42161, arbitrum], [8453, base],
 ]);
 
-const clients = new Map<number, PublicClient>();
+const clients = new Map<string, PublicClient>();
 
 /** The RPC URL configured for a chain: RPC_URL_<chainId>, or the older SEPOLIA_RPC_URL / MAINNET_RPC_URL names. */
 function rpcUrlFor(chainId: number): string | undefined {
@@ -16,7 +17,7 @@ function rpcUrlFor(chainId: number): string | undefined {
     process.env[`RPC_URL_${chainId}`] ??
     (chainId === 11155111 ? process.env.SEPOLIA_RPC_URL : undefined) ??
     (chainId === 1 ? process.env.MAINNET_RPC_URL : undefined);
-  return url?.trim() || undefined;
+  return userRpcUrl(chainId, url?.trim() || undefined);
 }
 
 /** Chain ids that can be read right now: every chain with an RPC URL configured. */
@@ -32,9 +33,6 @@ export function supportedChainIds(): number[] {
 }
 
 export function getPublicClient(chainId: number): PublicClient {
-  const cached = clients.get(chainId);
-  if (cached) return cached;
-
   const url = rpcUrlFor(chainId);
   if (!url) {
     const supported = supportedChainIds();
@@ -45,6 +43,9 @@ export function getPublicClient(chainId: number): PublicClient {
       details: [{ field: "chain_id", issue: `${chainId} has no RPC URL configured (RPC_URL_${chainId})` }],
     });
   }
+  const cacheKey = `${chainId}:${url}`;
+  const cached = clients.get(cacheKey);
+  if (cached) return cached;
 
   // A chain viem does not know (e.g. a local Anvil node, 31337) is read as a plain EVM chain.
   const chain = knownChains.get(chainId) ?? defineChain({
@@ -54,6 +55,6 @@ export function getPublicClient(chainId: number): PublicClient {
     rpcUrls: { default: { http: [url] } },
   });
   const client = createPublicClient({ chain, transport: http(url, { timeout: 15_000, retryCount: 2 }) }) as PublicClient;
-  clients.set(chainId, client);
+  clients.set(cacheKey, client);
   return client;
 }

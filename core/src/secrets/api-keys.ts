@@ -154,7 +154,11 @@ export function normaliseBaseUrl(raw: string): string {
   if (url.username || url.password) throw new ApiKeyError('INVALID_BASE_URL', 'Base URL must not contain credentials.');
   const host = url.hostname.replace(/^\[|\]$/g, '').toLowerCase();
   const loopback = host === 'localhost' || host === '::1' || /^127\./.test(host);
-  if (url.protocol === 'http:' && !loopback) throw new ApiKeyError('INVALID_BASE_URL', 'Use https, or http only for a server on this machine (localhost).');
+  // Deployment-owned opt-in: a caller cannot authorize arbitrary private-network HTTP endpoints.
+  const hostAccess = process.env['MODEL_HOST_ACCESS_ENABLED'] === 'true';
+  if (hostAccess && loopback) url.hostname = 'host.docker.internal';
+  const dockerHost = hostAccess && host === 'host.docker.internal';
+  if (url.protocol === 'http:' && !loopback && !dockerHost) throw new ApiKeyError('INVALID_BASE_URL', 'Use https, or http only for localhost (Docker host access requires MODEL_HOST_ACCESS_ENABLED=true).');
   if (url.protocol !== 'https:' && url.protocol !== 'http:') throw new ApiKeyError('INVALID_BASE_URL', 'Base URL must be http(s).');
   if (/^169\.254\./.test(host) || host.startsWith('fe80:')) throw new ApiKeyError('INVALID_BASE_URL', 'Link-local addresses are not allowed.');
   url.hash = '';
@@ -380,7 +384,7 @@ export function createApiKeyStore(deps: { sealer: ApiKeySealer; check?: Provider
       let pineconeKey: string | undefined;
       try { pineconeKey = store.reveal(userId, 'pinecone') ?? undefined; } catch { pineconeKey = undefined; }
       return {
-        apiKey, ...(r.base_url ? { baseURL: r.base_url } : {}), ...(r.model ? { model: r.model } : {}),
+        apiKey, ...(r.base_url ? { baseURL: normaliseBaseUrl(r.base_url) } : {}), ...(r.model ? { model: r.model } : {}),
         api: explicitApiFor(r), ...(pineconeKey ? { pineconeKey } : {}),
       };
     },

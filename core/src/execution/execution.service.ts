@@ -386,6 +386,7 @@ export class ExecutionService {
     let verification: Verification;
     try {
       verification = await this.#verifier.verify({
+        userId: ticket.userId,
         request,
         txHash: step.txHash as `0x${string}`,
         afterBlock: BigInt(ticket.simulatedBlock),
@@ -447,6 +448,7 @@ export class ExecutionService {
       return this.#fail('recover', ticketId, 'invalid_state', ticket, stepIndex);
     }
     const verification = await this.#verifier.verify({
+      userId: ticket.userId,
       request,
       txHash: hash,
       afterBlock: BigInt(ticket.simulatedBlock),
@@ -537,6 +539,7 @@ export class ExecutionService {
       return this.#fail('reconcile', ticketId, 'verifier_unavailable', ticket, stepIndex);
     }
     const evidence = await this.#verifier.reconcile({
+      userId: ticket.userId,
       request,
       afterBlock: BigInt(ticket.simulatedBlock),
       ticketId: ticket.id,
