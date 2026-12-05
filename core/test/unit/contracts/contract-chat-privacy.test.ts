@@ -16,15 +16,15 @@ import { APP_MIGRATIONS, closeDatabase, execute, initDatabase } from '../../../s
 import { StaticKeyProvider, tempDir, testConfig } from '../../helpers.js';
 
 const OWNER = '0x1111111111111111111111111111111111111111';
-const PRIVATE_NAME = 'Shreya';
+const PRIVATE_NAME = 'Zara';
 const SOURCE = `// SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
 // SECRET_COMMENT_MARKER
-contract ShreyaVault is Ownable {
+contract ZaraVault is Ownable {
     uint256 private secretFee = 42; // SECRET_INLINE_MARKER
     constructor(address initialOwner) Ownable(initialOwner) {}
-    function payShreya() external payable {}
+    function payZara() external payable {}
 }`;
 
 afterEach(() => closeDatabase());
@@ -116,17 +116,17 @@ test('constructor using msg.sender is refused in chat with the fix', async (t) =
 });
 
 test('RAG stand-ins: no real name/address leaves; restore only inside string literals, escaped', () => {
-  const values = { '<Placeholder_Contact_name1>': 'Shreya', '<Placeholder_Public_address1>': OWNER, '<Placeholder_Number2>': '2' };
+  const values = { '<Placeholder_Contact_name1>': 'Zara', '<Placeholder_Public_address1>': OWNER, '<Placeholder_Number2>': '2' };
   const plan = planSurrogates(values);
-  const out = applyOutbound({ request_text: 'A <Placeholder_Number2>% tax paid to <Placeholder_Public_address1> named <Placeholder_Contact_name1>', spec: { name: 'Shreya Coin' } }, plan);
+  const out = applyOutbound({ request_text: 'A <Placeholder_Number2>% tax paid to <Placeholder_Public_address1> named <Placeholder_Contact_name1>', spec: { name: 'Zara Coin' } }, plan);
   const json = JSON.stringify(out.value);
-  assert.ok(!json.includes('Shreya') && !json.toLowerCase().includes(OWNER.slice(2)), json);
+  assert.ok(!json.includes('Zara') && !json.toLowerCase().includes(OWNER.slice(2)), json);
   assert.ok(json.includes('<Placeholder_Number2>% tax') && !json.includes('2% tax'), 'numbers stay placeholders in text');
   assert.deepEqual(plan.bindings, [{ token: '<Placeholder_Number2>', identifier: 'PH_NUMBER_2', value: '2' }]);
   const standIn = plan.outbound['<Placeholder_Public_address1>']!;
   const generated = `contract Value1 { string n = "Value1 Coin"; address a = ${standIn}; }`;
   const restored = restoreSource(generated, plan);
-  assert.ok(restored.includes('"Shreya Coin"') && restored.includes(`contract Value1`), 'identifiers keep the stand-in');
+  assert.ok(restored.includes('"Zara Coin"') && restored.includes(`contract Value1`), 'identifiers keep the stand-in');
   assert.ok(restored.toLowerCase().includes(OWNER.slice(2)));
   const evil = planSurrogates({ '<Placeholder_Contact_name1>': 'x"; selfdestruct(payable(0)); "' });
   assert.ok(restoreSource('string s = "Value1";', evil).includes('\\"; selfdestruct'), 'quotes are escaped');

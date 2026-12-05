@@ -1,4 +1,4 @@
-// The "Shreya Coin" fix: in a contract's name/symbol, a firewall placeholder becomes the user's original words.
+// The "Zara Coin" fix: in a contract's name/symbol, a firewall placeholder becomes the user's original words.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
@@ -15,7 +15,7 @@ function row(name: string, tag: MappingRow['tag'], value: string, display: strin
 }
 
 const rows = [
-  row('<Placeholder_Contact_name1>', 'contact_name', 'shreya', 'Shreya'),
+  row('<Placeholder_Contact_name1>', 'contact_name', 'zara', 'Zara'),
   row('<Placeholder_Public_address1>', 'public_address', '0xabc0000000000000000000000000000000000001', '0xAbC0000000000000000000000000000000000001'),
   row('<Placeholder_Contact_name2>', 'contact_name', 'old', null),
 ];
@@ -27,15 +27,15 @@ const vault: ReferenceVault = {
 const gate = createReferenceGate({ vault });
 
 test('a contact-name placeholder in the token name becomes the exact words typed', async () => {
-  const result = await gate.resolveArgs({ chainId: 1, spec: { name: '<Placeholder_Contact_name1> Coin', symbol: 'SHC' } }, scope, 'build_standard_contract');
-  assert.deepEqual(result, { ok: true, args: { chainId: 1, spec: { name: 'Shreya Coin', symbol: 'SHC' } } });
+  const result = await gate.resolveArgs({ chainId: 1, spec: { name: '<Placeholder_Contact_name1> Coin', symbol: 'ZRC' } }, scope, 'build_standard_contract');
+  assert.deepEqual(result, { ok: true, args: { chainId: 1, spec: { name: 'Zara Coin', symbol: 'ZRC' } } });
 });
 
 test('the same applies to the experiment-B tools (their own field paths)', async () => {
   const custom = await gate.resolveArgs({ chainId: 1, name: '<Placeholder_Contact_name1> Escrow' }, scope, 'build_custom_contract');
-  assert.equal(custom.ok && (custom.args as { name: string }).name, 'Shreya Escrow');
+  assert.equal(custom.ok && (custom.args as { name: string }).name, 'Zara Escrow');
   const standard = await gate.resolveArgs({ chainId: 1, spec: { name: '<Placeholder_Contact_name1>' } }, scope, 'build_standard_contract');
-  assert.equal(standard.ok && (standard.args as { spec: { name: string } }).spec.name, 'Shreya');
+  assert.equal(standard.ok && (standard.args as { spec: { name: string } }).spec.name, 'Zara');
 });
 
 test('an address can never become a token name', async () => {
@@ -61,7 +61,7 @@ test('a name in a contract tool\'s description or quotes stays the user\'s words
   const result = await gate.resolveArgs(
     { chainId: 1, name: '<Placeholder_Contact_name1>', description: 'A DAO governance contract called <Placeholder_Contact_name1>' },
     scope, 'build_custom_contract');
-  assert.deepEqual(result, { ok: true, args: { chainId: 1, name: 'Shreya', description: 'A DAO governance contract called Shreya' } });
+  assert.deepEqual(result, { ok: true, args: { chainId: 1, name: 'Zara', description: 'A DAO governance contract called Zara' } });
   const old = await gate.resolveArgs({ chainId: 1, name: 'Plain', description: 'called <Placeholder_Contact_name2>' }, scope, 'build_custom_contract');
   assert.equal(!old.ok && old.code, 'LITERAL_VALUE_UNAVAILABLE');
 });

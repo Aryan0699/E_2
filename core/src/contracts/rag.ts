@@ -38,7 +38,7 @@ PLACEHOLDERS AND VALUES:
 - Numeric tokens like <Placeholder_Number7> represent REAL numbers the user provided (a percent, duration, amount, etc.).
   They are injected as compile-time constants; keep them verbatim in text and quotes. NEVER ask about them.
   ("<Placeholder_Number7>% tax" means the tax rate IS known — do not ask what it is.)
-- Token names, symbols, and labels (e.g. "Shreya Coin", "SC") appear verbatim — use them exactly as written in
+- Token names, symbols, and labels (e.g. "Zara Coin", "SC") appear verbatim — use them exactly as written in
   requirements and quotes. They are real values the user gave, NOT stand-ins.
 - Address stand-ins (0x…5afeNNNN) are real Ethereum addresses provided by the user; treat as valid, known addresses.
   NEVER ask about any value that is already present in the text in any of the above forms.
@@ -97,6 +97,40 @@ export function asksForHiddenValue(question: string, userText: string): boolean 
     for (const w of [nearest([...before].reverse()), nearest(after)]) if (w) near.add(w);
   }
   for (const w of near) if (new RegExp(`\\b${w.slice(0, Math.max(4, w.length - 2))}`).test(q)) return true;
+  return false;
+}
+
+const STAND_IN_ADDRESS = /0x0{32}5afe[0-9a-f]{4}/i;
+const STAND_IN_TEXT = /\bValue\d+\b/;
+
+/**
+ * True when a clarifying question asks for an identity the user already gave but redaction replaced with a stand-in
+ * (surrogates.ts: an address 0x…5afeNNNN, a name ValueN). Only asks for an address/recipient or a name count; with no
+ * stand-in in the text, a missing value is genuinely missing and must still be asked for.
+ */
+export function asksForRedactedValue(question: string, userText: string): boolean {
+  if (STAND_IN_ADDRESS.test(userText) && /\b(address|wallet|recipient|receiver|beneficiary|payee)\b/i.test(question)) return true;
+  return STAND_IN_TEXT.test(userText) && /\b(name|named|called|title)\b/i.test(question);
+}
+
+const QUESTION_WORDS = new Set(['what', 'which', 'who', 'whom', 'how', 'when', 'where', 'why', 'would', 'could', 'does',
+  'able', 'allowed', 'want', 'you', 'like', 'please']);
+const stems = (text: string) => new Set((text.toLowerCase().match(/[a-z]+/g) ?? [])
+  .filter((w) => w.length > 2 && !STOP.has(w) && !QUESTION_WORDS.has(w)).map((w) => w.slice(0, 5)));
+
+/**
+ * True when the question repeats one already answered in this run ("Clarification. Question: …" lines, store.ts):
+ * at least two of its content words, and three quarters of them, appear in an earlier question. A different question
+ * on the same topic ("What happens to the funds after a cancellation?") still goes through.
+ */
+export function alreadyAnswered(question: string, userText: string): boolean {
+  const asked = stems(question);
+  if (asked.size < 2) return false;
+  for (const m of userText.matchAll(/^Clarification\. Question: (.*)$/gm)) {
+    const earlier = stems(m[1]!);
+    const shared = [...asked].filter((w) => earlier.has(w)).length;
+    if (shared >= 2 && shared / asked.size >= 0.75) return true;
+  }
   return false;
 }
 
@@ -233,8 +267,10 @@ export async function extractRequirements(llm: JsonLlm, userText: string): Promi
       order_rules: orderRules as unknown as Extracted['order_rules'],
       invariants: invariants as unknown as Extracted['invariants'],
       deployment_config,
-      // Never ask the user for a value they already gave (hidden behind a placeholder).
-      ambiguities: list(raw['ambiguities'] ?? raw['questions'], 'question', 'text').filter((q) => !asksForHiddenValue(q, userText)).slice(0, 3),
+      // Never ask the user for a value they already gave (behind a placeholder or a stand-in) or a question already answered.
+      ambiguities: list(raw['ambiguities'] ?? raw['questions'], 'question', 'text')
+        .filter((q) => !asksForHiddenValue(q, userText) && !asksForRedactedValue(q, userText) && !alreadyAnswered(q, userText))
+        .slice(0, 3),
       assumptions: (() => {
         const listAssumptions = list(raw['assumptions'] ?? raw['defaults'], 'assumption', 'text').slice(0, 10);
         if (!listAssumptions.some((a) => /owner|deployer/i.test(a))) {

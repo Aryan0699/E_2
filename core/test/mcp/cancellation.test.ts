@@ -333,7 +333,7 @@ test("resolve does not start the resolver for a cancelled call", async () => {
   const controller = new AbortController();
   controller.abort("stop");
   await assert.rejects(
-    resolveMcp({ name: "Aryan" }, { signal: controller.signal }),
+    resolveMcp({ name: "Victor" }, { signal: controller.signal }),
     (e: unknown) => e instanceof ToolError && e.code === "CANCELLED",
   );
   assert.equal(called, false);

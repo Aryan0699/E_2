@@ -53,7 +53,7 @@ test('new contact-name placeholders require phonebook resolution before tool use
 test('detected names cannot be used as a recipient without user input', async (t) => {
   const { vault, gate } = setup(t);
   vault.resolveMappings([{ userId: 'alice', sessionId: 'chat-a', promptId: 'p2', source: 'USER',
-    category: 'person_name', normalizedValue: 'adarsh3' }]);
+    category: 'person_name', normalizedValue: 'oscar3' }]);
   assert.deepEqual(await gate.resolveArgs({ to: '<Placeholder_PersonName1>' }, ALICE), {
     ok: false, code: 'NAME_NEEDS_INPUT',
     message: '<Placeholder_PersonName1> is a detected name, not a saved contact. Ask the user for an ENS name or wallet address.',

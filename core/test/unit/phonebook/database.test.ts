@@ -62,11 +62,11 @@ test('phonebook contacts: CRUD lifecycle', () => {
 });
 
 test('phonebook rejects case-only duplicates and whitespace', () => {
-  assert.equal(addContact(USER_1, { name: 'Adarsh', address: BLOCKED_ADDR_1 }), true);
-  assert.equal(addContact(USER_1, { name: 'adarsh', address: BLOCKED_ADDR_2 }), false);
-  assert.equal(getContact(USER_1, 'ADARSH')?.name, 'adarsh');
+  assert.equal(addContact(USER_1, { name: 'Oscar', address: BLOCKED_ADDR_1 }), true);
+  assert.equal(addContact(USER_1, { name: 'oscar', address: BLOCKED_ADDR_2 }), false);
+  assert.equal(getContact(USER_1, 'OSCAR')?.name, 'oscar');
   assert.throws(() => addContact(USER_1, { name: 'Ada rsh', address: BLOCKED_ADDR_2 }), /INVALID_CONTACT_NAME/);
-  assert.equal(deleteContact(USER_1, 'ADARSH'), true);
+  assert.equal(deleteContact(USER_1, 'OSCAR'), true);
 });
 
 test('legacy case collisions cannot pick a recipient or update/delete multiple contacts', () => {
@@ -144,16 +144,16 @@ test('blocked contacts are account-wide: add, list, update, and check status', (
 });
 
 test('blocked list rejects case-only duplicate names across the account', () => {
-  blockContact(USER_1, WALLET_1, { blockedAddress: BLOCKED_ADDR_1, name: 'Adarsh' });
+  blockContact(USER_1, WALLET_1, { blockedAddress: BLOCKED_ADDR_1, name: 'Oscar' });
   assert.throws(() => blockContact(USER_1, WALLET_1, {
-    blockedAddress: BLOCKED_ADDR_2, name: 'adarsh',
+    blockedAddress: BLOCKED_ADDR_2, name: 'oscar',
   }), /BLOCKED_NAME_EXISTS/);
   assert.throws(() => blockContact(USER_1, WALLET_1, {
     blockedAddress: BLOCKED_ADDR_2, name: 'Ada rsh',
   }), /INVALID_CONTACT_NAME/);
   // The same name from another wallet is still a duplicate: blocks are account-wide.
   assert.throws(() => blockContact(USER_1, WALLET_2, {
-    blockedAddress: BLOCKED_ADDR_2, name: 'ADARSH',
+    blockedAddress: BLOCKED_ADDR_2, name: 'OSCAR',
   }), /BLOCKED_NAME_EXISTS/);
-  assert.equal(listBlockedContacts(USER_1, WALLET_1).find((row) => row.blockedAddress === BLOCKED_ADDR_1)?.name, 'adarsh');
+  assert.equal(listBlockedContacts(USER_1, WALLET_1).find((row) => row.blockedAddress === BLOCKED_ADDR_1)?.name, 'oscar');
 });

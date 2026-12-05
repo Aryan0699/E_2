@@ -67,7 +67,7 @@ function assertAllPassed(report: Awaited<ReturnType<typeof simulate>>) {
 }
 
 const ERC20 = {
-  contract_type: 'erc20', name: 'Shreya Coin', symbol: 'SHC',
+  contract_type: 'erc20', name: 'Zara Coin', symbol: 'ZRC',
   features: [{ id: 'mintable', quote: 'q' }, { id: 'burnable', quote: 'q' }],
   params: [{ id: 'initial_supply', value: '1000000', quote: 'q' }],
 };

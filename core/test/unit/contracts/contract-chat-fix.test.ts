@@ -17,7 +17,7 @@ const OWNER = '0x1111111111111111111111111111111111111111';
 const SOURCE = `// SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 // SECRET_COMMENT_MARKER
-contract ShreyaVault {
+contract ZaraVault {
     address public owner;
     constructor(address initialOwner) { owner = initialOwner; }
     function withdraw() external { payable(tx.origin).transfer(address(this).balance); } // SECRET_INLINE_MARKER
@@ -52,9 +52,9 @@ test('fix after analyze: regenerated from the sanitized description only, then y
       return { overview: 'x', functions: [], events: [], cautions: [], verdict: 'does_not_match', summary: 's', checks: [{ expected: 'only owner withdraws', observed: 'withdraw()', result: 'fail', whyItMatters: 'theft' }], unexpected: [] } as T;
     },
   };
-  // Stand-in firewall: "Shreya" is private -> <Placeholder_Contact_name1>; restore maps it back (locally only).
-  const guard: LlmGuard = { async protect(text) { return { text: text.split('Shreya').join('<Placeholder_Contact_name1>'), restore: (s) => s.split('<Placeholder_Contact_name1>').join('Shreya') }; } };
-  const restore = (s: string) => s.split('<Placeholder_Contact_name1>').join('Shreya');
+  // Stand-in firewall: "Zara" is private -> <Placeholder_Contact_name1>; restore maps it back (locally only).
+  const guard: LlmGuard = { async protect(text) { return { text: text.split('Zara').join('<Placeholder_Contact_name1>'), restore: (s) => s.split('<Placeholder_Contact_name1>').join('Zara') }; } };
+  const restore = (s: string) => s.split('<Placeholder_Contact_name1>').join('Zara');
   const submitted: Record<string, unknown>[] = [];
   const rag: RagClient = {
     async submit(job) { submitted.push(job); },
@@ -69,7 +69,7 @@ test('fix after analyze: regenerated from the sanitized description only, then y
   const base = { userId: 'u1', sessionId: chat, walletAddress: OWNER, walletChainId: 11155111 };
 
   await handleContractChat({ ...base, text: 'x', code: SOURCE, action: 'analyze' }, deps);
-  const intent = await handleContractChat({ ...base, text: 'Only Shreya can withdraw', action: 'analyze' }, deps);
+  const intent = await handleContractChat({ ...base, text: 'Only Zara can withdraw', action: 'analyze' }, deps);
   assert.ok(intent.handled && 'text' in intent && /fixed version/.test(intent.text));
   assert.equal(getFlow('u1', chat)?.stage, 'offer_fix');
 
@@ -88,8 +88,8 @@ test('fix after analyze: regenerated from the sanitized description only, then y
   assert.ok(!JSON.stringify(submitted).includes('pragma solidity'), 'leaked code to the generator');
   // REDACTION DISABLED FOR NOW: the generator gets real values (here the name). When redaction is re-enabled
   // (pipeline.ts startRag), restore this assertion instead of the one after it:
-  // assert.ok(!outbound.includes('Shreya'), 'leaked: Shreya');
-  assert.ok(JSON.stringify(submitted).includes('Shreya'), 'redaction off: real values reach the generator');
+  // assert.ok(!outbound.includes('Zara'), 'leaked: Zara');
+  assert.ok(JSON.stringify(submitted).includes('Zara'), 'redaction off: real values reach the generator');
   const yes = await handleContractChat({ ...base, text: 'yes', action: 'deploy' }, deps);
   assert.ok(yes.handled && 'deploy' in yes);
 });

@@ -35,9 +35,9 @@ test('alreadyAnswered: the same question is never asked twice in one run', () =>
 });
 
 test('redaction keeps token identity and ordinary sentences intact', () => {
-  // "Only Shreya can withdraw" used to redact the proper name "Only Shreya", rewriting the requirement itself.
-  const { text, plan } = redactForLlm('Only Shreya can withdraw from the vault.');
-  assert.equal(text, 'Only Shreya can withdraw from the vault.');
+  // "Only Zara can withdraw" used to redact the proper name "Only Zara", rewriting the requirement itself.
+  const { text, plan } = redactForLlm('Only Zara can withdraw from the vault.');
+  assert.equal(text, 'Only Zara can withdraw from the vault.');
   assert.equal(plan.restore.length, 0);
   // A name the user gave for the token is public data by this module's policy, so it is not replaced.
   const token = redactForLlm('Create a token called Nova Coin with symbol NVA.');
@@ -55,9 +55,10 @@ test('addresses are replaced by a stand-in and the real value stays out of the p
   assert.equal(plan.restore[0]?.kind, 'address');
 });
 
-test('numeric placeholders produce bindings the generator can write in code', () => {
-  const { text, plan } = redactForLlm('Charge a <Placeholder_Number7>% fee.', { '<Placeholder_Number7>': '2' });
-  // The value never appears in the text; the identifier travels in bindings for the service's compiler and tests.
-  assert.ok(!text.includes('2%'), text);
-  assert.deepEqual(plan.bindings, [{ token: '<Placeholder_Number7>', identifier: 'PH_NUMBER_7', value: '2' }]);
+test('numeric values are never redacted: no stand-in, no restore entry, no binding', () => {
+  // The pipeline fills numbers in before redaction (pipeline.ts), so the contract uses the user's exact value.
+  const { text, plan } = redactForLlm('Charge a 2% fee.', { '<Placeholder_Number7>': '2' });
+  assert.equal(text, 'Charge a 2% fee.');
+  assert.deepEqual(plan.restore, []);
+  assert.deepEqual(plan.bindings, []);
 });

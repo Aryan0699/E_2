@@ -1,9 +1,9 @@
 // surrogates.ts
-// Sensitive values never reach the custom-contract (RAG) service or its LLM. Only two kinds of data are redacted:
+// With CONTRACT_LLM_REDACTION=on, identities never reach the custom-contract (RAG) service or its LLM:
 //   - addresses  -> fixed stand-in addresses (0x...5afeNNNN); restored only where that exact literal appears;
-//   - numbers    -> stay as placeholder tokens in all text so no LLM ever sees the numeric value; the generator
-//                   writes them as a Solidity identifier (PH_NUMBER_7); the real value travels in a separate
-//                   "bindings" field to our RAG service, which substitutes it when compiling/testing.
+//   - names      -> ValueN (people and companies; restored only inside string literals).
+// Numeric values are not redacted: the pipeline fills them in before redaction, so the generated contract uses the
+// user's exact numbers. (planSurrogates can still emit PH_NUMBER bindings, but redactForLlm does not use them.)
 // Token names, symbols, labels and similar public blockchain data pass through verbatim (not redacted).
 // Any resolved address still present in the input (e.g. inside a spec) is swapped for its stand-in too.
 
@@ -121,6 +121,13 @@ const solidityString = (s: string) => s.replace(/\\/g, '\\\\').replace(/"/g, '\\
 const ETH_ADDRESS_RE = /\b0x[a-fA-F0-9]{40}\b/g;
 const QUOTED_NAME_RE = /\b(?:named|called|name|symbol)\s+"([^"]{2,40})"/gi;
 const PROPER_NAME_RE = /\b([A-Z][a-z]{1,20}(?:\s+[A-Z][a-z]{1,20})+)\b/g;
+// Words written with a capital only because they open a sentence or clause; never the start of a name.
+const LEADING_WORDS = new Set(['only', 'pay', 'send', 'give', 'allow', 'let', 'transfer', 'create', 'make', 'build',
+  'deploy', 'mint', 'burn', 'grant', 'refund', 'withdraw', 'deposit', 'lock', 'release', 'charge', 'split', 'distribute',
+  'add', 'set', 'the', 'a', 'an', 'when', 'if', 'after', 'before', 'then', 'and', 'but', 'or', 'every', 'each', 'all',
+  'both', 'either', 'our', 'my', 'his', 'her', 'their', 'its', 'this', 'that', 'to', 'from', 'for', 'with', 'by',
+  'until', 'unless', 'once', 'please', 'also', 'except', 'so']);
+const TOKEN_NAME_LEAD = /\b(token|coin|nft|collection|contract|dao)\s+(called|named)\s+$/i;
 const KNOWN_NON_NAMES = new Set([
   'OpenZeppelin', 'Smart Contract', 'Token Contract', 'ERC20', 'ERC721', 'ERC1155',
   'Timelock Controller', 'Governor Bravo', 'Access Control',
@@ -176,10 +183,18 @@ export function redactForLlm(
     }
   }
 
-  // Detect unquoted multi-word proper names (e.g. "Meera Kapoor", "Zephyr Labs").
+  // Detect unquoted multi-word proper names (e.g. "Meera Kapoor", "Zephyr Labs"). A leading word capitalised only
+  // because it starts the sentence is not part of the name: swallowing it would rewrite the requirement ("Only Zara can
+  // withdraw" -> "Value1 can withdraw" loses the restriction). A single remaining word is not treated as a name.
   for (const match of text.matchAll(PROPER_NAME_RE)) {
-    const name = match[1]?.trim();
-    if (name && !KNOWN_NON_NAMES.has(name) && !hasReal(name)) {
+    const words = match[1]!.trim().split(/\s+/);
+    while (words.length && LEADING_WORDS.has(words[0]!.toLowerCase())) words.shift();
+    if (words.length < 2) continue;
+    const name = words.join(' ');
+    // The name the user gives a token or contract is public data by this module's policy ("a token called Nova Coin").
+    const before = text.slice(0, match.index! + match[0].indexOf(name));
+    if (TOKEN_NAME_LEAD.test(before)) continue;
+    if (!KNOWN_NON_NAMES.has(name) && !hasReal(name)) {
       n += 1;
       const s = `Value${n}`;
       restore.push({ surrogate: s, real: name, kind: 'text' });

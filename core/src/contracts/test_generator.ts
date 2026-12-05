@@ -21,8 +21,8 @@ contract ABI, produce a minimal but complete set of test specifications that tog
 satisfies every stated requirement.
 
 RULES:
-1. Token names, symbols and other string constants in the request (e.g. "Shreya Coin", "SC") are REAL values
-   already compiled into the contract — assert them exactly (e.g. expect(await token.name()).to.equal("Shreya Coin")).
+1. Token names, symbols and other string constants in the request (e.g. "Zara Coin", "SC") are REAL values
+   already compiled into the contract — assert them exactly (e.g. expect(await token.name()).to.equal("Zara Coin")).
 2. Numeric tokens like <Placeholder_Number7> represent compile-time constants — reference them by their role
    (e.g. "tax rate") and assert the resulting behaviour, not the literal token.
 3. For every function that the request restricts to a role, generate two tests: one that succeeds (correct caller)

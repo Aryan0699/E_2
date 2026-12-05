@@ -106,8 +106,8 @@ test('allocates per-category indexes and isolates values across prompts', (t) =>
 
 test('same prompt retry allocates a new mapping without prompt metadata', (t) => {
   const { vault } = setup(t);
-  const first = vault.resolveMappings([id('contact_name', 'Aryan', { promptId: 'p1' })]);
-  const retry = vault.resolveMappings([id('contact_name', 'Aryan', { promptId: 'p1' })]);
+  const first = vault.resolveMappings([id('contact_name', 'Victor', { promptId: 'p1' })]);
+  const retry = vault.resolveMappings([id('contact_name', 'Victor', { promptId: 'p1' })]);
   assert.equal(first[0]?.placeholderName, '<Placeholder_ContactName1>');
   assert.equal(first[0]?.reused, false);
   assert.equal(retry[0]?.placeholderName, '<Placeholder_ContactName2>');
@@ -117,12 +117,12 @@ test('same prompt retry allocates a new mapping without prompt metadata', (t) =>
 test('verified contacts and detected names have independent session counters', (t) => {
   const { vault } = setup(t);
   const first = vault.resolveMappings([
-    id('contact_name', 'adarsh', { promptId: 'p1' }),
-    id('person_name', 'adarsh3', { promptId: 'p1' }),
+    id('contact_name', 'oscar', { promptId: 'p1' }),
+    id('person_name', 'oscar3', { promptId: 'p1' }),
   ]);
   assert.deepEqual(first.map((row) => row.placeholderName), ['<Placeholder_ContactName1>', '<Placeholder_PersonName1>']);
   const second = vault.resolveMappings([
-    id('contact_name', 'adarsh2', { promptId: 'p2' }),
+    id('contact_name', 'oscar2', { promptId: 'p2' }),
     id('person_name', 'other', { promptId: 'p2' }),
   ]);
   assert.deepEqual(second.map((row) => row.placeholderName), ['<Placeholder_ContactName2>', '<Placeholder_PersonName2>']);
@@ -142,7 +142,7 @@ test('unclassified values use a separate session counter', (t) => {
 
 test('v8 counter table migrates to v9 while retaining existing contact indexes', (t) => {
   const { container, config, keys, vault } = setup(t);
-  vault.resolveMappings([id('contact_name', 'adarsh')]);
+  vault.resolveMappings([id('contact_name', 'oscar')]);
   const db = container.connector.db;
   db.exec(`CREATE TABLE session_placeholder_counters_v8 (
     user_id TEXT NOT NULL COLLATE BINARY, session_id TEXT NOT NULL COLLATE BINARY,
@@ -156,9 +156,9 @@ test('v8 counter table migrates to v9 while retaining existing contact indexes',
   const reopened = createVaultContainer(config, testLogger(config), { keyProvider: keys });
   t.after(() => reopened.close());
   assert.equal(reopened.connector.diagnostics().schemaVersion, 11);
-  assert.equal(reopened.vault.resolveMappings([id('contact_name', 'adarsh2', { promptId: 'p2' })])[0]?.placeholderName,
+  assert.equal(reopened.vault.resolveMappings([id('contact_name', 'oscar2', { promptId: 'p2' })])[0]?.placeholderName,
     '<Placeholder_ContactName2>');
-  assert.equal(reopened.vault.resolveMappings([id('person_name', 'adarsh3', { promptId: 'p2' })])[0]?.placeholderName,
+  assert.equal(reopened.vault.resolveMappings([id('person_name', 'oscar3', { promptId: 'p2' })])[0]?.placeholderName,
     '<Placeholder_PersonName1>');
 });
 
@@ -405,14 +405,14 @@ test('reserveIndex fails closed on a read-only vault', (t) => {
 test('keeps the words the user typed for their own placeholders, never for external ones', (t) => {
   const { vault } = setup(t);
   vault.resolveMappings([
-    id('contact_name', 'shreya', { displayValue: 'Shreya' }),
+    id('contact_name', 'zara', { displayValue: 'Zara' }),
     id('number', '5'),
   ]);
   vault.resolveMappings([id('public_address', '0xabc0000000000000000000000000000000000001', { source: 'EXTERNAL', promptId: 'p-ext', displayValue: 'ignored' })]);
   const scope = { userId: 'user-a', sessionId: 'session-a', source: 'USER' as const };
   const rows = vault.findMappingsByName(scope, ['<PlaceholderContactName1>', '<Placeholder_Number1>']);
   assert.deepEqual(rows.map((r) => [r.placeholder_name, r.display_value]), [
-    ['<PlaceholderContactName1>', 'Shreya'],
+    ['<PlaceholderContactName1>', 'Zara'],
     ['<Placeholder_Number1>', null],
   ]);
   const external = vault.findMappingsByName({ ...scope, source: 'EXTERNAL' }, ['<Placeholder_Public_address1>']);

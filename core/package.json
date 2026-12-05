@@ -24,7 +24,6 @@
     "http:planned": "node --env-file-if-exists=.env --import tsx scripts/start-planned-chat.ts",
     "http:minimal": "node --env-file-if-exists=.env --import tsx scripts/start-minimal-chat.ts",
     "chat:client": "node --env-file-if-exists=.env --import tsx scripts/chat-client.ts",
-    "propose": "node --env-file-if-exists=.env --import tsx scripts/propose.ts",
     "policy": "node --env-file-if-exists=.env --import tsx scripts/policy.ts",
     "mcp:check": "node --env-file-if-exists=.env --import tsx scripts/check-mcp.ts",
     "test:blocked-manual": "node --env-file-if-exists=.env --import tsx scripts/test-blocked-contacts.ts",

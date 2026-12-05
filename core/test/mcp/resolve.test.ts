@@ -14,14 +14,14 @@ const wallet = '0x1111111111111111111111111111111111111111';
 const recipient = '0x2222222222222222222222222222222222222222';
 const saved: MappingRow = {
   table: 'placeholders', id: 1, user_id: 'u1', session_id: 's1', wallet_address: wallet,
-  source: 'USER', placeholder_name: '<Placeholder_Contact_name1>', placeholder_value: 'Aryan', tag: 'contact_name',
+  source: 'USER', placeholder_name: '<Placeholder_Contact_name1>', placeholder_value: 'Victor', tag: 'contact_name',
 };
 
 function setup(blocked = false) {
   const writes: string[] = [];
   configureResolveMcpRuntime({
     getIdentity: () => ({ userId: 'u1', sessionId: 's1', walletAddress: wallet }),
-    getContact: (userId, name) => userId === 'u1' && ['Aryan', 'Riddhi'].includes(name) ? { address: recipient } : undefined,
+    getContact: (userId, name) => userId === 'u1' && ['Victor', 'Wendy'].includes(name) ? { address: recipient } : undefined,
     isBlocked: () => blocked,
     getVault: () => ({
       findMappingsByName: (scope, names) => scope.userId === 'u1' && scope.sessionId === 's1' && names.includes(saved.placeholder_name) ? [saved] : [],
@@ -58,7 +58,7 @@ test('blocked ENS destination does not produce a usable address placeholder', as
     getVault: () => ({ findMappingsByName: () => [], addPhonebookAddress: () => { writes++; return '<Placeholder_Public_address1>'; } }),
     resolveEns: async () => ({ address: recipient, isChainSpecific: false }),
   });
-  assert.deepEqual(await resolveMcp({ name: 'hamza.eth' }), {
+  assert.deepEqual(await resolveMcp({ name: 'grace.eth' }), {
     status: 'BLOCKED', message: 'This destination is blocked in your Phonebook. No address was queued.',
   });
   assert.equal(writes, 0);
@@ -66,7 +66,7 @@ test('blocked ENS destination does not produce a usable address placeholder', as
 
 test('plain names need user input while contact placeholders resolve', async () => {
   const writes = setup();
-  assert.deepEqual(await resolveMcp({ name: 'Riddhi' }), {
+  assert.deepEqual(await resolveMcp({ name: 'Wendy' }), {
     status: 'NEEDS_INPUT', message: 'Ask user for ENS name or wallet address',
   });
   assert.deepEqual(await resolveMcp({ name: '<Placeholder_Contact_name1>' }), {
@@ -96,7 +96,7 @@ test('missing names and other placeholder categories never write', async () => {
 test('model cannot provide trusted identity fields', async () => {
   setup();
   const tool = tools.find((candidate) => candidate.name === 'resolve')!;
-  const result = await tool.run({ name: 'Aryan', userId: 'other-user' });
+  const result = await tool.run({ name: 'Victor', userId: 'other-user' });
   assert.equal(result.isError, true);
 });
 
@@ -107,10 +107,10 @@ test('real encrypted app phonebook and vault share the resolved address flow', a
   t.after(closeDatabase);
   const container = createVaultContainer(config, testLogger(config), { keyProvider: new StaticKeyProvider() });
   t.after(() => container.close());
-  addContact('u1', { name: 'Aryan', address: recipient });
+  addContact('u1', { name: 'Victor', address: recipient });
   container.vault.resolveMappings([{
     userId: 'u1', sessionId: 's1', promptId: 'p1', source: 'USER', category: 'contact_name',
-    walletAddress: wallet, normalizedValue: 'Aryan',
+    walletAddress: wallet, normalizedValue: 'Victor',
   }]);
   configureResolveMcpRuntime({
     getIdentity: () => ({ userId: 'u1', sessionId: 's1', walletAddress: wallet }),
@@ -120,7 +120,7 @@ test('real encrypted app phonebook and vault share the resolved address flow', a
   assert.deepEqual(await resolveMcp({ name: '<Placeholder_ContactName1>' }),
     { status: 'SUCCESS', placeholder: '<Placeholder_Public_address1>',
       message: 'This is the resolved public address for <Placeholder_ContactName1>. Use <Placeholder_Public_address1> instead of <Placeholder_ContactName1>.' });
-  assert.deepEqual(await resolveMcp({ name: 'aryan' }),
+  assert.deepEqual(await resolveMcp({ name: 'victor' }),
     { status: 'NEEDS_INPUT', message: 'Ask user for ENS name or wallet address' });
   assert.deepEqual(container.vault.queryReadOnly(
     'SELECT user_id, session_id, wallet_address, placeholder, value FROM placeholders WHERE placeholder=?',

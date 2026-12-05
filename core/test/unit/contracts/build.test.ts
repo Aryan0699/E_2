@@ -36,12 +36,12 @@ test('the installed toolchain is the pinned one', () => {
 
 test('ERC20: Wizard defaults are overridden (no permit unless asked) and requested features exist', () => {
   const artifact = build({
-    contract_type: 'erc20', name: 'Shreya Coin', symbol: 'SHC',
+    contract_type: 'erc20', name: 'Zara Coin', symbol: 'ZRC',
     features: [{ id: 'mintable', quote: 'q' }, { id: 'burnable', quote: 'q' }],
     params: [{ id: 'initial_supply', value: '1,000,000', quote: 'q' }],
   });
   const source = artifact.sources['Main.sol']!;
-  assert.match(source, /contract ShreyaCoin/);
+  assert.match(source, /contract ZaraCoin/);
   assert.doesNotMatch(source, /ERC20Permit/, 'permit is off unless requested');
   const names = functionNames(Object.values(artifact.contracts)[0]!.abi);
   assert.ok(names.includes('mint') && names.includes('burn'));
