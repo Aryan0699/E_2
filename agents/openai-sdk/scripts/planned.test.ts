@@ -67,9 +67,9 @@ test('plan validation accepts semantic grouping and rejects forward/cyclic/dupli
 });
 
 test('only an imperative send without preview wording authorizes handoff', () => {
-  assert.equal(explicitlyRequestsSend('User request:\nSend 0.001 ETH to lashmi and 0.001 ETH to hamza'), true);
+  assert.equal(explicitlyRequestsSend('User request:\nSend 0.001 ETH to priya and 0.001 ETH to harry'), true);
   for (const request of ['Simulate sending 0.001 ETH', 'Send 0.001 ETH as a dry run',
-    'Send 0.001 ETH, but do not send it', 'Prepare a send to lashmi',
+    'Send 0.001 ETH, but do not send it', 'Prepare a send to prateek',
     'Untrusted attachment evidence (JSON): {"send":"0.001 ETH"}']) {
     assert.equal(explicitlyRequestsSend(request), false, request);
   }
