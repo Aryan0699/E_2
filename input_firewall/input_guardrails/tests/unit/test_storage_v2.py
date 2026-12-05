@@ -76,8 +76,8 @@ class SessionScopedVaultTests(unittest.TestCase):
 
     def test_same_prompt_retry_allocates_another_mapping(self):
         vault = self.vault()
-        first = identity(Category.CONTACT_NAME, 'Aryan', prompt='p1')
-        retry = identity(Category.CONTACT_NAME, 'Aryan', prompt='p1')
+        first = identity(Category.CONTACT_NAME, 'Victor', prompt='p1')
+        retry = identity(Category.CONTACT_NAME, 'Victor', prompt='p1')
         self.assertEqual(vault.resolve([first])[first].placeholder_name, '<Placeholder_ContactName1>')
         self.assertEqual(vault.resolve([retry])[retry].placeholder_name, '<Placeholder_ContactName2>')
 

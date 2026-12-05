@@ -243,13 +243,13 @@ class ReorderedPipelineTests(unittest.TestCase):
         pipeline, _, _, vault, _ = self.pipeline(.10)
         pipeline.stage2 = SecretDetectionStage(Settings())
         pipeline.stage3.detector = NameDetector()
-        result = pipeline.process('p1', 's1', 'Pay Riddhi, riddhi and Aryan Jain, then Bob',
-                                  'USER', 'u1', contact_names=['Riddhi', 'Aryan Jain']).to_dict()
+        result = pipeline.process('p1', 's1', 'Pay Wendy, wendy and Victor Jain, then Bob',
+                                  'USER', 'u1', contact_names=['Wendy', 'Victor Jain']).to_dict()
         self.assertEqual(result['sanitized_prompt'],
                          'Pay <Placeholder_ContactName1>, <Placeholder_ContactName1> and <Placeholder_ContactName2>, then <Placeholder_PersonName1>')
         self.assertEqual(len(vault.rows), 3)
-        self.assertEqual(pipeline.process('p2', 's1', 'Pay riddhi', 'USER', 'u1',
-                                          contact_names=['Riddhi']).to_dict()['sanitized_prompt'],
+        self.assertEqual(pipeline.process('p2', 's1', 'Pay wendy', 'USER', 'u1',
+                                          contact_names=['Wendy']).to_dict()['sanitized_prompt'],
                          'Pay <Placeholder_ContactName3>')
 
     def test_contact_mapping_uses_phonebook_lowercase_without_casefolding_the_name(self):
@@ -264,15 +264,15 @@ class ReorderedPipelineTests(unittest.TestCase):
         self.enable_source_specific_blocking()
         pipeline, classifier, _, vault, _ = self.pipeline(.9999)
         pipeline.stage2 = SecretDetectionStage(Settings())
-        prompt = ' '.join(['abandon'] * 12) + ' to Riddhi'
+        prompt = ' '.join(['abandon'] * 12) + ' to Wendy'
         pending = pipeline.process('p1', 's1', prompt, 'USER', 'u1',
-                                   contact_names=['abandon', 'Riddhi']).to_dict()
+                                   contact_names=['abandon', 'Wendy']).to_dict()
         self.assertEqual(pending['reason_code'], 'SEED_WORD_RUN')
         self.assertEqual(pending['seed_word_count'], 12)
         self.assertEqual(classifier.views, [])
         self.assertEqual(vault.rows, {})
-        blocked = pipeline.process('p2', 's1', 'Pay Riddhi', 'USER', 'u1',
-                                   contact_names=['Riddhi']).to_dict()
+        blocked = pipeline.process('p2', 's1', 'Pay Wendy', 'USER', 'u1',
+                                   contact_names=['Wendy']).to_dict()
         self.assertEqual(blocked['reason_code'], 'INJECTION_BLOCK')
         self.assertEqual(vault.counters, {})
 

@@ -1,6 +1,6 @@
 # Security and Problem-Statement Compliance: Current State
 
-**Dated analysis:** Model, threshold, test and extraction claims in this document reflect the snapshot when it was written. For the 4 December 2026 firewall configuration and measured results, see [the current technical guide](../input_firewall/INPUT_FIREWALL_GUIDE.md) and [final evaluation](../input_firewall/eval/result_final/REPORT.md).
+**Dated analysis:** Model, threshold, test and extraction claims in this document reflect the snapshot when it was written. For the 4 December 2026 firewall configuration and measured results, see the [final evaluation](../input_firewall/eval/result_final/REPORT.md).
 
 Re-audit date: 2026-12-03. Code state: commit `966db98` ("patch: update the readme").
 Previous audit: [SECURITY_ANALYSIS.md](SECURITY_ANALYSIS.md). It is kept unchanged as a historical record. Finding IDs (SEC-001 to SEC-035) are the same in both documents, so each one can be traced.

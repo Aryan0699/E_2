@@ -15,13 +15,8 @@ installed resolve tool may consume the pipeline's vault through its store interf
 
 Documentation:
 
-- [`../docs/spec/firewall.md`](../docs/spec/firewall.md) — code-level reference, known issues, test inventory and the measured compute budget;
-- [`../docs/spec/attachments-and-document-extraction.md`](../docs/spec/attachments-and-document-extraction.md) — how attachment and web text reaches the firewall as `EXTERNAL`;
-- [`INPUT_FIREWALL_GUIDE.md`](INPUT_FIREWALL_GUIDE.md) — current stages, checks, limits and code map;
-- [`eval/RUNBOOK.md`](eval/RUNBOOK.md) — evaluation reproduction;
-- [`INPUT_PIPELINE_SPEC.md`](INPUT_PIPELINE_SPEC.md) — normative requirements;
-- [`ARCHITECTURE_TECH_STACK_AND_STORAGE.md`](ARCHITECTURE_TECH_STACK_AND_STORAGE.md) —
-  short architecture, technology, and storage reference.
+- [`eval/result_final/REPORT.md`](eval/result_final/REPORT.md) — final evaluation: configuration, model and threshold choices, results, latency and memory, limitations;
+- [`eval/RUNBOOK.md`](eval/RUNBOOK.md) — evaluation reproduction.
 
 ## Installation
 
@@ -330,7 +325,7 @@ reports ready.
 ## Compute budget (summary)
 
 The saved 4 December evaluation measured the Horizon/Gravitee pair on the reference CPU. These solo Python-class measurements exclude Core, network, LLM and wallet time. Method, tables, memory and reproduction command are in
-[`../docs/spec/firewall.md`](../docs/spec/firewall.md) section 10.
+[`eval/result_final/REPORT.md`](eval/result_final/REPORT.md) and [`eval/RUNBOOK.md`](eval/RUNBOOK.md).
 
 | Item | Measured |
 |---|---|
@@ -355,5 +350,5 @@ Observed 1 December 2026: **50 tests, all passed** in about 19 s (22 pipeline-or
 An ALLOW result is not authorization for a wallet, transaction, tool, or other
 downstream action.
 
-See [`../docs/spec/firewall.md`](../docs/spec/firewall.md) section 9 for the known issues
+See [`eval/result_final/REPORT.md`](eval/result_final/REPORT.md) sections 3 and 10 for the known issues
 (for example: the seed-word review can count ordinary wallet words).

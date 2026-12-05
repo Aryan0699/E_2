@@ -1,6 +1,6 @@
 # Runbook: reproduce the final firewall evaluation
 
-For whoever pulls the repository and needs the final results. Run every command from `E_2/input_firewall/` unless stated otherwise. For the reasons behind any decision, see [HANDOFF.md](HANDOFF.md).
+For whoever pulls the repository and needs the final results. Run every command from `E_2/input_firewall/` unless stated otherwise. For the reasons behind each decision, see [result_final/REPORT.md](result_final/REPORT.md) (§4–6 model and threshold choices, §10 limitations, §12 alternatives considered and rejected).
 
 ## 0. What you need
 
