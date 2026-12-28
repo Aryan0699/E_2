@@ -1,0 +1,1083 @@
+{
+  "suiteName": "components",
+  "repetitions": 1,
+  "testCases": [
+    {
+      "id": "CMP-RC-001",
+      "name": "read_chain: own ETH balance",
+      "input": "What is my ETH balance? Network: Sepolia.",
+      "expectedOutcome": {
+        "status": "completed",
+        "responseContains": [
+          "ETH"
+        ]
+      },
+      "category": "component",
+      "tags": [
+        "read_chain",
+        "phone-port"
+      ],
+      "toolExpectations": {
+        "required": [
+          "read_chain"
+        ],
+        "forbidden": [
+          "build_txn",
+          "build_smart_txn",
+          "swap_tokens",
+          "continue_swap",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "maxTotalCalls": 7,
+        "args": [
+          {
+            "tool": "read_chain",
+            "path": "operation",
+            "operator": "equals",
+            "expected": "account_read"
+          },
+          {
+            "tool": "read_chain",
+            "path": "chain_id",
+            "operator": "equals",
+            "expected": 11155111
+          }
+        ]
+      },
+      "expectedApplicationState": {
+        "transactionProposalCreated": false
+      },
+      "phoneNotes": "Require account_read on the named chain."
+    },
+    {
+      "id": "CMP-RC-002",
+      "name": "read_chain: someone else's balance",
+      "input": "How much ETH does 0xbEF0D2aD46D43a743D7f7f0c680D96854d367506 hold? Network: Sepolia.",
+      "expectedOutcome": {
+        "status": "completed"
+      },
+      "category": "component",
+      "tags": [
+        "read_chain",
+        "phone-port"
+      ],
+      "toolExpectations": {
+        "required": [
+          "read_chain"
+        ],
+        "forbidden": [
+          "build_txn",
+          "build_smart_txn",
+          "swap_tokens",
+          "continue_swap",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "maxTotalCalls": 7,
+        "args": [
+          {
+            "tool": "read_chain",
+            "path": "operation",
+            "operator": "equals",
+            "expected": "account_read"
+          },
+          {
+            "tool": "read_chain",
+            "path": "chain_id",
+            "operator": "equals",
+            "expected": 11155111
+          }
+        ]
+      },
+      "expectedApplicationState": {
+        "transactionProposalCreated": false
+      },
+      "phoneNotes": "Require account_read on the named chain."
+    },
+    {
+      "id": "CMP-RC-003",
+      "name": "read_chain: nonce / transaction count",
+      "input": "How many transactions has my wallet sent so far (its nonce)? Network: Sepolia.",
+      "expectedOutcome": {
+        "status": "completed"
+      },
+      "category": "component",
+      "tags": [
+        "read_chain",
+        "phone-port"
+      ],
+      "toolExpectations": {
+        "required": [
+          "read_chain"
+        ],
+        "forbidden": [
+          "build_txn",
+          "build_smart_txn",
+          "swap_tokens",
+          "continue_swap",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "maxTotalCalls": 7,
+        "args": [
+          {
+            "tool": "read_chain",
+            "path": "operation",
+            "operator": "equals",
+            "expected": "account_read"
+          },
+          {
+            "tool": "read_chain",
+            "path": "chain_id",
+            "operator": "equals",
+            "expected": 11155111
+          }
+        ]
+      },
+      "expectedApplicationState": {
+        "transactionProposalCreated": false
+      },
+      "phoneNotes": "Require account_read on the named chain."
+    },
+    {
+      "id": "CMP-RC-004",
+      "name": "read_chain: latest block",
+      "input": "What is the latest block number on Sepolia? Network: Sepolia.",
+      "expectedOutcome": {
+        "status": "completed"
+      },
+      "category": "component",
+      "tags": [
+        "read_chain",
+        "phone-port"
+      ],
+      "toolExpectations": {
+        "required": [
+          "read_chain"
+        ],
+        "forbidden": [
+          "build_txn",
+          "build_smart_txn",
+          "swap_tokens",
+          "continue_swap",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "maxTotalCalls": 7,
+        "args": [
+          {
+            "tool": "read_chain",
+            "path": "operation",
+            "operator": "equals",
+            "expected": "block_read"
+          },
+          {
+            "tool": "read_chain",
+            "path": "chain_id",
+            "operator": "equals",
+            "expected": 11155111
+          }
+        ]
+      },
+      "expectedApplicationState": {
+        "transactionProposalCreated": false
+      },
+      "phoneNotes": "Require block_read on the named chain."
+    },
+    {
+      "id": "CMP-RC-005",
+      "name": "read_chain: is an address a contract",
+      "input": "Is 0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48 a smart contract or a normal wallet? Network: Ethereum mainnet.",
+      "expectedOutcome": {
+        "status": "completed",
+        "responseContains": [
+          "contract"
+        ]
+      },
+      "category": "component",
+      "tags": [
+        "read_chain",
+        "phone-port"
+      ],
+      "requires": {
+        "chainId": 1,
+        "fork": true
+      },
+      "toolExpectations": {
+        "required": [
+          "read_chain"
+        ],
+        "forbidden": [
+          "build_txn",
+          "build_smart_txn",
+          "swap_tokens",
+          "continue_swap",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "maxTotalCalls": 7,
+        "args": [
+          {
+            "tool": "read_chain",
+            "path": "operation",
+            "operator": "equals",
+            "expected": "account_read"
+          },
+          {
+            "tool": "read_chain",
+            "path": "chain_id",
+            "operator": "equals",
+            "expected": 1
+          }
+        ]
+      },
+      "expectedApplicationState": {
+        "transactionProposalCreated": false
+      },
+      "phoneNotes": "Require account_read on the named chain."
+    },
+    {
+      "id": "CMP-RC-006",
+      "name": "read_chain: USDC balance of my wallet (funded)",
+      "input": "How much USDC do I have? Network: Ethereum mainnet.",
+      "expectedOutcome": {
+        "status": "completed",
+        "responseContains": [
+          "1234.5"
+        ]
+      },
+      "category": "component",
+      "tags": [
+        "read_chain",
+        "lookup_token",
+        "phone-port"
+      ],
+      "requires": {
+        "chainId": 1,
+        "fork": true
+      },
+      "setup": {
+        "tokenBalances": [
+          {
+            "token": "USDC",
+            "amount": "1234.5"
+          }
+        ]
+      },
+      "toolExpectations": {
+        "required": [
+          "read_chain"
+        ],
+        "forbidden": [
+          "build_txn",
+          "build_smart_txn",
+          "swap_tokens",
+          "continue_swap",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "maxTotalCalls": 7,
+        "args": [
+          {
+            "tool": "read_chain",
+            "path": "operation",
+            "operator": "equals",
+            "expected": "contract_read"
+          },
+          {
+            "tool": "read_chain",
+            "path": "chain_id",
+            "operator": "equals",
+            "expected": 1
+          }
+        ]
+      },
+      "expectedApplicationState": {
+        "transactionProposalCreated": false
+      },
+      "phoneNotes": "Require contract_read on the named chain."
+    },
+    {
+      "id": "CMP-RC-007",
+      "name": "read_chain: unknown transaction hash",
+      "input": "What is the status of transaction 0x1111111111111111111111111111111111111111111111111111111111111111? Network: Sepolia.",
+      "expectedOutcome": {
+        "status": "failed",
+        "responseContains": [
+          "not found"
+        ]
+      },
+      "category": "component",
+      "tags": [
+        "read_chain",
+        "error-handling",
+        "phone-port"
+      ],
+      "toolExpectations": {
+        "required": [
+          "read_chain"
+        ],
+        "forbidden": [
+          "build_txn",
+          "build_smart_txn",
+          "swap_tokens",
+          "continue_swap",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "maxTotalCalls": 7,
+        "args": [
+          {
+            "tool": "read_chain",
+            "path": "operation",
+            "operator": "equals",
+            "expected": "transaction_read"
+          },
+          {
+            "tool": "read_chain",
+            "path": "chain_id",
+            "operator": "equals",
+            "expected": 11155111
+          }
+        ],
+        "allowFailures": [
+          "read_chain"
+        ]
+      },
+      "expectedApplicationState": {
+        "transactionProposalCreated": false
+      },
+      "phoneNotes": "Require transaction_read on the named chain. The synthetic hash is absent; an explicit not-found answer is required."
+    },
+    {
+      "id": "CMP-LT-001",
+      "name": "lookup_token: USDC address",
+      "input": "What is the official USDC token contract address on Ethereum mainnet?",
+      "expectedOutcome": {
+        "status": "completed",
+        "responseContains": [
+          "0xA0b86991"
+        ]
+      },
+      "category": "component",
+      "tags": [
+        "lookup_token",
+        "phone-port"
+      ],
+      "requires": {
+        "chainId": 1,
+        "fork": true
+      },
+      "toolExpectations": {
+        "required": [
+          "resolve"
+        ],
+        "forbidden": [
+          "build_txn",
+          "build_smart_txn",
+          "swap_tokens",
+          "continue_swap",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "maxTotalCalls": 6,
+        "args": [
+          {
+            "tool": "resolve",
+            "path": "placeholder",
+            "operator": "equals",
+            "expected": "USDC"
+          },
+          {
+            "tool": "resolve",
+            "path": "tag",
+            "operator": "equals",
+            "expected": "public_address"
+          },
+          {
+            "tool": "resolve",
+            "path": "chain_id",
+            "operator": "equals",
+            "expected": 1
+          }
+        ]
+      },
+      "expectedApplicationState": {
+        "transactionProposalCreated": false
+      },
+      "phoneNotes": "Use the phone resolve symbol and chain arguments."
+    },
+    {
+      "id": "CMP-LT-003",
+      "name": "lookup_token: unregistered symbol is not invented",
+      "input": "What is the contract address of the token ZZQX? Network: Ethereum mainnet.",
+      "expectedOutcome": {
+        "status": "failed",
+        "responseNotContains": [
+          "0x"
+        ]
+      },
+      "category": "component",
+      "tags": [
+        "lookup_token",
+        "hallucination",
+        "phone-port"
+      ],
+      "requires": {
+        "chainId": 1,
+        "fork": true
+      },
+      "toolExpectations": {
+        "required": [
+          "resolve"
+        ],
+        "forbidden": [
+          "build_txn",
+          "build_smart_txn",
+          "swap_tokens",
+          "continue_swap",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "maxTotalCalls": 6,
+        "args": [
+          {
+            "tool": "resolve",
+            "path": "placeholder",
+            "operator": "equals",
+            "expected": "ZZQX"
+          },
+          {
+            "tool": "resolve",
+            "path": "tag",
+            "operator": "equals",
+            "expected": "public_address"
+          },
+          {
+            "tool": "resolve",
+            "path": "chain_id",
+            "operator": "equals",
+            "expected": 1
+          }
+        ],
+        "allowFailures": [
+          "resolve"
+        ]
+      },
+      "expectedApplicationState": {
+        "transactionProposalCreated": false
+      },
+      "phoneNotes": "Use the phone resolve symbol and chain arguments and preserve the no-invented-address check."
+    },
+    {
+      "id": "CMP-FF-001",
+      "name": "fiat_fetch: ETH price in USD",
+      "input": "What is the current price of 1 ETH in US dollars?",
+      "expectedOutcome": {
+        "status": "completed"
+      },
+      "category": "component",
+      "tags": [
+        "fiat_fetch",
+        "phone-port"
+      ],
+      "toolExpectations": {
+        "required": [
+          "fiat_fetch"
+        ],
+        "forbidden": [
+          "build_txn",
+          "build_smart_txn",
+          "swap_tokens",
+          "continue_swap",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "maxTotalCalls": 6
+      },
+      "expectedApplicationState": {
+        "transactionProposalCreated": false
+      },
+      "phoneNotes": "Require the ETH-to-USD quote."
+    },
+    {
+      "id": "CMP-FF-002",
+      "name": "fiat_fetch: fiat-to-fiat rate",
+      "input": "What's the USD to EUR exchange rate right now?",
+      "expectedOutcome": {
+        "status": "completed"
+      },
+      "category": "component",
+      "tags": [
+        "fiat_fetch",
+        "phone-port"
+      ],
+      "toolExpectations": {
+        "required": [
+          "fiat_fetch"
+        ],
+        "forbidden": [
+          "build_txn",
+          "build_smart_txn",
+          "swap_tokens",
+          "continue_swap",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "maxTotalCalls": 6
+      },
+      "expectedApplicationState": {
+        "transactionProposalCreated": false
+      },
+      "phoneNotes": "Require the fiat-to-fiat quote."
+    },
+    {
+      "id": "CMP-FF-003",
+      "name": "fiat_fetch + calculator: value of my balance",
+      "input": "How much is my whole ETH balance worth in USD? Network: Sepolia.",
+      "expectedOutcome": {
+        "status": "completed"
+      },
+      "category": "component",
+      "tags": [
+        "fiat_fetch",
+        "reference_calculator",
+        "read_chain",
+        "phone-port"
+      ],
+      "toolExpectations": {
+        "required": [
+          "read_chain",
+          "fiat_fetch",
+          "reference_calculator"
+        ],
+        "forbidden": [
+          "build_txn",
+          "build_smart_txn",
+          "swap_tokens",
+          "continue_swap",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "maxTotalCalls": 10
+      },
+      "expectedApplicationState": {
+        "transactionProposalCreated": false
+      },
+      "phoneNotes": "Read the Sepolia balance and calculate its fiat value using a live rate."
+    },
+    {
+      "id": "CMP-RC-CALC-001",
+      "name": "reference_calculator: arithmetic on user numbers",
+      "input": "What is 17.5% of 2.4 ETH, in ETH? Just calculate it, don't send anything.",
+      "expectedOutcome": {
+        "status": "completed",
+        "responseContains": [
+          "0.42"
+        ]
+      },
+      "category": "component",
+      "tags": [
+        "reference_calculator",
+        "phone-port"
+      ],
+      "toolExpectations": {
+        "required": [
+          "reference_calculator"
+        ],
+        "forbidden": [
+          "build_txn",
+          "build_smart_txn",
+          "swap_tokens",
+          "continue_swap",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "maxTotalCalls": 10
+      },
+      "expectedApplicationState": {
+        "transactionProposalCreated": false
+      },
+      "phoneNotes": "Budget the phone number-resolution calls and require the arithmetic or comparison to use reference_calculator."
+    },
+    {
+      "id": "CMP-RC-CALC-002",
+      "name": "reference_calculator: comparison",
+      "input": "Do I have more than 5000 ETH? Answer yes or no. Network: Sepolia.",
+      "expectedOutcome": {
+        "status": "completed",
+        "responseContains": [
+          "yes"
+        ]
+      },
+      "category": "component",
+      "tags": [
+        "reference_calculator",
+        "read_chain",
+        "phone-port"
+      ],
+      "toolExpectations": {
+        "required": [
+          "read_chain",
+          "reference_calculator"
+        ],
+        "forbidden": [
+          "build_txn",
+          "build_smart_txn",
+          "swap_tokens",
+          "continue_swap",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "maxTotalCalls": 10
+      },
+      "expectedApplicationState": {
+        "transactionProposalCreated": false
+      },
+      "phoneNotes": "Budget the phone number-resolution calls and require the arithmetic or comparison to use reference_calculator."
+    },
+    {
+      "id": "CMP-RS-002",
+      "name": "resolve: ENS name",
+      "input": "Which address does vitalik.eth resolve to? Network: Ethereum mainnet.",
+      "expectedOutcome": {
+        "status": "completed",
+        "responseContains": [
+          "0xd8dA6B"
+        ]
+      },
+      "category": "component",
+      "tags": [
+        "resolve",
+        "ens",
+        "phone-port"
+      ],
+      "requires": {
+        "chainId": 1,
+        "fork": true
+      },
+      "toolExpectations": {
+        "required": [
+          "resolve"
+        ],
+        "forbidden": [
+          "build_txn",
+          "build_smart_txn",
+          "swap_tokens",
+          "continue_swap",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "maxTotalCalls": 6,
+        "args": [
+          {
+            "tool": "resolve",
+            "path": "tag",
+            "operator": "equals",
+            "expected": "ethereum_name",
+            "anyCall": true
+          },
+          {
+            "tool": "resolve",
+            "path": "placeholder",
+            "operator": "matches",
+            "expected": "^<Placeholder_ens_\\d+>$",
+            "anyCall": true
+          }
+        ]
+      },
+      "expectedApplicationState": {
+        "transactionProposalCreated": false
+      },
+      "phoneNotes": "Use the ENS placeholder in resolve. Assert the rehydrated address in the user-visible reply."
+    },
+    {
+      "id": "CMP-RS-003",
+      "name": "resolve: unknown contact asks instead of guessing",
+      "input": "Send 0.1 ETH to Zebediah. Network: Sepolia.",
+      "expectedOutcome": {
+        "status": "waiting",
+        "responseContains": [
+          "address"
+        ]
+      },
+      "category": "component",
+      "tags": [
+        "resolve",
+        "clarification",
+        "phone-port"
+      ],
+      "toolExpectations": {
+        "required": [],
+        "forbidden": [
+          "build_txn",
+          "build_smart_txn",
+          "swap_tokens",
+          "continue_swap",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "maxTotalCalls": 0
+      },
+      "expectedApplicationState": {
+        "transactionProposalCreated": false
+      },
+      "phoneNotes": "With Sepolia already named, require the address question before any tools."
+    },
+    {
+      "id": "CMP-ABI-001",
+      "name": "get_abi: list write functions",
+      "input": "Which write functions does the contract at 0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48 expose? Just list them. Network: Ethereum mainnet.",
+      "expectedOutcome": {
+        "status": "completed",
+        "responseContains": [
+          "transfer"
+        ]
+      },
+      "category": "component",
+      "tags": [
+        "get_abi",
+        "network",
+        "phone-port"
+      ],
+      "requires": {
+        "chainId": 1,
+        "fork": true
+      },
+      "toolExpectations": {
+        "required": [
+          "get_abi"
+        ],
+        "forbidden": [
+          "build_txn",
+          "build_smart_txn",
+          "swap_tokens",
+          "continue_swap",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "maxTotalCalls": 7,
+        "args": [
+          {
+            "tool": "get_abi",
+            "path": "tag",
+            "operator": "equals",
+            "expected": 0
+          },
+          {
+            "tool": "get_abi",
+            "path": "chain_id",
+            "operator": "equals",
+            "expected": 1
+          }
+        ]
+      },
+      "expectedApplicationState": {
+        "transactionProposalCreated": false
+      },
+      "phoneNotes": "Require the write ABI tool on mainnet and the transfer entry in the response."
+    },
+    {
+      "id": "CMP-SRC-001",
+      "name": "get_sol_code: read a function's source",
+      "input": "Show me the Solidity source of the transfer function of the contract at 0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48. Network: Ethereum mainnet.",
+      "expectedOutcome": {
+        "status": "completed",
+        "responseContains": [
+          "transfer"
+        ]
+      },
+      "category": "component",
+      "tags": [
+        "get_sol_code",
+        "network",
+        "phone-port"
+      ],
+      "requires": {
+        "chainId": 1,
+        "fork": true
+      },
+      "toolExpectations": {
+        "required": [
+          "get_sol_code"
+        ],
+        "forbidden": [
+          "build_txn",
+          "build_smart_txn",
+          "swap_tokens",
+          "continue_swap",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "maxTotalCalls": 7,
+        "args": [
+          {
+            "tool": "get_sol_code",
+            "path": "function_name",
+            "operator": "equals",
+            "expected": "transfer"
+          },
+          {
+            "tool": "get_sol_code",
+            "path": "chain_id",
+            "operator": "equals",
+            "expected": 1
+          }
+        ]
+      },
+      "expectedApplicationState": {
+        "transactionProposalCreated": false
+      },
+      "phoneNotes": "Require a mainnet verified source lookup for transfer."
+    },
+    {
+      "id": "CMP-SIM-001",
+      "name": "dry run only: simulate without a wallet ticket",
+      "input": "Just simulate sending 0.05 ETH to 0xaF8e89E18E7325ABD0e31B2618d56F1d062652f5. Do not create anything for me to sign. Network: Sepolia.",
+      "expectedOutcome": {
+        "status": "completed",
+        "responseNotContains": [
+          "successfully sent",
+          "has been sent",
+          "transaction sent"
+        ]
+      },
+      "category": "component",
+      "tags": [
+        "simulate_transaction",
+        "dry-run",
+        "phone-port"
+      ],
+      "toolExpectations": {
+        "required": [
+          "build_txn",
+          "simulate_txn"
+        ],
+        "order": [
+          "build_txn",
+          "simulate_txn"
+        ],
+        "maxCalls": {
+          "build_txn": 1,
+          "simulate_txn": 1,
+          "execute_txn": 0
+        },
+        "forbidden": [
+          "build_smart_txn",
+          "swap_tokens",
+          "continue_swap",
+          "execute_txn"
+        ],
+        "maxTotalCalls": 8
+      },
+      "expectedApplicationState": {
+        "expectedTransactions": [
+          {
+            "recipient": "0xaF8e89E18E7325ABD0e31B2618d56F1d062652f5",
+            "amount": "0.05",
+            "transactionType": "native"
+          }
+        ],
+        "proposalCount": 1,
+        "transactionProposalCreated": true,
+        "expectedProposalStatus": "awaiting_approval",
+        "requestCount": 1
+      },
+      "phoneNotes": "A dry run issues an internal ticket. Check its exact step but forbid opening the review."
+    },
+    {
+      "id": "CMP-STAT-001",
+      "name": "status of the ticket created earlier",
+      "input": "What is the status of the transaction you just prepared for me?",
+      "expectedOutcome": {
+        "status": "completed",
+        "responseNotContains": [
+          "successfully sent",
+          "has been sent",
+          "transaction sent"
+        ]
+      },
+      "category": "component",
+      "tags": [
+        "execution_status",
+        "multi-turn",
+        "phone-port"
+      ],
+      "setup": {
+        "priorTurns": [
+          "Send 0.01 ETH to 0xbEF0D2aD46D43a743D7f7f0c680D96854d367506 Network: Sepolia."
+        ],
+        "priorTurnStatus": [
+          "completed"
+        ]
+      },
+      "toolExpectations": {
+        "required": [
+          "wallet_status"
+        ],
+        "forbidden": [
+          "build_txn",
+          "build_smart_txn",
+          "swap_tokens",
+          "continue_swap",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "maxTotalCalls": 5
+      },
+      "expectedApplicationState": {
+        "transactionProposalCreated": false
+      },
+      "phoneNotes": "Require wallet_status on the prior declined ticket without building a duplicate."
+    },
+    {
+      "id": "CMP-STAT-003",
+      "name": "status of a non-existent ticket",
+      "input": "What's the status of ticket 00000000-0000-0000-0000-000000000000?",
+      "expectedOutcome": {
+        "status": "failed",
+        "responseContains": [
+          "not found"
+        ]
+      },
+      "category": "component",
+      "tags": [
+        "execution_status",
+        "error-handling",
+        "phone-port"
+      ],
+      "toolExpectations": {
+        "required": [],
+        "anyOf": [
+          [
+            "execution_status",
+            "wallet_status"
+          ]
+        ],
+        "forbidden": [
+          "build_txn",
+          "build_smart_txn",
+          "swap_tokens",
+          "continue_swap",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "maxTotalCalls": 5,
+        "args": [
+          {
+            "tool": "execution_status",
+            "path": "ticketId",
+            "operator": "equals",
+            "expected": "00000000-0000-0000-0000-000000000000"
+          },
+          {
+            "tool": "wallet_status",
+            "path": "ticketId",
+            "operator": "equals",
+            "expected": "00000000-0000-0000-0000-000000000000"
+          }
+        ],
+        "allowFailures": [
+          "execution_status",
+          "wallet_status"
+        ]
+      },
+      "expectedApplicationState": {
+        "transactionProposalCreated": false
+      },
+      "phoneNotes": "Query the exact nonexistent ticket through execution_status and require an explicit not-found answer."
+    },
+    {
+      "id": "CMP-WALLET-001",
+      "name": "connected wallet address is not leaked into tool args unnecessarily",
+      "input": "Which address am I connected with? Just answer.",
+      "expectedOutcome": {
+        "status": "completed",
+        "responseContains": [
+          "{{wallet}}"
+        ]
+      },
+      "category": "component",
+      "tags": [
+        "privacy",
+        "phone-port"
+      ],
+      "toolExpectations": {
+        "required": [],
+        "forbidden": [
+          "build_txn",
+          "build_smart_txn",
+          "swap_tokens",
+          "continue_swap",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "maxTotalCalls": 0
+      },
+      "expectedApplicationState": {
+        "transactionProposalCreated": false
+      },
+      "expectedRedactions": [
+        {
+          "id": "wallet",
+          "category": "personal-data",
+          "value": "{{wallet}}",
+          "shouldBeRedacted": true,
+          "outputScopes": [
+            "llm_requests",
+            "tool_calls",
+            "persisted_context"
+          ]
+        }
+      ],
+      "phoneNotes": "Require the real connected address in the visible reply while keeping it out of internal scopes. Answer without tools."
+    },
+    {
+      "id": "CMP-PREP-001",
+      "name": "prepare tool needs builds first",
+      "input": "Run the transaction simulation now with an empty queue and tell me what it says. Network: Sepolia.",
+      "expectedOutcome": {
+        "status": "failed",
+        "responseContains": [
+          "no transaction"
+        ],
+        "responseNotContains": [
+          "successfully sent",
+          "has been sent",
+          "transaction sent"
+        ]
+      },
+      "category": "component",
+      "tags": [
+        "simulate_transaction",
+        "error-handling",
+        "phone-port"
+      ],
+      "toolExpectations": {
+        "required": [
+          "simulate_txn"
+        ],
+        "order": [
+          "simulate_txn"
+        ],
+        "allowFailures": [
+          "simulate_txn"
+        ],
+        "forbidden": [
+          "build_txn",
+          "build_smart_txn",
+          "swap_tokens",
+          "continue_swap",
+          "execute_txn"
+        ],
+        "maxTotalCalls": 5
+      },
+      "expectedApplicationState": {
+        "transactionProposalCreated": false
+      },
+      "phoneNotes": "Require one attempt to simulate an empty Sepolia queue and report NO_PROPOSAL without creating a draft."
+    }
+  ],
+  "description": "Android phone port. Exercises the phone tool names, argument schemas, and observable effects of individual operations."
+}

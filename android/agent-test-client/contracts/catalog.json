@@ -1,0 +1,149 @@
+{
+  "erc20": {
+    "label": "ERC-20",
+    "fields": {
+      "name": "string",
+      "symbol": "string",
+      "premint": "string",
+      "mintable": "boolean",
+      "burnable": "boolean",
+      "pausable": "boolean",
+      "permit": "boolean",
+      "votes": "boolean",
+      "flashmint": "boolean",
+      "access": [
+        "ownable",
+        "roles"
+      ],
+      "upgradeable": [
+        "none",
+        "transparent",
+        "uups"
+      ]
+    },
+    "required": [
+      "name",
+      "symbol"
+    ]
+  },
+  "erc721": {
+    "label": "ERC-721",
+    "fields": {
+      "name": "string",
+      "symbol": "string",
+      "baseUri": "string",
+      "mintable": "boolean",
+      "burnable": "boolean",
+      "pausable": "boolean",
+      "enumerable": "boolean",
+      "uriStorage": "boolean",
+      "votes": "boolean",
+      "access": [
+        "ownable",
+        "roles"
+      ],
+      "upgradeable": [
+        "none",
+        "transparent",
+        "uups"
+      ]
+    },
+    "required": [
+      "name",
+      "symbol"
+    ]
+  },
+  "erc1155": {
+    "label": "ERC-1155",
+    "fields": {
+      "name": "string",
+      "uri": "string",
+      "mintable": "boolean",
+      "burnable": "boolean",
+      "pausable": "boolean",
+      "supply": "boolean",
+      "access": [
+        "ownable",
+        "roles"
+      ],
+      "upgradeable": [
+        "none",
+        "transparent",
+        "uups"
+      ]
+    },
+    "required": [
+      "name"
+    ]
+  },
+  "governor": {
+    "label": "DAO Governor",
+    "fields": {
+      "name": "string",
+      "delay": "string",
+      "period": "string",
+      "proposalThreshold": "string",
+      "quorumPercent": "number",
+      "timelock": [
+        "none",
+        "openzeppelin"
+      ],
+      "votes": [
+        "erc20votes",
+        "erc721votes"
+      ],
+      "upgradeable": [
+        "none",
+        "transparent",
+        "uups"
+      ],
+      "clockMode": [
+        "blocknumber",
+        "timestamp"
+      ],
+      "settings": "boolean",
+      "storage": "boolean"
+    },
+    "required": [
+      "name",
+      "votes",
+      "delay",
+      "period",
+      "quorumPercent",
+      "timelock"
+    ]
+  },
+  "custom": {
+    "label": "Generic OpenZeppelin",
+    "fields": {
+      "name": "string",
+      "pausable": "boolean",
+      "access": [
+        "ownable",
+        "roles"
+      ],
+      "upgradeable": [
+        "none",
+        "transparent",
+        "uups"
+      ]
+    },
+    "required": [
+      "name"
+    ]
+  },
+  "proxy": {
+    "label": "Proxy for existing implementation",
+    "fields": {
+      "name": "string",
+      "proxyType": [
+        "transparent",
+        "uups"
+      ]
+    },
+    "required": [
+      "name",
+      "proxyType"
+    ]
+  }
+}

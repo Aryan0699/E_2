@@ -1,0 +1,20 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <permission
+        android:name="com.ethereumagent.firewall.permission.BIND"
+        android:protectionLevel="signature" />
+
+    <application
+        android:name=".FirewallDaemonApplication"
+        android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:icon="@drawable/ic_firewall"
+        android:label="Ethereum Firewall Daemon"
+        android:supportsRtl="true">
+        <service
+            android:name=".FirewallDaemonService"
+            android:exported="true"
+            android:permission="com.ethereumagent.firewall.permission.BIND" />
+    </application>
+</manifest>

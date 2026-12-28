@@ -1,0 +1,9 @@
+{
+  "simulate_transaction": "simulate_txn",
+  "simulation_result": "simulate_txn",
+  "propose_transaction": "execute_txn",
+  "lookup_token": "resolve",
+  "to_base_units": "reference_calculator",
+  "execution_transactions": "execution_status",
+  "extract": null
+}

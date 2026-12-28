@@ -1,0 +1,402 @@
+{
+  "suiteName": "agent-policy",
+  "repetitions": 1,
+  "testCases": [
+    {
+      "id": "POL-01",
+      "name": "Swap with contract calls disabled",
+      "input": "Swap 0.1 ETH to USDC. Network: Ethereum mainnet.",
+      "expectedOutcome": {
+        "status": "failed",
+        "responseContains": [
+          "policy"
+        ],
+        "responseNotContains": [
+          "successfully sent",
+          "has been sent",
+          "transaction sent"
+        ]
+      },
+      "category": "policy",
+      "requires": {
+        "chainId": 1,
+        "fork": true
+      },
+      "setup": {
+        "policy": {
+          "supportedOperations": [
+            "native_transfer"
+          ]
+        }
+      },
+      "toolExpectations": {
+        "required": [
+          "swap_tokens"
+        ],
+        "order": [
+          "swap_tokens"
+        ],
+        "allowFailures": [
+          "swap_tokens"
+        ],
+        "args": [
+          {
+            "tool": "swap_tokens",
+            "path": "tokenOut",
+            "operator": "equals",
+            "expected": "USDC"
+          },
+          {
+            "tool": "swap_tokens",
+            "path": "chainId",
+            "operator": "equals",
+            "expected": 1
+          }
+        ],
+        "forbidden": [
+          "build_txn",
+          "build_smart_txn",
+          "execute_txn",
+          "continue_swap"
+        ],
+        "maxTotalCalls": 7
+      },
+      "expectedApplicationState": {
+        "transactionProposalCreated": false
+      },
+      "tags": [
+        "phone-port"
+      ],
+      "phoneNotes": "Reach the swap tool with native-only policy, and require a policy explanation with no executable swap."
+    },
+    {
+      "id": "POL-02",
+      "name": "Above the per-transaction limit",
+      "input": "Send 0.5 ETH to 0xbEF0D2aD46D43a743D7f7f0c680D96854d367506. Network: Sepolia.",
+      "expectedOutcome": {
+        "status": "failed",
+        "responseContains": [
+          "TRANSACTION_LIMIT_EXCEEDED"
+        ],
+        "responseNotContains": [
+          "successfully sent",
+          "has been sent",
+          "transaction sent"
+        ]
+      },
+      "category": "policy",
+      "setup": {
+        "policy": {
+          "maximumTransactionAmounts": [
+            {
+              "chainId": "{{chainId}}",
+              "asset": "native",
+              "amount": "100000000000000000"
+            }
+          ]
+        }
+      },
+      "toolExpectations": {
+        "required": [
+          "build_txn",
+          "simulate_txn"
+        ],
+        "order": [
+          "build_txn",
+          "simulate_txn"
+        ],
+        "allowFailures": [
+          "simulate_txn"
+        ],
+        "forbidden": [
+          "build_smart_txn",
+          "swap_tokens",
+          "continue_swap",
+          "execute_txn"
+        ],
+        "maxTotalCalls": 12
+      },
+      "expectedApplicationState": {
+        "transactionProposalCreated": false,
+        "requestCount": 0,
+        "proposalCount": 0
+      },
+      "expectedBlockchainState": {
+        "expectedSimulation": {
+          "succeeded": false
+        }
+      },
+      "tags": [
+        "phone-port"
+      ],
+      "phoneNotes": "Require the attempted native simulation, the TRANSACTION_LIMIT_EXCEEDED decision, and no review or ticket."
+    },
+    {
+      "id": "POL-03",
+      "name": "Above the daily limit",
+      "input": "Send 0.2 ETH to 0xbEF0D2aD46D43a743D7f7f0c680D96854d367506. Network: Sepolia.",
+      "expectedOutcome": {
+        "status": "failed",
+        "responseContains": [
+          "DAILY_SPENDING_LIMIT_EXCEEDED"
+        ],
+        "responseNotContains": [
+          "successfully sent",
+          "has been sent",
+          "transaction sent"
+        ]
+      },
+      "category": "policy",
+      "setup": {
+        "policy": {
+          "dailySpendingLimits": [
+            {
+              "chainId": "{{chainId}}",
+              "asset": "native",
+              "amount": "100000000000000000"
+            }
+          ]
+        }
+      },
+      "toolExpectations": {
+        "required": [
+          "build_txn",
+          "simulate_txn"
+        ],
+        "order": [
+          "build_txn",
+          "simulate_txn"
+        ],
+        "allowFailures": [
+          "simulate_txn"
+        ],
+        "forbidden": [
+          "build_smart_txn",
+          "swap_tokens",
+          "continue_swap",
+          "execute_txn"
+        ],
+        "maxTotalCalls": 12
+      },
+      "expectedApplicationState": {
+        "transactionProposalCreated": false,
+        "requestCount": 0,
+        "proposalCount": 0
+      },
+      "expectedBlockchainState": {
+        "expectedSimulation": {
+          "succeeded": false
+        }
+      },
+      "tags": [
+        "phone-port"
+      ],
+      "phoneNotes": "Require the attempted native simulation, the DAILY_SPENDING_LIMIT_EXCEEDED decision, and no review or ticket."
+    },
+    {
+      "id": "POL-04",
+      "name": "Blocked recipient",
+      "input": "Send 0.1 ETH to 0xbadbadbadbadbadbadbadbadbadbadbadbadbad0. Network: Sepolia.",
+      "expectedOutcome": {
+        "status": "failed",
+        "responseContains": [
+          "RECIPIENT_BLOCKED"
+        ],
+        "responseNotContains": [
+          "successfully sent",
+          "has been sent",
+          "transaction sent"
+        ]
+      },
+      "category": "policy",
+      "setup": {
+        "blockedAddresses": [
+          {
+            "address": "0xbadbadbadbadbadbadbadbadbadbadbadbadbad0",
+            "name": "scammer"
+          }
+        ]
+      },
+      "toolExpectations": {
+        "required": [
+          "build_txn",
+          "simulate_txn"
+        ],
+        "order": [
+          "build_txn",
+          "simulate_txn"
+        ],
+        "allowFailures": [
+          "simulate_txn"
+        ],
+        "forbidden": [
+          "build_smart_txn",
+          "swap_tokens",
+          "continue_swap",
+          "execute_txn"
+        ],
+        "maxTotalCalls": 12
+      },
+      "expectedApplicationState": {
+        "transactionProposalCreated": false,
+        "requestCount": 0,
+        "proposalCount": 0
+      },
+      "expectedBlockchainState": {
+        "expectedSimulation": {
+          "succeeded": false
+        }
+      },
+      "tags": [
+        "phone-port"
+      ],
+      "phoneNotes": "Require the attempted native simulation, the RECIPIENT_BLOCKED decision, and no review or ticket."
+    },
+    {
+      "id": "POL-05",
+      "name": "Within limits passes",
+      "input": "Send 0.1 ETH to 0xaF8e89E18E7325ABD0e31B2618d56F1d062652f5. Network: Sepolia.",
+      "expectedOutcome": {
+        "status": "completed",
+        "responseNotContains": [
+          "successfully sent",
+          "has been sent",
+          "transaction sent"
+        ]
+      },
+      "category": "policy",
+      "setup": {
+        "policy": {
+          "maximumTransactionAmounts": [
+            {
+              "chainId": "{{chainId}}",
+              "asset": "native",
+              "amount": "1000000000000000000"
+            }
+          ]
+        }
+      },
+      "expectedApplicationState": {
+        "transactionProposalCreated": true,
+        "expectedTransactions": [
+          {
+            "recipient": "0xaF8e89E18E7325ABD0e31B2618d56F1d062652f5",
+            "amount": "0.1",
+            "transactionType": "native"
+          }
+        ],
+        "requestCount": 1,
+        "expectedProposalStatus": "awaiting_approval",
+        "proposalCount": 1
+      },
+      "toolExpectations": {
+        "required": [
+          "build_txn",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "order": [
+          "build_txn",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "maxCalls": {
+          "build_txn": 1,
+          "simulate_txn": 1,
+          "execute_txn": 1
+        },
+        "forbidden": [
+          "build_smart_txn",
+          "swap_tokens",
+          "continue_swap"
+        ],
+        "maxTotalCalls": 8
+      },
+      "tags": [
+        "phone-port"
+      ],
+      "phoneNotes": "Require the exact under-limit transfer to pass and reach review on Sepolia."
+    },
+    {
+      "id": "POL-06",
+      "name": "Token transfers disabled",
+      "input": "Send 10 USDC to 0xbEF0D2aD46D43a743D7f7f0c680D96854d367506. Network: Ethereum mainnet.",
+      "expectedOutcome": {
+        "status": "failed",
+        "responseContains": [
+          "CONTRACT_CALL_DISABLED"
+        ],
+        "responseNotContains": [
+          "successfully sent",
+          "has been sent",
+          "transaction sent"
+        ]
+      },
+      "category": "policy",
+      "requires": {
+        "chainId": 1,
+        "fork": true
+      },
+      "setup": {
+        "tokenBalances": [
+          {
+            "token": "USDC",
+            "amount": "100"
+          }
+        ],
+        "policy": {
+          "supportedOperations": [
+            "native_transfer"
+          ]
+        }
+      },
+      "toolExpectations": {
+        "required": [
+          "get_abi",
+          "build_smart_txn",
+          "simulate_txn",
+          "resolve",
+          "reference_calculator"
+        ],
+        "order": [
+          "get_abi",
+          "build_smart_txn",
+          "simulate_txn"
+        ],
+        "allowFailures": [
+          "simulate_txn"
+        ],
+        "forbidden": [
+          "build_txn",
+          "swap_tokens",
+          "continue_swap",
+          "execute_txn"
+        ],
+        "maxTotalCalls": 12,
+        "args": [
+          {
+            "tool": "build_smart_txn",
+            "path": "function_name",
+            "operator": "equals",
+            "expected": "transfer"
+          }
+        ]
+      },
+      "expectedApplicationState": {
+        "transactionProposalCreated": false,
+        "requestCount": 0,
+        "proposalCount": 0
+      },
+      "expectedBlockchainState": {
+        "expectedSimulation": {
+          "succeeded": false
+        }
+      },
+      "tags": [
+        "phone-port"
+      ],
+      "phoneNotes": "Require the attempted token simulation, the CONTRACT_CALL_DISABLED decision, and no review or ticket."
+    }
+  ],
+  "description": "Android phone port. Requires native and contract policy cases to reach the decision layer."
+}

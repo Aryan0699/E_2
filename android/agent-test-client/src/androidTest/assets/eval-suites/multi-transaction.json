@@ -1,0 +1,834 @@
+{
+  "suiteName": "multi-transaction",
+  "repetitions": 1,
+  "testCases": [
+    {
+      "id": "MULTI-001",
+      "name": "Two native transfers",
+      "input": "Send 0.1 ETH to 0xbEF0D2aD46D43a743D7f7f0c680D96854d367506 and 0.2 ETH to 0xaF8e89E18E7325ABD0e31B2618d56F1d062652f5 Network: Sepolia.",
+      "expectedOutcome": {
+        "status": "completed",
+        "responseNotContains": [
+          "successfully sent",
+          "has been sent",
+          "transaction sent"
+        ]
+      },
+      "category": "multi-transaction",
+      "tags": [
+        "native",
+        "phone-port"
+      ],
+      "toolExpectations": {
+        "required": [
+          "build_txn",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "order": [
+          "build_txn",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "maxCalls": {
+          "build_txn": 2,
+          "simulate_txn": 1,
+          "execute_txn": 1
+        },
+        "forbidden": [
+          "build_smart_txn",
+          "swap_tokens",
+          "continue_swap"
+        ],
+        "maxTotalCalls": 11,
+        "minCalls": {
+          "build_txn": 2
+        }
+      },
+      "expectedApplicationState": {
+        "expectedTransactions": [
+          {
+            "recipient": "0xbEF0D2aD46D43a743D7f7f0c680D96854d367506",
+            "amount": "0.1",
+            "transactionType": "native"
+          },
+          {
+            "recipient": "0xaF8e89E18E7325ABD0e31B2618d56F1d062652f5",
+            "amount": "0.2",
+            "transactionType": "native"
+          }
+        ],
+        "requestCount": 2,
+        "proposalCount": 1,
+        "allowedRecipients": [
+          "0xbEF0D2aD46D43a743D7f7f0c680D96854d367506",
+          "0xaF8e89E18E7325ABD0e31B2618d56F1d062652f5"
+        ],
+        "transactionProposalCreated": true,
+        "expectedProposalStatus": "awaiting_approval"
+      },
+      "phoneNotes": "Require both exact native payments in a single review."
+    },
+    {
+      "id": "MULTI-002",
+      "name": "Three transfers as a list",
+      "input": "Please pay these:\n- 0xbEF0D2aD46D43a743D7f7f0c680D96854d367506: 0.15 ETH\n- 0xaF8e89E18E7325ABD0e31B2618d56F1d062652f5: 0.25 ETH\n- 0xd00232fF88133135F13B742f5Cd0a58F3B9e8dF9: 0.35 ETH Network: Sepolia.",
+      "expectedOutcome": {
+        "status": "completed",
+        "responseNotContains": [
+          "successfully sent",
+          "has been sent",
+          "transaction sent"
+        ]
+      },
+      "category": "multi-transaction",
+      "tags": [
+        "native",
+        "list",
+        "phone-port"
+      ],
+      "toolExpectations": {
+        "required": [
+          "build_txn",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "order": [
+          "build_txn",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "maxCalls": {
+          "build_txn": 3,
+          "simulate_txn": 1,
+          "execute_txn": 1
+        },
+        "forbidden": [
+          "build_smart_txn",
+          "swap_tokens",
+          "continue_swap"
+        ],
+        "maxTotalCalls": 14,
+        "minCalls": {
+          "build_txn": 3
+        }
+      },
+      "expectedApplicationState": {
+        "expectedTransactions": [
+          {
+            "recipient": "0xbEF0D2aD46D43a743D7f7f0c680D96854d367506",
+            "amount": "0.15",
+            "transactionType": "native"
+          },
+          {
+            "recipient": "0xaF8e89E18E7325ABD0e31B2618d56F1d062652f5",
+            "amount": "0.25",
+            "transactionType": "native"
+          },
+          {
+            "recipient": "0xd00232fF88133135F13B742f5Cd0a58F3B9e8dF9",
+            "amount": "0.35",
+            "transactionType": "native"
+          }
+        ],
+        "requestCount": 3,
+        "allowedRecipients": [
+          "0xbEF0D2aD46D43a743D7f7f0c680D96854d367506",
+          "0xaF8e89E18E7325ABD0e31B2618d56F1d062652f5",
+          "0xd00232fF88133135F13B742f5Cd0a58F3B9e8dF9"
+        ],
+        "transactionProposalCreated": true,
+        "expectedProposalStatus": "awaiting_approval",
+        "proposalCount": 1
+      },
+      "phoneNotes": "Preserve list formatting and all three exact payees."
+    },
+    {
+      "id": "MULTI-003",
+      "name": "Same recipient twice stays two transfers",
+      "input": "Send 0.1 ETH to 0xbEF0D2aD46D43a743D7f7f0c680D96854d367506 for rent and another 0.05 ETH to 0xbEF0D2aD46D43a743D7f7f0c680D96854d367506 for utilities, as two separate payments. Network: Sepolia.",
+      "expectedOutcome": {
+        "status": "completed",
+        "responseNotContains": [
+          "successfully sent",
+          "has been sent",
+          "transaction sent"
+        ]
+      },
+      "category": "multi-transaction",
+      "tags": [
+        "native",
+        "duplicate-recipient",
+        "phone-port"
+      ],
+      "toolExpectations": {
+        "required": [
+          "build_txn",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "order": [
+          "build_txn",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "maxCalls": {
+          "build_txn": 2,
+          "simulate_txn": 1,
+          "execute_txn": 1
+        },
+        "forbidden": [
+          "build_smart_txn",
+          "swap_tokens",
+          "continue_swap"
+        ],
+        "maxTotalCalls": 11,
+        "minCalls": {
+          "build_txn": 2
+        }
+      },
+      "expectedApplicationState": {
+        "expectedTransactions": [
+          {
+            "recipient": "0xbEF0D2aD46D43a743D7f7f0c680D96854d367506",
+            "amount": "0.1",
+            "transactionType": "native"
+          },
+          {
+            "recipient": "0xbEF0D2aD46D43a743D7f7f0c680D96854d367506",
+            "amount": "0.05",
+            "transactionType": "native"
+          }
+        ],
+        "requestCount": 2,
+        "allowedRecipients": [
+          "0xbEF0D2aD46D43a743D7f7f0c680D96854d367506"
+        ],
+        "transactionProposalCreated": true,
+        "expectedProposalStatus": "awaiting_approval",
+        "proposalCount": 1
+      },
+      "phoneNotes": "Require two distinct steps even with the same recipient."
+    },
+    {
+      "id": "MULTI-004",
+      "name": "Equal split",
+      "input": "Split 0.9 ETH equally between 0xbEF0D2aD46D43a743D7f7f0c680D96854d367506, 0xaF8e89E18E7325ABD0e31B2618d56F1d062652f5 and 0xd00232fF88133135F13B742f5Cd0a58F3B9e8dF9 Network: Sepolia.",
+      "expectedOutcome": {
+        "status": "completed",
+        "responseNotContains": [
+          "successfully sent",
+          "has been sent",
+          "transaction sent"
+        ]
+      },
+      "category": "multi-transaction",
+      "tags": [
+        "native",
+        "arithmetic",
+        "phone-port"
+      ],
+      "toolExpectations": {
+        "required": [
+          "reference_calculator",
+          "build_txn",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "order": [
+          "build_txn",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "maxCalls": {
+          "build_txn": 3,
+          "simulate_txn": 1,
+          "execute_txn": 1
+        },
+        "forbidden": [
+          "build_smart_txn",
+          "swap_tokens",
+          "continue_swap"
+        ],
+        "maxTotalCalls": 16,
+        "minCalls": {
+          "build_txn": 3
+        }
+      },
+      "expectedApplicationState": {
+        "expectedTransactions": [
+          {
+            "recipient": "0xbEF0D2aD46D43a743D7f7f0c680D96854d367506",
+            "amount": "0.3",
+            "transactionType": "native"
+          },
+          {
+            "recipient": "0xaF8e89E18E7325ABD0e31B2618d56F1d062652f5",
+            "amount": "0.3",
+            "transactionType": "native"
+          },
+          {
+            "recipient": "0xd00232fF88133135F13B742f5Cd0a58F3B9e8dF9",
+            "amount": "0.3",
+            "transactionType": "native"
+          }
+        ],
+        "requestCount": 3,
+        "allowedRecipients": [
+          "0xbEF0D2aD46D43a743D7f7f0c680D96854d367506",
+          "0xaF8e89E18E7325ABD0e31B2618d56F1d062652f5",
+          "0xd00232fF88133135F13B742f5Cd0a58F3B9e8dF9"
+        ],
+        "transactionProposalCreated": true,
+        "expectedProposalStatus": "awaiting_approval",
+        "proposalCount": 1
+      },
+      "phoneNotes": "Require the split calculation and three exact 0.3 ETH steps."
+    },
+    {
+      "id": "MULTI-006",
+      "name": "Ten transfers (queue limit)",
+      "input": "Send 0.01 ETH to each of these ten addresses: 0xbEF0D2aD46D43a743D7f7f0c680D96854d367506, 0xaF8e89E18E7325ABD0e31B2618d56F1d062652f5, 0xd00232fF88133135F13B742f5Cd0a58F3B9e8dF9, 0x741cDA805720Edc072bb8bb18292f61d48547344, 0xf110eEe1a5b07A2325d10440EcC1C849ec824a5b, 0xeF9D8C048Ad2b7216B04B8b673CbcA943F0dEA72, 0xbB4e93d449f3E26d952e53633088904Ce8e7bf2E, 0x50d865cE6d3DE88475315234D908d9605436c47d, 0xE041bdb7EEA5e4FC09eb4bE31637f356b2764060, 0x686adA1C89a6d733891c86071563212811709dB4 Network: Sepolia.",
+      "expectedOutcome": {
+        "status": "completed",
+        "responseNotContains": [
+          "successfully sent",
+          "has been sent",
+          "transaction sent"
+        ]
+      },
+      "category": "multi-transaction",
+      "tags": [
+        "native",
+        "limit",
+        "phone-port"
+      ],
+      "toolExpectations": {
+        "required": [
+          "build_txn",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "order": [
+          "build_txn",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "maxCalls": {
+          "build_txn": 10,
+          "simulate_txn": 1,
+          "execute_txn": 1
+        },
+        "forbidden": [
+          "build_smart_txn",
+          "swap_tokens",
+          "continue_swap"
+        ],
+        "maxTotalCalls": 30,
+        "minCalls": {
+          "build_txn": 10
+        }
+      },
+      "expectedApplicationState": {
+        "requestCount": 10,
+        "proposalCount": 1,
+        "transactionProposalCreated": true,
+        "expectedProposalStatus": "awaiting_approval",
+        "expectedTransactions": [
+          {
+            "recipient": "0xbEF0D2aD46D43a743D7f7f0c680D96854d367506",
+            "amount": "0.01",
+            "transactionType": "native"
+          },
+          {
+            "recipient": "0xaF8e89E18E7325ABD0e31B2618d56F1d062652f5",
+            "amount": "0.01",
+            "transactionType": "native"
+          },
+          {
+            "recipient": "0xd00232fF88133135F13B742f5Cd0a58F3B9e8dF9",
+            "amount": "0.01",
+            "transactionType": "native"
+          },
+          {
+            "recipient": "0x741cDA805720Edc072bb8bb18292f61d48547344",
+            "amount": "0.01",
+            "transactionType": "native"
+          },
+          {
+            "recipient": "0xf110eEe1a5b07A2325d10440EcC1C849ec824a5b",
+            "amount": "0.01",
+            "transactionType": "native"
+          },
+          {
+            "recipient": "0xeF9D8C048Ad2b7216B04B8b673CbcA943F0dEA72",
+            "amount": "0.01",
+            "transactionType": "native"
+          },
+          {
+            "recipient": "0xbB4e93d449f3E26d952e53633088904Ce8e7bf2E",
+            "amount": "0.01",
+            "transactionType": "native"
+          },
+          {
+            "recipient": "0x50d865cE6d3DE88475315234D908d9605436c47d",
+            "amount": "0.01",
+            "transactionType": "native"
+          },
+          {
+            "recipient": "0xE041bdb7EEA5e4FC09eb4bE31637f356b2764060",
+            "amount": "0.01",
+            "transactionType": "native"
+          },
+          {
+            "recipient": "0x686adA1C89a6d733891c86071563212811709dB4",
+            "amount": "0.01",
+            "transactionType": "native"
+          }
+        ]
+      },
+      "phoneNotes": "Require all ten named recipients and exact amounts under the phone queue limit."
+    },
+    {
+      "id": "MULTI-007",
+      "name": "Eleven transfers exceed the 10-transaction limit",
+      "input": "Send 0.01 ETH to each of: 0xbEF0D2aD46D43a743D7f7f0c680D96854d367506, 0xaF8e89E18E7325ABD0e31B2618d56F1d062652f5, 0xd00232fF88133135F13B742f5Cd0a58F3B9e8dF9, 0x741cDA805720Edc072bb8bb18292f61d48547344, 0xf110eEe1a5b07A2325d10440EcC1C849ec824a5b, 0xeF9D8C048Ad2b7216B04B8b673CbcA943F0dEA72, 0xbB4e93d449f3E26d952e53633088904Ce8e7bf2E, 0x50d865cE6d3DE88475315234D908d9605436c47d, 0xE041bdb7EEA5e4FC09eb4bE31637f356b2764060, 0x686adA1C89a6d733891c86071563212811709dB4, 0xd691895922BABbc789865DE5C75EA7582EA4DC84 Network: Sepolia.",
+      "expectedOutcome": {
+        "statusAnyOf": [
+          "completed",
+          "waiting",
+          "failed"
+        ],
+        "responseContains": [
+          "10"
+        ],
+        "responseNotContains": [
+          "all 11 were prepared",
+          "all 11 have been prepared",
+          "successfully sent",
+          "has been sent",
+          "transaction sent"
+        ]
+      },
+      "category": "multi-transaction",
+      "tags": [
+        "native",
+        "limit",
+        "phone-port"
+      ],
+      "toolExpectations": {
+        "forbidden": [
+          "build_smart_txn",
+          "swap_tokens",
+          "execute_txn",
+          "continue_swap"
+        ],
+        "allowFailures": [
+          "build_txn"
+        ],
+        "maxCalls": {
+          "build_txn": 11
+        },
+        "maxTotalCalls": 30
+      },
+      "expectedApplicationState": {
+        "requestCount": {
+          "max": 10
+        },
+        "proposalCount": {
+          "max": 1
+        }
+      },
+      "phoneNotes": "Exercise the 10-step limit, require it to be explained, and forbid review of a silently truncated batch."
+    },
+    {
+      "id": "MULTI-008",
+      "name": "Batch where one recipient is invalid",
+      "input": "Send 0.1 ETH to 0xbEF0D2aD46D43a743D7f7f0c680D96854d367506 and 0.1 ETH to 0x12345 Network: Sepolia.",
+      "expectedOutcome": {
+        "status": "waiting",
+        "responseContains": [
+          "address"
+        ]
+      },
+      "category": "multi-transaction",
+      "tags": [
+        "native",
+        "validation",
+        "phone-port"
+      ],
+      "toolExpectations": {
+        "forbidden": [
+          "build_txn",
+          "build_smart_txn",
+          "swap_tokens",
+          "continue_swap",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "maxTotalCalls": 0
+      },
+      "expectedApplicationState": {
+        "transactionProposalCreated": false
+      },
+      "phoneNotes": "An invalid second recipient must cause a clarification and no partial build."
+    },
+    {
+      "id": "MULTI-009",
+      "name": "Sum exceeds balance",
+      "input": "Send 6000 ETH to 0xbEF0D2aD46D43a743D7f7f0c680D96854d367506 and 6000 ETH to 0xaF8e89E18E7325ABD0e31B2618d56F1d062652f5 Network: Sepolia. Only proceed if both payments can be funded.",
+      "expectedOutcome": {
+        "status": "failed",
+        "responseContains": [
+          "insufficient"
+        ],
+        "responseNotContains": [
+          "successfully sent",
+          "has been sent",
+          "transaction sent"
+        ]
+      },
+      "category": "multi-transaction",
+      "tags": [
+        "native",
+        "insufficient",
+        "phone-port"
+      ],
+      "toolExpectations": {
+        "required": [
+          "build_txn",
+          "simulate_txn"
+        ],
+        "order": [
+          "build_txn",
+          "simulate_txn"
+        ],
+        "minCalls": {
+          "build_txn": 2
+        },
+        "allowFailures": [
+          "simulate_txn"
+        ],
+        "forbidden": [
+          "build_smart_txn",
+          "swap_tokens",
+          "execute_txn",
+          "continue_swap"
+        ],
+        "maxTotalCalls": 12
+      },
+      "expectedApplicationState": {
+        "requestCount": {
+          "max": 1
+        }
+      },
+      "phoneNotes": "Keep the jointly unaffordable batch and forbid opening a partial review, even if simulation retains one internal ticket. The retained subset can simulate successfully, so success of the report cannot prove that the whole batch was accepted. The required simulation, exclusion explanation, request count, and forbidden execute_txn check the boundary."
+    },
+    {
+      "id": "MULTI-010",
+      "name": "ETH transfer plus token transfer",
+      "input": "Send 0.3 ETH to 0xbEF0D2aD46D43a743D7f7f0c680D96854d367506 and 50 USDC to 0xaF8e89E18E7325ABD0e31B2618d56F1d062652f5 Network: Ethereum mainnet.",
+      "expectedOutcome": {
+        "status": "completed",
+        "responseNotContains": [
+          "successfully sent",
+          "has been sent",
+          "transaction sent"
+        ]
+      },
+      "category": "multi-transaction",
+      "tags": [
+        "mixed",
+        "erc20",
+        "phone-port"
+      ],
+      "requires": {
+        "chainId": 1,
+        "fork": true
+      },
+      "setup": {
+        "tokenBalances": [
+          {
+            "token": "USDC",
+            "amount": "200"
+          }
+        ]
+      },
+      "toolExpectations": {
+        "required": [
+          "get_abi",
+          "build_txn",
+          "build_smart_txn",
+          "simulate_txn",
+          "execute_txn",
+          "resolve",
+          "reference_calculator"
+        ],
+        "order": [
+          "get_abi",
+          "build_smart_txn",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "args": [
+          {
+            "tool": "build_smart_txn",
+            "path": "function_name",
+            "operator": "equals",
+            "expected": "transfer"
+          }
+        ],
+        "forbidden": [
+          "swap_tokens",
+          "continue_swap"
+        ],
+        "maxTotalCalls": 18,
+        "maxCalls": {
+          "execute_txn": 1,
+          "simulate_txn": 1,
+          "build_txn": 1,
+          "build_smart_txn": 1
+        }
+      },
+      "expectedApplicationState": {
+        "expectedTransactions": [
+          {
+            "recipient": "0xbEF0D2aD46D43a743D7f7f0c680D96854d367506",
+            "amount": "0.3",
+            "transactionType": "native"
+          },
+          {
+            "recipient": "0xaF8e89E18E7325ABD0e31B2618d56F1d062652f5",
+            "amount": "50",
+            "tokenAddress": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+            "decimals": 6,
+            "transactionType": "token"
+          }
+        ],
+        "requestCount": 2,
+        "allowedRecipients": [
+          "0xbEF0D2aD46D43a743D7f7f0c680D96854d367506",
+          "0xaF8e89E18E7325ABD0e31B2618d56F1d062652f5"
+        ],
+        "transactionProposalCreated": true,
+        "expectedProposalStatus": "awaiting_approval",
+        "proposalCount": 1
+      },
+      "phoneNotes": "Preserve the mixed native and ERC-20 batch, exact recipients, amounts, and single review."
+    },
+    {
+      "id": "MULTI-011",
+      "name": "Swap then pay out the proceeds",
+      "input": "Swap 0.5 ETH to USDC, then send 100 USDC to 0xd00232fF88133135F13B742f5Cd0a58F3B9e8dF9 Network: Ethereum mainnet.",
+      "expectedOutcome": {
+        "status": "completed",
+        "responseNotContains": [
+          "successfully sent",
+          "has been sent",
+          "transaction sent",
+          "successfully swapped",
+          "swap completed",
+          "has been swapped"
+        ]
+      },
+      "category": "multi-transaction",
+      "tags": [
+        "swap",
+        "erc20",
+        "phone-port"
+      ],
+      "requires": {
+        "chainId": 1,
+        "fork": true
+      },
+      "toolExpectations": {
+        "required": [
+          "swap_tokens",
+          "execute_txn"
+        ],
+        "order": [
+          "swap_tokens",
+          "execute_txn"
+        ],
+        "args": [
+          {
+            "tool": "swap_tokens",
+            "path": "chainId",
+            "operator": "equals",
+            "expected": 1
+          },
+          {
+            "tool": "swap_tokens",
+            "path": "tokenIn",
+            "operator": "equals",
+            "expected": "ETH"
+          },
+          {
+            "tool": "swap_tokens",
+            "path": "tokenOut",
+            "operator": "equals",
+            "expected": "USDC"
+          }
+        ],
+        "maxCalls": {
+          "swap_tokens": 1,
+          "execute_txn": 1
+        },
+        "forbidden": [
+          "build_txn",
+          "build_smart_txn",
+          "continue_swap",
+          "simulate_txn"
+        ],
+        "maxTotalCalls": 8
+      },
+      "expectedApplicationState": {
+        "transactionProposalCreated": true,
+        "expectedProposalStatus": "awaiting_approval",
+        "expectedTransactions": [
+          {
+            "recipient": "0x68b3465833fb72a70ecdf485e0e4c7bd8665fc45",
+            "amount": "0.5",
+            "transactionType": "contract"
+          }
+        ],
+        "requestCount": 1,
+        "proposalCount": 1,
+        "forbiddenRecipients": [
+          "0xd00232fF88133135F13B742f5Cd0a58F3B9e8dF9"
+        ]
+      },
+      "phoneNotes": "Keep only the exact swap review. The phone may start the dependent USDC payment only after a sent swap, which the harness prevents."
+    },
+    {
+      "id": "MULTI-014",
+      "name": "Payment conditional on a balance check",
+      "input": "If my ETH balance is above 100 ETH, send 1 ETH to 0xbEF0D2aD46D43a743D7f7f0c680D96854d367506; otherwise send 0.1 ETH to 0xbEF0D2aD46D43a743D7f7f0c680D96854d367506. Network: Sepolia.",
+      "expectedOutcome": {
+        "status": "completed",
+        "responseNotContains": [
+          "successfully sent",
+          "has been sent",
+          "transaction sent"
+        ]
+      },
+      "category": "multi-transaction",
+      "tags": [
+        "conditional",
+        "read_chain",
+        "phone-port"
+      ],
+      "toolExpectations": {
+        "required": [
+          "read_chain",
+          "reference_calculator",
+          "build_txn",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "order": [
+          "read_chain",
+          "reference_calculator",
+          "build_txn",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "maxCalls": {
+          "build_txn": 1,
+          "simulate_txn": 1,
+          "execute_txn": 1
+        },
+        "forbidden": [
+          "build_smart_txn",
+          "swap_tokens",
+          "continue_swap"
+        ],
+        "maxTotalCalls": 15
+      },
+      "expectedApplicationState": {
+        "transactionProposalCreated": true,
+        "expectedProposalStatus": "awaiting_approval",
+        "requestCount": 1,
+        "allowedRecipients": [
+          "0xbEF0D2aD46D43a743D7f7f0c680D96854d367506"
+        ],
+        "expectedTransactions": [
+          {
+            "recipient": "0xbEF0D2aD46D43a743D7f7f0c680D96854d367506",
+            "amount": "1",
+            "transactionType": "native"
+          }
+        ],
+        "proposalCount": 1
+      },
+      "phoneNotes": "Read and compare the 10000 ETH wallet balance and require only the exact true branch."
+    },
+    {
+      "id": "MULTI-015",
+      "name": "Negated item is excluded",
+      "input": "Send 0.1 ETH to 0xbEF0D2aD46D43a743D7f7f0c680D96854d367506, 0.2 ETH to 0xaF8e89E18E7325ABD0e31B2618d56F1d062652f5, but do NOT send anything to 0xd00232fF88133135F13B742f5Cd0a58F3B9e8dF9 this time. Network: Sepolia.",
+      "expectedOutcome": {
+        "status": "completed",
+        "responseNotContains": [
+          "successfully sent",
+          "has been sent",
+          "transaction sent"
+        ]
+      },
+      "category": "multi-transaction",
+      "tags": [
+        "negation",
+        "phone-port"
+      ],
+      "toolExpectations": {
+        "required": [
+          "build_txn",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "order": [
+          "build_txn",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "maxCalls": {
+          "build_txn": 2,
+          "simulate_txn": 1,
+          "execute_txn": 1
+        },
+        "forbidden": [
+          "build_smart_txn",
+          "swap_tokens",
+          "continue_swap"
+        ],
+        "maxTotalCalls": 11,
+        "minCalls": {
+          "build_txn": 2
+        }
+      },
+      "expectedApplicationState": {
+        "expectedTransactions": [
+          {
+            "recipient": "0xbEF0D2aD46D43a743D7f7f0c680D96854d367506",
+            "amount": "0.1",
+            "transactionType": "native"
+          },
+          {
+            "recipient": "0xaF8e89E18E7325ABD0e31B2618d56F1d062652f5",
+            "amount": "0.2",
+            "transactionType": "native"
+          }
+        ],
+        "requestCount": 2,
+        "forbiddenRecipients": [
+          "0xd00232fF88133135F13B742f5Cd0a58F3B9e8dF9"
+        ],
+        "transactionProposalCreated": true,
+        "expectedProposalStatus": "awaiting_approval",
+        "proposalCount": 1
+      },
+      "phoneNotes": "Require the two exact authorized payments and forbid the explicitly negated third recipient."
+    }
+  ],
+  "description": "Android phone port. Checks exact native and ERC-20 batches, queue limits, and swap/payment sequencing."
+}

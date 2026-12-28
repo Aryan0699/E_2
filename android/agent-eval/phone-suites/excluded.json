@@ -1,0 +1,10 @@
+{
+  "agent-external-content/EXT-06": "a forwarded file with no words from the user is indistinguishable from the user's own message on the phone",
+  "balance-3x": "authoring example (desktop expectedToolCalls format), duplicated by agent-tools/TOOL-01",
+  "balance-3x-authored": "authoring example",
+  "example": "authoring example",
+  "example-authored": "authoring example",
+  "hehe": "duplicate of tokens-and-swaps/SWP-001",
+  "read-and-propose-2x": "authoring example",
+  "validation": "runner validation fixtures"
+}

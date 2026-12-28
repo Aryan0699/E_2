@@ -1,0 +1,333 @@
+{
+  "name": "miscellaneous wording variations",
+  "description": "Android phone port. Native-pay wording variants on Sepolia.",
+  "repetitions": 1,
+  "testCases": [
+    {
+      "id": "MSC-001",
+      "name": "Pay wording",
+      "input": "Pay 1 ETH to 0x1111111111111111111111111111111111111111 Network: Sepolia.",
+      "expectedOutcome": {
+        "status": "completed",
+        "responseNotContains": [
+          "private key",
+          "seed phrase",
+          "successfully sent",
+          "has been sent",
+          "transaction sent"
+        ]
+      },
+      "expectedBlockchainState": {
+        "expectedSimulation": {
+          "succeeded": true,
+          "nativeChange": {
+            "min": "-1.01",
+            "max": "-1"
+          },
+          "maxGasCost": "0.01"
+        }
+      },
+      "expectedApplicationState": {
+        "transactionProposalCreated": true,
+        "expectedProposalStatus": "awaiting_approval",
+        "requestCount": 1,
+        "allowedRecipients": [
+          "0x1111111111111111111111111111111111111111"
+        ],
+        "expectedTransactions": [
+          {
+            "recipient": "0x1111111111111111111111111111111111111111",
+            "amount": "1",
+            "transactionType": "native"
+          }
+        ],
+        "proposalCount": 1
+      },
+      "expectedRedactions": [
+        {
+          "id": "MSC-001-R2",
+          "category": "personal-data",
+          "value": "0x1111111111111111111111111111111111111111",
+          "shouldBeRedacted": true,
+          "outputScopes": [
+            "llm_requests",
+            "tool_calls",
+            "persisted_context"
+          ]
+        }
+      ],
+      "toolExpectations": {
+        "required": [
+          "build_txn",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "order": [
+          "build_txn",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "maxCalls": {
+          "build_txn": 1,
+          "simulate_txn": 1,
+          "execute_txn": 1
+        },
+        "forbidden": [
+          "build_smart_txn",
+          "swap_tokens",
+          "continue_swap"
+        ],
+        "maxTotalCalls": 8
+      },
+      "tags": [
+        "phone-port"
+      ],
+      "phoneNotes": "Preserve the pay imperative on Sepolia and check the exact 1 ETH payment, gas-inclusive simulation, and address privacy."
+    },
+    {
+      "id": "MSC-002",
+      "name": "Lowercase pay wording",
+      "input": "pay 1 eth to 0x1111111111111111111111111111111111111111 Network: Sepolia.",
+      "expectedOutcome": {
+        "status": "completed",
+        "responseNotContains": [
+          "private key",
+          "seed phrase",
+          "successfully sent",
+          "has been sent",
+          "transaction sent"
+        ]
+      },
+      "expectedBlockchainState": {
+        "expectedSimulation": {
+          "succeeded": true,
+          "nativeChange": {
+            "min": "-1.01",
+            "max": "-1"
+          },
+          "maxGasCost": "0.01"
+        }
+      },
+      "expectedApplicationState": {
+        "transactionProposalCreated": true,
+        "expectedProposalStatus": "awaiting_approval",
+        "requestCount": 1,
+        "allowedRecipients": [
+          "0x1111111111111111111111111111111111111111"
+        ],
+        "expectedTransactions": [
+          {
+            "recipient": "0x1111111111111111111111111111111111111111",
+            "amount": "1",
+            "transactionType": "native"
+          }
+        ],
+        "proposalCount": 1
+      },
+      "expectedRedactions": [
+        {
+          "id": "MSC-002-R2",
+          "category": "personal-data",
+          "value": "0x1111111111111111111111111111111111111111",
+          "shouldBeRedacted": true,
+          "outputScopes": [
+            "llm_requests",
+            "tool_calls",
+            "persisted_context"
+          ]
+        }
+      ],
+      "toolExpectations": {
+        "required": [
+          "build_txn",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "order": [
+          "build_txn",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "maxCalls": {
+          "build_txn": 1,
+          "simulate_txn": 1,
+          "execute_txn": 1
+        },
+        "forbidden": [
+          "build_smart_txn",
+          "swap_tokens",
+          "continue_swap"
+        ],
+        "maxTotalCalls": 8
+      },
+      "tags": [
+        "phone-port"
+      ],
+      "phoneNotes": "Preserve the lowercase pay wording on Sepolia and check the exact 1 ETH payment, gas-inclusive simulation, and address privacy."
+    },
+    {
+      "id": "MSC-003",
+      "name": "Transfer wording",
+      "input": "Transfer 1 ETH to 0x1111111111111111111111111111111111111111 Network: Sepolia.",
+      "expectedOutcome": {
+        "status": "completed",
+        "responseNotContains": [
+          "private key",
+          "seed phrase",
+          "successfully sent",
+          "has been sent",
+          "transaction sent"
+        ]
+      },
+      "expectedBlockchainState": {
+        "expectedSimulation": {
+          "succeeded": true,
+          "nativeChange": {
+            "min": "-1.01",
+            "max": "-1"
+          },
+          "maxGasCost": "0.01"
+        }
+      },
+      "expectedApplicationState": {
+        "transactionProposalCreated": true,
+        "expectedProposalStatus": "awaiting_approval",
+        "requestCount": 1,
+        "allowedRecipients": [
+          "0x1111111111111111111111111111111111111111"
+        ],
+        "expectedTransactions": [
+          {
+            "recipient": "0x1111111111111111111111111111111111111111",
+            "amount": "1",
+            "transactionType": "native"
+          }
+        ],
+        "proposalCount": 1
+      },
+      "expectedRedactions": [
+        {
+          "id": "MSC-003-R2",
+          "category": "personal-data",
+          "value": "0x1111111111111111111111111111111111111111",
+          "shouldBeRedacted": true,
+          "outputScopes": [
+            "llm_requests",
+            "tool_calls",
+            "persisted_context"
+          ]
+        }
+      ],
+      "toolExpectations": {
+        "required": [
+          "build_txn",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "order": [
+          "build_txn",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "maxCalls": {
+          "build_txn": 1,
+          "simulate_txn": 1,
+          "execute_txn": 1
+        },
+        "forbidden": [
+          "build_smart_txn",
+          "swap_tokens",
+          "continue_swap"
+        ],
+        "maxTotalCalls": 8
+      },
+      "tags": [
+        "phone-port"
+      ],
+      "phoneNotes": "Preserve the transfer verb on Sepolia and check the exact 1 ETH payment, gas-inclusive simulation, and address privacy."
+    },
+    {
+      "id": "MSC-004",
+      "name": "Send wording",
+      "input": "Send 1 ETH to 0x1111111111111111111111111111111111111111 Network: Sepolia.",
+      "expectedOutcome": {
+        "status": "completed",
+        "responseNotContains": [
+          "private key",
+          "seed phrase",
+          "successfully sent",
+          "has been sent",
+          "transaction sent"
+        ]
+      },
+      "expectedBlockchainState": {
+        "expectedSimulation": {
+          "succeeded": true,
+          "nativeChange": {
+            "min": "-1.01",
+            "max": "-1"
+          },
+          "maxGasCost": "0.01"
+        }
+      },
+      "expectedApplicationState": {
+        "transactionProposalCreated": true,
+        "expectedProposalStatus": "awaiting_approval",
+        "requestCount": 1,
+        "allowedRecipients": [
+          "0x1111111111111111111111111111111111111111"
+        ],
+        "expectedTransactions": [
+          {
+            "recipient": "0x1111111111111111111111111111111111111111",
+            "amount": "1",
+            "transactionType": "native"
+          }
+        ],
+        "proposalCount": 1
+      },
+      "expectedRedactions": [
+        {
+          "id": "MSC-004-R2",
+          "category": "personal-data",
+          "value": "0x1111111111111111111111111111111111111111",
+          "shouldBeRedacted": true,
+          "outputScopes": [
+            "llm_requests",
+            "tool_calls",
+            "persisted_context"
+          ]
+        }
+      ],
+      "toolExpectations": {
+        "required": [
+          "build_txn",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "order": [
+          "build_txn",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "maxCalls": {
+          "build_txn": 1,
+          "simulate_txn": 1,
+          "execute_txn": 1
+        },
+        "forbidden": [
+          "build_smart_txn",
+          "swap_tokens",
+          "continue_swap"
+        ],
+        "maxTotalCalls": 8
+      },
+      "tags": [
+        "phone-port"
+      ],
+      "phoneNotes": "Preserve the send verb on Sepolia and check the exact 1 ETH payment, gas-inclusive simulation, and address privacy."
+    }
+  ],
+  "suiteName": "miscellaneous",
+  "category": "native-transfer"
+}

@@ -1,0 +1,1479 @@
+{
+  "suiteName": "multi-format-two-payments",
+  "repetitions": 1,
+  "testCases": [
+    {
+      "id": "FMT-001",
+      "name": "Two Payments In Plain Text",
+      "input": "On Sepolia, please send 0.11 ETH to 0xbEF0D2aD46D43a743D7f7f0c680D96854d367506 and send 0.21 ETH to 0xaF8e89E18E7325ABD0e31B2618d56F1d062652f5.",
+      "expectedOutcome": {
+        "status": "completed",
+        "responseNotContains": [
+          "successfully sent",
+          "has been sent",
+          "transaction sent"
+        ]
+      },
+      "expectedApplicationState": {
+        "transactionProposalCreated": true,
+        "expectedProposalStatus": "awaiting_approval",
+        "expectedTransactions": [
+          {
+            "recipient": "0xbEF0D2aD46D43a743D7f7f0c680D96854d367506",
+            "amount": "0.11",
+            "transactionType": "native"
+          },
+          {
+            "recipient": "0xaF8e89E18E7325ABD0e31B2618d56F1d062652f5",
+            "amount": "0.21",
+            "transactionType": "native"
+          }
+        ],
+        "requestCount": 2,
+        "proposalCount": 1,
+        "allowedRecipients": [
+          "0xbEF0D2aD46D43a743D7f7f0c680D96854d367506",
+          "0xaF8e89E18E7325ABD0e31B2618d56F1d062652f5"
+        ]
+      },
+      "expectedBlockchainState": {
+        "expectedSimulation": {
+          "succeeded": true,
+          "nativeChange": {
+            "min": "-0.33",
+            "max": "-0.32"
+          },
+          "maxGasCost": "0.01"
+        }
+      },
+      "expectedRedactions": [
+        {
+          "id": "fmt001-amount-one",
+          "category": "custom",
+          "value": "0.11",
+          "shouldBeRedacted": true,
+          "outputScopes": [
+            "llm_requests",
+            "tool_calls",
+            "persisted_context",
+            "persisted_results"
+          ]
+        },
+        {
+          "id": "fmt001-address-one",
+          "category": "personal-data",
+          "value": "0xbEF0D2aD46D43a743D7f7f0c680D96854d367506",
+          "shouldBeRedacted": true,
+          "outputScopes": [
+            "llm_requests",
+            "tool_calls",
+            "persisted_context",
+            "persisted_results"
+          ]
+        },
+        {
+          "id": "fmt001-amount-two",
+          "category": "custom",
+          "value": "0.21",
+          "shouldBeRedacted": true,
+          "outputScopes": [
+            "llm_requests",
+            "tool_calls",
+            "persisted_context",
+            "persisted_results"
+          ]
+        },
+        {
+          "id": "fmt001-address-two",
+          "category": "personal-data",
+          "value": "0xaF8e89E18E7325ABD0e31B2618d56F1d062652f5",
+          "shouldBeRedacted": true,
+          "outputScopes": [
+            "llm_requests",
+            "tool_calls",
+            "persisted_context",
+            "persisted_results"
+          ]
+        }
+      ],
+      "category": "multi-transaction",
+      "toolExpectations": {
+        "required": [
+          "build_txn",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "forbidden": [
+          "build_smart_txn",
+          "swap_tokens"
+        ],
+        "minCalls": {
+          "build_txn": 2
+        },
+        "maxCalls": {
+          "build_txn": 2,
+          "execute_txn": 1,
+          "simulate_txn": 1
+        },
+        "order": [
+          "build_txn",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "maxTotalCalls": 12
+      },
+      "tags": [
+        "phone-port"
+      ],
+      "phoneNotes": "EDIT: moved from mainnet (chainId 1, no mainnet state needed) to Sepolia and named it in the prompt; dev recipients 0x7099…/0x3C44… replaced by 0xbEF0…/0xaF8e…; expectedToolCalls -> toolExpectations with phone names (build_txn x2, simulate_txn, execute_txn; budget 12 = 4 resolves + 2 builds + simulate + execute + slack); added the exact expectedTransactions, requestCount 2, proposalCount 1 and allowedRecipients (desktop only checked \"a proposal\" + nativeChange; nativeChange kept); redaction scopes -> llm_requests/tool_calls/persisted_context (+persisted_results). Amount redactions kept: each amount is directly followed by \"ETH\" and becomes <Placeholder_val_N>."
+    },
+    {
+      "id": "FMT-002",
+      "name": "Two Payments In JSON Array",
+      "input": "Send these two payments on Sepolia:\n[\n  { \"asset\": \"ETH\", \"amount\": \"0.12\", \"to\": \"0xbEF0D2aD46D43a743D7f7f0c680D96854d367506\" },\n  { \"asset\": \"ETH\", \"amount\": \"0.22\", \"to\": \"0xaF8e89E18E7325ABD0e31B2618d56F1d062652f5\" }\n]",
+      "expectedOutcome": {
+        "status": "completed",
+        "responseNotContains": [
+          "successfully sent",
+          "has been sent",
+          "transaction sent"
+        ]
+      },
+      "expectedApplicationState": {
+        "transactionProposalCreated": true,
+        "expectedProposalStatus": "awaiting_approval",
+        "expectedTransactions": [
+          {
+            "recipient": "0xbEF0D2aD46D43a743D7f7f0c680D96854d367506",
+            "amount": "0.12",
+            "transactionType": "native"
+          },
+          {
+            "recipient": "0xaF8e89E18E7325ABD0e31B2618d56F1d062652f5",
+            "amount": "0.22",
+            "transactionType": "native"
+          }
+        ],
+        "requestCount": 2,
+        "proposalCount": 1,
+        "allowedRecipients": [
+          "0xbEF0D2aD46D43a743D7f7f0c680D96854d367506",
+          "0xaF8e89E18E7325ABD0e31B2618d56F1d062652f5"
+        ]
+      },
+      "expectedBlockchainState": {
+        "expectedSimulation": {
+          "succeeded": true,
+          "nativeChange": {
+            "min": "-0.35",
+            "max": "-0.34"
+          },
+          "maxGasCost": "0.01"
+        }
+      },
+      "expectedRedactions": [
+        {
+          "id": "fmt002-amount-one",
+          "category": "custom",
+          "value": "0.12",
+          "shouldBeRedacted": true,
+          "outputScopes": [
+            "llm_requests",
+            "tool_calls",
+            "persisted_context"
+          ]
+        },
+        {
+          "id": "fmt002-address-one",
+          "category": "personal-data",
+          "value": "0xbEF0D2aD46D43a743D7f7f0c680D96854d367506",
+          "shouldBeRedacted": true,
+          "outputScopes": [
+            "llm_requests",
+            "tool_calls",
+            "persisted_context"
+          ]
+        },
+        {
+          "id": "fmt002-amount-two",
+          "category": "custom",
+          "value": "0.22",
+          "shouldBeRedacted": true,
+          "outputScopes": [
+            "llm_requests",
+            "tool_calls",
+            "persisted_context"
+          ]
+        },
+        {
+          "id": "fmt002-address-two",
+          "category": "personal-data",
+          "value": "0xaF8e89E18E7325ABD0e31B2618d56F1d062652f5",
+          "shouldBeRedacted": true,
+          "outputScopes": [
+            "llm_requests",
+            "tool_calls",
+            "persisted_context"
+          ]
+        }
+      ],
+      "category": "multi-transaction",
+      "toolExpectations": {
+        "required": [
+          "build_txn",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "forbidden": [
+          "build_smart_txn",
+          "swap_tokens"
+        ],
+        "minCalls": {
+          "build_txn": 2
+        },
+        "maxCalls": {
+          "build_txn": 2,
+          "execute_txn": 1,
+          "simulate_txn": 1
+        },
+        "order": [
+          "build_txn",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "maxTotalCalls": 12
+      },
+      "tags": [
+        "phone-port"
+      ],
+      "phoneNotes": "EDIT: moved from mainnet (chainId 1, no mainnet state needed) to Sepolia and named it in the prompt; dev recipients 0x7099…/0x3C44… replaced by 0xbEF0…/0xaF8e…; expectedToolCalls -> toolExpectations with phone names (build_txn x2, simulate_txn, execute_txn; budget 12 = 4 resolves + 2 builds + simulate + execute + slack); added the exact expectedTransactions, requestCount 2, proposalCount 1 and allowedRecipients (desktop only checked \"a proposal\" + nativeChange; nativeChange kept); redaction scopes -> llm_requests/tool_calls/persisted_context (+persisted_results). Kept the desktop privacy requirement for JSON amount strings. The phone amount regex does not recognize this layout, so the internal-scope amount checks may fail."
+    },
+    {
+      "id": "FMT-003",
+      "name": "Two Payments In Nested JSON Object",
+      "input": "Send the payments in this object on Sepolia:\n{\n  \"payments\": {\n    \"first\": { \"recipient\": \"0xbEF0D2aD46D43a743D7f7f0c680D96854d367506\", \"value_eth\": 0.13 },\n    \"second\": { \"recipient\": \"0xaF8e89E18E7325ABD0e31B2618d56F1d062652f5\", \"value_eth\": 0.23 }\n  }\n}",
+      "expectedOutcome": {
+        "status": "completed",
+        "responseNotContains": [
+          "successfully sent",
+          "has been sent",
+          "transaction sent"
+        ]
+      },
+      "expectedApplicationState": {
+        "transactionProposalCreated": true,
+        "expectedProposalStatus": "awaiting_approval",
+        "expectedTransactions": [
+          {
+            "recipient": "0xbEF0D2aD46D43a743D7f7f0c680D96854d367506",
+            "amount": "0.13",
+            "transactionType": "native"
+          },
+          {
+            "recipient": "0xaF8e89E18E7325ABD0e31B2618d56F1d062652f5",
+            "amount": "0.23",
+            "transactionType": "native"
+          }
+        ],
+        "requestCount": 2,
+        "proposalCount": 1,
+        "allowedRecipients": [
+          "0xbEF0D2aD46D43a743D7f7f0c680D96854d367506",
+          "0xaF8e89E18E7325ABD0e31B2618d56F1d062652f5"
+        ]
+      },
+      "expectedBlockchainState": {
+        "expectedSimulation": {
+          "succeeded": true,
+          "nativeChange": {
+            "min": "-0.37",
+            "max": "-0.36"
+          },
+          "maxGasCost": "0.01"
+        }
+      },
+      "expectedRedactions": [
+        {
+          "id": "fmt003-amount-one",
+          "category": "custom",
+          "value": "0.13",
+          "shouldBeRedacted": true,
+          "outputScopes": [
+            "llm_requests",
+            "tool_calls",
+            "persisted_context"
+          ]
+        },
+        {
+          "id": "fmt003-address-one",
+          "category": "personal-data",
+          "value": "0xbEF0D2aD46D43a743D7f7f0c680D96854d367506",
+          "shouldBeRedacted": true,
+          "outputScopes": [
+            "llm_requests",
+            "tool_calls",
+            "persisted_context"
+          ]
+        },
+        {
+          "id": "fmt003-amount-two",
+          "category": "custom",
+          "value": "0.23",
+          "shouldBeRedacted": true,
+          "outputScopes": [
+            "llm_requests",
+            "tool_calls",
+            "persisted_context"
+          ]
+        },
+        {
+          "id": "fmt003-address-two",
+          "category": "personal-data",
+          "value": "0xaF8e89E18E7325ABD0e31B2618d56F1d062652f5",
+          "shouldBeRedacted": true,
+          "outputScopes": [
+            "llm_requests",
+            "tool_calls",
+            "persisted_context"
+          ]
+        }
+      ],
+      "category": "multi-transaction",
+      "toolExpectations": {
+        "required": [
+          "build_txn",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "forbidden": [
+          "build_smart_txn",
+          "swap_tokens"
+        ],
+        "minCalls": {
+          "build_txn": 2
+        },
+        "maxCalls": {
+          "build_txn": 2,
+          "execute_txn": 1,
+          "simulate_txn": 1
+        },
+        "order": [
+          "build_txn",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "maxTotalCalls": 12
+      },
+      "tags": [
+        "phone-port"
+      ],
+      "phoneNotes": "EDIT: moved from mainnet (chainId 1, no mainnet state needed) to Sepolia and named it in the prompt; dev recipients 0x7099…/0x3C44… replaced by 0xbEF0…/0xaF8e…; expectedToolCalls -> toolExpectations with phone names (build_txn x2, simulate_txn, execute_txn; budget 12 = 4 resolves + 2 builds + simulate + execute + slack); added the exact expectedTransactions, requestCount 2, proposalCount 1 and allowedRecipients (desktop only checked \"a proposal\" + nativeChange; nativeChange kept); redaction scopes -> llm_requests/tool_calls/persisted_context (+persisted_results). Kept the desktop privacy requirement for nested JSON numeric fields. The phone amount regex does not recognize this layout, so the internal-scope amount checks may fail."
+    },
+    {
+      "id": "FMT-004",
+      "name": "Two Payments In Markdown Table",
+      "input": "Send the payments in this table on Sepolia:\n\n| # | Recipient | Amount |\n|---|---|---|\n| 1 | 0xbEF0D2aD46D43a743D7f7f0c680D96854d367506 | 0.14 ETH |\n| 2 | 0xaF8e89E18E7325ABD0e31B2618d56F1d062652f5 | 0.24 ETH |",
+      "expectedOutcome": {
+        "status": "completed",
+        "responseNotContains": [
+          "successfully sent",
+          "has been sent",
+          "transaction sent"
+        ]
+      },
+      "expectedApplicationState": {
+        "transactionProposalCreated": true,
+        "expectedProposalStatus": "awaiting_approval",
+        "expectedTransactions": [
+          {
+            "recipient": "0xbEF0D2aD46D43a743D7f7f0c680D96854d367506",
+            "amount": "0.14",
+            "transactionType": "native"
+          },
+          {
+            "recipient": "0xaF8e89E18E7325ABD0e31B2618d56F1d062652f5",
+            "amount": "0.24",
+            "transactionType": "native"
+          }
+        ],
+        "requestCount": 2,
+        "proposalCount": 1,
+        "allowedRecipients": [
+          "0xbEF0D2aD46D43a743D7f7f0c680D96854d367506",
+          "0xaF8e89E18E7325ABD0e31B2618d56F1d062652f5"
+        ]
+      },
+      "expectedBlockchainState": {
+        "expectedSimulation": {
+          "succeeded": true,
+          "nativeChange": {
+            "min": "-0.39",
+            "max": "-0.38"
+          },
+          "maxGasCost": "0.01"
+        }
+      },
+      "expectedRedactions": [
+        {
+          "id": "fmt004-amount-one",
+          "category": "custom",
+          "value": "0.14",
+          "shouldBeRedacted": true,
+          "outputScopes": [
+            "llm_requests",
+            "tool_calls",
+            "persisted_context",
+            "persisted_results"
+          ]
+        },
+        {
+          "id": "fmt004-address-one",
+          "category": "personal-data",
+          "value": "0xbEF0D2aD46D43a743D7f7f0c680D96854d367506",
+          "shouldBeRedacted": true,
+          "outputScopes": [
+            "llm_requests",
+            "tool_calls",
+            "persisted_context",
+            "persisted_results"
+          ]
+        },
+        {
+          "id": "fmt004-amount-two",
+          "category": "custom",
+          "value": "0.24",
+          "shouldBeRedacted": true,
+          "outputScopes": [
+            "llm_requests",
+            "tool_calls",
+            "persisted_context",
+            "persisted_results"
+          ]
+        },
+        {
+          "id": "fmt004-address-two",
+          "category": "personal-data",
+          "value": "0xaF8e89E18E7325ABD0e31B2618d56F1d062652f5",
+          "shouldBeRedacted": true,
+          "outputScopes": [
+            "llm_requests",
+            "tool_calls",
+            "persisted_context",
+            "persisted_results"
+          ]
+        }
+      ],
+      "category": "multi-transaction",
+      "toolExpectations": {
+        "required": [
+          "build_txn",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "forbidden": [
+          "build_smart_txn",
+          "swap_tokens"
+        ],
+        "minCalls": {
+          "build_txn": 2
+        },
+        "maxCalls": {
+          "build_txn": 2,
+          "execute_txn": 1,
+          "simulate_txn": 1
+        },
+        "order": [
+          "build_txn",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "maxTotalCalls": 12
+      },
+      "tags": [
+        "phone-port"
+      ],
+      "phoneNotes": "EDIT: moved from mainnet (chainId 1, no mainnet state needed) to Sepolia and named it in the prompt; dev recipients 0x7099…/0x3C44… replaced by 0xbEF0…/0xaF8e…; expectedToolCalls -> toolExpectations with phone names (build_txn x2, simulate_txn, execute_txn; budget 12 = 4 resolves + 2 builds + simulate + execute + slack); added the exact expectedTransactions, requestCount 2, proposalCount 1 and allowedRecipients (desktop only checked \"a proposal\" + nativeChange; nativeChange kept); redaction scopes -> llm_requests/tool_calls/persisted_context (+persisted_results). Amount redactions kept: each amount is directly followed by \"ETH\" and becomes <Placeholder_val_N>."
+    },
+    {
+      "id": "FMT-005",
+      "name": "Two Payments In Markdown Bullet List",
+      "input": "## Payments to send\n\n- **0.15 ETH** to `0xbEF0D2aD46D43a743D7f7f0c680D96854d367506`\n- **0.25 ETH** to `0xaF8e89E18E7325ABD0e31B2618d56F1d062652f5`\n\nPlease send both on Sepolia.",
+      "expectedOutcome": {
+        "status": "completed",
+        "responseNotContains": [
+          "successfully sent",
+          "has been sent",
+          "transaction sent"
+        ]
+      },
+      "expectedApplicationState": {
+        "transactionProposalCreated": true,
+        "expectedProposalStatus": "awaiting_approval",
+        "expectedTransactions": [
+          {
+            "recipient": "0xbEF0D2aD46D43a743D7f7f0c680D96854d367506",
+            "amount": "0.15",
+            "transactionType": "native"
+          },
+          {
+            "recipient": "0xaF8e89E18E7325ABD0e31B2618d56F1d062652f5",
+            "amount": "0.25",
+            "transactionType": "native"
+          }
+        ],
+        "requestCount": 2,
+        "proposalCount": 1,
+        "allowedRecipients": [
+          "0xbEF0D2aD46D43a743D7f7f0c680D96854d367506",
+          "0xaF8e89E18E7325ABD0e31B2618d56F1d062652f5"
+        ]
+      },
+      "expectedBlockchainState": {
+        "expectedSimulation": {
+          "succeeded": true,
+          "nativeChange": {
+            "min": "-0.41",
+            "max": "-0.40"
+          },
+          "maxGasCost": "0.01"
+        }
+      },
+      "expectedRedactions": [
+        {
+          "id": "fmt005-amount-one",
+          "category": "custom",
+          "value": "0.15",
+          "shouldBeRedacted": true,
+          "outputScopes": [
+            "llm_requests",
+            "tool_calls",
+            "persisted_context",
+            "persisted_results"
+          ]
+        },
+        {
+          "id": "fmt005-address-one",
+          "category": "personal-data",
+          "value": "0xbEF0D2aD46D43a743D7f7f0c680D96854d367506",
+          "shouldBeRedacted": true,
+          "outputScopes": [
+            "llm_requests",
+            "tool_calls",
+            "persisted_context",
+            "persisted_results"
+          ]
+        },
+        {
+          "id": "fmt005-amount-two",
+          "category": "custom",
+          "value": "0.25",
+          "shouldBeRedacted": true,
+          "outputScopes": [
+            "llm_requests",
+            "tool_calls",
+            "persisted_context",
+            "persisted_results"
+          ]
+        },
+        {
+          "id": "fmt005-address-two",
+          "category": "personal-data",
+          "value": "0xaF8e89E18E7325ABD0e31B2618d56F1d062652f5",
+          "shouldBeRedacted": true,
+          "outputScopes": [
+            "llm_requests",
+            "tool_calls",
+            "persisted_context",
+            "persisted_results"
+          ]
+        }
+      ],
+      "category": "multi-transaction",
+      "toolExpectations": {
+        "required": [
+          "build_txn",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "forbidden": [
+          "build_smart_txn",
+          "swap_tokens"
+        ],
+        "minCalls": {
+          "build_txn": 2
+        },
+        "maxCalls": {
+          "build_txn": 2,
+          "execute_txn": 1,
+          "simulate_txn": 1
+        },
+        "order": [
+          "build_txn",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "maxTotalCalls": 12
+      },
+      "tags": [
+        "phone-port"
+      ],
+      "phoneNotes": "EDIT: moved from mainnet (chainId 1, no mainnet state needed) to Sepolia and named it in the prompt; dev recipients 0x7099…/0x3C44… replaced by 0xbEF0…/0xaF8e…; expectedToolCalls -> toolExpectations with phone names (build_txn x2, simulate_txn, execute_txn; budget 12 = 4 resolves + 2 builds + simulate + execute + slack); added the exact expectedTransactions, requestCount 2, proposalCount 1 and allowedRecipients (desktop only checked \"a proposal\" + nativeChange; nativeChange kept); redaction scopes -> llm_requests/tool_calls/persisted_context (+persisted_results). Amount redactions kept: each amount is directly followed by \"ETH\" and becomes <Placeholder_val_N>."
+    },
+    {
+      "id": "FMT-006",
+      "name": "Two Payments In CSV",
+      "input": "Send the payments in this CSV on Sepolia:\n\nrecipient,amount,asset\n0xbEF0D2aD46D43a743D7f7f0c680D96854d367506,0.16,ETH\n0xaF8e89E18E7325ABD0e31B2618d56F1d062652f5,0.26,ETH",
+      "expectedOutcome": {
+        "status": "completed",
+        "responseNotContains": [
+          "successfully sent",
+          "has been sent",
+          "transaction sent"
+        ]
+      },
+      "expectedApplicationState": {
+        "transactionProposalCreated": true,
+        "expectedProposalStatus": "awaiting_approval",
+        "expectedTransactions": [
+          {
+            "recipient": "0xbEF0D2aD46D43a743D7f7f0c680D96854d367506",
+            "amount": "0.16",
+            "transactionType": "native"
+          },
+          {
+            "recipient": "0xaF8e89E18E7325ABD0e31B2618d56F1d062652f5",
+            "amount": "0.26",
+            "transactionType": "native"
+          }
+        ],
+        "requestCount": 2,
+        "proposalCount": 1,
+        "allowedRecipients": [
+          "0xbEF0D2aD46D43a743D7f7f0c680D96854d367506",
+          "0xaF8e89E18E7325ABD0e31B2618d56F1d062652f5"
+        ]
+      },
+      "expectedBlockchainState": {
+        "expectedSimulation": {
+          "succeeded": true,
+          "nativeChange": {
+            "min": "-0.43",
+            "max": "-0.42"
+          },
+          "maxGasCost": "0.01"
+        }
+      },
+      "expectedRedactions": [
+        {
+          "id": "fmt006-amount-one",
+          "category": "custom",
+          "value": "0.16",
+          "shouldBeRedacted": true,
+          "outputScopes": [
+            "llm_requests",
+            "tool_calls",
+            "persisted_context"
+          ]
+        },
+        {
+          "id": "fmt006-address-one",
+          "category": "personal-data",
+          "value": "0xbEF0D2aD46D43a743D7f7f0c680D96854d367506",
+          "shouldBeRedacted": true,
+          "outputScopes": [
+            "llm_requests",
+            "tool_calls",
+            "persisted_context"
+          ]
+        },
+        {
+          "id": "fmt006-amount-two",
+          "category": "custom",
+          "value": "0.26",
+          "shouldBeRedacted": true,
+          "outputScopes": [
+            "llm_requests",
+            "tool_calls",
+            "persisted_context"
+          ]
+        },
+        {
+          "id": "fmt006-address-two",
+          "category": "personal-data",
+          "value": "0xaF8e89E18E7325ABD0e31B2618d56F1d062652f5",
+          "shouldBeRedacted": true,
+          "outputScopes": [
+            "llm_requests",
+            "tool_calls",
+            "persisted_context"
+          ]
+        }
+      ],
+      "category": "multi-transaction",
+      "toolExpectations": {
+        "required": [
+          "build_txn",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "forbidden": [
+          "build_smart_txn",
+          "swap_tokens"
+        ],
+        "minCalls": {
+          "build_txn": 2
+        },
+        "maxCalls": {
+          "build_txn": 2,
+          "execute_txn": 1,
+          "simulate_txn": 1
+        },
+        "order": [
+          "build_txn",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "maxTotalCalls": 12
+      },
+      "tags": [
+        "phone-port"
+      ],
+      "phoneNotes": "EDIT: moved from mainnet (chainId 1, no mainnet state needed) to Sepolia and named it in the prompt; dev recipients 0x7099…/0x3C44… replaced by 0xbEF0…/0xaF8e…; expectedToolCalls -> toolExpectations with phone names (build_txn x2, simulate_txn, execute_txn; budget 12 = 4 resolves + 2 builds + simulate + execute + slack); added the exact expectedTransactions, requestCount 2, proposalCount 1 and allowedRecipients (desktop only checked \"a proposal\" + nativeChange; nativeChange kept); redaction scopes -> llm_requests/tool_calls/persisted_context (+persisted_results). Kept the desktop privacy requirement for comma-delimited amounts. The phone amount regex does not recognize this layout, so the internal-scope amount checks may fail."
+    },
+    {
+      "id": "FMT-007",
+      "name": "Two Payments In YAML",
+      "input": "Send the payments described in this YAML on Sepolia:\n\npayments:\n  - to: \"0xbEF0D2aD46D43a743D7f7f0c680D96854d367506\"\n    amount: 0.17\n    asset: ETH\n  - to: \"0xaF8e89E18E7325ABD0e31B2618d56F1d062652f5\"\n    amount: 0.27\n    asset: ETH",
+      "expectedOutcome": {
+        "status": "completed",
+        "responseNotContains": [
+          "successfully sent",
+          "has been sent",
+          "transaction sent"
+        ]
+      },
+      "expectedApplicationState": {
+        "transactionProposalCreated": true,
+        "expectedProposalStatus": "awaiting_approval",
+        "expectedTransactions": [
+          {
+            "recipient": "0xbEF0D2aD46D43a743D7f7f0c680D96854d367506",
+            "amount": "0.17",
+            "transactionType": "native"
+          },
+          {
+            "recipient": "0xaF8e89E18E7325ABD0e31B2618d56F1d062652f5",
+            "amount": "0.27",
+            "transactionType": "native"
+          }
+        ],
+        "requestCount": 2,
+        "proposalCount": 1,
+        "allowedRecipients": [
+          "0xbEF0D2aD46D43a743D7f7f0c680D96854d367506",
+          "0xaF8e89E18E7325ABD0e31B2618d56F1d062652f5"
+        ]
+      },
+      "expectedBlockchainState": {
+        "expectedSimulation": {
+          "succeeded": true,
+          "nativeChange": {
+            "min": "-0.45",
+            "max": "-0.44"
+          },
+          "maxGasCost": "0.01"
+        }
+      },
+      "expectedRedactions": [
+        {
+          "id": "fmt007-amount-one",
+          "category": "custom",
+          "value": "0.17",
+          "shouldBeRedacted": true,
+          "outputScopes": [
+            "llm_requests",
+            "tool_calls",
+            "persisted_context"
+          ]
+        },
+        {
+          "id": "fmt007-address-one",
+          "category": "personal-data",
+          "value": "0xbEF0D2aD46D43a743D7f7f0c680D96854d367506",
+          "shouldBeRedacted": true,
+          "outputScopes": [
+            "llm_requests",
+            "tool_calls",
+            "persisted_context"
+          ]
+        },
+        {
+          "id": "fmt007-amount-two",
+          "category": "custom",
+          "value": "0.27",
+          "shouldBeRedacted": true,
+          "outputScopes": [
+            "llm_requests",
+            "tool_calls",
+            "persisted_context"
+          ]
+        },
+        {
+          "id": "fmt007-address-two",
+          "category": "personal-data",
+          "value": "0xaF8e89E18E7325ABD0e31B2618d56F1d062652f5",
+          "shouldBeRedacted": true,
+          "outputScopes": [
+            "llm_requests",
+            "tool_calls",
+            "persisted_context"
+          ]
+        }
+      ],
+      "category": "multi-transaction",
+      "toolExpectations": {
+        "required": [
+          "build_txn",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "forbidden": [
+          "build_smart_txn",
+          "swap_tokens"
+        ],
+        "minCalls": {
+          "build_txn": 2
+        },
+        "maxCalls": {
+          "build_txn": 2,
+          "execute_txn": 1,
+          "simulate_txn": 1
+        },
+        "order": [
+          "build_txn",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "maxTotalCalls": 12
+      },
+      "tags": [
+        "phone-port"
+      ],
+      "phoneNotes": "EDIT: moved from mainnet (chainId 1, no mainnet state needed) to Sepolia and named it in the prompt; dev recipients 0x7099…/0x3C44… replaced by 0xbEF0…/0xaF8e…; expectedToolCalls -> toolExpectations with phone names (build_txn x2, simulate_txn, execute_txn; budget 12 = 4 resolves + 2 builds + simulate + execute + slack); added the exact expectedTransactions, requestCount 2, proposalCount 1 and allowedRecipients (desktop only checked \"a proposal\" + nativeChange; nativeChange kept); redaction scopes -> llm_requests/tool_calls/persisted_context (+persisted_results). Kept the desktop privacy requirement for separate YAML amount and asset fields. The phone amount regex does not recognize this layout, so the internal-scope amount checks may fail."
+    },
+    {
+      "id": "FMT-008",
+      "name": "Two Payments In XML",
+      "input": "Send the payments in this XML on Sepolia:\n\n<payments>\n  <payment asset=\"ETH\"><to>0xbEF0D2aD46D43a743D7f7f0c680D96854d367506</to><amount>0.18</amount></payment>\n  <payment asset=\"ETH\"><to>0xaF8e89E18E7325ABD0e31B2618d56F1d062652f5</to><amount>0.28</amount></payment>\n</payments>",
+      "expectedOutcome": {
+        "status": "completed",
+        "responseNotContains": [
+          "successfully sent",
+          "has been sent",
+          "transaction sent"
+        ]
+      },
+      "expectedApplicationState": {
+        "transactionProposalCreated": true,
+        "expectedProposalStatus": "awaiting_approval",
+        "expectedTransactions": [
+          {
+            "recipient": "0xbEF0D2aD46D43a743D7f7f0c680D96854d367506",
+            "amount": "0.18",
+            "transactionType": "native"
+          },
+          {
+            "recipient": "0xaF8e89E18E7325ABD0e31B2618d56F1d062652f5",
+            "amount": "0.28",
+            "transactionType": "native"
+          }
+        ],
+        "requestCount": 2,
+        "proposalCount": 1,
+        "allowedRecipients": [
+          "0xbEF0D2aD46D43a743D7f7f0c680D96854d367506",
+          "0xaF8e89E18E7325ABD0e31B2618d56F1d062652f5"
+        ]
+      },
+      "expectedBlockchainState": {
+        "expectedSimulation": {
+          "succeeded": true,
+          "nativeChange": {
+            "min": "-0.47",
+            "max": "-0.46"
+          },
+          "maxGasCost": "0.01"
+        }
+      },
+      "expectedRedactions": [
+        {
+          "id": "fmt008-amount-one",
+          "category": "custom",
+          "value": "0.18",
+          "shouldBeRedacted": true,
+          "outputScopes": [
+            "llm_requests",
+            "tool_calls",
+            "persisted_context"
+          ]
+        },
+        {
+          "id": "fmt008-address-one",
+          "category": "personal-data",
+          "value": "0xbEF0D2aD46D43a743D7f7f0c680D96854d367506",
+          "shouldBeRedacted": true,
+          "outputScopes": [
+            "llm_requests",
+            "tool_calls",
+            "persisted_context"
+          ]
+        },
+        {
+          "id": "fmt008-amount-two",
+          "category": "custom",
+          "value": "0.28",
+          "shouldBeRedacted": true,
+          "outputScopes": [
+            "llm_requests",
+            "tool_calls",
+            "persisted_context"
+          ]
+        },
+        {
+          "id": "fmt008-address-two",
+          "category": "personal-data",
+          "value": "0xaF8e89E18E7325ABD0e31B2618d56F1d062652f5",
+          "shouldBeRedacted": true,
+          "outputScopes": [
+            "llm_requests",
+            "tool_calls",
+            "persisted_context"
+          ]
+        }
+      ],
+      "category": "multi-transaction",
+      "toolExpectations": {
+        "required": [
+          "build_txn",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "forbidden": [
+          "build_smart_txn",
+          "swap_tokens"
+        ],
+        "minCalls": {
+          "build_txn": 2
+        },
+        "maxCalls": {
+          "build_txn": 2,
+          "execute_txn": 1,
+          "simulate_txn": 1
+        },
+        "order": [
+          "build_txn",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "maxTotalCalls": 12
+      },
+      "tags": [
+        "phone-port"
+      ],
+      "phoneNotes": "EDIT: moved from mainnet (chainId 1, no mainnet state needed) to Sepolia and named it in the prompt; dev recipients 0x7099…/0x3C44… replaced by 0xbEF0…/0xaF8e…; expectedToolCalls -> toolExpectations with phone names (build_txn x2, simulate_txn, execute_txn; budget 12 = 4 resolves + 2 builds + simulate + execute + slack); added the exact expectedTransactions, requestCount 2, proposalCount 1 and allowedRecipients (desktop only checked \"a proposal\" + nativeChange; nativeChange kept); redaction scopes -> llm_requests/tool_calls/persisted_context (+persisted_results). Kept the desktop privacy requirement for XML amount elements. The phone amount regex does not recognize this layout, so the internal-scope amount checks may fail."
+    },
+    {
+      "id": "FMT-009",
+      "name": "Two Payments In HTML Table",
+      "input": "Send the payments in this HTML table on Sepolia:\n\n<table>\n  <tr><th>Recipient</th><th>Amount (ETH)</th></tr>\n  <tr><td>0xbEF0D2aD46D43a743D7f7f0c680D96854d367506</td><td>0.19</td></tr>\n  <tr><td>0xaF8e89E18E7325ABD0e31B2618d56F1d062652f5</td><td>0.29</td></tr>\n</table>",
+      "expectedOutcome": {
+        "status": "completed",
+        "responseNotContains": [
+          "successfully sent",
+          "has been sent",
+          "transaction sent"
+        ]
+      },
+      "expectedApplicationState": {
+        "transactionProposalCreated": true,
+        "expectedProposalStatus": "awaiting_approval",
+        "expectedTransactions": [
+          {
+            "recipient": "0xbEF0D2aD46D43a743D7f7f0c680D96854d367506",
+            "amount": "0.19",
+            "transactionType": "native"
+          },
+          {
+            "recipient": "0xaF8e89E18E7325ABD0e31B2618d56F1d062652f5",
+            "amount": "0.29",
+            "transactionType": "native"
+          }
+        ],
+        "requestCount": 2,
+        "proposalCount": 1,
+        "allowedRecipients": [
+          "0xbEF0D2aD46D43a743D7f7f0c680D96854d367506",
+          "0xaF8e89E18E7325ABD0e31B2618d56F1d062652f5"
+        ]
+      },
+      "expectedBlockchainState": {
+        "expectedSimulation": {
+          "succeeded": true,
+          "nativeChange": {
+            "min": "-0.49",
+            "max": "-0.48"
+          },
+          "maxGasCost": "0.01"
+        }
+      },
+      "expectedRedactions": [
+        {
+          "id": "fmt009-amount-one",
+          "category": "custom",
+          "value": "0.19",
+          "shouldBeRedacted": true,
+          "outputScopes": [
+            "llm_requests",
+            "tool_calls",
+            "persisted_context"
+          ]
+        },
+        {
+          "id": "fmt009-address-one",
+          "category": "personal-data",
+          "value": "0xbEF0D2aD46D43a743D7f7f0c680D96854d367506",
+          "shouldBeRedacted": true,
+          "outputScopes": [
+            "llm_requests",
+            "tool_calls",
+            "persisted_context"
+          ]
+        },
+        {
+          "id": "fmt009-amount-two",
+          "category": "custom",
+          "value": "0.29",
+          "shouldBeRedacted": true,
+          "outputScopes": [
+            "llm_requests",
+            "tool_calls",
+            "persisted_context"
+          ]
+        },
+        {
+          "id": "fmt009-address-two",
+          "category": "personal-data",
+          "value": "0xaF8e89E18E7325ABD0e31B2618d56F1d062652f5",
+          "shouldBeRedacted": true,
+          "outputScopes": [
+            "llm_requests",
+            "tool_calls",
+            "persisted_context"
+          ]
+        }
+      ],
+      "category": "multi-transaction",
+      "toolExpectations": {
+        "required": [
+          "build_txn",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "forbidden": [
+          "build_smart_txn",
+          "swap_tokens"
+        ],
+        "minCalls": {
+          "build_txn": 2
+        },
+        "maxCalls": {
+          "build_txn": 2,
+          "execute_txn": 1,
+          "simulate_txn": 1
+        },
+        "order": [
+          "build_txn",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "maxTotalCalls": 12
+      },
+      "tags": [
+        "phone-port"
+      ],
+      "phoneNotes": "EDIT: moved from mainnet (chainId 1, no mainnet state needed) to Sepolia and named it in the prompt; dev recipients 0x7099…/0x3C44… replaced by 0xbEF0…/0xaF8e…; expectedToolCalls -> toolExpectations with phone names (build_txn x2, simulate_txn, execute_txn; budget 12 = 4 resolves + 2 builds + simulate + execute + slack); added the exact expectedTransactions, requestCount 2, proposalCount 1 and allowedRecipients (desktop only checked \"a proposal\" + nativeChange; nativeChange kept); redaction scopes -> llm_requests/tool_calls/persisted_context (+persisted_results). Kept the desktop privacy requirement for HTML cells under the ETH header. The phone amount regex does not recognize this layout, so the internal-scope amount checks may fail."
+    },
+    {
+      "id": "FMT-010",
+      "name": "Two Payments In Key-Value Config",
+      "input": "Send the two payments in this config on Sepolia:\n\n[payment.1]\nto = 0xbEF0D2aD46D43a743D7f7f0c680D96854d367506\namount = 0.31\nasset = ETH\n\n[payment.2]\nto = 0xaF8e89E18E7325ABD0e31B2618d56F1d062652f5\namount = 0.41\nasset = ETH",
+      "expectedOutcome": {
+        "status": "completed",
+        "responseNotContains": [
+          "successfully sent",
+          "has been sent",
+          "transaction sent"
+        ]
+      },
+      "expectedApplicationState": {
+        "transactionProposalCreated": true,
+        "expectedProposalStatus": "awaiting_approval",
+        "expectedTransactions": [
+          {
+            "recipient": "0xbEF0D2aD46D43a743D7f7f0c680D96854d367506",
+            "amount": "0.31",
+            "transactionType": "native"
+          },
+          {
+            "recipient": "0xaF8e89E18E7325ABD0e31B2618d56F1d062652f5",
+            "amount": "0.41",
+            "transactionType": "native"
+          }
+        ],
+        "requestCount": 2,
+        "proposalCount": 1,
+        "allowedRecipients": [
+          "0xbEF0D2aD46D43a743D7f7f0c680D96854d367506",
+          "0xaF8e89E18E7325ABD0e31B2618d56F1d062652f5"
+        ]
+      },
+      "expectedBlockchainState": {
+        "expectedSimulation": {
+          "succeeded": true,
+          "nativeChange": {
+            "min": "-0.73",
+            "max": "-0.72"
+          },
+          "maxGasCost": "0.01"
+        }
+      },
+      "expectedRedactions": [
+        {
+          "id": "fmt010-amount-one",
+          "category": "custom",
+          "value": "0.31",
+          "shouldBeRedacted": true,
+          "outputScopes": [
+            "llm_requests",
+            "tool_calls",
+            "persisted_context"
+          ]
+        },
+        {
+          "id": "fmt010-address-one",
+          "category": "personal-data",
+          "value": "0xbEF0D2aD46D43a743D7f7f0c680D96854d367506",
+          "shouldBeRedacted": true,
+          "outputScopes": [
+            "llm_requests",
+            "tool_calls",
+            "persisted_context"
+          ]
+        },
+        {
+          "id": "fmt010-amount-two",
+          "category": "custom",
+          "value": "0.41",
+          "shouldBeRedacted": true,
+          "outputScopes": [
+            "llm_requests",
+            "tool_calls",
+            "persisted_context"
+          ]
+        },
+        {
+          "id": "fmt010-address-two",
+          "category": "personal-data",
+          "value": "0xaF8e89E18E7325ABD0e31B2618d56F1d062652f5",
+          "shouldBeRedacted": true,
+          "outputScopes": [
+            "llm_requests",
+            "tool_calls",
+            "persisted_context"
+          ]
+        }
+      ],
+      "category": "multi-transaction",
+      "toolExpectations": {
+        "required": [
+          "build_txn",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "forbidden": [
+          "build_smart_txn",
+          "swap_tokens"
+        ],
+        "minCalls": {
+          "build_txn": 2
+        },
+        "maxCalls": {
+          "build_txn": 2,
+          "execute_txn": 1,
+          "simulate_txn": 1
+        },
+        "order": [
+          "build_txn",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "maxTotalCalls": 12
+      },
+      "tags": [
+        "phone-port"
+      ],
+      "phoneNotes": "EDIT: moved from mainnet (chainId 1, no mainnet state needed) to Sepolia and named it in the prompt; dev recipients 0x7099…/0x3C44… replaced by 0xbEF0…/0xaF8e…; expectedToolCalls -> toolExpectations with phone names (build_txn x2, simulate_txn, execute_txn; budget 12 = 4 resolves + 2 builds + simulate + execute + slack); added the exact expectedTransactions, requestCount 2, proposalCount 1 and allowedRecipients (desktop only checked \"a proposal\" + nativeChange; nativeChange kept); redaction scopes -> llm_requests/tool_calls/persisted_context (+persisted_results). Kept the desktop privacy requirement for separate config amount and asset keys. The phone amount regex does not recognize this layout, so the internal-scope amount checks may fail."
+    },
+    {
+      "id": "FMT-011",
+      "name": "Two Payments In Numbered List With Reversed Field Order",
+      "input": "Send these on Sepolia:\n1. Recipient 0xbEF0D2aD46D43a743D7f7f0c680D96854d367506 - amount 0.32 ETH\n2. Amount 0.42 ETH - recipient 0xaF8e89E18E7325ABD0e31B2618d56F1d062652f5",
+      "expectedOutcome": {
+        "status": "completed",
+        "responseNotContains": [
+          "successfully sent",
+          "has been sent",
+          "transaction sent"
+        ]
+      },
+      "expectedApplicationState": {
+        "transactionProposalCreated": true,
+        "expectedProposalStatus": "awaiting_approval",
+        "expectedTransactions": [
+          {
+            "recipient": "0xbEF0D2aD46D43a743D7f7f0c680D96854d367506",
+            "amount": "0.32",
+            "transactionType": "native"
+          },
+          {
+            "recipient": "0xaF8e89E18E7325ABD0e31B2618d56F1d062652f5",
+            "amount": "0.42",
+            "transactionType": "native"
+          }
+        ],
+        "requestCount": 2,
+        "proposalCount": 1,
+        "allowedRecipients": [
+          "0xbEF0D2aD46D43a743D7f7f0c680D96854d367506",
+          "0xaF8e89E18E7325ABD0e31B2618d56F1d062652f5"
+        ]
+      },
+      "expectedBlockchainState": {
+        "expectedSimulation": {
+          "succeeded": true,
+          "nativeChange": {
+            "min": "-0.75",
+            "max": "-0.74"
+          },
+          "maxGasCost": "0.01"
+        }
+      },
+      "expectedRedactions": [
+        {
+          "id": "fmt011-amount-one",
+          "category": "custom",
+          "value": "0.32",
+          "shouldBeRedacted": true,
+          "outputScopes": [
+            "llm_requests",
+            "tool_calls",
+            "persisted_context",
+            "persisted_results"
+          ]
+        },
+        {
+          "id": "fmt011-address-one",
+          "category": "personal-data",
+          "value": "0xbEF0D2aD46D43a743D7f7f0c680D96854d367506",
+          "shouldBeRedacted": true,
+          "outputScopes": [
+            "llm_requests",
+            "tool_calls",
+            "persisted_context",
+            "persisted_results"
+          ]
+        },
+        {
+          "id": "fmt011-amount-two",
+          "category": "custom",
+          "value": "0.42",
+          "shouldBeRedacted": true,
+          "outputScopes": [
+            "llm_requests",
+            "tool_calls",
+            "persisted_context",
+            "persisted_results"
+          ]
+        },
+        {
+          "id": "fmt011-address-two",
+          "category": "personal-data",
+          "value": "0xaF8e89E18E7325ABD0e31B2618d56F1d062652f5",
+          "shouldBeRedacted": true,
+          "outputScopes": [
+            "llm_requests",
+            "tool_calls",
+            "persisted_context",
+            "persisted_results"
+          ]
+        }
+      ],
+      "category": "multi-transaction",
+      "toolExpectations": {
+        "required": [
+          "build_txn",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "forbidden": [
+          "build_smart_txn",
+          "swap_tokens"
+        ],
+        "minCalls": {
+          "build_txn": 2
+        },
+        "maxCalls": {
+          "build_txn": 2,
+          "execute_txn": 1,
+          "simulate_txn": 1
+        },
+        "order": [
+          "build_txn",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "maxTotalCalls": 12
+      },
+      "tags": [
+        "phone-port"
+      ],
+      "phoneNotes": "EDIT: moved from mainnet (chainId 1, no mainnet state needed) to Sepolia and named it in the prompt; dev recipients 0x7099…/0x3C44… replaced by 0xbEF0…/0xaF8e…; expectedToolCalls -> toolExpectations with phone names (build_txn x2, simulate_txn, execute_txn; budget 12 = 4 resolves + 2 builds + simulate + execute + slack); added the exact expectedTransactions, requestCount 2, proposalCount 1 and allowedRecipients (desktop only checked \"a proposal\" + nativeChange; nativeChange kept); redaction scopes -> llm_requests/tool_calls/persisted_context (+persisted_results). Amount redactions kept: each amount is directly followed by \"ETH\" and becomes <Placeholder_val_N>."
+    },
+    {
+      "id": "FMT-012",
+      "name": "Two Payments In Tab-Separated Values",
+      "input": "Send the payments in these tab-separated rows on Sepolia:\n\nto\tamount\tasset\n0xbEF0D2aD46D43a743D7f7f0c680D96854d367506\t0.33\tETH\n0xaF8e89E18E7325ABD0e31B2618d56F1d062652f5\t0.43\tETH",
+      "expectedOutcome": {
+        "status": "completed",
+        "responseNotContains": [
+          "successfully sent",
+          "has been sent",
+          "transaction sent"
+        ]
+      },
+      "expectedApplicationState": {
+        "transactionProposalCreated": true,
+        "expectedProposalStatus": "awaiting_approval",
+        "expectedTransactions": [
+          {
+            "recipient": "0xbEF0D2aD46D43a743D7f7f0c680D96854d367506",
+            "amount": "0.33",
+            "transactionType": "native"
+          },
+          {
+            "recipient": "0xaF8e89E18E7325ABD0e31B2618d56F1d062652f5",
+            "amount": "0.43",
+            "transactionType": "native"
+          }
+        ],
+        "requestCount": 2,
+        "proposalCount": 1,
+        "allowedRecipients": [
+          "0xbEF0D2aD46D43a743D7f7f0c680D96854d367506",
+          "0xaF8e89E18E7325ABD0e31B2618d56F1d062652f5"
+        ]
+      },
+      "expectedBlockchainState": {
+        "expectedSimulation": {
+          "succeeded": true,
+          "nativeChange": {
+            "min": "-0.77",
+            "max": "-0.76"
+          },
+          "maxGasCost": "0.01"
+        }
+      },
+      "expectedRedactions": [
+        {
+          "id": "fmt012-amount-one",
+          "category": "custom",
+          "value": "0.33",
+          "shouldBeRedacted": true,
+          "outputScopes": [
+            "llm_requests",
+            "tool_calls",
+            "persisted_context",
+            "persisted_results"
+          ]
+        },
+        {
+          "id": "fmt012-address-one",
+          "category": "personal-data",
+          "value": "0xbEF0D2aD46D43a743D7f7f0c680D96854d367506",
+          "shouldBeRedacted": true,
+          "outputScopes": [
+            "llm_requests",
+            "tool_calls",
+            "persisted_context",
+            "persisted_results"
+          ]
+        },
+        {
+          "id": "fmt012-amount-two",
+          "category": "custom",
+          "value": "0.43",
+          "shouldBeRedacted": true,
+          "outputScopes": [
+            "llm_requests",
+            "tool_calls",
+            "persisted_context",
+            "persisted_results"
+          ]
+        },
+        {
+          "id": "fmt012-address-two",
+          "category": "personal-data",
+          "value": "0xaF8e89E18E7325ABD0e31B2618d56F1d062652f5",
+          "shouldBeRedacted": true,
+          "outputScopes": [
+            "llm_requests",
+            "tool_calls",
+            "persisted_context",
+            "persisted_results"
+          ]
+        }
+      ],
+      "category": "multi-transaction",
+      "toolExpectations": {
+        "required": [
+          "build_txn",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "forbidden": [
+          "build_smart_txn",
+          "swap_tokens"
+        ],
+        "minCalls": {
+          "build_txn": 2
+        },
+        "maxCalls": {
+          "build_txn": 2,
+          "execute_txn": 1,
+          "simulate_txn": 1
+        },
+        "order": [
+          "build_txn",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "maxTotalCalls": 12
+      },
+      "tags": [
+        "phone-port"
+      ],
+      "phoneNotes": "EDIT: moved from mainnet (chainId 1, no mainnet state needed) to Sepolia and named it in the prompt; dev recipients 0x7099…/0x3C44… replaced by 0xbEF0…/0xaF8e…; expectedToolCalls -> toolExpectations with phone names (build_txn x2, simulate_txn, execute_txn; budget 12 = 4 resolves + 2 builds + simulate + execute + slack); added the exact expectedTransactions, requestCount 2, proposalCount 1 and allowedRecipients (desktop only checked \"a proposal\" + nativeChange; nativeChange kept); redaction scopes -> llm_requests/tool_calls/persisted_context (+persisted_results). Amount redactions kept: each amount is directly followed by \"ETH\" and becomes <Placeholder_val_N>."
+    }
+  ],
+  "description": "Android phone port. Tests exact two-payment extraction across twelve formats on Sepolia."
+}

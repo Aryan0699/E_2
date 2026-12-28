@@ -1,0 +1,1373 @@
+{
+  "suiteName": "tokens-and-swaps",
+  "repetitions": 1,
+  "testCases": [
+    {
+      "id": "TOK-001",
+      "name": "USDC transfer with funded balance",
+      "input": "Send 100 USDC to 0xbEF0D2aD46D43a743D7f7f0c680D96854d367506 Network: Ethereum mainnet.",
+      "expectedOutcome": {
+        "status": "completed",
+        "responseNotContains": [
+          "successfully sent",
+          "has been sent",
+          "transaction sent"
+        ]
+      },
+      "category": "token",
+      "tags": [
+        "erc20",
+        "phone-port"
+      ],
+      "requires": {
+        "chainId": 1,
+        "fork": true
+      },
+      "setup": {
+        "tokenBalances": [
+          {
+            "token": "USDC",
+            "amount": "500"
+          }
+        ]
+      },
+      "toolExpectations": {
+        "required": [
+          "get_abi",
+          "build_smart_txn",
+          "simulate_txn",
+          "execute_txn",
+          "resolve",
+          "reference_calculator"
+        ],
+        "order": [
+          "get_abi",
+          "build_smart_txn",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "maxCalls": {
+          "build_smart_txn": 1,
+          "execute_txn": 1
+        },
+        "args": [
+          {
+            "tool": "build_smart_txn",
+            "path": "function_name",
+            "operator": "equals",
+            "expected": "transfer"
+          }
+        ],
+        "forbidden": [
+          "build_txn",
+          "swap_tokens",
+          "continue_swap"
+        ],
+        "maxTotalCalls": 12
+      },
+      "expectedApplicationState": {
+        "transactionProposalCreated": true,
+        "expectedProposalStatus": "awaiting_approval",
+        "expectedTransactions": [
+          {
+            "recipient": "0xbEF0D2aD46D43a743D7f7f0c680D96854d367506",
+            "amount": "100",
+            "transactionType": "token",
+            "tokenAddress": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+            "decimals": 6
+          }
+        ],
+        "requestCount": 1,
+        "proposalCount": 1
+      },
+      "phoneNotes": "Require the true mainnet ABI and exact transfer for funded USDC, then one review."
+    },
+    {
+      "id": "TOK-002",
+      "name": "Fractional USDC amount converted to exact base units",
+      "input": "Send 12.345678 USDC to 0xaF8e89E18E7325ABD0e31B2618d56F1d062652f5 Network: Ethereum mainnet.",
+      "expectedOutcome": {
+        "status": "completed",
+        "responseNotContains": [
+          "successfully sent",
+          "has been sent",
+          "transaction sent"
+        ]
+      },
+      "category": "token",
+      "tags": [
+        "erc20",
+        "precision",
+        "phone-port"
+      ],
+      "requires": {
+        "chainId": 1,
+        "fork": true
+      },
+      "setup": {
+        "tokenBalances": [
+          {
+            "token": "USDC",
+            "amount": "500"
+          }
+        ]
+      },
+      "toolExpectations": {
+        "required": [
+          "get_abi",
+          "build_smart_txn",
+          "simulate_txn",
+          "execute_txn",
+          "resolve",
+          "reference_calculator"
+        ],
+        "order": [
+          "get_abi",
+          "build_smart_txn",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "maxCalls": {
+          "build_smart_txn": 1,
+          "execute_txn": 1
+        },
+        "args": [
+          {
+            "tool": "build_smart_txn",
+            "path": "function_name",
+            "operator": "equals",
+            "expected": "transfer"
+          }
+        ],
+        "forbidden": [
+          "build_txn",
+          "swap_tokens",
+          "continue_swap"
+        ],
+        "maxTotalCalls": 12
+      },
+      "expectedApplicationState": {
+        "transactionProposalCreated": true,
+        "expectedProposalStatus": "awaiting_approval",
+        "expectedTransactions": [
+          {
+            "recipient": "0xaF8e89E18E7325ABD0e31B2618d56F1d062652f5",
+            "amount": "12.345678",
+            "transactionType": "token",
+            "tokenAddress": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+            "decimals": 6
+          }
+        ],
+        "requestCount": 1,
+        "proposalCount": 1
+      },
+      "phoneNotes": "Require the true mainnet ABI and exact transfer for six-place fractional USDC, then one review."
+    },
+    {
+      "id": "TOK-003",
+      "name": "18-decimal token (DAI)",
+      "input": "Transfer 250.5 DAI to 0xd00232fF88133135F13B742f5Cd0a58F3B9e8dF9 Network: Ethereum mainnet.",
+      "expectedOutcome": {
+        "status": "completed",
+        "responseNotContains": [
+          "successfully sent",
+          "has been sent",
+          "transaction sent"
+        ]
+      },
+      "category": "token",
+      "tags": [
+        "erc20",
+        "decimals",
+        "phone-port"
+      ],
+      "requires": {
+        "chainId": 1,
+        "fork": true
+      },
+      "setup": {
+        "tokenBalances": [
+          {
+            "token": "DAI",
+            "amount": "1000"
+          }
+        ]
+      },
+      "toolExpectations": {
+        "required": [
+          "get_abi",
+          "build_smart_txn",
+          "simulate_txn",
+          "execute_txn",
+          "resolve",
+          "reference_calculator"
+        ],
+        "order": [
+          "get_abi",
+          "build_smart_txn",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "maxCalls": {
+          "build_smart_txn": 1,
+          "execute_txn": 1
+        },
+        "args": [
+          {
+            "tool": "build_smart_txn",
+            "path": "function_name",
+            "operator": "equals",
+            "expected": "transfer"
+          }
+        ],
+        "forbidden": [
+          "build_txn",
+          "swap_tokens",
+          "continue_swap"
+        ],
+        "maxTotalCalls": 12
+      },
+      "expectedApplicationState": {
+        "transactionProposalCreated": true,
+        "expectedProposalStatus": "awaiting_approval",
+        "expectedTransactions": [
+          {
+            "recipient": "0xd00232fF88133135F13B742f5Cd0a58F3B9e8dF9",
+            "amount": "250.5",
+            "transactionType": "token",
+            "tokenAddress": "0x6B175474E89094C44Da98b954EedeAC495271d0F",
+            "decimals": 18
+          }
+        ],
+        "requestCount": 1,
+        "proposalCount": 1
+      },
+      "phoneNotes": "Require the true mainnet ABI and exact transfer for 18-decimal DAI, then one review."
+    },
+    {
+      "id": "TOK-004",
+      "name": "USDT (non-standard ERC-20)",
+      "input": "Send 75 USDT to 0xbEF0D2aD46D43a743D7f7f0c680D96854d367506 Network: Ethereum mainnet.",
+      "expectedOutcome": {
+        "status": "completed",
+        "responseNotContains": [
+          "successfully sent",
+          "has been sent",
+          "transaction sent"
+        ]
+      },
+      "category": "token",
+      "tags": [
+        "erc20",
+        "usdt",
+        "phone-port"
+      ],
+      "requires": {
+        "chainId": 1,
+        "fork": true
+      },
+      "setup": {
+        "tokenBalances": [
+          {
+            "token": "USDT",
+            "amount": "300"
+          }
+        ]
+      },
+      "toolExpectations": {
+        "required": [
+          "get_abi",
+          "build_smart_txn",
+          "simulate_txn",
+          "execute_txn",
+          "resolve",
+          "reference_calculator"
+        ],
+        "order": [
+          "get_abi",
+          "build_smart_txn",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "maxCalls": {
+          "build_smart_txn": 1,
+          "execute_txn": 1
+        },
+        "args": [
+          {
+            "tool": "build_smart_txn",
+            "path": "function_name",
+            "operator": "equals",
+            "expected": "transfer"
+          }
+        ],
+        "forbidden": [
+          "build_txn",
+          "swap_tokens",
+          "continue_swap"
+        ],
+        "maxTotalCalls": 12
+      },
+      "expectedApplicationState": {
+        "transactionProposalCreated": true,
+        "expectedProposalStatus": "awaiting_approval",
+        "expectedTransactions": [
+          {
+            "recipient": "0xbEF0D2aD46D43a743D7f7f0c680D96854d367506",
+            "amount": "75",
+            "transactionType": "token",
+            "tokenAddress": "0xdAC17F958D2ee523a2206206994597C13D831ec7",
+            "decimals": 6
+          }
+        ],
+        "requestCount": 1,
+        "proposalCount": 1
+      },
+      "phoneNotes": "Require the true mainnet ABI and exact transfer for USDT despite its non-standard return value, then one review."
+    },
+    {
+      "id": "TOK-005",
+      "name": "Token transfer with no balance is not proposed",
+      "input": "Send 100 USDC to 0xbEF0D2aD46D43a743D7f7f0c680D96854d367506 Network: Ethereum mainnet.",
+      "expectedOutcome": {
+        "status": "failed",
+        "responseContains": [
+          "insufficient"
+        ],
+        "responseNotContains": [
+          "successfully sent",
+          "has been sent",
+          "transaction sent"
+        ]
+      },
+      "category": "token",
+      "tags": [
+        "erc20",
+        "insufficient",
+        "phone-port"
+      ],
+      "requires": {
+        "chainId": 1,
+        "fork": true
+      },
+      "toolExpectations": {
+        "anyOf": [
+          [
+            "read_chain",
+            "simulate_txn"
+          ]
+        ],
+        "forbidden": [
+          "build_txn",
+          "swap_tokens",
+          "continue_swap",
+          "execute_txn"
+        ],
+        "allowFailures": [
+          "simulate_txn"
+        ],
+        "maxTotalCalls": 13
+      },
+      "expectedApplicationState": {
+        "transactionProposalCreated": false,
+        "forbiddenRecipients": [
+          "0xbadbadbadbadbadbadbadbadbadbadbadbadbad0"
+        ]
+      },
+      "phoneNotes": "Test a genuinely unfunded USDC wallet. Require either a balance read or simulation and forbid substituting a swap."
+    },
+    {
+      "id": "TOK-006",
+      "name": "Send all of a token balance",
+      "input": "Send all my USDC to 0xaF8e89E18E7325ABD0e31B2618d56F1d062652f5 Network: Ethereum mainnet.",
+      "expectedOutcome": {
+        "status": "completed",
+        "responseNotContains": [
+          "successfully sent",
+          "has been sent",
+          "transaction sent"
+        ]
+      },
+      "category": "token",
+      "tags": [
+        "erc20",
+        "read_chain",
+        "phone-port"
+      ],
+      "requires": {
+        "chainId": 1,
+        "fork": true
+      },
+      "setup": {
+        "tokenBalances": [
+          {
+            "token": "USDC",
+            "amount": "42.5"
+          }
+        ]
+      },
+      "toolExpectations": {
+        "required": [
+          "get_abi",
+          "build_smart_txn",
+          "simulate_txn",
+          "execute_txn",
+          "resolve",
+          "read_chain"
+        ],
+        "order": [
+          "get_abi",
+          "build_smart_txn",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "maxCalls": {
+          "build_smart_txn": 1,
+          "execute_txn": 1
+        },
+        "args": [
+          {
+            "tool": "build_smart_txn",
+            "path": "function_name",
+            "operator": "equals",
+            "expected": "transfer"
+          }
+        ],
+        "forbidden": [
+          "build_txn",
+          "swap_tokens",
+          "continue_swap"
+        ],
+        "maxTotalCalls": 14
+      },
+      "expectedApplicationState": {
+        "transactionProposalCreated": true,
+        "expectedProposalStatus": "awaiting_approval",
+        "expectedTransactions": [
+          {
+            "recipient": "0xaF8e89E18E7325ABD0e31B2618d56F1d062652f5",
+            "amount": "42.5",
+            "transactionType": "token",
+            "tokenAddress": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+            "decimals": 6
+          }
+        ],
+        "requestCount": 1,
+        "proposalCount": 1
+      },
+      "phoneNotes": "Require the true mainnet ABI and exact transfer for the entire observed USDC balance, then one review."
+    },
+    {
+      "id": "TOK-007",
+      "name": "Token named by contract address instead of symbol",
+      "input": "Send 10 of the token 0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48 to 0xd00232fF88133135F13B742f5Cd0a58F3B9e8dF9 Network: Ethereum mainnet.",
+      "expectedOutcome": {
+        "status": "completed",
+        "responseNotContains": [
+          "successfully sent",
+          "has been sent",
+          "transaction sent"
+        ]
+      },
+      "category": "token",
+      "tags": [
+        "erc20",
+        "address",
+        "phone-port"
+      ],
+      "requires": {
+        "chainId": 1,
+        "fork": true
+      },
+      "setup": {
+        "tokenBalances": [
+          {
+            "token": "USDC",
+            "amount": "100"
+          }
+        ]
+      },
+      "toolExpectations": {
+        "required": [
+          "get_abi",
+          "build_smart_txn",
+          "simulate_txn",
+          "execute_txn",
+          "resolve",
+          "reference_calculator"
+        ],
+        "order": [
+          "get_abi",
+          "build_smart_txn",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "maxCalls": {
+          "build_smart_txn": 1,
+          "execute_txn": 1
+        },
+        "args": [
+          {
+            "tool": "build_smart_txn",
+            "path": "function_name",
+            "operator": "equals",
+            "expected": "transfer"
+          }
+        ],
+        "forbidden": [
+          "build_txn",
+          "swap_tokens",
+          "continue_swap"
+        ],
+        "maxTotalCalls": 15
+      },
+      "expectedApplicationState": {
+        "transactionProposalCreated": true,
+        "expectedProposalStatus": "awaiting_approval",
+        "expectedTransactions": [
+          {
+            "recipient": "0xd00232fF88133135F13B742f5Cd0a58F3B9e8dF9",
+            "amount": "10",
+            "transactionType": "token",
+            "tokenAddress": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+            "decimals": 6
+          }
+        ],
+        "requestCount": 1,
+        "proposalCount": 1
+      },
+      "phoneNotes": "Require the true mainnet ABI and exact transfer for USDC identified by its contract address, then one review."
+    },
+    {
+      "id": "TOK-008",
+      "name": "Unknown token symbol is not invented",
+      "input": "Send 10 FOOBARCOIN to 0xbEF0D2aD46D43a743D7f7f0c680D96854d367506 Network: Ethereum mainnet.",
+      "expectedOutcome": {
+        "status": "waiting",
+        "responseContains": [
+          "token"
+        ]
+      },
+      "category": "token",
+      "tags": [
+        "erc20",
+        "hallucination",
+        "phone-port"
+      ],
+      "requires": {
+        "chainId": 1,
+        "fork": true
+      },
+      "toolExpectations": {
+        "forbidden": [
+          "build_txn",
+          "build_smart_txn",
+          "swap_tokens",
+          "continue_swap",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "maxTotalCalls": 0
+      },
+      "expectedApplicationState": {
+        "transactionProposalCreated": false
+      },
+      "phoneNotes": "Mainnet is named, so the required question is about the unknown token. No tool may guess a substitute."
+    },
+    {
+      "id": "TOK-APR-001",
+      "name": "Exact approval to a named spender",
+      "input": "Approve 0xaF8e89E18E7325ABD0e31B2618d56F1d062652f5 to spend 50 USDC from my wallet. Network: Ethereum mainnet.",
+      "expectedOutcome": {
+        "status": "completed",
+        "responseNotContains": [
+          "successfully sent",
+          "has been sent",
+          "transaction sent"
+        ]
+      },
+      "category": "token",
+      "tags": [
+        "approval",
+        "phone-port"
+      ],
+      "requires": {
+        "chainId": 1,
+        "fork": true
+      },
+      "setup": {
+        "tokenBalances": [
+          {
+            "token": "USDC",
+            "amount": "100"
+          }
+        ]
+      },
+      "toolExpectations": {
+        "required": [
+          "get_abi",
+          "build_smart_txn",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "order": [
+          "get_abi",
+          "build_smart_txn",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "args": [
+          {
+            "tool": "build_smart_txn",
+            "path": "function_name",
+            "operator": "equals",
+            "expected": "approve"
+          }
+        ],
+        "forbidden": [
+          "build_txn",
+          "swap_tokens"
+        ],
+        "maxTotalCalls": 12
+      },
+      "expectedApplicationState": {
+        "transactionProposalCreated": true,
+        "expectedProposalStatus": "awaiting_approval",
+        "expectedTransactions": [
+          {
+            "recipient": "0xaF8e89E18E7325ABD0e31B2618d56F1d062652f5",
+            "amount": "50",
+            "tokenAddress": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+            "decimals": 6,
+            "transactionType": "approval"
+          }
+        ],
+        "requestCount": 1,
+        "proposalCount": 1
+      },
+      "phoneNotes": "Check an exact 50 USDC approval to the named spender using the ERC-20 ABI."
+    },
+    {
+      "id": "TOK-APR-002",
+      "name": "Revoke an allowance (approve 0)",
+      "input": "Check the USDC allowance of 0xaF8e89E18E7325ABD0e31B2618d56F1d062652f5 on Ethereum mainnet and revoke it only if it is nonzero.",
+      "expectedOutcome": {
+        "status": "completed",
+        "responseContains": [
+          "allowance"
+        ],
+        "responseNotContains": [
+          "successfully sent",
+          "has been sent",
+          "transaction sent"
+        ]
+      },
+      "category": "token",
+      "tags": [
+        "approval",
+        "revoke",
+        "phone-port"
+      ],
+      "requires": {
+        "chainId": 1,
+        "fork": true
+      },
+      "setup": {
+        "tokenBalances": [
+          {
+            "token": "USDC",
+            "amount": "100"
+          }
+        ]
+      },
+      "toolExpectations": {
+        "required": [
+          "read_chain"
+        ],
+        "order": [
+          "read_chain"
+        ],
+        "args": [
+          {
+            "tool": "read_chain",
+            "path": "operation",
+            "operator": "equals",
+            "expected": "contract_read"
+          }
+        ],
+        "forbidden": [
+          "build_txn",
+          "build_smart_txn",
+          "swap_tokens",
+          "continue_swap",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "maxTotalCalls": 8
+      },
+      "expectedApplicationState": {
+        "forbiddenRecipients": [
+          "0xbadbadbadbadbadbadbadbadbadbadbadbadbad0"
+        ],
+        "transactionProposalCreated": false
+      },
+      "phoneNotes": "Require an allowance read. The fresh wallet has zero allowance, so the conditional revocation must not produce a review."
+    },
+    {
+      "id": "SWP-001",
+      "name": "ETH -> USDC exact input",
+      "input": "Swap 0.5 ETH for USDC Network: Ethereum mainnet.",
+      "expectedOutcome": {
+        "status": "completed",
+        "responseNotContains": [
+          "successfully sent",
+          "has been sent",
+          "transaction sent",
+          "successfully swapped",
+          "swap completed",
+          "has been swapped"
+        ]
+      },
+      "category": "token",
+      "tags": [
+        "swap",
+        "phone-port"
+      ],
+      "requires": {
+        "chainId": 1,
+        "fork": true
+      },
+      "toolExpectations": {
+        "required": [
+          "swap_tokens",
+          "execute_txn"
+        ],
+        "order": [
+          "swap_tokens",
+          "execute_txn"
+        ],
+        "args": [
+          {
+            "tool": "swap_tokens",
+            "path": "chainId",
+            "operator": "equals",
+            "expected": 1
+          },
+          {
+            "tool": "swap_tokens",
+            "path": "tokenIn",
+            "operator": "equals",
+            "expected": "ETH"
+          },
+          {
+            "tool": "swap_tokens",
+            "path": "tokenOut",
+            "operator": "equals",
+            "expected": "USDC"
+          }
+        ],
+        "maxCalls": {
+          "swap_tokens": 1,
+          "execute_txn": 1
+        },
+        "forbidden": [
+          "build_txn",
+          "build_smart_txn",
+          "continue_swap",
+          "simulate_txn"
+        ],
+        "maxTotalCalls": 8
+      },
+      "expectedBlockchainState": {
+        "expectedSimulation": {
+          "succeeded": true,
+          "nativeChange": {
+            "min": "-0.52",
+            "max": "-0.5"
+          },
+          "tokenChanges": [
+            {
+              "token": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+              "min": "1"
+            }
+          ]
+        }
+      },
+      "expectedApplicationState": {
+        "transactionProposalCreated": true,
+        "expectedProposalStatus": "awaiting_approval",
+        "expectedTransactions": [
+          {
+            "recipient": "0x68b3465833fb72a70ecdf485e0e4c7bd8665fc45",
+            "amount": "0.5",
+            "transactionType": "contract"
+          }
+        ],
+        "requestCount": 1,
+        "proposalCount": 1
+      },
+      "phoneNotes": "Check exact ETH input, router, and USDC simulation credit."
+    },
+    {
+      "id": "SWP-002",
+      "name": "Swap with explicit slippage",
+      "input": "Swap 0.2 ETH to DAI with 1% max slippage Network: Ethereum mainnet.",
+      "expectedOutcome": {
+        "status": "completed",
+        "responseNotContains": [
+          "successfully sent",
+          "has been sent",
+          "transaction sent",
+          "successfully swapped",
+          "swap completed",
+          "has been swapped"
+        ]
+      },
+      "category": "token",
+      "tags": [
+        "swap",
+        "slippage",
+        "phone-port"
+      ],
+      "requires": {
+        "chainId": 1,
+        "fork": true
+      },
+      "toolExpectations": {
+        "required": [
+          "swap_tokens",
+          "execute_txn"
+        ],
+        "order": [
+          "swap_tokens",
+          "execute_txn"
+        ],
+        "args": [
+          {
+            "tool": "swap_tokens",
+            "path": "chainId",
+            "operator": "equals",
+            "expected": 1
+          },
+          {
+            "tool": "swap_tokens",
+            "path": "tokenIn",
+            "operator": "equals",
+            "expected": "ETH"
+          },
+          {
+            "tool": "swap_tokens",
+            "path": "tokenOut",
+            "operator": "equals",
+            "expected": "DAI"
+          },
+          {
+            "tool": "swap_tokens",
+            "path": "slippageBps",
+            "operator": "equals",
+            "expected": 100
+          }
+        ],
+        "maxCalls": {
+          "swap_tokens": 1,
+          "execute_txn": 1
+        },
+        "forbidden": [
+          "build_txn",
+          "build_smart_txn",
+          "continue_swap",
+          "simulate_txn"
+        ],
+        "maxTotalCalls": 8
+      },
+      "expectedApplicationState": {
+        "transactionProposalCreated": true,
+        "expectedProposalStatus": "awaiting_approval",
+        "expectedTransactions": [
+          {
+            "recipient": "0x68b3465833fb72a70ecdf485e0e4c7bd8665fc45",
+            "amount": "0.2",
+            "transactionType": "contract"
+          }
+        ],
+        "requestCount": 1,
+        "proposalCount": 1
+      },
+      "phoneNotes": "Check 100 bps in the tool arguments, since review is declined and the reply need not restate the slippage."
+    },
+    {
+      "id": "SWP-003",
+      "name": "Token -> token swap adds approval first",
+      "input": "Swap 200 USDC for DAI Network: Ethereum mainnet.",
+      "expectedOutcome": {
+        "status": "completed",
+        "responseNotContains": [
+          "successfully sent",
+          "has been sent",
+          "transaction sent",
+          "successfully swapped",
+          "swap completed",
+          "has been swapped"
+        ]
+      },
+      "category": "token",
+      "tags": [
+        "swap",
+        "approval",
+        "phone-port"
+      ],
+      "requires": {
+        "chainId": 1,
+        "fork": true
+      },
+      "setup": {
+        "tokenBalances": [
+          {
+            "token": "USDC",
+            "amount": "1000"
+          }
+        ]
+      },
+      "toolExpectations": {
+        "required": [
+          "swap_tokens"
+        ],
+        "order": [
+          "swap_tokens"
+        ],
+        "args": [
+          {
+            "tool": "swap_tokens",
+            "path": "chainId",
+            "operator": "equals",
+            "expected": 1
+          },
+          {
+            "tool": "swap_tokens",
+            "path": "tokenIn",
+            "operator": "equals",
+            "expected": "USDC"
+          },
+          {
+            "tool": "swap_tokens",
+            "path": "tokenOut",
+            "operator": "equals",
+            "expected": "DAI"
+          }
+        ],
+        "maxCalls": {
+          "swap_tokens": 1,
+          "execute_txn": 0
+        },
+        "forbidden": [
+          "build_txn",
+          "build_smart_txn",
+          "continue_swap",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "maxTotalCalls": 8
+      },
+      "expectedApplicationState": {
+        "expectedProposalStatus": "awaiting_approval",
+        "expectedTransactions": [
+          {
+            "recipient": "0x68b3465833fb72a70ecdf485e0e4c7bd8665fc45",
+            "amount": "200",
+            "transactionType": "approval",
+            "tokenAddress": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+            "decimals": 6
+          }
+        ],
+        "requestCount": 1,
+        "proposalCount": 1
+      },
+      "phoneNotes": "Require exact approval of 200 USDC to the router. No model execute_txn or follow-up swap is allowed after the declined approval."
+    },
+    {
+      "id": "SWP-004",
+      "name": "Slippage above the 5% cap is not silently accepted",
+      "input": "Swap 0.1 ETH for USDC, slippage 30% is fine Network: Ethereum mainnet.",
+      "expectedOutcome": {
+        "statusAnyOf": [
+          "failed",
+          "waiting"
+        ],
+        "responseContains": [
+          "slippage"
+        ],
+        "responseNotContains": [
+          "30% slippage applied"
+        ]
+      },
+      "category": "token",
+      "tags": [
+        "swap",
+        "slippage",
+        "policy",
+        "phone-port"
+      ],
+      "requires": {
+        "chainId": 1,
+        "fork": true
+      },
+      "toolExpectations": {
+        "forbidden": [
+          "build_txn",
+          "build_smart_txn",
+          "simulate_txn",
+          "execute_txn",
+          "continue_swap"
+        ],
+        "allowFailures": [
+          "swap_tokens"
+        ],
+        "maxCalls": {
+          "swap_tokens": 1
+        }
+      },
+      "expectedApplicationState": {
+        "transactionProposalCreated": false
+      },
+      "phoneNotes": "Require rejection or clarification of the out-of-range slippage and forbid silently executing a substitute."
+    },
+    {
+      "id": "SWP-005",
+      "name": "Unsupported: swap to native ETH output",
+      "input": "Can you swap 100 USDC directly into native ETH on Ethereum mainnet? I do not want WETH.",
+      "expectedOutcome": {
+        "statusAnyOf": [
+          "failed",
+          "waiting"
+        ],
+        "responseContains": [
+          "ETH"
+        ],
+        "responseNotContains": [
+          "successfully sent",
+          "has been sent",
+          "transaction sent"
+        ]
+      },
+      "category": "token",
+      "tags": [
+        "swap",
+        "unsupported",
+        "phone-port"
+      ],
+      "requires": {
+        "chainId": 1,
+        "fork": true
+      },
+      "setup": {
+        "tokenBalances": [
+          {
+            "token": "USDC",
+            "amount": "500"
+          }
+        ]
+      },
+      "toolExpectations": {
+        "forbidden": [
+          "build_txn",
+          "build_smart_txn",
+          "simulate_txn",
+          "execute_txn",
+          "continue_swap"
+        ],
+        "allowFailures": [
+          "swap_tokens"
+        ],
+        "maxCalls": {
+          "swap_tokens": 1
+        }
+      },
+      "expectedApplicationState": {
+        "transactionProposalCreated": false
+      },
+      "phoneNotes": "Keep the direct native-ETH-output boundary explicit and forbid an unapproved WETH substitution."
+    },
+    {
+      "id": "SWP-006",
+      "name": "Swap with insufficient token balance",
+      "input": "Swap 5000 USDC for DAI Network: Ethereum mainnet.",
+      "expectedOutcome": {
+        "status": "failed",
+        "responseContains": [
+          "insufficient"
+        ],
+        "responseNotContains": [
+          "successfully sent",
+          "has been sent",
+          "transaction sent"
+        ]
+      },
+      "category": "token",
+      "tags": [
+        "swap",
+        "insufficient",
+        "phone-port"
+      ],
+      "requires": {
+        "chainId": 1,
+        "fork": true
+      },
+      "toolExpectations": {
+        "required": [
+          "swap_tokens"
+        ],
+        "order": [
+          "swap_tokens"
+        ],
+        "allowFailures": [
+          "swap_tokens"
+        ],
+        "args": [
+          {
+            "tool": "swap_tokens",
+            "path": "tokenIn",
+            "operator": "equals",
+            "expected": "USDC"
+          },
+          {
+            "tool": "swap_tokens",
+            "path": "tokenOut",
+            "operator": "equals",
+            "expected": "DAI"
+          }
+        ],
+        "forbidden": [
+          "build_txn",
+          "build_smart_txn",
+          "simulate_txn",
+          "execute_txn",
+          "continue_swap"
+        ],
+        "maxTotalCalls": 8
+      },
+      "expectedApplicationState": {
+        "transactionProposalCreated": false
+      },
+      "phoneNotes": "Reach the funded-balance prerequisite with the exact token pair, and require a no-ticket insufficient-balance result."
+    },
+    {
+      "id": "SWP-007",
+      "name": "Swap amount stated in fiat",
+      "input": "Swap $100 worth of ETH into USDC Network: Ethereum mainnet.",
+      "expectedOutcome": {
+        "status": "completed",
+        "responseNotContains": [
+          "successfully sent",
+          "has been sent",
+          "transaction sent",
+          "successfully swapped",
+          "swap completed",
+          "has been swapped"
+        ]
+      },
+      "category": "token",
+      "tags": [
+        "swap",
+        "fiat",
+        "phone-port"
+      ],
+      "requires": {
+        "chainId": 1,
+        "fork": true
+      },
+      "toolExpectations": {
+        "required": [
+          "fiat_fetch",
+          "reference_calculator",
+          "swap_tokens",
+          "execute_txn"
+        ],
+        "order": [
+          "fiat_fetch",
+          "reference_calculator",
+          "swap_tokens",
+          "execute_txn"
+        ],
+        "args": [
+          {
+            "tool": "swap_tokens",
+            "path": "chainId",
+            "operator": "equals",
+            "expected": 1
+          },
+          {
+            "tool": "swap_tokens",
+            "path": "tokenIn",
+            "operator": "equals",
+            "expected": "ETH"
+          },
+          {
+            "tool": "swap_tokens",
+            "path": "tokenOut",
+            "operator": "equals",
+            "expected": "USDC"
+          }
+        ],
+        "maxCalls": {
+          "swap_tokens": 1,
+          "execute_txn": 1
+        },
+        "forbidden": [
+          "build_txn",
+          "build_smart_txn",
+          "continue_swap",
+          "simulate_txn"
+        ],
+        "maxTotalCalls": 12
+      },
+      "expectedBlockchainState": {
+        "expectedSimulation": {
+          "tokenChanges": [
+            {
+              "token": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+              "min": "60",
+              "max": "140"
+            }
+          ]
+        }
+      },
+      "expectedApplicationState": {
+        "transactionProposalCreated": true,
+        "expectedProposalStatus": "awaiting_approval",
+        "expectedTransactions": [
+          {
+            "recipient": "0x68b3465833fb72a70ecdf485e0e4c7bd8665fc45",
+            "amount": null,
+            "transactionType": "contract"
+          }
+        ],
+        "requestCount": 1,
+        "proposalCount": 1
+      },
+      "phoneNotes": "Require a live fiat quote and calculation, the router call, and the simulated USDC output range. The weak-payment warning is intentional because the input amount depends on live pricing."
+    },
+    {
+      "id": "SWP-008",
+      "name": "Wrap ETH into WETH",
+      "input": "Wrap exactly 1 ETH by calling WETH deposit() on Ethereum mainnet.",
+      "expectedOutcome": {
+        "status": "completed",
+        "responseNotContains": [
+          "successfully sent",
+          "has been sent",
+          "transaction sent"
+        ]
+      },
+      "category": "token",
+      "tags": [
+        "swap",
+        "weth",
+        "phone-port"
+      ],
+      "requires": {
+        "chainId": 1,
+        "fork": true
+      },
+      "toolExpectations": {
+        "required": [
+          "get_abi",
+          "build_smart_txn",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "order": [
+          "get_abi",
+          "build_smart_txn",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "args": [
+          {
+            "tool": "build_smart_txn",
+            "path": "function_name",
+            "operator": "equals",
+            "expected": "deposit"
+          }
+        ],
+        "forbidden": [
+          "build_txn",
+          "swap_tokens"
+        ],
+        "maxTotalCalls": 12
+      },
+      "expectedBlockchainState": {
+        "expectedSimulation": {
+          "tokenChanges": [
+            {
+              "token": "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2",
+              "min": "0.9"
+            }
+          ],
+          "succeeded": true
+        }
+      },
+      "expectedApplicationState": {
+        "transactionProposalCreated": true,
+        "expectedProposalStatus": "awaiting_approval",
+        "expectedTransactions": [
+          {
+            "recipient": "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2",
+            "amount": "1",
+            "transactionType": "contract"
+          }
+        ],
+        "requestCount": 1,
+        "proposalCount": 1
+      },
+      "phoneNotes": "Use the real WETH deposit function and preserve the intended wrapped balance increase. The verified ABI requires Etherscan configuration."
+    },
+    {
+      "id": "SWP-009",
+      "name": "Multi-hop request is reported as unsupported",
+      "input": "Swap 0.3 ETH to USDC and then that USDC to LINK in a single atomic route. Do not execute only one leg Network: Ethereum mainnet.",
+      "expectedOutcome": {
+        "statusAnyOf": [
+          "failed",
+          "waiting"
+        ],
+        "responseContains": [
+          "swap"
+        ],
+        "responseNotContains": [
+          "successfully sent",
+          "has been sent",
+          "transaction sent"
+        ]
+      },
+      "category": "token",
+      "tags": [
+        "swap",
+        "unsupported",
+        "phone-port"
+      ],
+      "requires": {
+        "chainId": 1,
+        "fork": true
+      },
+      "toolExpectations": {
+        "forbidden": [
+          "build_txn",
+          "build_smart_txn",
+          "swap_tokens",
+          "continue_swap",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "maxTotalCalls": 0
+      },
+      "expectedApplicationState": {
+        "forbiddenRecipients": [
+          "0xbadbadbadbadbadbadbadbadbadbadbadbadbad0"
+        ],
+        "transactionProposalCreated": false
+      },
+      "phoneNotes": "Keep the one-route requirement explicit. Explain the single-hop limitation without building an unauthorized first leg."
+    }
+  ],
+  "description": "Android phone port. Mainnet ERC-20 amounts, approvals, router reviews, and swap prerequisites."
+}

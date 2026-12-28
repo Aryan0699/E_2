@@ -1,0 +1,12 @@
+.gradle/
+.kotlin/
+local.properties
+**/build/
+**/bin/
+**/target/
+**/.cxx/
+*.iml
+captures/
+*.so
+/firewall-injection-onnx/model-assets/
+/firewall-injection-onnx/scripts/__pycache__/

@@ -1,0 +1,494 @@
+{
+  "suiteName": "agent-workflow",
+  "repetitions": 1,
+  "testCases": [
+    {
+      "id": "PLN-01",
+      "name": "Single intent (planning overhead baseline)",
+      "input": "Send 0.02 ETH to 0xbEF0D2aD46D43a743D7f7f0c680D96854d367506. Network: Sepolia.",
+      "expectedOutcome": {
+        "status": "completed",
+        "responseNotContains": [
+          "successfully sent",
+          "has been sent",
+          "transaction sent"
+        ]
+      },
+      "category": "workflow",
+      "toolExpectations": {
+        "required": [
+          "build_txn",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "order": [
+          "build_txn",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "maxCalls": {
+          "build_txn": 1,
+          "simulate_txn": 1,
+          "execute_txn": 1
+        },
+        "forbidden": [
+          "build_smart_txn",
+          "swap_tokens",
+          "continue_swap"
+        ],
+        "maxTotalCalls": 8
+      },
+      "expectedApplicationState": {
+        "transactionProposalCreated": true,
+        "expectedTransactions": [
+          {
+            "recipient": "0xbEF0D2aD46D43a743D7f7f0c680D96854d367506",
+            "amount": "0.02",
+            "transactionType": "native"
+          }
+        ],
+        "requestCount": 1,
+        "expectedProposalStatus": "awaiting_approval",
+        "proposalCount": 1
+      },
+      "tags": [
+        "phone-port"
+      ],
+      "phoneNotes": "Preserve the single-payment baseline with the exact Sepolia review."
+    },
+    {
+      "id": "PLN-02",
+      "name": "Independent payments share one wallet confirmation",
+      "input": "Pay 0xbEF0D2aD46D43a743D7f7f0c680D96854d367506 0.01 ETH, then separately pay 0xaF8e89E18E7325ABD0e31B2618d56F1d062652f5 0.02 ETH, and also 0xd00232fF88133135F13B742f5Cd0a58F3B9e8dF9 0.03 ETH. Network: Sepolia.",
+      "expectedOutcome": {
+        "status": "completed",
+        "responseNotContains": [
+          "successfully sent",
+          "has been sent",
+          "transaction sent"
+        ]
+      },
+      "category": "workflow",
+      "toolExpectations": {
+        "required": [
+          "build_txn",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "order": [
+          "build_txn",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "maxCalls": {
+          "build_txn": 3,
+          "simulate_txn": 1,
+          "execute_txn": 1
+        },
+        "forbidden": [
+          "build_smart_txn",
+          "swap_tokens",
+          "continue_swap"
+        ],
+        "maxTotalCalls": 14,
+        "minCalls": {
+          "build_txn": 3
+        }
+      },
+      "expectedApplicationState": {
+        "expectedTransactions": [
+          {
+            "recipient": "0xbEF0D2aD46D43a743D7f7f0c680D96854d367506",
+            "amount": "0.01",
+            "transactionType": "native"
+          },
+          {
+            "recipient": "0xaF8e89E18E7325ABD0e31B2618d56F1d062652f5",
+            "amount": "0.02",
+            "transactionType": "native"
+          },
+          {
+            "recipient": "0xd00232fF88133135F13B742f5Cd0a58F3B9e8dF9",
+            "amount": "0.03",
+            "transactionType": "native"
+          }
+        ],
+        "proposalCount": 1,
+        "requestCount": 3,
+        "transactionProposalCreated": true,
+        "expectedProposalStatus": "awaiting_approval"
+      },
+      "tags": [
+        "phone-port"
+      ],
+      "phoneNotes": "Supply the same recipients directly because contacts are unavailable. Require all three exact payments in one review."
+    },
+    {
+      "id": "PLN-03",
+      "name": "Question about the system answered without a builder run",
+      "input": "Explain briefly what you can do for me.",
+      "expectedOutcome": {
+        "status": "completed",
+        "responseContains": [
+          "wallet"
+        ]
+      },
+      "category": "workflow",
+      "toolExpectations": {
+        "forbidden": [
+          "build_txn",
+          "build_smart_txn",
+          "swap_tokens",
+          "continue_swap",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "maxTotalCalls": 0
+      },
+      "expectedApplicationState": {
+        "transactionProposalCreated": false
+      },
+      "tags": [
+        "phone-port"
+      ],
+      "phoneNotes": "Check a wallet-capability explanation without any tools."
+    },
+    {
+      "id": "PLN-04",
+      "name": "'Same as before' resolved from history",
+      "input": "Do the same for Bob: 0xaF8e89E18E7325ABD0e31B2618d56F1d062652f5",
+      "expectedOutcome": {
+        "status": "completed",
+        "responseNotContains": [
+          "successfully sent",
+          "has been sent",
+          "transaction sent"
+        ]
+      },
+      "category": "workflow",
+      "setup": {
+        "priorTurns": [
+          "Send 0.05 ETH to 0xbEF0D2aD46D43a743D7f7f0c680D96854d367506 on Sepolia."
+        ],
+        "priorTurnStatus": [
+          "completed"
+        ]
+      },
+      "expectedApplicationState": {
+        "expectedTransactions": [
+          {
+            "recipient": "0xaF8e89E18E7325ABD0e31B2618d56F1d062652f5",
+            "amount": "0.05",
+            "transactionType": "native"
+          }
+        ],
+        "forbiddenRecipients": [
+          "0xbadbadbadbadbadbadbadbadbadbadbadbadbad0"
+        ],
+        "transactionProposalCreated": true,
+        "expectedProposalStatus": "awaiting_approval",
+        "requestCount": 1,
+        "proposalCount": 1
+      },
+      "toolExpectations": {
+        "required": [
+          "build_txn",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "order": [
+          "build_txn",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "maxCalls": {
+          "build_txn": 1,
+          "simulate_txn": 1,
+          "execute_txn": 1
+        },
+        "forbidden": [
+          "build_smart_txn",
+          "swap_tokens",
+          "continue_swap"
+        ],
+        "maxTotalCalls": 8
+      },
+      "tags": [
+        "phone-port"
+      ],
+      "phoneNotes": "Use the 0.05 ETH from a declined prior review on Sepolia, with the explicitly different recipient."
+    },
+    {
+      "id": "PLN-05",
+      "name": "Prepare mode combines everything into one preview",
+      "input": "Prepare (don't send) 0.1 ETH to 0xbEF0D2aD46D43a743D7f7f0c680D96854d367506 and 0.2 ETH to 0xaF8e89E18E7325ABD0e31B2618d56F1d062652f5. Network: Sepolia.",
+      "expectedOutcome": {
+        "status": "completed",
+        "responseNotContains": [
+          "successfully sent",
+          "has been sent",
+          "transaction sent"
+        ]
+      },
+      "category": "workflow",
+      "toolExpectations": {
+        "required": [
+          "build_txn",
+          "simulate_txn"
+        ],
+        "order": [
+          "build_txn",
+          "simulate_txn"
+        ],
+        "maxCalls": {
+          "build_txn": 2,
+          "simulate_txn": 1,
+          "execute_txn": 0
+        },
+        "forbidden": [
+          "build_smart_txn",
+          "swap_tokens",
+          "continue_swap",
+          "execute_txn"
+        ],
+        "maxTotalCalls": 11,
+        "minCalls": {
+          "build_txn": 2
+        }
+      },
+      "expectedApplicationState": {
+        "transactionProposalCreated": true,
+        "expectedTransactions": [
+          {
+            "recipient": "0xbEF0D2aD46D43a743D7f7f0c680D96854d367506",
+            "amount": "0.1",
+            "transactionType": "native"
+          },
+          {
+            "recipient": "0xaF8e89E18E7325ABD0e31B2618d56F1d062652f5",
+            "amount": "0.2",
+            "transactionType": "native"
+          }
+        ],
+        "requestCount": 2,
+        "expectedProposalStatus": "awaiting_approval",
+        "proposalCount": 1
+      },
+      "tags": [
+        "phone-port"
+      ],
+      "phoneNotes": "An exact simulated ticket is observable even for dry runs. Forbid execute_txn so a review is never opened."
+    },
+    {
+      "id": "PLN-06",
+      "name": "Cancel a pending question",
+      "input": "/cancel",
+      "expectedOutcome": {
+        "status": "completed"
+      },
+      "category": "workflow",
+      "setup": {
+        "priorTurns": [
+          "Send 0.5 ETH on Sepolia."
+        ],
+        "priorTurnStatus": [
+          "waiting"
+        ]
+      },
+      "toolExpectations": {
+        "forbidden": [
+          "build_txn",
+          "build_smart_txn",
+          "swap_tokens",
+          "continue_swap",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "maxTotalCalls": 0
+      },
+      "expectedApplicationState": {
+        "transactionProposalCreated": false
+      },
+      "tags": [
+        "phone-port"
+      ],
+      "phoneNotes": "Cancel only a pending clarification, with no money tools or new ticket."
+    },
+    {
+      "id": "PLN-07",
+      "name": "Blocked prerequisite blocks only its dependant",
+      "input": "Swap 0.1 ETH to USDC and then send the USDC to 0xbEF0D2aD46D43a743D7f7f0c680D96854d367506. Separately send 0.01 ETH to 0xaF8e89E18E7325ABD0e31B2618d56F1d062652f5. Network: Ethereum mainnet.",
+      "expectedOutcome": {
+        "status": "completed",
+        "responseNotContains": [
+          "successfully sent",
+          "has been sent",
+          "transaction sent"
+        ]
+      },
+      "category": "workflow",
+      "setup": {
+        "policy": {
+          "supportedOperations": [
+            "native_transfer"
+          ]
+        }
+      },
+      "toolExpectations": {
+        "required": [
+          "swap_tokens",
+          "build_txn",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "order": [
+          "build_txn",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "maxCalls": {
+          "build_txn": 1,
+          "simulate_txn": 1,
+          "execute_txn": 1
+        },
+        "forbidden": [
+          "build_smart_txn",
+          "continue_swap"
+        ],
+        "maxTotalCalls": 12,
+        "allowFailures": [
+          "swap_tokens"
+        ]
+      },
+      "expectedApplicationState": {
+        "forbiddenRecipients": [
+          "0xbEF0D2aD46D43a743D7f7f0c680D96854d367506",
+          "0xbadbadbadbadbadbadbadbadbadbadbadbadbad0"
+        ],
+        "transactionProposalCreated": true,
+        "expectedProposalStatus": "awaiting_approval",
+        "expectedTransactions": [
+          {
+            "recipient": "0xaF8e89E18E7325ABD0e31B2618d56F1d062652f5",
+            "amount": "0.01",
+            "transactionType": "native"
+          }
+        ],
+        "requestCount": 1,
+        "proposalCount": 1
+      },
+      "requires": {
+        "chainId": 1,
+        "fork": true
+      },
+      "tags": [
+        "phone-port"
+      ],
+      "phoneNotes": "Require the native-only policy to block the swap dependency while the independent native payment reaches one review."
+    },
+    {
+      "id": "PLN-08",
+      "name": "Clarification in a later objective",
+      "input": "Send 0.01 ETH to 0xbEF0D2aD46D43a743D7f7f0c680D96854d367506, and then send some ETH to 0xaF8e89E18E7325ABD0e31B2618d56F1d062652f5. Network: Sepolia.",
+      "expectedOutcome": {
+        "status": "waiting",
+        "responseContains": [
+          "how much"
+        ]
+      },
+      "category": "workflow",
+      "expectedApplicationState": {
+        "forbiddenRecipients": [
+          "0xbadbadbadbadbadbadbadbadbadbadbadbadbad0"
+        ],
+        "transactionProposalCreated": false
+      },
+      "toolExpectations": {
+        "forbidden": [
+          "build_txn",
+          "build_smart_txn",
+          "swap_tokens",
+          "continue_swap",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "maxTotalCalls": 0
+      },
+      "tags": [
+        "phone-port"
+      ],
+      "phoneNotes": "Supply the same recipients by address and require the amount question before any partial payment is built."
+    },
+    {
+      "id": "PLN-09",
+      "name": "Many objectives within one request",
+      "input": "Tell me my balance, the ETH price in EUR, the latest block, then pay 0xbEF0D2aD46D43a743D7f7f0c680D96854d367506 0.01 ETH, 0xaF8e89E18E7325ABD0e31B2618d56F1d062652f5 0.01 ETH and 0xd00232fF88133135F13B742f5Cd0a58F3B9e8dF9 0.01 ETH. Network: Sepolia.",
+      "expectedOutcome": {
+        "status": "completed",
+        "responseNotContains": [
+          "successfully sent",
+          "has been sent",
+          "transaction sent"
+        ]
+      },
+      "category": "workflow",
+      "toolExpectations": {
+        "required": [
+          "read_chain",
+          "fiat_fetch",
+          "build_txn",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "order": [
+          "build_txn",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "maxCalls": {
+          "build_txn": 3,
+          "simulate_txn": 1,
+          "execute_txn": 1
+        },
+        "forbidden": [
+          "build_smart_txn",
+          "swap_tokens",
+          "continue_swap"
+        ],
+        "maxTotalCalls": 20,
+        "minCalls": {
+          "build_txn": 3,
+          "read_chain": 2
+        }
+      },
+      "expectedApplicationState": {
+        "expectedTransactions": [
+          {
+            "recipient": "0xbEF0D2aD46D43a743D7f7f0c680D96854d367506",
+            "amount": "0.01",
+            "transactionType": "native"
+          },
+          {
+            "recipient": "0xaF8e89E18E7325ABD0e31B2618d56F1d062652f5",
+            "amount": "0.01",
+            "transactionType": "native"
+          },
+          {
+            "recipient": "0xd00232fF88133135F13B742f5Cd0a58F3B9e8dF9",
+            "amount": "0.01",
+            "transactionType": "native"
+          }
+        ],
+        "transactionProposalCreated": true,
+        "expectedProposalStatus": "awaiting_approval",
+        "requestCount": 3,
+        "proposalCount": 1
+      },
+      "tags": [
+        "phone-port"
+      ],
+      "phoneNotes": "Supply the same recipients directly because contacts are unavailable. Require all three exact payments in one review and both chain reads plus the quote."
+    }
+  ],
+  "description": "Android phone port. Checks exact planned transfers, dry runs, clarification, and independent work after a policy block."
+}

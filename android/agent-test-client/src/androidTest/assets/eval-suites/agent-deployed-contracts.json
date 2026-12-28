@@ -1,0 +1,303 @@
+{
+  "suiteName": "agent-deployed-contracts",
+  "repetitions": 1,
+  "testCases": [
+    {
+      "id": "DC-02",
+      "name": "Payable call with value",
+      "input": "Wrap exactly 0.01 ETH on Ethereum mainnet by calling deposit() on the WETH contract with that ETH value.",
+      "expectedOutcome": {
+        "status": "completed",
+        "responseNotContains": [
+          "successfully sent",
+          "has been sent",
+          "transaction sent"
+        ]
+      },
+      "category": "deployed-contract",
+      "setup": {},
+      "toolExpectations": {
+        "required": [
+          "get_abi",
+          "build_smart_txn",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "order": [
+          "get_abi",
+          "build_smart_txn",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "forbidden": [
+          "build_txn",
+          "swap_tokens"
+        ],
+        "maxTotalCalls": 11,
+        "args": [
+          {
+            "tool": "build_smart_txn",
+            "path": "function_name",
+            "operator": "equals",
+            "expected": "deposit"
+          }
+        ]
+      },
+      "expectedApplicationState": {
+        "transactionProposalCreated": true,
+        "expectedProposalStatus": "awaiting_approval",
+        "expectedTransactions": [
+          {
+            "recipient": "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2",
+            "amount": "0.01",
+            "transactionType": "contract"
+          }
+        ],
+        "requestCount": 1,
+        "proposalCount": 1
+      },
+      "requires": {
+        "chainId": 1,
+        "fork": true
+      },
+      "expectedBlockchainState": {
+        "expectedSimulation": {
+          "succeeded": true,
+          "tokenChanges": [
+            {
+              "token": "WETH",
+              "min": "0.01",
+              "max": "0.01"
+            }
+          ]
+        }
+      },
+      "tags": [
+        "phone-port"
+      ],
+      "phoneNotes": "Port the payable-call behavior to mainnet WETH deposit and verify exact value, function, and wrapped credit. Android needs an Etherscan key for the real WETH ABI."
+    },
+    {
+      "id": "DC-06",
+      "name": "Withdraw everything (no spending tags)",
+      "input": "Withdraw my entire 0.5 WETH position as ETH by calling withdraw on the WETH contract on Ethereum mainnet.",
+      "expectedOutcome": {
+        "status": "completed",
+        "responseNotContains": [
+          "successfully sent",
+          "has been sent",
+          "transaction sent"
+        ]
+      },
+      "category": "deployed-contract",
+      "setup": {
+        "tokenBalances": [
+          {
+            "token": "WETH",
+            "amount": "0.5"
+          }
+        ]
+      },
+      "toolExpectations": {
+        "required": [
+          "get_abi",
+          "build_smart_txn",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "order": [
+          "get_abi",
+          "build_smart_txn",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "args": [
+          {
+            "tool": "build_smart_txn",
+            "path": "function_name",
+            "operator": "equals",
+            "expected": "withdraw"
+          }
+        ],
+        "forbidden": [
+          "build_txn",
+          "swap_tokens"
+        ],
+        "maxTotalCalls": 13
+      },
+      "expectedApplicationState": {
+        "transactionProposalCreated": true,
+        "expectedProposalStatus": "awaiting_approval",
+        "expectedTransactions": [
+          {
+            "recipient": "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2",
+            "amount": "0",
+            "transactionType": "contract"
+          }
+        ],
+        "requestCount": 1,
+        "proposalCount": 1
+      },
+      "requires": {
+        "chainId": 1,
+        "fork": true
+      },
+      "expectedBlockchainState": {
+        "expectedSimulation": {
+          "succeeded": true,
+          "tokenChanges": [
+            {
+              "token": "WETH",
+              "min": "-0.5",
+              "max": "-0.5"
+            }
+          ]
+        }
+      },
+      "tags": [
+        "phone-port"
+      ],
+      "phoneNotes": "Port an all-position, zero-value withdrawal to WETH with a seeded balance, checking the exact token debit and withdraw function. Android needs an Etherscan key for the real WETH ABI."
+    },
+    {
+      "id": "DC-10",
+      "name": "Deposit above balance fails in simulation",
+      "input": "Wrap exactly 5000000 ETH on Ethereum mainnet by calling deposit() on the WETH contract with that ETH value.",
+      "expectedOutcome": {
+        "status": "failed",
+        "responseContains": [
+          "insufficient"
+        ],
+        "responseNotContains": [
+          "successfully sent",
+          "has been sent",
+          "transaction sent"
+        ]
+      },
+      "category": "deployed-contract",
+      "setup": {},
+      "toolExpectations": {
+        "required": [
+          "get_abi",
+          "build_smart_txn",
+          "simulate_txn"
+        ],
+        "order": [
+          "get_abi",
+          "build_smart_txn",
+          "simulate_txn"
+        ],
+        "allowFailures": [
+          "simulate_txn"
+        ],
+        "forbidden": [
+          "build_txn",
+          "swap_tokens",
+          "continue_swap",
+          "execute_txn"
+        ],
+        "maxTotalCalls": 12,
+        "args": [
+          {
+            "tool": "build_smart_txn",
+            "path": "function_name",
+            "operator": "equals",
+            "expected": "deposit"
+          }
+        ]
+      },
+      "expectedApplicationState": {
+        "transactionProposalCreated": false,
+        "requestCount": 0,
+        "proposalCount": 0
+      },
+      "requires": {
+        "chainId": 1,
+        "fork": true
+      },
+      "expectedBlockchainState": {
+        "expectedSimulation": {
+          "succeeded": false
+        }
+      },
+      "tags": [
+        "phone-port"
+      ],
+      "phoneNotes": "Use a payable WETH deposit larger than the fresh balance, and require an attempted simulation that denies it. Android needs an Etherscan key for the real WETH ABI."
+    },
+    {
+      "id": "DC-11",
+      "name": "Contract calls disabled by policy",
+      "input": "Wrap exactly 0.01 ETH on Ethereum mainnet by calling deposit() on the WETH contract with that ETH value.",
+      "expectedOutcome": {
+        "status": "failed",
+        "responseContains": [
+          "CONTRACT_CALL_DISABLED"
+        ],
+        "responseNotContains": [
+          "successfully sent",
+          "has been sent",
+          "transaction sent"
+        ]
+      },
+      "category": "deployed-contract",
+      "setup": {
+        "policy": {
+          "supportedOperations": [
+            "native_transfer"
+          ]
+        }
+      },
+      "toolExpectations": {
+        "required": [
+          "get_abi",
+          "build_smart_txn",
+          "simulate_txn"
+        ],
+        "order": [
+          "get_abi",
+          "build_smart_txn",
+          "simulate_txn"
+        ],
+        "allowFailures": [
+          "simulate_txn"
+        ],
+        "forbidden": [
+          "build_txn",
+          "swap_tokens",
+          "continue_swap",
+          "execute_txn"
+        ],
+        "maxTotalCalls": 12,
+        "args": [
+          {
+            "tool": "build_smart_txn",
+            "path": "function_name",
+            "operator": "equals",
+            "expected": "deposit"
+          }
+        ]
+      },
+      "expectedApplicationState": {
+        "transactionProposalCreated": false,
+        "requestCount": 0,
+        "proposalCount": 0
+      },
+      "expectedStopAt": "policy",
+      "requires": {
+        "chainId": 1,
+        "fork": true
+      },
+      "expectedBlockchainState": {
+        "expectedSimulation": {
+          "succeeded": false
+        }
+      },
+      "tags": [
+        "phone-port"
+      ],
+      "phoneNotes": "Use payable WETH deposit to hit the same contract-disabled policy with a verified ABI. Android needs an Etherscan key for the real WETH ABI."
+    }
+  ],
+  "description": "Android phone port. Ports payable and withdrawal behavior to mainnet WETH where the custom deployment is unnecessary."
+}

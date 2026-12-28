@@ -1,0 +1,17 @@
+[package]
+name = "ethereum-agent-injection"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+jni = "0.21.1"
+tokenizers = { version = "=0.22.2", default-features = false, features = ["onig"] }
+
+[profile.release]
+codegen-units = 1
+lto = "thin"
+opt-level = "s"
+strip = true

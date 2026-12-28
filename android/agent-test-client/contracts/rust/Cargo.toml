@@ -1,0 +1,15 @@
+[workspace]
+
+[package]
+name = "ethereum-agent-contracts"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+name = "ethereum_agent_contracts"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+aderyn_core = { path = "../aderyn/aderyn_core" }
+jni = "0.21.1"
+serde_json = "1.0.145"

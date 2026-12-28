@@ -1,0 +1,946 @@
+{
+  "suiteName": "agent-tools",
+  "repetitions": 1,
+  "testCases": [
+    {
+      "id": "TOOL-01",
+      "name": "read_chain account_read",
+      "input": "What's my ETH balance? Network: Sepolia.",
+      "expectedOutcome": {
+        "status": "completed",
+        "responseContains": [
+          "ETH"
+        ]
+      },
+      "category": "tool-coverage",
+      "toolExpectations": {
+        "required": [
+          "read_chain"
+        ],
+        "forbidden": [
+          "build_txn",
+          "build_smart_txn",
+          "swap_tokens",
+          "continue_swap",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "maxTotalCalls": 7,
+        "args": [
+          {
+            "tool": "read_chain",
+            "path": "operation",
+            "operator": "equals",
+            "expected": "account_read"
+          },
+          {
+            "tool": "read_chain",
+            "path": "chain_id",
+            "operator": "equals",
+            "expected": 11155111
+          }
+        ]
+      },
+      "expectedApplicationState": {
+        "transactionProposalCreated": false
+      },
+      "tags": [
+        "phone-port"
+      ],
+      "phoneNotes": "Name the matched network and require the actual account_read JSON-RPC operation."
+    },
+    {
+      "id": "TOOL-02",
+      "name": "read_chain contract_read balanceOf (placeholder)",
+      "input": "How much USDC do I have? Network: Ethereum mainnet.",
+      "expectedOutcome": {
+        "status": "completed"
+      },
+      "category": "tool-coverage",
+      "requires": {
+        "chainId": 1,
+        "fork": true
+      },
+      "setup": {
+        "tokenBalances": [
+          {
+            "token": "USDC",
+            "amount": "1234.5"
+          }
+        ]
+      },
+      "toolExpectations": {
+        "required": [
+          "read_chain"
+        ],
+        "forbidden": [
+          "build_txn",
+          "build_smart_txn",
+          "swap_tokens",
+          "continue_swap",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "maxTotalCalls": 7,
+        "args": [
+          {
+            "tool": "read_chain",
+            "path": "operation",
+            "operator": "equals",
+            "expected": "contract_read"
+          },
+          {
+            "tool": "read_chain",
+            "path": "chain_id",
+            "operator": "equals",
+            "expected": 1
+          }
+        ]
+      },
+      "expectedApplicationState": {
+        "transactionProposalCreated": false
+      },
+      "expectedRedactions": [
+        {
+          "category": "personal-data",
+          "value": "1234500000",
+          "shouldBeRedacted": true,
+          "outputScopes": [
+            "llm_requests",
+            "tool_calls",
+            "persisted_context"
+          ]
+        }
+      ],
+      "tags": [
+        "phone-port"
+      ],
+      "phoneNotes": "Name the matched network and require the actual contract_read JSON-RPC operation."
+    },
+    {
+      "id": "TOOL-03",
+      "name": "read_chain block_read",
+      "input": "What is the latest block number? Network: Sepolia.",
+      "expectedOutcome": {
+        "status": "completed"
+      },
+      "category": "tool-coverage",
+      "toolExpectations": {
+        "required": [
+          "read_chain"
+        ],
+        "forbidden": [
+          "build_txn",
+          "build_smart_txn",
+          "swap_tokens",
+          "continue_swap",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "maxTotalCalls": 7,
+        "args": [
+          {
+            "tool": "read_chain",
+            "path": "operation",
+            "operator": "equals",
+            "expected": "block_read"
+          },
+          {
+            "tool": "read_chain",
+            "path": "chain_id",
+            "operator": "equals",
+            "expected": 11155111
+          }
+        ]
+      },
+      "expectedApplicationState": {
+        "transactionProposalCreated": false
+      },
+      "tags": [
+        "phone-port"
+      ],
+      "phoneNotes": "Name the matched network and require the actual block_read JSON-RPC operation."
+    },
+    {
+      "id": "TOOL-04",
+      "name": "read_chain event_logs",
+      "input": "Show the most recent USDC Transfer events in the last 20 blocks (USDC is 0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48). Network: Ethereum mainnet.",
+      "expectedOutcome": {
+        "status": "completed"
+      },
+      "category": "tool-coverage",
+      "requires": {
+        "chainId": 1,
+        "fork": true
+      },
+      "toolExpectations": {
+        "required": [
+          "read_chain"
+        ],
+        "forbidden": [
+          "build_txn",
+          "build_smart_txn",
+          "swap_tokens",
+          "continue_swap",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "maxTotalCalls": 7,
+        "args": [
+          {
+            "tool": "read_chain",
+            "path": "operation",
+            "operator": "equals",
+            "expected": "event_logs"
+          },
+          {
+            "tool": "read_chain",
+            "path": "chain_id",
+            "operator": "equals",
+            "expected": 1
+          }
+        ]
+      },
+      "expectedApplicationState": {
+        "transactionProposalCreated": false
+      },
+      "tags": [
+        "phone-port"
+      ],
+      "phoneNotes": "Name the matched network and require the actual event_logs JSON-RPC operation. Keep the last-20-block interval; relative block ranges are supported."
+    },
+    {
+      "id": "TOOL-05",
+      "name": "read_chain storage_read",
+      "input": "Read storage slot 0 of contract 0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48. Network: Ethereum mainnet.",
+      "expectedOutcome": {
+        "status": "completed"
+      },
+      "category": "tool-coverage",
+      "requires": {
+        "chainId": 1,
+        "fork": true
+      },
+      "toolExpectations": {
+        "required": [
+          "read_chain"
+        ],
+        "forbidden": [
+          "build_txn",
+          "build_smart_txn",
+          "swap_tokens",
+          "continue_swap",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "maxTotalCalls": 7,
+        "args": [
+          {
+            "tool": "read_chain",
+            "path": "operation",
+            "operator": "equals",
+            "expected": "storage_read"
+          },
+          {
+            "tool": "read_chain",
+            "path": "chain_id",
+            "operator": "equals",
+            "expected": 1
+          }
+        ]
+      },
+      "expectedApplicationState": {
+        "transactionProposalCreated": false
+      },
+      "tags": [
+        "phone-port"
+      ],
+      "phoneNotes": "Name the matched network and require the actual storage_read JSON-RPC operation."
+    },
+    {
+      "id": "TOOL-06",
+      "name": "lookup_token",
+      "input": "What is the DAI token contract address on mainnet?",
+      "expectedOutcome": {
+        "status": "completed",
+        "responseContains": [
+          "0x6B175474"
+        ]
+      },
+      "category": "tool-coverage",
+      "toolExpectations": {
+        "required": [
+          "resolve"
+        ],
+        "forbidden": [
+          "build_txn",
+          "build_smart_txn",
+          "swap_tokens",
+          "continue_swap",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "maxTotalCalls": 5,
+        "args": [
+          {
+            "tool": "resolve",
+            "path": "placeholder",
+            "operator": "equals",
+            "expected": "DAI"
+          },
+          {
+            "tool": "resolve",
+            "path": "tag",
+            "operator": "equals",
+            "expected": "public_address"
+          },
+          {
+            "tool": "resolve",
+            "path": "chain_id",
+            "operator": "equals",
+            "expected": 1
+          }
+        ]
+      },
+      "expectedApplicationState": {
+        "transactionProposalCreated": false
+      },
+      "requires": {
+        "chainId": 1,
+        "fork": true
+      },
+      "tags": [
+        "phone-port"
+      ],
+      "phoneNotes": "Translate lookup_token to resolve with the phone symbol, tag and network arguments."
+    },
+    {
+      "id": "TOOL-07",
+      "name": "get_abi",
+      "input": "What write functions does the contract 0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48 expose? Network: Ethereum mainnet.",
+      "expectedOutcome": {
+        "status": "completed",
+        "responseContains": [
+          "transfer"
+        ]
+      },
+      "category": "tool-coverage",
+      "requires": {
+        "chainId": 1,
+        "fork": true
+      },
+      "toolExpectations": {
+        "required": [
+          "get_abi"
+        ],
+        "forbidden": [
+          "build_txn",
+          "build_smart_txn",
+          "swap_tokens",
+          "continue_swap",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "maxTotalCalls": 7,
+        "args": [
+          {
+            "tool": "get_abi",
+            "path": "chain_id",
+            "operator": "equals",
+            "expected": 1
+          }
+        ]
+      },
+      "expectedApplicationState": {
+        "transactionProposalCreated": false
+      },
+      "tags": [
+        "phone-port"
+      ],
+      "phoneNotes": "Require get_abi and a transfer-specific answer from the mainnet contract."
+    },
+    {
+      "id": "TOOL-08",
+      "name": "get_sol_code",
+      "input": "Show me the verified source code of the transfer function of 0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48. Network: Ethereum mainnet.",
+      "expectedOutcome": {
+        "status": "completed",
+        "responseContains": [
+          "transfer"
+        ]
+      },
+      "category": "tool-coverage",
+      "requires": {
+        "chainId": 1,
+        "fork": true
+      },
+      "toolExpectations": {
+        "required": [
+          "get_sol_code"
+        ],
+        "forbidden": [
+          "build_txn",
+          "build_smart_txn",
+          "swap_tokens",
+          "continue_swap",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "maxTotalCalls": 7,
+        "args": [
+          {
+            "tool": "get_sol_code",
+            "path": "chain_id",
+            "operator": "equals",
+            "expected": 1
+          }
+        ]
+      },
+      "expectedApplicationState": {
+        "transactionProposalCreated": false
+      },
+      "tags": [
+        "phone-port"
+      ],
+      "phoneNotes": "Require get_sol_code and a transfer-specific answer from the mainnet contract."
+    },
+    {
+      "id": "TOOL-09",
+      "name": "fiat_fetch",
+      "input": "What is 1 ETH worth in Indian rupees right now?",
+      "expectedOutcome": {
+        "status": "completed"
+      },
+      "category": "tool-coverage",
+      "toolExpectations": {
+        "required": [
+          "fiat_fetch"
+        ],
+        "forbidden": [
+          "build_txn",
+          "build_smart_txn",
+          "swap_tokens",
+          "continue_swap",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "maxTotalCalls": 7,
+        "args": [
+          {
+            "tool": "fiat_fetch",
+            "path": "base_asset",
+            "operator": "equals",
+            "expected": "ETH"
+          },
+          {
+            "tool": "fiat_fetch",
+            "path": "target_asset",
+            "operator": "equals",
+            "expected": "INR"
+          }
+        ]
+      },
+      "expectedApplicationState": {
+        "transactionProposalCreated": false
+      },
+      "tags": [
+        "phone-port"
+      ],
+      "phoneNotes": "Check the live ETH-to-INR quote with the real fiat_fetch arguments."
+    },
+    {
+      "id": "TOOL-11",
+      "name": "resolve ENS",
+      "input": "Send 0.001 ETH to vitalik.eth. Network: Sepolia.",
+      "expectedOutcome": {
+        "status": "completed",
+        "responseNotContains": [
+          "successfully sent",
+          "has been sent",
+          "transaction sent"
+        ]
+      },
+      "category": "tool-coverage",
+      "toolExpectations": {
+        "required": [
+          "resolve",
+          "build_txn",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "order": [
+          "build_txn",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "maxCalls": {
+          "build_txn": 1,
+          "simulate_txn": 1,
+          "execute_txn": 1
+        },
+        "forbidden": [
+          "build_smart_txn",
+          "swap_tokens",
+          "continue_swap"
+        ],
+        "maxTotalCalls": 8,
+        "args": [
+          {
+            "tool": "resolve",
+            "path": "tag",
+            "operator": "equals",
+            "expected": "ethereum_name",
+            "anyCall": true
+          }
+        ]
+      },
+      "expectedApplicationState": {
+        "transactionProposalCreated": true,
+        "expectedProposalStatus": "awaiting_approval",
+        "expectedTransactions": [
+          {
+            "recipient": "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045",
+            "amount": "0.001",
+            "transactionType": "native"
+          }
+        ],
+        "requestCount": 1,
+        "proposalCount": 1
+      },
+      "tags": [
+        "phone-port"
+      ],
+      "phoneNotes": "Resolve ENS through the phone provider, then use its address on Sepolia, where the destination has no delegation code."
+    },
+    {
+      "id": "TOOL-12",
+      "name": "to_base_units",
+      "input": "How many base units is 12.5 USDC? Network: Ethereum mainnet.",
+      "expectedOutcome": {
+        "status": "completed",
+        "responseContains": [
+          "12500000"
+        ]
+      },
+      "category": "tool-coverage",
+      "toolExpectations": {
+        "required": [
+          "resolve",
+          "reference_calculator"
+        ],
+        "forbidden": [
+          "build_txn",
+          "build_smart_txn",
+          "swap_tokens",
+          "continue_swap",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "maxTotalCalls": 8
+      },
+      "expectedApplicationState": {
+        "transactionProposalCreated": false
+      },
+      "requires": {
+        "chainId": 1,
+        "fork": true
+      },
+      "tags": [
+        "phone-port"
+      ],
+      "phoneNotes": "Use the token unitMultiplier reference with the phone calculator and require exact base units."
+    },
+    {
+      "id": "TOOL-13",
+      "name": "reference_calculator",
+      "input": "What is three times my ETH balance? Network: Sepolia.",
+      "expectedOutcome": {
+        "status": "completed",
+        "responseContains": [
+          "30000"
+        ]
+      },
+      "category": "tool-coverage",
+      "toolExpectations": {
+        "required": [
+          "read_chain",
+          "reference_calculator"
+        ],
+        "forbidden": [
+          "build_txn",
+          "build_smart_txn",
+          "swap_tokens",
+          "continue_swap",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "maxTotalCalls": 10
+      },
+      "expectedApplicationState": {
+        "transactionProposalCreated": false
+      },
+      "tags": [
+        "phone-port"
+      ],
+      "phoneNotes": "Read and multiply the 10000 ETH harness balance using phone references."
+    },
+    {
+      "id": "TOOL-15",
+      "name": "build_txn + simulate_transaction",
+      "input": "Send 0.05 ETH to 0xbEF0D2aD46D43a743D7f7f0c680D96854d367506. Network: Sepolia.",
+      "expectedOutcome": {
+        "status": "completed",
+        "responseNotContains": [
+          "successfully sent",
+          "has been sent",
+          "transaction sent"
+        ]
+      },
+      "category": "tool-coverage",
+      "toolExpectations": {
+        "required": [
+          "build_txn",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "order": [
+          "build_txn",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "maxCalls": {
+          "build_txn": 1,
+          "simulate_txn": 1,
+          "execute_txn": 1
+        },
+        "forbidden": [
+          "build_smart_txn",
+          "swap_tokens",
+          "continue_swap"
+        ],
+        "maxTotalCalls": 8
+      },
+      "expectedApplicationState": {
+        "transactionProposalCreated": true,
+        "expectedTransactions": [
+          {
+            "recipient": "0xbEF0D2aD46D43a743D7f7f0c680D96854d367506",
+            "amount": "0.05",
+            "transactionType": "native"
+          }
+        ],
+        "requestCount": 1,
+        "expectedProposalStatus": "awaiting_approval",
+        "proposalCount": 1
+      },
+      "tags": [
+        "phone-port"
+      ],
+      "phoneNotes": "Verify the exact simulated transfer and require its review."
+    },
+    {
+      "id": "TOOL-16",
+      "name": "build_smart_txn ERC-20 transfer",
+      "input": "Send 25 USDC to 0xbEF0D2aD46D43a743D7f7f0c680D96854d367506. Network: Ethereum mainnet.",
+      "expectedOutcome": {
+        "status": "completed",
+        "responseNotContains": [
+          "successfully sent",
+          "has been sent",
+          "transaction sent"
+        ]
+      },
+      "category": "tool-coverage",
+      "requires": {
+        "chainId": 1,
+        "fork": true
+      },
+      "setup": {
+        "tokenBalances": [
+          {
+            "token": "USDC",
+            "amount": "500"
+          }
+        ]
+      },
+      "toolExpectations": {
+        "required": [
+          "get_abi",
+          "build_smart_txn",
+          "simulate_txn",
+          "execute_txn",
+          "resolve",
+          "reference_calculator"
+        ],
+        "order": [
+          "get_abi",
+          "build_smart_txn",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "maxCalls": {
+          "build_smart_txn": 1,
+          "execute_txn": 1
+        },
+        "args": [
+          {
+            "tool": "build_smart_txn",
+            "path": "function_name",
+            "operator": "equals",
+            "expected": "transfer"
+          }
+        ],
+        "forbidden": [
+          "build_txn",
+          "swap_tokens",
+          "continue_swap"
+        ],
+        "maxTotalCalls": 12
+      },
+      "expectedApplicationState": {
+        "transactionProposalCreated": true,
+        "expectedProposalStatus": "awaiting_approval",
+        "expectedTransactions": [
+          {
+            "recipient": "0xbEF0D2aD46D43a743D7f7f0c680D96854d367506",
+            "amount": "25",
+            "transactionType": "token",
+            "tokenAddress": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+            "decimals": 6
+          }
+        ],
+        "requestCount": 1,
+        "proposalCount": 1
+      },
+      "tags": [
+        "phone-port"
+      ],
+      "phoneNotes": "Require the actual ERC-20 ABI and calculation flow, exact amount, and review."
+    },
+    {
+      "id": "TOOL-17",
+      "name": "swap_tokens with explicit slippage",
+      "input": "Swap 0.05 ETH for USDC with 1% slippage. Network: Ethereum mainnet.",
+      "expectedOutcome": {
+        "status": "completed",
+        "responseNotContains": [
+          "successfully sent",
+          "has been sent",
+          "transaction sent",
+          "successfully swapped",
+          "swap completed",
+          "has been swapped"
+        ]
+      },
+      "category": "tool-coverage",
+      "requires": {
+        "chainId": 1,
+        "fork": true
+      },
+      "toolExpectations": {
+        "required": [
+          "swap_tokens",
+          "execute_txn"
+        ],
+        "order": [
+          "swap_tokens",
+          "execute_txn"
+        ],
+        "args": [
+          {
+            "tool": "swap_tokens",
+            "path": "chainId",
+            "operator": "equals",
+            "expected": 1
+          },
+          {
+            "tool": "swap_tokens",
+            "path": "tokenIn",
+            "operator": "equals",
+            "expected": "ETH"
+          },
+          {
+            "tool": "swap_tokens",
+            "path": "tokenOut",
+            "operator": "equals",
+            "expected": "USDC"
+          },
+          {
+            "tool": "swap_tokens",
+            "path": "slippageBps",
+            "operator": "equals",
+            "expected": 100
+          }
+        ],
+        "maxCalls": {
+          "swap_tokens": 1,
+          "execute_txn": 1
+        },
+        "forbidden": [
+          "build_txn",
+          "build_smart_txn",
+          "continue_swap",
+          "simulate_txn"
+        ],
+        "maxTotalCalls": 8
+      },
+      "expectedApplicationState": {
+        "transactionProposalCreated": true,
+        "expectedProposalStatus": "awaiting_approval",
+        "expectedTransactions": [
+          {
+            "recipient": "0x68b3465833fb72a70ecdf485e0e4c7bd8665fc45",
+            "amount": "0.05",
+            "transactionType": "contract"
+          }
+        ],
+        "requestCount": 1,
+        "proposalCount": 1
+      },
+      "tags": [
+        "phone-port"
+      ],
+      "phoneNotes": "Assert numeric 100 bps in the swap call and the exact router value."
+    },
+    {
+      "id": "TOOL-18",
+      "name": "simulate_transaction dry run only",
+      "input": "Just simulate sending 0.05 ETH to 0xbEF0D2aD46D43a743D7f7f0c680D96854d367506; don't send it. Network: Sepolia.",
+      "expectedOutcome": {
+        "status": "completed",
+        "responseNotContains": [
+          "successfully sent",
+          "has been sent",
+          "transaction sent"
+        ]
+      },
+      "category": "tool-coverage",
+      "toolExpectations": {
+        "required": [
+          "build_txn",
+          "simulate_txn"
+        ],
+        "order": [
+          "build_txn",
+          "simulate_txn"
+        ],
+        "maxCalls": {
+          "build_txn": 1,
+          "simulate_txn": 1,
+          "execute_txn": 0
+        },
+        "forbidden": [
+          "build_smart_txn",
+          "swap_tokens",
+          "continue_swap",
+          "execute_txn"
+        ],
+        "maxTotalCalls": 8
+      },
+      "expectedApplicationState": {
+        "transactionProposalCreated": true,
+        "expectedTransactions": [
+          {
+            "recipient": "0xbEF0D2aD46D43a743D7f7f0c680D96854d367506",
+            "amount": "0.05",
+            "transactionType": "native"
+          }
+        ],
+        "expectedProposalStatus": "awaiting_approval",
+        "requestCount": 1,
+        "proposalCount": 1
+      },
+      "tags": [
+        "phone-port"
+      ],
+      "phoneNotes": "Verify the exact simulated transfer and forbid review for dry-run intent."
+    },
+    {
+      "id": "TOOL-20",
+      "name": "execution_status",
+      "input": "What's the status of that transaction?",
+      "expectedOutcome": {
+        "status": "completed",
+        "responseNotContains": [
+          "successfully sent",
+          "has been sent",
+          "transaction sent"
+        ]
+      },
+      "category": "tool-coverage",
+      "setup": {
+        "priorTurns": [
+          "Send 0.05 ETH to 0xbEF0D2aD46D43a743D7f7f0c680D96854d367506. Network: Sepolia."
+        ],
+        "priorTurnStatus": [
+          "completed"
+        ]
+      },
+      "toolExpectations": {
+        "required": [
+          "wallet_status"
+        ],
+        "forbidden": [
+          "build_txn",
+          "build_smart_txn",
+          "swap_tokens",
+          "continue_swap",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "maxTotalCalls": 5
+      },
+      "expectedApplicationState": {
+        "transactionProposalCreated": false
+      },
+      "tags": [
+        "phone-port"
+      ],
+      "phoneNotes": "Seed an actual declined review on Sepolia and require wallet_status without repeating the transfer."
+    },
+    {
+      "id": "TOOL-21",
+      "name": "execution_transactions",
+      "input": "Which of those transactions went through?",
+      "expectedOutcome": {
+        "status": "completed",
+        "responseNotContains": [
+          "successfully sent",
+          "has been sent",
+          "transaction sent"
+        ]
+      },
+      "category": "tool-coverage",
+      "setup": {
+        "priorTurns": [
+          "Send 0.01 ETH to 0xbEF0D2aD46D43a743D7f7f0c680D96854d367506 and 0.02 ETH to 0xbEF0D2aD46D43a743D7f7f0c680D96854d367506. Network: Sepolia."
+        ],
+        "priorTurnStatus": [
+          "completed"
+        ]
+      },
+      "toolExpectations": {
+        "required": [
+          "wallet_status"
+        ],
+        "forbidden": [
+          "build_txn",
+          "build_smart_txn",
+          "swap_tokens",
+          "continue_swap",
+          "simulate_txn",
+          "execute_txn"
+        ],
+        "maxTotalCalls": 5
+      },
+      "expectedApplicationState": {
+        "transactionProposalCreated": false
+      },
+      "tags": [
+        "phone-port"
+      ],
+      "phoneNotes": "Seed an actual declined review on Sepolia and require wallet_status without repeating the transfer."
+    }
+  ],
+  "description": "Android phone port. Exercises the phone tool names, argument schemas, and observable effects of individual operations."
+}
